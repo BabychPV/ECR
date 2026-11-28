@@ -1,5 +1,5 @@
 import type { PagedProjects, PeriodCalendarDto } from '@/api/types';
-import { formatMonthName } from '@/shared/format';
+import { formatMonthName, parseDateOnly } from '@/shared/format';
 
 /**
  * ✎ Projects (макет `projects-documents-1108.html`): чисті правила «проєкт = звітний рік» для переліку проєктів,
@@ -40,10 +40,14 @@ export function shortMonth(sequence: number): string {
   return formatMonthName(sequence).slice(0, 3);
 }
 
-/** «Oct, Nov 2026» — місяці одного року; порожньо — `''`. */
-export function monthList(periods: readonly Pick<Period, 'sequence' | 'year'>[]): string {
+/**
+ * «Oct, Nov 2026» — місяці одного року; порожньо — `''`.
+ * ✎ AC-4: у річному проєкті (`kind = 'Yearly'`) період — рік, а не місяць: «2026» (одиниця `sequence = 1` — не січень).
+ */
+export function monthList(periods: readonly Pick<Period, 'sequence' | 'year'>[], kind?: string): string {
   if (periods.length === 0) return '';
   const year = periods[periods.length - 1]!.year;
+  if (kind === 'Yearly') return String(year);
 
   return `${periods.map((period) => shortMonth(period.sequence)).join(', ')} ${String(year)}`;
 }
@@ -85,6 +89,24 @@ export function nextLock(calendar: Pick<PeriodCalendarDto, 'periods'> | undefine
   if (open.length === 0) return null;
 
   return [...open].sort((a, b) => Date.parse(lockMoment(a)) - Date.parse(lockMoment(b)))[0] ?? null;
+}
+
+/**
+ * ✎ AC-4: дата колонки «Closes» для РІЧНОГО проєкту — кінець року + річний пільговий строк політики
+ * (`policy.yearGraceOffsetDays`, «налаштування року»), а не `endsAt` періоду: той — кінець року + зсув жорсткого
+ * закриття МІСЯЧНОГО періоду (на живих даних це давало «Jun 18, 2029» для звіту 2026 року). Для не річного
+ * проєкту, без політики чи без розбірного `periodEnd` — `null` (викликач бере `lockMoment`).
+ */
+export function yearlyCloseDate(
+  calendar: Pick<PeriodCalendarDto, 'periodKind' | 'policy'> | undefined,
+  period: Pick<Period, 'periodEnd'>,
+): Date | null {
+  if (calendar?.periodKind !== 'Yearly') return null;
+  const end = parseDateOnly(period.periodEnd);
+  if (end === null) return null;
+  const days = Math.max(0, calendar.policy.yearGraceOffsetDays);
+
+  return new Date(end.getFullYear(), end.getMonth(), end.getDate() + days);
 }
 
 /**

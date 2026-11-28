@@ -11,11 +11,12 @@ import {
   monthList,
   nextLock,
   projectMonthsState,
+  yearlyCloseDate,
   type ProjectSummary,
 } from '@/features/projects/projectYear';
 import { useOpenerFocusReturn } from '@/features/projects/useOpenerFocusReturn';
 import { projectTabPath } from '@/features/projects/projectPaths';
-import { formatPeriodKey } from '@/shared/format';
+import { formatDate, formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { siteMomentText } from '@/shared/siteMoment';
@@ -58,7 +59,7 @@ function StateCell({ row }: { readonly row: Row }): JSX.Element | null {
         ? t('projects.state.allLocked')
         : state.months.length === 0
           ? t('projects.state.noneOpen')
-          : t('projects.state.open', { months: monthList(state.months) });
+          : t('projects.state.open', { months: monthList(state.months, row.project.periodKind) });
 
   return (
     <Text span size="sm" data-project-state={state.kind} {...(state.kind === 'notStarted' ? { c: 'dimmed' } : {})}>
@@ -84,9 +85,12 @@ function ClosesCell({ row }: { readonly row: Row }): JSX.Element | null {
     );
   }
 
+  // ✎ AC-4: річний проєкт — дата з налаштування року (кінець року + річний пільговий строк), не `endsAt` місяця.
+  const yearly = yearlyCloseDate(row.calendar, next);
+
   return (
     <TwoLine
-      primary={siteMomentText(lockMoment(next), row.calendar.timeZoneId, true) ?? ''}
+      primary={yearly === null ? (siteMomentText(lockMoment(next), row.calendar.timeZoneId, true) ?? '') : formatDate(yearly)}
       secondary={t('projects.closes.locks', { month: formatPeriodKey(next.periodKey, row.calendar.periodKind) })}
     />
   );
