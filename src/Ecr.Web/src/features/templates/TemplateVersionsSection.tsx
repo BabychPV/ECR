@@ -10,6 +10,7 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { TruncatedListNote } from '@/shared/ui/TruncatedListNote';
 import { t } from '@/shared/i18n';
 import { NewTemplateVersionModal } from './NewTemplateVersionModal';
+import { versionLabel } from './versionLabel';
 import './templateVersionsTimeline.css';
 
 /** Адреса сторінки структури версії — та сама, що й у переліку шаблонів. */
@@ -114,7 +115,7 @@ export function TemplateVersionsSection({
                         className="tpl-tl-version"
                         {...(kind === 'old' ? { c: 'dimmed' } : {})}
                       >
-                        {version.version}
+                        {versionLabel(version)}
                       </Anchor>
                       <StatusBadge kind="version" state={version.status} quiet />
                       {kind === 'current' && (
@@ -122,12 +123,7 @@ export function TemplateVersionsSection({
                           {t('templates.currentVersion')}
                         </Text>
                       )}
-                      {/* ⚠ Лічильник правок вигляду — лише коли він щось каже (див. TemplatesPage). */}
-                      {version.presentationRevision > 0 && (
-                        <Text size="xs" c="dimmed">
-                          {t('version.presentationRevision', { revision: version.presentationRevision })}
-                        </Text>
-                      )}
+                      {/* ✎ AC-14: лічильник правок вигляду — технічний, у переліку його немає (лишається в деталях версії). */}
                     </Group>
                     {version.publishedAt !== null && (
                       <Text size="xs" c="dimmed">

@@ -180,11 +180,8 @@ describe('TemplateCardPage: версії шаблону і один «назад
         '/admin/templates/7/versions/12',
       );
 
-      // ⛔ Лічильник правок вигляду підписаний і показаний лише там, де він
-      // щось каже: у версії з трьома правками — є, у версії без правок — немає
-      // (раніше сирі «· r3» / «· r0» стояли в тексті посилання).
-      expect(within(section).getByText(t('version.presentationRevision', { revision: 3 }))).toBeDefined();
-      expect(within(section).queryByText(t('version.presentationRevision', { revision: 0 }))).toBeNull();
+      // ✎ AC-14: технічний лічильник правок вигляду в переліку версій не показується (лишається в деталях версії).
+      expect(within(section).queryByText(t('version.presentationRevision', { revision: 3 }))).toBeNull();
       expect(section.textContent ?? '').not.toMatch(/·\s*r\d/);
 
       await user.click(first);

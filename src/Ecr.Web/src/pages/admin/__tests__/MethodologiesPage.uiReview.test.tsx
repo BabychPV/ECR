@@ -25,8 +25,16 @@ function version(id: number): Record<string, unknown> {
   };
 }
 
+// ✎ AC-15/16: три версії (імпортні дати набуття чинності штучні) — у переліку лише чинна, решта за «N earlier versions».
+const manyVersions = [
+  { ...version(31), versionNumber: '1', effectiveFrom: '2024-01-01' },
+  { ...version(32), versionNumber: '2', effectiveFrom: '2024-01-02' },
+  { ...version(33), versionNumber: '3', effectiveFrom: '2024-01-03' },
+];
+
 const methodologies = [
   { id: 1, code: 'ECW_C05_01', nameL10n: { values: { en: 'ECW_C05_01' } }, versions: [version(10)] },
+  { id: 3, code: 'ECW_MANY', nameL10n: { values: { en: 'Many versions' } }, versions: manyVersions },
   { id: 2, code: 'ECW_GAS', nameL10n: { values: { en: 'Gas flaring' } }, versions: [version(20)] },
 ];
 
@@ -95,5 +103,25 @@ describe('MethodologiesPage: огляд UI', () => {
 
     fireEvent.change(screen.getByLabelText('⟦methodologies.search⟧'), { target: { value: 'nothing-like-this' } });
     await waitFor(() => expect(document.querySelector('[data-methodologies-no-match]')).not.toBeNull());
+  });
+
+  it('AC-15/16: лише чинна версія, решта — за «N earlier versions»; без рівня й без дати набуття чинності', async () => {
+    show();
+    const row = (await screen.findByText('Many versions')).closest('tr') as HTMLElement;
+    // Чинна — з найпізнішою датою ≤ сьогодні (версія 3); решту сховано.
+    expect(row.querySelectorAll('[data-methodology-version]')).toHaveLength(1);
+    expect(row.querySelector('[data-methodology-version]')?.getAttribute('data-methodology-version')).toBe('33');
+    const toggle = row.querySelector('[data-earlier-versions]') as HTMLElement;
+    expect(toggle.getAttribute('data-earlier-versions')).toBe('2');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    // Ні рівня («Configuration»), ні штучних дат у переліку.
+    expect(document.body.textContent).not.toMatch(/Configuration/i);
+    expect(document.body.textContent).not.toMatch(/2024|Jan 1/);
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(row.querySelectorAll('[data-methodology-version]')).toHaveLength(3));
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    // Методологія з однією версією кнопки «earlier» не має.
+    expect(document.querySelector('[data-methodology-row="ECW_GAS"] [data-earlier-versions]')).toBeNull();
   });
 });
