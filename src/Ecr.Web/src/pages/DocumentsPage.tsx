@@ -28,7 +28,6 @@ import { LateEditsMark } from '@/features/documents/LateEditsMark';
 import { SourceChangedMark } from '@/features/documents/SourceChangedMark';
 import { DocumentYearStrip, DocumentYearStripHeader, DocumentYearStripLegend } from '@/features/documents/DocumentYearStrip';
 import { calendarYears, yearsWithProjects } from '@/features/projects/projectYear';
-import { CollapsibleNote } from '@/features/common/CollapsibleNote';
 import { mergePages, nextCursorOf } from '@/features/common/infiniteList/mergePages';
 import type { PeriodCalendarDto } from '@/api/types';
 import { useCalendarsOf } from '@/features/projects/projectCalendars';
@@ -41,6 +40,7 @@ import { useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { FilterInline } from '@/shared/ui/FilterBar';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { Hint } from '@/shared/ui/Hint';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
@@ -422,10 +422,17 @@ export function DocumentsPage(): JSX.Element {
         />
       </Suspense>
 
-      {/* ✎ fg6: пояснення — компактне й згортається (пам'ятається на людину). */}
-      <CollapsibleNote noteId="documents-year" summary={t('documents.oneDocumentNote')}>
-        {t('documents.yearOnlyNote')}
-      </CollapsibleNote>
+      {/* ✎ AC-19: одна коротка підказка; решта пояснення («немає фільтра місяця», які роки в списку) — у «?». */}
+      <Group gap="xs" mb="xs" wrap="nowrap" data-note="documents-year">
+        <Text size="sm" c="dimmed">
+          {t('documents.oneDocumentNote')}
+        </Text>
+        <Hint label={t('documents.yearOnlyNote')} focusable position="bottom">
+          <ActionIcon size="sm" variant="subtle" color="gray" aria-label={t('documents.helpLabel')} data-documents-help="">
+            ?
+          </ActionIcon>
+        </Hint>
+      </Group>
 
       <DocumentListFilterBar
         periodKey={null}
