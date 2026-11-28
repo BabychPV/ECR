@@ -9,6 +9,7 @@ import {
   listComponents,
   listStreams,
   monthOf,
+  streamNumber,
   startImport,
   type GasChangeResult,
   type GasImportRun,
@@ -172,7 +173,7 @@ export function GasCompositionPage(): JSX.Element {
           (s) =>
             (query.length === 0 ||
               s.name.toLowerCase().includes(query) ||
-              (s.number ?? '').toLowerCase().includes(query) ||
+              (streamNumber(s.number) ?? '').toLowerCase().includes(query) ||
               String(s.streamId) === query) &&
             (location === null || (location === 'onshore') === s.isOnshore) &&
             (sour === null || (sour === 'yes') === s.isSour) &&
@@ -191,8 +192,8 @@ export function GasCompositionPage(): JSX.Element {
   ];
 
   const columns: readonly DataTableColumn<GasStreamListItem>[] = [
-    { key: 'streamId', label: t('gasComposition.col.id'), num: true, sortValue: (s) => s.streamId, render: (s) => String(s.streamId) },
-    { key: 'number', label: t('gasComposition.col.number'), sortValue: (s) => s.number ?? '', render: (s) => s.number ?? '—' },
+    // ⛔ LUX AC-18: технічний Id (FLERT Stream_ID) — не колонка переліку: він лишається в пошуку й підзаголовку шторки.
+    { key: 'number', label: t('gasComposition.col.number'), sortValue: (s) => streamNumber(s.number) ?? '', render: (s) => streamNumber(s.number) ?? '—' },
     {
       key: 'name',
       label: t('gasComposition.col.name'),
@@ -341,11 +342,12 @@ export function GasCompositionPage(): JSX.Element {
                 ],
               },
               {
+                // ⛔ LUX AC-18: «Sour» — тип газу, а не розташування; окремий фільтр із підписом «Gas type».
                 id: 'sour',
-                label: t('gasComposition.sour'),
+                label: t('gasComposition.gasType'),
                 options: [
-                  { value: 'yes', label: t('gasComposition.yes') },
-                  { value: 'no', label: t('gasComposition.no') },
+                  { value: 'yes', label: t('gasComposition.sour') },
+                  { value: 'no', label: t('gasComposition.sweet') },
                 ],
               },
             ]}
@@ -358,7 +360,7 @@ export function GasCompositionPage(): JSX.Element {
           columns={columns}
           rows={shown}
           rowKey={(s) => String(s.id)}
-          defaultSort={{ key: 'streamId', direction: 'asc' }}
+          defaultSort={{ key: 'name', direction: 'asc' }}
           urlSortParam="sort"
           isPending={list.isPending}
           error={list.error}

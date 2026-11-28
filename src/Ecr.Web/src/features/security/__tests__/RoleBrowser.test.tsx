@@ -134,7 +134,7 @@ describe('RoleBrowser: одна роль (UI-37)', () => {
   it('обрана роль — з адреси; клік у списку міняє її й адресу', async () => {
     await show('/admin/security?role=NightShift');
 
-    expect(within(detail()).getByRole('heading', { level: 2 }).textContent).toBe('NightShift');
+    expect(within(detail()).getByRole('heading', { level: 2 }).textContent).toBe('Night shift');
     // Власна роль: пояснення «лише читання» і меню «More», без банера вбудованої.
     expect(within(detail()).getByText('Permissions are set when the role is created.')).not.toBeNull();
     expect(within(detail()).getByRole('button', { name: 'More' })).not.toBeNull();

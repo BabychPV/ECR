@@ -129,17 +129,41 @@ afterEach(() => {
 });
 
 describe('D-NEW: сторінка «Склад газу»', () => {
-  it('перелік: Id, номер, назва і позначка Σ', async () => {
+  it('перелік: номер, назва і позначка Σ; технічного Id у колонках немає', async () => {
     serve();
     await loadCatalog('en', 'private');
     show();
 
     const name = await screen.findByRole('button', { name: Stream.name });
     const row = name.closest('tr')!;
-    expect(within(row).getByText('317')).toBeTruthy();
+    // ⛔ LUX AC-18: Stream_ID — технічне число, не колонка (лишається в пошуку й підзаголовку шторки).
+    expect(within(row).queryByText('317')).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Id' })).toBeNull();
     expect(within(row).getByText('416')).toBeTruthy();
     expect(within(row).getByText(Catalog['gasComposition.sumDeviating']!.replace('{count}', '1'))).toBeTruthy();
     expect(screen.queryByTestId('gas-import')).toBeNull();
+  });
+
+  it('номер «NULL» (літерал з імпорту) показується прочерком, а не словом NULL', async () => {
+    // ⛔ LUX AC-17: у даних лежить рядок «NULL»; джерело виправлено в імпортері, а показ захищено і для вже збережених.
+    serve({ streams: [{ ...Stream, number: 'NULL' }] });
+    await loadCatalog('en', 'private');
+    show();
+
+    const name = await screen.findByRole('button', { name: Stream.name });
+    const row = name.closest('tr')!;
+    expect(within(row).queryByText('NULL')).toBeNull();
+    expect(within(row).getAllByText('—').length).toBeGreaterThan(0);
+  });
+
+  it('«Sour» — окремий фільтр «Gas type» (Sour/Sweet), а не частина «Location»', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show();
+
+    await screen.findByRole('button', { name: Stream.name });
+    expect(screen.getByRole('textbox', { name: Catalog['gasComposition.location']! })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: Catalog['gasComposition.gasType']! })).toBeTruthy();
   });
 
   it('смуга імпорту — лише поки потоків немає; кнопка ставить задачу', async () => {

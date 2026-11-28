@@ -31,6 +31,30 @@ public sealed class FlertCompositionMappingTests
 
     private static readonly DateTime Since2022 = new(2022, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
 
+    [Theory]
+    [InlineData("NULL")]
+    [InlineData("null")]
+    [InlineData("  NuLl ")]
+    [InlineData("   ")]
+    [Trait("Requirement", "D-476")]
+    public void Літерал_NULL_у_номері_потоку_не_є_номером(string raw)
+    {
+        // LUX AC-17: у живому FLERT колонка StreamNumber місцями містить рядок «NULL» — у ECR це «немає номера».
+        var mirror = FlertCompositionMapping.Map(Table(Row(1, 10, "370 Winter", number: raw, c: new() { ["Methane"] = 100m })));
+
+        var stream = Assert.Single(mirror.Streams);
+        Assert.Null(stream.Number);
+    }
+
+    [Fact]
+    [Trait("Requirement", "D-476")]
+    public void Справжній_номер_що_містить_null_у_середині_лишається()
+    {
+        var mirror = FlertCompositionMapping.Map(Table(Row(1, 10, "370 Winter", number: "NULL-1", c: new() { ["Methane"] = 100m })));
+
+        Assert.Equal("NULL-1", Assert.Single(mirror.Streams).Number);
+    }
+
     [Fact]
     [Trait("Requirement", "D-476")]
     public void Рядок_дає_потік_кейс_і_склад_з_кодами_і_властивостями()
