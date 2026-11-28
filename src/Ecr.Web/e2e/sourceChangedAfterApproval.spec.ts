@@ -268,33 +268,30 @@ async function signIn(page: Page, user: string, password: string): Promise<void>
 }
 
 /**
- * ✎ b14 doc-notices-compact: проблеми розрахунку над сіткою — ОДНА смуга, згорнута; панелі місяців — у її «Details →
- * Technical details». Розгорнути обидва рівні (Details пам'ятається між відкриттями, Technical details — ні).
- *
- * ✎ Борги 27.11 (п. 8, флейк :68 / :134): смуга живе в РЯДКУ ПОВІДОМЛЕНЬ (DOCUX L7, RC b18), а рядок показує лише
- * НАЙВАЖЛИВІШЕ повідомлення. Будь-яке вище за пріоритетом, що з'явилось ПІСЛЯ розгортання (5 — «Updated by …» від
- * автоперерахунку D-577 через ~20 с після правок фікстури чи правки іншої специфікації стенда; 4 — чужий перехід стану),
- * забирає смугу з рядка за «+N more» — панель зникає, а повернувшись, смуга монтується заново з ЗГОРНУТИМИ «Technical
- * details». Тож смуга читається з вкладки Status інспектора (`NoticeList`: усі повідомлення за ключем, перестановка не
- * перемонтовує), а розгортання повторюється, доки шукане не видно (`toPass`).
+ * ✎ D-584 (людина 28.11): проблеми розрахунку — пункти вкладки Issues інспектора; технічні панелі місяців (дати джерела,
+ * підказки) — у «Details» пункту. Відкрити Issues (`?panel=issues`), «Whole document» і розгортати «Details» пунктів
+ * розрахунку/джерела, доки шукане не видно (`toPass`: автоперерахунок стенда може перемалювати перелік).
  */
 async function revealCalcPanels(page: Page, wanted: (list: Locator) => Locator): Promise<Locator> {
-  const list = page.getByTestId('document-notice-list');
-  const statusTab = list.or(page.getByTestId('document-notice-list-empty'));
+  const aside = page.locator('aside[data-inspector="issues"]');
   await expect(async () => {
-    if (!(await statusTab.first().isVisible())) {
+    if (!(await aside.isVisible())) {
       const url = new URL(page.url());
-      url.searchParams.set('panel', 'status');
+      url.searchParams.set('panel', 'issues');
       await page.goto(url.toString());
     }
-    const toggle = list.getByTestId('document-calc-strip-toggle');
-    await expect(toggle, 'смуги проблем розрахунку у вкладці Status немає').toBeVisible({ timeout: 15_000 });
-    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-    const technical = list.getByTestId('document-calc-strip-technical-toggle');
-    await expect(technical).toBeVisible();
-    if ((await technical.getAttribute('aria-expanded')) === 'false') await technical.click();
-    await expect(wanted(list).first()).toBeVisible({ timeout: 10_000 });
+    await expect(aside).toBeVisible({ timeout: 15_000 });
+    const whole = aside.getByTestId('issues-scope').getByText(/^(Whole document|Весь документ|Бүкіл құжат)/);
+    if (await whole.isVisible()) await whole.click();
+    const items = aside.locator('[data-issue-kind="calc"], [data-issue-kind="source"]');
+    await expect(items.first(), 'пунктів проблем розрахунку в Issues немає').toBeVisible({ timeout: 15_000 });
+    for (const item of await items.all()) {
+      if (await wanted(aside).first().isVisible()) break;
+      const details = item.locator('[data-issue-details]');
+      if ((await details.count()) > 0 && (await details.getAttribute('aria-expanded')) === 'false') await details.click();
+    }
+    await expect(wanted(aside).first()).toBeVisible({ timeout: 10_000 });
   }).toPass({ timeout: 120_000 });
 
-  return list;
+  return aside;
 }

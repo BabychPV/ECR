@@ -152,7 +152,7 @@ describe('DocumentPage: перехід від зауваження до комі
       </MantineProvider>,
     );
 
-    const finding = await screen.findByRole('button', { name: new RegExp(FindingText) });
+    const finding = await goToButtonOf(FindingText);
 
     // Сітки ще не змонтовані: спостерігач у jsdom інертний (`src/test/setup.ts`).
     expect(screen.queryByTestId('grid-200')).toBeNull();
@@ -189,7 +189,7 @@ describe('DocumentPage: перехід від зауваження до комі
       </MantineProvider>,
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: new RegExp(FindingText) }));
+    fireEvent.click(await goToButtonOf(FindingText));
     await waitFor(() => expect(currentCellNavigation()).not.toBeNull());
 
     unmount();
@@ -197,3 +197,11 @@ describe('DocumentPage: перехід від зауваження до комі
     await waitFor(() => expect(currentCellNavigation()).toBeNull());
   });
 });
+
+/** ✎ D-584: пункт Issues — ЩО · ДЕ · ЧОМУ і окрема кнопка «Go to» (не весь рядок-кнопка). */
+async function goToButtonOf(text: string): Promise<HTMLElement> {
+  const problem = await screen.findByText(text, { exact: false }, { timeout: 30_000 });
+  const go = problem.closest<HTMLElement>('[data-issue-id]')?.querySelector<HTMLElement>('[data-issue-go]');
+  if (go === null || go === undefined) throw new Error('кнопки «Go to» немає');
+  return go;
+}

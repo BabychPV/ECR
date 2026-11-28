@@ -243,16 +243,14 @@ describe('DocumentPage: застарілі числа методологій', (
         [unmatched('R-REMOVED', 2)],
       );
 
-      // ✎ B78: одна панель «Проблеми розрахунку» — причина рядком, перелік рядків у «Технічних деталях».
-      // ✎ b14 doc-notices-compact: панель місяця — у «Technical details» смуги (Details → Technical details).
-      const panel = await openMonthPanel();
-      expect(panel.getAttribute('data-blocking')).toBe('false');
-      expect(screen.getByTestId('document-calc-issue').getAttribute('data-kind')).toBe('unmatched');
-      fireEvent.click(screen.getByTestId('document-calc-issues-details-toggle'));
-      const banner = await screen.findByTestId('document-unmatched-rows');
-      expect(banner.textContent).toContain('⟦document.unmatchedRows.group (table=GEN · Table 0, rows=⟦document.unmatchedRows.rows.one (count=1)⟧)⟧');
+      // ✎ D-584: проблема розрахунку — пункт Issues (ЩО · ДЕ · ЧОМУ · «Go to»), а не смуга над сіткою.
+      const item = await openCalcItem();
+      expect(item.getAttribute('data-severity')).toBe('Warning');
+      expect(item.querySelector('[data-issue-problem]')?.textContent).toContain('inspector.issues.calc.unmatched.problem');
+      expect(item.querySelector('[data-issue-why]')?.textContent).toContain('inspector.issues.calc.unmatched.why');
+      expect(screen.queryByTestId('document-calc-strip')).toBeNull();
 
-      fireEvent.click(screen.getByTestId('document-unmatched-row-link'));
+      fireEvent.click(item.querySelector<HTMLElement>('[data-issue-go]') as HTMLElement);
       await waitFor(() => {
         expect(currentCellNavigation()).toMatchObject({ tableInstanceId: 1, tableDefId: 1, rowKey: 'R-REMOVED', columnCode: null });
       });
@@ -279,8 +277,10 @@ describe('DocumentPage: застарілі числа методологій', (
     async () => {
       show(['Document.View'], [false], false, { runId: 1, finishedAt: null, unmatchedRows: null }, [unmatched('R1', 1)]);
 
-      await openMonthPanel();
+      const item = await openCalcItem();
       expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes('/calculation-run'))).toBe(false);
+      // Технічні панелі (кроки, час прогону) — лише з правом Calculation.View: «Details» без них.
+      expect(item.querySelector('[data-issue-details]')).toBeNull();
       expect(screen.queryByTestId('document-calc-issues-updated')).toBeNull();
     },
     Slow,
@@ -344,9 +344,25 @@ describe('DocumentPage: застарілі числа методологій', (
   );
 });
 
-/** ✎ b14 doc-notices-compact: смуга над сіткою → Details → Technical details → панель місяця (як була). */
-async function openMonthPanel(): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByTestId('document-calc-strip-toggle', undefined, { timeout: Slow }));
-  fireEvent.click(screen.getByTestId('document-calc-strip-technical-toggle'));
-  return screen.findByTestId('document-calc-issues', undefined, { timeout: Slow });
+/** ✎ D-584: кнопка Issues → пункт проблеми розрахунку (смуги над сіткою більше немає). */
+async function openCalcItem(): Promise<HTMLElement> {
+  const trigger = await waitFor(
+    () => {
+      const found = document.querySelector<HTMLElement>('[data-inspector-issues]');
+      if (found === null || found.getAttribute('data-inspector-issues') === '0' || found.getAttribute('data-inspector-issues') === 'none') {
+        throw new Error('кнопка Issues ще не рахує проблем розрахунку');
+      }
+      return found;
+    },
+    { timeout: Slow },
+  );
+  fireEvent.click(trigger);
+  return waitFor(
+    () => {
+      const item = document.querySelector<HTMLElement>('[data-issue-kind="calc"]');
+      if (item === null) throw new Error('пункту розрахунку немає');
+      return item;
+    },
+    { timeout: Slow },
+  );
 }

@@ -137,6 +137,23 @@ export function useNeedsInputSummary(month: number | null = null): NeedsInputSum
   return useSyncExternalStore(subscribe, read, read);
 }
 
+let tablesSnapshot: readonly NeedsInputTable[] = [];
+let tablesVersion = -1;
+
+function readTables(): readonly NeedsInputTable[] {
+  if (tablesVersion !== version) {
+    tablesSnapshot = ordered();
+    tablesVersion = version;
+  }
+
+  return tablesSnapshot;
+}
+
+/** ✎ D-584: порожні обов'язкові комірки змонтованих сіток по таблицях — для Issues інспектора, з підпискою. */
+export function useNeedsInputTables(): readonly NeedsInputTable[] {
+  return useSyncExternalStore(subscribe, readTables, readTables);
+}
+
 /** ✎ DOCUX L9: скільки таблиць аркуша ще не змонтовано (лінива прокрутка) — `SheetTables`. */
 export function publishUnmountedTables(count: number): void {
   if (unmountedTables === count) return;

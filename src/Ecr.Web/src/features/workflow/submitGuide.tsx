@@ -3,6 +3,7 @@ import { t } from '@/shared/i18n';
 import { EcrApiError } from '@/api/client';
 import { NoticeRow } from '@/features/documents/notices/NoticeRow';
 import { publishNotice, withdrawNotice } from '@/features/documents/notices/noticeStore';
+import { requestIssuesTab } from '@/features/documents/notices/useOpenStatus';
 import {
   emphasizeNeedsInput,
   goToFirstNeedsInput,
@@ -56,7 +57,11 @@ function CannotSubmitNotice({ month }: { readonly month: number | null }): JSX.E
           : t('document.notices.cannotSubmitRequired', { count })
       }
       testId="notice-cannot-submit"
-      actions={[{ label: t('document.notices.goToNext'), keys: 'F8', run: () => void stepNeedsInput(1), testId: 'notice-cannot-submit-next' }]}
+      actions={[
+        { label: t('document.notices.goToNext'), keys: 'F8', run: () => void stepNeedsInput(1), testId: 'notice-cannot-submit-next' },
+        // ✎ D-584: повний перелік того, що заважає поданню, — в Issues (той самий, що на кнопці над сіткою).
+        { label: t('document.notices.showIssues'), run: requestIssuesTab, testId: 'notice-cannot-submit-issues' },
+      ]}
       onDismiss={() => {
         emphasizeNeedsInput(false);
         withdrawNotice(CannotSubmitNoticeId);

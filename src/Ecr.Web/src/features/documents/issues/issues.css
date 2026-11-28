@@ -1,0 +1,107 @@
+/* ✎ D-584: вкладка Issues — пункт «ЩО · ДЕ · ЧОМУ · Перейти»; кольори — лише токени теми. */
+.ecr-issues-scope {
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.ecr-issues-note {
+  display: flex;
+  gap: var(--mantine-spacing-xs);
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.ecr-issues-sheet {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xs);
+  margin: 0;
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-sm) 0;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+}
+
+.ecr-issue {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 4px var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.ecr-issue:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.ecr-issue[data-severity='Error'] .ecr-insp-sev {
+  color: var(--mantine-color-statusError-text);
+}
+
+.ecr-issue:not([data-severity='Error']) .ecr-insp-sev {
+  color: var(--mantine-color-statusWarning-text);
+}
+
+.ecr-issue[data-issue-pending] .ecr-issue-text {
+  opacity: 0.7;
+}
+
+.ecr-issue-text {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.ecr-issue-places {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.ecr-issue-place {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 4px var(--mantine-spacing-xs);
+  border: 0;
+  border-radius: var(--mantine-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--mantine-font-size-xs);
+  text-align: start;
+  cursor: pointer;
+}
+
+.ecr-issue-place:not(:disabled):hover {
+  background: var(--ecr-hover);
+}
+
+.ecr-issue-place:disabled {
+  cursor: default;
+}
+
+.ecr-issue-place:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.ecr-issue-place[data-issue-pending] {
+  opacity: 0.7;
+}
+
+.ecr-issue-place-text {
+  color: var(--mantine-color-dimmed);
+}
+
+.ecr-issue-details {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}

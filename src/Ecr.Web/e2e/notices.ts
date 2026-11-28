@@ -19,3 +19,25 @@ export async function openNoticeDetails(page: Page, rowTestId: string, timeout =
   }
   await expect(page.getByTestId('document-notice-list')).toBeVisible({ timeout: 15_000 });
 }
+
+/**
+ * ✎ D-584 (людина 28.11): проблеми розрахунку — пункти вкладки Issues інспектора (смуги-матриці над сіткою більше немає).
+ * Технічні панелі місяців (формули, коди, кроки; право `Calculation.View`) — у «Details» пункту розрахунку. Відкрити
+ * Issues, за потреби — «Whole document», і «Details» першого пункту розрахунку (чи джерела HSE400).
+ */
+export async function revealCalcPanels(page: Page): Promise<void> {
+  const trigger = page.locator('[data-inspector-issues]');
+  await expect(trigger, 'кнопки Issues немає').toBeVisible({ timeout: 60_000 });
+  const aside = page.locator('aside[data-inspector="issues"]');
+  if (!(await aside.isVisible())) await trigger.click();
+  await expect(aside).toBeVisible({ timeout: 15_000 });
+  const item = aside.locator('[data-issue-kind="calc"], [data-issue-kind="source"]').first();
+  if (!(await item.isVisible())) {
+    const whole = aside.getByTestId('issues-scope').getByText(/^(Whole document|Весь документ|Бүкіл құжат)/);
+    if (await whole.isVisible()) await whole.click();
+  }
+  await expect(item, 'пункту проблем розрахунку в Issues немає').toBeVisible({ timeout: 60_000 });
+  const details = item.locator('[data-issue-details]');
+  if ((await details.getAttribute('aria-expanded')) === 'false') await details.click();
+  await expect(page.getByTestId('document-calc-issues').first()).toBeVisible({ timeout: 30_000 });
+}

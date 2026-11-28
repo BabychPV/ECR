@@ -11,10 +11,10 @@ import { testTheme } from '@/test/render';
 import { DocumentInspector } from '../DocumentInspector';
 
 /**
- * B51 (2), F13 RC #849: «ROWS THAT NEED ATTENTION 0» above five listed locked rows. The section header counts the
- * rows the section is about — locked rows included (distinct rows: a row both orphaned and locked is one row).
+ * B51 (2), F13 RC #849: «ROWS THAT NEED ATTENTION 0» above five listed locked rows.
  *
- * ⛔ Red without the fix: the header counted only rows with a lost reference / permit warning — «0».
+ * ✎ D-584 (людина 28.11: Issues — лише те, що треба виправити): закриті місяці — довідка ПІД переліком (усі три рядки
+ * перелічено, у лічильник не йдуть); рядок з утраченим посиланням — пункт «Reference links», лічильник кнопки — 1.
  */
 
 const Tables: DocumentTableDto[] = [
@@ -68,14 +68,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('B51 (2): the «Rows that need attention» header counts locked rows', () => {
-  it('three locked rows, one of them also orphaned — header says 3, not 1 (or 0)', async () => {
+describe('B51 (2) / D-584: locked rows are listed for information, the orphaned row is the issue', () => {
+  it('three locked rows, one of them also orphaned — three listed under «Locked months», one issue counted', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })));
     render(<Harness />);
     act(() => publishTableAttention(960, tableAttentionOf(Slice, undefined, undefined, 300)));
     act(() => requestAttentionFocus('960:A:locked'));
 
     await waitFor(() => expect(document.querySelectorAll('[data-inspector-locked-row]')).toHaveLength(3));
-    expect(document.querySelector('[data-inspector-attention-count]')?.textContent).toBe('3');
+    const link = document.querySelectorAll('[data-issue-kind="link"]');
+    expect(link).toHaveLength(1);
+    expect(link[0]?.querySelector('[data-issue-count]')?.getAttribute('data-issue-count')).toBe('1');
+    expect(document.querySelector('[data-inspector-issues]')?.getAttribute('data-inspector-issues')).toBe('1');
   });
 });

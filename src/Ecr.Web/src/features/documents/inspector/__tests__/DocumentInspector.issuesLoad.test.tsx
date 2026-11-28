@@ -13,21 +13,26 @@ import { clearInspectedCell, publishInspectedCell, type InspectedCell } from '..
  * C1-02: вкладка Issues при тисячах зауважень.
  *
  * ⛔ Два механізми, обидва тут тримаються:
- *   1. перелік малюється порціями (`IssuesPageSize` на групу), а не весь одразу;
+ *   1. ✎ D-584: однакове правило колонки — ОДИН пункт «N rows»; його місця малюються порціями (`IssuesPageSize`),
+ *      а не всі одразу;
  *   2. рух курсора в сітці (`publishInspectedCell` → `useInspectedCell` у корені інспектора) НЕ
- *      перемальовує перелік: `IssuesTab` під `memo`, колбек стабільний.
+ *      перемальовує перелік: `IssuesPanel` під `memo`, колбеки стабільні.
  *
- * ⚠ `StatusBadge` підмінений лічильником рендерів — він є в кожному рядку зауваження, тож число його
- * рендерів і є число перемальованих рядків.
+ * ⚠ `formatCount` підмінений лічильником: лічильник пункту («N rows») рахується на кожен рендер пункту, тож число
+ * викликів з основою `inspector.issues.*` і є число перемальованих пунктів.
  */
-const badgeRenders = { count: 0 };
+const itemRenders = { count: 0 };
 
-vi.mock('@/shared/ui/StatusBadge', () => ({
-  StatusBadge: (): JSX.Element => {
-    badgeRenders.count += 1;
-    return <span data-testid="badge" />;
-  },
-}));
+vi.mock('@/shared/format/plural', async (original) => {
+  const actual = await original<typeof import('@/shared/format/plural')>();
+  return {
+    ...actual,
+    formatCount: (count: number, key: string, params?: Record<string, string | number>) => {
+      if (key.startsWith('inspector.issues.')) itemRenders.count += 1;
+      return actual.formatCount(count, key, params);
+    },
+  };
+});
 
 const Tables = [
   {
@@ -97,11 +102,11 @@ function Harness(): JSX.Element {
   );
 }
 
-const rows = (): number => document.querySelectorAll('.ecr-insp-issue').length;
+const rows = (): number => document.querySelectorAll('[data-issue-place]').length;
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
-  badgeRenders.count = 0;
+  itemRenders.count = 0;
 });
 
 afterEach(() => {
@@ -111,12 +116,16 @@ afterEach(() => {
 });
 
 describe('C1-02 · Issues інспектора під навантаженням', () => {
-  it('малює зауваження порціями; «ще» додає наступну порцію, поки не покаже всі', () => {
+  it('однакове правило — один пункт «N rows»; місця — порціями, «ще» додає наступну, поки не покаже всі', () => {
     render(<Harness />);
 
+    expect(document.querySelectorAll('[data-issue-id]')).toHaveLength(1);
+    expect(document.querySelector('[data-issue-count]')?.getAttribute('data-issue-count')).toBe(String(Total));
+    expect(rows()).toBe(0);
+    fireEvent.click(document.querySelector<HTMLElement>('[data-issue-expand]') as HTMLElement);
     expect(rows()).toBe(IssuesPageSize);
 
-    const more = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-inspector-more]');
+    const more = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-issue-more]');
 
     fireEvent.click(more() as HTMLElement);
     expect(rows()).toBe(IssuesPageSize * 2);
@@ -130,13 +139,14 @@ describe('C1-02 · Issues інспектора під навантаженням
     render(<Harness />);
     act(() => publishInspectedCell(cell('R1')));
 
-    const before = badgeRenders.count;
+    const before = itemRenders.count;
+    expect(before).toBeGreaterThan(0);
 
     act(() => publishInspectedCell(cell('R2')));
     act(() => publishInspectedCell(cell('R3')));
 
     // Корінь інспектора перемалювався (чип адреси в шапці), а перелік — ні.
     expect(document.querySelector('[data-inspector-address]')?.textContent).toContain('R3');
-    expect(badgeRenders.count).toBe(before);
+    expect(itemRenders.count).toBe(before);
   });
 });

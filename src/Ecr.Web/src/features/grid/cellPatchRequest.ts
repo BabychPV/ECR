@@ -7,6 +7,7 @@ import { hasConfirmed } from './confirmedEdits';
 import { overrideReasonOf } from './overrideReasons';
 import { calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
 import { refreshCalcIssuesAfterSave } from '@/features/calculationIssues/refreshIssues';
+import { noteSavedCells } from '@/features/documents/issues/savedEdits';
 
 /*
  * ⚠ Запит патча комірок і його застосування до кешу — окремим модулем від `useCellPatch.ts` (`D-132`).
@@ -215,7 +216,10 @@ export function refreshStaleness(
   documentId: number,
   periodKey: number,
   savedRowKeys: readonly string[] = [],
+  saved?: Pick<PatchCellsRequest, 'tableInstanceId' | 'rows'>,
 ): void {
+  // ✎ D-584: збережені комірки — Issues позначає їхні зауваження «перевіряється знову», сторінка тихо перевіряє ще раз.
+  if (saved !== undefined) noteSavedCells(documentId, saved.tableInstanceId, periodKey, saved.rows);
   // ✎ DOCUX L1 (BUG-6): виправили рядок із переліку проблем розрахунку — перелік перечитується одразу (смуга над сіткою).
   refreshCalcIssuesAfterSave(queryClient, documentId, savedRowKeys);
 

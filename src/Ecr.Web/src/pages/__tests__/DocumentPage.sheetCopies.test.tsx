@@ -242,7 +242,8 @@ describe('DocumentPage: копії аркуша', () => {
         expect(withPath('/submission-target?').length).toBeGreaterThan(0);
         expect(withPath('/approver-edit?').length).toBeGreaterThan(0);
       });
-      expect(requestedUrls.filter((url) => url.includes('sheetCopyId'))).toEqual([]);
+      // ✎ D-584: проблеми розрахунку ІНШИХ копій Issues читає й на оригіналі (лічильник документа цілком) — лише вони.
+      expect(requestedUrls.filter((url) => url.includes('sheetCopyId') && !url.includes('/calculation-issues'))).toEqual([]);
 
       fireEvent.click(screen.getByRole('tab', { name: /General 2/ }));
 

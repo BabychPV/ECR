@@ -117,9 +117,10 @@ describe('Issues документа «рік»', () => {
 
     await screen.findByText('October is empty');
     expect(chip()).toContain('calcResults.yearChip (year=2099)');
-    const months = Array.from(document.querySelectorAll('[data-inspector-finding-period]'));
-    expect(months.map((node) => node.getAttribute('data-inspector-finding-period'))).toEqual(['209910', '209909', '209909']);
-    expect(months[0]?.textContent).toBe(formatPeriodKey(209910));
+    // ✎ D-584: пункт називає місяць (у «де») і несе його в `data-issue-periods`.
+    const months = Array.from(document.querySelectorAll('[data-issue-periods]'));
+    expect(months.map((node) => node.getAttribute('data-issue-periods'))).toEqual(['209910', '209909', '209909']);
+    expect(months[0]?.querySelector('[data-issue-where]')?.textContent).toContain(formatPeriodKey(209910));
     expect(screen.getByText('September is empty')).toBeTruthy();
   });
 
@@ -128,7 +129,7 @@ describe('Issues документа «рік»', () => {
 
     await screen.findByText('October is empty');
     expect(chip()).toBe(formatPeriodKey(Anchor));
-    expect(document.querySelector('[data-inspector-finding-period]')).toBeNull();
+    expect(document.querySelector('[data-issue-periods]')).toBeNull();
   });
 
   it('рік без зауважень: «перевірено» називає рік, не місяць-якір', async () => {

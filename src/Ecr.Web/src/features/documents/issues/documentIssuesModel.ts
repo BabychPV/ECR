@@ -1,0 +1,675 @@
+import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
+import type { NeedsInputTable } from '@/features/grid/needsInputState';
+import { needsInputHint } from '@/features/grid/needsInput';
+import type { TableAttention } from '@/features/grid/rowAttentionStore';
+import { atLineStart, rowKeyText } from '@/features/grid/rowKeyText';
+import { calcErrorCause } from '@/features/grid/calcError';
+import { formatPeriodKey } from '@/shared/format/periodKey';
+import { t } from '@/shared/i18n';
+import { localized } from '@/shared/i18n/localized';
+import { ruleLabel } from '../ruleLabel';
+import { buildIssueCauses, formulaErrorsTruncated, namesOf, type IssueCause, type IssueCauseKind } from '../calculationIssuesPanelModel';
+import { groupBySheet } from '../sheetCopies/sheetGroups';
+import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
+import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
+import { isHeaderFinding } from '../inspector/headerFinding';
+
+/**
+ * ✎ D-584 (людина 28.11: «система має ДОПОМАГАТИ, а не засипати інформацією»): ОДНЕ поняття «проблема документа» —
+ * те, що людина мусить виправити в ЦЬОМУ документі, — і одна модель для кнопки над сіткою, бейджа вкладки Issues і
+ * переліку в ній. Доти кнопка рахувала лише зауваження перевірки, а проблеми розрахунку й порожні обов'язкові комірки
+ * жили в окремих таблицях (смуга розрахунку, вкладка Status): «у документі проблеми, а Issues каже 0».
+ *
+ * Джерела (кожне — з живих даних, тож виправлене зникає саме):
+ * - зауваження останньої перевірки (сервер, увесь документ; після автозбереження сторінка перевіряє тихо ще раз);
+ * - порожні обов'язкові комірки змонтованих сіток (`needsInputState`, миттєво під час введення) — вони ЗАМІНЮЮТЬ
+ *   зауваження перевірки `ECR-CELL-0422` / `ECR-CALC-0437` своєї таблиці (ті самі комірки, але вже застарілі);
+ * - проблеми розрахунку (`calculation-issues`): причини B78 по аркушу, однакові причини місяців — один пункт;
+ *   «Помилки формул» перевірки (`FORMULA-ERROR`) не повторюються — це ті самі комірки;
+ * - рядки з утраченим посиланням на довідник (сітки).
+ *
+ * НЕ проблеми: службові повідомлення (збій збереження, конфлікт, відновлення правок, «округлено») — рядок повідомлень;
+ * рядки, відсіяні фільтром активності; закриті місяці — довідка окремим розділом, у лічильник не йдуть.
+ *
+ * Кожен пункт — ланцюжок «ЩО → ДЕ → ЧОМУ → Перейти»: без місця чи причини пункту не буває.
+ */
+
+/** Рівень: помилка не дасть подати; попередження — варто виправити. */
+export type IssueSeverity = 'error' | 'warning';
+
+/** Розділ переліку (заголовок групи): рівень документа, обов'язкові, правила, розрахунок, посилання. */
+export type IssueKind = 'header' | 'source' | 'required' | 'rule' | 'calc' | 'link';
+
+/** Куди веде «Перейти». */
+export type IssueTarget =
+  | { readonly type: 'finding'; readonly finding: ValidationFindingDto }
+  | { readonly type: 'cell'; readonly tableInstanceId: number; readonly rowKey: string; readonly columnCode: string | null }
+  | { readonly type: 'hse400'; readonly periodKey: number }
+  | { readonly type: 'source'; readonly documentId: number; readonly periodKey: number };
+
+/** Один рядок/комірка пункту (розгортання «N rows»). */
+export interface IssueEntry {
+  readonly key: string;
+  /** «Row 3 · Fuel · June 2026». */
+  readonly where: string;
+  /** Власний текст, коли він відрізняється від заголовка пункту (повідомлення правила рядка). */
+  readonly text: string | null;
+  readonly target: IssueTarget | null;
+  /** Комірку правили після перевірки — «перевіряється знову», у лічильник не йде. */
+  readonly pending: boolean;
+  /** Зауваження перевірки, з якого пункт (дія «Split <month>» правила `PERMIT-SPLIT`). */
+  readonly finding?: ValidationFindingDto;
+  /** Адреса для «!» біля підпису рядка (`requestAttentionFocus`). */
+  readonly focusKey?: string;
+}
+
+export interface IssueItem {
+  readonly id: string;
+  /** Ключ вкладки аркуша; `null` — документ цілком (шапка, джерело HSE400). */
+  readonly sheetKey: string | null;
+  readonly sheetName: string;
+  readonly kind: IssueKind;
+  readonly severity: IssueSeverity;
+  /** ЩО не так — простими словами. */
+  readonly problem: string;
+  /** ДЕ — таблиця, колонка, місяці. */
+  readonly where: string;
+  /** ЧОМУ / що зробити. */
+  readonly why: string | null;
+  /** Скільки (без «перевіряється знову»). */
+  readonly count: number;
+  readonly unit: 'rows' | 'cells' | 'months' | 'issues';
+  /** Лічильник — нижня межа (сервер обрізав перелік). */
+  readonly atLeast: boolean;
+  readonly entries: readonly IssueEntry[];
+  /** Головна дія. */
+  readonly target: IssueTarget | null;
+  readonly targetLabel: 'goTo' | 'openHse400';
+  /** Друга дія — показати в сітці (для HSE400 — комірки, що його чекають). */
+  readonly secondary: IssueTarget | null;
+  /** Технічне (коди правил, формули) — лише в «Details». */
+  readonly details: readonly string[];
+  /** Місяці розрахунку пункту. */
+  readonly calcMonths: readonly number[];
+  /**
+   * Технічне розрахунку (формули, коди, кроки, дати джерела) — дані панелі B78, ЛИШЕ цієї причини, по місяцях; показ —
+   * у «Details» і лише з правом `Calculation.View`.
+   */
+  readonly technical: readonly MonthUnmatchedRows[];
+  /** Вид причини розрахунку (`calc`/`source`); інакше `null`. */
+  readonly causeKind: IssueCauseKind | null;
+  /** Таблиця шаблону пункту (`null` — кілька таблиць чи рівень документа) — для e2e й фокусу. */
+  readonly tableDefId: number | null;
+  /** Місяці, яких стосується пункт (документ «рік»); порожньо — період сторінки. */
+  readonly periods: readonly number[];
+  /** Ключі фокусу «!» (рядки цього пункту). */
+  readonly focusKeys: readonly string[];
+  readonly order: number;
+}
+
+export interface DocumentIssues {
+  readonly items: readonly IssueItem[];
+  /** Чи є результат перевірки (інакше аркуші поза змонтованими перевірено не повністю). */
+  readonly checked: boolean;
+}
+
+/** Як назвати рядок і колонку (сторінка знає зрізи в кеші). */
+export interface IssueNames {
+  readonly rowName: (tableInstanceId: number, rowKey: string, rowNumber: number | null) => string;
+  readonly columnName: (tableInstanceId: number, columnCode: string) => string;
+}
+
+/** Правлені після перевірки комірки: `"{tableDefId}|{rowKey}|{columnCode}"` і рядки `"{tableDefId}|{rowKey}|*"`. */
+export type EditedCells = ReadonlySet<string>;
+
+export const editedCellKey = (tableDefId: number, rowKey: string, columnCode: string | null): string =>
+  `${String(tableDefId)}|${rowKey}|${columnCode ?? '*'}`;
+
+export interface IssueSources {
+  readonly tables: readonly DocumentTableDto[];
+  readonly periodKey: number;
+  readonly yearLayout: boolean;
+  /** Зауваження перевірки; `null` — не перевіряли. */
+  readonly messages: readonly ValidationFindingDto[] | null;
+  /** Проблеми розрахунку: місяці (оригінали й кожна копія — окремим записом). */
+  readonly calc: readonly MonthUnmatchedRows[];
+  readonly needsInput: readonly NeedsInputTable[];
+  readonly attention: readonly TableAttention[];
+  readonly edited: EditedCells;
+  readonly names: IssueNames;
+}
+
+/** Правила перевірки, які замінює живий перелік обов'язкових комірок змонтованої таблиці. */
+export const RequiredRules: ReadonlySet<string> = new Set(['ECR-CELL-0422', 'ECR-CALC-0437']);
+/** Помилки формул у результаті перевірки — ті самі комірки, що й у проблемах розрахунку. */
+export const FormulaErrorRule = 'FORMULA-ERROR';
+/** Підсумкова відмова подання з прихованими зауваженнями (`tableDefId` 0) — без місця на екрані. */
+const SubmitBlockedRule = 'ECR-SUB-4221';
+
+/** Порядок розділів: документ, потім (у межах аркуша) обов'язкові, правила, розрахунок, посилання. */
+const KindOrder: Readonly<Record<IssueKind, number>> = { header: 0, source: 1, required: 2, rule: 3, calc: 4, link: 5 };
+
+/** Причини розрахунку, що НЕ є проблемою (довідка). */
+const NotAnIssue: ReadonlySet<IssueCauseKind> = new Set(['inactive']);
+
+interface SheetInfo {
+  readonly key: string;
+  readonly name: string;
+  readonly ordinal: number;
+}
+
+function tableKey(tableCode: string, copy: number | null): string {
+  return copy === null ? tableCode : `${tableCode}#${String(copy)}`;
+}
+
+function tableName(table: DocumentTableDto): string {
+  return localized(table.tableNameL10n) || table.tableCode;
+}
+
+function monthLabel(periodKey: number): string {
+  return formatPeriodKey(periodKey) || String(periodKey);
+}
+
+/** «June 2026», «June, July 2026» — місяці причини. */
+function monthsLabel(months: readonly number[]): string {
+  return namesOf([...new Set(months)].sort((a, b) => a - b).map(monthLabel), 4);
+}
+
+function joinWhere(parts: readonly (string | null | undefined)[]): string {
+  return parts.filter((part): part is string => typeof part === 'string' && part.length > 0).join(' · ');
+}
+
+/**
+ * Модель переліку: пункти, згруповані за аркушем і розділом, однакові причини — один пункт з «N rows».
+ * ⛔ БЕЗПЕКА (P1): пункти лише з таблиць, які сервер віддав у структурі (`tables`), — як і раніше в Issues.
+ */
+export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
+  const { tables, names } = sources;
+  const sheets = new Map<string, SheetInfo>();
+  for (const group of groupBySheet([...tables])) sheets.set(group.key, { key: group.key, name: group.name, ordinal: group.ordinal * 1000 + group.copyOrdinal });
+  const sheetOfTable = (table: DocumentTableDto): SheetInfo => {
+    const key = sheetTabKey(table.sheetCode, copyFieldsOf(table).sheetCopyId);
+    return sheets.get(key) ?? { key, name: localized(table.sheetNameL10n) || table.sheetCode, ordinal: table.sheetOrdinal * 1000 };
+  };
+  const byInstance = new Map(tables.map((table) => [table.tableInstanceId, table]));
+  // Знахідка перевірки адресує таблицю шаблону: оригінал (перевірка — по оригіналах).
+  const byDef = new Map<number, DocumentTableDto>();
+  for (const table of tables) {
+    const known = byDef.get(table.tableDefId);
+    if (known === undefined || ((known.sheetCopyId ?? null) !== null && (table.sheetCopyId ?? null) === null)) byDef.set(table.tableDefId, table);
+  }
+
+  const items: IssueItem[] = [];
+  const order = (sheet: SheetInfo | null, kind: IssueKind, severity: IssueSeverity, table?: DocumentTableDto): number =>
+    (sheet === null ? 0 : 1 + sheet.ordinal) * 1e6 + KindOrder[kind] * 1e5 + (severity === 'error' ? 0 : 5e4) + (table?.tableOrdinal ?? 0);
+
+  // ── 1. Порожні обов'язкові комірки змонтованих сіток (живі) ────────────────────────────────────────────────
+  const liveRequired = new Set<number>();
+  for (const live of sources.needsInput) {
+    if (live.periodKey !== sources.periodKey) continue;
+    const table = byInstance.get(live.tableInstanceId);
+    if (table === undefined) continue;
+    liveRequired.add(table.tableDefId);
+    const sheet = sheetOfTable(table);
+    const groups = new Map<string, { column: string; level: 'block' | 'warn'; why: string; cells: typeof live.cells[number][] }>();
+    for (const cell of live.cells) {
+      // «Missing input» з переліку розрахунку — це пункт розрахунку нижче, а не другий раз тут.
+      if (cell.source === 'calcIssue') continue;
+      const id = `${cell.columnCode}|${cell.level}`;
+      const group = groups.get(id) ?? { column: cell.columnCode, level: cell.level, why: needsInputHint(cell), cells: [] };
+      group.cells.push(cell);
+      groups.set(id, group);
+    }
+    for (const [id, group] of groups) {
+      const column = names.columnName(table.tableInstanceId, group.column);
+      const severity: IssueSeverity = group.level === 'block' ? 'error' : 'warning';
+      const entries = group.cells.map((cell): IssueEntry => ({
+        key: `${String(table.tableInstanceId)}:${cell.rowKey}:${cell.columnCode}`,
+        where: joinWhere([
+          atLineStart(names.rowName(table.tableInstanceId, cell.rowKey, null)),
+          sources.yearLayout && cell.ownerPeriodKey != null ? monthLabel(cell.ownerPeriodKey) : null,
+        ]),
+        text: null,
+        target: { type: 'cell', tableInstanceId: table.tableInstanceId, rowKey: cell.rowKey, columnCode: cell.columnCode },
+        pending: false,
+      }));
+      items.push({
+        id: `required:${String(table.tableInstanceId)}:${id}`,
+        sheetKey: sheet.key,
+        sheetName: sheet.name,
+        kind: 'required',
+        severity,
+        problem: t('inspector.issues.required.problem', { column }),
+        where: joinWhere([tableName(table), column]),
+        why: group.why,
+        count: entries.length,
+        unit: 'cells',
+        atLeast: false,
+        entries,
+        target: entries[0]?.target ?? null,
+        targetLabel: 'goTo',
+        secondary: null,
+        details: [],
+        calcMonths: [],
+        technical: [],
+        causeKind: null,
+        tableDefId: table.tableDefId,
+        periods: sources.yearLayout ? uniqueSorted(group.cells.map((cell) => cell.ownerPeriodKey ?? null)) : [],
+        focusKeys: [],
+        order: order(sheet, 'required', severity, table),
+      });
+    }
+  }
+
+  // ── 2. Зауваження перевірки ──────────────────────────────────────────────────────────────────────────────
+  const findingGroups = new Map<string, { table: DocumentTableDto | null; findings: ValidationFindingDto[] }>();
+  for (const finding of sources.messages ?? []) {
+    if (finding.ruleCode === FormulaErrorRule) continue;
+    if (finding.tableDefId === 0) {
+      if (!isHeaderFinding(finding) && finding.ruleCode !== SubmitBlockedRule) continue;
+      const id = `doc|${finding.ruleCode}|${finding.severity}`;
+      const group = findingGroups.get(id) ?? { table: null, findings: [] };
+      group.findings.push(finding);
+      findingGroups.set(id, group);
+      continue;
+    }
+    // ⛔ Таблиці немає серед видимих — зауваження для цієї людини не існує.
+    const table = byDef.get(finding.tableDefId);
+    if (table === undefined) continue;
+    // Жива модель обов'язкових комірок цієї таблиці вже показує те саме — без застарілої копії.
+    if (RequiredRules.has(finding.ruleCode) && finding.rowKey !== null && liveRequired.has(finding.tableDefId)) continue;
+    const id = `${String(finding.tableDefId)}|${finding.ruleCode}|${finding.columnCode ?? ''}|${finding.severity}`;
+    const group = findingGroups.get(id) ?? { table, findings: [] };
+    group.findings.push(finding);
+    findingGroups.set(id, group);
+  }
+  for (const [id, group] of findingGroups) {
+    const first = group.findings[0]!;
+    const severity: IssueSeverity = first.severity === 'Error' ? 'error' : 'warning';
+    const table = group.table;
+    const header = table === null && isHeaderFinding(first);
+    const sheet = table === null ? null : sheetOfTable(table);
+    const required = RequiredRules.has(first.ruleCode) && first.columnCode !== null;
+    const column = table !== null && first.columnCode !== null ? names.columnName(table.tableInstanceId, first.columnCode) : null;
+    const problem = required && column !== null ? t('inspector.issues.required.problem', { column }) : first.message;
+    const entries = group.findings.map((finding, index): IssueEntry => {
+      const rowKey = finding.rowKey;
+      const pending =
+        table !== null &&
+        rowKey !== null &&
+        (sources.edited.has(editedCellKey(table.tableDefId, rowKey, finding.columnCode)) ||
+          (finding.columnCode === null && sources.edited.has(editedCellKey(table.tableDefId, rowKey, null))));
+      const navigable = finding.tableDefId !== 0 || isHeaderFinding(finding);
+
+      return {
+        key: `${id}#${String(index)}`,
+        where: joinWhere([
+          table === null || rowKey === null ? null : atLineStart(names.rowName(table.tableInstanceId, rowKey, null)),
+          // Колонка — уже в заголовку пункту (пункт — одна колонка).
+          sources.yearLayout && finding.periodKey != null ? monthLabel(finding.periodKey) : null,
+        ]),
+        text: finding.message === problem ? null : finding.message,
+        target: navigable ? { type: 'finding', finding } : null,
+        pending,
+        finding,
+        ...(rowKey === null || table === null ? {} : { focusKey: `finding:${String(finding.tableDefId)}:${rowKey}` }),
+      };
+    });
+    const counted = entries.filter((entry) => !entry.pending);
+    items.push({
+      id: `rule:${id}`,
+      sheetKey: sheet?.key ?? null,
+      sheetName: sheet?.name ?? '',
+      kind: table === null ? 'header' : required ? 'required' : 'rule',
+      severity,
+      problem,
+      where: header
+        ? t('document.header.title')
+        : table === null
+          ? ''
+          : joinWhere([tableName(table), column, sources.yearLayout ? monthsLabel(periodsOf(group.findings)) : null]),
+      why:
+        first.ruleCode === SubmitBlockedRule
+          ? t('inspector.issues.why.hidden')
+          : required && first.ruleCode === 'ECR-CELL-0422'
+            ? t('grid.needsInput.hintTemplate')
+            : severity === 'error'
+              ? t('inspector.issues.why.blocksSubmit')
+              : t('inspector.issues.why.warning'),
+      count: counted.length,
+      unit: table === null || first.rowKey === null ? 'issues' : 'rows',
+      atLeast: false,
+      entries,
+      target: (counted[0] ?? entries[0])?.target ?? null,
+      targetLabel: 'goTo',
+      secondary: null,
+      details: [t('inspector.issues.ruleCode', { code: first.displayCode ?? ruleLabel(first.ruleCode) })],
+      calcMonths: [],
+      technical: [],
+      causeKind: null,
+      tableDefId: table?.tableDefId ?? null,
+      periods: sources.yearLayout ? periodsOf(group.findings) : [],
+      focusKeys: entries.flatMap((entry) => (entry.focusKey === undefined ? [] : [entry.focusKey])),
+      order: order(sheet, table === null ? 'header' : required ? 'required' : 'rule', severity, table ?? undefined),
+    });
+  }
+
+  // ── 3. Проблеми розрахунку ───────────────────────────────────────────────────────────────────────────────
+  interface CalcAcc {
+    sheet: SheetInfo | null;
+    cause: IssueCause;
+    count: number;
+    months: number[];
+    cells: Map<string, { cell: NonNullable<IssueCause['cells']>[number]; month: number }>;
+    subjects: Set<string>;
+    indicators: Set<string>;
+    tables: Set<string>;
+    firstTable: DocumentTableDto | undefined;
+    atLeast: boolean;
+    technical: MonthUnmatchedRows[];
+  }
+  const calc = new Map<string, CalcAcc>();
+  const accumulate = (
+    sheet: SheetInfo | null,
+    cause: IssueCause,
+    month: number,
+    firstTable: DocumentTableDto | undefined,
+    technical: UnmatchedRows,
+    atLeast = false,
+  ): void => {
+    if (NotAnIssue.has(cause.kind)) return;
+    const id = `${sheet?.key ?? 'doc'}|${cause.key}`;
+    const known = calc.get(id);
+    const acc: CalcAcc = known ?? {
+      sheet,
+      cause,
+      count: 0,
+      months: [],
+      cells: new Map(),
+      subjects: new Set(),
+      indicators: new Set(),
+      tables: new Set(),
+      firstTable,
+      atLeast: false,
+      technical: [],
+    };
+    acc.technical.push({ periodKey: month, rows: technical });
+    acc.atLeast ||= atLeast;
+    acc.count += cause.count;
+    acc.months.push(month);
+    for (const cell of cause.cells ?? []) {
+      const key = `${String(month)}|${String(cell.tableInstanceId)}|${cell.rowKey}|${cell.columnCode ?? ''}`;
+      if (!acc.cells.has(key)) acc.cells.set(key, { cell, month });
+    }
+    for (const subject of cause.subjects) acc.subjects.add(subject);
+    for (const indicator of cause.indicators) acc.indicators.add(indicator);
+    for (const name of cause.tables) acc.tables.add(name);
+    calc.set(id, acc);
+  };
+
+  const sheetTables = new Map<string, { sheet: SheetInfo; codes: Set<string>; first: DocumentTableDto }>();
+  for (const table of tables) {
+    const sheet = sheetOfTable(table);
+    const known = sheetTables.get(sheet.key) ?? { sheet, codes: new Set<string>(), first: table };
+    known.codes.add(tableKey(table.tableCode, copyFieldsOf(table).sheetCopyId));
+    sheetTables.set(sheet.key, known);
+  }
+  for (const month of sources.calc) {
+    const rows = month.rows;
+    // Причини джерела — рівня документа-місяця.
+    if ((rows.sourceIssues?.length ?? 0) > 0) {
+      // Технічне причини джерела — лише її рядки (той самий ключ причини, що в `buildIssueCauses`).
+      const byCause = new Map<string, typeof rows.sourceIssues>();
+      for (const issue of rows.sourceIssues ?? []) {
+        const key = buildIssueCauses({ ...emptyRows, sourceIssues: [issue] }, tables)[0]?.key ?? '';
+        byCause.set(key, [...(byCause.get(key) ?? []), issue]);
+      }
+      for (const cause of buildIssueCauses({ ...emptyRows, sourceIssues: rows.sourceIssues ?? [] }, tables)) {
+        accumulate(null, cause, month.periodKey, undefined, { ...emptyRows, sourceIssues: byCause.get(cause.key) ?? [] });
+      }
+    }
+    for (const { sheet, codes, first } of sheetTables.values()) {
+      const own = <T extends { readonly tableCode: string; readonly sheetCopyId?: number | null }>(list: readonly T[]): T[] =>
+        list.filter((item) => codes.has(tableKey(item.tableCode, item.sheetCopyId ?? null)));
+      const sheetRows: UnmatchedRows = {
+        issues: own(rows.issues),
+        hints: own(rows.hints),
+        formulaErrors: own(rows.formulaErrors),
+        finishedAt: null,
+        sourceIssues: [],
+      };
+      if (sheetRows.issues.length === 0 && sheetRows.formulaErrors.length === 0) continue;
+      const truncated = formulaErrorsTruncated(rows);
+      for (const cause of buildIssueCauses(sheetRows, tables)) {
+        accumulate(sheet, cause, month.periodKey, first, causeRows(sheetRows, cause, byInstance), truncated && cause.unit === 'cells');
+      }
+    }
+  }
+  for (const [id, acc] of calc) {
+    const { cause, sheet } = acc;
+    const months = monthsLabel(acc.months);
+    const severity: IssueSeverity =
+      cause.kind === 'formula' || cause.kind === 'hse400' || cause.kind === 'sourceNotApproved' || cause.kind === 'blocked' || cause.kind === 'stepError'
+        ? 'error'
+        : 'warning';
+    const entries = [...acc.cells.values()].map(({ cell, month }): IssueEntry => {
+      const table = byInstance.get(cell.tableInstanceId);
+      return {
+        key: `${String(month)}:${String(cell.tableInstanceId)}:${cell.rowKey}:${cell.columnCode ?? ''}`,
+        where: joinWhere([
+          atLineStart(names.rowName(cell.tableInstanceId, cell.rowKey, cell.rowNumber)),
+          cell.columnCode === null || cause.unit === 'rows' ? null : names.columnName(cell.tableInstanceId, cell.columnCode),
+          acc.tables.size > 1 && table !== undefined ? tableName(table) : null,
+          sources.yearLayout || new Set(acc.months).size > 1 ? monthLabel(month) : null,
+        ]),
+        text: null,
+        target: { type: 'cell', tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey, columnCode: cell.columnCode },
+        pending: false,
+      };
+    });
+    const firstCell: IssueTarget | null = cause.target === null ? (entries[0]?.target ?? null) : { type: 'cell', ...cause.target };
+    const source = cause.source;
+    const sourceTarget: IssueTarget | null =
+      source !== undefined && source.documentId !== null ? { type: 'source', documentId: source.documentId, periodKey: source.periodKey } : null;
+    const target: IssueTarget | null =
+      cause.kind === 'hse400' ? { type: 'hse400', periodKey: Math.min(...acc.months) } : source !== undefined ? sourceTarget : firstCell;
+    const text = calcText(cause.kind, {
+      months,
+      subjects: namesOf([...acc.subjects]),
+      indicators: namesOf([...acc.indicators]),
+      cause: cause.kind === 'formula' ? calcErrorCause(cause.errorCode ?? '') : '',
+      changedData: (source?.sourceChangedAt ?? null) !== null,
+    });
+    const tableNames = [...acc.tables];
+    items.push({
+      id: `calc:${id}`,
+      sheetKey: sheet?.key ?? null,
+      sheetName: sheet?.name ?? '',
+      kind: sheet === null ? 'source' : 'calc',
+      severity,
+      problem: text.problem,
+      where:
+        sheet === null
+          ? joinWhere([source?.label ?? t('inspector.issues.calc.sourceHidden'), months])
+          : joinWhere([tableNames.length === 1 ? tableNames[0]!.split(' · ').slice(-1)[0] : t('inspector.issues.tables', { count: tableNames.length }), months]),
+      why: text.why,
+      count: acc.count,
+      unit: cause.unit,
+      atLeast: acc.atLeast,
+      entries,
+      target,
+      targetLabel: cause.kind === 'hse400' || sourceTarget !== null ? 'openHse400' : 'goTo',
+      secondary: cause.kind === 'hse400' ? firstCell : null,
+      details: [
+        ...(cause.errorCode === null ? [] : [t('inspector.issues.errorCode', { code: cause.errorCode })]),
+        ...(tableNames.length > 1 ? [tableNames.join(', ')] : []),
+      ],
+      calcMonths: [...new Set(acc.months)].sort((a, b) => a - b),
+      technical: acc.technical,
+      causeKind: cause.kind,
+      tableDefId: acc.tables.size === 1 ? (acc.firstTable?.tableDefId ?? null) : null,
+      periods: sources.yearLayout ? [...new Set(acc.months)].sort((a, b) => a - b) : [],
+      focusKeys: [],
+      order: order(sheet, sheet === null ? 'source' : 'calc', severity, acc.firstTable),
+    });
+  }
+
+  // ── 4. Рядки з утраченим посиланням (сітки) ──────────────────────────────────────────────────────────────
+  for (const table of sources.attention) {
+    if (table.periodKey !== sources.periodKey) continue;
+    // ✎ F13-p210: попередження перевірки на рядку — уже пункт перевірки вище.
+    const rows = table.rows.filter((row) => row.severity !== 'Warning');
+    const dto = byInstance.get(table.tableInstanceId);
+    if (rows.length === 0 || dto === undefined) continue;
+    const sheet = sheetOfTable(dto);
+    const entries = rows.map((row): IssueEntry => ({
+      key: row.key,
+      where: atLineStart(row.rowLabel || rowKeyText(row.rowKey, row.rowOrdinal)),
+      text: row.reason,
+      target: { type: 'cell', tableInstanceId: table.tableInstanceId, rowKey: row.rowKey, columnCode: null },
+      pending: false,
+      focusKey: row.key,
+    }));
+    items.push({
+      id: `link:${String(table.tableInstanceId)}`,
+      sheetKey: sheet.key,
+      sheetName: sheet.name,
+      kind: 'link',
+      severity: 'error',
+      problem: t('inspector.issues.link.problem'),
+      where: tableName(dto),
+      why: rows.length === 1 ? rows[0]!.reason : t('inspector.issues.link.why'),
+      count: entries.length,
+      unit: 'rows',
+      atLeast: false,
+      entries,
+      target: entries[0]?.target ?? null,
+      targetLabel: 'goTo',
+      secondary: null,
+      details: [],
+      calcMonths: [],
+      technical: [],
+      causeKind: null,
+      tableDefId: dto.tableDefId,
+      periods: [],
+      focusKeys: entries.map((entry) => entry.key),
+      order: order(sheet, 'link', 'error', dto),
+    });
+  }
+
+  items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
+
+  // Одне місце — розгортати нічого: рядок (і колонку) називає сам пункт.
+  const located = items.map((item) => {
+    const only = item.entries.length === 1 ? item.entries[0] : undefined;
+    return only === undefined || only.where.length === 0 ? item : { ...item, where: joinWhere([item.where, only.where]) };
+  });
+
+  return { items: located, checked: sources.messages !== null };
+}
+
+/** Місяці зауважень (рік — `periodKey` прогону), без повторів, за зростанням. */
+function periodsOf(findings: readonly ValidationFindingDto[]): number[] {
+  return uniqueSorted(findings.map((finding) => finding.periodKey ?? null));
+}
+
+function uniqueSorted(values: readonly (number | null)[]): number[] {
+  return [...new Set(values.filter((value): value is number => value !== null))].sort((a, b) => a - b);
+}
+
+/**
+ * Рядки панелі B78 лише ОДНІЄЇ причини: її комірки помилок формул (причини «формула», HSE400, «не оновлено») або її
+ * рядки (причини рядків) — щоб «Details» пункту показував формули, коди й кроки саме цього, а не всього місяця.
+ */
+function causeRows(rows: UnmatchedRows, cause: IssueCause, byInstance: ReadonlyMap<number, DocumentTableDto>): UnmatchedRows {
+  const cells = new Set<string>();
+  const rowsOf = new Set<string>();
+  for (const cell of cause.cells ?? []) {
+    const table = byInstance.get(cell.tableInstanceId);
+    if (table === undefined) continue;
+    const key = tableKey(table.tableCode, table.sheetCopyId ?? null);
+    cells.add(`${key}|${cell.rowKey}|${cell.columnCode ?? ''}`);
+    rowsOf.add(`${key}|${cell.rowKey}`);
+  }
+  const cellsKind = cause.unit === 'cells';
+
+  return {
+    ...rows,
+    formulaErrors: cellsKind
+      ? rows.formulaErrors.filter((error) => cells.has(`${tableKey(error.tableCode, error.sheetCopyId ?? null)}|${error.rowKey}|${error.columnCode}`))
+      : [],
+    formulaErrorTotal: 0,
+    truncatedFormulaErrors: false,
+    issues: cellsKind ? [] : rows.issues.filter((issue) => rowsOf.has(`${tableKey(issue.tableCode, issue.sheetCopyId ?? null)}|${issue.rowKey}`)),
+    sourceIssues: [],
+  };
+}
+
+const emptyRows: UnmatchedRows = { issues: [], hints: [], formulaErrors: [], finishedAt: null, sourceIssues: [] };
+
+/** ЩО і ЧОМУ причини розрахунку — ключі літералами (сторож каталогу). */
+function calcText(
+  kind: IssueCauseKind,
+  params: { months: string; subjects: string; indicators: string; cause: string; changedData: boolean },
+): { problem: string; why: string } {
+  switch (kind) {
+    case 'sourceNotApproved':
+      return { problem: t('inspector.issues.calc.sourceNotApproved.problem', { months: params.months }), why: t('inspector.issues.calc.sourceNotApproved.why') };
+    case 'sourceChanged':
+      return params.changedData
+        ? { problem: t('inspector.issues.calc.sourceChangedData.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') }
+        : { problem: t('inspector.issues.calc.sourceChanged.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') };
+    case 'sourceOther':
+      return { problem: t('inspector.issues.calc.sourceOther.problem', { months: params.months }), why: t('inspector.issues.calc.sourceOther.why') };
+    case 'hse400':
+      return {
+        problem: t('inspector.issues.calc.hse400.problem', { months: params.months }),
+        why: params.subjects.length > 0 ? t('inspector.issues.calc.hse400.whyFuels', { fuels: params.subjects }) : t('inspector.issues.calc.hse400.why'),
+      };
+    case 'formula':
+      return {
+        problem: t('inspector.issues.calc.formula.problem', { cause: params.cause }),
+        why: params.indicators.length > 0 ? t('inspector.issues.calc.formula.whyIndicators', { indicators: params.indicators }) : t('inspector.issues.calc.formula.why'),
+      };
+    case 'blocked':
+      return { problem: t('inspector.issues.calc.blocked.problem'), why: t('inspector.issues.calc.blocked.why') };
+    case 'missingInputs':
+      return {
+        problem: t('inspector.issues.calc.missingInputs.problem'),
+        why: params.indicators.length > 0 ? t('inspector.issues.calc.missingInputs.whyColumns', { columns: params.indicators }) : t('inspector.issues.calc.missingInputs.why'),
+      };
+    case 'rejected':
+      return { problem: t('inspector.issues.calc.rejected.problem'), why: t('inspector.issues.calc.rejected.why') };
+    case 'unmatched':
+      return { problem: t('inspector.issues.calc.unmatched.problem'), why: t('inspector.issues.calc.unmatched.why') };
+    case 'stepError':
+      return { problem: t('inspector.issues.calc.stepError.problem'), why: t('inspector.issues.calc.stepError.why') };
+    case 'inactive':
+      return { problem: '', why: '' };
+  }
+}
+
+/** Лічильники: для аркуша (його пункти + рівня документа) і для документа. */
+export interface IssueTotals {
+  readonly sheet: number;
+  readonly document: number;
+  readonly sheetErrors: number;
+  readonly documentErrors: number;
+}
+
+export function issueTotals(issues: DocumentIssues, activeSheet: string | null): IssueTotals {
+  let sheet = 0;
+  let document = 0;
+  let sheetErrors = 0;
+  let documentErrors = 0;
+  for (const item of issues.items) {
+    document += item.count;
+    if (item.severity === 'error') documentErrors += item.count;
+    if (item.sheetKey === null || item.sheetKey === activeSheet) {
+      sheet += item.count;
+      if (item.severity === 'error') sheetErrors += item.count;
+    }
+  }
+
+  return { sheet, document, sheetErrors, documentErrors };
+}
