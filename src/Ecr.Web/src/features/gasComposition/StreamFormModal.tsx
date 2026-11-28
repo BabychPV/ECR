@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
-import { createStream, updateStream, type GasChangeResult, type GasStreamDetail } from './api';
+import { createStream, streamNumber, updateStream, type GasChangeResult, type GasStreamDetail } from './api';
 
 interface Props {
   /** `null` — закрито; `'new'` — новий потік; потік — правка. */
@@ -25,7 +25,7 @@ export function StreamFormModal({ target, onClose, onSaved }: Props): JSX.Elemen
 function Form({ target, onClose, onSaved }: Props & { readonly target: GasStreamDetail | 'new' }): JSX.Element {
   const existing = target === 'new' ? undefined : target;
   const [name, setName] = useState(existing?.name ?? '');
-  const [number, setNumber] = useState(existing?.number ?? '');
+  const [number, setNumber] = useState(streamNumber(existing?.number) ?? '');
   const [onshore, setOnshore] = useState(existing?.isOnshore ?? true);
   const [sour, setSour] = useState(existing?.isSour ?? false);
   const [hmb, setHmb] = useState(existing?.isHmb ?? false);

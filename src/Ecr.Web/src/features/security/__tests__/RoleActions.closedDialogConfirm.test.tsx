@@ -151,7 +151,7 @@ describe('B145: видалення ролі — діалог, що закрив�
     // Сервер видалив, перелік перечитано: панель показує іншу роль, діалог закрито, зайнятість знято.
     respond?.();
     await waitFor(() => {
-      expect(shownRole()).toBe('NightShift');
+      expect(shownRole()).toBe('Night shift');
       expect(confirm).toHaveProperty('disabled', false);
       expect(screen.queryByRole('dialog')).toBeNull();
     });
@@ -183,12 +183,12 @@ describe('B145: видалення ролі — діалог, що закрив�
     roles = [NightShift];
     await client.invalidateQueries({ queryKey: ['roles'] });
     await waitFor(() => {
-      expect(shownRole()).toBe('NightShift');
+      expect(shownRole()).toBe('Night shift');
     });
 
     // Діалог далі питає про ту роль, для якої його відкрили, — і видаляє саме її.
     expect(dialog.textContent).toContain('Twin');
-    expect(dialog.textContent).not.toContain('NightShift');
+    expect(dialog.textContent).not.toContain('Night shift');
     fireEvent.click(confirm);
     await waitFor(() => {
       expect(sent).toHaveLength(1);

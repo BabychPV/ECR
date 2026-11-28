@@ -1,5 +1,5 @@
 import { lazy, Suspense, useMemo, useState, type JSX } from 'react';
-import { Anchor, Badge, Button, Group, Modal, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Anchor, Badge, Button, Group, Modal, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
@@ -8,7 +8,7 @@ import type { UnitRef } from '@/api/types';
 import { createUnit, deleteUnit, unitReferences, unitUsage } from '@/features/units/api';
 import { UnitEditModal } from '@/features/units/UnitEditModal';
 import { UsageKindLabel } from '@/features/usage/UsageKindLabel';
-import { decimalEquals, formatDecimal, normalizeDecimal } from '@/shared/format';
+import { decimalEquals, formatDecimal, formatDecimalReadable, normalizeDecimal } from '@/shared/format';
 import { can, useSession } from '@/shared/session/useSession';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
@@ -20,9 +20,9 @@ import { TwoLine } from '@/shared/ui/TwoLine';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
-import { localized } from '@/shared/i18n/localized';
 import { problemText } from '@/shared/ui/problemText';
 import { dimensionLabel } from '@/features/units/dimensionLabel';
+import { derivedBaseSymbol, unitName, unitSymbol } from '@/features/units/unitFormat';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 
 /*
@@ -37,21 +37,17 @@ export function unitPanelId(unitId: number): string {
   return `unit-${String(unitId)}`;
 }
 
+/** Значущих цифр множника в переліку; повне значення — у підказці. */
+const MultiplierSignificantDigits = 10;
+
 /** Показник смуги, що фільтрує: одиниці зі зсувом (температура). */
 const OffsetStat = 'offset';
 
 /** Показник смуги, що фільтрує: одиниці, яких не тримає жодна колонка чи поле. */
 const UnusedStat = 'unused';
 
-/**
- * Що людина бачить як одиницю: позначення мовою інтерфейсу (`°C`, `m³`), а не код (`degC`, `m3`).
- *
- * ⚠ `symbolL10n` у `UnitRef` — з UI-21 (41c0fbd5); старий сервер чи дублер без нього — код, щоб
- * рядок не лишився порожнім. Макет: колонка «Unit» = `twoLine(symbol, name)`.
- */
-export function unitSymbol(unit: UnitRef): string {
-  return localized({ values: unit.symbolL10n ?? {} }) || unit.code;
-}
+/** Позначення одиниці — див. `unitFormat.ts` (раніше жило тут; ім'я лишається експортом сторінки). */
+export { unitSymbol };
 
 /**
  * Базова одиниця кожної розмірності.
@@ -309,7 +305,7 @@ export function UnitsPage(): JSX.Element {
               {unitSymbol(unit)}
             </Anchor>
           }
-          secondary={localized({ values: unit.nameL10n ?? {} }) || undefined}
+          secondary={unitName(unit)}
         />
       ),
     },
@@ -330,23 +326,43 @@ export function UnitsPage(): JSX.Element {
       // множник решти — це множник ДО НЕЇ.
       key: 'base',
       label: t('units.baseUnit'),
-      sortValue: (unit) => bases.get(unit.dimensionId) ?? null,
-      render: (unit) =>
-        bases.get(unit.dimensionId) === unit.code ? (
+      sortValue: (unit) => derivedBaseSymbol(unit, byCode, bases)?.symbol ?? bases.get(unit.dimensionId) ?? null,
+      render: (unit) => {
+        // ⛔ AC-23: у похідних розмірностей (маса/час…) бази в каталозі немає — колонка була порожньою; тут вона
+        // складається з бази чисельника й бази знаменника (`g_per_s` → `kg/s`).
+        const derived = derivedBaseSymbol(unit, byCode, bases);
+        if (derived !== null && !derived.isSelf) return derived.symbol;
+
+        return derived?.isSelf === true || bases.get(unit.dimensionId) === unit.code ? (
           // ⚠ Макет: приглушене слово («is the base»), а не капітельний бейдж «BASE» (звірка
           // batch-4 з макетом, п.19): це не стан, а відповідь на питання колонки.
           <Text span size="sm" c="dimmed" data-unit-base="">
             {t('units.base')}
           </Text>
         ) : (
-          baseSymbol(unit.dimensionId)
-        ),
+          (baseSymbol(unit.dimensionId) ?? derived?.symbol ?? null)
+        );
+      },
     },
     {
       key: 'factorToBase',
       label: t('units.factor'),
       num: true,
-      render: (unit) => formatDecimal(unit.factorToBase) ?? unit.factorToBase,
+      // ⛔ AC-23: `0.016666666666666667` у клітинці — шум; 10 значущих цифр, повне значення — у підказці.
+      render: (unit) => {
+        const readable = formatDecimalReadable(unit.factorToBase, MultiplierSignificantDigits, undefined, 'always');
+        if (readable === null) return unit.factorToBase;
+
+        return readable.rounded ? (
+          <Tooltip label={readable.exact} withArrow>
+            <Text span size="sm" data-factor-rounded="">
+              {readable.text}
+            </Text>
+          </Tooltip>
+        ) : (
+          readable.text
+        );
+      },
     },
     {
       key: 'offsetToBase',

@@ -714,6 +714,26 @@ WHEN NOT MATCHED THEN INSERT (Code, NameL10n, IsBuiltIn)
      VALUES (s.Code, s.NameL10n, 1);
 GO
 
+-- LUX AC-24: вбудовані ролі без перекладу мали назву = код (`{"en":"DataEntry"}`), поруч із «Report viewer». Тепер у всіх
+-- вбудованих ролей людська назва en/ru/kz. ⚠ Лише поки назва ще заводська (дорівнює коду або en-назві ReportViewer):
+-- перейменування адміністратором не чіпається. Код ролі не змінюється.
+UPDATE r SET NameL10n = s.NameL10n
+  FROM sec.Role r
+  JOIN (VALUES
+    (N'SystemAdministrator',    N'{"en":"System administrator","ru":"Системный администратор","kz":"Жүйе әкімшісі"}'),
+    (N'TemplateAdministrator',  N'{"en":"Template administrator","ru":"Администратор шаблонов","kz":"Үлгілер әкімшісі"}'),
+    (N'PeriodAdministrator',    N'{"en":"Period administrator","ru":"Администратор периодов","kz":"Кезеңдер әкімшісі"}'),
+    (N'DataEntry',              N'{"en":"Data entry","ru":"Ввод данных","kz":"Деректерді енгізу"}'),
+    (N'Approver',               N'{"en":"Approver","ru":"Согласующий","kz":"Келісуші"}'),
+    (N'Viewer',                 N'{"en":"Viewer","ru":"Наблюдатель","kz":"Бақылаушы"}'),
+    (N'Auditor',                N'{"en":"Auditor","ru":"Аудитор","kz":"Аудитор"}'),
+    (N'BootstrapAdministrator', N'{"en":"Bootstrap administrator","ru":"Администратор первичной настройки","kz":"Бастапқы баптау әкімшісі"}'),
+    (N'ReportViewer',           N'{"en":"Report viewer","ru":"Просмотр отчётов","kz":"Есептерді қарау"}')
+  ) AS s (Code, NameL10n) ON s.Code = r.Code
+ WHERE r.IsBuiltIn = 1
+   AND (r.NameL10n = N'{"en":"' + r.Code + N'"}' OR (r.Code = N'ReportViewer' AND r.NameL10n = N'{"en":"Report viewer"}'));
+GO
+
 MERGE sec.RolePermission AS t
 USING (
     SELECT r.Id AS RoleId, p.Code AS PermissionCode

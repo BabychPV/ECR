@@ -108,8 +108,8 @@ describe('UserAccessEditor: сплила строкова роль (P1 08.11)', 
 
     const row = await expiredRow('LandRestricted');
     expect(within(row).getByText(/^⟦security\.roleExpiredOn \(date=/)).toBeTruthy();
-    expect(within(row).getByText(/^⟦security\.roleExpiredReassign \(role=LandRestricted, date=/)).toBeTruthy();
-    expect(within(row).getByRole('button', { name: '⟦security.reassignRoleNamed (role=LandRestricted)⟧' })).toBeTruthy();
+    expect(within(row).getByText(/^⟦security\.roleExpiredReassign \(role=Land restricted, date=/)).toBeTruthy();
+    expect(within(row).getByRole('button', { name: '⟦security.reassignRoleNamed (role=Land restricted)⟧' })).toBeTruthy();
   });
 
   it('re-assign додає роль у набір, і Save шле її в PUT …/roles', async () => {
@@ -120,10 +120,10 @@ describe('UserAccessEditor: сплила строкова роль (P1 08.11)', 
     show();
 
     const row = await expiredRow('LandRestricted');
-    fireEvent.click(within(row).getByRole('button', { name: '⟦security.reassignRoleNamed (role=LandRestricted)⟧' }));
+    fireEvent.click(within(row).getByRole('button', { name: '⟦security.reassignRoleNamed (role=Land restricted)⟧' }));
 
     // Після натиску — «буде призначено знову при збереженні», кнопки вже немає.
-    await waitFor(() => expect(within(row).getByText(/^⟦security\.roleReassignPending \(role=LandRestricted, date=/)).toBeTruthy());
+    await waitFor(() => expect(within(row).getByText(/^⟦security\.roleReassignPending \(role=Land restricted, date=/)).toBeTruthy());
     expect(within(row).queryByRole('button')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '⟦common.save⟧' }));

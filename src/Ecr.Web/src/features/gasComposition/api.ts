@@ -60,6 +60,15 @@ export const startImport = (): Promise<{ jobId: string }> => apiEnqueue('/api/v1
  * Σ мол.% для показу (індикатор, «Σ = 99.98 %»), з точністю до 1e-9. ⚠ Самі значення на дроті — рядки `decimal`
  * повної точності (`DecimalAsStringJsonConverter`); їх клієнт шле назад як є, а Σ, що вирішує, рахує сервер.
  */
+/**
+ * Номер потоку для показу: літерал «NULL» (так його лишив імпорт із FLERT) і порожній текст — це «номера немає».
+ * ⚠ Захист на показі; джерело виправлено в імпортері (`FlertCompositionMapping.NullIfBlankOrNullLiteral`).
+ */
+export function streamNumber(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed === undefined || trimmed.length === 0 || trimmed.toUpperCase() === 'NULL' ? null : trimmed;
+}
+
 export function sumOf(values: readonly { molPct: string | number }[]): number {
   return Math.round(values.reduce((total, value) => total + Number(value.molPct), 0) * 1e9) / 1e9;
 }

@@ -12,6 +12,7 @@ import {
   lastMonthOf,
   monthOf,
   renameCase,
+  streamNumber,
   type GasCase,
   type GasChangeResult,
   type GasComponent,
@@ -79,7 +80,7 @@ export default function StreamDetailBody({ stream, components, onChanged }: Prop
       <KeyValue
         items={[
           { label: t('gasComposition.detail.streamId'), value: String(stream.streamId), mono: true },
-          { label: t('gasComposition.col.number'), value: stream.number ?? '—' },
+          { label: t('gasComposition.col.number'), value: streamNumber(stream.number) ?? '—' },
           {
             label: t('gasComposition.location'),
             value: stream.isOnshore ? t('gasComposition.onshore') : t('gasComposition.offshore'),
