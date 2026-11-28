@@ -451,6 +451,11 @@ public static class JobListKinds
 /// </param>
 /// <param name="QueuePosition">✎ PERF-10: місце в черзі перерахунку (як <see cref="JobStatus.QueuePosition"/>).</param>
 /// <param name="EstimatedStartAt">✎ PERF-10: орієнтовний старт (як <see cref="JobStatus.EstimatedStartAt"/>).</param>
+/// <param name="DocumentKey">
+/// ✎ AC-7: бізнес-ключ документа задачі (<c>doc.Document.BusinessKey</c>) — «Мої задачі» називають документ так само,
+/// як перелік документів, а не «Document 96»; <c>null</c> — не документна задача або документ видалено.
+/// </param>
+/// <param name="DocumentNameL10n">✎ AC-7: людська назва того самого документа; <c>null</c> — не задана.</param>
 public sealed record JobSummary(
     string JobId,
     string JobCode,
@@ -474,7 +479,9 @@ public sealed record JobSummary(
     string? FanOutParentJobId = null,
     FanOutStatus? FanOut = null,
     int? QueuePosition = null,
-    DateTime? EstimatedStartAt = null);
+    DateTime? EstimatedStartAt = null,
+    string? DocumentKey = null,
+    Ecr.Domain.ValueObjects.LocalizedText? DocumentNameL10n = null);
 
 /// <summary>Лічильники черги фонових задач.</summary>
 /// <param name="Running">Скільки задач зараз виконується (усі, без вікна).</param>

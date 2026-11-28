@@ -11,7 +11,15 @@ import { projectsQuery } from '@/features/projects/allProjects';
 import { isProjectRecalculation, progressOf, projectRecalcTitle, recalcProgressText } from '@/features/recalc/recalcProgress';
 import { permissionLabel } from '@/features/security/permissionLabel';
 import { useJobsSummary } from '@/features/jobs/useJobsSummary';
-import { ForeignJobPermission, JobAttempt, JobResultLink, JobRetry, isOwnJobOf, jobAuthor } from '@/features/jobs/JobFacts';
+import {
+  ForeignJobPermission,
+  JobAttempt,
+  JobResultLink,
+  JobRetry,
+  isOwnJobOf,
+  jobAuthor,
+  jobDocumentName,
+} from '@/features/jobs/JobFacts';
 import { badgeStateOf } from '@/features/workflow/jobFollow';
 import { humanizeJobId, jobKindLabel, rawJobId } from '@/features/workflow/jobLabel';
 import { formatDecimal } from '@/shared/format';
@@ -77,6 +85,7 @@ function stateOptions(): readonly FilterOption[] {
     { value: 'Failed', label: t(statusKey('job', 'Failed')) },
     { value: 'Succeeded', label: t(statusKey('job', 'Succeeded')) },
     { value: 'SucceededWithErrors', label: t(statusKey('job', 'SucceededWithErrors')) },
+    { value: 'SucceededWithIssues', label: t(statusKey('job', 'SucceededWithIssues')) },
     { value: 'FannedOut', label: t(statusKey('job', 'FannedOut')) },
     { value: 'Cancelled', label: t(statusKey('job', 'Cancelled')) },
   ];
@@ -89,6 +98,8 @@ function searchText(job: JobSummary): string {
     humanizeJobId(job.jobId),
     job.jobId,
     jobAuthor(job.createdByDisplayName),
+    // ✎ AC-7: і ім'я документа, і «Document N» — шукати можна за будь-яким.
+    jobDocumentName(job) ?? '',
     job.documentId === null || job.documentId === undefined ? '' : t('jobs.openDocument', { id: job.documentId }),
     job.message ?? '',
   ]
@@ -265,9 +276,8 @@ export function JobsPage(): JSX.Element {
       render: (job) => {
         const target = [
           job.projectCode ?? '',
-          job.documentId === null || job.documentId === undefined
-            ? ''
-            : t('jobs.openDocument', { id: job.documentId }),
+          // ✎ AC-7: ім'я документа (як у переліку документів), а не «Document 96».
+          jobDocumentName(job) ?? '',
           // ✎ a5: дитина розкладу названа частиною перерахунку проєкту; батько — з лічильниками дітей.
           job.fanOutParentJobId === null || job.fanOutParentJobId === undefined ? '' : t('jobs.partOfProjectRecalc'),
           // ⚠ Лише батько РОЗКЛАДУ (є лічильники дітей); старий перерахунок без дітей лишає своє повідомлення.
@@ -447,7 +457,8 @@ export function JobsPage(): JSX.Element {
                   <>
                     {documentId !== null && (
                       <Button component={Link} to={documentHrefOf(documentId)} variant="default" mr="auto">
-                        {t('jobs.openDocument', { id: documentId })}
+                        {(summary === undefined ? null : jobDocumentName({ ...summary, documentId })) ??
+                          t('jobs.openDocument', { id: documentId })}
                       </Button>
                     )}
                     <JobResultLink resultUrl={resultUrl} />

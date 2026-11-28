@@ -13531,6 +13531,24 @@
               "integer"
             ]
           },
+          "documentKey": {
+            "description": "✎ AC-7: бізнес-ключ документа задачі (`doc.Document.BusinessKey`) — «Мої задачі» називають документ так само,\nяк перелік документів, а не «Document 96»; `null` — не документна задача або документ видалено.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "✎ AC-7: людська назва того самого документа; `null` — не задана."
+              }
+            ]
+          },
           "effectiveState": {
             "description": "Похідний стан для оператора (`SucceededWithErrors` — дайджест сповіщень без\nжодної відправки, `JobCompletionWarning`); `null` — як `State`.",
             "type": [

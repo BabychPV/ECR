@@ -2,6 +2,7 @@ import { lazy, Suspense, type JSX } from 'react';
 import { Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { t } from '@/shared/i18n';
+import { localized, type LocalizedText } from '@/shared/i18n/localized';
 import { useRestartJob } from './api';
 
 /*
@@ -98,27 +99,58 @@ export function JobFailure({
   );
 }
 
+/** Поля задачі, з яких складається ім'я її документа (`JobSummary`; `JobStatus` назви не несе). */
+export interface JobDocumentFields {
+  readonly documentId?: number | null | undefined;
+  readonly documentKey?: string | null | undefined;
+  readonly documentNameL10n?: LocalizedText | null | undefined;
+}
+
+/**
+ * ✎ AC-7: ім'я документа задачі — так само, як у переліку документів: людська назва, інакше бізнес-ключ.
+ * «Document 96» (`jobs.openDocument`) лишається лише запасним варіантом: старий сервер або видалений документ.
+ * `null` — задача не документна.
+ */
+export function jobDocumentName(job: JobDocumentFields): string | null {
+  if (job.documentId === null || job.documentId === undefined) return null;
+
+  const name = localized(job.documentNameL10n);
+  if (name.length > 0) return name;
+
+  const key = job.documentKey ?? '';
+
+  return key.length > 0 ? key : t('jobs.openDocument', { id: job.documentId });
+}
+
 /**
  * Посилання на документ задачі.
  *
  * ⛔ Адресу будує викликач (шар `pages`): `features` не імпортують `app`, тож
  * реєстр маршрутів сюди не доходить — лише функція id → адреса.
+ *
+ * ✎ AC-7: підпис — ім'я документа (`jobDocumentName`), перед ним код проєкту, коли він відомий
+ * («LAND-TEST · P1-V9-0001»), а не «Document 96».
  */
 export function JobDocumentLink({
-  documentId,
+  job,
+  projectCode,
   documentHrefOf,
   onNavigate,
 }: {
-  readonly documentId?: number | null | undefined;
+  readonly job: JobDocumentFields;
+  readonly projectCode?: string | null | undefined;
   readonly documentHrefOf: (id: number) => string;
   /** Перехід на документ (шухляда «My tasks» закривається). */
   readonly onNavigate?: (() => void) | undefined;
 }): JSX.Element | null {
-  if (documentId === null || documentId === undefined) return null;
+  const name = jobDocumentName(job);
+  if (name === null || job.documentId === null || job.documentId === undefined) return null;
+
+  const label = projectCode === null || projectCode === undefined || projectCode === '' ? name : `${projectCode} · ${name}`;
 
   return (
-    <Anchor component={Link} to={documentHrefOf(documentId)} size="xs" onClick={onNavigate}>
-      {t('jobs.openDocument', { id: documentId })}
+    <Anchor component={Link} to={documentHrefOf(job.documentId)} size="xs" onClick={onNavigate} data-job-document="">
+      {label}
     </Anchor>
   );
 }

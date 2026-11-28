@@ -47,6 +47,11 @@ const ReturnedSheetsSection = lazy(async () => ({
   default: (await import('./ReturnedSheetsSection')).ReturnedSheetsSection,
 }));
 
+// ✎ AC-22: дозволи, що закінчуються, - окремий чанк (модель переліку дозволів потрібна лише відкритій шухляді).
+const ExpiringPermitsSection = lazy(async () => ({
+  default: (await import('./ExpiringPermitsSection')).ExpiringPermitsSection,
+}));
+
 const EditAssignmentsSection = lazy(async () => ({
   default: (await import('./EditAssignmentsSection')).EditAssignmentsSection,
 }));
@@ -183,6 +188,9 @@ export function MyTasksLauncher(): JSX.Element {
                 </Suspense>
                 <Suspense fallback={null}>
                   <StaleDocumentsSection opened={opened} onNavigate={() => setOpened(false)} />
+                </Suspense>
+                <Suspense fallback={null}>
+                  <ExpiringPermitsSection opened={opened} onNavigate={() => setOpened(false)} />
                 </Suspense>
               </>
             }
