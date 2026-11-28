@@ -11,12 +11,11 @@ import {
   monthList,
   nextLock,
   projectMonthsState,
-  yearlyCloseDate,
   type ProjectSummary,
 } from '@/features/projects/projectYear';
 import { useOpenerFocusReturn } from '@/features/projects/useOpenerFocusReturn';
 import { projectTabPath } from '@/features/projects/projectPaths';
-import { formatDate, formatPeriodKey } from '@/shared/format';
+import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { siteMomentText } from '@/shared/siteMoment';
@@ -85,12 +84,9 @@ function ClosesCell({ row }: { readonly row: Row }): JSX.Element | null {
     );
   }
 
-  // ✎ AC-4: річний проєкт — дата з налаштування року (кінець року + річний пільговий строк), не `endsAt` місяця.
-  const yearly = yearlyCloseDate(row.calendar, next);
-
   return (
     <TwoLine
-      primary={yearly === null ? (siteMomentText(lockMoment(next), row.calendar.timeZoneId, true) ?? '') : formatDate(yearly)}
+      primary={siteMomentText(lockMoment(next), row.calendar.timeZoneId, true) ?? ''}
       secondary={t('projects.closes.locks', { month: formatPeriodKey(next.periodKey, row.calendar.periodKind) })}
     />
   );

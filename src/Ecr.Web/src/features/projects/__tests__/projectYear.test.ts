@@ -8,7 +8,6 @@ import {
   monthList,
   nextLock,
   projectMonthsState,
-  yearlyCloseDate,
   yearsWithProjects,
 } from '@/features/projects/projectYear';
 
@@ -91,17 +90,10 @@ describe('projectYear', () => {
     expect(lockMoment(calendar.periods[3]!)).toBe('2026-12-25T00:00:00Z');
     expect(nextLock({ periods: [p(1, 'Closed')] })).toBeNull();
   });
-  it('AC-4: річний проєкт — «2026», а не «Jan 2026»; дата закриття = кінець року + річний пільговий строк, не endsAt', () => {
+  it('AC-4: річний проєкт — «2026», а не «Jan 2026»; дата закриття — та, що й у рушія (endsAt)', () => {
     const yearly = { periods: [p(1, 'Open', { endsAt: '2029-06-18T00:00:00Z' })] };
     // Мутація «без kind» повертає «Jan 2026».
     expect(monthList(yearly.periods, 'Yearly')).toBe('2026');
     expect(monthList([p(1, 'Open')])).toBe('Jan 2026');
-
-    const calendar = { periodKind: 'Yearly', policy: { yearGraceOffsetDays: 45 } } as Pick<PeriodCalendarDto, 'periodKind' | 'policy'>;
-    const date = yearlyCloseDate(calendar, { periodEnd: '2026-12-31' });
-    // Мутація «endsAt» дала б 2029. 31.12.2026 + 45 діб = 14.02.2027.
-    expect(date).toEqual(new Date(2027, 1, 14));
-    // Не річний проєкт — null (беремо lockMoment).
-    expect(yearlyCloseDate({ ...calendar, periodKind: 'Monthly' }, { periodEnd: '2026-12-31' })).toBeNull();
   });
 });
