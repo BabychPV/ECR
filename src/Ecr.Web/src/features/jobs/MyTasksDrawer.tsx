@@ -1,6 +1,7 @@
 import { useState, type JSX, type ReactNode } from 'react';
 import { Anchor, Card, Drawer, Group, Progress, Stack, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import type { JobSummary } from '@/api/types';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
@@ -12,7 +13,7 @@ import { RecalcFailedDocuments } from '@/features/recalc/RecalcFailedDocuments';
 import { isProjectRecalculation, isRecalcActive, progressOf, recalcProgressText } from '@/features/recalc/recalcProgress';
 import { JobAttempt, JobDocumentLink, JobFailure, JobResultLink, JobRetry } from './JobFacts';
 import { queueText } from './queueEta';
-import { isActiveJob, isShownInMyTasks, myTaskMessage } from './myTasks';
+import { isActiveJob, isShownInMyTasks, myTaskIssuesHref, myTaskMessage } from './myTasks';
 import { MyTasksSection } from './MyTasksSection';
 
 /**
@@ -208,6 +209,7 @@ function MyTaskRow({ job, onNavigate }: { readonly job: JobSummary; readonly onN
   const queuedAt = job.createdAt ?? job.startedAt;
   const message = myTaskMessage(job);
   const queueLine = job.state === 'Queued' ? queueText(job) : null;
+  const issuesHref = myTaskIssuesHref(job);
 
   return (
     <Card withBorder padding="sm" data-my-task="" data-job-id={job.jobId}>
@@ -216,7 +218,9 @@ function MyTaskRow({ job, onNavigate }: { readonly job: JobSummary; readonly onN
           <Text size="sm" fw={500}>
             {jobKindLabel(job.jobCode)}
           </Text>
-          <StatusBadge kind="job" state={job.state} />
+          {/* ✎ AC-5: похідний стан («Succeeded with issues»), а не голий `state`: інакше «Succeeded» над текстом
+              «110 rows not calculated». */}
+          <StatusBadge kind="job" state={badgeStateOf(job)} />
         </Group>
 
         {/* ⚠ Смуга лише активним: у завершеної задачі «100 %» нічого не
@@ -253,13 +257,23 @@ function MyTaskRow({ job, onNavigate }: { readonly job: JobSummary; readonly onN
             onRestarted={() => void queryClient.invalidateQueries({ queryKey: ['jobs'] })}
           />
           <JobResultLink resultUrl={job.resultUrl} />
+          {issuesHref !== null && (
+            <Anchor component={Link} to={issuesHref} size="xs" onClick={onNavigate} data-job-issues="">
+              {t('jobs.openIssues')}
+            </Anchor>
+          )}
         </Group>
 
         <Group gap="md" wrap="nowrap">
           <Text size="xs" c="dimmed">
             <Timestamp value={queuedAt} />
           </Text>
-          <JobDocumentLink documentId={job.documentId} documentHrefOf={myTaskDocumentHref} onNavigate={onNavigate} />
+          <JobDocumentLink
+            job={job}
+            projectCode={job.projectCode}
+            documentHrefOf={myTaskDocumentHref}
+            onNavigate={onNavigate}
+          />
         </Group>
       </Stack>
     </Card>

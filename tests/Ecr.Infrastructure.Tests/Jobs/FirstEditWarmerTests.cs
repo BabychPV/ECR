@@ -68,7 +68,12 @@ public sealed class FirstEditWarmerTests : IDisposable
     public async Task Вимкнений_ключ_не_запускає_прогріву_першої_правки()
     {
         var options = EditPathWarmupOptions.Read(
-            Config(new() { [FirstEditWarmer.EnabledKey] = "false", [EditPathWarmer.EnabledKey] = "false" }),
+            Config(new()
+            {
+                [FirstEditWarmer.EnabledKey] = "false",
+                [EditPathWarmer.EnabledKey] = "false",
+                [DocumentOpenWarmer.EnabledKey] = "false",
+            }),
             warmQuartz: false,
             servesEdits: true);
         Assert.False(options.WarmFirstEdit);

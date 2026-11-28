@@ -2,8 +2,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'jobs.recalcNoMatchingRule', N'ru', N'Нет подходящего правила для строк: {count} (номера: {rows}). Эти строки не рассчитаны, остальные рассчитаны.'),
-    (N'jobs.recalcNoMatchingRule', N'kz', N'{count} жол үшін сәйкес ереже жоқ (нөмірлері: {rows}). Бұл жолдар есептелмеді, қалғандары есептелді.')
+    (N'jobs.recalcNoMatchingRule', N'ru', N'Нет подходящего правила для строк: {count}. Эти строки не рассчитаны, остальные рассчитаны; список — в разделе «Замечания» на странице документа.'),
+    (N'jobs.recalcNoMatchingRule', N'kz', N'{count} жол үшін сәйкес ереже жоқ. Бұл жолдар есептелмеді, қалғандары есептелді; тізім — құжат бетіндегі «Ескертулер» бөлімінде.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -12,7 +12,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'jobs.recalcNoMatchingRule', N'en', N'No matching rule for {count} row(s) (rows: {rows}). These rows were not calculated; the other rows were.', 1)
+    (N'jobs.recalcNoMatchingRule', N'en', N'No matching rule for {count} row(s). These rows were not calculated; the other rows were. The rows are listed in Issues on the document page.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

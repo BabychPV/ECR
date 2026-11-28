@@ -189,6 +189,7 @@ public static partial class EcrConfigurationValidation
         "Health:WarmupOnStart",
         Infrastructure.Jobs.EditPathWarmer.EnabledKey,
         Infrastructure.Jobs.FirstEditWarmer.EnabledKey,
+        Infrastructure.Jobs.DocumentOpenWarmer.EnabledKey,
 
         // Q-17: читається `GetValue<bool>` у DependencyInjection (Infrastructure).
         "Collection:MonthColumnRouting",

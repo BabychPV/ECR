@@ -343,4 +343,45 @@ public sealed class JobProgressStoreTests(SqlServerFixture sql)
         Assert.Equal(Now, restarted.CreatedAt);
         Assert.Equal(4242L, restarted.DocumentId);
     }
+
+    /// <summary>
+    /// ✎ AC-7: рядок переліку несе бізнес-ключ і назву документа задачі — «Мої задачі» показують документ ім'ям,
+    /// як перелік документів, а не «Document 96». Задача без документа — без обох. Мутація: прибрати блок
+    /// <c>documents</c> у <c>DecorateAsync</c> — червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Directive", "AC-7")]
+    public async Task Перелік_називає_документ_задачі_ключем_і_назвою()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync();
+        await using (var arrange = builder.CreateContext())
+        {
+            var entity = await arrange.Documents.SingleAsync(d => d.Id == document.DocumentId);
+            entity.SetName(new Ecr.Domain.ValueObjects.LocalizedText(
+                new Dictionary<string, string> { ["en"] = "Land test document" }));
+            await arrange.SaveChangesAsync();
+        }
+
+        await using var db = sql.CreateContext();
+        var store = new JobProgressStore(db);
+        var code = $"ac7c-{Guid.NewGuid():N}"[..20];
+        var withDocument = $"ac7d-{Guid.NewGuid():N}";
+        var bare = $"ac7b-{Guid.NewGuid():N}";
+
+        await store.QueueAsync(withDocument, code, Now, CancellationToken.None, documentId: document.DocumentId);
+        await store.StartAsync(bare, code, Now.AddMinutes(1), CancellationToken.None);
+
+        var listed = (await store.ListRecentAsync(
+                new Ecr.Application.Ports.JobListFilter(JobCode: code), 5, CancellationToken.None))
+            .ToDictionary(j => j.JobId, StringComparer.Ordinal);
+
+        var expectedKey = await db.Documents.Where(d => d.Id == document.DocumentId).Select(d => d.BusinessKey).SingleAsync();
+        Assert.Equal(expectedKey, listed[withDocument].DocumentKey);
+        Assert.Equal("Land test document", listed[withDocument].DocumentNameL10n?.Get("en"));
+        Assert.Null(listed[bare].DocumentKey);
+        Assert.Null(listed[bare].DocumentNameL10n);
+    }
 }

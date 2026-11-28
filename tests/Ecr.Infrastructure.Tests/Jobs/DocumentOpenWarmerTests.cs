@@ -1,0 +1,190 @@
+// tests/Ecr.Infrastructure.Tests/Jobs/DocumentOpenWarmerTests.cs
+using Ecr.Application.Ports;
+using Ecr.Infrastructure.Jobs;
+using Ecr.TestKit;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using NSubstitute.Core;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// ✎ AC-9: прогрів першого відкриття документа (<see cref="DocumentOpenWarmer"/>) — у фоні після <c>ApplicationStarted</c>,
+/// не тримає старту й не валить його збоєм; вимикається <see cref="DocumentOpenWarmer.EnabledKey"/> (типово ввімкнено лише
+/// в Api); кличе порти лише неіснуючими ідентифікаторами.
+/// </summary>
+/// <remarks>
+/// Мутації: прибрати <c>|| options.WarmDocumentOpen</c> у <c>StartAsync</c> — червоний «Служба_гріє…»; прибрати
+/// <c>catch</c> кроку — «Збій_кроку…»; підставити справжній ідентифікатор замість <c>NoId</c> — «Типові_кроки…».
+/// </remarks>
+public sealed class DocumentOpenWarmerTests : IDisposable
+{
+    private static readonly TimeSpan Safety = TimeSpan.FromSeconds(30);
+
+    private ServiceProvider? provider;
+
+    public void Dispose() => provider?.Dispose();
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    public async Task Служба_гріє_відкриття_документа_у_фоні_не_тримаючи_старту()
+    {
+        using var lifetime = new TestLifetime();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ran = new List<string>();
+        var service = Service(
+            lifetime,
+            new EditPathWarmupOptions(Enabled: false, MaxVersions: 5, WarmQuartz: false, WarmDocumentOpen: true),
+            [("blocked", async (_, ct) => { await gate.Task.WaitAsync(ct); ran.Add("blocked"); })]);
+
+        await service.StartAsync(CancellationToken.None).WaitAsync(Safety);
+        Assert.Null(service.Completion);
+
+        // ⛔ Готовність: ApplicationStarted повертається, поки крок прогріву ще стоїть.
+        lifetime.NotifyStarted();
+        Assert.NotNull(service.Completion);
+        Assert.False(service.Completion!.IsCompleted);
+
+        gate.SetResult();
+        await service.Completion.WaitAsync(Safety);
+        Assert.Equal(["blocked"], ran);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    public async Task Збій_кроку_не_зупиняє_проходу_і_не_валить_служби()
+    {
+        using var lifetime = new TestLifetime();
+        var ran = new List<string>();
+        var service = Service(
+            lifetime,
+            new EditPathWarmupOptions(Enabled: false, MaxVersions: 5, WarmQuartz: false, WarmDocumentOpen: true),
+            [
+                ("broken", (_, _) => throw new InvalidOperationException("база недоступна")),
+                ("next", (_, _) => { ran.Add("next"); return Task.CompletedTask; }),
+            ]);
+
+        await service.StartAsync(CancellationToken.None).WaitAsync(Safety);
+        lifetime.NotifyStarted();
+
+        // Прохід завершується успішно (без винятку), наступний крок виконано.
+        await service.Completion!.WaitAsync(Safety);
+        Assert.True(service.Completion.IsCompletedSuccessfully);
+        Assert.Equal(["next"], ran);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    public void Ключ_і_процес_вирішують_разом_типово_увімкнено_лише_в_Api()
+    {
+        var empty = Config([]);
+        Assert.True(DocumentOpenWarmer.ReadEnabled(empty));
+        Assert.True(EditPathWarmupOptions.Read(empty, warmQuartz: false, servesEdits: true).WarmDocumentOpen);
+        Assert.False(EditPathWarmupOptions.Read(empty, warmQuartz: false).WarmDocumentOpen);
+        Assert.False(EditPathWarmupOptions.Read(
+            Config(new() { [DocumentOpenWarmer.EnabledKey] = "false" }), warmQuartz: false, servesEdits: true).WarmDocumentOpen);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    public async Task Типові_кроки_кличуть_порти_лише_неіснуючими_ідентифікаторами()
+    {
+        var issues = Substitute.For<ICalculationIssueStore>();
+        var errors = Substitute.For<IFormulaErrorStore>();
+        var sources = Substitute.For<ISourceIssueReader>();
+        var traces = Substitute.For<ICalculationTraceReader>();
+        var status = Substitute.For<IDocumentCalcStatusStore>();
+        object[] ports = [issues, errors, sources, traces, status];
+
+        provider = new ServiceCollection()
+            .AddScoped(_ => issues).AddScoped(_ => errors).AddScoped(_ => sources).AddScoped(_ => traces).AddScoped(_ => status)
+            .BuildServiceProvider();
+        var warmer = new DocumentOpenWarmer(
+            provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DocumentOpenWarmer>.Instance);
+
+        var result = await warmer.WarmAsync(CancellationToken.None).WaitAsync(Safety);
+
+        Assert.Empty(result.Failed);
+        foreach (var port in ports)
+        {
+            Assert.NotEmpty(port.ReceivedCalls());
+            Assert.All(port.ReceivedCalls(), c => Assert.Matches("^(List|Read|Stale|Active|Calculated|Last)", c.GetMethodInfo().Name));
+            foreach (var call in port.ReceivedCalls())
+            {
+                foreach (var arg in call.GetArguments())
+                {
+                    AssertNoRealId(call, arg);
+                }
+            }
+        }
+    }
+
+    private static void AssertNoRealId(ICall call, object? arg)
+    {
+        var where = $"{call.GetMethodInfo().DeclaringType?.Name}.{call.GetMethodInfo().Name}";
+        switch (arg)
+        {
+            case int id when id != FirstEditWarmer.NoId && id != FirstEditWarmer.NoPeriod.Value:
+                Assert.Fail($"{where}: справжній ідентифікатор {id}");
+                break;
+            case long id when id != FirstEditWarmer.NoId:
+                Assert.Fail($"{where}: справжній ідентифікатор {id}");
+                break;
+            case System.Collections.IEnumerable items and not string:
+                foreach (var item in items)
+                {
+                    AssertNoRealId(call, item);
+                }
+
+                break;
+        }
+    }
+
+    private static IConfiguration Config(Dictionary<string, string?> values)
+        => new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+
+    private EditPathWarmupService Service(
+        TestLifetime lifetime,
+        EditPathWarmupOptions options,
+        IReadOnlyList<(string Name, Func<IServiceProvider, CancellationToken, Task> Run)> steps)
+    {
+        provider = new ServiceCollection().BuildServiceProvider();
+        return new EditPathWarmupService(
+            provider.GetRequiredService<IServiceScopeFactory>(), lifetime, options,
+            NullLogger<EditPathWarmupService>.Instance, NullLogger<EditPathWarmer>.Instance)
+        {
+            CreateDocumentOpenWarmer = scopes => new DocumentOpenWarmer(scopes, NullLogger<DocumentOpenWarmer>.Instance) { Steps = steps },
+        };
+    }
+
+    /// <summary>Життєвий цикл хоста без хоста: старт і зупинку тест сигналізує сам.</summary>
+    private sealed class TestLifetime : IHostApplicationLifetime, IDisposable
+    {
+        private readonly CancellationTokenSource started = new();
+        private readonly CancellationTokenSource stopping = new();
+        private readonly CancellationTokenSource stopped = new();
+
+        public CancellationToken ApplicationStarted => started.Token;
+
+        public CancellationToken ApplicationStopping => stopping.Token;
+
+        public CancellationToken ApplicationStopped => stopped.Token;
+
+        public void NotifyStarted() => started.Cancel();
+
+        public void StopApplication() => stopping.Cancel();
+
+        public void Dispose()
+        {
+            started.Dispose();
+            stopping.Dispose();
+            stopped.Dispose();
+        }
+    }
+}

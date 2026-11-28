@@ -499,6 +499,7 @@ IF @@ROWCOUNT = 0
 | `Security:RateLimit:ValidatePermitPerMinute` | ні | `100` | Ціле число, не менше 1. |
 | `Security:RateLimit:WindowsLoginPermitPerMinute` | ні | `600` | Ціле число, не менше 1. PERF-07 |
 | `Smtp:AllowedPorts` | ні | `[]` | Формат перевіряється на старті (див. текст відмови служби). |
+| `Startup:WarmDocumentOpen` | ні | `true` | `true` або `false`. |
 | `Startup:WarmEditPath` | ні | `true` | `true` або `false`. |
 | `Startup:WarmEditPathMaxVersions` | ні | `20` | Ціле число, не менше 1. |
 | `Startup:WarmFirstEdit` | ні | `true` | `true` або `false`. |

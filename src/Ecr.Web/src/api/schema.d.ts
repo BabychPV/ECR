@@ -38433,6 +38433,10 @@ export interface components {
              * @description Документ задачі; `null` — не документна (BE-08).
              */
             documentId?: null | number;
+            /** @description ✎ AC-7: бізнес-ключ документа задачі (`doc.Document.BusinessKey`) — «Мої задачі» називають документ так само,
+             *     як перелік документів, а не «Document 96»; `null` — не документна задача або документ видалено. */
+            documentKey?: null | string;
+            documentNameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Похідний стан для оператора (`SucceededWithErrors` — дайджест сповіщень без
              *     жодної відправки, `JobCompletionWarning`); `null` — як `State`. */
             effectiveState?: null | string;

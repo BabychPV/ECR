@@ -540,6 +540,26 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
                 .ToDictionaryAsync(p => p.Id, p => p.Code, ct)
                 .ConfigureAwait(false);
 
+        // ✎ AC-7: «Мої задачі» називали документ числом («Document 96»). Ключ і назва — ОДНИМ читанням на перелік
+        // (до `limit` рядків), не підзапитом на рядок.
+        var documentIds = items.Where(i => i.DocumentId is not null).Select(i => i.DocumentId!.Value).Distinct().ToList();
+
+        var documents = new Dictionary<long, (string Key, Ecr.Domain.ValueObjects.LocalizedText? Name)>();
+        if (documentIds.Count > 0)
+        {
+            var found = await db.Documents
+                .AsNoTracking()
+                .Where(d => documentIds.Contains(d.Id))
+                .Select(d => new { d.Id, d.BusinessKey, d.NameL10n })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            foreach (var d in found)
+            {
+                documents[d.Id] = (d.BusinessKey, d.NameL10n);
+            }
+        }
+
         var fanOuts = 0;
 
         for (var i = 0; i < items.Count; i++)
@@ -549,6 +569,11 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             if (item.ProjectId is { } pid && codes.TryGetValue(pid, out var code))
             {
                 item = item with { ProjectCode = code };
+            }
+
+            if (item.DocumentId is { } did && documents.TryGetValue(did, out var document))
+            {
+                item = item with { DocumentKey = document.Key, DocumentNameL10n = document.Name };
             }
 
             if (fanOuts < MaxFanOutsPerList

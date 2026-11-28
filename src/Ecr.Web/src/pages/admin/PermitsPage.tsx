@@ -109,7 +109,8 @@ export function PermitsPage(): JSX.Element {
               value: stats.ending,
               tone: 'warning',
             },
-            { id: 'free', label: t('permits.list.stat.free'), value: stats.free },
+            // ✎ AC-22: «not read by any sheet» без пояснення не читається — підказка каже, що це означає.
+            { id: 'free', label: t('permits.list.stat.free'), value: stats.free, hint: t('permits.list.stat.freeHint') },
           ]}
         />
       )}
