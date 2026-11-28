@@ -237,14 +237,14 @@ public sealed class GetValidationResultHandler(
             ? await uiStrings.GetAsync(language, ct).ConfigureAwait(false)
             : null;
 
+        // ✎ D-584: заголовок колонки мовою читача — Issues не показує коду колонки й не міняє вигляду, коли прийде зріз.
         return new StoredValidationResult(
-            messages
+            ValidationColumnHeaders.With(messages
                 .Select(m => rulesByKey.TryGetValue((m.TableDefId, m.RuleCode), out var rule)
                     ? m with { Message = rule.MessageL10n.Get(language) ?? rule.Code }
                     // Правило видалили/перейменували з часу останньої перевірки —
                     // лишаємо збережений текст (запасний варіант, не виняток).
-                    : ValidationMessageTemplates.Localize(m, language, catalog))
-                .ToList(),
+                    : ValidationMessageTemplates.Localize(m, language, catalog)), snapshot, language),
             summary.RunAt);
     }
 }

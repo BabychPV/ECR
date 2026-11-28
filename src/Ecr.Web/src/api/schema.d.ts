@@ -48726,6 +48726,8 @@ export interface components {
             blocksSave: boolean;
             /** @description Колонка; `null` — зауваження до рядка. */
             columnCode: null | string;
+            /** @description ✎ D-584: заголовок колонки мовою читача (зі знімка версії шаблону); `null` — без колонки чи невідомо. */
+            columnHeader?: null | string;
             /** @description Код для показу людині (A3): для знахідки Check — код зв'язку без службових `REL-` і суфікса
              *     `_vN` (номер версії), який дописує клон шаблону; для решти правил — той самий `RuleCode`.
              *     ⛔ `RuleCode` НЕ змінюється: за ним `GetValidationResultHandler` зіставляє збережені знахідки
@@ -48733,6 +48735,8 @@ export interface components {
             displayCode?: null | string;
             /** @description Текст, уже локалізований. */
             message: string;
+            /** @description ✎ D-584: коди методологій, яким потрібна колонка (`ECR-CALC-0437`); `null` — для решти зауважень. */
+            methodologies?: null | string[];
             /**
              * Format: int32
              * @description ✎ LAND-YEAR L6: лише `GET …/validation?year=true` — період прогону перевірки, що дав зауваження (місяць року);

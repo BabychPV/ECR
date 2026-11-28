@@ -33,6 +33,10 @@ namespace Ecr.Application.Validation;
 /// рядка (<c>ECR-CALC-0437</c>) — одне повідомлення на (рядок, колонку), а не на кожну методологію. Клієнт зводить
 /// їх по колонці між рядками й будує текст мовою інтерфейсу. <c>null</c> — для решти повідомлень.
 /// </param>
+/// <param name="ColumnHeader">
+/// ✎ D-584: заголовок колонки <paramref name="ColumnCode"/> мовою читача (<see cref="ValidationColumnHeaders"/>) — лише у
+/// відповіді клієнту; у збережений підсумок не пишеться (<c>null</c>).
+/// </param>
 public sealed record ValidationMessage(
     ValidationSeverity Severity,
     string RuleCode,
@@ -45,4 +49,6 @@ public sealed record ValidationMessage(
     string? SourceColumnCode = null,
     string? MessageKey = null,
     IReadOnlyDictionary<string, string>? Params = null,
-    IReadOnlyList<string>? Methodologies = null);
+    IReadOnlyList<string>? Methodologies = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? ColumnHeader = null);

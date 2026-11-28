@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef } from 'react';
+import { useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { DocumentTableDto, TableSliceDto, ValidationFindingDto } from '@/api/types';
 import {
@@ -8,6 +8,8 @@ import {
   getCalculationIssues,
   type CalculationIssues,
 } from '@/features/calculationIssues/api';
+import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
+import { calcStatusKey, getCalcStatus } from '../calcStatus/useDocumentCalcStatus';
 import { useNeedsInputTables } from '@/features/grid/needsInputState';
 import { rowLabelsOf, useTableAttention } from '@/features/grid/rowAttentionStore';
 import { rowKeyText } from '@/features/grid/rowKeyText';
@@ -45,6 +47,7 @@ export function useDocumentIssues({
   activeCopyId,
 }: DocumentIssuesArgs): DocumentIssues {
   const queryClient = useQueryClient();
+  useRefreshAfterRecalculation(queryClient, documentId, periodKey);
   const needsInput = useNeedsInputTables();
   const attention = useTableAttention();
   const saved = useSavedCells(documentId);
@@ -97,6 +100,35 @@ export function useDocumentIssues({
     // `needsInput` змінюється й тоді, коли сітка прочитала зріз, — назви рядків із кешу зрізів тоді вже є.
     [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient],
   );
+}
+
+/**
+ * ✎ D-584 (живий прохід 28.11): автоперерахунок після правки завершився («Recalculated 8:31 PM»), сервер уже віддавав
+ * рядок 1 як «бракує входу», а Issues до перезавантаження показував його під «жодне правило не підійшло». Тепер той самий
+ * сигнал, що й у чипа розрахунку (`calc-status`: задач не лишилось, новий `calculatedAt`), перечитує ВСІ переліки
+ * проблем розрахунку документа (оригінали, кожна копія, рік).
+ *
+ * ⚠ Спостерігач без власного опитування (`enabled: false`): опитує чип; тут лише читається той самий ключ кешу.
+ */
+function useRefreshAfterRecalculation(queryClient: QueryClient, documentId: number, periodKey: number): void {
+  const status = useQuery({
+    queryKey: calcStatusKey(documentId, periodKey),
+    queryFn: () => getCalcStatus(documentId, periodKey),
+    enabled: false,
+  });
+  // Відповідь без очікуваної форми (порожнє тіло, старший сервер) — «не знаємо», як у чипа (`validCalcStatus`).
+  const raw: unknown = status.data;
+  const data = raw !== null && typeof raw === 'object' && Array.isArray((raw as { activeJobs?: unknown }).activeJobs) ? status.data : undefined;
+  const running = data?.activeJobs.length ?? 0;
+  const signal = data === undefined ? null : `${data.calculatedAt ?? ''}|${String(running)}`;
+  const last = useRef<{ documentId: number; signal: string | null }>({ documentId, signal });
+  useEffect(() => {
+    const before = last.current;
+    last.current = { documentId, signal };
+    if (before.documentId !== documentId || before.signal === null || signal === null || before.signal === signal) return;
+    // Лише завершення: задач не лишилось (новий прогін чи зникла задача).
+    if (running === 0) refreshCalcIssues(queryClient, documentId);
+  }, [queryClient, documentId, signal, running]);
 }
 
 /** Дані запитів копій (`useQueries.combine`): модульна функція — стабільне посилання. */

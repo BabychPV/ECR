@@ -293,7 +293,16 @@ public sealed class ValidateDocumentHandler(
         // ⛔ Приховані помилки не зникають мовчки (`HiddenValidationIssues`):
         // інакше запускач, чиї зауваження всі під забороною, бачить «зауважень
         // немає», а «Подати» відмовляє.
-        return HiddenValidationIssues.ForViewer(messages, m => HiddenValidationIssues.CanSee(readable ??= scope.InPeriod(periodKey), m));
+        var shown = HiddenValidationIssues.ForViewer(messages, m => HiddenValidationIssues.CanSee(readable ??= scope.InPeriod(periodKey), m));
+
+        // ✎ D-584: заголовок колонки мовою читача (лише у відповіді; збережений підсумок — без нього).
+        if (instances.Count == 0 || shown.Count == 0)
+        {
+            return shown;
+        }
+
+        var shownSnapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
+        return ValidationColumnHeaders.With(shown, shownSnapshot, currentUser.Language);
     }
 
 }
