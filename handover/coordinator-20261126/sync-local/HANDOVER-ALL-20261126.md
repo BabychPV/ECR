@@ -45,3 +45,12 @@
 - In briefs: limit `gh` to one call per 10 min, never `gh run watch` (we exhausted the GitHub API quota on 26.11).
 - On live, any `sqlcmd` UPDATE needs `-I -b` plus a SELECT check in the same call (lesson 572).
 - Rules and traps from the 25.11 handover §7 still apply.
+
+## 8. Доповнення 27.11 07:10: розбір застарілих статусів (після 29.11, перед новими брифами)
+7 карток briefed/in-progress з 0 SHA без агента: approver-edit-flake, consistency-checks, e2e-contrast-main, gas-composition, missing-input-month-alias, ms-only-editor, p11242-ms-lossless. Їх lane-гілки є на origin, вершини не в live-ланцюзі 4980a1837 напряму — перевірити cherry-pick за subject у live/main (як b12-fix → 184bc11f6), вписати SHA пачки або повернути в planned/returned з причиною (урок 577).
+
+## 9. Доповнення 28.11 17:53: тиждень 99 % — стоп
+- Інша сесія Claude (інший ПК/хмара) 26–27.11 злила в main b17 (#1007), b18 (#1009), b19 (#1010) і готує rc/2026-11-27-b20. main d90ea8d0d = live b16 + b17–b19 (156 комітів понад live). Live досі b16 4980a1837 — вікно з b17+ ще ніхто не робив; хто його робить — питання людині (не відповіла).
+- H:\ECR тепер на origin/main d90ea8d0d (урок 579), не на d4a19e0d7.
+- Відкриті питання людині: хто робить вікно live з b17+; чистка старих збірок (C:\ecr-wt\b13–b15-bld 0,5 ГБ; F:\ecr-backup\land-ui\app-w15r…app-b14 ≈2,6 ГБ).
+- Уроки 575–579 у self-improve-practices.md.
