@@ -174,6 +174,7 @@ builder.Services.AddHostedService<Ecr.Api.Startup.HealthFactsWarmupService>();
 // AN-190: фоновий прогрів шляху першої правки (метадані версій відкритих періодів, граф формул, перший прогін Quartz);
 // Startup:WarmEditPath=false вимикає. Quartz гріється лише тоді, коли разові задачі йдуть у нього (режим черги Quartz).
 // AN-194: тут же — перше читання зрізу й перший PATCH (EF-запити «порожняками», JIT обробників); Startup:WarmFirstEdit=false вимикає.
+// ✎ AC-9: і перше відкриття документа (проблеми й стан розрахунку); Startup:WarmDocumentOpen=false вимикає.
 Ecr.Infrastructure.Jobs.EditPathWarmupService.Register(
     builder.Services, builder.Configuration,
     warmQuartz: Ecr.Infrastructure.Jobs.DbBackgroundJobScheduler.ReadMode(builder.Configuration)
