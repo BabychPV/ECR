@@ -236,4 +236,68 @@ describe('buildDocumentIssues', () => {
     expect(issues.items[0]).toMatchObject({ count: 2, calcMonths: [202605, 202606] });
     expect(issues.items[0]?.entries).toHaveLength(2);
   });
+
+  it('живий прохід 28.11: рядок із порожньою обов’язковою коміркою — ОДИН пункт; «правило не підійшло» цього рядка не рахується окремо', () => {
+    const live: NeedsInputTable = {
+      tableInstanceId: A.tableInstanceId,
+      tableDefId: 1,
+      periodKey: Period,
+      order: 1,
+      labelOffset: 0,
+      cells: [{ rowKey: 'R1', columnCode: 'STATUS', level: 'block', source: 'template', methodologies: [], rowIndex: 0, columnIndex: 1 }],
+    };
+    const unmatched = (rowKey: string, rowNumber: number) => ({
+      tableCode: 'T1', sheetCopyId: null, rowNumber, rowKey, kind: 'NoMatchingRule', methodologyCode: 'M', detectedAt: '',
+    });
+    const issues = buildDocumentIssues(
+      sources({ needsInput: [live], calc: [{ periodKey: Period, rows: rows({ issues: [unmatched('R1', 1), unmatched('R9', 9)] }) }] }),
+    );
+
+    const required = issues.items.filter((item) => item.kind === 'required');
+    const calc = issues.items.filter((item) => item.kind === 'calc');
+    expect(required).toHaveLength(1);
+    // Рядок R1 — наслідок порожньої обов'язкової комірки: лише R9 лишився пунктом розрахунку.
+    expect(calc).toHaveLength(1);
+    expect(calc[0]?.count).toBe(1);
+    expect(calc[0]?.entries.map((entry) => entry.target)).toEqual([expect.objectContaining({ rowKey: 'R9' })]);
+    // Пункт обов'язкового значення каже, що рядок без нього не розраховується.
+    expect(required[0]?.why).toContain('inspector.issues.required.notCalculated');
+    expect(issueTotals(issues, 'A').document).toBe(2);
+  });
+
+  it('збережене зауваження входу методології — той самий заголовок колонки й те саме «чому», що й живий перелік', () => {
+    const stored = buildDocumentIssues(
+      sources({
+        messages: [
+          finding({ ruleCode: 'ECR-CALC-0437', severity: 'Warning', columnCode: 'Land_Status', columnHeader: 'Status', methodologies: ['ECW_C06_01'], message: 'Column "Status" is required for methodology ECW_C06_01.' }),
+        ],
+      }),
+    );
+    const live = buildDocumentIssues(
+      sources({
+        names: { ...names, columnName: () => 'Status' },
+        needsInput: [
+          {
+            tableInstanceId: A.tableInstanceId,
+            tableDefId: 1,
+            periodKey: Period,
+            order: 1,
+            labelOffset: 0,
+            cells: [{ rowKey: 'R1', columnCode: 'Land_Status', level: 'warn', source: 'methodology', methodologies: ['ECW_C06_01'], rowIndex: 0, columnIndex: 1 }],
+          },
+        ],
+      }),
+    );
+
+    const [before] = stored.items;
+    const [after] = live.items;
+    expect(before?.kind).toBe('required');
+    expect(before?.problem).toBe(after?.problem);
+    expect(before?.problem).toContain('column=Status');
+    expect(before?.why).toBe(after?.why);
+    expect(before?.why).toContain('grid.needsInput.hintMethodologyWarn');
+    expect(before?.unit).toBe(after?.unit);
+    expect(before?.details).toEqual([]);
+    expect(before?.entries[0]?.text).toBeNull();
+  });
 });

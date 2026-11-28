@@ -203,6 +203,19 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   const order = (sheet: SheetInfo | null, kind: IssueKind, severity: IssueSeverity, table?: DocumentTableDto): number =>
     (sheet === null ? 0 : 1 + sheet.ordinal) * 1e6 + KindOrder[kind] * 1e5 + (severity === 'error' ? 0 : 5e4) + (table?.tableOrdinal ?? 0);
 
+  /*
+   * ✎ D-584 (живий прохід 28.11: ті самі 17 рядків — і «Status is empty», і «не взято в розрахунок»): одна причина — один
+   * пункт. Рядок, у якому є відкрита обов'язкова комірка (ця таблиця, цей місяць або колонка без місяця), — його
+   * «не розраховано / правило не підійшло» розрахунку є НАСЛІДКОМ: окремо не перелічується й не рахується, а пункт
+   * обов'язкового значення каже, що рядок без нього не розраховується. Ключ — `"{екземпляр}|{рядок}|{місяць|*}"`.
+   */
+  const requiredRows = new Set<string>();
+  const requiredRowKey = (tableInstanceId: number, rowKey: string, month: number | null): string =>
+    `${String(tableInstanceId)}|${rowKey}|${month === null ? '*' : String(month)}`;
+  const absorbedRows = new Set<string>();
+  /** Пункти обов'язкових колонок ШАБЛОНУ: їхнє «чому» не каже про розрахунок — допишемо, якщо рядки не розраховано. */
+  const templateRequired = new Set<string>();
+
   // ── 1. Порожні обов'язкові комірки змонтованих сіток (живі) ────────────────────────────────────────────────
   const liveRequired = new Set<number>();
   for (const live of sources.needsInput) {
@@ -215,6 +228,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     for (const cell of live.cells) {
       // «Missing input» з переліку розрахунку — це пункт розрахунку нижче, а не другий раз тут.
       if (cell.source === 'calcIssue') continue;
+      requiredRows.add(requiredRowKey(table.tableInstanceId, cell.rowKey, sources.yearLayout ? (cell.ownerPeriodKey ?? null) : null));
       const id = `${cell.columnCode}|${cell.level}`;
       const group = groups.get(id) ?? { column: cell.columnCode, level: cell.level, why: needsInputHint(cell), cells: [] };
       group.cells.push(cell);
@@ -233,6 +247,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
         target: { type: 'cell', tableInstanceId: table.tableInstanceId, rowKey: cell.rowKey, columnCode: cell.columnCode },
         pending: false,
       }));
+      if (group.cells.some((cell) => cell.source === 'template')) templateRequired.add(`required:${String(table.tableInstanceId)}:${id}`);
       items.push({
         id: `required:${String(table.tableInstanceId)}:${id}`,
         sheetKey: sheet.key,
@@ -290,7 +305,10 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const header = table === null && isHeaderFinding(first);
     const sheet = table === null ? null : sheetOfTable(table);
     const required = RequiredRules.has(first.ruleCode) && first.columnCode !== null;
-    const column = table !== null && first.columnCode !== null ? names.columnName(table.tableInstanceId, first.columnCode) : null;
+    // ✎ D-584: заголовок колонки — із самого зауваження (сервер, мовою читача), а не код: пункт не змінює вигляду, коли
+    // сітка змонтується й живий перелік обов'язкових комірок замінить зауваження.
+    const column =
+      table !== null && first.columnCode !== null ? (first.columnHeader ?? names.columnName(table.tableInstanceId, first.columnCode)) : null;
     const problem = required && column !== null ? t('inspector.issues.required.problem', { column }) : first.message;
     const entries = group.findings.map((finding, index): IssueEntry => {
       const rowKey = finding.rowKey;
@@ -300,6 +318,9 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
         (sources.edited.has(editedCellKey(table.tableDefId, rowKey, finding.columnCode)) ||
           (finding.columnCode === null && sources.edited.has(editedCellKey(table.tableDefId, rowKey, null))));
       const navigable = finding.tableDefId !== 0 || isHeaderFinding(finding);
+      if (required && table !== null && rowKey !== null && !pending) {
+        requiredRows.add(requiredRowKey(table.tableInstanceId, rowKey, sources.yearLayout ? (finding.periodKey ?? null) : null));
+      }
 
       return {
         key: `${id}#${String(index)}`,
@@ -308,7 +329,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           // Колонка — уже в заголовку пункту (пункт — одна колонка).
           sources.yearLayout && finding.periodKey != null ? monthLabel(finding.periodKey) : null,
         ]),
-        text: finding.message === problem ? null : finding.message,
+        text: required || finding.message === problem ? null : finding.message,
         target: navigable ? { type: 'finding', finding } : null,
         pending,
         finding,
@@ -316,6 +337,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       };
     });
     const counted = entries.filter((entry) => !entry.pending);
+    if (required && first.ruleCode === 'ECR-CELL-0422') templateRequired.add(`rule:${id}`);
     items.push({
       id: `rule:${id}`,
       sheetKey: sheet?.key ?? null,
@@ -331,19 +353,19 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       why:
         first.ruleCode === SubmitBlockedRule
           ? t('inspector.issues.why.hidden')
-          : required && first.ruleCode === 'ECR-CELL-0422'
-            ? t('grid.needsInput.hintTemplate')
+          : required
+            ? requiredWhy(first)
             : severity === 'error'
               ? t('inspector.issues.why.blocksSubmit')
               : t('inspector.issues.why.warning'),
       count: counted.length,
-      unit: table === null || first.rowKey === null ? 'issues' : 'rows',
+      unit: table === null || first.rowKey === null ? 'issues' : required ? 'cells' : 'rows',
       atLeast: false,
       entries,
       target: (counted[0] ?? entries[0])?.target ?? null,
       targetLabel: 'goTo',
       secondary: null,
-      details: [t('inspector.issues.ruleCode', { code: first.displayCode ?? ruleLabel(first.ruleCode) })],
+      details: required ? [] : [t('inspector.issues.ruleCode', { code: first.displayCode ?? ruleLabel(first.ruleCode) })],
       calcMonths: [],
       technical: [],
       causeKind: null,
@@ -407,6 +429,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     calc.set(id, acc);
   };
 
+  const byCode = new Map(tables.map((table) => [tableKey(table.tableCode, copyFieldsOf(table).sheetCopyId), table]));
   const sheetTables = new Map<string, { sheet: SheetInfo; codes: Set<string>; first: DocumentTableDto }>();
   for (const table of tables) {
     const sheet = sheetOfTable(table);
@@ -432,7 +455,16 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       const own = <T extends { readonly tableCode: string; readonly sheetCopyId?: number | null }>(list: readonly T[]): T[] =>
         list.filter((item) => codes.has(tableKey(item.tableCode, item.sheetCopyId ?? null)));
       const sheetRows: UnmatchedRows = {
-        issues: own(rows.issues),
+        issues: own(rows.issues).filter((issue) => {
+          if (ConsequenceExempt.has(issue.kind)) return true;
+          const table = byCode.get(tableKey(issue.tableCode, issue.sheetCopyId ?? null));
+          if (table === undefined) return true;
+          const consequence =
+            requiredRows.has(requiredRowKey(table.tableInstanceId, issue.rowKey, null)) ||
+            (sources.yearLayout && requiredRows.has(requiredRowKey(table.tableInstanceId, issue.rowKey, month.periodKey)));
+          if (consequence) absorbedRows.add(`${String(table.tableInstanceId)}|${issue.rowKey}`);
+          return !consequence;
+        }),
         hints: own(rows.hints),
         formulaErrors: own(rows.formulaErrors),
         finishedAt: null,
@@ -562,10 +594,56 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   // Одне місце — розгортати нічого: рядок (і колонку) називає сам пункт.
   const located = items.map((item) => {
     const only = item.entries.length === 1 ? item.entries[0] : undefined;
-    return only === undefined || only.where.length === 0 ? item : { ...item, where: joinWhere([item.where, only.where]) };
+    const placed = only === undefined || only.where.length === 0 ? item : { ...item, where: joinWhere([item.where, only.where]) };
+    return placed.kind === 'required' && absorbsCalc(placed, absorbedRows) && templateRequired.has(placed.id)
+      ? { ...placed, why: joinSentences(placed.why, t('inspector.issues.required.notCalculated')) }
+      : placed;
   });
 
   return { items: located, checked: sources.messages !== null };
+}
+
+/** Види проблем розрахунку, що НЕ є наслідком порожньої обов'язкової комірки (власна причина рядка). */
+const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive']);
+
+/** Чи вбирає пункт обов'язкового значення рядки, не взяті в розрахунок (ключі `"{екземпляр}|{рядок}"`). */
+function absorbsCalc(item: IssueItem, absorbed: ReadonlySet<string>): boolean {
+  return item.entries.some((entry) => {
+    const target = entry.target;
+    if (target === null) return false;
+    if (target.type === 'cell') return absorbed.has(`${String(target.tableInstanceId)}|${target.rowKey}`);
+    return false;
+  }) || item.entries.some((entry) => entry.finding !== undefined && absorbedByFinding(entry.finding, absorbed));
+}
+
+function absorbedByFinding(finding: ValidationFindingDto, absorbed: ReadonlySet<string>): boolean {
+  if (finding.rowKey === null) return false;
+  const suffix = `|${finding.rowKey}`;
+  for (const key of absorbed) if (key.endsWith(suffix)) return true;
+  return false;
+}
+
+function joinSentences(first: string | null, second: string): string {
+  return first === null || first.length === 0 ? second : `${first} ${second}`;
+}
+
+/**
+ * Чому обов'язкове значення — ТЕ САМЕ пояснення, що в живому переліку сітки (`needsInputHint`): шаблон — «без нього
+ * аркуш не подати»; вхід методології — названа методологія й «рядок не розраховується». Пункт не змінює слів, коли
+ * зауваження перевірки замінить живий перелік.
+ */
+function requiredWhy(finding: ValidationFindingDto): string {
+  if (finding.ruleCode === 'ECR-CELL-0422') return t('grid.needsInput.hintTemplate');
+
+  return needsInputHint({
+    rowKey: finding.rowKey ?? '',
+    columnCode: finding.columnCode ?? '',
+    level: finding.severity === 'Error' ? 'block' : 'warn',
+    source: 'methodology',
+    methodologies: finding.methodologies ?? [],
+    rowIndex: 0,
+    columnIndex: 0,
+  });
 }
 
 /** Місяці зауважень (рік — `periodKey` прогону), без повторів, за зростанням. */

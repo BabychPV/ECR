@@ -317,7 +317,7 @@ public sealed class DocumentsController(
             [.. messages.Select(m => new ValidationFindingDto(
                 m.Severity.ToString(), m.RuleCode, m.Message,
                 m.TableDefId, m.RowKey, m.ColumnCode, m.BlocksSave,
-                ValidationFindingDto.DisplayCodeOf(m.RuleCode)))],
+                ValidationFindingDto.DisplayCodeOf(m.RuleCode), ColumnHeader: m.ColumnHeader, Methodologies: m.Methodologies))],
             Validated: true,
             // ✎ UAT 08.11 (d4): момент цього прогону; збережений підсумок має той самий з точністю до мілісекунд.
             ValidatedAt: DateTime.SpecifyKind(clock.UtcNow, DateTimeKind.Utc)));
@@ -376,7 +376,7 @@ public sealed class DocumentsController(
                 [.. yearResult.Messages.Select(p => new ValidationFindingDto(
                     p.Message.Severity.ToString(), p.Message.RuleCode, p.Message.Message,
                     p.Message.TableDefId, p.Message.RowKey, p.Message.ColumnCode, p.Message.BlocksSave,
-                    ValidationFindingDto.DisplayCodeOf(p.Message.RuleCode), p.PeriodKey))],
+                    ValidationFindingDto.DisplayCodeOf(p.Message.RuleCode), p.PeriodKey, p.Message.ColumnHeader, p.Message.Methodologies))],
                 Validated: true,
                 ValidatedAt: DateTime.SpecifyKind(yearResult.RunAt, DateTimeKind.Utc),
                 ValidatedPeriods: yearResult.ValidatedPeriods));
@@ -406,7 +406,7 @@ public sealed class DocumentsController(
                 [.. messages.Select(m => new ValidationFindingDto(
                     m.Severity.ToString(), m.RuleCode, m.Message,
                     m.TableDefId, m.RowKey, m.ColumnCode, m.BlocksSave,
-                    ValidationFindingDto.DisplayCodeOf(m.RuleCode)))],
+                    ValidationFindingDto.DisplayCodeOf(m.RuleCode), ColumnHeader: m.ColumnHeader, Methodologies: m.Methodologies))],
                 Validated: true,
                 ValidatedAt: DateTime.SpecifyKind(stored.RunAt, DateTimeKind.Utc)));
     }
@@ -1287,14 +1287,21 @@ public sealed record ValidationResultResponse(
 /// ⛔ <c>RuleCode</c> НЕ змінюється: за ним <c>GetValidationResultHandler</c> зіставляє збережені знахідки
 /// із зв'язками, а клієнт — адресу знахідки.
 /// </param>
+/// <param name="ColumnHeader">
+/// ✎ D-584: заголовок колонки мовою читача (зі знімка версії шаблону); <c>null</c> — без колонки чи невідомо.
+/// </param>
+/// <param name="Methodologies">
+/// ✎ D-584: коди методологій, яким потрібна колонка (<c>ECR-CALC-0437</c>); <c>null</c> — для решти зауважень.
+/// </param>
 /// <param name="PeriodKey">
 /// ✎ LAND-YEAR L6: лише <c>GET …/validation?year=true</c> — період прогону перевірки, що дав зауваження (місяць року);
 /// <c>null</c> — відповідь одного періоду.
 /// </param>
 public sealed record ValidationFindingDto(
     string Severity, string RuleCode, string Message, int TableDefId, string? RowKey, string? ColumnCode, bool BlocksSave,
-    string? DisplayCode = null, int? PeriodKey = null)
+    string? DisplayCode = null, int? PeriodKey = null, string? ColumnHeader = null, IReadOnlyList<string>? Methodologies = null)
 {
+
     private const string RelationPrefix = "REL-";
 
     /// <summary>
