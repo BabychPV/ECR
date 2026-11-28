@@ -1,8 +1,6 @@
 import {
-  Fragment,
   Suspense,
   lazy,
-  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -14,52 +12,39 @@ import {
   type RefObject,
 } from 'react';
 import { ActionIcon, Badge, Box, Button, Group, SegmentedControl, Tabs, Text } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import { useCellChanges } from '@/features/audit/api';
 import { cellAuthorHint, cellAuthorName } from '@/features/audit/authorOptions';
 import { cellChangeReasonText } from '@/features/audit/cellChangeReason';
 import { useTableStatus } from '@/features/documents/api';
-import {
-  attentionForPeriod,
-  attentionSectionCount,
-  rowLabelsOf,
-  useAttentionFocus,
-  useTableAttention,
-  type TableAttention,
-} from '@/features/grid/rowAttentionStore';
+import { attentionForPeriod, useAttentionFocus, useTableAttention, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { formatDateOnly } from '@/shared/format/dateOnly';
-import { formatDateTime } from '@/shared/format/datetime';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { yearLabel } from '@/features/documents/yearLayout';
-import { formatCount } from '@/shared/format/plural';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
-import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { useUrlState } from '@/shared/ui/useUrlState';
-import { ruleLabel } from '@/features/documents/ruleLabel';
 import { closeCellSplit, requestCellSplit, useCellSplitRequest } from '@/features/permits/history/splitRequest';
 import { clearInspectedCell, useInspectedCell, type InspectedCell } from './inspectedCell';
-import {
-  addressChip,
-  countIssues,
-  countOrDash,
-  groupIssues,
-  tableTitleOf,
-  type InspectorIssueGroup,
-} from './inspectorModel';
-import { atLineStart, rowKeyText } from '@/features/grid/rowKeyText';
+import { addressChip, countOrDash, tableTitleOf } from './inspectorModel';
+import { atLineStart } from '@/features/grid/rowKeyText';
 import { LockedRows } from './LockedRows';
 import { SheetLog, type InspectorSheet, type SheetLogTarget } from './SheetLog';
 import './inspector.css';
 import { provenanceFrom, provenanceLines } from './cellProvenance';
 import { NoticeList, useNoticeCount } from '../notices/NoticeLine';
-import { useStatusRequests } from '../notices/useOpenStatus';
+import { useStatusRequests, type InspectorRequest } from '../notices/useOpenStatus';
 import type { MonthUnmatchedRows } from '../useUnmatchedRows';
-import { CalcProblemsLine } from './CalcProblemsLine';
+import { issueTotals, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
+import { IssuesPanel, PermitSplitRule, triggerLabel } from '../issues/IssuesPanel';
+import { useDocumentIssues } from '../issues/useDocumentIssues';
+import { useSilentRevalidation } from '../issues/useSilentRevalidation';
 
 export type { InspectorSheet, SheetLogTarget } from './SheetLog';
+export { IssuesPageSize, PermitSplitRule } from '../issues/IssuesPanel';
 
 /** Feature (j): the permit history of a row / the parts of a split month in Info — lazy (`D-132`). */
 const RowPermitSection = lazy(async () => ({
@@ -71,9 +56,6 @@ const CellSplitDialogHost = lazy(async () => ({
   default: (await import('@/features/permits/history/CellSplitDialogHost')).CellSplitDialogHost,
 }));
 
-/** Feature (j) j3: the validation finding of a month shared by two permits and holding one value. */
-export const PermitSplitRule = 'PERMIT-SPLIT';
-
 /**
  * D-463 «Звідки це значення» — лінивий чанк (`D-132`): секцію бачать лише у вкладці Info і лише для комірки,
  * яку живить мапінг PI; решта комірок не платить ні байтом бандла.
@@ -83,7 +65,7 @@ const CellSourceSection = lazy(async () => ({
 }));
 
 /**
- * Інспектор документа справа: вкладки Issues / History / Info (`UI-25`).
+ * Інспектор документа справа: вкладки Issues / History / Info / Messages (`UI-25`).
  *
  * Макет: `docs/design/hybrid/screen-document.js` (`#doc-insp`, `renderInspector`,
  * `openInspector`/`closeInspector`), KIT.md §4 (`.aside` 320px, ЗАКРИТИЙ за
@@ -92,14 +74,18 @@ const CellSourceSection = lazy(async () => ({
  * ⛔ Не `DetailDrawer`: Mantine `Drawer` зашиває `role="dialog"`/`aria-modal`,
  * а інспектор — немодальна колонка поруч із сіткою (правило `L2`:
  * закритий — `queryByRole('complementary') === null`, відкритий — `<aside>`).
- * Стан — у `?panel=issues|history|info` (та сама адреса, що в макеті), тож
- * відкритий інспектор переживає перезавантаження й надсилається посиланням.
+ * Стан — у `?panel=issues|history|info|status`, тож відкритий інспектор
+ * переживає перезавантаження й надсилається посиланням.
  *
  * ⛔ Фокус: відкриття ставить його на активну вкладку, закриття (`Esc` або
  * хрестик) повертає тому, хто відкривав (кнопка «K issues», «History»,
  * «Validate»); якщо того вже немає в DOM — на кнопку зауважень.
+ *
+ * ✎ D-584 (людина 28.11): Issues — ОДНА модель проблем документа (`useDocumentIssues`): перевірка, порожні обов'язкові
+ * комірки, проблеми розрахунку, рядки з утраченим посиланням. Кнопка над сіткою, бейдж вкладки й перелік рахують те
+ * саме. Вкладка `status` — лише службові повідомлення («Messages»); її немає, поки їх немає.
  */
-// ✎ DOCUX L7: `status` — усі повідомлення екрана документа (рядок над сіткою показує лише найважливіше).
+// ✎ DOCUX L7: `status` — службові повідомлення екрана документа (рядок над сіткою показує лише найважливіше).
 export type InspectorTab = 'issues' | 'history' | 'info' | 'status';
 
 const Tabs3: readonly InspectorTab[] = ['issues', 'history', 'info', 'status'];
@@ -140,6 +126,9 @@ export interface DocumentInspectorProps {
   readonly extraTriggers?: ReactNode;
   /** Активний аркуш сторінки: його журнал показує History без вибраної комірки; `null` - аркуша немає. */
   readonly sheet?: InspectorSheet | null | undefined;
+  /** ✎ D-584: ключ вкладки активного аркуша (`?sheet=`) і його копія — «This sheet» в Issues. */
+  readonly activeSheetKey?: string | null | undefined;
+  readonly activeCopyId?: number | null | undefined;
   /** Перехід у комірку з рядка журналу аркуша (той самий шлях, що й для зауважень). */
   readonly onOpenCell?: ((target: SheetLogTarget) => void) | undefined;
   /**
@@ -148,11 +137,25 @@ export interface DocumentInspectorProps {
    */
   readonly checkedAt?: Date | null | undefined;
   /**
-   * ✎ DOCUX (огляд UI 27.11): місяці з проблемами розрахунку (ті самі, що в рядку повідомлень) — Issues називає їх
-   * («Calculation problems: N — see Status»), а не лише «Not validated yet». Не задано — рядка немає.
+   * ✎ D-584: проблеми розрахунку (місяці; оригінали й відкрита копія) — пункти Issues. Не задано — немає.
    */
   readonly calcIssues?: readonly MonthUnmatchedRows[] | undefined;
+  /** ✎ D-584: перехід у рядок/комірку таблиці (причини розрахунку, обов'язкові комірки). */
+  readonly onRevealCell?: ((tableInstanceId: number, rowKey: string, columnCode: string | null) => void) | undefined;
+  /** «Open HSE400» місяця; `false` — документа HSE400 не знайдено. */
+  readonly onOpenHse400?: ((periodKey: number) => Promise<boolean>) | undefined;
+  /** Відкрити документ-джерело (причини джерела HSE400). */
+  readonly onOpenSource?: ((documentId: number, periodKey: number) => void) | undefined;
+  /** «Check document» у Issues (та сама дія, що «Validate»). */
+  readonly onValidate?: (() => void) | undefined;
+  /** ✎ D-584: тиха перевірка після збереження (без тосту); не задано — вимкнено. */
+  readonly onRevalidate?: (() => Promise<void>) | undefined;
+  /** Технічні деталі розрахунку (право `Calculation.View`). */
+  readonly canViewCalculation?: boolean;
+  readonly userId?: number | undefined;
 }
+
+const NoCalc: readonly MonthUnmatchedRows[] = [];
 
 export function DocumentInspector({
   documentId,
@@ -164,9 +167,18 @@ export function DocumentInspector({
   validatedSeq,
   extraTriggers,
   sheet = null,
+  activeSheetKey = null,
+  activeCopyId = null,
   onOpenCell,
   checkedAt = null,
-  calcIssues,
+  calcIssues = NoCalc,
+  onRevealCell,
+  onOpenHse400,
+  onOpenSource,
+  onValidate,
+  onRevalidate,
+  canViewCalculation = false,
+  userId,
 }: DocumentInspectorProps): JSX.Element {
   const [panel, setPanel] = useUrlState(PanelParam);
   const noticeCount = useNoticeCount();
@@ -179,29 +191,17 @@ export function DocumentInspector({
   const aside = useRef<HTMLElement>(null);
   const focusTabOnOpen = useRef(false);
 
-  const groups = useMemo(() => (messages === null ? null : groupIssues(messages, tables)), [messages, tables]);
-  const counts = groups === null ? null : countIssues(groups);
+  // ✎ D-584: ОДНА модель — кнопка, бейдж вкладки й перелік.
+  const issues = useDocumentIssues({ documentId, periodKey, yearLayout, tables, messages, calc: calcIssues, activeCopyId });
+  const totals = useMemo(() => issueTotals(issues, activeSheetKey), [issues, activeSheetKey]);
+  useSilentRevalidation(documentId, onRevalidate ?? null);
 
-  // ✎ UAT 08.11: рядки з утраченим посиланням і закриті місяці ЦЬОГО періоду (публікують сітки).
+  // Закриті місяці ЦЬОГО періоду (публікують сітки) — довідка під переліком, не проблема.
   const allAttention = useTableAttention();
-  // ✎ F13-p210: попередження перевірки на рядку вже є пунктом переліку перевірки нижче — розділ «увага» їх не
-  // дублює; лічильник кнопки рахує лише рядки поза перевіркою.
-  const attention = useMemo(
-    () =>
-      attentionForPeriod(
-        allAttention.map((table) => ({ ...table, rows: table.rows.filter((row) => row.severity !== 'Warning') })),
-        periodKey,
-      ),
+  const locked = useMemo(
+    () => attentionForPeriod(allAttention, periodKey).filter((table) => (table.lockedRows?.length ?? 0) > 0 || table.lockedMonths !== null),
     [allAttention, periodKey],
   );
-  const attentionRows = attention.reduce((sum, table) => sum + table.rows.length, 0);
-  // ✎ debt-1109: заголовок розділу «увага» — те саме число, що рядок стану (`DocumentSaveState`): ОДНА функція
-  // `attentionRowCount` з попередженнями включно (вони перелічені пунктами перевірки нижче). Було «0» проти «1».
-  // Без закритих місяців обидва числа рівні; з ними заголовок більший (рядок стану їх не рахує — див. `attentionSectionCount`).
-  // ✎ B51 (2): і рядки з закритими місяцями (пункти `LockedRows` цього ж розділу) — без повторів; було «0» над ними.
-  const attentionTotal = attentionSectionCount(allAttention, periodKey);
-  // Назви рядків, відомі сіткам: адреса знахідки в Issues — «Sea Water Intake», а не «R7001000».
-  const rowLabels = useMemo(() => rowLabelsOf(allAttention), [allAttention]);
 
   // ⛔ N3-09: `takeFocus` - лише для відкриття ЛЮДИНОЮ (кнопка). Автовідкриття після перевірки приходить
   // асинхронно (збереження набраного до 3 с + запит) і не має красти фокус із редактора комірки.
@@ -212,10 +212,10 @@ export function DocumentInspector({
     setPanel(next);
   };
 
-  // ✎ DOCUX L7: «Details / Review» повідомлення (рядок над сіткою) відкриває вкладку Status.
-  const openStatusRef = useRef(() => open('status'));
-  openStatusRef.current = () => open('status');
-  useStatusRequests(useCallback(() => openStatusRef.current(), []));
+  // ✎ DOCUX L7: «Details / Review» повідомлення відкриває Messages; ✎ D-584: «Show issues» — Issues.
+  const openRequestedRef = useRef((next: InspectorRequest) => open(next));
+  openRequestedRef.current = (next: InspectorRequest) => open(next);
+  useStatusRequests(useCallback((next: InspectorRequest) => openRequestedRef.current(next), []));
 
   const close = (refocus: boolean): void => {
     setPanel(null);
@@ -249,13 +249,13 @@ export function DocumentInspector({
     };
   }, [opened]);
 
-  // Свіжа перевірка з зауваженнями відкриває Issues (макет `runValidate`).
+  // Свіжа перевірка (ручна «Validate») з проблемами відкриває Issues (макет `runValidate`); тиха — ні.
   const lastSeq = useRef(validatedSeq);
   useEffect(() => {
     if (validatedSeq === lastSeq.current) return;
     lastSeq.current = validatedSeq;
-    if (counts !== null && counts.all > 0 && tab !== 'issues') open('issues', false);
-  }, [validatedSeq, counts?.all]);
+    if (totals.document > 0 && tab !== 'issues') open('issues', false);
+  }, [validatedSeq, totals.document]);
 
   // ✎ UAT 08.11: «!» біля підпису рядка відкриває Issues і ставить фокус на пункт цього рядка.
   const attentionFocus = useAttentionFocus();
@@ -271,9 +271,13 @@ export function DocumentInspector({
     const key = pendingFocus.current;
     if (key === null || tab !== 'issues') return;
     // By dataset, not a selector: the key is free text (row codes), and no escaping is needed.
+    // ✎ D-584: пункт тримає ключі всіх своїх рядків (`data-issue-keys`), рядок закритого місяця — свій.
     const item = Array.from(
-      aside.current?.querySelectorAll<HTMLElement>('[data-inspector-attention], [data-inspector-finding]') ?? [],
-    ).find((candidate) => candidate.dataset['inspectorAttention'] === key || candidate.dataset['inspectorFinding'] === key);
+      aside.current?.querySelectorAll<HTMLElement>('[data-issue-keys], [data-inspector-attention]') ?? [],
+    ).find(
+      (candidate) =>
+        (candidate.dataset['issueKeys'] ?? '').split('\n').includes(key) || candidate.dataset['inspectorAttention'] === key,
+    );
     if (item === undefined) return;
     pendingFocus.current = null;
     item.scrollIntoView?.({ block: 'nearest' });
@@ -303,6 +307,7 @@ export function DocumentInspector({
   tablesRef.current = tables;
   const onSplitIssue = useCallback(
     (finding: ValidationFindingDto) => {
+      if (finding.ruleCode !== PermitSplitRule) return;
       const table = tablesRef.current.find((candidate) => candidate.tableDefId === finding.tableDefId);
       if (table === undefined || finding.rowKey === null || finding.columnCode === null) return;
       requestCellSplit({
@@ -319,17 +324,52 @@ export function DocumentInspector({
   );
 
   // ⛔ C1-02: корінь інспектора підписаний на комірку під курсором (`useInspectedCell` нижче), тож
-  // рендериться на КОЖЕН рух курсора в сітці. Перелік зауважень (`IssuesTab`, `memo`) від цього не
-  // має перемальовуватися: колбек стабільний, а свіжі `onSelectFinding`/`close` — через ref.
-  const selectLatest = useRef<(finding: ValidationFindingDto) => void>(() => undefined);
-  selectLatest.current = (finding) => {
-    onSelectFinding(finding);
+  // рендериться на КОЖЕН рух курсора в сітці. Перелік (`IssuesPanel`, `memo`) від цього не має
+  // перемальовуватися: колбек стабільний, а свіжі дії сторінки — через ref.
+  const goLatest = useRef<(target: IssueTarget) => void>(() => undefined);
+  goLatest.current = (target) => {
+    switch (target.type) {
+      case 'finding':
+        onSelectFinding(target.finding);
+        break;
+      case 'cell':
+        onRevealCell?.(target.tableInstanceId, target.rowKey, target.columnCode);
+        break;
+      case 'source':
+        onOpenSource?.(target.documentId, target.periodKey);
+        return;
+      case 'hse400':
+        void onOpenHse400?.(target.periodKey).then(
+          (found) => {
+            if (!found) notifications.show({ color: 'statusWarning', message: t('document.calcIssues.hse400NotFound', { year: String(Math.trunc(target.periodKey / 100)) }) });
+          },
+          () => notifications.show({ color: 'statusError', message: t('document.calcIssues.hse400OpenFailed') }),
+        );
+        return;
+    }
     if (window.matchMedia?.(NarrowQuery).matches === true) close(false);
   };
-  const onSelectIssue = useCallback((finding: ValidationFindingDto) => selectLatest.current(finding), []);
+  const onGo = useCallback((target: IssueTarget) => goLatest.current(target), []);
+  const validateLatest = useRef(onValidate);
+  validateLatest.current = onValidate;
+  const onCheckNow = useCallback(() => validateLatest.current?.(), []);
+  const revealLatest = useRef(onRevealCell);
+  revealLatest.current = onRevealCell;
+  const onTechnicalCell = useCallback(
+    (tableInstanceId: number, rowKey: string, columnCode: string | null) => revealLatest.current?.(tableInstanceId, rowKey, columnCode),
+    [],
+  );
+  const technical = useMemo(
+    () =>
+      canViewCalculation
+        ? { documentId, userId, tables, onOpenCell: onTechnicalCell, onOpenHse400, onOpenSource }
+        : undefined,
+    [canViewCalculation, documentId, userId, tables, onTechnicalCell, onOpenHse400, onOpenSource],
+  );
 
   // ✎ LAND-YEAR L7b: документ «рік» — «Year 2026» замість місяця-якоря («January 2026» читалося як «показано січень»).
   const periodLabel = yearLayout ? yearLabel(periodKey) : formatPeriodKey(periodKey) || String(periodKey);
+  const single = issues.items.every((item) => item.sheetKey === null || item.sheetKey === activeSheetKey);
 
   const cell = useInspectedCell();
   const cellTable =
@@ -354,11 +394,15 @@ export function DocumentInspector({
     if (shownCell === null && historyMode === 'cell') setHistoryMode('sheet');
   }, [shownCell, historyMode]);
 
+  // ✎ D-584: вкладки повідомлень немає, поки повідомлень немає (порожньої вкладки людина не бачить).
+  const showMessages = noticeCount > 0 || tab === 'status';
+
   return (
     <>
       <InspectorTriggers
-        counts={counts}
-        attentionRows={attentionRows}
+        totals={totals}
+        checked={issues.checked}
+        single={single}
         tab={tab}
         issuesButton={issuesButton}
         onIssues={() => toggle('issues')}
@@ -414,45 +458,43 @@ export function DocumentInspector({
               <Tabs.Tab value="issues">
                 <Group gap="xs" wrap="nowrap">
                   {t('inspector.tabIssues')}
-                  {counts !== null && counts.all > 0 && (
-                    <Badge size="xs" variant="light" color={counts.errors > 0 ? 'statusError' : 'statusWarning'} data-inspector-count="">
-                      {counts.all}
+                  {totals.document > 0 && (
+                    <Badge size="xs" variant="light" color={totals.documentErrors > 0 ? 'statusError' : 'statusWarning'} data-inspector-count="">
+                      {totals.document}
                     </Badge>
                   )}
                 </Group>
               </Tabs.Tab>
               <Tabs.Tab value="history">{t('inspector.tabHistory')}</Tabs.Tab>
               <Tabs.Tab value="info">{t('inspector.tabInfo')}</Tabs.Tab>
-              <Tabs.Tab value="status">
-                <Group gap="xs" wrap="nowrap">
-                  {t('inspector.tabStatus')}
-                  {noticeCount > 0 && (
-                    <Badge size="xs" variant="light" color="statusWarning" data-inspector-status-count="">
-                      {noticeCount}
-                    </Badge>
-                  )}
-                </Group>
-              </Tabs.Tab>
+              {showMessages && (
+                <Tabs.Tab value="status">
+                  <Group gap="xs" wrap="nowrap">
+                    {t('inspector.tabStatus')}
+                    {noticeCount > 0 && (
+                      <Badge size="xs" variant="light" color="gray" data-inspector-status-count="">
+                        {noticeCount}
+                      </Badge>
+                    )}
+                  </Group>
+                </Tabs.Tab>
+              )}
             </Tabs.List>
 
             <Tabs.Panel value="issues" className="ecr-insp-body">
-              <CalcProblemsLine months={calcIssues} tables={tables} onOpen={() => setPanel('status')} />
-              <AttentionSection
-                attention={attention}
-                tables={tables}
-                count={attentionTotal}
-                documentId={documentId}
-                onSelect={onSelectIssue}
-              />
-              <IssuesTab
-                groups={groups}
-                rowLabels={rowLabels}
-                onSelect={onSelectIssue}
+              <IssuesPanel
+                issues={issues}
+                totals={totals}
+                activeSheet={activeSheetKey}
+                activeSheetName={sheet?.name ?? ''}
+                onGo={onGo}
                 onSplit={onSplitIssue}
+                onValidate={onValidate === undefined ? undefined : onCheckNow}
                 checkedPeriod={periodLabel}
                 checkedAt={checkedAt}
-                yearLayout={yearLayout}
+                technical={technical}
               />
+              <LockedSection locked={locked} tables={tables} documentId={documentId} onSelect={onSelectFinding} />
             </Tabs.Panel>
             <Tabs.Panel value="history" className="ecr-insp-body">
               <HistoryTab
@@ -467,9 +509,11 @@ export function DocumentInspector({
                 onOpenCell={onOpenCell}
               />
             </Tabs.Panel>
-            <Tabs.Panel value="status" className="ecr-insp-body" p="sm">
-              <NoticeList />
-            </Tabs.Panel>
+            {showMessages && (
+              <Tabs.Panel value="status" className="ecr-insp-body" p="sm">
+                <NoticeList />
+              </Tabs.Panel>
+            )}
             <Tabs.Panel value="info" className="ecr-insp-body">
               <InfoTab
                 documentId={documentId}
@@ -486,37 +530,29 @@ export function DocumentInspector({
   );
 }
 
-/** Кнопки над сітками: «K issues» і «History» (макет: `#doc-issues-btn`, `#doc-history-btn`). */
+/** Кнопки над сітками: «3 on this sheet · 12 in document» і «History» (макет: `#doc-issues-btn`, `#doc-history-btn`). */
 function InspectorTriggers({
-  counts,
-  attentionRows,
+  totals,
+  checked,
+  single,
   tab,
   issuesButton,
   onIssues,
   onHistory,
   extra,
 }: {
-  counts: ReturnType<typeof countIssues> | null;
-  attentionRows: number;
+  totals: IssueTotals;
+  checked: boolean;
+  single: boolean;
   tab: InspectorTab | null;
   issuesButton: RefObject<HTMLButtonElement | null>;
   onIssues: () => void;
   onHistory: () => void;
   extra?: ReactNode;
 }): JSX.Element {
-  const noFindings = counts === null || counts.all === 0;
-  // ✎ UAT 08.11: «No issues» поруч із червоним рядком читалося як «Issues не працює». Рядок, що потребує уваги,
-  // — не результат перевірки правил, але кнопка каже про нього, щойно зауважень перевірки немає.
-  const tone = noFindings ? (attentionRows > 0 ? 'statusWarning' : 'gray') : counts !== null && counts.errors > 0 ? 'statusError' : 'statusWarning';
-  const label =
-    noFindings && attentionRows > 0
-      ? formatCount(attentionRows, 'grid.rowAttention.count')
-      : counts === null
-        ? t('inspector.tabIssues')
-        : counts.all === 0
-          ? t('inspector.noIssues')
-          : // Множина за `Intl.PluralRules` (`D15-08`), як у прогресі документа: «1 issue», «2 issues», а не «2 issue(s)».
-            formatCount(counts.all, 'document.issuesCount');
+  // ✎ D-584: «0» поруч із проблемою деінде в документі не буває — кнопка рахує ВСІ проблеми документа.
+  const tone = totals.document === 0 ? 'gray' : totals.documentErrors > 0 ? 'statusError' : 'statusWarning';
+  const label = triggerLabel(totals, checked, single);
 
   return (
     <Group gap="xs" justify="flex-end" data-inspector-triggers="">
@@ -525,27 +561,26 @@ function InspectorTriggers({
         size="xs"
         variant={tab === 'issues' ? 'light' : 'subtle'}
         color={tone}
-        // CL-15 (B-1): `gray` у `subtle` — це `gray.6` (#868e96, 3,1:1 на #f6f7fa у Light): «Not validated yet»
-        // і «No issues» не проходили axe `color-contrast`. Нейтральний стан читає токен теми
-        // (`--mantine-color-dimmed` = `--ecr-muted`, ≥ 4,5:1 в обох темах — statusTextContrast.test).
+        // CL-15 (B-1): нейтральний стан — токен теми `dimmed` (контраст ≥ 4,5:1 в обох темах), не `gray.6`.
         {...(tone === 'gray' ? { c: 'dimmed' } : {})}
         aria-pressed={tab === 'issues'}
         title={
-          counts === null
+          totals.document === 0 && !checked
             ? t('inspector.notValidatedTitle')
-            : t('inspector.issuesTitle', { errors: counts.errors, warnings: counts.warnings })
+            : t('inspector.issues.triggerTitle', { sheet: totals.sheet, document: totals.document })
         }
         leftSection={
           <Glyph
             d={
-              counts !== null && counts.all === 0
+              totals.document === 0 && checked
                 ? 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6'
                 : 'M12 4l9 16H3zM12 10v4M12 17v.5'
             }
           />
         }
         onClick={onIssues}
-        data-inspector-issues={counts === null ? 'none' : String(counts.all)}
+        data-inspector-issues={totals.document === 0 && !checked ? 'none' : String(totals.document)}
+        data-inspector-issues-sheet={totals.sheet}
       >
         {label}
       </Button>
@@ -566,239 +601,52 @@ function InspectorTriggers({
 }
 
 /**
- * Скільки зауважень групи малювати одразу (`C1-02`).
- *
- * ⛔ Сервер кількість зауважень не обмежує: порожня обов'язкова колонка дає зауваження на КОЖЕН
- * рядок, тобто тисячі на документ. Усі разом — десятки тисяч вузлів DOM і секунди зависання
- * одразу після «Перевірити» (вкладка відкривається сама). Решта — кнопкою «ще», порціями.
+ * ✎ 12.11 (людина): закриті місяці — по рядку, назвою рядка й місяців; клік веде в рядок; «Reopen …» — лише з правом.
+ * ✎ D-584: це не проблема, яку можна виправити в комірці, — довідка ПІД переліком, у лічильник не йде.
  */
-export const IssuesPageSize = 100;
-
-function groupKeyOf(group: InspectorIssueGroup): string {
-  return group.kind === 'header' ? 'header' : String(group.tableDefId);
-}
-
-/**
- * ✎ UAT 08.11 (d3/d4): рядки, що потребують уваги, і закриті місяці — ПЕРЕД результатами перевірки правил.
- * Це не зауваження перевірки (її лічильник їх не рахує), тож окремий розділ із власним заголовком. Пункт рядка
- * отримує фокус, коли людина натискає «!» біля підпису рядка в сітці.
- */
-function AttentionSection({
-  attention,
+function LockedSection({
+  locked,
   tables,
-  count,
   documentId,
   onSelect,
 }: {
-  attention: readonly TableAttention[];
+  locked: readonly TableAttention[];
   tables: readonly DocumentTableDto[];
-  /** Рядків, що потребують уваги, — як у рядку стану (з попередженнями перевірки). */
-  count: number;
   documentId: number;
-  /** Перехід у рядок — той самий, що й у пунктів перевірки. */
   onSelect: (finding: ValidationFindingDto) => void;
 }): JSX.Element | null {
-  if (attention.length === 0) return null;
-
+  if (locked.length === 0) return null;
   const titleOf = (tableInstanceId: number): string => {
     const table = tables.find((candidate) => candidate.tableInstanceId === tableInstanceId);
-
     return table === undefined ? '' : tableTitleOf(table);
   };
 
   return (
-    <section aria-label={t('inspector.attention.title')} data-inspector-attention-list="">
+    <section aria-label={t('inspector.issues.lockedTitle')} data-inspector-attention-list="">
       <h3 className="ecr-insp-group">
-        <span>{t('inspector.attention.title')}</span>
-        <span data-inspector-attention-count={count}>{count}</span>
+        <span>{t('inspector.issues.lockedTitle')}</span>
       </h3>
-      {attention.flatMap((table) => [
-        ...table.rows.map((row) => (
-          <div
-            key={row.key}
-            className="ecr-insp-issue"
-            data-severity="Warning"
-            data-inspector-attention={row.key}
-            tabIndex={-1}
-          >
+      {locked.map((table) =>
+        table.lockedRows !== undefined && table.lockedRows.length > 0 ? (
+          <LockedRows
+            key={`${String(table.tableInstanceId)}:locked`}
+            documentId={documentId}
+            tableDefId={table.tableDefId ?? tables.find((candidate) => candidate.tableInstanceId === table.tableInstanceId)?.tableDefId}
+            rows={table.lockedRows}
+            onSelect={onSelect}
+          />
+        ) : table.lockedMonths === null ? null : (
+          <div key={`${String(table.tableInstanceId)}:locked`} className="ecr-insp-issue" data-inspector-locked={table.tableInstanceId}>
             <span className="ecr-insp-sev">
-              <Glyph size={16} d="M12 4l9 16H3zM12 10v4M12 17v.5" />
+              <Glyph size={16} d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z" />
             </span>
-            <span>
-              <b>{row.rowLabel}</b> — {row.reason}
-            </span>
-            <span className="ecr-insp-where">
-              <span className="ecr-insp-chip">{rowKeyText(row.rowKey, row.rowOrdinal)}</span>
-              <span>{titleOf(table.tableInstanceId)}</span>
-            </span>
+            <span>{t('inspector.attention.lockedMonths', { table: titleOf(table.tableInstanceId), months: table.lockedMonths })}</span>
           </div>
-        )),
-        // ✎ 12.11 (людина): закриті місяці — по рядку, назвою рядка й місяців; клік веде в рядок; «Reopen …» — лише з правом.
-        ...(table.lockedRows !== undefined
-          ? [
-              <LockedRows
-                key={`${String(table.tableInstanceId)}:locked`}
-                documentId={documentId}
-                tableDefId={table.tableDefId ?? tables.find((candidate) => candidate.tableInstanceId === table.tableInstanceId)?.tableDefId}
-                rows={table.lockedRows}
-                onSelect={onSelect}
-              />,
-            ]
-          : table.lockedMonths === null
-          ? []
-          : [
-              <div key={`${String(table.tableInstanceId)}:locked`} className="ecr-insp-issue" data-inspector-locked={table.tableInstanceId}>
-                <span className="ecr-insp-sev">
-                  <Glyph size={16} d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z" />
-                </span>
-                <span>
-                  {t('inspector.attention.lockedMonths', { table: titleOf(table.tableInstanceId), months: table.lockedMonths })}
-                </span>
-              </div>,
-            ]),
-      ])}
+        ),
+      )}
     </section>
   );
 }
-
-/**
- * Перелік зауважень. ⛔ `memo` (`C1-02`): батько рендериться на кожен рух курсора, а `groups`
- * (`useMemo`) і `onSelect` (`useCallback`) між ними стабільні — тож перелік не перебудовується.
- */
-const IssuesTab = memo(function IssuesTab({
-  groups,
-  rowLabels,
-  onSelect,
-  onSplit,
-  checkedPeriod,
-  checkedAt,
-  yearLayout,
-}: {
-  groups: readonly InspectorIssueGroup[] | null;
-  rowLabels: ReadonlyMap<string, string>;
-  onSelect: (finding: ValidationFindingDto) => void;
-  /** ✎ (j): «Split <month>» of a `PERMIT-SPLIT` finding. */
-  onSplit: (finding: ValidationFindingDto) => void;
-  checkedPeriod: string;
-  checkedAt: Date | null;
-  /** ✎ LAND-YEAR L7b: документ «рік» — кожне зауваження називає місяць прогону, що його дав. */
-  yearLayout: boolean;
-}): JSX.Element {
-  // Скільки показано в кожній групі; свіжа перевірка (нові `groups`) починає знову з першої порції.
-  const [shown, setShown] = useState<{ of: typeof groups; by: Readonly<Record<string, number>> }>({
-    of: groups,
-    by: {},
-  });
-  const shownBy = shown.of === groups ? shown.by : {};
-  const limitOf = (key: string): number => shownBy[key] ?? IssuesPageSize;
-  const showMore = (key: string): void => {
-    setShown({ of: groups, by: { ...shownBy, [key]: limitOf(key) + IssuesPageSize } });
-  };
-
-  if (groups === null) {
-    return <Empty title={t('inspector.notValidatedTitle')} hint={t('inspector.notValidatedHint')} />;
-  }
-
-  if (groups.length === 0) {
-    // ✎ UAT 08.11 (d4): порожній перелік каже, ЩО перевірено (правила видимих таблиць за період) і КОЛИ — час
-    // відомий для прогону в цій вкладці; для збереженого результату — «остання перевірка».
-    const hint = [
-      t('inspector.noIssuesHint'),
-      t('inspector.noIssuesChecked', { period: checkedPeriod }),
-      // ✎ F13-p209 (d4): дата І час (мовою користувача): збережений результат міг бути не сьогоднішнім.
-      checkedAt === null ? null : t('inspector.checkedAt', { time: formatDateTime(checkedAt) }),
-    ]
-      .filter((part) => part !== null)
-      .join(' ');
-
-    return <Empty title={t('inspector.noIssuesTitle')} hint={hint} />;
-  }
-
-  return (
-    <div data-inspector-issues-list="">
-      {groups.map((group) => (
-        <section
-          key={group.kind === 'header' ? 'header' : group.tableDefId}
-          aria-label={group.kind === 'header' ? t('document.header.title') : group.title}
-          data-inspector-group={group.kind === 'header' ? 'header' : group.tableDefId}
-        >
-          <h3 className="ecr-insp-group">
-            <span>{group.kind === 'header' ? t('document.header.title') : group.title}</span>
-            <span>{group.issues.length}</span>
-          </h3>
-          {/* ⚠ Кожне зауваження тут — з видимої таблиці (`groupIssues`), тож
-              кожне веде в клітинку: кнопка, а не рядок, — фокус із клавіатури. */}
-          {group.issues.slice(0, limitOf(groupKeyOf(group))).map(({ finding, index, navigable }) => {
-            const Row = navigable ? 'button' : 'div';
-            // ✎ F13-p210: адреса — назва рядка, якщо її знає сітка («Sea Water Intake · PermitNumber»); інакше ключ.
-            const rowAddress = finding.rowKey === null ? null : `${String(finding.tableDefId)}:${finding.rowKey}`;
-            const rowName = rowAddress === null ? undefined : rowLabels.get(rowAddress);
-
-            const issue = (
-              <Row
-                key={index}
-                {...(navigable
-                  ? { type: 'button' as const, title: t('document.validationGoTo'), onClick: () => onSelect(finding) }
-                  : {})}
-                className="ecr-insp-issue"
-                data-severity={finding.severity}
-                {...(rowAddress === null ? {} : { 'data-inspector-finding': `finding:${rowAddress}` })}
-              >
-                <span className="ecr-insp-sev">
-                  <Glyph
-                    size={16}
-                    d={
-                      finding.severity === 'Error'
-                        ? 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5v5.5M12 16v.5'
-                        : 'M12 4l9 16H3zM12 10v4M12 17v.5'
-                    }
-                  />
-                </span>
-                <span>{finding.message}</span>
-                <span className="ecr-insp-where">
-                  <span className="ecr-insp-chip" {...(rowName === undefined ? {} : { title: addressChip(finding.rowKey, finding.columnCode) })}>
-                    {addressChip(rowName ?? finding.rowKey, finding.columnCode)}
-                  </span>
-                  {yearLayout && finding.periodKey != null && (
-                    <span className="ecr-insp-chip" data-inspector-finding-period={finding.periodKey}>
-                      {formatPeriodKey(finding.periodKey) || String(finding.periodKey)}
-                    </span>
-                  )}
-                  <span title={finding.ruleCode}>{finding.displayCode ?? ruleLabel(finding.ruleCode)}</span>
-                  <StatusBadge kind="severity" state={finding.severity} quiet />
-                </span>
-              </Row>
-            );
-            if (finding.ruleCode !== PermitSplitRule || finding.rowKey === null || finding.columnCode === null) return issue;
-
-            // ✎ (j) j3: a sibling button (not inside the issue button) opens the split of that month cell.
-            return (
-              <Fragment key={index}>
-                {issue}
-                <Button size="xs" variant="subtle" data-inspector-split={finding.columnCode} onClick={() => onSplit(finding)}>
-                  {t('permits.split.action', { column: finding.columnCode })}
-                </Button>
-              </Fragment>
-            );
-          })}
-          {group.issues.length > limitOf(groupKeyOf(group)) && (
-            <Button
-              size="xs"
-              variant="subtle"
-              data-inspector-more={groupKeyOf(group)}
-              onClick={() => showMore(groupKeyOf(group))}
-            >
-              {t('inspector.showMoreIssues', {
-                count: Math.min(IssuesPageSize, group.issues.length - limitOf(groupKeyOf(group))),
-                left: group.issues.length - limitOf(groupKeyOf(group)),
-              })}
-            </Button>
-          )}
-        </section>
-      ))}
-    </div>
-  );
-});
 
 /**
  * Вікно історії однієї комірки: останні 12 місяців. ⚠ Сервер дозволяє для

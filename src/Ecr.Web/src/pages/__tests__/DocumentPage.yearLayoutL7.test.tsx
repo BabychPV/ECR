@@ -423,8 +423,10 @@ describe('DocumentPage «рік» L7c: відкриті місяці року �
       // ✎ b14 doc-notices-compact: замість банера-списку — чип у шапці; два несуміжні місяці — два діапазони, перелік — в описі.
       const chip = await screen.findByTestId('document-reopened-chip', {}, { timeout: SlowEnvTimeout });
       expect(chip.getAttribute('data-reopened-ranges')).toBe('2');
-      const list = document.getElementById(chip.getAttribute('aria-describedby') ?? '');
-      expect(list?.querySelectorAll('li')).toHaveLength(2);
+      // ✎ D-584 (AC-2): кожен місяць — у розгортанні пояснення чипа («Show each month (2)»).
+      fireEvent.click(chip);
+      fireEvent.click(await screen.findByTestId('document-reopened-months-toggle'));
+      expect(screen.getByTestId('document-reopened-months').querySelectorAll('li')).toHaveLength(2);
       expect(screen.queryByTestId('document-year-reopened')).toBeNull();
       expect(screen.queryByTestId('document-period-reopened')).toBeNull();
     },

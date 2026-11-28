@@ -1,5 +1,6 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import { signIn } from './multiSheet';
+import { revealCalcPanels } from './notices';
 
 /**
  * ✎ C-1 (D-475, рішення PO 11.11) на живому стенді (`tools/e2e-stand.ps1`, workflow `e2e-stand`,
@@ -281,9 +282,9 @@ test('C-1 formula errors (помилка формули): value kept, dependents
 
   // 3. Клієнт: позначки комірок і ✎ B78 панель «Проблеми розрахунку» — рядок на причину, формула лише в деталях.
   await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.periodKey)}`);
-  // ✎ b14 doc-notices-compact: смуга над сіткою — блокувальна (помилка формули), панель місяця — у її деталях.
-  await expect(page.getByTestId('document-calc-strip')).toHaveAttribute('data-blocking', 'true', { timeout: 60_000 });
+  // ✎ D-584: помилка формули — пункт Issues рівня «помилка» (кнопка над сіткою — червона); панель місяця — у його Details.
   await revealCalcPanels(page);
+  await expect(page.locator('aside [data-issue-kind="calc"]').first()).toHaveAttribute('data-severity', 'Error');
   const panel = page.getByTestId('document-calc-issues');
   await expect(panel).toBeVisible({ timeout: 60_000 });
   await expect(panel).toHaveAttribute('data-blocking', 'true');
@@ -335,16 +336,3 @@ test('C-1 formula errors (помилка формули): value kept, dependents
   });
   expect(submit.status(), `submit: ${await submit.text()}`).toBe(204);
 });
-
-/**
- * ✎ b14 doc-notices-compact: проблеми розрахунку над сіткою — ОДНА смуга, згорнута; панелі місяців — у її «Details →
- * Technical details». Розгорнути обидва рівні (Details пам'ятається між відкриттями, Technical details — ні).
- */
-async function revealCalcPanels(page: Page): Promise<void> {
-  const toggle = page.getByTestId('document-calc-strip-toggle');
-  await expect(toggle, 'смуги проблем розрахунку немає').toBeVisible({ timeout: 60_000 });
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-  const technical = page.getByTestId('document-calc-strip-technical-toggle');
-  await expect(technical).toBeVisible();
-  if ((await technical.getAttribute('aria-expanded')) === 'false') await technical.click();
-}

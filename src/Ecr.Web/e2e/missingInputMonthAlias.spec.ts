@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import { revealCalcPanels } from './notices';
 
 /**
  * Missing-input month alias (live doc 96, Land 1.0.20.0): на документі «рік» панель «Проблеми розрахунку» казала
@@ -185,17 +186,4 @@ async function signIn(page: Page, user: string, password: string): Promise<void>
   await page.getByRole('textbox', { name: /Password|Пароль/i }).fill(password);
   await page.keyboard.press('Enter');
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
-}
-
-/**
- * ✎ b14 doc-notices-compact: проблеми розрахунку над сіткою — ОДНА смуга, згорнута; панелі місяців — у її «Details →
- * Technical details». Розгорнути обидва рівні (Details пам'ятається між відкриттями, Technical details — ні).
- */
-async function revealCalcPanels(page: Page): Promise<void> {
-  const toggle = page.getByTestId('document-calc-strip-toggle');
-  await expect(toggle, 'смуги проблем розрахунку немає').toBeVisible({ timeout: 60_000 });
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-  const technical = page.getByTestId('document-calc-strip-technical-toggle');
-  await expect(technical).toBeVisible();
-  if ((await technical.getAttribute('aria-expanded')) === 'false') await technical.click();
 }

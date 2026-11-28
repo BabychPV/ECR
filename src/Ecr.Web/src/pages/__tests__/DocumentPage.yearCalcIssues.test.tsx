@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -231,29 +231,22 @@ describe('DocumentPage: проблеми розрахунку документа
     async () => {
       show(`/documents/1?periodKey=${String(Anchor)}`, 'YearWithMonthColumns');
 
-      const panel = await waitFor(
-        () => {
-          revealPanels();
-          const found = document.querySelector<HTMLElement>(`[data-testid="document-calc-issues"][data-period="${String(October)}"]`);
-          if (found === null) throw new Error('панелі жовтня немає');
-          return found;
-        },
-        { timeout: SlowEnvTimeout },
-      );
+      // ✎ D-584: проблеми розрахунку — пункти Issues; місяць — у «де» й у `data-issue-periods`.
+      const october = await waitFor(() => itemsFor(October), { timeout: SlowEnvTimeout });
 
-      expect(within(panel).getByTestId('document-calc-issues-title').textContent).toContain(formatPeriodKey(October));
-      const kinds = within(panel).getAllByTestId('document-calc-issue').map((row) => row.getAttribute('data-kind'));
-      expect(kinds).toEqual(['sourceChanged', 'stepError']);
-      const cause = within(panel).getAllByTestId('document-calc-issue')[0]!;
-      expect(within(cause).getByTestId('document-calc-issue-detail').textContent).toBe('HSE · HSE400-2099');
-      expect(within(cause).getByTestId('document-calc-issue-source-hint')).toBeTruthy();
-      expect(within(cause).getByTestId('document-calc-issue-open-source')).toBeTruthy();
+      expect(october.map((item) => item.getAttribute('data-issue-cause'))).toEqual(['sourceChanged', 'stepError']);
+      const cause = october[0]!;
+      expect(cause.querySelector('[data-issue-where]')?.textContent).toContain('HSE · HSE400-2099');
+      expect(cause.querySelector('[data-issue-where]')?.textContent).toContain(formatPeriodKey(October));
+      expect(cause.querySelector('[data-issue-why]')?.textContent).toContain('inspector.issues.calc.sourceChanged.why');
+      // Джерело видно читачеві — «Open HSE400» веде в нього.
+      expect(cause.querySelector('[data-issue-go]')?.textContent).toContain('document.calcIssues.openHse400');
       expect(requested.some((url) => url.includes('/calculation-issues') && url.includes('year=true'))).toBe(true);
       // ✎ Огляд M4 (3): лише `Document.View` (як у сервера для calculation-issues) — рік читається; час прогону
       // (`calculation-run`, право `Calculation.View`) без права не запитується.
       expect(requested.some((url) => url.includes('/calculation-run'))).toBe(false);
-      // Якір (січень) чистий — його панелі немає; панелей рівно одна (жовтень).
-      expect(screen.getAllByTestId('document-calc-issues')).toHaveLength(1);
+      // Якір (січень) чистий — його пунктів немає.
+      expect(document.querySelector(`[data-issue-periods~="${String(Anchor)}"][data-issue-cause]`)).toBeNull();
     },
     SlowEnvTimeout,
   );
@@ -263,16 +256,8 @@ describe('DocumentPage: проблеми розрахунку документа
     async () => {
       show(`/documents/1?periodKey=${String(Anchor)}`, 'YearWithMonthColumns');
 
-      await waitFor(
-        () => {
-          revealPanels();
-          if (document.querySelector(`[data-testid="document-calc-issues"][data-period="${String(October)}"]`) === null) {
-            throw new Error('панелі жовтня немає');
-          }
-        },
-        { timeout: 60_000 },
-      );
-      expect(document.querySelector(`[data-testid="document-calc-issues"][data-period="${String(December)}"]`)).toBeNull();
+      await waitFor(() => itemsFor(October), { timeout: 60_000 });
+      expect(document.querySelector(`[data-issue-periods~="${String(December)}"][data-issue-cause]`)).toBeNull();
     },
     SlowEnvTimeout,
   );
@@ -298,18 +283,11 @@ describe('DocumentPage: проблеми розрахунку документа
       navigation.requests.length = 0;
       show(`/documents/1?periodKey=${String(Anchor)}`, 'YearWithMonthColumns');
 
-      await waitFor(
-        () => {
-          revealPanels();
-          if (document.querySelector(`[data-testid="document-calc-issues"][data-period="${String(October)}"]`) === null) {
-            throw new Error('сторінка ще не готова');
-          }
-        },
-        { timeout: 60_000 },
-      );
+      await waitFor(() => itemsFor(October), { timeout: 60_000 });
       await new Promise((resolve) => setTimeout(resolve, 500));
       expect(navigation.requests).toEqual([]);
-      expect(search()).toBe(`?periodKey=${String(Anchor)}`);
+      // ✎ D-584: Issues відкрито тестом (`panel=issues`) — сам період і `focusMonth` адреса не змінює.
+      expect(search()).toBe(`?periodKey=${String(Anchor)}&panel=issues`);
     },
     SlowEnvTimeout,
   );
@@ -362,18 +340,9 @@ describe('DocumentPage: проблеми розрахунку документа
     async () => {
       show(`/documents/1?periodKey=${String(Anchor)}`, 'YearWithMonthColumns', { truncated: true });
 
-      await waitFor(
-        () => {
-          revealPanels();
-          if (document.querySelector(`[data-testid="document-calc-issues"][data-period="${String(October)}"]`) === null) {
-            throw new Error('панелі жовтня немає');
-          }
-        },
-        { timeout: 60_000 },
-      );
-      const september = document.querySelector<HTMLElement>('[data-testid="document-calc-issues"][data-period="209909"]');
-      expect(september).not.toBeNull();
-      expect(within(september!).getByTestId('document-calc-issue-count').getAttribute('data-at-least')).toBe('true');
+      await waitFor(() => itemsFor(October), { timeout: 60_000 });
+      const september = itemsFor(209909);
+      expect(september.some((item) => item.hasAttribute('data-issue-at-least'))).toBe(true);
     },
     SlowEnvTimeout,
   );
@@ -383,16 +352,8 @@ describe('DocumentPage: проблеми розрахунку документа
     async () => {
       show(`/documents/1?periodKey=${String(October)}`, 'YearWithMonthColumns', { calendarFails: true });
 
-      const panel = await waitFor(
-        () => {
-          revealPanels();
-          const found = document.querySelector<HTMLElement>(`[data-testid="document-calc-issues"][data-period="${String(October)}"]`);
-          if (found === null) throw new Error('запасної панелі немає');
-          return found;
-        },
-        { timeout: 60_000 },
-      );
-      expect(within(panel).getAllByTestId('document-calc-issue').map((row) => row.getAttribute('data-kind'))).toEqual(['sourceChanged', 'stepError']);
+      const october = await waitFor(() => itemsFor(October), { timeout: 60_000 });
+      expect(october.map((item) => item.getAttribute('data-issue-cause'))).toEqual(['sourceChanged', 'stepError']);
     },
     SlowEnvTimeout,
   );
@@ -403,16 +364,8 @@ describe('DocumentPage: проблеми розрахунку документа
       show(`/documents/1?periodKey=${String(Anchor)}`, 'YearWithMonthColumns', { yearFails: true });
 
       await waitFor(() => expect(requested.some((url) => url.includes('year=true'))).toBe(true), { timeout: 60_000 });
-      const panel = await waitFor(
-        () => {
-          revealPanels();
-          const found = document.querySelector<HTMLElement>(`[data-testid="document-calc-issues"][data-period="${String(Anchor)}"]`);
-          if (found === null) throw new Error('запасної панелі немає');
-          return found;
-        },
-        { timeout: 60_000 },
-      );
-      expect(within(panel).getAllByTestId('document-calc-issue').length).toBeGreaterThan(0);
+      const anchor = await waitFor(() => itemsFor(Anchor), { timeout: 60_000 });
+      expect(anchor.length).toBeGreaterThan(0);
     },
     SlowEnvTimeout,
   );
@@ -423,20 +376,10 @@ describe('DocumentPage: проблеми розрахунку документа
       show(`/documents/1?periodKey=${String(October)}`, 'PerMonthCopies');
 
       // ✎ b14 doc-notices-compact: і копія на місяць — смуга (один місяць), панель — у її «Technical details».
-      const panel = await waitFor(
-        () => {
-          revealPanels();
-          const found = document.querySelector<HTMLElement>('[data-testid="document-calc-issues"]');
-          if (found === null) throw new Error('панелі немає');
-          return found;
-        },
-        { timeout: SlowEnvTimeout },
-      );
-      expect(screen.getByTestId('document-calc-strip').getAttribute('data-months')).toBe(String(October));
-      expect(within(panel).getByTestId('document-calc-issues-title').textContent).toContain(formatPeriodKey(October));
-      const kinds = within(panel).getAllByTestId('document-calc-issue').map((row) => row.getAttribute('data-kind'));
-      expect(kinds).toEqual(['sourceChanged', 'stepError']);
-      expect(screen.getAllByTestId('document-calc-issues')).toHaveLength(1);
+      const items = await waitFor(() => itemsFor(null), { timeout: SlowEnvTimeout });
+      expect(items.map((item) => item.getAttribute('data-issue-cause'))).toEqual(['sourceChanged', 'stepError']);
+      expect(items[0]?.querySelector('[data-issue-where]')?.textContent).toContain(formatPeriodKey(October));
+      expect(screen.queryByTestId('document-calc-strip')).toBeNull();
       expect(requested.some((url) => url.includes('/calculation-issues') && url.includes('year=true'))).toBe(false);
     },
     SlowEnvTimeout,
@@ -444,12 +387,19 @@ describe('DocumentPage: проблеми розрахунку документа
 });
 
 /**
- * ✎ b14 doc-notices-compact: панелі місяців — у «Technical details» смуги над сіткою (Details → Technical details);
- * розгорнути, якщо ще згорнуто (викликається з waitFor, тож смуга може ще не прийти).
+ * ✎ D-584: проблеми розрахунку — пункти вкладки Issues (смуги над сіткою немає). Відкрити Issues і «Whole document»
+ * (викликається з waitFor), повернути пункти розрахунку місяця (`null` — усі); немає — кинути, щоб waitFor чекав.
  */
-function revealPanels(): void {
-  const toggle = document.querySelector('[data-testid="document-calc-strip-toggle"]');
-  if (toggle !== null && toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle);
-  const technical = document.querySelector('[data-testid="document-calc-strip-technical-toggle"]');
-  if (technical !== null && technical.getAttribute('aria-expanded') === 'false') fireEvent.click(technical);
+function itemsFor(period: number | null): HTMLElement[] {
+  if (document.querySelector('aside[data-inspector="issues"]') === null) {
+    const trigger = document.querySelector<HTMLElement>('[data-inspector-issues]');
+    if (trigger !== null) fireEvent.click(trigger);
+  }
+  const whole = document.querySelector<HTMLInputElement>('[data-testid="issues-scope"] input[value="document"]');
+  if (whole !== null && !whole.checked) fireEvent.click(whole);
+  const items = Array.from(
+    document.querySelectorAll<HTMLElement>(period === null ? '[data-issue-cause]' : `[data-issue-periods~="${String(period)}"][data-issue-cause]`),
+  );
+  if (items.length === 0) throw new Error(`пунктів розрахунку ${String(period)} немає`);
+  return items;
 }

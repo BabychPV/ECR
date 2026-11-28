@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type Page } from '@playwright/test';
 import { signIn } from './multiSheet';
+import { revealCalcPanels } from './notices';
 
 /**
  * AN-69 на живому стенді (`tools/e2e-stand.ps1`, workflow `e2e-stand`, `-Grep "calculation issues"`):
@@ -437,17 +438,4 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
   // Стара жовта панель AN-69 і окремий банер з тими самими рядками більше не дублюють панель.
   await expect(page.getByTestId('calculation-issues-panel')).toHaveCount(0);
   await expect(page.getByTestId('document-unmatched-rows-toggle')).toHaveCount(0);
-}
-
-/**
- * ✎ b14 doc-notices-compact: проблеми розрахунку над сіткою — ОДНА смуга, згорнута; панелі місяців — у її «Details →
- * Technical details». Розгорнути обидва рівні (Details пам'ятається між відкриттями, Technical details — ні).
- */
-async function revealCalcPanels(page: Page): Promise<void> {
-  const toggle = page.getByTestId('document-calc-strip-toggle');
-  await expect(toggle, 'смуги проблем розрахунку немає').toBeVisible({ timeout: 60_000 });
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-  const technical = page.getByTestId('document-calc-strip-technical-toggle');
-  await expect(technical).toBeVisible();
-  if ((await technical.getAttribute('aria-expanded')) === 'false') await technical.click();
 }

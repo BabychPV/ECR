@@ -366,7 +366,7 @@ export function useCellPatch(documentId: number): {
         versions.current = { ...versions.current, ...response.rowVersions };
 
         applyPatchLocally(queryClient, request, response);
-        refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey));
+        refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request);
       refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey));
 
         // ⚠ `BE-05`: `null` у відповіді означає «перерахунку не поставлено»

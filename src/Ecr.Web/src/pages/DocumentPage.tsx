@@ -5,7 +5,7 @@ import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { problemText } from '@/shared/ui/problemText';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -81,7 +81,6 @@ import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUr
 import { t } from '@/shared/i18n';
 import { registerHeldEditRevealer, useSettledAction } from '@/features/grid/settleEdits';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
-import { usePublishNotice } from '@/features/documents/notices/noticeStore';
 import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
 
 /**
@@ -189,13 +188,6 @@ const DocumentActionBar = lazy(async () => ({ default: (await loadDocumentAction
 const ExecutorStrip = lazy(async () => ({
   default: (await import('@/features/editAssignments/ExecutorStrip')).ExecutorStrip,
 }));
-// ✎ B78: ОДНА панель «Проблеми розрахунку» замість банерів «Formula errors» і «Some rows are not included» — лінива,
-// як були вони (бюджет маршруту 250 КБ, D-132).
-// ✎ b14 doc-notices-compact: панелі місяців зведено в ОДНУ смугу (панелі — її «Technical details»), той самий чанк-підхід.
-const CalculationIssuesStrip = lazy(async () => ({
-  default: (await import('@/features/documents/calcIssuesStrip/CalculationIssuesStrip')).CalculationIssuesStrip,
-}));
-
 // PM-11: «З дозволу» + «Оновити з дозволу» — окремий чанк (бюджет маршруту D-132).
 const PermitRefreshStrip = lazy(async () => ({
   default: (await import('@/features/permits/bindings/PermitRefreshStrip')).PermitRefreshStrip,
@@ -460,6 +452,22 @@ export function DocumentPage(): JSX.Element {
     },
     onError: showApiError,
   });
+  /*
+   * ✎ D-584 (людина 28.11: «виправив → пункт зник»): тиха перевірка після автозбереження (інспектор кличе її з паузою,
+   * `useSilentRevalidation`) — той самий запит і той самий показ результату, що «Validate», але без тосту й без
+   * відкриття Issues. Документ «рік» — як і ручна: прогін якоря, потім перечитати річний результат.
+   */
+  const lastValidationRef = useRef(lastValidation);
+  lastValidationRef.current = lastValidation;
+  const revalidateSilently = useCallback(async (): Promise<void> => {
+    const result = await apiFetch<ValidationResultResponse>(`/api/v1/documents/${documentId}/validate`, {
+      method: 'POST',
+      body: JSON.stringify({ periodKey } satisfies DocumentPeriodRequest),
+    });
+    setFresh({ scope, result, at: new Date() });
+    if (yearDocument) await lastValidationRef.current.refetch();
+  }, [documentId, periodKey, scope, yearDocument]);
+
   // AN-28 P2-2: зайнятість і single-flight і на час збереження набраного.
   const validateAction = useSettledAction(validate.isPending);
   const validateLoading = usePendingLoading(validate.isPending);
@@ -974,20 +982,35 @@ export function DocumentPage(): JSX.Element {
    *   місяців немає (річний проєкт без місячних колонок, збій, ще в дорозі) — стан якоря з назвою його місяця;
    * - копія на місяць: «September 2026», а місяць, відкритий лише для цього документа, — «· Reopened for this document».
    */
-  const yearSheetTarget = useQuery({
-    queryKey: submissionTargetKey(documentId, active?.sheetDefId ?? 0, periodKey, active?.sheetCopyId ?? null),
-    queryFn: () => fetchSubmissionTarget(documentId, active?.sheetDefId ?? 0, periodKey, active?.sheetCopyId ?? null),
-    enabled: yearLayout && active !== undefined && yearAnchor === periodKey,
+  /*
+   * ✎ D-584 (AC-3, людина 28.11: шапка «Sheet: Rejected», а вкладка внизу «Stationary Equipment · Draft»): у документі
+   * «рік» чип шапки — стан ЗА РІК, а вкладки показували стан якоря (січня). Тепер і вкладки — стан аркуша за рік тим
+   * самим правилом (`submission-target` кожного аркуша — той самий ключ, що в рядку дій, тож активний не запитується
+   * вдруге); поки відповіді немає — стан якоря, як раніше.
+   */
+  const yearTargetsOn = yearLayout && yearAnchor === periodKey;
+  const yearSheetTargets = useQueries({
+    queries: (yearTargetsOn ? sheets : []).map((group) => ({
+      queryKey: submissionTargetKey(documentId, group.sheetDefId, periodKey, group.sheetCopyId),
+      queryFn: () => fetchSubmissionTarget(documentId, group.sheetDefId, periodKey, group.sheetCopyId),
+      retry: false,
+    })),
   });
-  const yearSheetMonths = useMemo(() => {
-    const columns = yearLayout && Array.isArray(yearSheetTarget.data?.monthColumns) ? yearSheetTarget.data.monthColumns : [];
-    const byKey = new Map<number, string>();
-    for (const column of columns) if (!byKey.has(column.periodKey)) byKey.set(column.periodKey, column.sheetStatus);
-    return [...byKey].map(([key, value]) => ({ periodKey: key, state: value }));
-  }, [yearLayout, yearSheetTarget.data]);
   const startedYearMonths = useMemo(() => new Set(openYearMonths), [openYearMonths]);
-  const sheetYearState =
-    yearSheetMonths.length > 0 && calendar.data !== undefined ? yearStateOfPeriods(yearSheetMonths, startedYearMonths) : undefined;
+  const yearStateByTab = new Map<string, string>();
+  if (yearTargetsOn && calendar.data !== undefined) {
+    sheets.forEach((group, index) => {
+      const columns = yearSheetTargets[index]?.data?.monthColumns;
+      if (!Array.isArray(columns) || columns.length === 0) return;
+      const byKey = new Map<number, string>();
+      for (const column of columns) if (!byKey.has(column.periodKey)) byKey.set(column.periodKey, column.sheetStatus);
+      yearStateByTab.set(group.key, yearStateOfPeriods([...byKey].map(([key, value]) => ({ periodKey: key, state: value })), startedYearMonths));
+    });
+  }
+  const sheetYearState = active === undefined ? undefined : yearStateByTab.get(active.key);
+  // Вкладки аркушів — той самий стан, що й чип шапки (рік — за рік; копія на місяць — за місяць).
+  const stripItems = (states: Readonly<Record<string, string>>) =>
+    sheetItemsOf(sheets, states).map((item) => ({ ...item, state: yearStateByTab.get(item.code) ?? item.state }));
   const periodReopenedForDocument =
     !yearLayout &&
     calendar.data?.periods?.find((period) => period.periodKey === periodKey)?.state === 'Closed' &&
@@ -1024,30 +1047,8 @@ export function DocumentPage(): JSX.Element {
       </Stack>
     ) : null;
 
-  // ✎ DOCUX L7: смуга «Calculation: rows not included…» — у рядку повідомлень (пріоритет 6), а не окремим блоком.
-  usePublishNotice(
-    'calc-issues',
-    issuePanels.length === 0
-      ? null
-      : {
-          priority: 6,
-          render: () => (
-            <Suspense fallback={<div style={{ height: 32 }} aria-hidden="true" />}>
-              <CalculationIssuesStrip
-                userId={session.data?.userId}
-                documentId={can(session.data, 'Calculation.View') ? documentId : undefined}
-                memoryDocumentId={documentId}
-                months={issuePanels}
-                tables={tables.data ?? []}
-                onOpenCell={openUnmatchedRow}
-                onOpenHse400={openHse400}
-                onOpenSource={openSource}
-                narrow={narrow}
-              />
-            </Suspense>
-          ),
-        },
-  );
+  // ✎ D-584 (людина 28.11): проблеми розрахунку — пункти Issues інспектора (одна модель з перевіркою й обов'язковими
+  // комірками), а не смуга-матриця в рядку повідомлень.
 
   /*
    * D10 (a11y): документа немає (`404`, напр. `ECR-DOC-0404`) — службова сторінка з заголовком
@@ -1200,7 +1201,7 @@ export function DocumentPage(): JSX.Element {
                 <DocumentProgress
                   documentId={documentId}
                   periodKey={periodKey}
-                  sheets={sheetItemsOf(sheets, document.sheetStates)}
+                  sheets={stripItems(document.sheetStates)}
                   activeCode={active.key}
                   // ✎ UI-25 (інспектор): «K issues» — кнопка інспектора нижче, лічильник
                   // за ВИДИМИМИ таблицями (`inspectorModel.ts`); тут другого немає.
@@ -1229,12 +1230,8 @@ export function DocumentPage(): JSX.Element {
         </Suspense>
       )}
 
-      {/* ✎ B78: помилки формул (C-1, блокують подання) і рядки поза розрахунком — рядок на причину.
-          ✎ b14 doc-notices-compact: усі місяці (W15z M4: «рік» — кожен місяць із проблемами) — ОДНА смуга в рядок,
-          згорнута; «Details» — матриця «причина × місяць», панелі місяців — у її «Technical details». Поки чанк
-          вантажиться, місце тримає коробка висоти смуги (сітка не стрибає). */}
-      {/* ✎ DOCUX L7: над сіткою — ОДИН рядок повідомлень (найважливіше + «+N more» → вкладка Status інспектора). Смуга
-          проблем розрахунку — повідомлення пріоритету 6 (`calcIssuesNotice` вище). */}
+      {/* ✎ DOCUX L7: над сіткою — ОДИН рядок службових повідомлень (найважливіше + «+N more» → вкладка Messages
+          інспектора). ✎ D-584: проблеми документа (розрахунок, перевірка, обов'язкові) — у Issues, не тут. */}
       <NoticeLine />
 
       {/* ✎ DOCUX Q5 (рішення людини 26.11): смуги «перерахунок проєкту» тут немає — вона на дошці документів; стан ЦЬОГО
@@ -1379,8 +1376,17 @@ export function DocumentPage(): JSX.Element {
           messages={shownValidation?.messages ?? null}
           checkedAt={validationCheckedAt(!yearDocument && fresh?.scope === scope ? fresh : null, lastValidation.data)}
           validatedSeq={validatedSeq}
-          // ✎ DOCUX (огляд UI 27.11): Issues називає проблеми розрахунку з рядка повідомлень і веде у Status.
+          // ✎ D-584: проблеми розрахунку — пункти Issues (одна модель з перевіркою й обов'язковими комірками).
           calcIssues={issuePanels}
+          activeSheetKey={active?.key ?? null}
+          activeCopyId={active?.sheetCopyId ?? null}
+          onRevealCell={openUnmatchedRow}
+          onOpenHse400={openHse400}
+          onOpenSource={openSource}
+          canViewCalculation={can(session.data, 'Calculation.View')}
+          userId={session.data?.userId}
+          onValidate={() => void validateAction.run(() => validate.mutateAsync({ scope, documentId, periodKey }), { readOnly: true })}
+          onRevalidate={revalidateSilently}
           extraTriggers={
             <Suspense fallback={null}>
               <TableChatButton documentId={documentId} />
@@ -1546,7 +1552,7 @@ export function DocumentPage(): JSX.Element {
                   }
                   // ✎ ui-sheet-bottom: смуга аркушів — у нижньому рядку панелі таблиці, поруч із її прокруткою.
                   bottomBar={(scroll) => (
-                    <SheetStrip sheets={sheetItemsOf(sheets, document.sheetStates)} activeCode={active.key} onSelect={setSheet}>
+                    <SheetStrip sheets={stripItems(document.sheetStates)} activeCode={active.key} onSelect={setSheet}>
                       {scroll}
                     </SheetStrip>
                   )}
@@ -1559,7 +1565,7 @@ export function DocumentPage(): JSX.Element {
         {/* Поки чанк сітки вантажиться (або аркуша немає) — смуга окремо, як раніше. */}
         {(gridModule.component === null || active === undefined) && (
           <SheetStrip
-            sheets={sheetItemsOf(sheets, document.sheetStates)}
+            sheets={stripItems(document.sheetStates)}
             activeCode={active?.key}
             onSelect={setSheet}
           />

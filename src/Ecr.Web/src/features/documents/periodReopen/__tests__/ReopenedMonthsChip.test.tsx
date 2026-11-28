@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { testTheme } from '@/test/render';
 import { ReopenedMonthsChip } from '../ReopenedMonthsChip';
@@ -57,7 +57,7 @@ describe('reopenedRanges', () => {
 });
 
 describe('ReopenedMonthsChip', () => {
-  it('AC-1: один чип із діапазонами; перелік усіх місяців — в описі (підказка/читалка); окремого списку немає', () => {
+  it('AC-1/AC-2: один чип із діапазонами; пояснення — рядок на діапазон, місяці — лише за розгортанням', async () => {
     const periods = Array.from({ length: 9 }, (_, i) => ({ periodKey: Y * 100 + i + 1, openUntil: '2099-11-25T21:59:00Z' }));
     render(
       <MantineProvider theme={testTheme}>
@@ -69,9 +69,19 @@ describe('ReopenedMonthsChip', () => {
     expect(chip.getAttribute('data-reopened-ranges')).toBe('1');
     expect(chip.textContent).toContain('document.notices.reopened');
     expect(chip.textContent).toContain('document.notices.reopenedRange');
-    const list = document.getElementById(chip.getAttribute('aria-describedby') ?? '');
-    expect(list?.querySelectorAll('li')).toHaveLength(9);
+    // ✎ D-584 (AC-2): опис — рядки ДІАПАЗОНІВ (один), а не 9 однакових рядків місяців.
+    const description = document.getElementById(chip.getAttribute('aria-describedby') ?? '');
+    expect(description?.textContent).toContain('document.notices.reopenedRange');
+    expect(description?.textContent).not.toContain('document.reopen.done');
     expect(screen.queryByTestId('document-year-reopened')).toBeNull();
+
+    // Клік — один рядок на діапазон; по-місячний перелік — лише за «Show each month (9)».
+    fireEvent.click(chip);
+    const summary = await screen.findByTestId('document-reopened-summary');
+    expect(summary.querySelectorAll('[data-reopened-range]')).toHaveLength(1);
+    expect(screen.queryByTestId('document-reopened-months')).toBeNull();
+    fireEvent.click(screen.getByTestId('document-reopened-months-toggle'));
+    expect(screen.getByTestId('document-reopened-months').querySelectorAll('li')).toHaveLength(9);
   });
 
   it('порожній перелік — чипа немає', () => {

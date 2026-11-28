@@ -2,23 +2,23 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * ✎ b14 doc-notices-compact (людина 25.11, doc 96: «ці повідомлення багато забирають місця»): проблеми розрахунку над
- * сіткою — ОДНА смуга в рядок, згорнута; Details — матриця «причина × місяць»; стан Details пам'ятається; a11y у
- * світлій і темній темі (axe). На 1440×900 перший рядок сітки видно без прокрутки.
+ * ✎ D-584 (людина 28.11: «не подобається вікно/таблиця з помилками документа»): над сіткою смуги-матриці проблем
+ * розрахунку більше НЕМАЄ — проблеми рахує кнопка Issues («N issues» / «N on this sheet · M in document»), а вкладка
+ * Issues показує їх пунктами «ЩО · ДЕ · ЧОМУ · Перейти»; рядки «неактивні» — не проблема. Перший рядок сітки на 1440×900
+ * видно без прокрутки; a11y вкладки Issues у світлій і темній темі (axe).
  *
  * ⚠ Відповідь `calculation-issues` підміняється в браузері (рядки «бракує входів» і «неактивні»): у стенді таких проблем
- * немає, а перевіряється розкладка й доступність смуги. Причини й перехід «Show rows» тримають vitest
- * (`CalculationIssuesStrip.test.tsx`) і специфікації `calculationIssues`/`formulaErrors` (справжні проблеми стенда).
+ * немає, а перевіряється розкладка й доступність. Модель пунктів тримає vitest (`documentIssuesModel.test.ts`).
  */
 const Operator = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
 const PeriodKey = process.env['ECR_E2E_PERIOD'] ?? '';
 const ReportDir = process.env['ECR_E2E_REPORT_DIR'] ?? '';
 const Suffix = String(Date.now() % 100000);
 
-test.describe('docNoticesCompact: смуга проблем розрахунку', () => {
+test.describe('docNoticesCompact: проблеми розрахунку — в Issues', () => {
   test.skip(PeriodKey === '', 'ECR_E2E_OPTIONAL: стенда немає, перевіряти нічого. Стенд: tools/e2e-stand.ps1.');
 
-  test('docNoticesCompact: одна смуга в рядок, сітка на першому екрані; Details пам\'ятається; axe light/dark', async ({ page }) => {
+  test('docNoticesCompact: смуги немає, Issues рахує й пояснює проблеми розрахунку; сітка на першому екрані; axe light/dark', async ({ page }) => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page, Operator.user, Operator.password);
@@ -27,8 +27,12 @@ test.describe('docNoticesCompact: смуга проблем розрахунку
       const response = await route.fetch();
       const body = (await response.json()) as Record<string, unknown>;
       const month = Number(PeriodKey) % 100;
+      // ✎ D-584: Issues показує лише таблиці, які людина бачить (`GET …/tables`), — рядки підміни в справжній таблиці.
+      const documentId = /documents\/(\d+)\//.exec(route.request().url())?.[1] ?? '0';
+      const tables = (await (await page.request.get(`/api/v1/documents/${documentId}/tables?periodKey=${PeriodKey}`)).json()) as { tableCode: string; sheetCopyId?: number | null }[];
+      const tableCode = tables.find((table) => (table.sheetCopyId ?? null) === null)?.tableCode ?? `NOTICE-${Suffix}`;
       const row = (n: number, kind: string, extra: Record<string, unknown> = {}) => ({
-        tableCode: `NOTICE-${Suffix}`, sheetCopyId: null, rowNumber: n, rowKey: `N-${Suffix}-${String(n)}`, kind,
+        tableCode, sheetCopyId: null, rowNumber: n, rowKey: `N-${Suffix}-${String(n)}`, kind,
         methodologyCode: 'E2E', detectedAt: '2026-04-03T08:00:00Z', monthNumber: month, methodologyId: null, ...extra,
       });
       body['items'] = [row(1, 'MissingInputs'), row(2, 'MissingInputs'), row(3, 'RowInactive', { affectedCount: 3 })];
@@ -40,22 +44,11 @@ test.describe('docNoticesCompact: смуга проблем розрахунку
     await expect(link, 'у переліку стенда немає документа').toBeVisible({ timeout: 30_000 });
     await link.click();
 
-    const strips = page.getByTestId('document-calc-strip');
-    await expect(strips, 'смуги проблем розрахунку немає').toHaveCount(1, { timeout: 60_000 });
-    // Колишніх панелей місяців над сіткою немає — лише смуга.
+    // Смуги-матриці над сіткою немає, панелей місяців теж.
+    await expect(page.getByTestId('document-calc-strip')).toHaveCount(0);
     await expect(page.getByTestId('document-calc-issues')).toHaveCount(0);
-
-    const line = page.locator('.ecr-calc-strip-line');
-    const box = await line.boundingBox();
-    expect(box?.height ?? 999, 'смуга вища за один рядок').toBeLessThanOrEqual(40);
-
-    // AC-4: смуга — region з назвою (текст назви — з каталогу стенда, не ключ).
-    const name = (await strips.getAttribute('aria-label')) ?? '';
-    expect(name, 'смуга без назви').not.toBe('');
-    expect(name).not.toContain('document.calcIssues');
-    await expect(page.getByRole('region', { name })).toHaveCount(1);
-    const toggle = page.getByTestId('document-calc-strip-toggle');
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    const trigger = page.locator('[data-inspector-issues]');
+    await expect(trigger, 'кнопка Issues не рахує проблем розрахунку').not.toHaveAttribute('data-inspector-issues', /^(none|0)$/, { timeout: 60_000 });
 
     // AC-0: перший рядок сітки — у вікні 1440×900 без прокрутки.
     const firstRow = page.locator('revo-grid .rgRow').first();
@@ -64,24 +57,26 @@ test.describe('docNoticesCompact: смуга проблем розрахунку
     expect(rowBox, 'рядок сітки не виміряно').not.toBeNull();
     expect((rowBox?.y ?? 9999) + (rowBox?.height ?? 0), 'перший рядок сітки нижче першого екрана').toBeLessThanOrEqual(900);
     await shot(page, 'docNoticesCompact-collapsed-1440');
-    expect(await axe(page), 'axe light').toEqual([]);
 
-    // Details — матриця. ✎ DOCUX L1 (принцип 8 плану): розгорнутість НЕ переживає перезавантаження й не переходить на
-    // інші документи (доти кожен документ відкривався з розгорнутою матрицею — пів екрана).
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByTestId('document-calc-strip-matrix')).toBeVisible();
-    await expect(page.locator('[data-testid="document-calc-strip-matrix"] tr[data-kind="missingInputs"] td').first()).toHaveAttribute('data-count', '2');
-    await shot(page, 'docNoticesCompact-expanded-1440');
-    await page.reload();
-    await expect(page.getByTestId('document-calc-strip-toggle')).toHaveAttribute('aria-expanded', 'false', { timeout: 60_000 });
+    // Issues: пункт «бракує входів» — 2 рядки (неактивні не рахуються), з причиною й «Go to».
+    await trigger.click();
+    const aside = page.locator('aside[data-inspector="issues"]');
+    await expect(aside).toBeVisible({ timeout: 15_000 });
+    const whole = aside.getByTestId('issues-scope').getByText(/^(Whole document|Весь документ|Бүкіл құжат)/);
+    if (await whole.isVisible()) await whole.click();
+    const item = aside.locator('[data-issue-kind="calc"]').filter({ has: page.locator('[data-issue-count="2"]') }).first();
+    await expect(item, 'пункту «бракує входів» (2 рядки) немає').toBeVisible({ timeout: 60_000 });
+    await expect(item.locator('[data-issue-why]')).not.toBeEmpty();
+    await expect(item.locator('[data-issue-go]')).toBeVisible();
+    await shot(page, 'docNoticesCompact-issues-1440');
+    expect(await axe(page), 'axe light').toEqual([]);
 
     // Темна тема (AC-4) — і повернути світлу: оператор спільний для всіх специфікацій.
     try {
       await preference(page, 'dark');
       await page.reload();
-      await expect(page.getByTestId('document-calc-strip')).toBeVisible({ timeout: 60_000 });
-      await shot(page, 'docNoticesCompact-expanded-dark-1440');
+      await expect(page.locator('aside[data-inspector="issues"]')).toBeVisible({ timeout: 60_000 });
+      await shot(page, 'docNoticesCompact-issues-dark-1440');
       expect(await axe(page), 'axe dark').toEqual([]);
     } finally {
       await preference(page, 'light');
@@ -96,7 +91,7 @@ async function axe(page: Page): Promise<string[]> {
     const run = (window as unknown as {
       axe: { run: (c: Element, o: object) => Promise<{ violations: { id: string; nodes: { target: unknown[] }[] }[] }> };
     }).axe;
-    const scope = document.querySelector('[data-testid="document-calc-strip"]') ?? document.body;
+    const scope = document.querySelector('aside[data-inspector="issues"]') ?? document.body;
     const result = await run.run(scope, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] } });
 
     return result.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${String(n.target.join(' '))}`));
