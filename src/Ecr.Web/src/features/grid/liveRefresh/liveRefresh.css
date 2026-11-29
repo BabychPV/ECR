@@ -25,7 +25,7 @@
   border-radius: 4px;
   background: var(--ecr-surface);
   color: var(--ecr-text);
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
 }
 
 .ecr-live-banner-text {

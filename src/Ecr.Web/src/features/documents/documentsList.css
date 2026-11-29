@@ -69,7 +69,7 @@
   border-radius: 2px;
   background: transparent;
   color: var(--ecr-muted, var(--mantine-color-dimmed));
-  font: 500 10px/1 var(--mantine-font-family-monospace);
+  font: 500 calc(10px * var(--ecr-fs, 1))/1 var(--mantine-font-family-monospace);
 }
 
 .ecr-year-strip-box[data-cell='submitted'] {
@@ -155,7 +155,7 @@
 
 .ecr-year-strip-letters {
   color: var(--mantine-color-dimmed);
-  font: 500 10px/1 var(--mantine-font-family-monospace);
+  font: 500 calc(10px * var(--ecr-fs, 1))/1 var(--mantine-font-family-monospace);
 }
 
 .ecr-year-strip-letter {

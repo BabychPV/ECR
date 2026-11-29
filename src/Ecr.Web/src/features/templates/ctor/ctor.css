@@ -14,7 +14,7 @@
   flex-wrap: wrap;
   gap: 12px;
   margin-bottom: var(--mantine-spacing-sm);
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
 }
 
@@ -77,7 +77,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--ecr-fs, 1));
   font-weight: 600;
   color: var(--ecr-text);
 }
@@ -88,7 +88,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: calc(12px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
 }
 
@@ -112,7 +112,7 @@
   padding: 1px 6px;
   border: 1px solid var(--ecr-border);
   border-radius: 4px;
-  font: 400 12px/18px var(--mantine-font-family-monospace);
+  font: 400 calc(12px * var(--ecr-fs, 1))/calc(18px * var(--ecr-fs, 1)) var(--mantine-font-family-monospace);
   color: var(--ecr-muted);
 }
 
@@ -120,7 +120,7 @@
   flex: 1;
   min-width: 0;
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
 }
 
@@ -144,19 +144,19 @@
 
 .ecr-ctor-tree .ecr-ctor-num {
   flex: none;
-  font: 400 12px/1 var(--mantine-font-family-monospace);
+  font: 400 calc(12px * var(--ecr-fs, 1))/1 var(--mantine-font-family-monospace);
   color: var(--ecr-muted);
 }
 
 .ecr-ctor-tree .ecr-ctor-total {
   flex: none;
-  font: 400 12px/1 var(--mantine-font-family-monospace);
+  font: 400 calc(12px * var(--ecr-fs, 1))/1 var(--mantine-font-family-monospace);
   color: var(--ecr-muted);
 }
 
 .ecr-ctor-tree .ecr-ctor-hidden {
   flex: none;
-  font-size: 11px;
+  font-size: calc(11px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
 }
 

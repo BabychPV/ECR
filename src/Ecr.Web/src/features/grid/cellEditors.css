@@ -198,7 +198,7 @@
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-month-status {
   margin-inline-start: 4px;
-  font-size: 11px;
+  font-size: calc(11px * var(--ecr-fs, 1));
   font-weight: 600;
   text-transform: lowercase;
 }

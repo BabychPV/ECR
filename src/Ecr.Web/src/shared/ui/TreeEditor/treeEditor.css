@@ -53,7 +53,7 @@
   background: var(--ecr-surface);
   color: var(--ecr-text);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
 }
 
 .ecr-tree-search input::placeholder {
@@ -83,7 +83,7 @@
   background: var(--ecr-surface);
   color: var(--ecr-text);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
   cursor: pointer;
 }
 
@@ -132,7 +132,7 @@
   padding-inline-end: 10px;
   border-inline-start: 3px solid transparent;
   color: var(--ecr-text);
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
   cursor: pointer;
   user-select: none;
 }
@@ -169,9 +169,9 @@
   padding: 0 5px;
   border: 1px solid var(--ecr-border);
   border-radius: 3px;
-  font-size: 10px;
+  font-size: calc(10px * var(--ecr-fs, 1));
   font-weight: 700;
-  line-height: 16px;
+  line-height: calc(16px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
 }
 
@@ -189,7 +189,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 400 12px/1 var(--mantine-font-family-monospace);
+  font: 400 calc(12px * var(--ecr-fs, 1))/1 var(--mantine-font-family-monospace);
   color: var(--ecr-muted);
 }
 
@@ -221,8 +221,8 @@
   padding: 0 5px;
   border: 1px dashed var(--ecr-border-strong);
   border-radius: 3px;
-  font-size: 10px;
-  line-height: 16px;
+  font-size: calc(10px * var(--ecr-fs, 1));
+  line-height: calc(16px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
 }
 
@@ -230,7 +230,7 @@
   flex: none;
   margin-inline-start: auto;
   color: var(--ecr-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ecr-fs, 1));
 }
 
 .ecr-tree-row[aria-selected='true'] .ecr-tree-count {
@@ -244,7 +244,7 @@
   padding: var(--mantine-spacing-lg) var(--mantine-spacing-md);
   text-align: center;
   color: var(--ecr-muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
 }
 
 .ecr-tree-empty button {
@@ -262,7 +262,7 @@
   padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
   border-top: 1px solid var(--ecr-border);
   color: var(--ecr-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ecr-fs, 1));
 }
 
 /* Лише для читалки (живий регіон, підказка клавіш). */
@@ -297,7 +297,7 @@
 
 .ecr-tree-panel-head h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: calc(16px * var(--ecr-fs, 1));
   min-width: 0;
   overflow-wrap: anywhere;
 }
