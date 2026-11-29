@@ -273,6 +273,60 @@ public sealed class DocumentReadScopeTests
         Assert.Null(open.SheetDefIdOfTableCode("T_NOPE"));
     }
 
+    /// <summary>
+    /// AC-2 (огляд RETURN): знімок-обʼєднання багатоверсійного проєкту (<c>ProjectReadSnapshots.Merge</c>: аркуші поточної
+    /// версії першими, далі старих) несе ту саму таблицю кожної версії з РІЗНИМИ id. Це не неоднозначність: код
+    /// резолвиться в таблицю поточної версії, як і до AC-2.
+    /// </summary>
+    /// <remarks>⛔ Мутація «групування за id, а не за кодом аркуша» → червоніють асерти про поточну версію.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "ФВ-6.6")]
+    [Trait("Finding", "AC-2")]
+    public void Та_сама_таблиця_в_кількох_версіях_проєкту_не_неоднозначна()
+    {
+        var current = Sheet(VerSheetCurrent, "WATER");
+        var old = Sheet(VerSheetOld, "WATER");
+        var columns = new Dictionary<int, ColumnDef>();
+        var currentTable = CodedTable(VerTableCurrent, VerSheetCurrent, VerCode, columns, VerColOld, VerColumnOld);
+        var newColumn = new ColumnDef(VerTableCurrent, EcrCode.Create(VerColumnNew), Text("C"), VerColNew, CellDataType.Decimal);
+        SetId(newColumn, VerColNew);
+        currentTable.AddColumn(newColumn);
+        columns[VerColNew] = newColumn;
+        current.AddTable(currentTable);
+        old.AddTable(CodedTable(VerTableOld, VerSheetOld, VerCode, columns, VerColOldV1, VerColumnOld));
+        var merged = new TemplateVersionSnapshot(1, 0, [current, old], columns, new Dictionary<(int, string), RowDef>());
+        var period = new PeriodKey(202601);
+
+        // Правило, що ключується id СТАРОЇ версії (заборона на її таблицю), не закриває код поточної.
+        var scope = DocumentReadScope.For(Reader().Deny(ResourceKind.Table, VerTableOld).Build(), Project, merged);
+
+        Assert.Equal(VerSheetCurrent, scope.SheetDefIdOfTableCode(VerCode));
+        Assert.True(scope.CanReadTableCode(VerCode));
+        Assert.True(scope.CanReadTableCodeIn(VerCode, period));
+        Assert.True(scope.CanReadColumnCodeIn(VerCode, VerColumnOld, period));
+
+        // Колонка лише в поточній версії — видима без заборон (група за id вимагала б її і в старій таблиці).
+        var open = DocumentReadScope.For(Reader().Build(), Project, merged);
+        Assert.True(open.CanReadColumnCodeIn(VerCode, VerColumnNew, period));
+        Assert.Equal(VerSheetCurrent, open.SheetDefIdOfTableCode(VerCode));
+
+        // Заборона на таблицю ПОТОЧНОЇ версії - як і раніше, закриває.
+        var deniedCurrent = DocumentReadScope.For(Reader().Deny(ResourceKind.Table, VerTableCurrent).Build(), Project, merged);
+        Assert.False(deniedCurrent.CanReadTableCode(VerCode));
+    }
+
+    private const int VerSheetCurrent = 501;
+    private const int VerSheetOld = 502;
+    private const int VerTableCurrent = 511;
+    private const int VerTableOld = 512;
+    private const int VerColOld = 521;
+    private const int VerColNew = 522;
+    private const int VerColOldV1 = 523;
+    private const string VerCode = "T9_00";
+    private const string VerColumnOld = "C_OLD";
+    private const string VerColumnNew = "C_NEW";
+
     private const int AmbSheetA = 401;
     private const int AmbSheetB = 402;
     private const int AmbTableA = 411;
