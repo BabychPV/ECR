@@ -324,6 +324,8 @@ test.describe('D-461 formula override', () => {
       .toEqual([2, 4, 6, 100, 200]);
 
     // Фільтр «Лише рядки з ручними значеннями»: лічильник 2, у сітці лише рядки 4–5; вимкнення — знову 5.
+    // ✎ AC-5 п.3: фільтр — у меню «View ▾» панелі таблиці.
+    await page.locator('[data-table-selected="true"] [data-grid-view-menu]').first().click();
     const toggle = page.locator('[data-manual-only-toggle]');
     await expect(page.locator('[data-manual-count]')).toHaveAttribute('data-manual-count', '2');
     const renderedRows = page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(colA)}"]`);
@@ -335,6 +337,7 @@ test.describe('D-461 formula override', () => {
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await expect(renderedRows).toHaveCount(Rows);
+    await page.keyboard.press('Escape');
 
     // Правка A в рядку 4: F2 перераховується, ручне F1 — ні.
     await cellAt(page, colA, 3).click();

@@ -382,7 +382,7 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
   await expect(calcItem, 'таблиця з методологією в дереві').toBeVisible({ timeout: 60_000 });
   await expect(calcItem.getByTestId('table-no-rule-badge')).toHaveText('1');
   await expect(calcItem.locator('.ecr-tnav-norule')).toHaveCount(1);
-  await expect(calcItem).toHaveAttribute('aria-label', /Rows without a calculation rule: 1/);
+  await expect(calcItem).toHaveAttribute('aria-label', /Calculation issues: 1/);
   await expect(page.getByTestId('table-no-rule-badge'), 'позначка лише на одній таблиці').toHaveCount(1);
 
   // 3. ✎ B78 (людина 13.11): ОДНА панель «Проблеми розрахунку» замість банера «Some rows are not included» — рядок

@@ -15,7 +15,8 @@ const Operator = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
 const PeriodKey = process.env['ECR_E2E_PERIOD'] ?? '';
 
 const States = ['', 'Saving…', 'Recalculating… · Saved', '17 required cells empty ‹ › · Recalculating… · Saved'];
-const Widths = [1920, 1440, 1280];
+// ✎ AC-5 п.4: 1100 — вузьке вікно, дії з рядками в «⋯» (NarrowToolbarQuery).
+const Widths = [1920, 1440, 1280, 1100];
 
 test.describe('gridToolbarStable: кнопки панелі таблиці не зсуваються від статусів', () => {
   test.skip(PeriodKey === '', 'ECR_E2E_OPTIONAL: стенда немає, перевіряти нічого. Стенд: tools/e2e-stand.ps1.');
@@ -50,6 +51,26 @@ test.describe('gridToolbarStable: кнопки панелі таблиці не 
       }
     }
     await setStatus(page, '');
+
+    // ✎ AC-5 п.3: рідкісні дії й фільтри — у меню «View ▾» (закріплення колонок), не в панелі кнопок.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const selected = page.locator('[data-table-selected="true"]').first();
+    await expect(selected.locator('[data-grid-toolbar] [data-grid-more-menu]')).toHaveCount(0);
+    await selected.locator('[data-grid-view-menu]').click();
+    const view = page.locator('[data-grid-view-dropdown]');
+    await expect(view, 'меню View не відкрилось').toBeVisible({ timeout: 10_000 });
+    await test.info().attach('toolbar-view-1440', { body: await page.screenshot(), contentType: 'image/png' });
+    await selected.locator('[data-grid-view-menu]').click();
+
+    // ✎ AC-5 п.4: вузьке вікно — «⋯» з діями рядків (якщо вони є в цієї таблиці), після «Add row».
+    await page.setViewportSize({ width: 1100, height: 900 });
+    const more = selected.locator('[data-grid-toolbar-zone="rows"] [data-grid-more-menu]');
+    if ((await more.count()) > 0) {
+      await more.click();
+      await expect(page.locator('[data-grid-more-dropdown]')).toBeVisible({ timeout: 10_000 });
+      await test.info().attach('toolbar-more-1100', { body: await page.screenshot(), contentType: 'image/png' });
+      await more.click();
+    }
   });
 });
 

@@ -169,6 +169,7 @@ describe('D-234: ширина колонки з шаблону', () => {
       expect(widthOf('C1')).toBe('410');
     });
 
+    await openViewMenu();
     fireEvent.click(await screen.findByRole('button', { name: /grid\.columnWidths\.reset/ }));
     await act(async () => {
       await Promise.resolve();
@@ -181,3 +182,8 @@ describe('D-234: ширина колонки з шаблону', () => {
     expect(screen.queryByRole('button', { name: /grid\.columnWidths\.reset/ })).toBeNull();
   });
 });
+
+/** ✎ AC-5 п.3: закріплення колонок / «Скинути ширину» / «лише ручні» — у меню «View ▾»: спершу відкрити його. */
+async function openViewMenu(): Promise<void> {
+  fireEvent.click((await screen.findByText('⟦grid.toolbar.view⟧')).closest('button') as HTMLElement);
+}

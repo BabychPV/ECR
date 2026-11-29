@@ -121,6 +121,8 @@ describe('DocumentGrid · «Лише рядки з ручними значенн
   it('лічильник ручних комірок; увімкнено — лише рядки 4–5; вимкнено — усі', async () => {
     show(true);
 
+    // ✎ AC-5 п.3: фільтр — у меню «View ▾».
+    fireEvent.click((await screen.findByText('⟦grid.toolbar.view⟧')).closest('button') as HTMLElement);
     const toggle = (await screen.findByText('⟦grid.formulaOverride.filterManual⟧')).closest('button');
     expect(toggle).not.toBeNull();
     expect(document.querySelector('[data-manual-count]')?.getAttribute('data-manual-count')).toBe('3');

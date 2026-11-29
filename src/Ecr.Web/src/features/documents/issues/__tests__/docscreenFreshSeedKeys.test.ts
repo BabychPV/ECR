@@ -13,6 +13,9 @@ const Keys: readonly (readonly [string, string])[] = [
   ['inspector.issues.calcStale', 'src/features/documents/issues/IssuesPanel.tsx'],
   ['grid.noRowsYet', 'src/features/grid/DocumentGrid.tsx'],
   ['inspector.resize', 'src/features/documents/inspector/InspectorResizeHandle.tsx'],
+  ['grid.toolbar.view', 'src/features/grid/DocumentGrid.tsx'],
+  ['grid.toolbar.more', 'src/features/grid/DocumentGrid.tsx'],
+  ['calculationIssues.badgeLabel', 'src/features/grid/TableNavigator.tsx'],
 ];
 
 const seed = `${readSeedEnCatalog()}\n${readSeedSql()}`;

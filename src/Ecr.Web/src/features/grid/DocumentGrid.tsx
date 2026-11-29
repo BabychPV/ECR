@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { ActionIcon, Alert, Badge, Button, Group, List, Modal, Stack, Text } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Group, List, Modal, Popover, Stack, Text } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { RevoGrid } from '@revolist/react-datagrid';
 import { RevoGridDefaults } from './revoGridDefaults';
 import type { ColumnRegular } from '@revolist/revogrid';
@@ -234,6 +235,9 @@ import './cellEditors.css';
 import './headerGroups.css';
 import './frozenColumns.css';
 import './gridToolbar.css';
+
+/** ✎ AC-5 п.4: з цієї ширини вікна «Delete row» і «Lock rows» — у меню «⋯». */
+export const NarrowToolbarQuery = '(max-width: 1100px)';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
 import { isPermitTarget, lookupTargetsQuery } from '@/features/registries/lookupTargets';
@@ -3027,6 +3031,9 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   const saveLoading = usePendingLoading(isPending);
   const addRowLoading = usePendingLoading(addRow.isPending);
   // ✎ D9: грант не дозволяє правити жодну вхідну комірку — «Add row» вимкнена з причиною.
+  // ✎ AC-5 п.4: вузьке вікно — рідкісні дії з рядками в «⋯» (порядок кнопок не змінюється).
+  const narrowToolbar = useMediaQuery(NarrowToolbarQuery, false, { getInitialValueInEffect: false }) === true;
+  const [moreOpened, setMoreOpened] = useState(false);
   const addRowDenial = useMemo(() => (data === undefined ? null : addRowDenialOf(data)), [data]);
 
   /*
@@ -3253,52 +3260,65 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           onScopeChange={setStyleScope}
           pending={cellStyles.isPending}
         />
-        <FrozenColumnsSelect
-          columnNames={columns.map((column) => String(column.name ?? ''))}
-          override={frozenOverride}
-          onChange={setFrozenOverride}
-        />
-        {/* ✎ D-461: фільтр «Лише рядки з ручними значеннями» з лічильником і перехід між ручними комірками —
-            лише для таблиць, де є формули колонки/комірки (`formulaOverride`). */}
-        {fullSlice?.formulaOverride !== null && fullSlice?.formulaOverride !== undefined && (
-          <Group gap="xs" wrap="nowrap" data-manual-filter="">
-            <Button
-              variant={filteringManual ? 'filled' : 'default'}
-              aria-pressed={filteringManual}
-              disabled={manualIndex.cells.length === 0 && !manualOnly}
-              onClick={() => setManualOnly((on) => !on)}
-              rightSection={
-                <Badge size="sm" variant={filteringManual ? 'white' : 'light'} data-manual-count={manualIndex.cells.length}>
-                  {t('grid.formulaOverride.manualCount', { count: manualIndex.cells.length })}
-                </Badge>
-              }
-              data-manual-only-toggle=""
-            >
-              {t('grid.formulaOverride.filterManual')}
+        {/* ✎ AC-5 п.3: рідкісні дії й фільтри (закріплення колонок, «лише ручні значення», скинути ширини) — у меню
+            «View ▾»: панель коротка, і їхня поява/зникнення не зсуває кнопок. */}
+        <Popover position="bottom-start" shadow="md" withinPortal>
+          <Popover.Target>
+            <Button variant="default" rightSection={<span aria-hidden="true">▾</span>} data-grid-view-menu="">
+              {t('grid.toolbar.view')}
             </Button>
-            {manualIndex.cells.length > 0 && (
-              <>
-                <ActionIcon variant="default" aria-label={t('grid.formulaOverride.previousManual')} title={t('grid.formulaOverride.previousManual')} onClick={() => goToManual(-1)} data-manual-prev="">
-                  ‹
-                </ActionIcon>
-                <ActionIcon variant="default" aria-label={t('grid.formulaOverride.nextManual')} title={t('grid.formulaOverride.nextManual')} onClick={() => goToManual(1)} data-manual-next="">
-                  ›
-                </ActionIcon>
-              </>
-            )}
-          </Group>
-        )}
+          </Popover.Target>
+          <Popover.Dropdown data-grid-view-dropdown="">
+            <Stack gap="xs" align="flex-start">
+              <FrozenColumnsSelect
+                columnNames={columns.map((column) => String(column.name ?? ''))}
+                override={frozenOverride}
+                onChange={setFrozenOverride}
+              />
+              {/* ✎ D-461: фільтр «Лише рядки з ручними значеннями» з лічильником і перехід між ручними комірками —
+                  лише для таблиць, де є формули колонки/комірки (`formulaOverride`). */}
+              {fullSlice?.formulaOverride !== null && fullSlice?.formulaOverride !== undefined && (
+                <Group gap="xs" wrap="nowrap" data-manual-filter="">
+                  <Button
+                    variant={filteringManual ? 'filled' : 'default'}
+                    aria-pressed={filteringManual}
+                    disabled={manualIndex.cells.length === 0 && !manualOnly}
+                    onClick={() => setManualOnly((on) => !on)}
+                    rightSection={
+                      <Badge size="sm" variant={filteringManual ? 'white' : 'light'} data-manual-count={manualIndex.cells.length}>
+                        {t('grid.formulaOverride.manualCount', { count: manualIndex.cells.length })}
+                      </Badge>
+                    }
+                    data-manual-only-toggle=""
+                  >
+                    {t('grid.formulaOverride.filterManual')}
+                  </Button>
+                  {manualIndex.cells.length > 0 && (
+                    <>
+                      <ActionIcon variant="default" aria-label={t('grid.formulaOverride.previousManual')} title={t('grid.formulaOverride.previousManual')} onClick={() => goToManual(-1)} data-manual-prev="">
+                        ‹
+                      </ActionIcon>
+                      <ActionIcon variant="default" aria-label={t('grid.formulaOverride.nextManual')} title={t('grid.formulaOverride.nextManual')} onClick={() => goToManual(1)} data-manual-next="">
+                        ›
+                      </ActionIcon>
+                    </>
+                  )}
+                </Group>
+              )}
+              {Object.keys(widths).length > 0 && (
+                <Button variant="default" onClick={resetColumnWidths}>
+                  {t('grid.columnWidths.reset')}
+                </Button>
+              )}
+            </Stack>
+          </Popover.Dropdown>
+        </Popover>
         {/* ✎ D-461: повернути формулу у виділених ручних комірках (те саме робить Delete). */}
         {restorableCells.length > 0 && (
           <Button variant="default" onClick={restoreFormula} data-restore-formula>
             {restorableCells.length > 1
               ? t('grid.formulaOverride.restoreMany', { count: restorableCells.length })
               : t('grid.formulaOverride.restore')}
-          </Button>
-        )}
-        {Object.keys(widths).length > 0 && (
-          <Button variant="default" onClick={resetColumnWidths}>
-            {t('grid.columnWidths.reset')}
           </Button>
         )}
         {/*
@@ -3370,30 +3390,55 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           </Button>
         )}
 
-        {/* ✎ D3-A: видалення рядка, доданого користувачем (діє на рядок фокусної комірки); підтвердження в
-            самому компоненті. Той самий предикат видимості, що й «Додати рядок». */}
-        {allowsDynamicRows && !rowsReadOnly && data !== undefined && (
-          <DeleteRowControl
-            documentId={documentId}
-            tableInstanceId={tableInstanceId}
-            periodKey={periodKey}
-            slice={data}
-            onDeleted={() => void slice.refetch()}
-          />
-        )}
+        {(() => {
+          /* ✎ AC-5 п.4: вузьке вікно — «Delete row» і «Lock rows» ховаються в «⋯» (той самий порядок); компоненти лишаються
+             змонтованими, поки меню відкрите (закривається лише кнопкою «⋯»): клік у діалозі підтвердження «Delete row» не має
+             його закрити й розмонтувати разом із діалогом. Прихованих `role=dialog` у DOM немає (вставка Ctrl+V поза сіткою, Esc). */
+          const rowActions = (
+            <>
+              {/* ✎ D3-A: видалення рядка, доданого користувачем (діє на рядок фокусної комірки); підтвердження в
+                  самому компоненті. Той самий предикат видимості, що й «Додати рядок». */}
+              {allowsDynamicRows && !rowsReadOnly && data !== undefined && (
+                <DeleteRowControl
+                  documentId={documentId}
+                  tableInstanceId={tableInstanceId}
+                  periodKey={periodKey}
+                  slice={data}
+                  onDeleted={() => void slice.refetch()}
+                />
+              )}
 
-        {/* ✎ B139 (B75): «Заблокувати рядки…» (право `Document.RowLock`) і перелік блокувань таблиці. Не залежить
-            від стану аркуша: блокування — окремий від погодження механізм (шаблони «без подання»). */}
-        {lockTable !== null && data !== undefined && (
-          <RowLockControl
-            documentId={documentId}
-            periodKey={periodKey}
-            tableInstanceId={tableInstanceId}
-            table={lockTable}
-            slice={data}
-            locks={tableLocks}
-          />
-        )}
+              {/* ✎ B139 (B75): «Заблокувати рядки…» (право `Document.RowLock`) і перелік блокувань таблиці. Не залежить
+                  від стану аркуша: блокування — окремий від погодження механізм (шаблони «без подання»). */}
+              {lockTable !== null && data !== undefined && (
+                <RowLockControl
+                  documentId={documentId}
+                  periodKey={periodKey}
+                  tableInstanceId={tableInstanceId}
+                  table={lockTable}
+                  slice={data}
+                  locks={tableLocks}
+                />
+              )}
+            </>
+          );
+          const hasRowActions = (allowsDynamicRows && !rowsReadOnly && data !== undefined) || (lockTable !== null && data !== undefined);
+          if (!narrowToolbar || !hasRowActions) return rowActions;
+          return (
+            <Popover position="bottom-end" shadow="md" withinPortal opened={moreOpened} onChange={setMoreOpened} closeOnClickOutside={false}>
+              <Popover.Target>
+                <ActionIcon variant="default" size="lg" aria-label={t('grid.toolbar.more')} title={t('grid.toolbar.more')} aria-expanded={moreOpened} onClick={() => setMoreOpened((value) => !value)} data-grid-more-menu="">
+                  ⋯
+                </ActionIcon>
+              </Popover.Target>
+              <Popover.Dropdown data-grid-more-dropdown="">
+                <Stack gap="xs" align="flex-start">
+                  {rowActions}
+                </Stack>
+              </Popover.Dropdown>
+            </Popover>
+          );
+        })()}
         {addRowDenial !== null && (
           <span id="ecr-add-row-denial" hidden>
             {addRowDenial.hint}

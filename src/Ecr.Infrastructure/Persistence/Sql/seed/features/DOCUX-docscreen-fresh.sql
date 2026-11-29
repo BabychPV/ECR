@@ -10,7 +10,11 @@ SELECT v.[Key], v.Lang, v.Val
     (N'grid.noRowsYet', N'ru', N'Строк пока нет'),
     (N'grid.noRowsYet', N'kz', N'Әзірге жолдар жоқ'),
     (N'inspector.resize', N'ru', N'Ширина панели: перетащите или используйте ← →'),
-    (N'inspector.resize', N'kz', N'Панель ені: сүйреңіз немесе ← → пайдаланыңыз')
+    (N'inspector.resize', N'kz', N'Панель ені: сүйреңіз немесе ← → пайдаланыңыз'),
+    (N'grid.toolbar.view', N'ru', N'Вид'),
+    (N'grid.toolbar.view', N'kz', N'Көрініс'),
+    (N'grid.toolbar.more', N'ru', N'Другие действия'),
+    (N'grid.toolbar.more', N'kz', N'Басқа әрекеттер')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -23,7 +27,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'inspector.issues.calcPending', N'en', N'Recalculating… issues will update', 1),
     (N'inspector.issues.calcStale', N'en', N'Calculation is out of date — issues may be outdated', 1),
     (N'grid.noRowsYet', N'en', N'No rows yet', 1),
-    (N'inspector.resize', N'en', N'Panel width: drag or use ← →', 1)
+    (N'inspector.resize', N'en', N'Panel width: drag or use ← →', 1),
+    (N'grid.toolbar.view', N'en', N'View', 1),
+    (N'grid.toolbar.more', N'en', N'More actions', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
