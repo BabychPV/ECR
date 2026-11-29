@@ -754,6 +754,34 @@ GO
 
 -- SEC:RPT ── кінець секції ───────────────────────────────────────────────────
 
+-- REG:delete-role ── вбудована роль «Видалення довідників» (✎ 29.11, P-1129-REGDEL-ROLE; людина: «має бути окрема роль на
+-- це щоб іх можна було давати іншим користувачам») ──
+-- Права: `Registry.Delete` (перегляд наслідків, архів, повернення, остаточне видалення) і `Registry.View` (щоб дійти до
+-- Configure → Registries і сторінки опису довідника). `Registry.EditDefinition` НЕ дається: архів і видалення його не
+-- вимагають (обробник перевіряє лише `Registry.Delete`), а правка опису — інша відповідальність.
+-- `SystemAdministrator` має `Registry.Delete` і так (шаблон `%`). ⚠ MERGE … WHEN NOT MATCHED: правку адміністратора не
+-- перезаписує; права — лише вбудованій ролі (U1-04: `IsBuiltIn = 1`).
+MERGE sec.Role AS t
+USING (VALUES (N'RegistryDeleter',
+               N'{"en":"Registry deletion","ru":"Удаление справочников","kz":"Анықтамалықтарды жою"}')) AS s (Code, NameL10n)
+ON t.Code = s.Code
+WHEN NOT MATCHED THEN INSERT (Code, NameL10n, IsBuiltIn)
+     VALUES (s.Code, s.NameL10n, 1);
+GO
+
+MERGE sec.RolePermission AS t
+USING (
+    SELECT r.Id AS RoleId, p.Code AS PermissionCode
+    FROM (VALUES (N'Registry.Delete'), (N'Registry.View')) AS m (Code)
+    JOIN sec.Permission AS p ON p.Code = m.Code AND p.IsDangerous = 0
+    CROSS JOIN sec.Role AS r
+    WHERE r.Code = N'RegistryDeleter' AND r.IsBuiltIn = 1 -- U1-04
+) AS s
+ON t.RoleId = s.RoleId AND t.PermissionCode = s.PermissionCode
+WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.PermissionCode);
+GO
+-- REG:delete-role ── кінець секції ── (у prelude, бо файл фічі лише наповнює тимчасові таблиці — SeedSplitLayoutTests)
+
 -- SEC:SUBMIT ── DataEntry подає свої форми (D-285, рішення людини 2026-10-05) ─
 -- ✎ Варіант B′: рівень Write подання НЕ дає; його дає рівень Submit АБО
 -- Write разом із проєктним правом `Document.Submit`. Вбудована роль

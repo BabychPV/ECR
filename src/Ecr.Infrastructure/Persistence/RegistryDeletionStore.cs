@@ -8,6 +8,39 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
+/// ✎ 29.11 (P-1129-REGDEL): спільний замок прив'язки проти архівування/видалення довідника (<see cref="IRegistryBindingLock"/>).
+/// </summary>
+/// <remarks>
+/// ⛔ Ресурс — той самий, що бере <see cref="RegistryDeletionStore.ReadFactsAsync"/> у транзакції архівування й видалення
+/// (<see cref="RegistryDeletionStore.LockResource"/>, <c>Exclusive</c>); тут <c>Shared</c> з власником-транзакцією:
+/// прив'язка, що прийшла під час видалення, чекає його кінця й перечитує довідник (його вже немає → 422), а видалення,
+/// що прийшло під час прив'язки, чекає її коміту й бачить нову колонку блокером.
+/// </remarks>
+public sealed class RegistryBindingLock(EcrDbContext db) : IRegistryBindingLock
+{
+    /// <inheritdoc />
+    public async Task<bool> EnterBindAsync(int registryDefId, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Замок прив'язки довідника береться лише у відкритій транзакції запису.");
+        }
+
+        await db.Database.ExecuteSqlAsync($"""
+            DECLARE @r int;
+            EXEC @r = sys.sp_getapplock @Resource = N'ecr.registry-deletion', @LockMode = N'Shared',
+                                        @LockOwner = N'Transaction', @LockTimeout = 30000;
+            IF @r < 0 THROW 51000, N'Registry binding lock timeout.', 1;
+            """, ct).ConfigureAwait(false);
+
+        var active = await db.Database.SqlQuery<bool>($"""
+            SELECT d.IsActive AS Value FROM cfg.RegistryDef AS d WHERE d.Id = {registryDefId}
+            """).ToListAsync(ct).ConfigureAwait(false);
+        return active.Count == 1 && active[0];
+    }
+}
+
+/// <summary>
 /// ✎ 29.11 (P-1129-REGDEL): факти, архівування й остаточне видалення довідника (<see cref="IRegistryDeletionStore"/>).
 /// </summary>
 /// <remarks>
@@ -26,6 +59,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionStore
 {
+    /// <summary>Ресурс замка застосунку архівування/видалення (Exclusive) і прив'язок (Shared, <see cref="RegistryBindingLock"/>).</summary>
+    public const string LockResource = "ecr.registry-deletion";
+
     /// <summary>Стеля підрахунку одного блокера (для переліку досить).</summary>
     private const int CountCap = 1000;
 

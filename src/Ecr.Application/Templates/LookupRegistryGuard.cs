@@ -118,6 +118,52 @@ internal static class LookupRegistryGuard
             });
     }
 
+    /// <summary>
+    /// ✎ 29.11 (P-1129-REGDEL): у транзакції запису — спільний замок проти архівування/видалення довідника і повторна
+    /// перевірка «довідник є й активний» уже під ним (<see cref="IRegistryBindingLock"/>).
+    /// </summary>
+    /// <param name="bindingLock">Замок; <c>null</c> — збирання без бази (модульні тести обробника).</param>
+    /// <param name="registryDefId">Ціль прив'язки (<c>null</c> — прив'язка не змінюється).</param>
+    /// <param name="code">Код колонки чи поля шапки — для тексту відмови.</param>
+    /// <param name="headerField"><c>true</c> — поле шапки (свій ключ відмови).</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="BusinessRuleException"><c>ECR-TMPL-0422</c>, ключ <c>lookupRegistryUnknown</c> /
+    /// <c>headerFieldLookupRegistryUnknown</c> — та сама відповідь, що й без гонки.</exception>
+    internal static async Task RequireActiveUnderLockAsync(
+        IRegistryBindingLock? bindingLock, int? registryDefId, string code, bool headerField, CancellationToken ct)
+    {
+        if (bindingLock is null || registryDefId is not { } id)
+        {
+            return;
+        }
+
+        if (await bindingLock.EnterBindAsync(id, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var registry = id.ToString(CultureInfo.InvariantCulture);
+        throw headerField
+            ? new BusinessRuleException(
+                ErrorCodes.TemplateInvalid,
+                $"Поле шапки «{code}»: довідника {registry} немає або він неактивний.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-TMPL-0422.headerFieldLookupRegistryUnknown",
+                    ["headerFieldCode"] = code,
+                    ["registryDefId"] = registry,
+                })
+            : new BusinessRuleException(
+                ErrorCodes.TemplateInvalid,
+                $"Колонка «{code}»: довідника {registry} немає або він неактивний.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-TMPL-0422.lookupRegistryUnknown",
+                    ["columnCode"] = code,
+                    ["registryDefId"] = registry,
+                });
+    }
+
     private static async Task<bool> IsUsableAsync(
         IRegistryStore? registries, IAccessDecisionService access, int userId, int registryDefId, CancellationToken ct)
     {

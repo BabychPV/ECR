@@ -36,7 +36,8 @@ public sealed class SaveColumnDefsBatchHandler(
     Common.ICurrentUser currentUser,
     IUnitCatalog units,
     IRegistryStore? registries = null,
-    IStyleCatalog? styles = null)
+    IStyleCatalog? styles = null,
+    IRegistryBindingLock? bindingLock = null)
 {
     /// <summary>Право на редагування структури версії (<c>02-contracts.md</c> §9).</summary>
     public const string Permission = "Template.Edit";
@@ -113,6 +114,7 @@ public sealed class SaveColumnDefsBatchHandler(
             ? await styles.GetAsync(templateVersionId, ct).ConfigureAwait(false)
             : null;
         var checkedRegistries = new HashSet<int>();
+        var boundRegistries = new SortedDictionary<int, string>();
 
         // ── Перевірка всієї пачки ДО першої мутації ──────────────────────────────────────────────
         var plan = new List<PlannedColumn>(items.Count);
@@ -170,9 +172,15 @@ public sealed class SaveColumnDefsBatchHandler(
                     });
             }
 
-            if (command.DataType == CellDataType.Lookup
+            var bindsRegistry = command.DataType == CellDataType.Lookup
                 && (existing is null || command.LookupRegistryDefId is null
-                    || existing.LookupRegistryDefId != command.LookupRegistryDefId)
+                    || existing.LookupRegistryDefId != command.LookupRegistryDefId);
+            if (bindsRegistry && command.LookupRegistryDefId is { } bound)
+            {
+                boundRegistries.TryAdd(bound, item.Code);
+            }
+
+            if (bindsRegistry
                 && (command.LookupRegistryDefId is not { } registryId || checkedRegistries.Add(registryId)))
             {
                 await LookupRegistryGuard
@@ -201,6 +209,14 @@ public sealed class SaveColumnDefsBatchHandler(
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             await DraftVersionLock.EnsureDraftUnderLockAsync(store, version, innerCt).ConfigureAwait(false);
+
+            // ✎ 29.11 (P-1129-REGDEL): цілі прив'язок ЗНОВУ під замком проти архівування/видалення довідника.
+            foreach (var (registryDefId, columnCode) in boundRegistries)
+            {
+                await LookupRegistryGuard
+                    .RequireActiveUnderLockAsync(bindingLock, registryDefId, columnCode, headerField: false, innerCt)
+                    .ConfigureAwait(false);
+            }
 
             var nextOrdinal = table.Columns.Count == 0 ? 0 : table.Columns.Max(c => c.Ordinal) + 1;
             var created = false;

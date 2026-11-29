@@ -47,6 +47,25 @@ public interface IRegistryDeletionStore
     public Task<RegistryDeletionCounts> PurgeAsync(int registryDefId, CancellationToken ct);
 }
 
+/// <summary>
+/// ✎ 29.11 (P-1129-REGDEL): замок прив'язки Lookup-колонки чи поля шапки проти архівування/видалення довідника.
+/// </summary>
+/// <remarks>
+/// ⛔ Перевірка цілі в <c>LookupRegistryGuard</c> іде ДО транзакції запису і без замка: прив'язка, що прочитала
+/// довідник активним до архіву, без цього дописала б колонку на щойно видалений довідник (у <c>cfg.ColumnDef</c> ключа
+/// на довідник немає). Тут — той самий замок застосунку, що бере видалення (<c>ecr.registry-deletion</c>), але
+/// <c>Shared</c>: прив'язки одна одній не заважають, а архів/видалення (<c>Exclusive</c>) і прив'язка чекають одне
+/// одного; стан довідника перечитується ВЖЕ під замком.
+/// </remarks>
+public interface IRegistryBindingLock
+{
+    /// <summary>У відкритій транзакції бере спільний замок і перечитує довідник.</summary>
+    /// <param name="registryDefId">Довідник-ціль прив'язки.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns><c>true</c> — довідник існує й активний (не архівований); прив'язка може записуватись.</returns>
+    public Task<bool> EnterBindAsync(int registryDefId, CancellationToken ct);
+}
+
 /// <summary>Посилання на довідник, яке не дає архівувати чи видалити його.</summary>
 /// <param name="Kind">Вид (<c>templateColumn</c>, <c>headerField</c>, <c>registryField</c>, <c>registryUse</c>,
 /// <c>methodologyScript</c>, <c>expression</c>, <c>sourceBinding</c>, <c>externalSource</c>, <c>externalKey</c>,

@@ -54,7 +54,8 @@ public sealed class SaveColumnDefHandler(
     Common.ICurrentUser currentUser,
     IUnitCatalog units,
     IRegistryStore? registries = null,
-    IStyleCatalog? styles = null)
+    IStyleCatalog? styles = null,
+    IRegistryBindingLock? bindingLock = null)
 {
     /// <summary>Право на редагування структури версії (`02-contracts.md` §9).</summary>
     public const string Permission = "Template.Edit";
@@ -168,9 +169,10 @@ public sealed class SaveColumnDefHandler(
         // ✎ RC16-2: ключа на довідник у ColumnDef немає - неіснуючу ціль відсікаємо тут.
         // Лише при створенні або зміні цілі: перейменування/зсув колонки на довідник, що згодом деактивували чи
         // заборонили, не блокується (висяче посилання відсіє публікація - `CheckLookupRegistries`).
-        if (command.DataType == CellDataType.Lookup
+        var bindsRegistry = command.DataType == CellDataType.Lookup
             && (existing is null || command.LookupRegistryDefId is null
-                || existing.LookupRegistryDefId != command.LookupRegistryDefId))
+                || existing.LookupRegistryDefId != command.LookupRegistryDefId);
+        if (bindsRegistry)
         {
             await LookupRegistryGuard
                 .RequireForColumnAsync(
@@ -205,6 +207,15 @@ public sealed class SaveColumnDefHandler(
             // чернетка» під ним — інакше колонка лягала б у версію, яку
             // опублікували між читанням вище і цим записом.
             await DraftVersionLock.EnsureDraftUnderLockAsync(store, version, innerCt).ConfigureAwait(false);
+
+            // ✎ 29.11 (P-1129-REGDEL): ціль ЗНОВУ під замком проти архівування/видалення довідника — перевірка вище
+            // могла бачити довідник активним до архіву, а запис нижче лягав би на вже видалений.
+            if (bindsRegistry)
+            {
+                await LookupRegistryGuard
+                    .RequireActiveUnderLockAsync(bindingLock, command.LookupRegistryDefId, code, headerField: false, innerCt)
+                    .ConfigureAwait(false);
+            }
 
             if (existing is null)
             {
