@@ -17,6 +17,7 @@ import { announceSessionChange } from '@/shared/session/sessionChannel';
 import { t } from '@/shared/i18n';
 import { applyDensity, setDensity, useDensity, type Density } from '@/shared/theme/preferences';
 import { LanguageSwitcher } from '@/shared/ui/LanguageSwitcher';
+import { TextSizeSwitcher } from '@/shared/ui/TextSizeSwitcher';
 import { flushUnsaved, hasUnsavedChanges, UnsavedSettleMs, unsavedCount } from '@/shared/ui/unsavedSources';
 
 /**
@@ -147,6 +148,8 @@ export function UserMenu({
             </div>
 
             <LanguageSwitcher />
+
+            <TextSizeSwitcher />
 
             <div>
               <Text size="xs" c="dimmed" mb="xs" id="ecr-density-label">
