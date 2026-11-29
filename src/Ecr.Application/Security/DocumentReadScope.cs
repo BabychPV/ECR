@@ -100,8 +100,9 @@ public sealed class DocumentReadScope
         public Dictionary<(int TableDefId, string Code), int> ColumnByCode { get; } = [];
 
         /// <summary>
-        /// AC-2: код таблиці → УСІ таблиці знімка з цим кодом (у порядку аркушів). Код не унікальний у версії
-        /// (<c>T7_00</c> — у двох аркушах), тож «перша таблиця з кодом» відкривала б чат схованої.
+        /// AC-2: код таблиці → по одній таблиці на кожен РІЗНИЙ код аркуша (перша за порядком аркушів — у знімку-обʼєднанні
+        /// проєкту це поточна версія). Код не унікальний у версії (<c>T7_00</c> — у двох аркушах), тож «перша таблиця з
+        /// кодом» відкривала б чат схованої; та сама таблиця в кількох версіях проєкту неоднозначності не дає.
         /// </summary>
         public Dictionary<string, List<int>> TablesByCode { get; } = new(StringComparer.Ordinal);
 
@@ -114,6 +115,7 @@ public sealed class DocumentReadScope
             }
 
             var built = new Structure { Signature = signature };
+            var sheetCodesOfTable = new HashSet<(string TableCode, string SheetCode)>();
             foreach (var sheet in snapshot.Sheets)
             {
                 built.SheetCodes[sheet.Id] = sheet.Code;
@@ -130,7 +132,13 @@ public sealed class DocumentReadScope
                         built.TablesByCode[tableCode] = sameCode;
                     }
 
-                    sameCode.Add(table.Id);
+                    // Одна таблиця на КОД АРКУША: знімок-обʼєднання проєкту (ProjectReadSnapshots.Merge) несе ту саму
+                    // таблицю кожної версії з різними id — це не неоднозначність; першою йде поточна версія.
+                    if (sheetCodesOfTable.Add((tableCode, sheet.Code)))
+                    {
+                        sameCode.Add(table.Id);
+                    }
+
                     var columns = new List<int>(table.Columns.Count);
 
                     foreach (var column in table.Columns)
