@@ -3427,7 +3427,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           return (
             <Popover position="bottom-end" shadow="md" withinPortal opened={moreOpened} onChange={setMoreOpened} closeOnClickOutside={false}>
               <Popover.Target>
-                <ActionIcon variant="default" size="lg" aria-label={t('grid.toolbar.more')} title={t('grid.toolbar.more')} aria-expanded={moreOpened} onClick={() => setMoreOpened((value) => !value)} data-grid-more-menu="">
+                <ActionIcon variant="default" aria-label={t('grid.toolbar.more')} title={t('grid.toolbar.more')} aria-expanded={moreOpened} onClick={() => setMoreOpened((value) => !value)} data-grid-more-menu="">
                   ⋯
                 </ActionIcon>
               </Popover.Target>
@@ -3585,7 +3585,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
               </Text>
               <Button
                 variant="subtle"
-                size="compact-sm"
+                size="xs"
                 loading={addRowLoading}
                 disabled={addRowDenial !== null || (maxDynamicRows !== null && maxDynamicRows <= 0)}
                 title={addRowDenial?.hint}
