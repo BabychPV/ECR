@@ -13531,6 +13531,24 @@
               "integer"
             ]
           },
+          "documentKey": {
+            "description": "✎ AC-7: бізнес-ключ документа задачі (`doc.Document.BusinessKey`) — «Мої задачі» називають документ так само,\nяк перелік документів, а не «Document 96»; `null` — не документна задача або документ видалено.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "✎ AC-7: людська назва того самого документа; `null` — не задана."
+              }
+            ]
+          },
           "effectiveState": {
             "description": "Похідний стан для оператора (`SucceededWithErrors` — дайджест сповіщень без\nжодної відправки, `JobCompletionWarning`); `null` — як `State`.",
             "type": [
@@ -35787,6 +35805,13 @@
               "string"
             ]
           },
+          "columnHeader": {
+            "description": "✎ D-584: заголовок колонки мовою читача (зі знімка версії шаблону); `null` — без колонки чи невідомо.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "displayCode": {
             "description": "Код для показу людині (A3): для знахідки Check — код зв'язку без службових `REL-` і суфікса\n`_vN` (номер версії), який дописує клон шаблону; для решти правил — той самий `RuleCode`.\n⛔ `RuleCode` НЕ змінюється: за ним `GetValidationResultHandler` зіставляє збережені знахідки\nіз зв'язками, а клієнт — адресу знахідки.",
             "type": [
@@ -35797,6 +35822,16 @@
           "message": {
             "description": "Текст, уже локалізований.",
             "type": "string"
+          },
+          "methodologies": {
+            "description": "✎ D-584: коди методологій, яким потрібна колонка (`ECR-CALC-0437`); `null` — для решти зауважень.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "periodKey": {
             "description": "✎ LAND-YEAR L6: лише `GET …/validation?year=true` — період прогону перевірки, що дав зауваження (місяць року);\n`null` — відповідь одного періоду.",

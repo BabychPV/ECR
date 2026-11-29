@@ -235,28 +235,18 @@ describe('MethodologiesPage: дата чинності в бейджі верс�
   };
 
   it(
-    'бейдж розкладено на вузли: момент читабельний, точне значення лишилось у розмітці',
+    // ✎ AC-16: дата набуття чинності — службова (в імпортованих версіях штучна), у переліку її немає; вона лишається в
+    // таблиці версій (`MethodologyVersionsPage`), де за нею сервер вибирає версію на період.
+    'перелік не показує дату набуття чинності у бейджі версії',
     async () => {
       respond([['/api/v1/methodologies', [methodology]]]);
       show(<MethodologiesPage />, '/admin/methodologies', '/admin/methodologies');
 
       await screen.findByRole('table', {}, { timeout: SlowEnvTimeout });
 
-      const node = timeNode(EffectiveFrom);
-
-      /*
-       * ⛔ Саме це твердження й відрізняє обраний варіант від `formatDate(...)`
-       * у шаблонному рядку: там текст теж став би читабельним, але точного
-       * значення не лишилося б ДЕ — рядок не має атрибутів. Тут воно є.
-       */
-      expect(node, 'дата чинності не пройшла через набір').not.toBeNull();
-      expect(node?.textContent).toBe(formatDate(EffectiveFrom));
-      expect(node?.textContent).not.toBe(EffectiveFrom);
-      expect(node?.textContent).not.toMatch(/\d{1,2}:\d{2}/);
-
-      // ⚠ Роздільник не з'їдено розкладанням: бейдж і далі читається одним
-      // рядком «1.0 · Configuration · Mar 1, 2026».
-      expect(node?.parentElement?.textContent).toContain(`· ${formatDate(EffectiveFrom)}`);
+      expect(timeNode(EffectiveFrom)).toBeNull();
+      expect(document.body.textContent).not.toContain(formatDate(EffectiveFrom));
+      expect(document.querySelector('[data-methodology-version="10"]')?.textContent).toContain('1.0');
     },
     SlowEnvTimeout,
   );

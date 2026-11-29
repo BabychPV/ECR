@@ -44,14 +44,14 @@ export function documentTotal(summary: {
 }
 
 /** Причина недоступності архівації — видимим текстом (рядок c3). */
-export function archiveReason(block: ArchiveBlock): string {
+export function archiveReason(block: ArchiveBlock, periodKind?: string): string {
   switch (block.kind) {
     case 'archived':
       return t('projects.lifecycle.archive.already');
     case 'notActive':
       return t('projects.lifecycle.archive.notActive', { status: t(statusKey('project', block.status)) });
     case 'openMonths':
-      return t('projects.lifecycle.archive.openMonths', { months: monthList(block.months) });
+      return t('projects.lifecycle.archive.openMonths', { months: monthList(block.months, periodKind) });
     default:
       return t('projects.lifecycle.unknown');
   }
@@ -195,7 +195,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   const purges = can(session.data, 'Project.DeleteWithData');
   const activateWhy = noRight ?? activateReason(project.status);
   const block = archiveBlock(project, calendar.data);
-  const archiveWhy = noRight ?? (block === null ? null : archiveReason(block));
+  const archiveWhy = noRight ?? (block === null ? null : archiveReason(block, project.periodKind));
   // c1/c2: лише чернетка без документів; кількість невідома — заборона з причиною «перевіряємо», а не дозвіл.
   const deleteWhy =
     noRight ??
@@ -379,7 +379,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
         </Text>
         {block !== null && (
           <Alert color="statusWarning" variant="light" mb="sm">
-            {archiveReason(block)}
+            {archiveReason(block, project.periodKind)}
           </Alert>
         )}
         <Group justify="flex-end" mt="md">

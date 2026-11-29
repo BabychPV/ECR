@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import type { JobSummary } from '@/api/types';
-import { JobRetry } from '@/features/jobs/JobFacts';
+import { JobRetry, jobDocumentName } from '@/features/jobs/JobFacts';
 import { t } from '@/shared/i18n';
 import { errorCodeText } from '@/shared/ui/problemText';
 
@@ -57,7 +57,7 @@ export function RecalcFailedDocuments({
         <Group key={job.jobId} gap="xs" wrap="nowrap" data-recalc-failed-doc={job.documentId ?? ''}>
           {job.documentId !== null && job.documentId !== undefined && (
             <Anchor component={Link} to={`/documents/${String(job.documentId)}`} size="xs" onClick={onNavigate}>
-              {t('jobs.openDocument', { id: job.documentId })}
+              {jobDocumentName(job)}
             </Anchor>
           )}
           <Text size="xs" c="dimmed" className="ecr-ellipsis">

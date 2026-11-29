@@ -161,6 +161,9 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
     // `Succeeded`, а документи ще рахуються / частина впала — це не «успішно».
     FannedOut: 'info',
     SucceededWithErrors: 'warning',
+    // ✎ AC-5: перерахунок завершено, але частину рядків не пораховано (`JobCompletionWarning.SucceededWithIssues`) —
+    // той самий сенс, що позначка документа «Calculated with issues».
+    SucceededWithIssues: 'warning',
   },
 
   /**
@@ -444,6 +447,7 @@ const stateIcons: Readonly<Record<string, IconName>> = {
   FannedOut: 'spin',
   Succeeded: 'checkCircle',
   SucceededWithErrors: 'alert',
+  SucceededWithIssues: 'alert',
   Failed: 'xCircle',
   Cancelled: 'minus',
   Published: 'checkCircle',

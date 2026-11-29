@@ -7,8 +7,10 @@ import {
   activeJobCount,
   isActiveJob,
   isShownInMyTasks,
+  myTaskIssuesHref,
   myTaskMessage,
 } from '@/features/jobs/myTasks';
+import { jobDocumentName } from '@/features/jobs/JobFacts';
 
 /**
  * Лічильник позначки «My tasks» (`UI-07`, `UX-09`).
@@ -124,5 +126,25 @@ describe('P2-05: навантаження шапки', () => {
 
   it('бейдж на кнопці і далі рахує працюючий перерахунок', () => {
     expect(activeJobCount([recalc('Running')])).toBe(1);
+  });
+});
+
+describe('AC-6: шлях до Issues документа', () => {
+  it('лише для документної задачі «з проблемами»', () => {
+    expect(myTaskIssuesHref({ documentId: 96, effectiveState: 'SucceededWithIssues' })).toBe('/documents/96?panel=issues');
+    expect(myTaskIssuesHref({ documentId: 96, effectiveState: null })).toBeNull();
+    expect(myTaskIssuesHref({ documentId: 96, effectiveState: 'SucceededWithErrors' })).toBeNull();
+    expect(myTaskIssuesHref({ documentId: null, effectiveState: 'SucceededWithIssues' })).toBeNull();
+  });
+});
+
+describe('AC-7: ім’я документа задачі', () => {
+  it('назва → ключ → «Document N»; без документа — null', () => {
+    expect(jobDocumentName({ documentId: 96, documentKey: 'P1-V9-0001', documentNameL10n: { values: { en: 'Land' } } })).toBe(
+      'Land',
+    );
+    expect(jobDocumentName({ documentId: 96, documentKey: 'P1-V9-0001', documentNameL10n: null })).toBe('P1-V9-0001');
+    expect(jobDocumentName({ documentId: 96 })).toBe('⟦jobs.openDocument (id=96)⟧');
+    expect(jobDocumentName({ documentId: null, documentKey: 'P1-V9-0001' })).toBeNull();
   });
 });

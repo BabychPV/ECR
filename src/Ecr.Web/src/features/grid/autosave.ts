@@ -653,7 +653,7 @@ async function saveOrphanSlice(
       const response = await patchCells(documentId, request);
 
       applyPatchLocally(queryClient, request, response);
-      refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey));
+      refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request);
       refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey));
       discardPendingRows(
         slice.tableInstanceId,

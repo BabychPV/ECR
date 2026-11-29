@@ -33,6 +33,13 @@ export const FannedOut = 'FannedOut';
 export const SucceededWithErrors = 'SucceededWithErrors';
 
 /**
+ * ✎ AC-5: похідний стан перерахунку — завершено, але частину рядків не пораховано (бракує входів, немає правила,
+ * правило категорії відхилило; сервер: `JobCompletionWarning.SucceededWithIssues`). Підсумок стеження — `succeeded`:
+ * решта рядків порахована, а причини показує Issues документа.
+ */
+export const SucceededWithIssues = 'SucceededWithIssues';
+
+/**
  * Чи опитувати задачу далі і як скоро.
  *
  * ⛔ Правило винесене з компонента, бо саме його не було: «Перерахувати»

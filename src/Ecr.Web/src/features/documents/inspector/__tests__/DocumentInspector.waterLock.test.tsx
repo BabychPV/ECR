@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -23,7 +23,10 @@ import { clearInspectedCell, publishInspectedCell } from '../inspectedCell';
  * - d4: Issues перелічує рядки, що потребують уваги, і закриті місяці; порожній перелік каже, ЩО перевірено і КОЛИ;
  * - d5: шапка інспектора називає ТОЙ САМИЙ період, що й сторінка (не «August», коли показано січень).
  *
- * ⛔ Червоне без фіксу: без `AttentionSection` — немає `[data-inspector-attention]`; без ефекту фокуса — панель
+ * ✎ D-584: рядок з утраченим посиланням — пункт Issues «Reference links» (ключі рядків — `data-issue-keys`); закриті
+ * місяці — довідка під переліком, у лічильник не йдуть.
+ *
+ * ⛔ Червоне без фіксу: без пункту рядка — немає `[data-issue-keys]`; без ефекту фокуса — панель
  * не відкривається; без чипа періоду — немає `[data-inspector-period]`; без `noIssuesChecked` — немає периоду в
  * порожньому стані.
  */
@@ -61,6 +64,11 @@ const January: TableAttention = {
   ],
   lockedMonths: 'January–August',
 };
+
+const itemOf = (key: string): HTMLElement | undefined =>
+  Array.from(document.querySelectorAll<HTMLElement>('[data-issue-keys]')).find((element) =>
+    (element.dataset['issueKeys'] ?? '').split('\n').includes(key),
+  );
 
 vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })));
 
@@ -108,15 +116,17 @@ describe('Water lock: Issues і шапка інспектора (UAT 08.11)', ()
     act(() => requestAttentionFocus('597:R7001000'));
 
     await waitFor(() => expect(document.querySelector('[data-inspector="issues"]')).not.toBeNull());
-    const item = document.querySelector<HTMLElement>('[data-inspector-attention="597:R7001000"]');
+    const item = itemOf('597:R7001000');
+    expect(item?.getAttribute('data-issue-kind')).toBe('link');
     expect(item?.textContent).toContain('Sea Water Intake');
     await waitFor(() => expect(document.activeElement).toBe(item));
   });
 
   it('d4: закриті місяці перелічено, порожній перелік перевірки каже, що перевірено і коли', async () => {
     render(<Harness checkedAt={new Date(2026, 10, 8, 9, 15)} />);
-    act(() => publishTableAttention(597, January));
-    act(() => requestAttentionFocus('597:R7001000'));
+    // Лише закриті місяці (рядків з утраченим посиланням немає): перелік проблем порожній, довідка — під ним.
+    act(() => publishTableAttention(597, { ...January, rows: [] }));
+    fireEvent.click(document.querySelector<HTMLElement>('[data-inspector-issues]') as HTMLElement);
 
     await waitFor(() => expect(document.querySelector('[data-inspector-locked="597"]')).not.toBeNull());
     expect(document.querySelector('[data-inspector-locked="597"]')?.textContent).toContain('inspector.attention.lockedMonths');
@@ -132,12 +142,14 @@ describe('Water lock: Issues і шапка інспектора (UAT 08.11)', ()
     render(<Harness periodKey={202608} />);
     act(() => publishTableAttention(597, January));
 
-    const button = document.querySelector('[data-inspector-issues]');
-    expect(button?.textContent).not.toContain('grid.rowAttention.count');
+    expect(document.querySelector('[data-inspector-issues]')?.getAttribute('data-inspector-issues')).toBe('0');
 
     cleanup();
     render(<Harness periodKey={202601} />);
-    expect(document.querySelector('[data-inspector-issues]')?.textContent).toContain('grid.rowAttention.count');
+    act(() => publishTableAttention(597, January));
+    // ✎ D-584: рядок, що потребує уваги, — проблема документа: кнопка рахує його («1 issue»).
+    expect(document.querySelector('[data-inspector-issues]')?.getAttribute('data-inspector-issues')).toBe('1');
+    expect(document.querySelector('[data-inspector-issues]')?.textContent).toContain('document=1');
   });
 
   it('d5: шапка інспектора називає період сторінки', async () => {
@@ -224,22 +236,24 @@ describe('Water lock: Issues і шапка інспектора (UAT 08.11)', ()
     act(() => requestAttentionFocus('finding:701:R7001000'));
 
     await waitFor(() => expect(document.querySelector('[data-inspector="issues"]')).not.toBeNull());
-    const item = document.querySelector<HTMLElement>('[data-inspector-finding="finding:701:R7001000"]');
+    await waitFor(() => expect(itemOf('finding:701:R7001000')).toBeDefined());
+    const item = itemOf('finding:701:R7001000');
     expect(item?.getAttribute('data-severity')).toBe('Warning');
-    const chip = item?.querySelector('.ecr-insp-chip');
-    expect(chip?.textContent).toBe('Sea Water Intake · PermitNumber');
-    expect(chip?.textContent).not.toContain('R7001000');
+    expect(item?.getAttribute('data-issue-kind')).toBe('rule');
+    const where = item?.querySelector('[data-issue-where]');
+    expect(where?.textContent).toBe('7.00 Water Report · PermitNumber · Sea Water Intake');
+    expect(where?.textContent).not.toContain('R7001000');
     await waitFor(() => expect(document.activeElement).toBe(item));
-    expect(document.querySelector('[data-inspector-attention]')).toBeNull();
+    // Без дубля: попередження рядка — не другий пункт «Reference links».
+    expect(document.querySelector('[data-issue-kind="link"]')).toBeNull();
     expect(document.querySelector('[data-inspector-attention-list]')).toBeNull();
   });
 
   /*
-   * ✎ debt-1109 (F13 p214, P3): попередження дозволу + закриті місяці — заголовок «Rows that need attention» казав 0,
-   * а рядок стану поруч — «1 row needs attention». Тепер число одне: `attentionRowCount`, як у `DocumentSaveState`.
-   * ⛔ Червоне без фіксу: заголовок рахував лише рядки розділу (без попереджень) — «0».
+   * ✎ D-584: попередження дозволу + закриті місяці — попередження лишається пунктом перевірки (а не «рядком уваги»),
+   * закриті місяці — довідка під переліком; другого пункту чи числа для того самого рядка немає.
    */
-  it('заголовок розділу «увага» = число рядка стану (попередження включно)', async () => {
+  it('попередження дозволу й закриті місяці: жодного пункту «Reference links», місяці — довідкою', async () => {
     const warningLocked: TableAttention = {
       tableInstanceId: 597,
       tableDefId: 701,
@@ -260,12 +274,11 @@ describe('Water lock: Issues і шапка інспектора (UAT 08.11)', ()
     };
     render(<Harness />);
     act(() => publishTableAttention(597, warningLocked));
-    act(() => requestAttentionFocus('597:locked'));
+    fireEvent.click(document.querySelector<HTMLElement>('[data-inspector-issues]') as HTMLElement);
 
     await waitFor(() => expect(document.querySelector('[data-inspector-attention-list]')).not.toBeNull());
-    expect(document.querySelector('[data-inspector-attention-count]')?.textContent).toBe(
-      String(attentionRowCount([warningLocked], 202601)),
-    );
-    expect(document.querySelector('[data-inspector-attention-count]')?.textContent).toBe('1');
+    expect(document.querySelector('[data-inspector-locked="597"]')).not.toBeNull();
+    expect(document.querySelector('[data-issue-kind="link"]')).toBeNull();
+    expect(document.querySelector('[data-inspector-issues]')?.getAttribute('data-inspector-issues')).toBe(String(attentionRowCount([], 202601)));
   });
 });

@@ -91,7 +91,11 @@ describe('DocumentInspector «рік» — axe', () => {
       );
 
       expect(screen.getByRole('complementary')).toBeTruthy();
-      if (tab === 'issues') expect(container.querySelectorAll('[data-inspector-finding-period]')).toHaveLength(2);
+      if (tab === 'issues') {
+        // D-584: місяць знахідки року — на пункті Issues (`data-issue-periods`).
+        const periods = [...container.querySelectorAll('[data-issue-periods]')].map((item) => item.getAttribute('data-issue-periods'));
+        expect(periods.sort()).toEqual(['209909', '209910']);
+      }
       if (tab === 'history') expect(container.querySelectorAll('[data-inspector-log-period]')).toHaveLength(2);
       const violations = await findViolations(container);
 

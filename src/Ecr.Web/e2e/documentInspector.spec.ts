@@ -134,8 +134,14 @@ test.describe('інспектор документа', () => {
 const WaterRow = 'Sea Water Intake (e2e)';
 /** Row label of a flagged row in the grid (`DocumentGrid` row-label `cellTemplate`), not the save-state count. */
 const RowAttentionLabel = 'revo-grid .ecr-row-label--attention[data-row-attention]';
+/** A cell of a closed month in the grid. */
+const ReadOnlyCell = 'revo-grid [data-cell-state="readOnly"]';
 
-async function openWithWaterLock(page: Page): Promise<{ key: string }> {
+/**
+ * @param orphan ✎ D-584: рядок з утраченим посиланням — сам пункт Issues; для сценарію «порожній Issues» — `false`
+ *   (лишаються лише закриті місяці, які пунктом не є).
+ */
+async function openWithWaterLock(page: Page, { orphan = true }: { orphan?: boolean } = {}): Promise<{ key: string }> {
   let target: number | null = null;
   let firstRowKey = '';
   await page.route(new RegExp(`/api/v1/documents/${DocumentId}/tables/(\\d+)$`), async (route) => {
@@ -151,7 +157,7 @@ async function openWithWaterLock(page: Page): Promise<{ key: string }> {
     if (body.tableInstanceId !== target) return route.fulfill({ response, json: body });
 
     const [first, second] = body.rows;
-    if (first !== undefined) {
+    if (first !== undefined && orphan) {
       firstRowKey = first.rowKey;
       first.isOrphaned = true;
       first.label = WaterRow;
@@ -168,8 +174,8 @@ async function openWithWaterLock(page: Page): Promise<{ key: string }> {
   await page.goto(`/documents/${DocumentId}?periodKey=${PeriodKey}`);
   // ⚠ Not bare `[data-row-attention]`: the save-state line carries the same attribute (a count, "0") and is always
   // there, so the wait passed before the slice was routed (CI 42498099369: key "null:").
-  const label = page.locator(RowAttentionLabel).first();
-  await expect(label).toBeVisible({ timeout: 60_000 });
+  const ready = orphan ? page.locator(RowAttentionLabel).first() : page.locator(ReadOnlyCell).first();
+  await expect(ready).toBeVisible({ timeout: 60_000 });
   expect(target, 'the slice of the first table was not routed').not.toBeNull();
 
   return { key: `${String(target)}:${firstRowKey}` };
@@ -225,7 +231,8 @@ test.describe('Water lock (UAT 08.11)', () => {
 
     const aside = page.getByRole('complementary');
     await expect(aside).toHaveAttribute('data-inspector', 'issues');
-    const item = aside.locator(`[data-inspector-attention="${key}"]`);
+    // ✎ D-584: пункт Issues тримає ключі своїх рядків (`data-issue-keys`, через перенос рядка; `~=` ділить за ним).
+    const item = aside.locator(`[data-issue-keys~="${key}"]`);
     await expect(item).toContainText(WaterRow);
     await expect(item).toBeFocused();
     // ✎ 12.11 (людина): закриті місяці — одне речення на рядок (LockedRows), а не таблицею «… locked».
@@ -251,7 +258,7 @@ test.describe('Water lock (UAT 08.11)', () => {
   // порожній Issues каже дату й час. Зауваження стенда (якщо є) прибрано в маршруті, щоб показати порожній стан.
   test('Water lock: порожній Issues каже, коли була остання перевірка (дата й час)', async ({ page }) => {
     test.slow();
-    await openWithWaterLock(page);
+    await openWithWaterLock(page, { orphan: false });
 
     const validated = page.waitForResponse(
       (response) =>
@@ -270,8 +277,20 @@ test.describe('Water lock (UAT 08.11)', () => {
       stored.push(json);
       await route.fulfill({ response, json: { ...json, messages: [] } });
     });
+    // ✎ D-584: Issues — усі проблеми документа (і розрахунку, і порожні обов'язкові); стенд їх має, тож порожній стан —
+    // лише коли прибрано й їх.
+    await page.route(/\/api\/v1\/documents\/\d+\/calculation-issues/, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({ response, json: { ...body, items: [], formulaErrors: [], formulaErrorTotal: 0, sourceIssues: [] } });
+    });
+    await page.route(/\/api\/v1\/documents\/\d+\/tables\/\d+\/required-inputs/, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({ response, json: { ...body, cells: [], total: 0, truncated: false } });
+    });
     await page.reload();
-    await expect(page.locator(RowAttentionLabel).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator(ReadOnlyCell).first()).toBeVisible({ timeout: 60_000 });
     await page.locator('[data-inspector-triggers]').getByRole('button').first().click();
 
     const empty = page.getByRole('complementary').locator('.ecr-insp-empty');

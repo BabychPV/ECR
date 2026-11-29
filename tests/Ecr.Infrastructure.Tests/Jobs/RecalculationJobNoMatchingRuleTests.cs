@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/RecalculationJobNoMatchingRuleTests.cs
 using Ecr.Application.Calculations;
 using Ecr.Application.Common;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
 using Ecr.Domain.Entities.Configuration;
@@ -44,6 +45,8 @@ public sealed class RecalculationJobNoMatchingRuleTests(SqlServerFixture sql)
         Assert.Equal("jobs.recalcNoMatchingRule", envelope.Key);
         Assert.Equal("2", envelope.Params!["count"]);
         Assert.Equal("2, 3", envelope.Params["rows"]);
+        // ✎ AC-5: такий підсумок — «Succeeded with issues» у «Моїх задачах», а не голе «Succeeded».
+        Assert.Equal(JobCompletionWarning.SucceededWithIssues, JobCompletionWarning.EffectiveStateOf("Succeeded", message));
 
         // Діагностика не містить значень комірок і ключів рядків.
         Assert.DoesNotContain("R001", message, StringComparison.Ordinal);
@@ -82,6 +85,8 @@ public sealed class RecalculationJobNoMatchingRuleTests(SqlServerFixture sql)
         Assert.True(JobProgressMessageCodec.TryDecode(message, out var envelope));
         Assert.Equal("2", envelope.Params!["count"]);
         Assert.Equal("2, 3", envelope.Params["rows"]);
+        // ✎ AC-5: такий підсумок — «Succeeded with issues» у «Моїх задачах», а не голе «Succeeded».
+        Assert.Equal(JobCompletionWarning.SucceededWithIssues, JobCompletionWarning.EffectiveStateOf("Succeeded", message));
         Assert.DoesNotContain("R001", message, StringComparison.Ordinal);
         Assert.DoesNotContain(
             progress.Reports,
@@ -111,6 +116,8 @@ public sealed class RecalculationJobNoMatchingRuleTests(SqlServerFixture sql)
         Assert.Equal("jobs.recalcMissingInputs", envelope.Key);
         Assert.Equal("2", envelope.Params!["count"]);
         Assert.Equal("4, 7", envelope.Params["rows"]);
+        // ✎ AC-5: такий підсумок — «Succeeded with issues» у «Моїх задачах», а не голе «Succeeded».
+        Assert.Equal(JobCompletionWarning.SucceededWithIssues, JobCompletionWarning.EffectiveStateOf("Succeeded", message));
         Assert.DoesNotContain("R003", message, StringComparison.Ordinal);
         Assert.DoesNotContain(
             progress.Reports,

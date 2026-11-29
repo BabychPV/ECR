@@ -234,12 +234,13 @@ public static class FlertCompositionMapping
             var stream = new FlertStreamEntry(
                 StreamCode(sid),
                 sid,
-                reader.Text("StreamNumber")?.Trim() is { Length: > 0 } number ? number : null,
+                // ⛔ LUX AC-17: у живому FLERT текстова колонка несе ЛІТЕРАЛ «NULL» (імпорт старої системи) — це не номер.
+                NullIfBlankOrNullLiteral(reader.Text("StreamNumber")),
                 reader.Text("Stream_Name")?.Trim(),
                 reader.Bool("isOnshore"),
                 reader.Bool("isSour"),
                 reader.Bool("isHMB"),
-                reader.Text("streamHMB")?.Trim() is { Length: > 0 } hmb ? hmb : null,
+                NullIfBlankOrNullLiteral(reader.Text("streamHMB")),
                 reader.Int("StreamGroup"),
                 reader.Bool("excludeInListBox"));
 
@@ -314,6 +315,12 @@ public static class FlertCompositionMapping
             issues,
             table.Rows.Count);
     }
+
+    /// <summary>Текст без пробілів по краях; порожній рядок і літерал «NULL» (будь-який регістр) — це відсутнє значення.</summary>
+    public static string? NullIfBlankOrNullLiteral(string? text)
+        => text?.Trim() is { Length: > 0 } trimmed && !string.Equals(trimmed, "NULL", StringComparison.OrdinalIgnoreCase)
+            ? trimmed
+            : null;
 
     /// <summary>
     /// Кейс потоку за НОМЕРОМ (TOx / Continuous SG старої системи: <c>StreamNumber == …</c> і <c>StreamType.Contains(…)</c>),

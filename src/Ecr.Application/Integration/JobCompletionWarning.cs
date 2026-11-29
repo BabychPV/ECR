@@ -21,6 +21,24 @@ public static class JobCompletionWarning
     /// <summary>Значення <c>EffectiveState</c> для попередження.</summary>
     public const string SucceededWithErrors = "SucceededWithErrors";
 
+    /// <summary>
+    /// ✎ AC-5: значення <c>EffectiveState</c> перерахунку, що завершився, але частину рядків НЕ порахував
+    /// (бракує входів, немає правила, правило категорії відхилило) — «Succeeded with issues», той самий сенс,
+    /// що й позначка документа «Calculated with issues». Не помилка: решта рядків порахована.
+    /// </summary>
+    public const string SucceededWithIssues = "SucceededWithIssues";
+
+    /// <summary>
+    /// Підсумки <c>RecalculationJob</c> «рядки не пораховано» (AN-180, L-4, L2-6). Кожен — лише коли таких рядків
+    /// більше нуля (задача кладе конверт тільки тоді).
+    /// </summary>
+    public static readonly IReadOnlySet<string> RecalcIssueKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "jobs.recalcMissingInputs",
+        "jobs.recalcNoMatchingRule",
+        "jobs.recalcCategoryRuleRejected",
+    };
+
     /// <summary>Ключ підсумку <c>NotificationJob</c>.</summary>
     public const string NotificationDoneKey = "jobs.notificationDone";
 
@@ -34,8 +52,19 @@ public static class JobCompletionWarning
     /// <c>SucceededWithErrors</c> для <c>Succeeded</c> дайджесту зі збоями
     /// (<c>count</c> &gt; 0) і нулем відправлених (<c>sent</c> = 0); інакше <c>null</c>.
     /// </summary>
+    /// <remarks>
+    /// ✎ AC-5: <c>Succeeded</c> перерахунок, чий підсумок — «рядки не пораховано» (<see cref="RecalcIssueKeys"/>,
+    /// зокрема всередині префікса документа <c>jobs.documentPrefix</c>), — <see cref="SucceededWithIssues"/>.
+    /// </remarks>
     public static string? EffectiveStateOf(string state, string? rawMessage)
     {
+        if (string.Equals(state, "Succeeded", StringComparison.Ordinal)
+            && JobProgressMessageCodec.TryDecode(rawMessage, out var decoded)
+            && HasRecalcIssue(decoded))
+        {
+            return SucceededWithIssues;
+        }
+
         if (!string.Equals(state, "Succeeded", StringComparison.Ordinal)
             || !JobProgressMessageCodec.TryDecode(rawMessage, out var envelope)
             || !string.Equals(envelope.Key, NotificationDoneKey, StringComparison.Ordinal)
@@ -48,6 +77,21 @@ public static class JobCompletionWarning
         }
 
         return failures > 0 && sent == 0 ? SucceededWithErrors : null;
+    }
+
+    /// <summary>Чи конверт (або вкладений у нього) — підсумок «рядки не пораховано».</summary>
+    private static bool HasRecalcIssue(JobProgressMessageEnvelope? envelope)
+    {
+        // ⚠ Глибина конверта мала (префікс документа → підсумок); межа — від зіпсованого входу з бази.
+        for (var depth = 0; envelope is not null && depth < 4; depth++, envelope = envelope.Inner)
+        {
+            if (RecalcIssueKeys.Contains(envelope.Key))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool TryInt(IReadOnlyDictionary<string, string> p, string name, out int value)

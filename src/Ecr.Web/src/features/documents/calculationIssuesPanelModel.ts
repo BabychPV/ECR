@@ -59,6 +59,17 @@ export interface IssueSource {
   readonly sourceChangedAt: string | null;
 }
 
+/**
+ * ✎ D-584 (людина 28.11): комірка/рядок причини — для розгортання пункту Issues до рядків («56 rows» → перелік) і переходу
+ * саме туди. `columnCode` `null` — рядок цілком.
+ */
+export interface IssueCauseCell {
+  readonly tableInstanceId: number;
+  readonly rowKey: string;
+  readonly rowNumber: number | null;
+  readonly columnCode: string | null;
+}
+
 /** Рядок панелі — одна причина. */
 export interface IssueCause {
   readonly key: string;
@@ -80,6 +91,8 @@ export interface IssueCause {
   readonly target: IssueTarget | null;
   /** ✎ B80 N4: лише для `source*`. */
   readonly source?: IssueSource;
+  /** ✎ D-584: комірки/рядки причини (без повторів, у порядку появи); `source*` — порожньо. */
+  readonly cells?: readonly IssueCauseCell[];
 }
 
 /** Формула читає склад HSE400 (`LAND_HSE400_COMPOSITION`, `@GCV.HSE400_…`). */
@@ -144,6 +157,12 @@ interface Building {
   indicators: Set<string>;
   tables: Set<string>;
   target: IssueTarget | null;
+  cells: Map<string, IssueCauseCell>;
+}
+
+function addCell(cause: Building, cell: IssueCauseCell): void {
+  const key = `${String(cell.tableInstanceId)}\u0000${cell.rowKey}\u0000${cell.columnCode ?? ''}`;
+  if (!cause.cells.has(key)) cause.cells.set(key, cell);
 }
 
 function freeze(cause: Building): IssueCause {
@@ -157,6 +176,7 @@ function freeze(cause: Building): IssueCause {
     indicators: [...cause.indicators],
     tables: [...cause.tables],
     target: cause.target,
+    cells: [...cause.cells.values()],
   };
 }
 
@@ -183,6 +203,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
         indicators: new Set(),
         tables: new Set(),
         target: null,
+        cells: new Map(),
       };
       causes.set(key, cause);
     }
@@ -218,6 +239,9 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     if (cause.target === null && table !== undefined) {
       cause.target = { tableInstanceId: table.tableInstanceId, rowKey: error.rowKey, columnCode: error.columnCode };
     }
+    if (table !== undefined) {
+      addCell(cause, { tableInstanceId: table.tableInstanceId, rowKey: error.rowKey, rowNumber: error.rowNumber, columnCode: error.columnCode });
+    }
   }
 
   for (const group of groupUnmatchedRows(rows.issues, tables, rows.hints)) {
@@ -234,6 +258,18 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     cause.count += groupRowCount(group);
     cause.tables.add(group.sheetName.length > 0 ? `${group.sheetName} · ${group.tableName}` : group.tableName);
     const first = group.rows[0];
+    if (group.tableInstanceId !== null && !group.inactive) {
+      for (const row of group.rows) {
+        // ✎ D-584: що саме заповнити — назви колонок, яких бракує (для «чому» пункту Issues).
+        for (const column of row.missingColumns) if (column.column) cause.indicators.add(column.name);
+        addCell(cause, {
+          tableInstanceId: group.tableInstanceId,
+          rowKey: row.rowKey,
+          rowNumber: row.rowNumber,
+          columnCode: row.missingColumns.find((column) => column.column)?.code ?? null,
+        });
+      }
+    }
     if (cause.target === null && group.tableInstanceId !== null && first !== undefined) {
       cause.target = {
         tableInstanceId: group.tableInstanceId,

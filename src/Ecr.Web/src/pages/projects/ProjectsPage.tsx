@@ -58,7 +58,7 @@ function StateCell({ row }: { readonly row: Row }): JSX.Element | null {
         ? t('projects.state.allLocked')
         : state.months.length === 0
           ? t('projects.state.noneOpen')
-          : t('projects.state.open', { months: monthList(state.months) });
+          : t('projects.state.open', { months: monthList(state.months, row.project.periodKind) });
 
   return (
     <Text span size="sm" data-project-state={state.kind} {...(state.kind === 'notStarted' ? { c: 'dimmed' } : {})}>

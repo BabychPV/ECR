@@ -1,5 +1,5 @@
-import { useId, type JSX } from 'react';
-import { Badge, Tooltip, VisuallyHidden } from '@mantine/core';
+import { useId, useState, type JSX } from 'react';
+import { Badge, Button, Popover, Stack, Text } from '@mantine/core';
 import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { badgeLook } from '@/shared/ui/StatusBadge';
@@ -15,28 +15,32 @@ export interface ReopenedMonthsChipProps {
 /**
  * ✎ b14 doc-notices-compact (людина 25.11, doc 96 після перевідкриття січ–вер): замість банера-списку з 9 рядків над
  * сіткою — ОДИН чип у шапці: «Reopened: Jan–Sep 2026 · until Nov 25, 11:59 PM». Суміжні місяці з однаковим строком —
- * діапазон, різні строки — кілька діапазонів через «;». Повний перелік — у підказці (і для читалки — у описі чипа).
+ * діапазон, різні строки — кілька діапазонів через «;».
  *
- * ⚠ Чип — кнопка без дії (`aria-describedby` на перелік): підказку Mantine показує й на фокус клавіатурою, а не лише
- * мишею. Порожній перелік — чипа немає. Висота — висота бейджа (не зсуває сітку).
+ * ✎ D-584 (AC-2, людина 28.11: під чипом знову 9 однакових рядків «<місяць> is reopened … until Nov 28, 11:59 PM»):
+ * підказка більше не перелічує місяці. Клік — коротке пояснення: ОДИН рядок на діапазон; по-місячний перелік — лише
+ * за «Show each month (N)». Опис для читалки — ті самі рядки діапазонів.
+ *
+ * ⚠ Висота — висота бейджа (не зсуває сітку). Порожній перелік — чипа немає.
  */
 export function ReopenedMonthsChip({ periods, timeZoneId }: ReopenedMonthsChipProps): JSX.Element | null {
-  const listId = useId();
+  const summaryId = useId();
+  const [months, setMonths] = useState(false);
   if (periods.length === 0) return null;
 
   const until = (openUntil: string): string => untilTextInZone(openUntil, timeZoneId);
   const ranges = reopenedRanges(periods, until);
-  const label = t('document.notices.reopened', {
-    ranges: ranges.map((range) => t('document.notices.reopenedRange', { months: range.months, until: range.until })).join('; '),
-  });
+  const rangeTexts = ranges.map((range) => t('document.notices.reopenedRange', { months: range.months, until: range.until }));
+  const label = t('document.notices.reopened', { ranges: rangeTexts.join('; ') });
   const lines = [...periods]
     .sort((a, b) => a.periodKey - b.periodKey)
-    .map((period) => t('document.reopen.done', { period: formatPeriodKey(period.periodKey), until: until(period.openUntil) }));
+    .map((period) => ({ key: period.periodKey, text: t('document.reopen.done', { period: formatPeriodKey(period.periodKey), until: until(period.openUntil) }) }));
   const look = badgeLook('info');
 
   return (
     <>
-      <Tooltip label={lines.join('\n')} multiline maw={360} style={{ whiteSpace: 'pre-line' }} withinPortal>
+    <Popover position="bottom-start" withArrow shadow="md" width={360} onClose={() => setMonths(false)}>
+      <Popover.Target>
         <Badge
           component="button"
           type="button"
@@ -52,25 +56,53 @@ export function ReopenedMonthsChip({ periods, timeZoneId }: ReopenedMonthsChipPr
               textTransform: 'none',
               letterSpacing: 'normal',
               fontWeight: 500,
-              cursor: 'default',
+              cursor: 'pointer',
               maxWidth: 460,
             },
             label: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
           }}
-          aria-describedby={listId}
+          aria-describedby={summaryId}
           data-testid="document-reopened-chip"
           data-reopened-ranges={ranges.length}
         >
           {label}
         </Badge>
-      </Tooltip>
-      <VisuallyHidden id={listId}>
-        <ul>
-          {lines.map((line) => (
-            <li key={line}>{line}</li>
+      </Popover.Target>
+      <Popover.Dropdown>
+        <Stack gap="xs" data-testid="document-reopened-summary">
+          {rangeTexts.map((text) => (
+            <Text key={text} size="sm" data-reopened-range="">
+              {text}
+            </Text>
           ))}
-        </ul>
-      </VisuallyHidden>
+          {periods.length > 1 && (
+            <Button
+              size="xs"
+              variant="subtle"
+              style={{ alignSelf: 'flex-start' }}
+              aria-expanded={months}
+              onClick={() => setMonths((value) => !value)}
+              data-testid="document-reopened-months-toggle"
+            >
+              {months ? `▴ ${t('document.notices.reopenedHideMonths')}` : `▾ ${t('document.notices.reopenedShowMonths', { count: periods.length })}`}
+            </Button>
+          )}
+          {months && (
+            <Stack gap="xs" component="ul" m="0" pl="md" data-testid="document-reopened-months">
+              {lines.map((line) => (
+                <li key={line.key}>
+                  <Text size="xs">{line.text}</Text>
+                </li>
+              ))}
+            </Stack>
+          )}
+        </Stack>
+      </Popover.Dropdown>
+    </Popover>
+      {/* Опис чипа для читалки — рядки діапазонів (не по-місячний перелік). */}
+      <span id={summaryId} hidden>
+        {rangeTexts.join('; ')}
+      </span>
     </>
   );
 }

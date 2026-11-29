@@ -162,6 +162,7 @@ const expected: readonly (readonly [StatusKind, string, StatusTone])[] = [
   ['job', 'Unavailable', 'warning'],
   ['job', 'FannedOut', 'info'],
   ['job', 'SucceededWithErrors', 'warning'],
+  ['job', 'SucceededWithIssues', 'warning'],
 
   ['version', 'Draft', 'neutral'],
   ['version', 'Published', 'neutral'],
@@ -235,9 +236,9 @@ describe('StatusBadge: стан → тон', () => {
    * коли й тут забули рядок: два переліки розійшлися б, а тест лишився б
    * зеленим на тому, що від них лишилося.
    */
-  it('перелік вичерпний: 57 пар, і таблиця компонента не має жодної зайвої', () => {
+  it('перелік вичерпний: 58 пар, і таблиця компонента не має жодної зайвої', () => {
     // ✎ P-1124-3: −3 пари різновиду `snapshot` (зрізи звітності прибрано).
-    expect(expected).toHaveLength(57);
+    expect(expected).toHaveLength(58);
     expect(expected.every(([kind, state]) => isKnownStatus(kind, state))).toBe(true);
 
     const inComponent = Object.entries(statusTable).flatMap(([kind, states]) =>

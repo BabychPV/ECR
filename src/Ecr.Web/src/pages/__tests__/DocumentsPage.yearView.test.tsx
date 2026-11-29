@@ -142,6 +142,10 @@ describe('DocumentsPage: перегляд року зі смугою 12 міся
 
       const note = document.querySelector('[data-note="documents-year"]');
       expect(note?.textContent).toContain('⟦documents.oneDocumentNote⟧');
+      // ✎ AC-19: довге пояснення — не в рядку під заголовком, а за «?» (підказка).
+      expect(note?.querySelector('[data-hint-text]')?.hasAttribute('hidden')).toBe(true);
+      expect(note?.querySelector('p')?.textContent).toBe('⟦documents.oneDocumentNote⟧');
+      expect(note?.querySelector('[data-documents-help]')?.getAttribute('aria-label')).toBe('⟦documents.helpLabel⟧');
       expect(screen.queryByLabelText('⟦documents.month⟧')).toBeNull();
       expect(document.querySelector('[data-documents-month]')).toBeNull();
       expect(document.querySelector('[data-year-strip-legend]')).not.toBeNull();

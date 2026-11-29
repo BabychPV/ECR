@@ -40,10 +40,14 @@ export function shortMonth(sequence: number): string {
   return formatMonthName(sequence).slice(0, 3);
 }
 
-/** «Oct, Nov 2026» — місяці одного року; порожньо — `''`. */
-export function monthList(periods: readonly Pick<Period, 'sequence' | 'year'>[]): string {
+/**
+ * «Oct, Nov 2026» — місяці одного року; порожньо — `''`.
+ * ✎ AC-4: у річному проєкті (`kind = 'Yearly'`) період — рік, а не місяць: «2026» (одиниця `sequence = 1` — не січень).
+ */
+export function monthList(periods: readonly Pick<Period, 'sequence' | 'year'>[], kind?: string): string {
   if (periods.length === 0) return '';
   const year = periods[periods.length - 1]!.year;
+  if (kind === 'Yearly') return String(year);
 
   return `${periods.map((period) => shortMonth(period.sequence)).join(', ')} ${String(year)}`;
 }

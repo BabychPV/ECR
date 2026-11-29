@@ -67,6 +67,9 @@ const SeededStrings: Record<string, string> = {
   'sources.state': 'State',
   'sources.schedules': 'Schedules',
   'sources.empty': 'No collection sources configured',
+  'sources.entitiesEmpty': 'No entities to collect yet',
+  'sources.entitiesEmptyHint':
+    'A connection can also serve other purposes, such as gas composition, and then has no collection entities.',
   'sources.emptyHint': 'Without sources the system works fine: data is entered by hand.',
   'sources.connectionsEmpty': 'No connections configured',
   'sources.connectionsEmptyHint':
@@ -169,7 +172,8 @@ describe('SourcesPage: рівно один порожній стан (U-09)', ()
 
     show();
 
-    await screen.findByText('No collection sources configured');
+    await screen.findByText('No entities to collect yet');
+    expect(screen.queryByText('No collection sources configured')).toBeNull();
 
     /*
      * ⛔ Заголовка в цього розділу не було зовсім — на відміну від

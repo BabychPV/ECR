@@ -16,7 +16,7 @@ import { DocumentInspector } from '../DocumentInspector';
 vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })));
 
 const Tables = [
-  { tableDefId: 701, tableInstanceId: 597, sheetCopyId: null, tableCode: 'T7_00', sheetCode: 'WR', tableNameL10n: { values: { en: 'Water Report' } } },
+  { tableDefId: 701, tableInstanceId: 597, sheetCopyId: null, tableCode: 'T7_00', sheetCode: 'WR', sheetNameL10n: { values: { en: 'Water' } }, tableNameL10n: { values: { en: 'Water Report' } } },
 ] as unknown as DocumentTableDto[];
 
 const Split: ValidationFindingDto = {

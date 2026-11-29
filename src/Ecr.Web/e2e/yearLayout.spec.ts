@@ -241,7 +241,11 @@ test('yearLayout: Issues of the year show October findings (validated in October
 
   const aside = page.locator('aside.ecr-insp');
   await expect(aside).toBeVisible({ timeout: 90_000 });
-  const months = aside.locator(`[data-inspector-finding-period="${String(arranged.october)}"]`);
+  // ✎ D-584: перелік — за аркушем; зауваження іншого аркуша — у «Whole document».
+  await expect(aside.getByTestId('issues-scope').or(aside.locator('[data-issue-id]')).first()).toBeVisible({ timeout: 90_000 });
+  const whole = aside.getByTestId('issues-scope').getByText(/^Whole document/);
+  if (await whole.isVisible()) await whole.click();
+  const months = aside.locator(`[data-issue-periods~="${String(arranged.october)}"]`);
   await expect(months.first()).toBeVisible({ timeout: 60_000 });
   await expect(months.first()).toContainText('October');
   await expect(aside.locator('[data-inspector-period]')).toContainText(String(arranged.year));
@@ -329,9 +333,13 @@ test('yearLayout: Allow/Deny — a Deny on table T2 hides its year Issues and th
     const page = await deny.newPage();
     await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.anchor)}&panel=issues`);
     const aside = page.locator('aside.ecr-insp');
-    await expect(aside.locator(`[data-inspector-finding-period="${String(arranged.october)}"]`).first()).toBeVisible({ timeout: 90_000 });
-    await expect(aside.locator(`[data-inspector-group="${String(arranged.tables.T2)}"]`)).toHaveCount(0);
-    await expect(aside.locator(`[data-inspector-group="${String(arranged.tables.T1)}"]`)).toHaveCount(1);
+    // ✎ D-584: перелік — за аркушем; зауваження іншого аркуша — у «Whole document».
+    await expect(aside.getByTestId('issues-scope').or(aside.locator('[data-issue-id]')).first()).toBeVisible({ timeout: 90_000 });
+    const whole = aside.getByTestId('issues-scope').getByText(/^Whole document/);
+    if (await whole.isVisible()) await whole.click();
+    await expect(aside.locator(`[data-issue-periods~="${String(arranged.october)}"]`).first()).toBeVisible({ timeout: 90_000 });
+    await expect(aside.locator(`[data-issue-table="${String(arranged.tables.T2)}"]`)).toHaveCount(0);
+    await expect(aside.locator(`[data-issue-table="${String(arranged.tables.T1)}"]`).first()).toBeVisible();
   } finally {
     await deny.close();
   }

@@ -67,4 +67,45 @@ public sealed class JobCompletionWarningTests
         Assert.Null(JobCompletionWarning.EffectiveStateOf("Succeeded", "export-abc"));
         Assert.Null(JobCompletionWarning.EffectiveStateOf("Succeeded", null));
     }
+
+    /// <summary>
+    /// ✎ AC-5: перерахунок, що завершився з рядками «не пораховано» (бракує входів, немає правила, правило категорії
+    /// відхилило), — <c>SucceededWithIssues</c>, зокрема під префіксом документа. Мутація: прибрати гілку
+    /// <c>HasRecalcIssue</c> — червоний.
+    /// </summary>
+    [Theory]
+    [InlineData("jobs.recalcMissingInputs")]
+    [InlineData("jobs.recalcNoMatchingRule")]
+    [InlineData("jobs.recalcCategoryRuleRejected")]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public void Перерахунок_з_непорахованими_рядками_виконано_з_проблемами(string key)
+    {
+        var issue = new JobProgressMessageEnvelope(
+            key, new Dictionary<string, string> { ["count"] = "110", ["rows"] = "1, 2, 1" });
+        var prefixed = new JobProgressMessageEnvelope(
+            "jobs.documentPrefix",
+            new Dictionary<string, string> { ["id"] = "96", ["index"] = "1", ["count"] = "2" },
+            issue);
+
+        Assert.Equal(
+            JobCompletionWarning.SucceededWithIssues,
+            JobCompletionWarning.EffectiveStateOf("Succeeded", JobProgressMessageCodec.Encode(issue)));
+        Assert.Equal(
+            JobCompletionWarning.SucceededWithIssues,
+            JobCompletionWarning.EffectiveStateOf("Succeeded", JobProgressMessageCodec.Encode(prefixed)));
+
+        // Провалена чи ще активна задача — свій стан, не «з проблемами».
+        Assert.Null(JobCompletionWarning.EffectiveStateOf("Failed", JobProgressMessageCodec.Encode(issue)));
+        Assert.Null(JobCompletionWarning.EffectiveStateOf("Running", JobProgressMessageCodec.Encode(issue)));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public void Звичайний_підсумок_перерахунку_лишається_Succeeded()
+    {
+        var sheetLog = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+            "jobs.recalcSheetLog", new Dictionary<string, string> { ["skipped"] = "1", ["recalculatedSubmitted"] = "0" }));
+
+        Assert.Null(JobCompletionWarning.EffectiveStateOf("Succeeded", sheetLog));
+    }
 }

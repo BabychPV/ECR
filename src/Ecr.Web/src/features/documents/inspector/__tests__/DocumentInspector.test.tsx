@@ -167,6 +167,7 @@ function Harness({
             onSelectFinding={onSelect}
             validatedSeq={seq}
             sheet={{ sheetDefId: 101, code: 'A', name: 'Sheet A' }}
+            activeSheetKey="A"
             onOpenCell={onOpenCell}
           />
         </MemoryRouter>
@@ -217,18 +218,22 @@ describe('інспектор документа (UI-25)', () => {
     expect(location).toBe('?panel=issues');
     await waitFor(() => expect(document.activeElement).toBe(within(aside).getByRole('tab', { selected: true })));
 
-    const group = within(aside).getByRole('region', { name: 'T1 Visible table 1' });
-    expect(within(group).getAllByRole('button')).toHaveLength(2);
-    // Помилка — першою.
-    expect(within(group).getAllByRole('button')[0]?.textContent).toContain('Fuel is over the cap');
-    expect(within(group).getAllByRole('button')[0]?.textContent).toContain('R4 · C3');
+    // ✎ D-584: пункт — ЩО · ДЕ · ЧОМУ · «Go to»; помилка — першою; місце — таблиця, колонка й рядок.
+    const items = aside.querySelectorAll<HTMLElement>('[data-issue-id]');
+    expect(items).toHaveLength(2);
+    expect(items[0]?.textContent).toContain('Fuel is over the cap');
+    expect(items[0]?.querySelector('[data-issue-where]')?.textContent).toBe('Visible table 1 · C3 · R4');
+    expect(items[0]?.querySelector('[data-issue-why]')?.textContent).toContain('inspector.issues.why.blocksSubmit');
+    expect(items[0]?.querySelector('[data-issue-go]')).not.toBeNull();
+    expect(items[1]?.getAttribute('data-severity')).toBe('Warning');
   });
 
   it('клік по зауваженню передає адресу сторінці (перехід у клітинку)', async () => {
     const onSelect = vi.fn();
     render(<Harness entry="/documents/1?panel=issues" onSelect={onSelect} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Hours exceed the period/ }));
+    const item = (await screen.findByText('Hours exceed the period')).closest<HTMLElement>('[data-issue-id]');
+    fireEvent.click(item?.querySelector<HTMLElement>('[data-issue-go]') as HTMLElement);
 
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ rowKey: 'R5', columnCode: 'C1', tableDefId: 1 }));
   });
@@ -297,8 +302,10 @@ describe('інспектор документа (UI-25)', () => {
   it('не перевіряли — кнопка без числа і вкладка каже «не перевіряли», а не «немає зауважень»', async () => {
     render(<Harness entry="/documents/1?panel=issues" messages={null} />);
 
-    expect(await screen.findByText('⟦inspector.notValidatedTitle⟧')).toBeTruthy();
+    // ✎ D-584: Issues прямо каже «ще не перевіряли» (а не «немає зауважень»).
+    expect(await screen.findByText('⟦inspector.issues.notChecked⟧')).toBeTruthy();
     expect(screen.queryByText('⟦inspector.noIssuesTitle⟧')).toBeNull();
+    expect(document.querySelector('[data-inspector-issues]')?.getAttribute('data-inspector-issues')).toBe('none');
   });
 
   it('History без комірки: журнал аркуша (правки й дії процесу), заголовок називає аркуш і період, «This cell» вимкнений', async () => {

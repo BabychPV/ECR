@@ -264,6 +264,52 @@ describe('«Повторити» і посилання на результат (
   });
 });
 
+describe('перерахунок «з проблемами» і ім’я документа (AC-5, AC-6, AC-7)', () => {
+  const recalc = (over: Partial<JobSummary>): JobSummary =>
+    row({
+      jobCode: 'Ecr.Application.Ports.IRecalculationJob',
+      jobId: 'IRecalculationJob#96',
+      state: 'Succeeded',
+      percent: 100,
+      documentId: 96,
+      projectCode: 'LAND-TEST',
+      documentKey: 'P1-V9-0001',
+      ...over,
+    });
+
+  it('AC-5: бейдж — похідний стан SucceededWithIssues, а не голе Succeeded', () => {
+    show([recalc({ effectiveState: 'SucceededWithIssues' })]);
+
+    const card = document.querySelector('[data-my-task]');
+    expect(card?.textContent).toContain('⟦status.job.SucceededWithIssues⟧');
+    expect(card?.textContent).not.toContain('⟦status.job.Succeeded⟧');
+  });
+
+  it('AC-6: «Open issues» веде на Issues документа і закриває шухляду; без проблем посилання немає', () => {
+    const onClose = vi.fn();
+    show([recalc({ effectiveState: 'SucceededWithIssues' })], false, onClose);
+
+    const issues = document.querySelector('[data-job-issues]');
+    expect(issues?.getAttribute('href')).toBe('/documents/96?panel=issues');
+    expect(issues?.textContent).toBe('⟦jobs.openIssues⟧');
+    fireEvent.click(issues as HTMLElement);
+    expect(onClose).toHaveBeenCalled();
+
+    cleanup();
+    show([recalc({ effectiveState: null })]);
+    expect(document.querySelector('[data-job-issues]')).toBeNull();
+  });
+
+  it('AC-7: документ названо кодом проєкту й ключем (або назвою), а не «Document 96»', () => {
+    show([recalc({})]);
+    expect(document.querySelector('[data-job-document]')?.textContent).toBe('LAND-TEST · P1-V9-0001');
+
+    cleanup();
+    show([recalc({ documentNameL10n: { values: { en: 'Land all methodologies' } } })]);
+    expect(document.querySelector('[data-job-document]')?.textContent).toBe('LAND-TEST · Land all methodologies');
+  });
+});
+
 describe('закриття шухляди (RC15-E)', () => {
   it('onExited викликається після завершення закриття - сюди лаунчер повертає фокус', async () => {
     const onExited = vi.fn();

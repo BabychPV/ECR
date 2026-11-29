@@ -1,5 +1,6 @@
 import type { JobSummary } from '@/api/types';
 import { t } from '@/shared/i18n';
+import { SucceededWithIssues } from '@/features/workflow/jobFollow';
 
 /**
  * Стани, у яких ВЛАСНА задача користувача ще чогось чекає.
@@ -108,4 +109,19 @@ export function myTaskMessage(job: JobSummary): string | null {
  */
 export function staleDocumentHref(documentId: number, periodKey: number): string {
   return `/documents/${String(documentId)}?periodKey=${String(periodKey)}`;
+}
+
+/**
+ * ✎ AC-6: адреса Issues документа (`?panel=issues` інспектора) — для задачі перерахунку, що завершилась «з проблемами».
+ * `null` — показувати нічого: задача не документна або завершилась без непорахованих рядків.
+ *
+ * ⛔ Номери рядків у повідомленні задачі прибрано: вони повторюються між таблицями («rows: 1, 2, 1, 1») і нічого не
+ * кажуть без назви таблиці. Де саме проблема — показує Issues документа (таблиця, рядок, колонка); тут лише шлях туди.
+ * Літерал, а не `generatePath`: `features` не імпортують `app` (як `staleDocumentHref`).
+ */
+export function myTaskIssuesHref(job: Pick<JobSummary, 'documentId' | 'effectiveState'>): string | null {
+  if (job.effectiveState !== SucceededWithIssues) return null;
+  if (job.documentId === null || job.documentId === undefined) return null;
+
+  return `/documents/${String(job.documentId)}?panel=issues`;
 }

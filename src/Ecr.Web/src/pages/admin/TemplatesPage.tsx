@@ -32,6 +32,7 @@ import { TwoLine } from '@/shared/ui/TwoLine';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
+import { versionLabel } from '@/features/templates/versionLabel';
 
 /**
  * Перелік шаблонів (`UI-34`): поточна версія, чернетка, стан.
@@ -172,7 +173,7 @@ export function TemplatesPage(): JSX.Element {
       // без цього клац по версії відкрив би версію і тут-таки картку.
       onClick={(event) => event.stopPropagation()}
     >
-      {version.version}
+      {versionLabel(version)}
     </Anchor>
   );
 
@@ -232,15 +233,7 @@ export function TemplatesPage(): JSX.Element {
           return (
             <Group gap="xs" wrap="nowrap">
               {versionLink(row.template.id, row.current)}
-              {/* ⚠ Ревізія вигляду — лише коли вона щось каже: «r0» без
-                  підпису читався як незрозумілий код (UX-прохід 2026-09-23). */}
-              {row.current.presentationRevision > 0 && (
-                <Text size="xs" c="dimmed">
-                  {t('version.presentationRevision', {
-                    revision: row.current.presentationRevision,
-                  })}
-                </Text>
-              )}
+              {/* ✎ AC-14: «Appearance revision N» — технічний лічильник; у переліку його немає (лишається в деталях версії). */}
             </Group>
           );
         }

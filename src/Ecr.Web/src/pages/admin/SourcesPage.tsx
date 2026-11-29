@@ -256,8 +256,10 @@ export function SourcesPage(): JSX.Element {
           isPending={sources.isPending}
           error={sources.error}
           onRetry={() => void sources.refetch()}
-          emptyTitle={t('sources.empty')}
-          emptyHint={t('sources.emptyHint')}
+          /* ⛔ AC-11: розділ видно лише коли з'єднання Є (або є сутності), тож «No collection sources configured»
+              поруч із активним з'єднанням суперечило йому. З'єднання буває й не для збору (напр. лише склад газу). */
+          emptyTitle={t('sources.entitiesEmpty')}
+          emptyHint={t('sources.entitiesEmptyHint')}
           /*
            * ⚠ `opacity={0.5}` на рядку неактивного джерела НЕ перенесено, і це
            * свідоме рішення, а не втрата при переїзді. Прозорість 50 % ділить

@@ -8,6 +8,7 @@ import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { t } from '@/shared/i18n';
 import { changeClassLabel, diffKindLabel } from './enumLabels';
+import { versionLabel } from './versionLabel';
 
 type VersionSummary = TemplateVersionPage['items'][number];
 
@@ -85,12 +86,12 @@ export function VersionDiffDialog({
     () =>
       (versions ?? [])
         .filter((version) => version.id !== templateVersionId)
-        .map((version) => ({ value: String(version.id), label: `v${version.version}` })),
+        .map((version) => ({ value: String(version.id), label: versionLabel(version) === version.version ? `v${version.version}` : versionLabel(version) })),
     [versions, templateVersionId],
   );
 
   const numberOf = (versionId: number): string =>
-    versions?.find((version) => version.id === versionId)?.version ?? String(versionId);
+    versions?.filter((version) => version.id === versionId).map(versionLabel)[0] ?? String(versionId);
 
   const diff = useQuery({
     queryKey: queryKeys.templates.versionDiff(templateVersionId, otherId),

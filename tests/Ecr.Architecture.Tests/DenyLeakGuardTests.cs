@@ -76,6 +76,8 @@ public sealed partial class DenyLeakGuardTests
             "шаблони й Localize: працює над УЖЕ відфільтрованим списком (GetValidationResultHandler маскує до Localize; доказ — T1_01_Check_з_ключем_…)",
         ["src/Ecr.Application/Documents/GetTableStatusHandler.cs"] =
             "лише лічильники Error/Warning по таблицях, видимих за CanReadTable; ні тексту, ні колонки",
+        ["src/Ecr.Application/Validation/ValidationColumnHeaders.cs"] =
+            "✎ D-584: лише додає заголовок колонки до УЖЕ відфільтрованого списку (ValidateDocumentHandler — після HiddenValidationIssues.ForViewer, GetValidationResultHandler — після ForViewer і Localize)",
         ["src/Ecr.Application/Documents/PatchCellsHandler.Workbook.cs"] =
             "partial PatchCellsHandler: повідомлення йдуть через EnsureValidationPassesAsync (фільтр visible)",
     };

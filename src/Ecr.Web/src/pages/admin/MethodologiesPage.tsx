@@ -26,12 +26,12 @@ import type {
 } from '@/api/types';
 import { createMethodology } from '@/features/methodologies/api';
 import { currentScriptVersion, scriptVersions, todayIso } from '@/features/methodologies/newVersionEngine';
+import { formatCount } from '@/shared/format';
 import { localized } from '@/shared/i18n/localized';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
-import { Timestamp } from '@/shared/ui/Timestamp';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -77,6 +77,8 @@ export function MethodologiesPage(): JSX.Element {
   const [simulating, setSimulating] = useState<{ id: number; versionId: number } | null>(null);
   const [simulationPeriod, setSimulationPeriod] = useState(currentPeriodKey());
   const [simulationResult, setSimulationResult] = useState<SimulationResultDto | null>(null);
+  // ✎ AC-15: методології з розгорнутим переліком попередніх версій.
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
 
   const methodologies = useQuery({
     queryKey: queryKeys.methodologies.list(),
@@ -131,6 +133,36 @@ export function MethodologiesPage(): JSX.Element {
   });
 
   const simulateLoading = usePendingLoading(simulate.isPending);
+
+  /**
+   * ✎ AC-15/16: рядок версії — номер, режими словами й «Simulate». Без рівня («CONFIGURATION» — внутрішня драбина
+   * виразності, читачу переліку нічого не каже) і без дати набуття чинності: дата — службова (за нею сервер вибирає
+   * версію на період, і в імпортованих версіях вона штучна), її місце — таблиця версій методології.
+   */
+  const versionRow = (methodology: MethodologyDto, version: MethodologyDto['versions'][number]): JSX.Element => (
+    <Group key={version.id} gap="xs" data-methodology-version={version.id}>
+      <Badge variant={version.status === 'Published' ? 'filled' : 'light'}>{version.versionNumber}</Badge>
+      {/* ⚠ Режим і рівень трасування видно поруч із версією: саме вони визначають, чи зміняться числа при
+          публікації, і саме їх порівнюють у diff публікації. Слова — ті самі, що в `versionModes` (DOCUX). */}
+      {(() => {
+        const modes = versionModes({ numericMode: version.numericMode, traceLevel: version.traceLevel });
+        return (
+          <Tooltip label={modes.hint} multiline w={320} withArrow disabled={modes.hint.length === 0}>
+            <Badge variant="outline" size="sm" tt="none" tabIndex={0} data-version-modes="">
+              {modes.label}
+            </Badge>
+          </Tooltip>
+        );
+      })()}
+      {/* ⚠ Прогін доступний для БУДЬ-ЯКОЇ версії, і опублікованої теж: питання «що дала б ця версія на цьому
+          періоді» законне й після публікації — саме так звіряють розбіжність. */}
+      {can(session.data, 'Calculation.View') && (
+        <Button size="xs" variant="subtle" onClick={() => setSimulating({ id: methodology.id, versionId: version.id })}>
+          {t('methodologies.simulate')}
+        </Button>
+      )}
+    </Group>
+  );
 
   return (
     <>
@@ -223,67 +255,39 @@ export function MethodologiesPage(): JSX.Element {
                       {t('methodologies.versionsTitle')}
                     </Button>
 
-                    {scriptVersions(methodology.versions).map((version) => (
-                      <Group key={version.id} gap="xs">
-                        <Badge variant={version.status === 'Published' ? 'filled' : 'light'}>
-                          {version.versionNumber} · {version.level}
-                          {/* ⛔ Шаблонний рядок тут РОЗІБРАНО на вузли, а не
-                              замінено на `formatDate(...)` всередині нього.
-                              Обидва варіанти чесні, але вони платять різним:
-                              `formatDate` у рядку дає читабельний текст і
-                              ВТРАЧАЄ точне значення — його нема де лишити, бо
-                              рядок не має атрибутів. Тут же підстановка була в
-                              JSX-дітях `Badge`, а не в параметрі `t()` (як
-                              `periods.reopenedUntil` у `PeriodsPage`), тож
-                              вузол вкладається без жодної втрати: `<time
-                              datetime>` лишається в розмітці. Втрачати
-                              точність там, де її можна не втрачати, підстав
-                              немає. */}
-                          {version.effectiveFrom === null ? (
-                            ''
-                          ) : (
-                            <>
-                              {' · '}
-                              {/* ⚠ `dateOnly`: та сама календарна дата набуття
-                                  чинності, що й у таблиці версій. */}
-                              <Timestamp value={version.effectiveFrom} dateOnly />
-                            </>
+                    {(() => {
+                      // ✎ AC-15: у переліку — лише чинна версія; решта — за «N earlier versions».
+                      const versions = scriptVersions(methodology.versions);
+                      const current = listedEditorTarget(methodology) ?? versions[0];
+                      const earlier = versions.filter((version) => version.id !== current?.id);
+                      const open = expanded.has(methodology.id);
+                      return (
+                        <>
+                          {current !== undefined && versionRow(methodology, current)}
+                          {earlier.length > 0 && (
+                            <Button
+                              size="xs"
+                              variant="subtle"
+                              aria-expanded={open}
+                              data-earlier-versions={earlier.length}
+                              onClick={() =>
+                                setExpanded((previous) => {
+                                  const next = new Set(previous);
+                                  if (next.has(methodology.id)) next.delete(methodology.id);
+                                  else next.add(methodology.id);
+                                  return next;
+                                })
+                              }
+                            >
+                              {open
+                                ? t('methodologies.hideEarlierVersions')
+                                : formatCount(earlier.length, 'methodologies.earlierVersions')}
+                            </Button>
                           )}
-                        </Badge>
-
-                        {/* ⚠ Режим і рівень трасування видно поруч із версією:
-                            саме вони визначають, чи зміняться числа при
-                            публікації, і саме їх порівнюють у diff публікації. */}
-                        {/* ✎ DOCUX (огляд UI 27.11): словами, а не сирі значення («LEGACY · ERRORSONLY»), пояснення — у підказці. */}
-                        {(() => {
-                          const modes = versionModes({ numericMode: version.numericMode, traceLevel: version.traceLevel });
-                          return (
-                            <Tooltip label={modes.hint} multiline w={320} withArrow disabled={modes.hint.length === 0}>
-                              <Badge variant="outline" size="sm" tt="none" tabIndex={0} data-version-modes="">
-                                {modes.label}
-                              </Badge>
-                            </Tooltip>
-                          );
-                        })()}
-
-                        {/* ⚠ Прогін доступний для БУДЬ-ЯКОЇ версії, і
-                            опублікованої теж: питання «що дала б ця
-                            версія на цьому періоді» законне й після
-                            публікації — саме так звіряють розбіжність. */}
-                        {can(session.data, 'Calculation.View') && (
-                          <Button
-                            size="xs"
-                            variant="subtle"
-                            onClick={() =>
-                              setSimulating({ id: methodology.id, versionId: version.id })
-                            }
-                          >
-                            {t('methodologies.simulate')}
-                          </Button>
-                        )}
-
-                      </Group>
-                    ))}
+                          {open && earlier.map((version) => versionRow(methodology, version))}
+                        </>
+                      );
+                    })()}
                   </Group>
                 </Table.Td>
               </Table.Tr>

@@ -38433,6 +38433,10 @@ export interface components {
              * @description Документ задачі; `null` — не документна (BE-08).
              */
             documentId?: null | number;
+            /** @description ✎ AC-7: бізнес-ключ документа задачі (`doc.Document.BusinessKey`) — «Мої задачі» називають документ так само,
+             *     як перелік документів, а не «Document 96»; `null` — не документна задача або документ видалено. */
+            documentKey?: null | string;
+            documentNameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Похідний стан для оператора (`SucceededWithErrors` — дайджест сповіщень без
              *     жодної відправки, `JobCompletionWarning`); `null` — як `State`. */
             effectiveState?: null | string;
@@ -48726,6 +48730,8 @@ export interface components {
             blocksSave: boolean;
             /** @description Колонка; `null` — зауваження до рядка. */
             columnCode: null | string;
+            /** @description ✎ D-584: заголовок колонки мовою читача (зі знімка версії шаблону); `null` — без колонки чи невідомо. */
+            columnHeader?: null | string;
             /** @description Код для показу людині (A3): для знахідки Check — код зв'язку без службових `REL-` і суфікса
              *     `_vN` (номер версії), який дописує клон шаблону; для решти правил — той самий `RuleCode`.
              *     ⛔ `RuleCode` НЕ змінюється: за ним `GetValidationResultHandler` зіставляє збережені знахідки
@@ -48733,6 +48739,8 @@ export interface components {
             displayCode?: null | string;
             /** @description Текст, уже локалізований. */
             message: string;
+            /** @description ✎ D-584: коди методологій, яким потрібна колонка (`ECR-CALC-0437`); `null` — для решти зауважень. */
+            methodologies?: null | string[];
             /**
              * Format: int32
              * @description ✎ LAND-YEAR L6: лише `GET …/validation?year=true` — період прогону перевірки, що дав зауваження (місяць року);

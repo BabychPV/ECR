@@ -15,7 +15,12 @@ namespace Ecr.Infrastructure.Jobs;
 /// AN-194: чи гріти перше читання зрізу й перший <c>PATCH</c> (<see cref="FirstEditWarmer"/>) — лише процес, що їх
 /// обслуговує (Api), і лише за <see cref="FirstEditWarmer.EnabledKey"/>.
 /// </param>
-public sealed record EditPathWarmupOptions(bool Enabled, int MaxVersions, bool WarmQuartz, bool WarmFirstEdit = false)
+/// <param name="WarmDocumentOpen">
+/// ✎ AC-9: чи гріти перше відкриття документа (<see cref="DocumentOpenWarmer"/>) — лише Api, і лише за
+/// <see cref="DocumentOpenWarmer.EnabledKey"/>.
+/// </param>
+public sealed record EditPathWarmupOptions(
+    bool Enabled, int MaxVersions, bool WarmQuartz, bool WarmFirstEdit = false, bool WarmDocumentOpen = false)
 {
     /// <summary>Читає налаштування з конфігурації процесу.</summary>
     /// <param name="configuration">Конфігурація.</param>
@@ -29,7 +34,8 @@ public sealed record EditPathWarmupOptions(bool Enabled, int MaxVersions, bool W
             EditPathWarmer.ReadEnabled(configuration),
             EditPathWarmer.ReadMaxVersions(configuration),
             warmQuartz,
-            servesEdits && FirstEditWarmer.ReadEnabled(configuration));
+            servesEdits && FirstEditWarmer.ReadEnabled(configuration),
+            servesEdits && DocumentOpenWarmer.ReadEnabled(configuration));
     }
 }
 
@@ -57,6 +63,7 @@ public sealed record EditPathWarmupOptions(bool Enabled, int MaxVersions, bool W
 /// <param name="warmerLogger">Журнал прогріву.</param>
 /// <param name="firstEditLogger">AN-194: журнал прогріву першої правки (<see cref="FirstEditWarmer"/>).</param>
 /// <param name="quartz">Фабрика Quartz; береться лише за <see cref="EditPathWarmupOptions.WarmQuartz"/>.</param>
+/// <param name="documentOpenLogger">✎ AC-9: журнал прогріву відкриття документа (<see cref="DocumentOpenWarmer"/>).</param>
 public sealed partial class EditPathWarmupService(
     IServiceScopeFactory scopes,
     IHostApplicationLifetime lifetime,
@@ -64,7 +71,8 @@ public sealed partial class EditPathWarmupService(
     ILogger<EditPathWarmupService> logger,
     ILogger<EditPathWarmer> warmerLogger,
     ILogger<FirstEditWarmer>? firstEditLogger = null,
-    ISchedulerFactory? quartz = null) : IHostedService
+    ISchedulerFactory? quartz = null,
+    ILogger<DocumentOpenWarmer>? documentOpenLogger = null) : IHostedService
 {
     private CancellationTokenSource? stop;
     private Task? run;
@@ -79,6 +87,10 @@ public sealed partial class EditPathWarmupService(
     /// <summary>AN-194: фабрика прогріву першої правки; тести підміняють кроки, застосунок бере типову.</summary>
     public Func<IServiceScopeFactory, FirstEditWarmer> CreateFirstEditWarmer { get; init; }
         = factory => new FirstEditWarmer(factory, firstEditLogger ?? NullLogger<FirstEditWarmer>.Instance);
+
+    /// <summary>✎ AC-9: фабрика прогріву відкриття документа; тести підміняють кроки, застосунок бере типову.</summary>
+    public Func<IServiceScopeFactory, DocumentOpenWarmer> CreateDocumentOpenWarmer { get; init; }
+        = factory => new DocumentOpenWarmer(factory, documentOpenLogger ?? NullLogger<DocumentOpenWarmer>.Instance);
 
     /// <summary>Реєструє службу і її налаштування.</summary>
     /// <param name="services">Колекція сервісів.</param>
@@ -96,7 +108,7 @@ public sealed partial class EditPathWarmupService(
     /// <inheritdoc />
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (!options.Enabled && !options.WarmFirstEdit)
+        if (!options.Enabled && !options.WarmFirstEdit && !options.WarmDocumentOpen)
         {
             return Task.CompletedTask;
         }
@@ -133,6 +145,13 @@ public sealed partial class EditPathWarmupService(
     {
         try
         {
+            // ✎ AC-9: перше відкриття документа (проблеми й стан розрахунку) — ПЕРШИМ: прохід займає ~1 с, а прогрів
+            // шляху правки нижче — 15–30 с на великій базі; документ відкривають раніше, ніж правлять.
+            if (options.WarmDocumentOpen)
+            {
+                _ = await CreateDocumentOpenWarmer(scopes).WarmAsync(ct).ConfigureAwait(false);
+            }
+
             IReadOnlyList<int> versions = [];
             var warmer = options.Enabled ? CreateWarmer(scopes, warmerLogger) : null;
             if (warmer is not null)
