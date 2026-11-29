@@ -25,6 +25,7 @@ import {
   DeleteDocumentPermission,
   useDeleteDocumentAction,
 } from '@/features/documents/DeleteDocumentAction';
+import { PurgeDocumentPermission, usePurgeDocumentAction } from '@/features/documents/PurgeDocumentAction';
 import { DocumentSaveState } from '@/features/documents/DocumentSaveState';
 import { StaleResultsUndeterminedMark } from '@/features/documents/StaleResultsMark';
 import { useDocumentLogActions } from '@/features/documents/DocumentLogActions';
@@ -857,6 +858,12 @@ export function DocumentPage(): JSX.Element {
     sheetCodes: sheets.map((s) => s.code),
     allowed: can(session.data, DeleteDocumentPermission),
   });
+  // ✎ 29.11 (document-purge): «Delete document with data…» — адміністратор, документ будь-якого стану.
+  const purgeAction = usePurgeDocumentAction({
+    documentId,
+    businessKey: summary.data?.businessKey,
+    allowed: can(session.data, PurgeDocumentPermission),
+  });
 
   // Зміна номера справи (бізнес-ключа, ФВ-3.9): пункт — у меню «More», `rekeyStale`
   // — банером під рядком дій; решта відмов лишається в самому діалозі (форма, яку
@@ -1183,7 +1190,7 @@ export function DocumentPage(): JSX.Element {
               run: () => validateAction.run(() => validate.mutateAsync({ scope, documentId, periodKey }), { readOnly: true }),
             }}
             calculationsStale={calculationsStale}
-            documentItems={[...documentLog.menuItems, businessKeyChange.menuItem, versionMigration.menuItem, editAssignments.menuItem, deletion.menuItem]}
+            documentItems={[...documentLog.menuItems, businessKeyChange.menuItem, versionMigration.menuItem, editAssignments.menuItem, deletion.menuItem, purgeAction.menuItem]}
             resultsStale={document.resultsStale ?? null}
             resultsStaleSince={document.resultsStaleSince ?? null}
             // ✎ DOCUX: проблеми розрахунку в рядку повідомлень — чип розрахунку каже те саме («with issues»).
@@ -1273,6 +1280,8 @@ export function DocumentPage(): JSX.Element {
       {editAssignments.drawer}
 
       {deletion.dialog}
+
+      {purgeAction.dialog}
 
       {businessKeyChange.refusal}
 
