@@ -251,6 +251,156 @@ public sealed class RegistryDeletionApiTests(SqlServerFixture sql)
         Assert.True(await check.RegistryDefs.AnyAsync(d => d.Id == target.Id && d.IsActive).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// ✎ 29.11 (P-1129-REGDEL, «без боргів»): прив'язка Lookup-колонки, що прочитала довідник активним, але пише під час
+    /// його видалення, не лишає колонки на видаленому довіднику.
+    /// </summary>
+    /// <remarks>
+    /// Детерміновано, без пауз: тест сам грає транзакцію видалення — тримає той самий замок застосунку (<c>Exclusive</c>),
+    /// чекає, доки запит прив'язки СТАНЕ в чергу на цей замок (<c>sys.dm_tran_locks</c>, <c>WAIT</c>), видаляє довідник і
+    /// комітить. Прив'язка перечитує довідник під замком → 422, висячого <c>LookupRegistryDefId</c> немає.
+    /// Мутація: прибрати <c>EnterBindAsync</c> (замок і повторну перевірку) — прив'язка проходить, поки «видалення» тримає
+    /// замок (200), і після коміту лишається колонка на неіснуючий довідник — червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Прив_язка_колонки_під_час_видалення_довідника_чекає_замка_і_дає_422()
+    {
+        var target = await AddRegistryAsync("RB", entries: 0).ConfigureAwait(true);
+        var user = await AddUserAsync("Template.Edit", "Template.View", "Registry.View").ConfigureAwait(true);
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(columnCount: 1, rowCount: 1).ConfigureAwait(true);
+        await using (var db = Context())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.TemplateVersion SET Status = 0 WHERE Id = {document.TemplateVersionId}").ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, user.Name).ConfigureAwait(true);
+
+        await using var purge = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+        await purge.OpenAsync().ConfigureAwait(true);
+        await using var tx = (Microsoft.Data.SqlClient.SqlTransaction)await purge.BeginTransactionAsync().ConfigureAwait(true);
+        await ExecAsync(purge, tx, """
+            DECLARE @r int;
+            EXEC @r = sys.sp_getapplock @Resource = N'ecr.registry-deletion', @LockMode = N'Exclusive', @LockOwner = N'Transaction';
+            IF @r < 0 THROW 51000, N'lock', 1;
+            """).ConfigureAwait(true);
+
+        var bind = client.PutAsJsonAsync(
+            new Uri($"/api/v1/template-versions/{document.TemplateVersionId}/tables/{document.TableDefId}/columns/LKP_RB", UriKind.Relative),
+            new
+            {
+                headerL10n = new Dictionary<string, string> { ["en"] = "Lookup" },
+                dataType = "Lookup",
+                isRequired = false,
+                isReadOnly = false,
+                isHidden = false,
+                lookupRegistryDefId = target.Id,
+            });
+
+        // ⚠ Подія, а не пауза: або прив'язка вже стала в чергу на замок, або (без замка) вже завершилась.
+        var deadline = DateTime.UtcNow.AddSeconds(120);
+        while (!bind.IsCompleted && await WaitingOnLockAsync().ConfigureAwait(true) == 0)
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"прив'язка не дійшла до замка: {app.ErrorsText}");
+            await Task.WhenAny(bind, Task.Delay(50)).ConfigureAwait(true);
+        }
+
+        await ExecAsync(purge, tx, $"""
+            DELETE FROM cfg.RegistryFieldDef WHERE RegistryDefId = {target.Id.ToString(CultureInfo.InvariantCulture)};
+            DELETE FROM cfg.RegistryDef WHERE Id = {target.Id.ToString(CultureInfo.InvariantCulture)};
+            """).ConfigureAwait(true);
+        await tx.CommitAsync().ConfigureAwait(true);
+
+        var response = await bind.ConfigureAwait(true);
+        await AssertProblemAsync(response, HttpStatusCode.UnprocessableEntity, "err.ECR-TMPL-0422.lookupRegistryUnknown", app).ConfigureAwait(true);
+
+        await using var check = Context();
+        Assert.False(await check.RegistryDefs.AnyAsync(d => d.Id == target.Id).ConfigureAwait(true));
+        Assert.False(
+            await check.ColumnDefs.AnyAsync(c => c.LookupRegistryDefId == target.Id).ConfigureAwait(true),
+            "висяча колонка на видалений довідник");
+
+        async Task<int> WaitingOnLockAsync()
+        {
+            await using var probe = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+            await probe.OpenAsync().ConfigureAwait(false);
+            await using var command = probe.CreateCommand();
+            command.CommandText = """
+                SELECT COUNT(*) FROM sys.dm_tran_locks
+                 WHERE resource_type = N'APPLICATION' AND request_status = N'WAIT'
+                   AND resource_database_id = DB_ID() AND resource_description LIKE N'%ecr.registry%'
+                """;
+            return (int)(await command.ExecuteScalarAsync().ConfigureAwait(false))!;
+        }
+    }
+
+    /// <summary>
+    /// ✎ 29.11 (AC-4, P-1129-REGDEL-ROLE): вбудована роль <c>RegistryDeleter</c> — рівно <c>Registry.Delete</c> і
+    /// <c>Registry.View</c>; її носій (без SystemAdministrator) архівує й видаляє, носій <c>TemplateAdministrator</c> — 403.
+    /// </summary>
+    /// <remarks>Мутація: прибрати <c>Registry.Delete</c> з роздачі ролі в <c>REG-delete.sql</c> — червоніє.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Вбудована_роль_RegistryDeleter_архівує_й_видаляє_а_TemplateAdministrator_403()
+    {
+        var target = await AddRegistryAsync("RR", entries: 1).ConfigureAwait(true);
+        var deleter = await AddUserWithBuiltInRoleAsync("RegistryDeleter").ConfigureAwait(true);
+        var templateAdmin = await AddUserWithBuiltInRoleAsync("TemplateAdministrator").ConfigureAwait(true);
+
+        await using (var db = Context())
+        {
+            var rights = await db.Database.SqlQuery<string>($"""
+                SELECT rp.PermissionCode AS Value FROM sec.RolePermission AS rp
+                  JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+                 WHERE r.Code = N'RegistryDeleter' ORDER BY rp.PermissionCode
+                """).ToListAsync().ConfigureAwait(true);
+            Assert.Equal(["Registry.Delete", "Registry.View"], rights);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using (var other = await SignedInAsync(app, templateAdmin).ConfigureAwait(true))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(new Uri($"/api/v1/registries/{target.Code}/deletion-preview", UriKind.Relative)).ConfigureAwait(true)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await ActAsync(other, target.Code, "archive", "x").ConfigureAwait(true)).StatusCode);
+        }
+
+        using var client = await SignedInAsync(app, deleter).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(new Uri($"/api/v1/registries/{target.Code}/deletion-preview", UriKind.Relative)).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await ActAsync(client, target.Code, "archive", "role test").ConfigureAwait(true)).StatusCode);
+        var purge = await PurgeAsync(client, target.Code, target.Code, "role test").ConfigureAwait(true);
+        Assert.True(purge.StatusCode == HttpStatusCode.NoContent, $"{purge.StatusCode}: {await purge.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+
+        await using var check = Context();
+        Assert.False(await check.RegistryDefs.AnyAsync(d => d.Id == target.Id).ConfigureAwait(true));
+    }
+
+    private async Task<string> AddUserWithBuiltInRoleAsync(string roleCode)
+    {
+        await using var db = Context();
+        var userName = $"regrole_{Guid.NewGuid():N}"[..20];
+        var user = new User(userName, userName, AuthProvider.Local);
+        user.SetPassword(new PasswordHasher().Hash(Password));
+        db.Users.Add(user);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        var roleId = await db.Roles.Where(r => r.Code == roleCode && r.IsBuiltIn).Select(r => r.Id).SingleAsync().ConfigureAwait(false);
+        db.RoleAssignments.Add(new RoleAssignment(roleId, user.Id, null));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return userName;
+    }
+
+    private static async Task ExecAsync(Microsoft.Data.SqlClient.SqlConnection connection, Microsoft.Data.SqlClient.SqlTransaction tx, string sqlText)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = sqlText;
+        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+    }
+
     private EcrDbContext Context() => new TestDocumentBuilder(sql.ConnectionString).CreateContext();
 
     private static Task<HttpResponseMessage> ActAsync(HttpClient client, string code, string action, string reason)

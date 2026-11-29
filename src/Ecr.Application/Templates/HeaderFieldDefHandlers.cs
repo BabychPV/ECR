@@ -54,7 +54,8 @@ public sealed class SaveHeaderFieldDefHandler(
     IClock clock,
     IAccessDecisionService access,
     Common.ICurrentUser currentUser,
-    IRegistryStore? registries = null)
+    IRegistryStore? registries = null,
+    IRegistryBindingLock? bindingLock = null)
 {
     /// <summary>Право на редагування структури версії (`02-contracts.md` §9).</summary>
     public const string Permission = "Template.Edit";
@@ -129,9 +130,10 @@ public sealed class SaveHeaderFieldDefHandler(
 
         // ✎ RC16-2: неіснуюча ціль - 422 з ключем, а не 500 на FK_HeaderFieldDef_Registry.
         // Лише при створенні або зміні цілі (див. `SaveColumnDefHandler`): публікація відсіє висяче посилання.
-        if (command.DataType == CellDataType.Lookup
+        var bindsRegistry = command.DataType == CellDataType.Lookup
             && (existing is null || command.LookupRegistryDefId is null
-                || existing.LookupRegistryDefId != command.LookupRegistryDefId))
+                || existing.LookupRegistryDefId != command.LookupRegistryDefId);
+        if (bindsRegistry)
         {
             await LookupRegistryGuard
                 .RequireForHeaderFieldAsync(
@@ -153,6 +155,14 @@ public sealed class SaveHeaderFieldDefHandler(
         {
             // ⛔ C5: блок рядка версії першим, «ще чернетка» — під ним.
             await DraftVersionLock.EnsureDraftUnderLockAsync(store, version, innerCt).ConfigureAwait(false);
+
+            // ✎ 29.11 (P-1129-REGDEL): ціль ЗНОВУ під замком проти архівування/видалення довідника.
+            if (bindsRegistry)
+            {
+                await LookupRegistryGuard
+                    .RequireActiveUnderLockAsync(bindingLock, command.LookupRegistryDefId, code, headerField: true, innerCt)
+                    .ConfigureAwait(false);
+            }
 
             if (existing is null)
             {

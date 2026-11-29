@@ -2682,6 +2682,10 @@ public interface IDocumentDeletionStore
 `registryInUse`, `registrySystem`, `registryAlreadyArchived`, `registryNotArchived`, `registryChangedDuringPurge` (FK 547).
 Події безпеки `RegistryArchived`, `RegistryRestored`, `RegistryDeleted` (причина, кількості) + `aud.StructureChange`
 (`cfg.RegistryDef`, `Archive`/`Restore`/`Purge`). Нових об'єктів БД для служби немає (гранти не змінюються).
+Прив'язка Lookup (колонка, пачка колонок, поле шапки) у транзакції запису бере той самий замок `Shared`
+(`IRegistryBindingLock`) і перечитує «довідник є й активний» — прив'язка, що прочитала довідник до архіву, не дописує
+колонку на видалений (422 `lookupRegistryUnknown`). Вбудована роль `RegistryDeleter` («Registry deletion»): рівно
+`Registry.Delete` + `Registry.View` (без `EditDefinition`), сід у `00-prelude.sql` (секція `REG:delete-role`).
 
 #### `IProjectPurgeStore`
 
