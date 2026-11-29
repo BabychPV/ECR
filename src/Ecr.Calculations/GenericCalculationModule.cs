@@ -152,8 +152,8 @@ public sealed class GenericCalculationModule(
         // рядок (`CAL-06`). Питання йде за `MethodologyId`, а не за версією:
         // `cfg.CalculationBinding` належить шаблону і переживає всі версії
         // методології одразу.
-        var scales = await bindingStore
-            .ListOutputScalesAsync(methodology.MethodologyId, ct)
+        var scales = await JobBatchedReads
+            .OutputScalesAsync(bindingStore, methodology.MethodologyId, ct)
             .ConfigureAwait(false);
 
         // ⛔ RT-23a (`D-162`): знімок довідників — ТУТ, раз на прив'язку, і довідник
@@ -265,7 +265,7 @@ public sealed class GenericCalculationModule(
             // аргументом із Lookup-колонки, — коду довідника в тексті немає. Довідники
             // цих колонок ідуть у той самий знімок, інакше кожен рядок дає `#REF`.
             IReadOnlyList<int> lookups = readsEntryFields
-                ? await bindingStore.ListLookupRegistryIdsAsync(methodologyId, ct).ConfigureAwait(false) ?? []
+                ? await JobBatchedReads.LookupRegistryIdsAsync(bindingStore, methodologyId, ct).ConfigureAwait(false)
                 : [];
             return [.. definitions.Select(d => d.Id).Concat(lookups).Distinct().Order()];
         }
