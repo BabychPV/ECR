@@ -28,3 +28,15 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- DOCUX:docscreen-fresh ── кінець секції ──
+
+-- DOCUX:docscreen-fresh ── змінені тексти наявних ключів (бейдж таблиці тепер рахує пункти Issues, а не рядки): епілог оновлює, лише поки в базі старе значення ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'calculationIssues.badgeLabel', N'en', N'Rows without a calculation rule: {count}', N'Calculation issues: {count}'),
+    (N'calculationIssues.badgeLabel', N'ru', N'Строки без правила расчёта: {count}', N'Проблемы расчёта: {count}'),
+    (N'calculationIssues.badgeLabel', N'kz', N'Есептеу ережесі жоқ жолдар: {count}', N'Есеп мәселелері: {count}')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO
+-- DOCUX:docscreen-fresh ── кінець секції ──

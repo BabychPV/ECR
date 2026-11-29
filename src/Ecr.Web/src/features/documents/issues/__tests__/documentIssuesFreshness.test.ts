@@ -110,26 +110,33 @@ describe('AC-2: бейдж навігатора і Issues — одне прав�
     expect(issueTotals(issues, 'S7B').sheet).toBe(0);
   });
 
-  it('для кожної таблиці: бейдж є ⇔ в Issues є пункт цієї таблиці (RowInactive не дає ні того, ні іншого)', () => {
+  /*
+   * ✎ Рішення координатора 29.11 (Q2): СТОРОЖ — число бейджа таблиці = числу пунктів Issues, що ведуть у цю таблицю
+   * (не сирих рядків): «1» біля таблиці поруч із «3» у переліку не буває. RowInactive не дає ні того, ні іншого.
+   */
+  it('для кожної таблиці число бейджа = числу пунктів Issues цієї таблиці', () => {
     const data: CalculationIssues = {
       items: [
         issue({ kind: 'RowInactive', rowKey: 'R3', rowNumber: 3 }),
-        issue({ kind: 'StepError', rowKey: 'R4', rowNumber: 4, stepCode: 'S', errorCode: '#N/A' }),
+        issue({ kind: 'StepError', rowKey: 'R4', rowNumber: 4, stepCode: 'S', errorCode: '#N/A', affectedCount: 3 }),
+        issue({ kind: 'StepError', rowKey: 'R5', rowNumber: 5, stepCode: 'S', errorCode: '#N/A' }),
+        issue({ kind: 'CategoryRuleRejected', rowKey: 'R6', rowNumber: 6 }),
         issue({ kind: 'NoMatchingRule', tableCode: 'T2', rowKey: 'X1' }),
         issue({ kind: 'NoMatchingRule', tableCode: 'T2', rowKey: 'X2' }),
+        issue({ kind: 'MissingInputs', tableCode: 'T2', rowKey: 'X3', columns: [{ code: 'QTY', nameL10n: { values: { en: 'Quantity' } } }] }),
       ],
     } as CalculationIssues;
 
     const badges = countByTable(issuesOfSheet(data, Tables, null));
     const issues = buildDocumentIssues(sources({ calc: [month(data.items)] }));
     for (const t of Tables) {
-      const shown = issues.items.some((item) =>
+      const items = issues.items.filter((item) =>
         item.entries.some((entry) => entry.target?.type === 'cell' && entry.target.tableInstanceId === t.tableInstanceId),
-      );
-      expect((badges.get(t.tableCode) ?? 0) > 0).toBe(shown);
+      ).length;
+      expect(badges.get(t.tableCode) ?? 0, t.tableCode).toBe(items);
     }
-    // T1: лише StepError рядка R4 (RowInactive R3 — довідка).
-    expect(badges.get('T1')).toBe(1);
+    // T1: «помилка кроку» (2 рядки) і «відхилено правилом» — 2 пункти; T2: «без правила» і «бракує входів» — 2.
+    expect(badges.get('T1')).toBe(2);
     expect(badges.get('T2')).toBe(2);
   });
 });
