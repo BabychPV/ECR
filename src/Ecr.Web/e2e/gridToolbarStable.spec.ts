@@ -1,0 +1,87 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/**
+ * ✎ integ-ux-inspector-textsize-required AC-5 (людина 29.11, панель таблиці 9.07: «Saved», «17 required cell(s) empty»,
+ * «Recalculating…» між кнопками — «кнопки бігають по горизонталі то вліво, то вправо»): статуси живуть окремим рядком
+ * стану під панеллю, тож зміна їхнього тексту не зсуває жодної кнопки. Вимір — x-координати кожної кнопки панелі
+ * (`[data-grid-toolbar] button`) у 4 станах рядка стану × 3 ширини вікна: однакові.
+ *
+ * ⚠ Стани рядка стану відтворюються підстановкою тексту в сам рядок (`[data-grid-statusline]`) — найдовші реальні тексти
+ * («Saving…», «Recalculating…», «17 required cells empty ‹ ›»): правка комірки на спільному стенді змінювала б дані інших
+ * специфікацій, а перевіряється саме розкладка. Що статуси справді рендеряться в цьому рядку, тримає vitest
+ * `DocumentGrid.toolbarZones.test.tsx`.
+ */
+const Operator = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
+const PeriodKey = process.env['ECR_E2E_PERIOD'] ?? '';
+
+const States = ['', 'Saving…', 'Recalculating… · Saved', '17 required cells empty ‹ › · Recalculating… · Saved'];
+const Widths = [1920, 1440, 1280];
+
+test.describe('gridToolbarStable: кнопки панелі таблиці не зсуваються від статусів', () => {
+  test.skip(PeriodKey === '', 'ECR_E2E_OPTIONAL: стенда немає, перевіряти нічого. Стенд: tools/e2e-stand.ps1.');
+
+  test('gridToolbarStable: x кнопок однакові в 4 станах × 3 ширини', async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(page);
+
+    await page.goto(`/?periodKey=${PeriodKey}`);
+    const link = page.locator('[data-documents-table] [data-document-row] a').first();
+    await expect(link, 'у переліку стенда немає документа').toBeVisible({ timeout: 30_000 });
+    await link.click();
+
+    const toolbar = page.locator('[data-table-selected="true"] [data-grid-toolbar]').first();
+    await expect(toolbar, 'панелі таблиці немає').toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-table-selected="true"] [data-grid-statusline]').first()).toBeAttached();
+
+    for (const width of Widths) {
+      await page.setViewportSize({ width, height: 900 });
+      await setStatus(page, '');
+      const baseline = await buttonXs(page);
+      expect(baseline.length, `${String(width)}: на панелі немає кнопок`).toBeGreaterThan(1);
+
+      for (const state of States) {
+        await setStatus(page, state);
+        const xs = await buttonXs(page);
+        expect(xs.length, `${String(width)} «${state}»: кнопки зникли чи з'явились`).toBe(baseline.length);
+        xs.forEach((x, index) => {
+          expect(Math.abs(x - (baseline[index] ?? Number.NaN)), `${String(width)} «${state}»: кнопка ${String(index)} зсунулась`).toBeLessThanOrEqual(0.5);
+        });
+      }
+    }
+    await setStatus(page, '');
+  });
+});
+
+/** x лівого краю кожної кнопки панелі вибраної таблиці (порядок DOM). */
+async function buttonXs(page: Page): Promise<number[]> {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('[data-table-selected="true"] [data-grid-toolbar] button')).map(
+      (button) => button.getBoundingClientRect().left,
+    ),
+  );
+}
+
+/** Текст у рядку стану (підстановка — окремий вузол, який знімається; власні вузли React не чіпаються). */
+async function setStatus(page: Page, text: string): Promise<void> {
+  await page.evaluate((value) => {
+    const line = document.querySelector('[data-table-selected="true"] [data-grid-statusline]');
+    line?.querySelector('[data-e2e-status]')?.remove();
+    if (line === null || value === '') return;
+    const span = document.createElement('span');
+    span.setAttribute('data-e2e-status', '');
+    span.textContent = value;
+    line.appendChild(span);
+  }, text);
+  // Перекомпонування — до наступного кадру.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(null))));
+}
+
+async function signIn(page: Page): Promise<void> {
+  await page.goto('/login');
+  await expect(page.getByRole('heading').first(), 'сторінка входу не відрендерилася').toBeVisible({ timeout: 30_000 });
+  await page.getByLabel(/User name|Ім'я/i).fill(Operator.user);
+  await page.getByRole('textbox', { name: /Password|Пароль/i }).fill(Operator.password);
+  await page.keyboard.press('Enter');
+  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
+}

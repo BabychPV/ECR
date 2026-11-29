@@ -233,6 +233,7 @@ import '@/shared/theme/cell-states.css';
 import './cellEditors.css';
 import './headerGroups.css';
 import './frozenColumns.css';
+import './gridToolbar.css';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
 import { isPermitTarget, lookupTargetsQuery } from '@/features/registries/lookupTargets';
@@ -3228,7 +3229,15 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       {lookupError !== null && <ErrorAlert error={lookupError} onRetry={refetchLookups} />}
       {slice.error !== null && <ErrorAlert error={slice.error} onRetry={() => void slice.refetch()} />}
 
-      <Group gap="xs" key={historyRevision}>
+      {/*
+       * ✎ integ-ux-inspector-textsize-required AC-5 (людина 29.11, панель 9.07: «кнопки бігають по горизонталі то вліво, то
+       * вправо»): статуси («Saved», «Recalculating…», «N required cells empty ‹ ›») стояли МІЖ кнопками, і зміна тексту
+       * зсувала «Add row / Delete row / Lock rows». Тепер — дві зони з постійним порядком: ліворуч редагування (Undo, Redo,
+       * колір, закріплення; умовні кнопки — у кінці зони), праворуч дії з рядками; статуси — окремим рядком стану під
+       * панеллю (постійна висота: сітка теж не стрибає).
+       */}
+      <div className="ecr-grid-toolbar" data-grid-toolbar="" key={historyRevision}>
+      <Group gap="xs" className="ecr-grid-toolbar-zone" data-grid-toolbar-zone="edit">
         <Button variant="default" disabled={readOnly || !history.current.canUndo} onClick={() => applyHistory(history.current.undo())}>
           {t('grid.undo')}
         </Button>
@@ -3243,6 +3252,11 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           scope={styleScope}
           onScopeChange={setStyleScope}
           pending={cellStyles.isPending}
+        />
+        <FrozenColumnsSelect
+          columnNames={columns.map((column) => String(column.name ?? ''))}
+          override={frozenOverride}
+          onChange={setFrozenOverride}
         />
         {/* ✎ D-461: фільтр «Лише рядки з ручними значеннями» з лічильником і перехід між ручними комірками —
             лише для таблиць, де є формули колонки/комірки (`formulaOverride`). */}
@@ -3282,11 +3296,6 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
               : t('grid.formulaOverride.restore')}
           </Button>
         )}
-        <FrozenColumnsSelect
-          columnNames={columns.map((column) => String(column.name ?? ''))}
-          override={frozenOverride}
-          onChange={setFrozenOverride}
-        />
         {Object.keys(widths).length > 0 && (
           <Button variant="default" onClick={resetColumnWidths}>
             {t('grid.columnWidths.reset')}
@@ -3335,6 +3344,66 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           </Button>
         )}
 
+      </Group>
+      <Group gap="xs" className="ecr-grid-toolbar-zone ecr-grid-toolbar-zone--rows" data-grid-toolbar-zone="rows">
+        {/* ⛔ Кнопка є лише там, де рядки додає користувач, і зникає при
+            досягненні стелі. Показана в `Fixed` таблиці, вона обіцяла б те,
+            що сервер відхилить: склад рядків там заданий шаблоном, і «зайвий»
+            рядок зламав би і формули з діапазонами, і звірку з еталоном. */}
+        {allowsDynamicRows && !rowsReadOnly && (
+          <Button
+            variant="default"
+            loading={addRowLoading}
+            disabled={
+              addRowDenial !== null || (maxDynamicRows !== null && (data?.rows.length ?? 0) >= maxDynamicRows)
+            }
+            // ✎ D9: причина — підказкою кнопки (у вимкненої кнопки немає власного `title`-тексту).
+            title={addRowDenial?.hint}
+            aria-describedby={addRowDenial === null ? undefined : 'ecr-add-row-denial'}
+            data-add-row-denied={addRowDenial?.reason}
+            onClick={() => {
+              if (addRow.isPending) return;
+              addRow.mutate();
+            }}
+          >
+            {t('grid.addRow')}
+          </Button>
+        )}
+
+        {/* ✎ D3-A: видалення рядка, доданого користувачем (діє на рядок фокусної комірки); підтвердження в
+            самому компоненті. Той самий предикат видимості, що й «Додати рядок». */}
+        {allowsDynamicRows && !rowsReadOnly && data !== undefined && (
+          <DeleteRowControl
+            documentId={documentId}
+            tableInstanceId={tableInstanceId}
+            periodKey={periodKey}
+            slice={data}
+            onDeleted={() => void slice.refetch()}
+          />
+        )}
+
+        {/* ✎ B139 (B75): «Заблокувати рядки…» (право `Document.RowLock`) і перелік блокувань таблиці. Не залежить
+            від стану аркуша: блокування — окремий від погодження механізм (шаблони «без подання»). */}
+        {lockTable !== null && data !== undefined && (
+          <RowLockControl
+            documentId={documentId}
+            periodKey={periodKey}
+            tableInstanceId={tableInstanceId}
+            table={lockTable}
+            slice={data}
+            locks={tableLocks}
+          />
+        )}
+        {addRowDenial !== null && (
+          <span id="ecr-add-row-denial" hidden>
+            {addRowDenial.hint}
+          </span>
+        )}
+      </Group>
+      </div>
+
+      {/* ✎ AC-5: рядок стану — постійна висота; зміна тексту не зсуває кнопок панелі вище. */}
+      <Group gap="xs" className="ecr-grid-statusline" data-grid-statusline="">
         {/*
          * ⚠ Видимий індикатор (`B-35`, `#38`): оператор має бачити, чи
          * дійшла правка до сервера, а не здогадуватися з мовчання. `idle` не
@@ -3423,59 +3492,6 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           </Badge>
         )}
 
-        {/* ⛔ Кнопка є лише там, де рядки додає користувач, і зникає при
-            досягненні стелі. Показана в `Fixed` таблиці, вона обіцяла б те,
-            що сервер відхилить: склад рядків там заданий шаблоном, і «зайвий»
-            рядок зламав би і формули з діапазонами, і звірку з еталоном. */}
-        {allowsDynamicRows && !rowsReadOnly && (
-          <Button
-            variant="default"
-            loading={addRowLoading}
-            disabled={
-              addRowDenial !== null || (maxDynamicRows !== null && (data?.rows.length ?? 0) >= maxDynamicRows)
-            }
-            // ✎ D9: причина — підказкою кнопки (у вимкненої кнопки немає власного `title`-тексту).
-            title={addRowDenial?.hint}
-            aria-describedby={addRowDenial === null ? undefined : 'ecr-add-row-denial'}
-            data-add-row-denied={addRowDenial?.reason}
-            onClick={() => {
-              if (addRow.isPending) return;
-              addRow.mutate();
-            }}
-          >
-            {t('grid.addRow')}
-          </Button>
-        )}
-
-        {/* ✎ D3-A: видалення рядка, доданого користувачем (діє на рядок фокусної комірки); підтвердження в
-            самому компоненті. Той самий предикат видимості, що й «Додати рядок». */}
-        {allowsDynamicRows && !rowsReadOnly && data !== undefined && (
-          <DeleteRowControl
-            documentId={documentId}
-            tableInstanceId={tableInstanceId}
-            periodKey={periodKey}
-            slice={data}
-            onDeleted={() => void slice.refetch()}
-          />
-        )}
-
-        {/* ✎ B139 (B75): «Заблокувати рядки…» (право `Document.RowLock`) і перелік блокувань таблиці. Не залежить
-            від стану аркуша: блокування — окремий від погодження механізм (шаблони «без подання»). */}
-        {lockTable !== null && data !== undefined && (
-          <RowLockControl
-            documentId={documentId}
-            periodKey={periodKey}
-            tableInstanceId={tableInstanceId}
-            table={lockTable}
-            slice={data}
-            locks={tableLocks}
-          />
-        )}
-        {addRowDenial !== null && (
-          <span id="ecr-add-row-denial" hidden>
-            {addRowDenial.hint}
-          </span>
-        )}
       </Group>
 
       {!saveErrorHosted && saveErrorBlock}

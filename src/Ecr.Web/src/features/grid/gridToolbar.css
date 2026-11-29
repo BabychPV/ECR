@@ -1,0 +1,20 @@
+/*
+ * ✎ integ-ux-inspector-textsize-required AC-5: панель таблиці з двома зонами постійного порядку — ліворуч редагування,
+ * праворуч дії з рядками (притиснута до правого краю); статуси — окремим рядком стану постійної висоти під панеллю.
+ * Зміна тексту статусу не зсуває жодної кнопки; на вузькому екрані зона рядків переноситься цілою, порядок не змінюється.
+ */
+.ecr-grid-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xs);
+}
+
+.ecr-grid-toolbar-zone--rows {
+  margin-inline-start: auto;
+}
+
+.ecr-grid-statusline {
+  min-height: 22px;
+}
