@@ -149,8 +149,8 @@
   background: var(--ecr-sunken);
   color: var(--mantine-color-text);
   border: 1px solid var(--mantine-color-default-border);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: calc(11px * var(--ecr-fs, 1));
+  line-height: calc(16px * var(--ecr-fs, 1));
 }
 
 /* "new" is text, not only colour: the word itself carries the meaning. */

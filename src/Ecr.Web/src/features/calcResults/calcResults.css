@@ -5,7 +5,7 @@
   align-items: center;
   gap: 12px;
   color: var(--ecr-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ecr-fs, 1));
 }
 .ecr-cr-legend .ecr-cr-sw {
   display: inline-block;
@@ -33,7 +33,7 @@
 .ecr-cr-grid {
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
   min-width: 100%;
   color: var(--ecr-text);
 }
@@ -78,10 +78,10 @@
 }
 .ecr-cr-mh:hover { background: var(--ecr-hover); }
 .ecr-cr-mh:focus-visible { outline: 2px solid var(--ecr-focus); outline-offset: -2px; }
-.ecr-cr-mh small { font-size: 11px; font-weight: 400; color: var(--ecr-muted); }
+.ecr-cr-mh small { font-size: calc(11px * var(--ecr-fs, 1)); font-weight: 400; color: var(--ecr-muted); }
 .ecr-cr-m--stale .ecr-cr-mh small { color: var(--ecr-warning); }
 .ecr-cr-grid thead th.ecr-cr-tot { min-width: 130px; border-left: 1px solid var(--ecr-border-strong); }
-.ecr-cr-grid thead th small { display: block; font-size: 11px; font-weight: 400; color: var(--ecr-muted); }
+.ecr-cr-grid thead th small { display: block; font-size: calc(11px * var(--ecr-fs, 1)); font-weight: 400; color: var(--ecr-muted); }
 
 .ecr-cr-grid tbody th {
   position: sticky;
@@ -123,7 +123,7 @@
 }
 .ecr-cr-toggle:focus-visible { outline: 2px solid var(--ecr-focus); outline-offset: 2px; }
 .ecr-cr-toggle[aria-expanded='true'] > svg { transform: rotate(90deg); }
-.ecr-cr-code { font-family: var(--mantine-font-family-monospace); font-size: 12px; padding: 0 4px; border: 1px solid var(--ecr-border); border-radius: 4px; }
+.ecr-cr-code { font-family: var(--mantine-font-family-monospace); font-size: calc(12px * var(--ecr-fs, 1)); padding: 0 4px; border: 1px solid var(--ecr-border); border-radius: 4px; }
 .ecr-cr-muted { color: var(--ecr-muted); }
 .ecr-cr-out th { padding-left: 48px !important; }
 /* Рядок «ще» таблиці, сторінки якої завантажено не всі: та сама висота, що й рядок виходу (віртуалізація). */
@@ -141,7 +141,7 @@
   border: 0;
   background: transparent;
   color: var(--ecr-text);
-  font: 400 13px/1 var(--mantine-font-family-monospace);
+  font: 400 calc(13px * var(--ecr-fs, 1))/1 var(--mantine-font-family-monospace);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -152,13 +152,13 @@
 .ecr-cr-v--pick { box-shadow: inset 2px 0 0 var(--ecr-accent), inset -2px 0 0 var(--ecr-accent); }
 .ecr-cr-tot {
   text-align: right;
-  font: 500 13px/1 var(--mantine-font-family-monospace);
+  font: 500 calc(13px * var(--ecr-fs, 1))/1 var(--mantine-font-family-monospace);
   font-variant-numeric: tabular-nums;
   border-left: 1px solid var(--ecr-border-strong);
   background: var(--ecr-cell-calculated-bg);
 }
 .ecr-cr-tot--na { color: var(--ecr-muted); font-family: inherit; font-weight: 400; }
-.ecr-cr-tot small { margin-left: 4px; color: var(--ecr-muted); font: 400 11px/1 var(--mantine-font-family); }
+.ecr-cr-tot small { margin-left: 4px; color: var(--ecr-muted); font: 400 calc(11px * var(--ecr-fs, 1))/1 var(--mantine-font-family); }
 .ecr-cr-tot--warn small { color: var(--ecr-warning); }
 
 .ecr-cr-foot {
@@ -172,6 +172,6 @@
   border-top: 0;
   background: var(--ecr-sunken);
   color: var(--ecr-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ecr-fs, 1));
 }
 .ecr-cr-foot .ecr-cr-sp { flex: 1; }
