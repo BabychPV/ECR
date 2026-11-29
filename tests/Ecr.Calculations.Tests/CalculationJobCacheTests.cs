@@ -1,5 +1,7 @@
 ﻿using Ecr.Application.Ports;
+using Ecr.Expressions.Evaluation;
 using Ecr.TestKit;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Calculations.Tests;
@@ -9,6 +11,10 @@ namespace Ecr.Calculations.Tests;
 /// знімки довідників з одного джерела на задачу (P2-fix) і константи prepare на задачу (P4). Стелі звернень — тут на
 /// підставних сховищах (детерміновано), на справжній базі — <c>ScriptMethodologyRunSqlTests.CommandCeilings</c>.
 /// </summary>
+/// <remarks>
+/// ⛔ Мутаційні докази (локально, не в коміті): прибрати делегування в кеш задачі з
+/// <c>RegistrySnapshotCache.GetOrLoadAsync</c> — червоніє <see cref="Знімки_двох_прогонів_і_двох_дат_задачі_одне_читання_джерела"/>.
+/// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 public sealed class CalculationJobCacheTests
 {
@@ -90,5 +96,73 @@ public sealed class CalculationJobCacheTests
         }
 
         Assert.Null(CalculationJobCache.Current);
+    }
+
+    [Fact]
+    public async Task Знімки_двох_прогонів_і_двох_дат_задачі_одне_читання_джерела()
+    {
+        var asOf = new DateTime(2026, 11, 29, 10, 0, 0, DateTimeKind.Utc);
+        var loader = Loader(out var source);
+
+        using (CalculationJobCache.Begin())
+        {
+            // Два прогони (періоди) задачі — два кеші прогону з однаковим моментом.
+            var run1 = new RegistrySnapshotCache(asOf);
+            var run2 = new RegistrySnapshotCache(asOf);
+            await run1.GetOrLoadAsync([3, 1], new DateOnly(2026, 10, 31), loader, default);
+            await run2.GetOrLoadAsync([1, 3], new DateOnly(2026, 11, 30), loader, default);
+            await run2.GetOrLoadAsync([1, 3], new DateOnly(2026, 11, 30), loader, default);
+            await run2.GetOrLoadSourceAsync([1, 3], loader, default);
+        }
+
+        await loader.Received(1).LoadSourceAsync(Arg.Any<IReadOnlyCollection<int>>(), asOf, Arg.Any<CancellationToken>());
+        await loader.DidNotReceive().LoadAsync(
+            Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateOnly>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>());
+
+        // ≡ LoadAsync(ids, date, asOf): знімок на дату будується з джерела в пам'яті.
+        source.Received(1).Build(new DateOnly(2026, 10, 31));
+        source.Received(1).Build(new DateOnly(2026, 11, 30));
+    }
+
+    [Fact]
+    public async Task Поза_задачею_знімок_як_до_кроку_на_кожен_прогін()
+    {
+        var asOf = new DateTime(2026, 11, 29, 10, 0, 0, DateTimeKind.Utc);
+        var loader = Loader(out _);
+
+        await new RegistrySnapshotCache(asOf).GetOrLoadAsync([1], new DateOnly(2026, 10, 31), loader, default);
+        await new RegistrySnapshotCache(asOf).GetOrLoadAsync([1], new DateOnly(2026, 10, 31), loader, default);
+
+        await loader.Received(2).LoadAsync(
+            Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateOnly>(), asOf, Arg.Any<CancellationToken>());
+        await loader.DidNotReceive().LoadSourceAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Різні_моменти_не_змішуються_в_кеші_задачі()
+    {
+        var loader = Loader(out _);
+        using (CalculationJobCache.Begin())
+        {
+            await new RegistrySnapshotCache(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc))
+                .GetOrLoadAsync([1], new DateOnly(2026, 1, 31), loader, default);
+            await new RegistrySnapshotCache(new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc))
+                .GetOrLoadAsync([1], new DateOnly(2026, 1, 31), loader, default);
+        }
+
+        await loader.Received(2).LoadSourceAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>());
+    }
+
+    private static IRegistrySnapshotLoader Loader(out IRegistrySnapshotSource source)
+    {
+        var built = Substitute.For<IRegistrySnapshotSource>();
+        built.Build(Arg.Any<DateOnly>()).Returns(_ => Substitute.For<IRegistrySnapshot>());
+        var loader = Substitute.For<IRegistrySnapshotLoader>();
+        loader.LoadSourceAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(built);
+        loader.LoadAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateOnly>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Substitute.For<IRegistrySnapshot>());
+        source = built;
+        return loader;
     }
 }
