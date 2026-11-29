@@ -197,6 +197,120 @@ public sealed class DocumentReadScopeTests
         Assert.False(Scope(Reader()).CanReadSheetCode("NOPE"));
     }
 
+    /// <summary>
+    /// AC-2: код таблиці <c>T7_00</c> є у двох аркушах (S07_0_WATER_CONSOLIDATION і S07_WATER_REPORT, 16 версій live).
+    /// Заборона на аркуш однієї з них закриває КОД цілком — чат, підсумок і згадки адресуються кодом.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутації: (1) резолв коду як «перша таблиця з кодом» (<c>TryAdd</c>) → червоніють асерти «false» про код;
+    /// (2) <c>SheetDefIdOfTableCode</c> повертає перший аркуш неоднозначного коду → червоніє асерт <c>null</c>.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "ФВ-6.6")]
+    [Trait("Finding", "AC-2")]
+    public void Неоднозначний_код_таблиці_закритий_коли_схована_бодай_одна_таблиця_з_ним()
+    {
+        var snapshot = BuildAmbiguous();
+        var period = new PeriodKey(202601);
+
+        var denied = DocumentReadScope.For(Reader().Deny(ResourceKind.Sheet, AmbSheetB).Build(), Project, snapshot);
+        Assert.True(denied.KnowsTableCode(AmbCode));
+        Assert.False(denied.CanReadTableCode(AmbCode));
+        Assert.False(denied.CanReadTableCodeIn(AmbCode, period));
+        Assert.Null(denied.SheetDefIdOfTableCode(AmbCode));
+        Assert.False(denied.CanReadColumnCodeIn(AmbCode, AmbColumn, period));
+        // Таблиця видимого аркуша за ІДЕНТИФІКАТОРОМ лишається видимою — закрито лише адресування кодом.
+        Assert.True(denied.CanReadTable(AmbTableA));
+        Assert.False(denied.CanReadTable(AmbTableB));
+
+        // Заборона на аркуш з ПЕРШОЮ таблицею коду — так само (не залежить від порядку).
+        var deniedFirst = DocumentReadScope.For(Reader().Deny(ResourceKind.Sheet, AmbSheetA).Build(), Project, snapshot);
+        Assert.False(deniedFirst.CanReadTableCode(AmbCode));
+        Assert.False(deniedFirst.CanReadTableCodeIn(AmbCode, period));
+        Assert.False(deniedFirst.CanReadColumnCodeIn(AmbCode, AmbColumn, period));
+
+        // Заборона лише на колонку однієї з таблиць — колонку за кодом закрито, таблиці — ні.
+        var columnDenied = DocumentReadScope.For(Reader().Deny(ResourceKind.Column, AmbColB).Build(), Project, snapshot);
+        Assert.True(columnDenied.CanReadTableCode(AmbCode));
+        Assert.False(columnDenied.CanReadColumnCodeIn(AmbCode, AmbColumn, period));
+
+        // Без заборон — код видимий, але аркуш неоднозначного коду не визначений (копії аркуша — 404 для всіх).
+        var open = DocumentReadScope.For(Reader().Build(), Project, snapshot);
+        Assert.True(open.CanReadTableCode(AmbCode));
+        Assert.True(open.CanReadTableCodeIn(AmbCode, period));
+        Assert.True(open.CanReadColumnCodeIn(AmbCode, AmbColumn, period));
+        Assert.Null(open.SheetDefIdOfTableCode(AmbCode));
+    }
+
+    /// <summary>Регресія AC-2: унікальний код поводиться як раніше.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "ФВ-6.6")]
+    [Trait("Finding", "AC-2")]
+    public void Унікальний_код_таблиці_видимий_за_межами_її_аркуша()
+    {
+        var snapshot = BuildAmbiguous();
+        var period = new PeriodKey(202601);
+
+        var open = DocumentReadScope.For(Reader().Build(), Project, snapshot);
+        Assert.True(open.CanReadTableCode(UniqueCode));
+        Assert.True(open.CanReadTableCodeIn(UniqueCode, period));
+        Assert.Equal(AmbSheetB, open.SheetDefIdOfTableCode(UniqueCode));
+        Assert.True(open.CanReadColumnCodeIn(UniqueCode, UniqueColumn, period));
+
+        var denied = DocumentReadScope.For(Reader().Deny(ResourceKind.Sheet, AmbSheetB).Build(), Project, snapshot);
+        Assert.False(denied.CanReadTableCode(UniqueCode));
+        Assert.False(denied.CanReadTableCodeIn(UniqueCode, period));
+        Assert.Equal(AmbSheetB, denied.SheetDefIdOfTableCode(UniqueCode));
+        Assert.False(denied.CanReadColumnCodeIn(UniqueCode, UniqueColumn, period));
+
+        var otherDenied = DocumentReadScope.For(Reader().Deny(ResourceKind.Sheet, AmbSheetA).Build(), Project, snapshot);
+        Assert.True(otherDenied.CanReadTableCode(UniqueCode));
+
+        Assert.False(open.KnowsTableCode("T_NOPE"));
+        Assert.False(open.CanReadTableCode("T_NOPE"));
+        Assert.Null(open.SheetDefIdOfTableCode("T_NOPE"));
+    }
+
+    private const int AmbSheetA = 401;
+    private const int AmbSheetB = 402;
+    private const int AmbTableA = 411;
+    private const int AmbTableB = 412;
+    private const int AmbTableU = 413;
+    private const int AmbColA = 421;
+    private const int AmbColB = 422;
+    private const int AmbColU = 423;
+    private const string AmbCode = "T7_00";
+    private const string AmbColumn = "C_V";
+    private const string UniqueCode = "T7_01";
+    private const string UniqueColumn = "C_U";
+
+    private static TemplateVersionSnapshot BuildAmbiguous()
+    {
+        var sheetA = Sheet(AmbSheetA, "07_0_WATER_CONSOLIDATION");
+        var sheetB = Sheet(AmbSheetB, "07_WATER_REPORT");
+        var columns = new Dictionary<int, ColumnDef>();
+
+        sheetA.AddTable(CodedTable(AmbTableA, AmbSheetA, AmbCode, columns, AmbColA, AmbColumn));
+        sheetB.AddTable(CodedTable(AmbTableB, AmbSheetB, AmbCode, columns, AmbColB, AmbColumn));
+        sheetB.AddTable(CodedTable(AmbTableU, AmbSheetB, UniqueCode, columns, AmbColU, UniqueColumn));
+
+        return new TemplateVersionSnapshot(1, 0, [sheetA, sheetB], columns, new Dictionary<(int, string), RowDef>());
+    }
+
+    private static TableDef CodedTable(
+        int id, int sheetId, string code, Dictionary<int, ColumnDef> index, int columnId, string columnCode)
+    {
+        var table = new TableDef(sheetId, EcrCode.Create(code), Text("T"), id, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        SetId(table, id);
+        var column = new ColumnDef(id, EcrCode.Create(columnCode), Text("C"), columnId, CellDataType.Decimal);
+        SetId(column, columnId);
+        table.AddColumn(column);
+        index[columnId] = column;
+        return table;
+    }
+
     private static AccessBuilder Reader()
         => new AccessBuilder().Grant(ResourceKind.Project, Project, GrantLevel.Read);
 
