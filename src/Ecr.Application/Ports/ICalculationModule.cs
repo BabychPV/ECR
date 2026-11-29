@@ -291,7 +291,14 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(resolve);
 
-        var entry = _registryIds.GetOrAdd(key, _ => new Lazy<Task<IReadOnlyList<int>>>(resolve));
+        // ✎ DESIGN-calc-speedup P4: у задачі перерахунку перелік — раз на ЗАДАЧУ (він не залежить від періоду: методологія,
+        // коди довідників формул, lookup-колонки її прив'язок), а не на кожен прогін-період.
+        var job = CalculationJobCache.Current;
+        var entry = _registryIds.GetOrAdd(
+            key,
+            _ => new Lazy<Task<IReadOnlyList<int>>>(job is null
+                ? resolve
+                : () => job.GetOrAddAsync("registryIds|" + key, resolve)));
         try
         {
             return await entry.Value.ConfigureAwait(false);
