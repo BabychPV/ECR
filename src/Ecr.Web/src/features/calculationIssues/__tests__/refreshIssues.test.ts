@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import { calculationIssuesKey, calculationIssuesYearKey } from '../api';
 import { refreshStaleness, settleRecalculation } from '@/features/grid/useCellPatch';
+import { refreshTableStatus, tableStatusKey } from '@/features/documents/tableStatusKey';
 
 /**
  * ✎ DOCUX L1 (BUG-6, AC L1-4): виправили комірку рядка з переліку проблем розрахунку — перелік (смуга над сіткою)
@@ -52,5 +53,29 @@ describe('переліки проблем розрахунку після збе
     expect(invalidated(qc, calculationIssuesKey(7, 202609, null))).toBe(true);
     expect(invalidated(qc, calculationIssuesYearKey(7, 202601, null))).toBe(true);
     expect(invalidated(qc, calculationIssuesKey(8, 202609, null))).toBe(false);
+  });
+
+  /*
+   * ✎ integ-issues-freshness (в): червоний лічильник помилок і крапки дерева таблиць (`tables/status`) інвалідувала лише
+   * смуга копій аркуша. Без фіксу червоний: після перерахунку ключ лишався свіжим.
+   */
+  it('перерахунок завершився — заповненість/помилки таблиць документа теж інвалідуються (усі періоди), чужий документ — ні', () => {
+    const qc = client();
+    qc.setQueryData(tableStatusKey(7, 202609), []);
+    qc.setQueryData(tableStatusKey(7, 202610), []);
+    qc.setQueryData(tableStatusKey(8, 202609), []);
+    settleRecalculation(qc, `job-status-${String(Date.now())}`, 7, 202609, 3, [202609]);
+
+    expect(invalidated(qc, tableStatusKey(7, 202609))).toBe(true);
+    expect(invalidated(qc, tableStatusKey(7, 202610))).toBe(true);
+    expect(invalidated(qc, tableStatusKey(8, 202609))).toBe(false);
+  });
+
+  it('refreshTableStatus (кінець перевірки) — інвалідує заповненість/помилки таблиць документа', () => {
+    const qc = client();
+    qc.setQueryData(tableStatusKey(7, 202609), []);
+    refreshTableStatus(qc, 7);
+
+    expect(invalidated(qc, tableStatusKey(7, 202609))).toBe(true);
   });
 });

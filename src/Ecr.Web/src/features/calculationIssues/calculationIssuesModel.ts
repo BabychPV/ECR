@@ -1,5 +1,6 @@
 import type { DocumentTableDto } from '@/api/types';
 import type { CalculationIssue, CalculationIssues } from './api';
+import { isPersonFacingIssue } from './personFacing';
 
 /**
  * Проблеми, що стосуються таблиць активного аркуша.
@@ -22,10 +23,18 @@ export function issuesOfSheet(
   return items.filter((issue) => (issue.sheetCopyId ?? null) === sheetCopyId && codes.has(issue.tableCode));
 }
 
-/** Скільки проблемних рядків у кожній таблиці (за кодом); таблиці без проблем у мапі немає. */
+/**
+ * Скільки проблемних рядків у кожній таблиці (за кодом); таблиці без проблем у мапі немає.
+ *
+ * ✎ integ-issues-freshness AC-2: лише проблеми, які бачить людина (`isPersonFacingIssue` — те саме правило, що в Issues):
+ * рядок, відсіяний фільтром активності, бейджа не дає — інакше «1» біля таблиці поруч із «Nothing to fix».
+ */
 export function countByTable(issues: readonly CalculationIssue[]): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
-  for (const issue of issues) counts.set(issue.tableCode, (counts.get(issue.tableCode) ?? 0) + 1);
+  for (const issue of issues) {
+    if (!isPersonFacingIssue(issue)) continue;
+    counts.set(issue.tableCode, (counts.get(issue.tableCode) ?? 0) + 1);
+  }
 
   return counts;
 }

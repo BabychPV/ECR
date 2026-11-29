@@ -2,6 +2,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import { versionSortParam, versionsToParam, type VersionSort } from './documentVersion';
+import { tableStatusKey } from './tableStatusKey';
 
 /**
  * Заповненість однієї таблиці документа (`BE-10`).
@@ -40,7 +41,7 @@ export function useTableStatus(
   periodKey: number,
 ): UseQueryResult<TableStatus[]> {
   return useQuery({
-    queryKey: ['document-tables-status', documentId, periodKey],
+    queryKey: tableStatusKey(documentId, periodKey),
     queryFn: () => tableStatus(documentId, periodKey),
   });
 }

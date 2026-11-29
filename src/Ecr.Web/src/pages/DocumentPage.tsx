@@ -5,7 +5,8 @@ import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { refreshTableStatus } from '@/features/documents/tableStatusKey';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { problemText } from '@/shared/ui/problemText';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -414,6 +415,7 @@ export function DocumentPage(): JSX.Element {
   const [validatedSeq, setValidatedSeq] = useState(0);
   const [headerOpenRequest, setHeaderOpenRequest] = useState(0);
 
+  const queryClient = useQueryClient();
   const validate = useMutation({
     // ⛔ N3-01: адреса (`scope`, `documentId`, `periodKey`) - ЗМІННА мутації, знята в мить кліку. Кнопка спершу чекає
     // збереження набраного (до 3 с); період із замикання виконувався б уже ІНШИЙ, якщо за цей час його змінили.
@@ -429,6 +431,8 @@ export function DocumentPage(): JSX.Element {
       ),
     onSuccess: (result, target) => {
       setFresh({ scope: target.scope, result, at: new Date() });
+      // ✎ integ-issues-freshness (в): помилки таблиць у дереві — підсумок ЦІЄЇ перевірки.
+      refreshTableStatus(queryClient, target.documentId);
       // ✎ LAND-YEAR L7b: документ «рік» — прогін пише результат ОДНОГО періоду (якоря), а Issues показує рік: спершу
       // перечитати річний результат (у ньому вже цей прогін), потім сигнал інспектору — інакше він рахував би старе.
       if (yearDocument) {
@@ -465,8 +469,9 @@ export function DocumentPage(): JSX.Element {
       body: JSON.stringify({ periodKey } satisfies DocumentPeriodRequest),
     });
     setFresh({ scope, result, at: new Date() });
+    refreshTableStatus(queryClient, documentId);
     if (yearDocument) await lastValidationRef.current.refetch();
-  }, [documentId, periodKey, scope, yearDocument]);
+  }, [documentId, periodKey, scope, yearDocument, queryClient]);
 
   // AN-28 P2-2: зайнятість і single-flight і на час збереження набраного.
   const validateAction = useSettledAction(validate.isPending);
