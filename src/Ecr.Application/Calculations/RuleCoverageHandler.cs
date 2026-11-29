@@ -33,7 +33,7 @@ public sealed class RuleCoverageHandler(
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IColumnPathMapper? columnMapper = null,
-    IRowActivityFilterSource? rowActivity = null)
+    IRowExclusion? rowExclusion = null)
 {
     /// <summary>Право — як у симуляції: перегляд, не публікація.</summary>
     public const string Permission = "Calculation.View";
@@ -106,9 +106,20 @@ public sealed class RuleCoverageHandler(
         var projects = ListDocumentsHandler.ReadableProjects(profile);
         // ⛔ D-425: фільтр активності рядків — той самий, що в прогоні (`MethodologyResolver`): рядок, який прогін
         // не рахує, не повинен виглядати «непокритим» тут. Відсіяне лишається у лічильнику `ExcludedRows`.
-        var activity = rowActivity is null || tables.Count == 0
-            ? null
-            : await rowActivity.ResolveForVersionAsync(methodologyVersionId, tables, ct).ConfigureAwait(false);
+        // ✎ R3 F1: правило — ЛИШЕ через провайдер (IRowExclusion); матриця покриття — про правила відбору (MatchJson), тобто
+        // legacy-версію: її правило — прапорець D-425, як і доти.
+        Dictionary<int, RowExclusionRule>? activity = null;
+        if (rowExclusion is not null)
+        {
+            activity = [];
+            foreach (var table in tables)
+            {
+                var resolved = await rowExclusion
+                    .ForVersionsAsync(0, table, [new RowExclusionVersion(methodologyVersionId, Engine: Domain.Enums.MethodologyEngine.Formulas)], ct)
+                    .ConfigureAwait(false);
+                activity[table] = resolved[methodologyVersionId];
+            }
+        }
 
         IReadOnlyList<RuleCoverageCombination> read = [];
         long excludedRows = 0;
@@ -152,10 +163,10 @@ public sealed class RuleCoverageHandler(
         IReadOnlyCollection<int> projects,
         int from,
         int to,
-        RowActivityFilterResolution? activity,
+        Dictionary<int, RowExclusionRule>? activity,
         CancellationToken ct)
     {
-        var filtered = activity is null ? [] : tables.Where(t => activity.ColumnsOf(t).Count > 0).ToList();
+        var filtered = activity is null ? [] : tables.Where(t => activity[t].HasActivity).ToList();
         if (filtered.Count == 0)
         {
             return (await ReadLocalizedAsync(tables, columns, projects, from, to, ct).ConfigureAwait(false), 0);
@@ -183,7 +194,8 @@ public sealed class RuleCoverageHandler(
         long excluded = 0;
         foreach (var table in filtered)
         {
-            var statusColumns = activity!.ColumnsOf(table);
+            var rule = activity![table];
+            var statusColumns = rule.ColumnIds;
             var local = columns;
             if (columnMapper is not null && columns.Count > 0)
             {
@@ -206,7 +218,8 @@ public sealed class RuleCoverageHandler(
                     .Select(v => v is null ? null : MethodologyRuleMatcher.Text(v))
                     .ToList();
 
-                if (!RowActivityFilterSpec.Admits(statuses, activity.ActiveEntryIdText!))
+                var statusOf = statusColumns.Select((column, index) => (column, index)).ToDictionary(p => p.column, p => statuses[p.index]);
+                if (RowExclusionRule.IsExcluded(rule.Classify(column => statusOf.GetValueOrDefault(column))))
                 {
                     excluded += combination.Rows;
                     continue;
