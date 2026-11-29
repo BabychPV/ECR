@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Ecr.Application.Ports;
 using Ecr.Calculations;
 using Ecr.Domain.ValueObjects;
@@ -9,7 +9,7 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>
-/// ✎ DESIGN-calc-speedup (Lane 1, AC-4): стеля «prepare ≤ 6 SQL-команд на прив'язку» на РЕАЛЬНОМУ SQL Server — справжній
+/// ✎ DESIGN-calc-speedup (Lane 1, AC-4): стеля «prepare ≤ 6 SQL-команд на прив'язку» (тут — точніша: 27 на 8 prepare) на РЕАЛЬНОМУ SQL Server — справжній
 /// <see cref="ScriptCalculationModule.PrepareAsync(Ecr.Application.Ports.MethodologyDescriptor, long, PeriodKey, RegistrySnapshotCache?, CancellationToken)"/>
 /// зі справжніми сховищами (DI хоста) у кеші задачі: чотири методології-скрипти × два прогони задачі (як два місяці).
 /// </summary>
@@ -19,7 +19,12 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class ScriptMethodologyRunSqlTests
 {
-    private const int PrepareCeilingPerBinding = 6;
+    /// <summary>
+    /// Стеля на ВСІ 8 prepare (4 методології × 2 прогони): зелене значення 26 команд (3,25 на прив'язку; дизайн AC-4 — ≤ 6)
+    /// + 1 команда запасу. Число детерміноване; запас лише на одне можливе додаткове читання метаданих (напр. розщеплення
+    /// запиту одиниць), а будь-яка регресія «на прив'язку» додає ≥ 8 команд і стелю ламає (мутант без кешу задачі — 49).
+    /// </summary>
+    private const int PrepareCommandsCeiling = 27;
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -91,8 +96,8 @@ public sealed partial class ScriptMethodologyRunSqlTests
         Assert.Equal(methodologies * runs, prepared);
         var perBinding = (double)texts.Count / prepared;
         Assert.True(
-            texts.Count <= PrepareCeilingPerBinding * prepared,
-            $"prepare: {texts.Count} команд на {prepared} прив'язок ({perBinding:0.0} на прив'язку, стеля {PrepareCeilingPerBinding}).\n"
+            texts.Count <= PrepareCommandsCeiling,
+            $"prepare: {texts.Count} команд на {prepared} прив'язок ({perBinding:0.0} на прив'язку, стеля {PrepareCommandsCeiling} на всі).\n"
             + string.Join("\n", texts.Select(t => t.Length > 160 ? t[..160] : t)));
     }
 }
