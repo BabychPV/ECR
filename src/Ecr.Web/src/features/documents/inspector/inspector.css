@@ -11,7 +11,8 @@
   right: 0;
   bottom: 0;
   z-index: 150;
-  width: 320px;
+  /* ✎ AC-0: ширина — ручкою на лівому краї (`InspectorResizeHandle`), за замовчуванням 320px. */
+  width: var(--ecr-insp-width, 320px);
   max-width: 100%;
   display: flex;
   flex-direction: column;
@@ -33,8 +34,30 @@
  */
 @media (min-width: 1181px) {
   body[data-inspector-open] #main-content {
-    padding-inline-end: calc(320px + var(--mantine-spacing-md));
+    padding-inline-end: calc(var(--ecr-insp-width, 320px) + var(--mantine-spacing-md));
   }
+}
+
+/* ✎ AC-0: ручка ширини — смуга 6px на лівому краї; фокус клавіатури видно. */
+.ecr-insp-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  z-index: 1;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.ecr-insp-resize:hover,
+.ecr-insp-resize:focus-visible {
+  background: var(--mantine-color-default-border);
+}
+
+.ecr-insp-resize:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
 }
 
 .ecr-insp-head {

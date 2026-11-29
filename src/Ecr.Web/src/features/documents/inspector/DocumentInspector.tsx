@@ -32,6 +32,7 @@ import { clearInspectedCell, useInspectedCell, type InspectedCell } from './insp
 import { addressChip, countOrDash, tableTitleOf } from './inspectorModel';
 import { atLineStart } from '@/features/grid/rowKeyText';
 import { LockedRows } from './LockedRows';
+import { InspectorResizeHandle } from './InspectorResizeHandle';
 import { SheetLog, type InspectorSheet, type SheetLogTarget } from './SheetLog';
 import './inspector.css';
 import { provenanceFrom, provenanceLines } from './cellProvenance';
@@ -418,6 +419,8 @@ export function DocumentInspector({
 
       {opened && (
         <aside ref={aside} className="ecr-insp" aria-label={t('inspector.title')} onKeyDown={onKeyDown} data-inspector={tab}>
+          {/* ✎ AC-0: ширину інспектора тягнуть за лівий край (і стрілками); запам'ятовується. */}
+          <InspectorResizeHandle />
           <div className="ecr-insp-head">
             <h2>
               {t('inspector.title')}
