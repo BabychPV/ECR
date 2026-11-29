@@ -165,6 +165,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "додає/перейменовує/видаляє копії; видалення — по періодах за SheetCopyId, потім перенумерація",
         ["src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs"] =
             "видалення документа забирає ВСІ екземпляри, стани й склад (копії теж); стани копій входять у «чернетка»",
+        ["src/Ecr.Infrastructure/Persistence/DocumentPurgeStore.cs"] =
+            "✎ 29.11: видалення документа з даними забирає ВСІ його екземпляри, стани, події й зрізи (копії теж); архів B69 — усі копії",
         ["src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs"] =
             "✎ 25.11: видалення проєкту з даними забирає ВСІ екземпляри, стани, події й зрізи (копії теж); вибір джерела B80 — лише оригінал (SheetCopyId == null), як у завантажувачі",
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] =

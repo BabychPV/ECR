@@ -180,6 +180,7 @@ public static class DependencyInjection
         services.AddScoped<IProjectPurgeStore, ProjectPurgeStore>(); // ✎ 25.11: видалення проєкту з даними
         services.AddScoped<IRegistryDeletionStore, RegistryDeletionStore>(); // ✎ 29.11: архів і видалення довідника
         services.AddScoped<IRegistryBindingLock, RegistryBindingLock>(); // ✎ 29.11: прив'язка Lookup проти видалення довідника
+        services.AddScoped<IDocumentPurgeStore, DocumentPurgeStore>(); // ✎ 29.11: видалення документа з даними
         services.AddScoped<IDocumentSheetCopyStore, DocumentSheetCopyStore>();
         services.AddScoped<IDocumentKeyStore, DocumentKeyStore>();
         services.AddScoped<IEditAssignmentStore, EditAssignmentStore>();

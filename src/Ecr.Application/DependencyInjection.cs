@@ -175,6 +175,7 @@ public static class DependencyInjection
         services.AddScoped<Projects.DeleteProjectHandler>();
         services.AddScoped<Projects.PurgeProjectHandler>(); // ✎ 25.11: видалення проєкту з даними (Project.DeleteWithData)
         services.AddScoped<Registries.Deletion.RegistryDeletionHandler>(); // ✎ 29.11: архів і видалення довідника (Registry.Delete)
+        services.AddScoped<Documents.PurgeDocumentHandler>(); // ✎ 29.11: видалення документа з даними (Project.DeleteWithData)
         services.AddScoped<Projects.ChangeProjectTimeZoneHandler>();
 
         // Документи і комірки (модуль 1.8)

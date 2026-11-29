@@ -7709,6 +7709,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Попередній перегляд видалення документа З ДАНИМИ — кількості комірок, результатів, прогонів, проблем, погоджень,
+         *     повідомлень чату, місяці; заархівовані періоди (B69), мапи подій джерела і документи, що читають цей (B80), — тоді
+         *     `blocker` називає причину. Право `Project.DeleteWithData` (глобальне, лише SystemAdministrator). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Документ. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentPurgePreviewDto"];
+                        "text/json": components["schemas"]["DocumentPurgePreviewDto"];
+                        "text/plain": components["schemas"]["DocumentPurgePreviewDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/export": {
         parameters: {
             query?: never;
@@ -8170,6 +8235,100 @@ export interface paths {
                         "application/json": components["schemas"]["MigrationAcceptedResponse"];
                         "text/json": components["schemas"]["MigrationAcceptedResponse"];
                         "text/plain": components["schemas"]["MigrationAcceptedResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Видаляє документ будь-якого стану з УСІМА даними — незворотно. Право `Project.DeleteWithData`.
+         * @description Тіло — набраний ключ документа (точний збіг) і обов'язкова причина (`422 ECR-DOC-0422`: `purgeCodeMismatch`,
+         *     `purgeReasonRequired`). Відмова `409 ECR-DOC-0409`: `purgeArchived` (B69), `purgeHasEventMap`,
+         *     `purgeHasDependants` (B80). Одна транзакція; подія журналу безпеки `DocumentDeletedWithData` з причиною й
+         *     підсумком. Проєкт і сусідні документи лишаються.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Документ. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["PurgeDocumentRequest"];
+                    "application/json": components["schemas"]["PurgeDocumentRequest"];
+                    "text/json": components["schemas"]["PurgeDocumentRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
                 /** @description Not Found */
@@ -36535,6 +36694,82 @@ export interface components {
             /** @description Rows with history (only those the reader can see). */
             rows: components["schemas"]["RowPermitHistoryDto"][];
         };
+        /** @description Кількості рядків, що зникнуть разом із документом. */
+        DocumentPurgeCounts: {
+            /**
+             * Format: int64
+             * @description Події погодження.
+             */
+            approvalEvents: number;
+            /**
+             * Format: int64
+             * @description Стани аркуш × період.
+             */
+            approvalStates: number;
+            /**
+             * Format: int64
+             * @description Проблеми розрахунків документа.
+             */
+            calculationIssues: number;
+            /**
+             * Format: int64
+             * @description Результати розрахунків документа (і прогонів документа).
+             */
+            calculationResults: number;
+            /**
+             * Format: int64
+             * @description Прогони САМЕ документа (прогони проєкту лишаються).
+             */
+            calculationRuns: number;
+            /**
+             * Format: int64
+             * @description Комірки.
+             */
+            cells: number;
+            /**
+             * Format: int64
+             * @description Повідомлення чату таблиць.
+             */
+            chatMessages: number;
+            /**
+             * Format: int64
+             * @description Зрізи подання.
+             */
+            submissionSnapshots: number;
+        };
+        /** @description Попередній перегляд видалення документа з даними — що зникне і що заважає. */
+        DocumentPurgePreviewDto: {
+            /** @description Періоди із затвердженими аркушами — видаляються без повернення (у журнал). */
+            approvedMonths: number[];
+            /** @description Заархівовані періоди (B69) — видалення заборонене. */
+            archivedPeriodKeys: number[];
+            /** @description Чому видалити не можна: `null` — можна; інакше ключ каталогу причини (той самий, що у 409). */
+            blocker: null | string;
+            /** @description Ключ документа (людина набирає його для підтвердження). */
+            code: string;
+            /** @description Кількості рядків. */
+            counts: components["schemas"]["DocumentPurgeCounts"];
+            /** @description Місяці з даними (`yyyyMM`). */
+            dataMonths: number[];
+            /** @description Інші документи, що читають цей (B80) — видалення заборонене. */
+            dependants: components["schemas"]["ProjectPurgeDependant"][];
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: number;
+            /** @description Мапи подій джерела на документ — прибрати в Sources. */
+            eventMaps: components["schemas"]["ProjectPurgeDependant"][];
+            /** @description Код проєкту. */
+            projectCode: string;
+            /**
+             * Format: int32
+             * @description Його проєкт (лишається).
+             */
+            projectId: number;
+            /** @description Код шаблону. */
+            templateCode: null | string;
+        };
         /** @enum {unknown} */
         DocumentReopenDenial: "NoPermission" | "PeriodNotClosed" | "ProjectArchived" | "PeriodMissing" | null;
         /** @description ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа
@@ -42950,6 +43185,13 @@ export interface components {
              *     має бути відповідь, а не літерал `"Publish"`, однаковий для кожної
              *     публікації. */
             reason: string;
+        };
+        /** @description Тіло запиту видалення документа з даними. */
+        PurgeDocumentRequest: {
+            /** @description Ключ документа, набраний людиною (має збігтися точно). */
+            code: null | string;
+            /** @description Причина (обов'язкова; іде в журнал безпеки). */
+            reason: null | string;
         };
         /** @description Тіло запиту видалення проєкту з даними. */
         PurgeProjectRequest: {

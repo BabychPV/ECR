@@ -805,3 +805,7 @@ export type PurgeRegistryRequest = Schemas['PurgeRegistryRequest'];
 export type RegistryArchiveRequest = Schemas['RegistryArchiveRequest'];
 /** ✎ 29.11: архівований довідник (`GET /api/v1/registries/archived`). */
 export type ArchivedRegistryDto = Schemas['ArchivedRegistryDto'];
+/** ✎ 29.11: попередній перегляд видалення документа з даними (`GET /api/v1/documents/{id}/deletion-preview`). */
+export type DocumentPurgePreviewDto = Schemas['DocumentPurgePreviewDto'];
+/** ✎ 29.11: тіло `POST /api/v1/documents/{id}/purge` — набраний ключ документа і причина. */
+export type PurgeDocumentRequest = Schemas['PurgeDocumentRequest'];
