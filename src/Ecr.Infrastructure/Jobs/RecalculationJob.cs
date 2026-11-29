@@ -423,6 +423,10 @@ public sealed partial class RecalculationJob(
             return entry;
         }
 
+        // ✎ DESIGN-calc-speedup (Lane 1): метадані й константи розрахунку (lookup-довідники, масштаби, джерела знімків
+        // довідників, програми версій) — раз на ЦЕ виконання задачі, а не на кожну прив'язку × період. Не на процес.
+        using var jobCache = CalculationJobCache.Begin();
+
         try
         {
             // ⛔ Створення й ПЕРШЕ збереження — ВСЕРЕДИНІ `try`, а не до нього.
@@ -641,6 +645,7 @@ public sealed partial class RecalculationJob(
 
                 var bindingPlan = await BindingsAsync(docRequest, methodologyScope, skippedSheets, ct).ConfigureAwait(false);
                 var bindingsByPeriod = bindingPlan.Bindings;
+                jobCache.Cache.Announce(bindingsByPeriod.Values.SelectMany(b => b).Select(b => b.MethodologyId));
                 blockedReaders[documentId] = bindingPlan.BlockedReaders;
                 if (logger is not null && bindingPlan.RecomputedOnInactive > 0)
                 {

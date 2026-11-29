@@ -133,7 +133,7 @@ public sealed class ScriptCalculationModule(
 
         var substances = await methodologies.GetSubstancesAsync(methodology.MethodologyVersionId, ct).ConfigureAwait(false);
         var outputs = await methodologies.GetOutputsAsync(methodology.MethodologyVersionId, ct).ConfigureAwait(false);
-        var scales = await bindingStore.ListOutputScalesAsync(methodology.MethodologyId, ct).ConfigureAwait(false);
+        var scales = await JobBatchedReads.OutputScalesAsync(bindingStore, methodology.MethodologyId, ct).ConfigureAwait(false);
 
         // Код речовини → Id запису: лише коли скрипт має foreach substance.
         IReadOnlyDictionary<long, string>? substanceCodes = null;
@@ -555,7 +555,7 @@ public sealed class ScriptCalculationModule(
 
             // REGFIELD(row.Lookup, 'NAME') читає запис, що прийшов Lookup-колонкою, — довідники цих колонок
             // ідуть у той самий знімок (аудит L7-06).
-            var lookups = await bindingStore.ListLookupRegistryIdsAsync(methodologyId, ct).ConfigureAwait(false) ?? [];
+            var lookups = await JobBatchedReads.LookupRegistryIdsAsync(bindingStore, methodologyId, ct).ConfigureAwait(false);
             return [.. definitions.Select(d => d.Id).Concat(lookups).Distinct().Order()];
         }
 
