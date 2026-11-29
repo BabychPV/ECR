@@ -42,6 +42,7 @@ public sealed class DocumentReadScope
     private readonly Dictionary<int, int> _tableOfColumn;
     private readonly Dictionary<int, List<int>> _columnsOfTable;
     private readonly Dictionary<(int TableDefId, string Code), int> _columnByCode;
+    private readonly Dictionary<string, List<int>> _tablesByCode;
 
     // Пам'ять рішень — власна в кожних меж: залежить від профілю, періоду й надань.
     private readonly Dictionary<int, bool> _tables = [];
@@ -67,6 +68,7 @@ public sealed class DocumentReadScope
         _tableOfColumn = structure.TableOfColumn;
         _columnsOfTable = structure.ColumnsOfTable;
         _columnByCode = structure.ColumnByCode;
+        _tablesByCode = structure.TablesByCode;
     }
 
     /// <summary>
@@ -97,6 +99,12 @@ public sealed class DocumentReadScope
 
         public Dictionary<(int TableDefId, string Code), int> ColumnByCode { get; } = [];
 
+        /// <summary>
+        /// AC-2: код таблиці → УСІ таблиці знімка з цим кодом (у порядку аркушів). Код не унікальний у версії
+        /// (<c>T7_00</c> — у двох аркушах), тож «перша таблиця з кодом» відкривала б чат схованої.
+        /// </summary>
+        public Dictionary<string, List<int>> TablesByCode { get; } = new(StringComparer.Ordinal);
+
         public static Structure For(TemplateVersionSnapshot snapshot)
         {
             var signature = SignatureOf(snapshot);
@@ -115,6 +123,14 @@ public sealed class DocumentReadScope
                 {
                     built.SheetOfTable[table.Id] = sheet.Id;
                     built.TableCodes[table.Id] = table.Code;
+                    string tableCode = table.Code;
+                    if (!built.TablesByCode.TryGetValue(tableCode, out var sameCode))
+                    {
+                        sameCode = [];
+                        built.TablesByCode[tableCode] = sameCode;
+                    }
+
+                    sameCode.Add(table.Id);
                     var columns = new List<int>(table.Columns.Count);
 
                     foreach (var column in table.Columns)
@@ -214,25 +230,47 @@ public sealed class DocumentReadScope
             ParticipationAt(sheetCode, tableDefId, period));
     }
 
-    private readonly Dictionary<string, int> _tableIdByCode = [];
     private readonly Dictionary<(int TableDefId, int Period), bool> _tablesInPeriod = [];
 
     /// <summary>Чи бачить профіль таблицю за КОДОМ (без періоду, як <see cref="CanReadTable"/>).</summary>
     /// <param name="tableCode">Код таблиці; невідомий знімку — невидима.</param>
+    /// <remarks>
+    /// ⛔ AC-2: код, що належить КІЛЬКОМ таблицям знімка (<c>T7_00</c> у двох аркушах), видимий лише коли видимі ВСІ
+    /// таблиці з ним (закрито за замовчуванням): чат адресується кодом, і заборона на аркуш однієї з таблиць інакше
+    /// обходилась би через іншу.
+    /// </remarks>
     public bool CanReadTableCode(string tableCode)
-        => TableIdOf(tableCode) is { } id && CanReadTable(id);
+    {
+        if (TableIdsOf(tableCode) is not { } ids)
+        {
+            return false;
+        }
+
+        foreach (var id in ids)
+        {
+            if (!CanReadTable(id))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Коди всіх таблиць структури (видимих чи ні).</summary>
     public IReadOnlyCollection<string> TableCodes() => [.. _tableCodes.Values.Distinct(StringComparer.Ordinal)];
 
-    /// <summary>Аркуш шаблону, якому належить таблиця з цим кодом; <c>null</c> — знімок такої таблиці не знає (TC02).</summary>
+    /// <summary>
+    /// Аркуш шаблону, якому належить таблиця з цим кодом; <c>null</c> — знімок такої таблиці не знає або код
+    /// неоднозначний (кілька таблиць у різних аркушах, AC-2) (TC02).
+    /// </summary>
     /// <param name="tableCode">Код таблиці.</param>
     public int? SheetDefIdOfTableCode(string tableCode)
-        => TableIdOf(tableCode) is { } id && _sheetOfTable.TryGetValue(id, out var sheetDefId) ? sheetDefId : null;
+        => TableIdsOf(tableCode) is [var id] && _sheetOfTable.TryGetValue(id, out var sheetDefId) ? sheetDefId : null;
 
     /// <summary>Чи знає знімок таблицю з таким кодом (видима вона чи ні).</summary>
     /// <param name="tableCode">Код таблиці.</param>
-    public bool KnowsTableCode(string tableCode) => TableIdOf(tableCode) is not null;
+    public bool KnowsTableCode(string tableCode) => TableIdsOf(tableCode) is not null;
 
     /// <summary>
     /// Те саме, що <c>InPeriod(period).CanReadTable</c>, але БЕЗ побудови нової області: індекси знімка спільні,
@@ -240,13 +278,27 @@ public sealed class DocumentReadScope
     /// </summary>
     /// <param name="tableCode">Код таблиці.</param>
     /// <param name="period">Період.</param>
+    /// <remarks>⛔ AC-2: неоднозначний код — лише коли кожна таблиця з ним читається в періоді (як <see cref="CanReadTableCode"/>).</remarks>
     public bool CanReadTableCodeIn(string tableCode, PeriodKey period)
     {
-        if (TableIdOf(tableCode) is not { } tableDefId)
+        if (TableIdsOf(tableCode) is not { } ids)
         {
             return false;
         }
 
+        foreach (var id in ids)
+        {
+            if (!CanReadTableIn(id, period))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool CanReadTableIn(int tableDefId, PeriodKey period)
+    {
         if (_tablesInPeriod.TryGetValue((tableDefId, period.Value), out var known))
         {
             return known;
@@ -260,18 +312,9 @@ public sealed class DocumentReadScope
         return readable;
     }
 
-    private int? TableIdOf(string tableCode)
-    {
-        if (_tableIdByCode.Count == 0)
-        {
-            foreach (var (id, code) in _tableCodes)
-            {
-                _tableIdByCode.TryAdd(code, id);
-            }
-        }
-
-        return _tableIdByCode.TryGetValue(tableCode, out var found) ? found : null;
-    }
+    /// <summary>Усі таблиці знімка з цим кодом; <c>null</c> — код невідомий. ⛔ Список спільний (P-6) — лише читати.</summary>
+    private List<int>? TableIdsOf(string tableCode)
+        => _tablesByCode.TryGetValue(tableCode, out var ids) ? ids : null;
 
     /// <summary>
     /// D-443: рівень з надань учасника для ресурсу: аркуш цілком (<paramref name="tableDefId"/> = 0) відкриває
@@ -391,8 +434,25 @@ public sealed class DocumentReadScope
     /// <param name="tableCode">Код таблиці; невідомий знімку — невидима.</param>
     /// <param name="columnCode">Код колонки.</param>
     /// <param name="period">Період даних.</param>
+    /// <remarks>⛔ AC-2: неоднозначний код таблиці — лише коли колонка читається в КОЖНІЙ таблиці з цим кодом.</remarks>
     public bool CanReadColumnCodeIn(string tableCode, string columnCode, PeriodKey period)
-        => TableIdOf(tableCode) is { } tableDefId && InPeriod(period).CanReadAt(tableDefId, columnCode);
+    {
+        if (TableIdsOf(tableCode) is not { } ids)
+        {
+            return false;
+        }
+
+        var inPeriod = InPeriod(period);
+        foreach (var id in ids)
+        {
+            if (!inPeriod.CanReadAt(id, columnCode))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Усі таблиці структури (для пошуку прив'язок результатів методологій).</summary>
     public IReadOnlyList<int> TableIds() => [.. _sheetOfTable.Keys.Order()];
