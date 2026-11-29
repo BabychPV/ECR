@@ -31,6 +31,7 @@ import { safeReturnPath } from '@/shared/safeReturnPath';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { passwordToggleProps } from '@/shared/ui/a11yLabels';
 import { useTranslatedLanguages } from '@/shared/ui/LanguageSwitcher';
+import { TextSizeSwitcher } from '@/shared/ui/TextSizeSwitcher';
 import {
   catalogFailure,
   isCatalogFailed,
@@ -570,6 +571,8 @@ export function LoginPage(): JSX.Element {
                 }}
               />
             )}
+
+            <TextSizeSwitcher publicScope />
 
             {/*
               * ⚠ Версія — рядок вигляду `1.0.0` і тільки: метадані збірки
