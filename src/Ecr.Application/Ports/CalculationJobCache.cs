@@ -1,3 +1,8 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using Ecr.Application.Registries;
+using Ecr.Expressions.Evaluation;
+
 namespace Ecr.Application.Ports;
 
 /// <summary>
@@ -12,17 +17,24 @@ namespace Ecr.Application.Ports;
 ///
 /// ⚠ Потокобезпечний: гілки пакета йдуть паралельно. Завантажує гілка, що прийшла першою, своїм завантажувачем (власний
 /// scope, <c>Q-249</c>); значення незмінні. Невдале завантаження з кешу прибирається — наступна прив'язка спробує знову.
+///
+/// ⚠ Довідники «станом на»: ключ джерела знімків містить момент <c>RegistryAsOfUtc</c>, тож прогони з різними моментами
+/// не змішуються (перевірка «один момент на прогін» лишається в оркестраторі).
 /// </remarks>
 public sealed class CalculationJobCache : IDisposable
 {
     private static readonly AsyncLocal<CalculationJobCache?> Ambient = new();
 
+    private readonly ConcurrentDictionary<string, Lazy<Task<IRegistrySnapshotSource>>> _sources = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<DatedRegistrySnapshots>> _dated = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<IRegistrySnapshot>> _snapshots = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _batchGate = new(1, 1);
     private readonly HashSet<int> _announced = [];
     private readonly Dictionary<int, IReadOnlyList<int>> _lookupRegistryIds = [];
     private readonly Dictionary<int, IReadOnlyDictionary<string, byte?>> _outputScales = [];
     private int _lookupBatches;
     private int _scaleBatches;
+    private int _sourceLoads;
 
     /// <summary>Кеш поточного виконання задачі; <c>null</c> — поза задачею (старий шлях).</summary>
     public static CalculationJobCache? Current => Ambient.Value;
@@ -32,6 +44,9 @@ public sealed class CalculationJobCache : IDisposable
 
     /// <summary>Скільки пакетних читань масштабів виходів.</summary>
     public int ScaleBatchCount => Volatile.Read(ref _scaleBatches);
+
+    /// <summary>Скільки джерел знімків довідників прочитано з бази (одне на набір довідників і момент).</summary>
+    public int SourceLoadCount => Volatile.Read(ref _sourceLoads);
 
     /// <summary>Відкриває кеш задачі для поточного потоку виконання.</summary>
     /// <returns>Область: <c>Dispose</c> повертає попередній кеш (вкладені задачі — кожна зі своїм).</returns>
@@ -87,6 +102,71 @@ public sealed class CalculationJobCache : IDisposable
             new Dictionary<string, byte?>(StringComparer.OrdinalIgnoreCase),
             () => Interlocked.Increment(ref _scaleBatches),
             ct);
+
+    /// <summary>
+    /// ✎ P2-fix: знімок довідників на бізнес-дату будується в пам'яті з ДЖЕРЕЛА задачі (одне читання БД на набір довідників
+    /// і момент), а не окремим читанням на кожну дату/прогін. <c>LoadAsync(ids, date, asOf)</c> ≡
+    /// <c>LoadSourceAsync(ids, asOf).Build(date)</c> (<see cref="IRegistrySnapshotLoader"/>).
+    /// </summary>
+    /// <param name="registryDefIds">Довідники (упорядковані, без повторів).</param>
+    /// <param name="businessDate">Бізнес-дата.</param>
+    /// <param name="registryAsOfUtc">Момент <c>AS OF</c> прогону.</param>
+    /// <param name="loader">Завантажувач гілки, яка питає.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task<IRegistrySnapshot> GetOrLoadSnapshotAsync(
+        IReadOnlyList<int> registryDefIds,
+        DateOnly businessDate,
+        DateTime? registryAsOfUtc,
+        IRegistrySnapshotLoader loader,
+        CancellationToken ct)
+    {
+        var sourceKey = SourceKey(registryDefIds, registryAsOfUtc);
+        var source = await GetOrLoadSourceCoreAsync(sourceKey, registryDefIds, registryAsOfUtc, loader, ct).ConfigureAwait(false);
+        var key = sourceKey + "|" + businessDate.ToString("O", CultureInfo.InvariantCulture);
+        return _snapshots.GetOrAdd(key, _ => new Lazy<IRegistrySnapshot>(() => source.Build(businessDate))).Value;
+    }
+
+    /// <summary>Джерело знімків «на будь-яку дату» (<c>registry as of</c>) — одне на набір довідників і момент на задачу.</summary>
+    /// <param name="registryDefIds">Довідники (упорядковані, без повторів).</param>
+    /// <param name="registryAsOfUtc">Момент <c>AS OF</c> прогону.</param>
+    /// <param name="loader">Завантажувач гілки, яка питає.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task<DatedRegistrySnapshots> GetOrLoadDatedAsync(
+        IReadOnlyList<int> registryDefIds,
+        DateTime? registryAsOfUtc,
+        IRegistrySnapshotLoader loader,
+        CancellationToken ct)
+    {
+        var key = SourceKey(registryDefIds, registryAsOfUtc);
+        var source = await GetOrLoadSourceCoreAsync(key, registryDefIds, registryAsOfUtc, loader, ct).ConfigureAwait(false);
+        return _dated.GetOrAdd(key, _ => new Lazy<DatedRegistrySnapshots>(() => new DatedRegistrySnapshots(source))).Value;
+    }
+
+    private static string SourceKey(IReadOnlyList<int> ids, DateTime? asOf)
+        => string.Join(',', ids) + "|" + (asOf?.Ticks.ToString(CultureInfo.InvariantCulture) ?? "-");
+
+    private async Task<IRegistrySnapshotSource> GetOrLoadSourceCoreAsync(
+        string key, IReadOnlyList<int> ids, DateTime? asOf, IRegistrySnapshotLoader loader, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(loader);
+
+        var entry = _sources.GetOrAdd(
+            key,
+            _ => new Lazy<Task<IRegistrySnapshotSource>>(() =>
+            {
+                Interlocked.Increment(ref _sourceLoads);
+                return loader.LoadSourceAsync(ids, asOf, ct);
+            }));
+        try
+        {
+            return await entry.Value.ConfigureAwait(false);
+        }
+        catch
+        {
+            _sources.TryRemove(new KeyValuePair<string, Lazy<Task<IRegistrySnapshotSource>>>(key, entry));
+            throw;
+        }
+    }
 
     private async Task<TValue> BatchedAsync<TValue>(
         int methodologyId,
