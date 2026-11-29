@@ -223,7 +223,7 @@ public sealed class LandT7bVolumeCalculationTests
                     RunningEntry.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     new Dictionary<int, IReadOnlyList<int>> { [TableDefId] = [statusColumn] }));
 
-            return await new MethodologyResolver(store, CellStore(cells), Rows(period), columnMapper: null, rowActivity: activity)
+            return await new MethodologyResolver(store, CellStore(cells), Rows(period), columnMapper: null, rowExclusion: new Ecr.Application.Calculations.RowExclusion.RowExclusionProvider(store, activity))
                 .MatchRowsDetailedAsync(VersionId, TableInstance, CancellationToken.None);
         }
 

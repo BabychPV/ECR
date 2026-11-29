@@ -17,8 +17,8 @@ namespace Ecr.Calculations;
 /// C1: переклад Id колонок із правил на колонки версії шаблону документа. <c>null</c> — Id вважаються локальними
 /// (лише прямий конструктор у тестах; контейнер передає завжди).
 /// </param>
-/// <param name="rowActivity">
-/// D-425: фільтр активності рядків методології («лише Running» для Land). <c>null</c> — фільтра немає
+/// <param name="rowExclusion">
+/// ✎ R3 F1: провайдер виключення рядків (D-425 для legacy-версій — «лише Running» для Land). <c>null</c> — фільтра немає
 /// (прямий конструктор у тестах; контейнер передає завжди).
 /// </param>
 /// <param name="defaults">✎ C-5: дефолти колонок для незаповнених комірок; <c>null</c> — без них (тести).</param>
@@ -27,7 +27,7 @@ public sealed class MethodologyResolver(
     ICellStore cells,
     IRowStore rows,
     IColumnPathMapper? columnMapper = null,
-    IRowActivityFilterSource? rowActivity = null,
+    IRowExclusion? rowExclusion = null,
     Application.Recalculation.ColumnDefaultValues? defaults = null)
 {
     /// <summary>Знаходить чинну версію методології на дату.</summary>
@@ -317,12 +317,14 @@ public sealed class MethodologyResolver(
         // ⛔ D-425: фільтр активності ДО правил. Рядок, статус якого не активний (або порожній), не рахується
         // жодним правилом методології з прапорцем — так само, як у легасі (`R_Land_RuleMatcher`, `RS_Land`).
         // Умова `Status = Running` у самому правилі лишається і нічого не подвоює: Running ∧ Running ≡ Running.
-        var activity = rowActivity is null
+        // ✎ R3 F1: правило — ЛИШЕ через провайдер (IRowExclusion); legacy-версія → прапорець D-425, як і доти.
+        var activity = rowExclusion is null
             ? null
-            : await rowActivity
-                .ResolveForVersionAsync(methodologyVersionId, [instance.TableDefId], ct)
-                .ConfigureAwait(false);
-        var statusColumns = activity?.ColumnsOf(instance.TableDefId) ?? [];
+            : (await rowExclusion
+                .ForVersionsAsync(
+                    instance.TemplateVersionId, instance.TableDefId,
+                    [new RowExclusionVersion(methodologyVersionId, Engine: Domain.Enums.MethodologyEngine.Formulas)], ct)
+                .ConfigureAwait(false))[methodologyVersionId];
 
         foreach (var (rowKey, rowId) in rowIds)
         {
@@ -330,11 +332,10 @@ public sealed class MethodologyResolver(
                 ? found
                 : new Dictionary<string, string?>(StringComparer.Ordinal);
 
-            if (statusColumns.Count > 0
-                && !activity!.Admits(
-                    instance.TableDefId,
+            if (activity is { HasActivity: true }
+                && RowExclusionRule.IsExcluded(activity.Classify(
                     column => values.GetValueOrDefault(
-                        column.ToString(System.Globalization.CultureInfo.InvariantCulture))))
+                        column.ToString(System.Globalization.CultureInfo.InvariantCulture)))))
             {
                 excluded.Add(rowKey);
                 continue;
@@ -357,7 +358,7 @@ public sealed class MethodologyResolver(
             matched,
             [.. rowIds.OrderBy(r => r.Value).Select(r => r.Key)],
             excluded,
-            FilterInert: activity is not null && statusColumns.Count == 0)
+            FilterInert: activity is { IsInert: true })
         {
             // AN-13 D4: прочитане вже — збирачу входів (CalculationInputBuilder), щоб не читати вдруге.
             Read = new TableSliceRead(tableInstanceId, period, slice, rowIds),

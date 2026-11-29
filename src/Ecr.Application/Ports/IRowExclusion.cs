@@ -1,0 +1,86 @@
+// src/Ecr.Application/Ports/IRowExclusion.cs
+using Ecr.Domain.Enums;
+
+namespace Ecr.Application.Ports;
+
+/// <summary>
+/// ✎ R3 row-active-condition F1 (DESIGN §10.2 п.3): ЄДИНЕ джерело відповіді «чи рахується рядок методологією» для всіх
+/// споживачів — прогону, обов'язкових входів (D-578), воріт PATCH, подання (422), матриці покриття, нагляду R4.
+/// </summary>
+/// <remarks>
+/// Джерело сьогодні: версія-скрипт — речення <c>rows from … where … active when …</c> скомпільованого скрипта (відсутній
+/// <c>active when</c> = «усі рядки», <c>Match.cs</c>); legacy-версія (рушій <c>Formulas</c>) — прапорець контейнера
+/// <c>Methodology.RowActivityFilter</c> (D-425). Правило розв'язується раз на (версія шаблону, таблиця, версія методології),
+/// перевірка рядка — у пам'яті над уже прочитаними значеннями. ⛔ Ніхто, крім провайдера, не читає <c>RowActivityFilter</c>
+/// і не обчислює <c>active when</c> (сторож <c>RowExclusionSingleSourceGuardTests</c>).
+/// </remarks>
+public interface IRowExclusion
+{
+    /// <summary>Правила версій методологій для таблиці версії шаблону.</summary>
+    /// <param name="templateVersionId">Версія шаблону екземпляра (коди таблиці й колонок скрипта).</param>
+    /// <param name="tableDefId">Таблиця цієї версії.</param>
+    /// <param name="versions">Версії методологій.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Версія методології → правило; кожна запитана версія є в словнику (без умови — <see cref="RowExclusionRule.None"/>).</returns>
+    public Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
+        int templateVersionId, int tableDefId, IReadOnlyCollection<RowExclusionVersion> versions, CancellationToken ct);
+}
+
+/// <summary>Версія методології для <see cref="IRowExclusion"/>.</summary>
+/// <param name="MethodologyVersionId">Версія.</param>
+/// <param name="MethodologyId">Методологія; <c>0</c> — невідома (legacy-прапорець читається за версією).</param>
+/// <param name="Engine">Рушій версії; <c>null</c> — провайдер визначить сам (за збереженим скриптом).</param>
+public sealed record RowExclusionVersion(int MethodologyVersionId, int MethodologyId = 0, MethodologyEngine? Engine = null);
+
+/// <summary>Чи рахується рядок методологією.</summary>
+public enum RowExclusionOutcome
+{
+    /// <summary>Рядок рахується (активний і, для скрипта, збігся з <c>where</c>).</summary>
+    Included = 0,
+
+    /// <summary>Рядок виключено умовою активності: статус заповнено, але не активний.</summary>
+    ExcludedInactive = 1,
+
+    /// <summary>Рядок виключено умовою активності: колонка статусу порожня.</summary>
+    ExcludedEmpty = 2,
+
+    /// <summary>Рядок активний, але не збігся з жодним <c>where</c> скрипта («no rule», не неактивність).</summary>
+    NotMatched = 3,
+}
+
+/// <summary>Розв'язане правило виключення рядків однієї версії методології на одній таблиці.</summary>
+public abstract class RowExclusionRule
+{
+    /// <summary>Умови немає: кожен рядок <see cref="RowExclusionOutcome.Included"/>.</summary>
+    public static RowExclusionRule None { get; } = new NoneRule();
+
+    /// <summary>Умова активності діє на цій таблиці (є що перевіряти).</summary>
+    public abstract bool HasActivity { get; }
+
+    /// <summary>
+    /// Умову заявлено, але на таблиці вона не діє (legacy: прапорець є, колонки статусу в таблиці немає) — для діагностики
+    /// прогону (<c>FilterInert</c>).
+    /// </summary>
+    public virtual bool IsInert => false;
+
+    /// <summary>Колонки (<c>ColumnDefId</c> версії шаблону), значення яких потрібні для <see cref="Classify"/>.</summary>
+    public abstract IReadOnlyList<int> ColumnIds { get; }
+
+    /// <summary>Класифікує рядок за значеннями його колонок.</summary>
+    /// <param name="valueOf">Текст значення колонки за <c>ColumnDefId</c> (<c>MethodologyRuleMatcher.Text</c>); <c>null</c> — порожньо.</param>
+    public abstract RowExclusionOutcome Classify(Func<int, string?> valueOf);
+
+    /// <summary>Рядок виключено умовою активності (неактивний або порожній статус).</summary>
+    /// <param name="outcome">Результат <see cref="Classify"/>.</param>
+    public static bool IsExcluded(RowExclusionOutcome outcome)
+        => outcome is RowExclusionOutcome.ExcludedInactive or RowExclusionOutcome.ExcludedEmpty;
+
+    private sealed class NoneRule : RowExclusionRule
+    {
+        public override bool HasActivity => false;
+
+        public override IReadOnlyList<int> ColumnIds => [];
+
+        public override RowExclusionOutcome Classify(Func<int, string?> valueOf) => RowExclusionOutcome.Included;
+    }
+}
