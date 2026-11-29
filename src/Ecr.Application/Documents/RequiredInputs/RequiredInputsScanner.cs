@@ -35,8 +35,10 @@ public sealed class RequiredInputsScanner(
     /// <param name="templateVersionId">Версія шаблону екземпляра.</param>
     /// <param name="table">Таблиця версії екземпляра (виведені вимоги — за кодами її колонок, D-578).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="snapshot">✎ A6b: знімок версії (псевдоніми місячних входів річної розкладки); <c>null</c> — лише суфікс <c>_Mnn</c>.</param>
     public async Task<RequiredInputPlan?> PlanAsync(
-        long documentId, int periodKey, int templateVersionId, TableDef table, CancellationToken ct)
+        long documentId, int periodKey, int templateVersionId, TableDef table, CancellationToken ct,
+        TemplateVersionSnapshot? snapshot = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         var methodologyIds = await methodologies.GetMethodologyIdsBoundToTableAsync(table.Id, ct).ConfigureAwait(false);
@@ -52,7 +54,7 @@ public sealed class RequiredInputsScanner(
         }
 
         var applicable = await new MethodologyRequiredInputs(methodologies, columnMapper, rowActivity)
-            .ResolveAsync(methodologyIds, bounds.PeriodEnd, templateVersionId, table.Id, ct, derivedFor: table)
+            .ResolveAsync(methodologyIds, bounds.PeriodEnd, templateVersionId, table.Id, ct, derivedFor: table, derivedMonth: MonthOf(periodKey), snapshot: snapshot)
             .ConfigureAwait(false);
         return applicable.Count == 0 ? null : new RequiredInputPlan(applicable, MethodologyRequiredInputs.ColumnIds(applicable));
     }
@@ -67,8 +69,10 @@ public sealed class RequiredInputsScanner(
     /// <param name="tables">Таблиці.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>План за <c>TableDefId</c> лише для таблиць, де є що перевіряти.</returns>
+    /// <param name="snapshot">✎ A6b: знімок версії (псевдоніми місячних входів); <c>null</c> — лише суфікс <c>_Mnn</c>.</param>
     public async Task<IReadOnlyDictionary<int, RequiredInputPlan>> PlanManyAsync(
-        long documentId, int periodKey, int templateVersionId, IReadOnlyCollection<TableDef> tables, CancellationToken ct)
+        long documentId, int periodKey, int templateVersionId, IReadOnlyCollection<TableDef> tables, CancellationToken ct,
+        TemplateVersionSnapshot? snapshot = null)
     {
         ArgumentNullException.ThrowIfNull(tables);
         var result = new Dictionary<int, RequiredInputPlan>();
@@ -102,7 +106,7 @@ public sealed class RequiredInputsScanner(
             }
 
             var applicable = await resolver
-                .ResolveAsync(methodologyIds, bounds.PeriodEnd, templateVersionId, table.Id, ct, derivedFor: table)
+                .ResolveAsync(methodologyIds, bounds.PeriodEnd, templateVersionId, table.Id, ct, derivedFor: table, derivedMonth: MonthOf(periodKey), snapshot: snapshot)
                 .ConfigureAwait(false);
             if (applicable.Count > 0)
             {
@@ -112,6 +116,12 @@ public sealed class RequiredInputsScanner(
 
         return result;
     }
+
+    /// <summary>
+    /// ✎ A6b: місяць періоду (<c>yyyyMM</c> → 1..12) — та сама арифметика, що в причинах «Missing input»
+    /// (<c>CalculationRejectionReasons</c>: <c>period % 100</c>); інакше <c>null</c>.
+    /// </summary>
+    internal static int? MonthOf(int periodKey) => periodKey % 100 is var m and >= 1 and <= 12 ? m : null;
 
     /// <summary>Незаповнені входи всіх рядків зрізу (порядок — рядки за <c>Id</c>, колонки — перша поява).</summary>
     /// <param name="plan">План (<see cref="PlanAsync"/>).</param>

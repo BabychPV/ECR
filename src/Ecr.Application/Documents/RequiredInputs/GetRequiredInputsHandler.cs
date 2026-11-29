@@ -58,7 +58,7 @@ public sealed class GetRequiredInputsHandler(
         var table = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId);
         var plan = table is null
             ? null
-            : await scanner.PlanAsync(documentId, instance.PeriodKey, instance.TemplateVersionId, table, ct).ConfigureAwait(false);
+            : await scanner.PlanAsync(documentId, instance.PeriodKey, instance.TemplateVersionId, table, ct, snapshot).ConfigureAwait(false);
         if (plan is null || table is null)
         {
             return new RequiredInputsDto(tableInstanceId, [], 0, Truncated: false);

@@ -377,7 +377,9 @@ public sealed class MethodologyRequiredInputs(
     internal async Task<List<ApplicableMethodology>> ResolveAsync(
         IReadOnlyList<int> methodologyIds, DateOnly onDate, int templateVersionId, int tableDefId, CancellationToken ct,
         TableDef? derivedFor = null,
-        IReadOnlySet<int>? tableColumns = null)
+        IReadOnlySet<int>? tableColumns = null,
+        int? derivedMonth = null,
+        TemplateVersionSnapshot? snapshot = null)
     {
         // ✎ Рішення координатора 27.11: вимога (заведена чи виведена), чия колонка — НЕ в цій таблиці (методологія прив'язана
         // до кількох таблиць шаблону, у кожної своя колонка), для цієї таблиці пропускається, а не «порожня» в кожному рядку.
@@ -435,7 +437,7 @@ public sealed class MethodologyRequiredInputs(
         // таблицю: перелік при відкритті, «Перевірити», подання; ворота PATCH їх не мають — збереження комірки не блокується).
         var derived = derivedFor is null
             ? new Dictionary<int, IReadOnlyList<int>>()
-            : await DerivedColumnsAsync(withRules, derivedFor, ct).ConfigureAwait(false);
+            : await DerivedColumnsAsync(withRules, derivedFor, ct, derivedMonth, snapshot).ConfigureAwait(false);
 
         var gated = withRules.Where(id => inputsByVersion[id].Any() || derived.ContainsKey(id)).ToHashSet();
         if (gated.Count == 0)
@@ -527,8 +529,19 @@ public sealed class MethodologyRequiredInputs(
     /// чи без полів — без виведених вимог (лише перелік методолога). Поля за ІНШИЙ місяць і поля інших таблиць — поза межами
     /// (етап 2).
     /// </summary>
+    /// <param name="versionIds">Версії методологій.</param>
+    /// <param name="table">Таблиця версії шаблону.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <param name="month">
+    /// ✎ A6b (людина 29.11: «чому система не каже, що це обов'язкові поля»): місяць періоду 1..12 — поле скрипта річної
+    /// розкладки (<c>Land_Measure_QuantLiquid</c>) зіставляється з колонкою МІСЯЦЯ ПЕРІОДУ (<c>…_M10</c>, псевдонім
+    /// <c>cfg.MonthInputAlias</c>) тим самим розв'язувачем, що й причини «Missing input» (<see cref="MonthInputColumns"/>);
+    /// <c>null</c> — лише точний код (як доти).
+    /// </param>
+    /// <param name="snapshot">Знімок версії шаблону (псевдоніми місячних входів); <c>null</c> — лише правило суфікса.</param>
     internal async Task<Dictionary<int, IReadOnlyList<int>>> DerivedColumnsAsync(
-        IReadOnlyCollection<int> versionIds, TableDef table, CancellationToken ct)
+        IReadOnlyCollection<int> versionIds, TableDef table, CancellationToken ct,
+        int? month = null, TemplateVersionSnapshot? snapshot = null)
     {
         var result = new Dictionary<int, IReadOnlyList<int>>();
         if (versionIds.Count == 0)
@@ -542,10 +555,14 @@ public sealed class MethodologyRequiredInputs(
             .Where(f => !f.IsDeleted && f.ColumnDefId is not null)
             .Select(f => f.ColumnDefId!.Value)
             .ToHashSet();
-        var byCode = table.Columns
+        var inputColumns = table.Columns
             .Where(c => !c.IsDeleted && !c.IsComputed && !c.IsReadOnly && !formulaColumns.Contains(c.Id))
             .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        int? ColumnOf(string code)
+            => inputColumns.TryGetValue(code, out var exact)
+                ? exact.Id
+                : month is { } m ? MonthInputColumns.Resolve(snapshot, table.Id, code, m, inputColumns)?.Id : null;
         foreach (var version in (await MemoAsync("reads", versionIds, () => methodologies.GetReadFieldsOfVersionsAsync(versionIds, ct), NarrowReads).ConfigureAwait(false))
                      .GroupBy(f => f.MethodologyVersionId))
         {
@@ -555,8 +572,9 @@ public sealed class MethodologyRequiredInputs(
             }
 
             var columns = version
-                .Where(f => f.FieldCode.Length > 0 && !f.OtherMonths && byCode.ContainsKey(f.FieldCode))
-                .Select(f => byCode[f.FieldCode])
+                .Where(f => f.FieldCode.Length > 0 && !f.OtherMonths)
+                .Select(f => ColumnOf(f.FieldCode))
+                .OfType<int>()
                 .Distinct()
                 .Order()
                 .ToList();

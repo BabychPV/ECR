@@ -388,7 +388,7 @@ internal sealed class CalculationRejectionReasons(
                     // входу (`cfg.MonthInputAlias`) або основа колонки `<X>_M<mm>` (скрипт, §13.2) — це колонка місяця
                     // періоду, а не «вхід поза колонками»: людина має побачити, ЯКУ комірку заповнити.
                     var column = byCode.GetValueOrDefault(argument)
-                        ?? MonthColumnOf(tableSnapshot, table.Id, argument, month, byCode);
+                        ?? MonthInputColumns.Resolve(tableSnapshot, table.Id, argument, month, byCode);
                     if (column is null)
                     {
                         // Аргумент, якого серед колонок таблиці немає (не та таблиця, довідник, похідний) — вхід.
@@ -436,44 +436,6 @@ internal sealed class CalculationRejectionReasons(
         }
 
         return result;
-    }
-
-    /// <summary>
-    /// Колонка місяця <paramref name="month"/> для аргументу, якого серед кодів колонок немає: спершу псевдонім місячного
-    /// входу версії (<c>cfg.MonthInputAlias</c>, як <c>CalculationInputBuilder</c>), потім колонка <c>&lt;аргумент&gt;_M&lt;mm&gt;</c>
-    /// з прив'язкою до того ж місяця (як <c>ScriptRuntime</c>, §13.2); інакше <c>null</c> — справжній вхід поза колонками.
-    /// </summary>
-    private static ColumnDef? MonthColumnOf(
-        TemplateVersionSnapshot? snapshot,
-        int tableDefId,
-        string argument,
-        int month,
-        Dictionary<string, ColumnDef> byCode)
-    {
-        if (month is < 1 or > 12)
-        {
-            return null;
-        }
-
-        if (snapshot is not null)
-        {
-            foreach (var alias in snapshot.MonthInputAliasesFor(tableDefId, month))
-            {
-                if (string.Equals(alias.Alias, argument, StringComparison.OrdinalIgnoreCase)
-                    && byCode.Values.FirstOrDefault(c => c.Id == alias.ColumnDefId) is { } aliased)
-                {
-                    return aliased;
-                }
-            }
-        }
-
-        return byCode.TryGetValue(
-                   argument + "_M" + month.ToString("00", System.Globalization.CultureInfo.InvariantCulture),
-                   out var suffixed)
-               && suffixed is { IsMonthColumn: true }
-               && suffixed.MonthNumber == month
-            ? suffixed
-            : null;
     }
 
     private static readonly string[] MonthNames =
