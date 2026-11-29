@@ -8528,6 +8528,156 @@
         ],
         "type": "object"
       },
+      "DocumentPurgeCounts": {
+        "description": "Кількості рядків, що зникнуть разом із документом.",
+        "properties": {
+          "approvalEvents": {
+            "description": "Події погодження.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "approvalStates": {
+            "description": "Стани аркуш × період.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "calculationIssues": {
+            "description": "Проблеми розрахунків документа.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "calculationResults": {
+            "description": "Результати розрахунків документа (і прогонів документа).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "calculationRuns": {
+            "description": "Прогони САМЕ документа (прогони проєкту лишаються).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "cells": {
+            "description": "Комірки.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "chatMessages": {
+            "description": "Повідомлення чату таблиць.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "submissionSnapshots": {
+            "description": "Зрізи подання.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cells",
+          "calculationResults",
+          "calculationRuns",
+          "calculationIssues",
+          "approvalEvents",
+          "approvalStates",
+          "submissionSnapshots",
+          "chatMessages"
+        ],
+        "type": "object"
+      },
+      "DocumentPurgePreviewDto": {
+        "description": "Попередній перегляд видалення документа з даними — що зникне і що заважає.",
+        "properties": {
+          "approvedMonths": {
+            "description": "Періоди із затвердженими аркушами — видаляються без повернення (у журнал).",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "archivedPeriodKeys": {
+            "description": "Заархівовані періоди (B69) — видалення заборонене.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "blocker": {
+            "description": "Чому видалити не можна: `null` — можна; інакше ключ каталогу причини (той самий, що у 409).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "code": {
+            "description": "Ключ документа (людина набирає його для підтвердження).",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/DocumentPurgeCounts",
+            "description": "Кількості рядків."
+          },
+          "dataMonths": {
+            "description": "Місяці з даними (`yyyyMM`).",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "dependants": {
+            "description": "Інші документи, що читають цей (B80) — видалення заборонене.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectPurgeDependant"
+            },
+            "type": "array"
+          },
+          "documentId": {
+            "description": "Документ.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "eventMaps": {
+            "description": "Мапи подій джерела на документ — прибрати в Sources.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectPurgeDependant"
+            },
+            "type": "array"
+          },
+          "projectCode": {
+            "description": "Код проєкту.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Його проєкт (лишається).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "templateCode": {
+            "description": "Код шаблону.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "documentId",
+          "projectId",
+          "projectCode",
+          "code",
+          "templateCode",
+          "counts",
+          "dataMonths",
+          "archivedPeriodKeys",
+          "dependants",
+          "eventMaps",
+          "approvedMonths",
+          "blocker"
+        ],
+        "type": "object"
+      },
       "DocumentReopenDenial": {
         "enum": [
           "NoPermission",
@@ -22026,6 +22176,30 @@
           }
         },
         "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "PurgeDocumentRequest": {
+        "description": "Тіло запиту видалення документа з даними.",
+        "properties": {
+          "code": {
+            "description": "Ключ документа, набраний людиною (має збігтися точно).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "description": "Причина (обов'язкова; іде в журнал безпеки).",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
           "reason"
         ],
         "type": "object"
@@ -47604,6 +47778,89 @@
         ]
       }
     },
+    "/api/v1/documents/{id}/deletion-preview": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPurgePreviewDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPurgePreviewDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPurgePreviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Попередній перегляд видалення документа З ДАНИМИ — кількості комірок, результатів, прогонів, проблем, погоджень,\nповідомлень чату, місяці; заархівовані періоди (B69), мапи подій джерела і документи, що читають цей (B80), — тоді\n`blocker` називає причину. Право `Project.DeleteWithData` (глобальне, лише SystemAdministrator).",
+        "tags": [
+          "DocumentPurge"
+        ]
+      }
+    },
     "/api/v1/documents/{id}/export": {
       "post": {
         "parameters": [
@@ -48320,6 +48577,134 @@
         "summary": "Переносить документ на нову версію шаблону (ФВ-7.5). Право `Template.Edit`.",
         "tags": [
           "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/purge": {
+      "post": {
+        "description": "Тіло — набраний ключ документа (точний збіг) і обов'язкова причина (`422 ECR-DOC-0422`: `purgeCodeMismatch`,\n`purgeReasonRequired`). Відмова `409 ECR-DOC-0409`: `purgeArchived` (B69), `purgeHasEventMap`,\n`purgeHasDependants` (B80). Одна транзакція; подія журналу безпеки `DocumentDeletedWithData` з причиною й\nпідсумком. Проєкт і сусідні документи лишаються.",
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeDocumentRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeDocumentRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeDocumentRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Видаляє документ будь-якого стану з УСІМА даними — незворотно. Право `Project.DeleteWithData`.",
+        "tags": [
+          "DocumentPurge"
         ]
       }
     },
@@ -81973,6 +82358,9 @@
     },
     {
       "name": "DocumentPermitHistory"
+    },
+    {
+      "name": "DocumentPurge"
     },
     {
       "name": "Documents"

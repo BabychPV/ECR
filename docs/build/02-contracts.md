@@ -2688,6 +2688,27 @@ public interface IProjectPurgeStore
 }
 ```
 
+#### `IDocumentPurgeStore`
+
+✎ 29.11 (картка document-purge). Видалення ОДНОГО документа будь-якого стану з усіма даними — дзеркало
+`IProjectPurgeStore` (`GET /api/v1/documents/{id}/deletion-preview`, `POST /api/v1/documents/{id}/purge` з `{ code, reason }`,
+`code` — ключ документа, точний збіг; право те саме `Project.DeleteWithData`). Обробник `PurgeDocumentHandler`, одна
+транзакція: структура документа виключно першою дією (`ISheetEditGate`), рядки документа й проєкту під `UPDLOCK`; далі
+задачі документа в `itg.JobProgress` скасовуються, історія погодження (`wf.ApprovalEvent`, `calc.SubmissionSnapshot`) +
+`IDocumentDeletionStore.DeleteAsync`; `aud.SecurityEvent` `DocumentDeletedWithData` (причина, кількості, місяці, затверджені
+місяці). Проєкт, його періоди, прогони рівня проєкту й сусідні документи лишаються. Відмови: `422 ECR-DOC-0422` —
+`purgeCodeMismatch`, `purgeReasonRequired`; `409 ECR-DOC-0409` — `purgeArchived` (проєкт Archived/архівація або дані
+документа в `arc.*`, B69), `purgeHasEventMap`, `purgeHasDependants` (документ — обране джерело зв'язки B80 за рік і є
+документ-споживач будь-якого проєкту, ЗОКРЕМА того самого), `purgeConcurrentChange` (FK 547; відкат). Невидимий — `404`.
+
+```csharp
+public interface IDocumentPurgeStore
+{
+    public Task<DocumentPurgeFacts?> ReadFactsAsync(long documentId, bool lockForDelete, CancellationToken ct);
+    public Task<ProjectPurgeResult> PurgeAsync(long documentId, CancellationToken ct);
+}
+```
+
 #### `IDocumentSheetCopyStore`
 
 Копії аркушів документа (RS, рішення людини 03.11; обробник `DocumentSheetCopyHandler`, право `Document.Create` +
@@ -5097,6 +5118,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/projects/{id}/clone` | `Project.Manage` | 3 |
 | `GET` | `/api/v1/projects/{id}/deletion-preview` | `Project.DeleteWithData` (✎ 25.11) | 8 |
 | `POST` | `/api/v1/projects/{id}/purge` | `Project.DeleteWithData` (✎ 25.11) | 8 |
+| `GET` | `/api/v1/documents/{id}/deletion-preview` | `Project.DeleteWithData` (✎ 29.11) | 8 |
+| `POST` | `/api/v1/documents/{id}/purge` | `Project.DeleteWithData` (✎ 29.11) | 8 |
 | `PUT` | `/api/v1/projects/{id}/current-period` | `Period.Configure` (✎ 2026-11-07: **застаріло** — `…/settings/current-period`) | 3 |
 | `GET` | `/api/v1/projects/{id}/settings/current-period` | `Document.View` | 3 |
 | `PUT` | `/api/v1/projects/{id}/settings/current-period` | `Period.Configure` | 3 |

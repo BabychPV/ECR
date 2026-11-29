@@ -794,3 +794,8 @@ export type TemplateHeaderGroupDto = Schemas['TemplateHeaderGroupDto'];
 export type ProjectPurgePreviewDto = Schemas['ProjectPurgePreviewDto'];
 /** ✎ 25.11: тіло `POST /api/v1/projects/{id}/purge` — набраний код і причина. */
 export type PurgeProjectRequest = Schemas['PurgeProjectRequest'];
+
+/** ✎ 29.11: попередній перегляд видалення документа з даними (`GET /api/v1/documents/{id}/deletion-preview`). */
+export type DocumentPurgePreviewDto = Schemas['DocumentPurgePreviewDto'];
+/** ✎ 29.11: тіло `POST /api/v1/documents/{id}/purge` — набраний ключ документа і причина. */
+export type PurgeDocumentRequest = Schemas['PurgeDocumentRequest'];
