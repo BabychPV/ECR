@@ -323,8 +323,11 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
 
         var entry = _snapshots.GetOrAdd(
             key,
-            _ => new Lazy<Task<Ecr.Expressions.Evaluation.IRegistrySnapshot>>(
-                () => loader.LoadAsync(ids, businessDate, RegistryAsOfUtc, ct)));
+            _ => new Lazy<Task<Ecr.Expressions.Evaluation.IRegistrySnapshot>>(CalculationJobCache.Current is { } job
+                // ✎ DESIGN-calc-speedup P2-fix: у задачі — знімок на дату з джерела задачі (одне читання БД на набір
+                // довідників і момент для всіх дат і прогонів), LoadAsync ≡ LoadSourceAsync + Build(date).
+                ? () => job.GetOrLoadSnapshotAsync(ids, businessDate, RegistryAsOfUtc, loader, ct)
+                : () => loader.LoadAsync(ids, businessDate, RegistryAsOfUtc, ct)));
 
         return AwaitAsync(key, entry);
     }
@@ -357,8 +360,9 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
 
         var entry = _sources.GetOrAdd(
             key,
-            _ => new Lazy<Task<Registries.DatedRegistrySnapshots>>(
-                async () => new Registries.DatedRegistrySnapshots(
+            _ => new Lazy<Task<Registries.DatedRegistrySnapshots>>(CalculationJobCache.Current is { } job
+                ? () => job.GetOrLoadDatedAsync(ids, RegistryAsOfUtc, loader, ct)
+                : async () => new Registries.DatedRegistrySnapshots(
                     await loader.LoadSourceAsync(ids, RegistryAsOfUtc, ct).ConfigureAwait(false))));
 
         return AwaitSourceAsync(key, entry);
