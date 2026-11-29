@@ -157,8 +157,14 @@ USING (VALUES
   -- Глобальне (`PermissionScopes.Global`), не небезпечне (0) — як `Calculation.RecalculateApprovedDependents`: з вбудованих
   -- ролей його бере лише `SystemAdministrator` шаблоном `%` (небезпечні сід не дає ЖОДНІЙ вбудованій ролі). Кожне
   -- застосування — набраний код проєкту, обов'язкова причина, подія `ProjectDeletedWithData` у журналі безпеки.
-  (N'Project.DeleteWithData',   N'Project',     0)
+  (N'Project.DeleteWithData',   N'Project',     0),
   -- PURGE:project ── кінець секції ──
+  -- REG:delete ── право «Архівувати й видалити довідник» (✎ 29.11, P-1129-REGDEL: «функція видалення довідника, але безпечна») ──
+  -- Глобальне (`PermissionScopes.Global`), не небезпечне (0) — як `Project.DeleteWithData`: з вбудованих ролей його бере
+  -- лише `SystemAdministrator` шаблоном `%`. Кожне застосування — причина й подія `RegistryArchived`/`RegistryRestored`/
+  -- `RegistryDeleted` у журналі безпеки; остаточне видалення — лише архівованого невикористаного, з набраним кодом.
+  (N'Registry.Delete',          N'Registry',    0)
+  -- REG:delete ── кінець секції ──
 ) AS s (Code, [Group], IsDangerous)
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT (Code, [Group], NameL10n, IsDangerous)

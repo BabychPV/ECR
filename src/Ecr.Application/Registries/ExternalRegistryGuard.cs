@@ -29,6 +29,9 @@ public static class ExternalRegistryGuard
     /// <summary>Ключ каталогу відмови.</summary>
     public const string MessageKey = "err.ECR-REG-0409.externalSource";
 
+    /// <summary>✎ 29.11 (P-1129-REGDEL): ключ відмови «довідник в архіві» для ручної правки записів.</summary>
+    public const string ArchivedMessageKey = "err.ECR-REG-0409.registryArchived";
+
     /// <summary>
     /// Ключ каталогу відмови для довідників складу газу (D-NEW): «змінюйте на сторінці Склад газу». Замінив
     /// <c>externalSourceFlert</c> («змінюйте у FLERT», <c>D-476</c>): власник складу тепер ECR.
@@ -93,6 +96,20 @@ public static class ExternalRegistryGuard
         // PRMG: єдина точка ручної зміни записів (upsert, пакет, CSV, видалення, вікно чинності): прихований реєстр групи
         // типів дозволів записів не має й не матиме.
         Permits.Groups.PermitGroupRegistryGuard.RequireNotManaged(definition.Code);
+
+        // ✎ 29.11 (P-1129-REGDEL): архівований довідник поза обігом — записи читаються, але не правляться, доки
+        // адміністратор не поверне його з архіву. (Неактивний реєстр групи дозволів відмовив рядком вище.)
+        if (!definition.IsActive)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RegistryEntryInUse,
+                $"Довідник «{definition.Code}» в архіві: спершу поверніть його з архіву.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = ArchivedMessageKey,
+                    ["registryCode"] = definition.Code,
+                });
+        }
 
         // D-NEW: склад газу — власність ECR, але писати його можна лише сторінкою «Склад газу» (незалежно від SourceKind:
         // і колишнє дзеркало External, і Local): там шкала версій без перетинів, замкнені періоди й перевірка Σ.
