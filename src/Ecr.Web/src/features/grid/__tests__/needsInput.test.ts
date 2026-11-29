@@ -36,6 +36,58 @@ function inputCell(rowKey: string, columnCode: string, methodologies: string[] =
   return { rowKey, columnCode, ruleCode: 'ECR-CALC-0437', message: 'm', methodologies };
 }
 
+/*
+ * ✎ integ-ux-inspector-textsize-required AC-2 (людина 29.11, doc 96 Other Equipment 5.08 Tank farms рядок 1: Issues
+ * «input data are missing … Fill in: Quantity», а в сітці — без позначки). Форма даних — з копії live (EcrLandB22Reh):
+ * T5_08 рядок LTD-A07, місячні колонки `Land_Measure_QuantLiquid_Mmm` / `Land_Measure_OperTime_Mmm`, MissingInputs за
+ * 202610 (методології 8 і 9), колонок `isRequired` шаблону немає. КОЖНА комірка, яку Issues називає і яка порожня,
+ * дістає позначку `warn` (амбра); заповнену — ні; рівень вирішує ЛИШЕ ця модель (пакет C додасть сюди ще джерело).
+ */
+describe('needsInputCells: 5.08 Tank farms — кожна комірка «Fill in» з Issues позначена в сітці', () => {
+  const LandColumns = [
+    { code: 'Land_Status', isRequired: false },
+    { code: 'Land_Measure_QuantLiquid_M10', isRequired: false },
+    { code: 'Land_Measure_OperTime_M10', isRequired: false },
+  ];
+  const land = (over: Partial<NeedsInputSources>): NeedsInputSources =>
+    sources({
+      columns: LandColumns,
+      rows: [{ rowKey: 'LTD-A07', rowKind: 'Dynamic' }],
+      shown: [{ __rowKey: 'LTD-A07', Land_Status: 1, Land_Measure_OperTime_M10: 720 }],
+      ...over,
+    });
+
+  it('MissingInputs (рік, місяць 10) називає Quantity і Operating time — позначена лише порожня Quantity, рівнем warn', () => {
+    const cells = needsInputCells(
+      land({
+        issues: [
+          {
+            rowKey: 'LTD-A07',
+            kind: 'MissingInputs',
+            methodologyCode: 'ECW_EC_8',
+            columns: [{ code: 'Land_Measure_QuantLiquid_M10' }, { code: 'Land_Measure_OperTime_M10' }],
+          },
+        ],
+      }),
+    );
+    expect(keys(cells)).toEqual(['LTD-A07:Land_Measure_QuantLiquid_M10:warn:calcIssue']);
+    const maps = needsInputMaps(cells);
+    expect([...maps.warning.keys()]).toEqual(['LTD-A07:Land_Measure_QuantLiquid_M10']);
+    expect(maps.blocked.size).toBe(0);
+  });
+
+  it('виведена вимога сервера рівнем warn (скрипт без правил, D-578) — теж амбра', () => {
+    const cells = needsInputCells(
+      land({
+        server: [
+          { rowKey: 'LTD-A07', columnCode: 'Land_Measure_QuantLiquid_M10', level: 'warn', methodologies: ['ECW_EC_8'] },
+        ],
+      }),
+    );
+    expect(keys(cells)).toEqual(['LTD-A07:Land_Measure_QuantLiquid_M10:warn:methodology']);
+  });
+});
+
 describe('needsInputCells', () => {
   it('Q4: шаблонна колонка — у наперед заданому рядку і в рядку з хоч одним значенням; запасний порожній — ні', () => {
     expect(keys(needsInputCells(sources()))).toEqual(['fixed:NAME:block:template', 'typed:NAME:block:template']);
