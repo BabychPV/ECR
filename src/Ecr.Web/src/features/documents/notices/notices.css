@@ -44,7 +44,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  font-size: 12px;
+  font-size: calc(12px * var(--ecr-fs, 1));
   font-weight: 700;
   color: var(--mantine-color-white);
   background: var(--mantine-color-brand-filled);
