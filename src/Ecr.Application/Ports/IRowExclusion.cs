@@ -63,15 +63,64 @@ public abstract class RowExclusionRule
     /// </summary>
     public virtual bool IsInert => false;
 
-    /// <summary>Колонки (<c>ColumnDefId</c> версії шаблону), значення яких потрібні для <see cref="Classify"/>.</summary>
+    /// <summary>Колонки (<c>ColumnDefId</c> версії шаблону), значення яких потрібні для <c>Classify</c>.</summary>
     public abstract IReadOnlyList<int> ColumnIds { get; }
 
     /// <summary>Класифікує рядок за значеннями його колонок.</summary>
     /// <param name="valueOf">Текст значення колонки за <c>ColumnDefId</c> (<c>MethodologyRuleMatcher.Text</c>); <c>null</c> — порожньо.</param>
     public abstract RowExclusionOutcome Classify(Func<int, string?> valueOf);
 
+    /// <summary>
+    /// ✎ R3 F1 (Q1 координатора): те саме для рядка, значення якого прочитано БЕЗ дефолтів (обов'язкові входи, PATCH, подання,
+    /// нагляд R4): колонка без збереженої комірки отримує дефолт рядка/колонки (C-5, B175 — напр. статус RUNNING) рівно так, як
+    /// його підставляє читання зрізу розрахунку (<c>ColumnDefaultSet.Complete</c>). Явна порожнеча (запис є) дефолту не має.
+    /// </summary>
+    /// <param name="valueOf">Текст збереженого значення колонки; <c>null</c> — порожньо або запису немає.</param>
+    /// <param name="rowKey">Ключ рядка (дефолти фіксованого рядка).</param>
+    /// <param name="isStored">Чи є запис комірки (зокрема явна порожнеча).</param>
+    public RowExclusionOutcome Classify(Func<int, string?> valueOf, string rowKey, Func<int, bool> isStored)
+    {
+        ArgumentNullException.ThrowIfNull(valueOf);
+        ArgumentNullException.ThrowIfNull(isStored);
+        if (_defaults is null || _defaults.IsEmpty)
+        {
+            return Classify(valueOf);
+        }
+
+        var rowDefaults = _defaults.OfRow(_tableDefId, rowKey ?? string.Empty);
+        return Classify(column => valueOf(column) ?? (isStored(column) ? null : DefaultText(rowDefaults, column)));
+    }
+
+    private Recalculation.ColumnDefaultSet? _defaults;
+    private int _tableDefId;
+
+    /// <summary>Провайдер прикріплює дефолти версії шаблону до правила таблиці (до кешування правила).</summary>
+    internal RowExclusionRule WithDefaults(Recalculation.ColumnDefaultSet defaults, int tableDefId)
+    {
+        if (ReferenceEquals(this, None))
+        {
+            return this;
+        }
+
+        _defaults = defaults;
+        _tableDefId = tableDefId;
+        return this;
+    }
+
+    private static string? DefaultText(IReadOnlyList<(int ColumnDefId, Domain.ValueObjects.CellValueData Value)> defaults, int column)
+    {
+        foreach (var (columnDefId, value) in defaults)
+        {
+            if (columnDefId == column)
+            {
+                return Domain.Entities.Calculations.MethodologyRuleMatcher.Text(value);
+            }
+        }
+
+        return null;
+    }
     /// <summary>Рядок виключено умовою активності (неактивний або порожній статус).</summary>
-    /// <param name="outcome">Результат <see cref="Classify"/>.</param>
+    /// <param name="outcome">Результат <c>Classify</c>.</param>
     public static bool IsExcluded(RowExclusionOutcome outcome)
         => outcome is RowExclusionOutcome.ExcludedInactive or RowExclusionOutcome.ExcludedEmpty;
 

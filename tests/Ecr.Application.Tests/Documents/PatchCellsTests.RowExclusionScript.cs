@@ -1,5 +1,8 @@
 using Ecr.Application.Calculations.RowExclusion;
+using Ecr.Application.Documents;
+using Ecr.Application.Documents.Dto;
 using Ecr.Application.Documents.RequiredInputs;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
@@ -86,6 +89,47 @@ public sealed partial class PatchCellsTests
             rule.Classify(c => c == ExclStatusColumnId ? status?.ToString(System.Globalization.CultureInfo.InvariantCulture) : null));
     }
 
+    /// <summary>Провайдер для воріт PATCH у тестах F1 (<see cref="Handler"/>); <c>null</c> — як доти.</summary>
+    private IRowExclusion? _exclusionOverride;
+
+    /// <summary>
+    /// ✎ R3 F1 (Q1 координатора): статус порожній (комірки НЕМАЄ), рядок має дефолт статусу RUNNING (B175) — розрахунок рахує
+    /// його (зріз з дефолтами), тож і перелік, і подання вимагають входи. Явна порожнеча (запис IsEmpty) дефолту не має —
+    /// рядок виключено, як і в розрахунку.
+    /// </summary>
+    /// <remarks>Мутація: <c>RowExclusionRule.Classify(valueOf, rowKey, isStored)</c> без дефолтів — червоніє «absent» тут і в PATCH.</remarks>
+    [Theory] [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "R3-F1")]
+    [InlineData("absent", true)]
+    [InlineData("explicit-empty", false)]
+    public async Task F1_Q1_порожній_статус_з_дефолтом_RUNNING_рахується_як_у_розрахунку(string status, bool required)
+    {
+        var (scanner, table, snapshot) = ArrangeScriptExclusion(ScriptWithActiveWhen, containerFilter: false, defaultRowKey: "R1");
+        var plan = await scanner.PlanAsync(700, Period, 2, table, CancellationToken.None);
+        CellRecord[] cells = status == "absent"
+            ? [Cell(1, VolumeColumnId, new CellValueData { ValueNumeric = 5m })]
+            : [Cell(1, VolumeColumnId, new CellValueData { ValueNumeric = 5m }), Cell(1, ExclStatusColumnId, new CellValueData { IsEmpty = true })];
+
+        var messages = RequiredInputsScanner.Scan(plan!, table, snapshot.ColumnsById, cells, Rows1, "en");
+
+        Assert.Equal(required, messages.Any(m => m.RowKey == "R1" && m.ColumnCode == "Category"));
+    }
+
+    /// <summary>✎ Q1: те саме у воротах PATCH — рядок із дефолтом RUNNING і без комірки статусу блокується порожнім входом.</summary>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "R3-F1")]
+    public async Task F1_Q1_PATCH_рядок_з_дефолтом_RUNNING_без_комірки_статусу_блокується_порожнім_входом()
+    {
+        ArrangeScriptExclusion(ScriptWithActiveWhen, containerFilter: false, defaultRowKey: "7001001");
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Handler().HandleAsync(
+                Request(new PatchRow("7001001", "0x0A", [new PatchCell("Volume", 12500m)])),
+                CancellationToken.None));
+
+        Assert.Equal("ECR-CALC-0437", error.ErrorCode);
+    }
+
     private static readonly Dictionary<string, long> Rows1 = new(StringComparer.Ordinal) { ["R1"] = 1 };
 
     private static CellRecord[] RowCells(string status)
@@ -102,7 +146,7 @@ public sealed partial class PatchCellsTests
 
     /// <summary>Версія-скрипт без правил відбору з обов'язковою <c>Category</c>, таблиця «Main» з колонкою статусу 14.</summary>
     private (RequiredInputsScanner Scanner, TableDef Table, TemplateVersionSnapshot Snapshot) ArrangeScriptExclusion(
-        string scriptText, bool containerFilter)
+        string scriptText, bool containerFilter, string? defaultRowKey = null)
     {
         WithMethodology(RequiredInputSeverity.Block, engine: MethodologyEngine.Script, withRule: false);
         var versionId = _lastMethodology.Version.Id;
@@ -116,6 +160,17 @@ public sealed partial class PatchCellsTests
         table.AddColumn(status);
         var columns = new Dictionary<int, ColumnDef>(snapshot.ColumnsById) { [ExclStatusColumnId] = status };
         snapshot = snapshot with { ColumnsById = columns };
+        if (defaultRowKey is not null)
+        {
+            // ✎ Q1: форма 4 рядків live (B175) — фіксований рядок із дефолтом статусу RUNNING, комірки статусу немає.
+            status.SetLookup(5);
+            var fixedRow = new RowDef(3, RowKey.Create(defaultRowKey), 1, new LocalizedText(new Dictionary<string, string> { ["en"] = "Fixed" }), RowKind.Item);
+            fixedRow.SetCellDefaults(new Dictionary<string, string> { ["Status"] = "RUNNING" });
+            typeof(TableDef).GetProperty(nameof(TableDef.RowMode))!.SetValue(table, TableRowMode.Mixed);
+            table.AddRow(fixedRow);
+            snapshot = snapshot with { RowsByKey = new Dictionary<(int, string), RowDef>(snapshot.RowsByKey) { [(3, defaultRowKey)] = fixedRow } };
+        }
+
         _metadata.GetAsync(2, Arg.Any<CancellationToken>()).Returns(snapshot);
 
         _methodologies.GetScriptAsync(versionId, Arg.Any<CancellationToken>())
@@ -127,6 +182,8 @@ public sealed partial class PatchCellsTests
         typeof(Entity<long>).GetProperty("Id")!.SetValue(running, ExclRunningEntry);
         _registries.FindDefinitionAsync("EQUIPSTATUS", Arg.Any<CancellationToken>()).Returns(registry);
         _registries.FindEntryByCodeAsync(5, "running", Arg.Any<CancellationToken>()).Returns(running);
+        _registries.FindEntriesByCodesAsync(5, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns([running]);
 
         // Прапорець контейнера (D-425) — лише для legacy-шляху; версії-скрипта він не стосується.
         var legacy = Substitute.For<IRowActivityFilterSource>();
@@ -140,6 +197,7 @@ public sealed partial class PatchCellsTests
         }
 
         var provider = new RowExclusionProvider(_methodologies, legacy, _metadata, _registries);
+        _exclusionOverride = provider;
         return (new RequiredInputsScanner(_methodologies, _periods, rowExclusion: provider), table, snapshot);
     }
 }

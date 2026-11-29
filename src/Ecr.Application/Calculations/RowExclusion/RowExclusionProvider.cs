@@ -41,6 +41,28 @@ public sealed class RowExclusionProvider(
     private readonly ConcurrentDictionary<(int TemplateVersionId, int TableDefId, int VersionId), RowExclusionRule> _rules = new();
     private readonly ConcurrentDictionary<int, MethodologyScript?> _scripts = new();
     private readonly ConcurrentDictionary<string, string?> _entries = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<int, Recalculation.ColumnDefaultSet> _defaults = new();
+
+    /// <summary>
+    /// ✎ R3 F1 (Q1): дефолти колонок/рядків версії шаблону (C-5, B175) — ті самі, що читання зрізу розрахунку підставляє в
+    /// незаписані комірки; споживачі без дефолтів у значеннях класифікують через <c>Classify(valueOf, rowKey, isStored)</c>.
+    /// </summary>
+    private async Task<Recalculation.ColumnDefaultSet> DefaultsAsync(int templateVersionId, CancellationToken ct)
+    {
+        if (templateVersionId <= 0 || metadata is null || registries is null)
+        {
+            return Recalculation.ColumnDefaultSet.Empty;
+        }
+
+        if (_defaults.TryGetValue(templateVersionId, out var known))
+        {
+            return known;
+        }
+
+        var set = await new Recalculation.ColumnDefaultValues(metadata, registries).ForVersionAsync(templateVersionId, ct).ConfigureAwait(false);
+        _defaults[templateVersionId] = set;
+        return set;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
@@ -50,6 +72,7 @@ public sealed class RowExclusionProvider(
 
         var result = new Dictionary<int, RowExclusionRule>();
         var legacyVersions = new List<RowExclusionVersion>();
+        Recalculation.ColumnDefaultSet? defaults = null;
         foreach (var version in versions.DistinctBy(v => v.MethodologyVersionId))
         {
             var key = (templateVersionId, tableDefId, version.MethodologyVersionId);
@@ -82,12 +105,14 @@ public sealed class RowExclusionProvider(
 
             var rule = await ScriptRuleAsync(version.MethodologyVersionId, script, templateVersionId, tableDefId, ct)
                 .ConfigureAwait(false);
-            result[version.MethodologyVersionId] = _rules.GetOrAdd(key, rule);
+            defaults ??= await DefaultsAsync(templateVersionId, ct).ConfigureAwait(false);
+            result[version.MethodologyVersionId] = _rules.GetOrAdd(key, rule.WithDefaults(defaults, tableDefId));
         }
 
         if (legacyVersions.Count > 0)
         {
-            await ContainerFilterRulesAsync(templateVersionId, tableDefId, legacyVersions, result, ct).ConfigureAwait(false);
+            defaults ??= await DefaultsAsync(templateVersionId, ct).ConfigureAwait(false);
+            await ContainerFilterRulesAsync(templateVersionId, tableDefId, legacyVersions, result, defaults, ct).ConfigureAwait(false);
         }
 
         return result;
@@ -95,12 +120,12 @@ public sealed class RowExclusionProvider(
 
     private async Task ContainerFilterRulesAsync(
         int templateVersionId, int tableDefId, List<RowExclusionVersion> versions, Dictionary<int, RowExclusionRule> result,
-        CancellationToken ct)
+        Recalculation.ColumnDefaultSet defaults, CancellationToken ct)
     {
         void Put(RowExclusionVersion version, RowActivityFilterResolution? resolution)
             => result[version.MethodologyVersionId] = _rules.GetOrAdd(
                 (templateVersionId, tableDefId, version.MethodologyVersionId),
-                resolution is null ? RowExclusionRule.None : new ContainerFilterRule(resolution, tableDefId));
+                resolution is null ? RowExclusionRule.None : new ContainerFilterRule(resolution, tableDefId).WithDefaults(defaults, tableDefId));
 
         if (legacy is null)
         {
