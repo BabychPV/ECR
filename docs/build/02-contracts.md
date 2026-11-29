@@ -3706,9 +3706,9 @@ public interface ICalculationTraceReader
 Фільтр активності рядків методології (D-425, «лише Running» для Land): прапорець
 `calc.Methodology.RowActivityFilter` (`КОД_ДОВІДНИКА:КОД_ЗАПИСУ`), розв'язаний до Id запису й
 колонок статусу таблиць. Колонки знаходяться за довідником (`LookupRegistryDefId`), а не за
-кодом колонки; нуль колонок або невідомий запис — фільтр не діє. Споживачі: прогін
-(`MethodologyResolver`), матриця покриття (`RuleCoverageHandler`), gate обов'язкових входів
-(`PatchCellsHandler`). Поставити прапорець — `PUT /api/v1/methodologies/{id}/row-activity-filter`.
+кодом колонки; нуль колонок або невідомий запис — фільтр не діє. ✎ R3 F1: єдиний споживач —
+провайдер `IRowExclusion` (legacy-версії); інші компоненти порт напряму не читають (сторож
+`RowExclusionSingleSourceGuardTests`). Поставити прапорець — `PUT /api/v1/methodologies/{id}/row-activity-filter`.
 
 ```csharp
 public interface IRowActivityFilterSource
@@ -3718,6 +3718,24 @@ public interface IRowActivityFilterSource
 
     public Task<RowActivityFilterResolution?> ResolveForVersionAsync(
         int methodologyVersionId, IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+}
+```
+
+#### `IRowExclusion`
+
+✎ R3 row-active-condition F1: ЄДИНЕ рішення «рядок не рахується методологією» для всіх споживачів —
+прогону (`ScriptRowSelector`, `MethodologyResolver`), обов'язкових входів D-578 (ворота PATCH, перелік
+таблиці, «Перевірити», подання 422), матриці покриття й нагляду R4. Джерело: версія-скрипт — речення
+`rows from … where … active when …` (відсутній `active when` — усі рядки); legacy-версія — прапорець
+`RowActivityFilter` через `IRowActivityFilterSource`. Правило — раз на (версія шаблону, таблиця, версія
+методології); рядок → `Included` | `ExcludedInactive` | `ExcludedEmpty` | `NotMatched`. Реалізація —
+`RowExclusionProvider` (Application).
+
+```csharp
+public interface IRowExclusion
+{
+    public Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
+        int templateVersionId, int tableDefId, IReadOnlyCollection<RowExclusionVersion> versions, CancellationToken ct);
 }
 ```
 
