@@ -69,7 +69,7 @@ public sealed class RuleCoverageRowActivityTests
     private readonly IClock _clock;
 
     private RuleCoverageHandler Handler(bool withActivity)
-        => new(_drafts, _methodologies, _bindings, _reader, _clock, _access, _user, rowActivity: withActivity ? _activity : null);
+        => new(_drafts, _methodologies, _bindings, _reader, _clock, _access, _user, rowExclusion: withActivity ? new Ecr.Application.Calculations.RowExclusion.RowExclusionProvider(_methodologies, _activity) : null);
 
     private static CellValueData Text(string value) => new() { ValueString = value };
 

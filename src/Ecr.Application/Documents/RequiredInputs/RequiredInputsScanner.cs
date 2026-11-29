@@ -27,7 +27,7 @@ public sealed class RequiredInputsScanner(
     IMethodologyStore methodologies,
     IPeriodStore periods,
     IColumnPathMapper? columnMapper = null,
-    IRowActivityFilterSource? rowActivity = null)
+    IRowExclusion? rowExclusion = null)
 {
     /// <summary>Чинні методології таблиці з вимогами на період документа; <c>null</c> — перевіряти нічого (зріз не потрібен).</summary>
     /// <param name="documentId">Документ.</param>
@@ -53,7 +53,7 @@ public sealed class RequiredInputsScanner(
             return null;
         }
 
-        var applicable = await new MethodologyRequiredInputs(methodologies, columnMapper, rowActivity)
+        var applicable = await new MethodologyRequiredInputs(methodologies, columnMapper, rowExclusion)
             .ResolveAsync(methodologyIds, bounds.PeriodEnd, templateVersionId, table.Id, ct, derivedFor: table, derivedMonth: MonthOf(periodKey), snapshot: snapshot)
             .ConfigureAwait(false);
         return applicable.Count == 0 ? null : new RequiredInputPlan(applicable, MethodologyRequiredInputs.ColumnIds(applicable));
@@ -94,7 +94,7 @@ public sealed class RequiredInputsScanner(
             return result;
         }
 
-        var resolver = new MethodologyRequiredInputs(methodologies, columnMapper, rowActivity) { Memo = [] };
+        var resolver = new MethodologyRequiredInputs(methodologies, columnMapper, rowExclusion) { Memo = [] };
         await resolver
             .PrefetchAsync([.. bound.Values.SelectMany(ids => ids).Distinct()], bounds.PeriodEnd, ct)
             .ConfigureAwait(false);

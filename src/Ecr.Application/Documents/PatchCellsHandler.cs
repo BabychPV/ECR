@@ -70,7 +70,7 @@ public sealed partial class PatchCellsHandler(
 
     // ⛔ D-425: фільтр активності рядків методології («лише Running» для Land). Gate обов'язкових входів не
     // вимагає входів від рядків, яких прогін не рахує. `null` — фільтра немає (прямий конструктор у тестах).
-    IRowActivityFilterSource? rowActivity = null,
+    IRowExclusion? rowExclusion = null,
 
     // ⛔ PA2-S-02: ключ рядка дозволу (роль RowKey) людина не править; `null` (прямий конструктор у тестах) - без цієї перевірки.
     IPermitBindingStore? permitBindings = null,
@@ -1933,7 +1933,7 @@ public sealed partial class PatchCellsHandler(
         // ✎ Рішення координатора 27.11: вимоги лише до колонок цієї таблиці (знімок версії — з пам'яті, без звернення до бази).
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
         var table = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == tableDefId);
-        return await new MethodologyRequiredInputs(methodologies, columnMapper, rowActivity)
+        return await new MethodologyRequiredInputs(methodologies, columnMapper, rowExclusion)
             .ResolveAsync(
                 methodologyIds, onDate, templateVersionId, tableDefId, ct,
                 tableColumns: table?.Columns.Select(c => c.Id).ToHashSet())

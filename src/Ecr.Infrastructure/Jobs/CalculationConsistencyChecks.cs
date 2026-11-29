@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs
 using System.Diagnostics;
 using System.Globalization;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
@@ -34,8 +35,11 @@ namespace Ecr.Infrastructure.Jobs;
 /// </remarks>
 /// <param name="db">Контекст задачі.</param>
 /// <param name="utcNow">Момент прогону: «чинна сьогодні» версія для R3/R8.</param>
-internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utcNow)
+/// <param name="rowExclusion">✎ R3 F1: провайдер виключення рядків (R4); <c>null</c> — той самий провайдер над цим контекстом.</param>
+internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utcNow, IRowExclusion? rowExclusion = null)
 {
+    private readonly IRowExclusion _rowExclusion = rowExclusion ?? RowExclusionFactory.ForDatabase(db);
+
     /// <summary>R1: результат актуального прогону порахований не чинною для його періоду версією методології.</summary>
     public const string ResultVersionNotEffectiveRule = "CALC_RESULT_VERSION_NOT_EFFECTIVE";
 
@@ -457,7 +461,7 @@ internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utc
     /// <remarks>
     /// <para>
     /// Виключено все, що прогін законно не рахує: затверджені аркуші (переносяться), рядки, відсіяні фільтром
-    /// активності методології (D-425 — те саме <see cref="Ecr.Application.Ports.RowActivityFilterResolution.Admits"/>), прив'язки зі
+    /// активності (✎ R3 F1 — той самий провайдер <see cref="IRowExclusion"/>, що й прогін), прив'язки зі
     /// звуженим предикатом (не <c>{}</c>), таблиці, де прогін уперся в стелю проблем, методології без чинної версії або
     /// без обов'язкових входів на цій таблиці. Проблема рядка будь-якого виду (без правила, відхилено категорією,
     /// бракує аргументів, помилка кроку) — видима причина, а не мовчання.
@@ -620,12 +624,20 @@ internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utc
             return ([], true);
         }
 
-        var filters = await new RowActivityFilterSource(db)
-            .ResolveForMethodologiesAsync([.. pairs.Keys.Select(p => p.MethodologyId).Distinct()], tableIds, ct)
-            .ConfigureAwait(false);
+        // ✎ R3 F1: «рядок не рахується» — ЛИШЕ провайдером (той самий, що в прогоні: скрипт — `active when`, legacy — D-425).
+        var filters = new Dictionary<(int TableDefId, int MethodologyId), RowExclusionRule>();
+        foreach (var (tableDefId, methodologyId) in pairs.Keys)
+        {
+            var version = effective[methodologyId];
+            var rules = await _rowExclusion
+                .ForVersionsAsync(
+                    versionOfTable[tableDefId], tableDefId, [new RowExclusionVersion(version.Id, methodologyId, version.Engine)], ct)
+                .ConfigureAwait(false);
+            filters[(tableDefId, methodologyId)] = rules[version.Id];
+        }
 
         var neededColumns = pairs.Values.SelectMany(c => c)
-            .Concat(filters.Values.Where(f => f is not null).SelectMany(f => tableIds.SelectMany(t => f!.ColumnsOf(t))))
+            .Concat(filters.Values.SelectMany(f => f.ColumnIds))
             .Distinct()
             .ToList();
         var instanceIds = bound.Where(b => pairs.ContainsKey((b.TableDefId, b.MethodologyId))).Select(b => b.InstanceId).Distinct().ToList();
@@ -647,14 +659,23 @@ internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utc
         var cells = await db.CellValues.AsNoTracking()
             .Where(c => c.PeriodKeyValue == period && boundRows.Contains(c.TableRowId)
                         && neededColumns.Contains(c.ColumnDefId) && !c.IsEmpty)
-            .Select(c => new { c.TableRowId, c.ColumnDefId, c.ValueRegistryEntryId })
+            .Select(c => new { c.TableRowId, c.ColumnDefId, c.ValueString, c.ValueNumeric, c.ValueRegistryEntryId, c.ValueBool })
             .OrderBy(c => c.TableRowId).ThenBy(c => c.ColumnDefId)
             .Take(MaxRowsPerDocumentPeriod)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var cellsByRow = cells
             .GroupBy(c => c.TableRowId)
-            .ToDictionary(g => g.Key, g => g.GroupBy(c => c.ColumnDefId).ToDictionary(x => x.Key, x => x.First().ValueRegistryEntryId));
+            .ToDictionary(
+                g => g.Key,
+                g => g.GroupBy(c => c.ColumnDefId).ToDictionary(
+                    x => x.Key,
+                    x => x.First() is var c
+                        ? c.ValueString
+                          ?? c.ValueNumeric?.ToString(CultureInfo.InvariantCulture)
+                          ?? c.ValueRegistryEntryId?.ToString(CultureInfo.InvariantCulture)
+                          ?? c.ValueBool?.ToString()
+                        : null));
 
         var methodologyOfVersion = context.Versions;
         var results = await db.CalculationResults.AsNoTracking()
@@ -710,13 +731,9 @@ internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utc
                     continue;
                 }
 
-                var filter = filters.GetValueOrDefault(binding.MethodologyId);
-                if (filter is not null
-                    && !filter.Admits(
-                        binding.TableDefId,
-                        column => values.TryGetValue(column, out var entry) && entry is { } id
-                            ? id.ToString(CultureInfo.InvariantCulture)
-                            : null))
+                var filter = filters.GetValueOrDefault((binding.TableDefId, binding.MethodologyId));
+                if (filter is { HasActivity: true }
+                    && RowExclusionRule.IsExcluded(filter.Classify(column => values.GetValueOrDefault(column))))
                 {
                     continue;
                 }

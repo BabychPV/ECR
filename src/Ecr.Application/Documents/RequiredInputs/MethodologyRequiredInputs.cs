@@ -16,9 +16,12 @@ namespace Ecr.Application.Documents.RequiredInputs;
 /// </summary>
 /// <param name="methodologies">Сховище методологій.</param>
 /// <param name="columnMapper">C1: переклад Id колонок на версію документа; <c>null</c> — Id локальні.</param>
-/// <param name="rowActivity">D-425: фільтр активності рядків; <c>null</c> — фільтра немає.</param>
+/// <param name="rowExclusion">
+/// ✎ R3 F1: провайдер виключення рядків — той самий, що в прогоні (скрипт: <c>active when</c>; legacy: D-425); <c>null</c> —
+/// рядки не виключаються.
+/// </param>
 public sealed class MethodologyRequiredInputs(
-    IMethodologyStore methodologies, IColumnPathMapper? columnMapper, IRowActivityFilterSource? rowActivity)
+    IMethodologyStore methodologies, IColumnPathMapper? columnMapper, IRowExclusion? rowExclusion)
 {
     /// <summary>
     /// ✎ Огляд M1: пам'ять відповідей сховища на час ОДНОГО звернення (подання аркуша, «Перевірити»): таблиці, прив'язані до тих
@@ -123,7 +126,7 @@ public sealed class MethodologyRequiredInputs(
         => applicable
             .SelectMany(a => a.RequiredInputs.Where(r => r.IsMapped).Select(r => r.ColumnDefId))
             .Concat(applicable.SelectMany(a => a.Rules.SelectMany(r => MethodologyRuleMatcher.ColumnIds(r.MatchJson))))
-            .Concat(applicable.SelectMany(a => a.StatusColumnIds))
+            .Concat(applicable.SelectMany(a => a.Exclusion?.ColumnIds ?? []))
             .Distinct()
             .ToList();
 
@@ -161,13 +164,12 @@ public sealed class MethodologyRequiredInputs(
 
         foreach (var applied in applicable)
         {
-            // ⛔ D-425: рядок, який прогін відсіює (статус не активний або порожній), не має вимог: інакше
-            // gate блокував би збереження через входи, які ніхто не прочитає.
-            if (applied.StatusColumnIds.Count > 0
-                && !RowActivityFilterSpec.Admits(
-                    [.. applied.StatusColumnIds.Select(c => matchValues.GetValueOrDefault(
-                        c.ToString(System.Globalization.CultureInfo.InvariantCulture)))],
-                    applied.ActiveEntryIdText!))
+            // ⛔ D-425 / ✎ R3 F1: рядок, який прогін відсіює (статус не активний або порожній), не має вимог: інакше
+            // gate блокував би збереження через входи, які ніхто не прочитає. Рішення — ЛИШЕ провайдера (IRowExclusion): для
+            // версії-скрипта це `active when` скрипта (як у розрахунку), а не прапорець контейнера.
+            if (applied.Exclusion is { HasActivity: true } exclusion
+                && RowExclusionRule.IsExcluded(exclusion.Classify(
+                    c => matchValues.GetValueOrDefault(c.ToString(System.Globalization.CultureInfo.InvariantCulture)))))
             {
                 continue;
             }
@@ -329,7 +331,7 @@ public sealed class MethodologyRequiredInputs(
             }
 
             var missing = new List<string>();
-            var started = applied.StatusColumnIds.Count > 0;
+            var started = applied.Exclusion is { HasActivity: true };
             var mismatch = false;
             foreach (var (key, expected) in pairs)
             {
@@ -462,13 +464,15 @@ public sealed class MethodologyRequiredInputs(
                 ct)
             .ConfigureAwait(false);
 
-        // D-425: фільтри активності — одним читанням прапорців на всі методології, що дійшли до перевірки.
-        var activities = rowActivity is null
+        // ✎ R3 F1: правила виключення рядків — провайдером, одним викликом на всі версії, що дійшли до перевірки.
+        var exclusions = rowExclusion is null
             ? null
-            : await rowActivity
-                .ResolveForMethodologiesAsync(
-                    [.. chosen.Where(c => gated.Contains(c.Version.Id)).Select(c => c.MethodologyId).Distinct()],
-                    [tableDefId],
+            : await rowExclusion
+                .ForVersionsAsync(
+                    templateVersionId,
+                    tableDefId,
+                    [.. chosen.Where(c => gated.Contains(c.Version.Id))
+                        .Select(c => new RowExclusionVersion(c.Version.Id, c.MethodologyId, c.Version.Engine))],
                     ct)
                 .ConfigureAwait(false);
 
@@ -485,10 +489,6 @@ public sealed class MethodologyRequiredInputs(
                 .LocalizeAsync(
                     mapper, templateVersionId, [.. rulesByVersion[version.Id]], [.. inputsByVersion[version.Id]], ct)
                 .ConfigureAwait(false);
-
-            // D-425: колонки статусу таблиці (за довідником із прапорця методології); порожньо — фільтр не діє.
-            var activity = activities?.GetValueOrDefault(methodologyId);
-            var statusColumns = activity?.ColumnsOf(tableDefId) ?? [];
 
             // ✎ D-578: виведені — лише колонки, яких немає в переліку методолога (його Block/Warn/Optional — виняток, Q3).
             var ownInputs = localized.RequiredInputs
@@ -516,8 +516,7 @@ public sealed class MethodologyRequiredInputs(
                     : methodologyId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 localized.Rules,
                 requiredInputs,
-                statusColumns,
-                activity?.ActiveEntryIdText,
+                exclusions?.GetValueOrDefault(version.Id),
                 MatchesEveryRow: scriptWithoutRules.Contains(version.Id)));
         }
 
@@ -739,8 +738,7 @@ public sealed record ApplicableMethodology(
     string MethodologyCode,
     IReadOnlyList<LocalizedRule> Rules,
     IReadOnlyList<LocalizedRequiredInput> RequiredInputs,
-    IReadOnlyList<int> StatusColumnIds,
-    string? ActiveEntryIdText,
+    RowExclusionRule? Exclusion,
     bool MatchesEveryRow = false)
 {
     private IReadOnlyList<IReadOnlyList<KeyValuePair<string, string?>>?>? _parsedRules;
