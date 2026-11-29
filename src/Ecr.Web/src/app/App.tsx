@@ -3,6 +3,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from 'react-router-dom';
 import { applyDensity, density } from '@/shared/theme/preferences';
+import { applyTextSize, textSize } from '@/shared/theme/textSize';
 import { mantineProviderProps } from '@/shared/theme/provider';
 import { loadNotifications } from './lazyNotifications';
 import { createQueryClient } from './queryClient';
@@ -42,6 +43,7 @@ const queryClient = createQueryClient();
  * тисячу рядків смикається на очах у користувача при кожному відкритті.
  */
 applyDensity(density());
+applyTextSize(textSize());
 
 /** Корінь застосунку. */
 export function App(): JSX.Element {
