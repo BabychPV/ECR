@@ -462,6 +462,13 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
                 INSERT doc.CellValue (PeriodKey, TableRowId, TableDefId, ColumnDefId, ValueRegistryEntryId, IsCalculated, IsEmpty)
                 VALUES ({Doc.PeriodKey.Value}, {Doc.RowIds[1]}, {Doc.TableDefId}, {Doc.ColumnDefIds[0]}, {running}, 0, 0);
                 """);
+
+            // ✎ R3 F1: чинна версія — СКРИПТ, і рядки їй відсіює `active when` скрипта (як у прогоні), а не прапорець
+            // контейнера: провайдер IRowExclusion для версії-скрипта читає саме речення скрипта.
+            var tableCode = (string)(await ScalarAsync($"SELECT Code FROM cfg.TableDef WHERE Id = {Doc.TableDefId};"))!;
+            var statusCode = (string)(await ScalarAsync($"SELECT Code FROM cfg.ColumnDef WHERE Id = {Doc.ColumnDefIds[0]};"))!;
+            var script = $"rows from {tableCode} active when row.{statusCode} == entry(\"{registry}\", \"Running\");\noutput OUT_A: kg = 1;\n";
+            await ExecuteAsync($"UPDATE calc.MethodologyVersion SET ScriptText = N'{script.Replace("'", "''", StringComparison.Ordinal)}' WHERE Id = {ScriptVersionId};");
         }
 
         public async Task<long> CurrentRunAsync()
