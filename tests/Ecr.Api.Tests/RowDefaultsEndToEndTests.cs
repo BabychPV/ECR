@@ -213,7 +213,7 @@ public sealed class RowDefaultsEndToEndTests(SqlServerFixture sql)
             services.GetRequiredService<ICellStore>(),
             services.GetRequiredService<IRowStore>(),
             columnMapper: null,
-            rowActivity: activity,
+            rowExclusion: new Ecr.Application.Calculations.RowExclusion.RowExclusionProvider(methodology, activity),
             defaults: new ColumnDefaultValues(
                 services.GetRequiredService<IMetadataCache>(), services.GetRequiredService<IRegistryStore>()));
 

@@ -326,7 +326,7 @@ public sealed class NoMatchingRuleDiagnosticTests
         services.AddSingleton(units);
         if (activity is not null)
         {
-            services.AddSingleton(activity);
+            services.AddSingleton<Ecr.Application.Ports.IRowExclusion>(new Ecr.Application.Calculations.RowExclusion.RowExclusionProvider(store, activity));
         }
 
         services.AddSingleton(Substitute.For<IConstantStore>());

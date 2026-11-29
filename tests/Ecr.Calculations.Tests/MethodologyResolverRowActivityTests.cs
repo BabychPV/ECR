@@ -159,7 +159,7 @@ public sealed class MethodologyResolverRowActivityTests
         source.ResolveForVersionAsync(71, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(activity);
 
-        return new MethodologyResolver(store, cellStore, rows, columnMapper: null, rowActivity: source);
+        return new MethodologyResolver(store, cellStore, rows, columnMapper: null, rowExclusion: new Ecr.Application.Calculations.RowExclusion.RowExclusionProvider(store, source));
     }
 
     private static CellRecord Status(long rowId, long entryId, int column = StatusColumn)
