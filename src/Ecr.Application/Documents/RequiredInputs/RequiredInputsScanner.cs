@@ -222,7 +222,8 @@ public sealed class RequiredInputsScanner(
 
             var missing = MethodologyRequiredInputs.EvaluateRow(
                 plan.Applicable, plan.ColumnIds, ValueOf, IsFilled, humanBatch: true,
-                ruleKeyInput: started.Contains(rowId) && !serviceRows.Contains(rowKey) ? ruleKeyInput : null);
+                ruleKeyInput: started.Contains(rowId) && !serviceRows.Contains(rowKey) ? ruleKeyInput : null,
+                rowKey: rowKey, isStored: columnId => row is not null && row.ContainsKey(columnId));
             foreach (var message in missing.Messages(table.Id, columnsById, rowKey, language, rendered))
             {
                 if (message.ColumnCode is null || !include(message))

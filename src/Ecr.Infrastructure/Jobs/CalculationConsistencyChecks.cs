@@ -658,13 +658,18 @@ internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utc
             .Select(r => r.Id);
         var cells = await db.CellValues.AsNoTracking()
             .Where(c => c.PeriodKeyValue == period && boundRows.Contains(c.TableRowId)
-                        && neededColumns.Contains(c.ColumnDefId) && !c.IsEmpty)
-            .Select(c => new { c.TableRowId, c.ColumnDefId, c.ValueString, c.ValueNumeric, c.ValueRegistryEntryId, c.ValueBool })
+                        && neededColumns.Contains(c.ColumnDefId))
+            .Select(c => new { c.TableRowId, c.ColumnDefId, c.IsEmpty, c.ValueString, c.ValueNumeric, c.ValueRegistryEntryId, c.ValueBool })
             .OrderBy(c => c.TableRowId).ThenBy(c => c.ColumnDefId)
             .Take(MaxRowsPerDocumentPeriod)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        // ✎ R3 F1 (Q1): записи комірок, зокрема явна порожнеча, — для дефолту статусу (B175) у правилі виключення.
+        var storedByRow = cells
+            .GroupBy(c => c.TableRowId)
+            .ToDictionary(g => g.Key, g => g.Select(c => c.ColumnDefId).ToHashSet());
         var cellsByRow = cells
+            .Where(c => !c.IsEmpty)
             .GroupBy(c => c.TableRowId)
             .ToDictionary(
                 g => g.Key,
@@ -733,7 +738,10 @@ internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utc
 
                 var filter = filters.GetValueOrDefault((binding.TableDefId, binding.MethodologyId));
                 if (filter is { HasActivity: true }
-                    && RowExclusionRule.IsExcluded(filter.Classify(column => values.GetValueOrDefault(column))))
+                    && RowExclusionRule.IsExcluded(filter.Classify(
+                        column => values.GetValueOrDefault(column),
+                        row.RowKeyValue,
+                        column => storedByRow.TryGetValue(row.Id, out var stored) && stored.Contains(column))))
                 {
                     continue;
                 }
