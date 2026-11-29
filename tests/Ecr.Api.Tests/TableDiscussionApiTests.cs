@@ -195,6 +195,61 @@ public sealed partial class TableDiscussionApiTests(SqlServerFixture sql)
         Assert.False((await PostAsync(stranger, s, s.Table1, "x", s.Period).ConfigureAwait(true)).IsSuccessStatusCode);
     }
 
+    /// <summary>
+    /// AC-2: код таблиці є у ДВОХ аркушах (як <c>T7_00</c> у S07_0_WATER_CONSOLIDATION і S07_WATER_REPORT на live).
+    /// Заборона на аркуш однієї з таблиць закриває чат цього коду цілком: та сама 404, що й неіснуючий документ, без
+    /// рядка в підсумку й без згадок/кандидатів. ⛔ Мутація: резолв коду «перша таблиця з кодом» (<c>TryAdd</c>) → червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "AC-2")]
+    public async Task Неоднозначний_код_таблиці_під_схованим_аркушем_не_відкриває_чат()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            // Таблиця з кодом Table1 у схованому від Denied аркуші B.
+            var sheetB = await db.TableDefs.Where(t => t.Code == s.Table2).Select(t => t.SheetDefId).SingleAsync().ConfigureAwait(true);
+            var twin = new TableDef(sheetB, EcrCode.Create(s.Table1), Text("Twin"), 2, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+            db.TableDefs.Add(twin);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            db.ColumnDefs.Add(new ColumnDef(twin.Id, EcrCode.Create("CTWIN"), Text("Col twin"), 1, CellDataType.Decimal));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var alice = await SignedInAsync(app, s.Writer.UserName).ConfigureAwait(true);
+        using var denied = await SignedInAsync(app, s.Denied.UserName).ConfigureAwait(true);
+
+        // Без заборони — чат коду працює як і раніше; згадка Denied мовчки відкидається.
+        var posted = await alice.PostAsJsonAsync(
+            MessagesUri(s, s.Table1, string.Empty),
+            new { body = "Розмова про воду", periodKey = s.Period, mentionUserIds = new[] { s.Denied.Id } }).ConfigureAwait(true);
+        var postedText = await posted.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(posted.StatusCode == HttpStatusCode.Created, postedText);
+        Assert.Empty(JsonDocument.Parse(postedText).RootElement.GetProperty("mentions").EnumerateArray());
+        Assert.Single((await GetPageAsync(alice, s, s.Table1, string.Empty).ConfigureAwait(true)).GetProperty("messages").EnumerateArray());
+        Assert.True((await SummaryAsync(alice, s).ConfigureAwait(true)).TryGetProperty(s.Table1, out _));
+
+        // Denied (Write на проєкт, Deny на аркуш B): GET/POST/read/candidates — та сама 404, що й неіснуючий документ.
+        var hiddenGet = await denied.GetAsync(MessagesUri(s, s.Table1, string.Empty)).ConfigureAwait(true);
+        var missing = await denied.GetAsync(new Uri($"/api/v1/documents/{Num(s.DocumentId + 100000)}/tables/{s.Table1}/messages", UriKind.Relative)).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NotFound, hiddenGet.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        var hiddenBody = JsonDocument.Parse(await hiddenGet.Content.ReadAsStringAsync().ConfigureAwait(true)).RootElement;
+        var missingBody = JsonDocument.Parse(await missing.Content.ReadAsStringAsync().ConfigureAwait(true)).RootElement;
+        Assert.Equal(missingBody.GetProperty("errorCode").GetString(), hiddenBody.GetProperty("errorCode").GetString());
+        Assert.Equal(missingBody.GetProperty("messageKey").GetString(), hiddenBody.GetProperty("messageKey").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(denied, s, s.Table1, "спроба", s.Period).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await denied.PutAsJsonAsync(ReadUri(s, s.Table1), new { lastReadMessageId = 1 }).ConfigureAwait(true)).StatusCode);
+
+        // Підсумок Denied не називає коду; кандидати Alice не пропонують Denied.
+        Assert.False((await SummaryAsync(denied, s).ConfigureAwait(true)).TryGetProperty(s.Table1, out _));
+        var candidates = await alice.GetStringAsync(new Uri(
+            $"/api/v1/documents/{Num(s.DocumentId)}/tables/{s.Table1}/mention-candidates?q={s.Denied.UserName[..6]}", UriKind.Relative)).ConfigureAwait(true);
+        Assert.DoesNotContain(s.Denied.UserName, candidates, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Згадка_користувача_без_доступу_відкидається_і_імена_не_витікають()
