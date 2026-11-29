@@ -14,6 +14,7 @@ import { SheetTables, type SheetTablesProps } from './SheetTables';
 import { Icon, TableNavigator, tableName } from './TableNavigator';
 import { buildTableTree, findByKey, lastTableStorageKey, resolveTable, tableUrlKey } from './tableTreeModel';
 import type { DocumentTableDto } from '@/api/types';
+import { publishShownTable } from './shownTable';
 
 /** Ширина, з якої дерево — шар поверх таблиці (макет: `@media (max-width:900px)`). */
 export const NarrowNavigatorQuery = '(max-width: 900px)';
@@ -121,18 +122,30 @@ export function SheetWorkspace({
 
   /*
    * ✎ integ-sheet-open-table AC-2: без адреси — остання переглянута таблиця аркуша > перша з проблемами > перша з даними >
-   * перша. Щойно відомі статуси й проблеми, вибір записується в адресу (`replace`): далі він не «стрибає» від нових
-   * лічильників після збереження, а чат таблиці, посилання й «Go to» бачать ту саму таблицю, що й сітка.
+   * перша. Щойно відомі статуси й проблеми, вибір закріплюється (`pinned`) — далі він не «стрибає» від нових лічильників
+   * після збереження; адреса не змінюється (посилання й `focusMonth` інших частин сторінки лишаються як є). Показану
+   * таблицю бачить і чат (`shownTable`), і пам'ять аркуша.
    */
+  const sheetIdentity = `${String(documentId)}|${tables[0]?.sheetCode ?? ''}|${String(tables[0]?.sheetCopyId ?? '')}`;
+  const [pinned, setPinned] = useState<{ readonly sheet: string; readonly key: string } | null>(null);
   const remembered = useMemo(() => (tables[0] === undefined ? null : readLastTable(documentId, tables[0])), [documentId, tables]);
-  const selected = resolveTable(tableKey, tables, { remembered, issueCounts, statuses: status.data });
+  const selected = resolveTable(tableKey, tables, {
+    remembered: pinned?.sheet === sheetIdentity ? pinned.key : remembered,
+    issueCounts,
+    statuses: status.data,
+  });
   const selectedId = selected?.tableInstanceId;
   const hintsReady = !status.isPending && !issuesQuery.isPending;
+  const selectedKey = selected === undefined ? null : tableUrlKey(selected, tables);
   useEffect(() => {
-    if (selected === undefined || view === 'all') return;
-    if (findByKey(tableKey, tables) === undefined && hintsReady) setTableKey(tableUrlKey(selected, tables));
-    writeLastTable(documentId, selected, tableUrlKey(selected, tables));
-  }, [selected, tableKey, tables, hintsReady, view, documentId, setTableKey]);
+    if (selected === undefined || selectedKey === null || view === 'all') return;
+    if (hintsReady && pinned?.sheet !== sheetIdentity && findByKey(tableKey, tables) === undefined) {
+      setPinned({ sheet: sheetIdentity, key: selectedKey });
+    }
+    writeLastTable(documentId, selected, selectedKey);
+    publishShownTable(selectedKey);
+  }, [selected, selectedKey, tableKey, tables, hintsReady, view, documentId, pinned, sheetIdentity]);
+  useEffect(() => () => publishShownTable(null), []);
 
   const work = useRef<HTMLDivElement>(null);
   // Рамка панелі таблиці (сітки + нижній рядок) і слот, на якому останнім був фокус (режим «усі таблиці»).
