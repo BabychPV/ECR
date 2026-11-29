@@ -144,6 +144,45 @@ describe('ключ таблиці в адресі', () => {
   });
 });
 
+/*
+ * ✎ integ-sheet-open-table AC-2 (людина 29.11, doc 96 Dust: T6_01…T6_10 — 0 рядків, T6_11/T6_12 — по рядку; аркуш
+ * відкривався на порожній 6.01). Без фіксу червоні: без ключа завжди `ordered[0]`.
+ */
+describe('вибір таблиці аркуша без адреси: пам\'ять > проблеми > дані > перша', () => {
+  // Dust: 6.01, 6.02, 6.05 (динамічні, 0 рядків), 6.11 (рядок, дані), 6.12 (рядок, дані + проблеми).
+  const dust = [table(1, 'T6_01'), table(2, 'T6_02'), table(3, 'T6_05'), table(4, 'T6_11'), table(5, 'T6_12')];
+  const statuses = [status(1, 0, 0), status(2, 0, 0), status(3, 0, 0), status(4, 3, 8), status(5, 2, 8)];
+
+  it('дані є лише в 6.11/6.12, проблем немає — перша з даними (6.11)', () => {
+    expect(resolveTable(null, dust, { statuses })?.tableCode).toBe('T6_11');
+  });
+
+  it('у 6.12 проблеми розрахунку — вона, а не перша з даними', () => {
+    expect(resolveTable(null, dust, { statuses, issueCounts: new Map([['T6_12', 10]]) })?.tableCode).toBe('T6_12');
+  });
+
+  it('помилки перевірки (tables/status) — теж «проблеми»', () => {
+    expect(resolveTable(null, dust, { statuses: [...statuses.slice(0, 4), status(5, 2, 8, 1)] })?.tableCode).toBe('T6_12');
+  });
+
+  it('остання переглянута таблиця аркуша важить більше за проблеми; застаріла пам\'ять — наступне правило', () => {
+    const hints = { statuses, issueCounts: new Map([['T6_12', 10]]) };
+    expect(resolveTable(null, dust, { ...hints, remembered: 'T6_02' })?.tableCode).toBe('T6_02');
+    expect(resolveTable(null, dust, { ...hints, remembered: 'GONE' })?.tableCode).toBe('T6_12');
+  });
+
+  it('явна адреса (?table=, Go to, посилання з чату TC02) — понад усе', () => {
+    const hints = { statuses, issueCounts: new Map([['T6_12', 10]]), remembered: 'T6_02' };
+    expect(resolveTable('T6_05', dust, hints)?.tableCode).toBe('T6_05');
+    expect(resolveTable('#101', dust, hints)?.tableCode).toBe('T6_01');
+  });
+
+  it('статусів ще немає, проблем немає — перша за порядком (як доти)', () => {
+    expect(resolveTable(null, dust, {})?.tableCode).toBe('T6_01');
+    expect(resolveTable(null, dust, { statuses: undefined, issueCounts: new Map() })?.tableCode).toBe('T6_01');
+  });
+});
+
 describe('номер таблиці для людини (звірка batch-4 з макетом, п.8b)', () => {
   it('рахує з одиниці в порядку шаблону, а не сирий tableOrdinal з нуля чи з пропусками', () => {
     const tables = [table(7), table(0), table(3)];

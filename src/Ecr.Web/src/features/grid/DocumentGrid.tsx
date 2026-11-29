@@ -3511,6 +3511,36 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         />
       )}
 
+      {/* ✎ integ-sheet-open-table AC-4: таблиця без жодного рядка каже це словами (а не порожнім полем) і дає «Add row». */}
+      {allowsDynamicRows && data !== undefined && data.rows.length === 0 && (
+        <Group gap="xs" className="ecr-grid-no-rows" data-grid-no-rows="">
+          <Text size="sm" c="dimmed">
+            {t('grid.noRowsYet')}
+          </Text>
+          {!rowsReadOnly && (
+            <>
+              <Text size="sm" c="dimmed" aria-hidden="true">
+                ·
+              </Text>
+              <Button
+                variant="subtle"
+                size="compact-sm"
+                loading={addRowLoading}
+                disabled={addRowDenial !== null || (maxDynamicRows !== null && maxDynamicRows <= 0)}
+                title={addRowDenial?.hint}
+                data-grid-no-rows-add=""
+                onClick={() => {
+                  if (addRow.isPending) return;
+                  addRow.mutate();
+                }}
+              >
+                {t('grid.addRow')}
+              </Button>
+            </>
+          )}
+        </Group>
+      )}
+
       {/* ✎ DOCUX L2: слово «Required» у порожній обов'язковій комірці — мовою інтерфейсу, змінною CSS (`content: var(…)`). */}
       <div
         ref={gridContainerRef}

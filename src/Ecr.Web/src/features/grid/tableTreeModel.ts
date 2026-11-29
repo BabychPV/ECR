@@ -164,29 +164,64 @@ export function tableUrlKey(table: DocumentTableDto, tables: readonly DocumentTa
 }
 
 /**
- * Таблиця за ключем адреси; немає такої на аркуші (інший аркуш, застаріле посилання) —
- * перша за порядком шаблону.
+ * ✎ integ-sheet-open-table AC-2: з чого обрати таблицю, коли адреса її не називає.
+ */
+export interface TableChoiceHints {
+  /** Остання таблиця, яку людина дивилась на цьому аркуші (ключ адреси, `tableUrlKey`); `null` — немає. */
+  readonly remembered?: string | null;
+  /** Проблеми розрахунку, які бачить людина, за кодом таблиці (`countByTable`). */
+  readonly issueCounts?: ReadonlyMap<string, number>;
+  /** Заповненість і помилки таблиць (`GET …/tables/status`); немає — ще не відомо. */
+  readonly statuses?: readonly TableStatus[] | undefined;
+}
+
+/** Таблиця за ключем адреси (`?table=`, «Go to», посилання з чату TC02); немає такої на аркуші — `undefined`. */
+export function findByKey(key: string | null | undefined, ordered: readonly DocumentTableDto[]): DocumentTableDto | undefined {
+  if (key === null || key === undefined || key.length === 0) return undefined;
+  // TC02: `КОД#sheetCopyId` names the table of that COPY of the sheet (a mention link); a bare code - any sheet.
+  const parsed = parseChatKey(key);
+
+  return key.startsWith('#')
+    ? ordered.find((table) => String(table.tableInstanceId) === key.slice(1))
+    : ordered.find(
+        (table) =>
+          table.tableCode === parsed.tableCode && (parsed.sheetCopyId === null || (table.sheetCopyId ?? null) === parsed.sheetCopyId),
+      );
+}
+
+/**
+ * Таблиця аркуша для показу.
+ *
+ * ✎ integ-sheet-open-table (людина 29.11, doc 96 Dust: аркуш відкривався на порожній 6.01, а рядки з проблемами — у 6.12,
+ * видно лише через Issues → Go to): без адреси бралась перша за порядком шаблону. Тепер порядок (AC-2):
+ * явна адреса > остання переглянута таблиця цього аркуша > перша з проблемами (розрахунку чи перевірки) > перша з даними >
+ * перша за порядком шаблону. Застаріла адреса чи пам'ять (таблиці на аркуші немає) — наступний крок.
  */
 export function resolveTable(
   key: string | null,
   tables: readonly DocumentTableDto[],
+  hints: TableChoiceHints = {},
 ): DocumentTableDto | undefined {
   const ordered = [...tables].sort((a, b) => a.tableOrdinal - b.tableOrdinal);
 
-  if (key !== null && key.length > 0) {
-    // TC02: `КОД#sheetCopyId` names the table of that COPY of the sheet (a mention link); a bare code - any sheet.
-    const parsed = parseChatKey(key);
-    const found = key.startsWith('#')
-      ? ordered.find((table) => String(table.tableInstanceId) === key.slice(1))
-      : ordered.find(
-          (table) =>
-            table.tableCode === parsed.tableCode && (parsed.sheetCopyId === null || (table.sheetCopyId ?? null) === parsed.sheetCopyId),
-        );
+  const explicit = findByKey(key, ordered) ?? findByKey(hints.remembered, ordered);
+  if (explicit !== undefined) return explicit;
 
-    if (found !== undefined) return found;
-  }
+  const byDef = new Map<string, TableStatus>();
+  for (const status of hints.statuses ?? []) byDef.set(statusKey(status.sheetCode, status.tableDefId), status);
+  const statusOf = (table: DocumentTableDto): TableStatus | undefined => byDef.get(statusKey(table.sheetCode, table.tableDefId));
 
-  return ordered[0];
+  const withProblems = ordered.find(
+    (table) => (hints.issueCounts?.get(table.tableCode) ?? 0) > 0 || (statusOf(table)?.errorCount ?? 0) > 0,
+  );
+  if (withProblems !== undefined) return withProblems;
+
+  return ordered.find((table) => (statusOf(table)?.filledCells ?? 0) > 0) ?? ordered[0];
+}
+
+/** Ключ пам'яті «остання переглянута таблиця аркуша»: документ, аркуш і копія аркуша. */
+export function lastTableStorageKey(documentId: number, table: Pick<DocumentTableDto, 'sheetCode' | 'sheetCopyId'>): string {
+  return `ecr.sheet.lastTable:${String(documentId)}:${table.sheetCode}:${String(table.sheetCopyId ?? '')}`;
 }
 
 /**

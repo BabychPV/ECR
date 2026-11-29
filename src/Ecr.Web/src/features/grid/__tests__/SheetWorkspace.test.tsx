@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect, useState, type JSX } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -96,6 +96,11 @@ beforeEach(() => {
   lifecycle.mounts.clear();
   lifecycle.unmounts.clear();
   vi.stubGlobal('IntersectionObserver', VisibleObserver);
+  // Проблеми розрахунку аркуша (useCalculationIssues): порожньо — вибір таблиці не чекає повторів запиту.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+  );
 });
 
 /**
@@ -139,15 +144,37 @@ afterEach(() => {
 });
 
 describe('SheetWorkspace', () => {
-  it('без ?table= — перша таблиця, на екрані лише вона', async () => {
+  /*
+   * ✎ integ-sheet-open-table AC-2: без ?table= — не «перша за порядком», а перша з проблемами (T2: 2 помилки перевірки);
+   * вибір записується в адресу, щоб чат і посилання бачили ту саму таблицю. Доти — завжди T1 (порожня в Dust).
+   */
+  it('без ?table= — перша таблиця з проблемами, на екрані лише вона, вибір — в адресі', async () => {
     renderWorkspace();
 
-    expect(slot(101)?.getAttribute('data-table-selected')).toBe('true');
-    expect(await screen.findByTestId('grid-101')).toBeTruthy();
+    expect(slot(102)?.getAttribute('data-table-selected')).toBe('true');
+    expect(await screen.findByTestId('grid-102')).toBeTruthy();
     // Інші таблиці слота не мають зовсім: жодного зайвого запиту зрізу.
-    expect(slot(102)).toBeNull();
+    expect(slot(101)).toBeNull();
     expect(slot(103)).toBeNull();
-    expect(treeItem(1).getAttribute('aria-selected')).toBe('true');
+    expect(treeItem(2).getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => expect(new URLSearchParams(search).get('table')).toBe('T2'));
+  });
+
+  it('без ?table= — остання переглянута таблиця цього аркуша важить більше за проблеми', async () => {
+    window.localStorage.setItem('ecr.sheet.lastTable:1:S1:', 'T3');
+    renderWorkspace();
+
+    expect(await screen.findByTestId('grid-103')).toBeTruthy();
+    expect(slot(102)).toBeNull();
+    await waitFor(() => expect(new URLSearchParams(search).get('table')).toBe('T3'));
+  });
+
+  it('вибір у дереві запам\'ятовується як «остання таблиця аркуша»', async () => {
+    renderWorkspace('/documents/1?periodKey=202401&table=T1');
+
+    fireEvent.click(treeItem(3));
+    await screen.findByTestId('grid-103');
+    expect(window.localStorage.getItem('ecr.sheet.lastTable:1:S1:')).toBe('T3');
   });
 
   it('посилання з ?table= відновлює вибір', () => {
@@ -171,7 +198,7 @@ describe('SheetWorkspace', () => {
   });
 
   it('перехід між таблицями не розмонтовує сітку і не губить її стан (правки, Undo)', async () => {
-    renderWorkspace();
+    renderWorkspace('/documents/1?periodKey=202401&table=T1');
 
     // «Незбережена правка» в першій таблиці.
     fireEvent.click(await screen.findByTestId('grid-101'));
