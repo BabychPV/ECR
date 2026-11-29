@@ -20792,6 +20792,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Архівовані довідники (їх немає в загальному переліку). Право `Registry.Delete`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ArchivedRegistryDto"][];
+                        "text/json": components["schemas"]["ArchivedRegistryDto"][];
+                        "text/plain": components["schemas"]["ArchivedRegistryDto"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registries/by-id/{id}": {
         parameters: {
             query?: never;
@@ -20919,6 +20968,96 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/{code}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Крок 1: архівує невикористаний довідник — зникає з переліків вибору й редакторів, нові прив'язки відмовляють,
+         *     дані й історія лишаються. Причина обов'язкова (`422 ECR-REG-0422`); відмова `409 ECR-REG-0409`:
+         *     `registryAlreadyArchived`, `registrySystem`, `registryInUse`. Подія безпеки `RegistryArchived`. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код довідника. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RegistryArchiveRequest"];
+                    "application/json": components["schemas"]["RegistryArchiveRequest"];
+                    "text/json": components["schemas"]["RegistryArchiveRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -21297,6 +21436,72 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/{code}/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Попередній перегляд архівування й видалення: власні рядки довідника (записи, значення, ключі, зв'язки, поля,
+         *     правила, чернетка, історія) і посилання, що заважають (колонки шаблонів будь-якої версії, поля шапки, поля інших
+         *     довідників, ребра використання, скрипти методологій за компільованими кодами, вирази, зв'язки документа-джерела,
+         *     зовнішні джерела й ключі, дозволи, дані документів, системні довідники). Право `Registry.Delete`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код довідника. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryDeletionPreviewDto"];
+                        "text/json": components["schemas"]["RegistryDeletionPreviewDto"];
+                        "text/plain": components["schemas"]["RegistryDeletionPreviewDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -22933,6 +23138,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/{code}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Крок 2: видаляє АРХІВОВАНИЙ невикористаний довідник остаточно — незворотно. Тіло — набраний код (точний збіг) і
+         *     причина (`422 ECR-REG-0422`: `purgeCodeMismatch`, `deletionReasonRequired`). Блокери перевіряються
+         *     знову в транзакції видалення; відмова `409 ECR-REG-0409`: `registryNotArchived`, `registrySystem`,
+         *     `registryInUse`, `registryChangedDuringPurge`. Історія темпоральних таблиць і журнали лишаються.
+         *     Подія безпеки `RegistryDeleted`. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код довідника. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["PurgeRegistryRequest"];
+                    "application/json": components["schemas"]["PurgeRegistryRequest"];
+                    "text/json": components["schemas"]["PurgeRegistryRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registries/{code}/recalculate-impacted": {
         parameters: {
             query?: never;
@@ -22990,6 +23287,95 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/{code}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Повертає довідник з архіву. Причина обов'язкова; відмова `409`: `registryNotArchived`,
+         *     `registrySystem`. Подія безпеки `RegistryRestored`. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код довідника. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RegistryArchiveRequest"];
+                    "application/json": components["schemas"]["RegistryArchiveRequest"];
+                    "text/json": components["schemas"]["RegistryArchiveRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -32867,6 +33253,18 @@ export interface components {
             isGeneralApprover: boolean;
             nameL10n: null | components["schemas"]["LocalizedText"];
         };
+        /** @description Архівований довідник у переліку. */
+        ArchivedRegistryDto: {
+            /** @description Код. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Довідник.
+             */
+            id: number;
+            /** @description Назва. */
+            nameL10n: components["schemas"]["LocalizedText"];
+        };
         /** @description Тіло призначення ролі групі. */
         AssignGroupRoleRequest: {
             /** @description Підтвердження видачі ролі з небезпечними правами. */
@@ -42396,6 +42794,13 @@ export interface components {
             /** @description Причина (обов'язкова; іде в журнал безпеки). */
             reason: null | string;
         };
+        /** @description Тіло остаточного видалення довідника. */
+        PurgeRegistryRequest: {
+            /** @description Код довідника, набраний людиною (точний збіг, з урахуванням регістру). */
+            code: null | string;
+            /** @description Причина (обов'язкова; іде в журнал безпеки). */
+            reason: null | string;
+        };
         /** @description Стан збору сутності. */
         RawCollectionStatus: {
             /**
@@ -42700,6 +43105,11 @@ export interface components {
          * @enum {unknown}
          */
         RecipientVisibility: "Unknown" | "Visible" | "NotVisible";
+        /** @description Тіло архівування чи повернення довідника. */
+        RegistryArchiveRequest: {
+            /** @description Причина (обов'язкова; іде в журнал безпеки). */
+            reason: null | string;
+        };
         /** @description Один рядок пакета. */
         RegistryBatchItemDto: {
             /** @description `version` рядка з `GET …/rows` (`D-166`); не збігся — помилка рядка `entryChanged`.
@@ -42966,6 +43376,112 @@ export interface components {
              * @description Версія опису; росте від зміни складу полів і правил.
              */
             definitionVersion: number;
+        };
+        /** @description Посилання на довідник, яке не дає архівувати чи видалити його. */
+        RegistryDeletionBlocker: {
+            /**
+             * Format: int64
+             * @description Скільки рядків (стеля — 1000, для переліку досить).
+             */
+            count: number;
+            /** @description Вид (`templateColumn`, `headerField`, `registryField`, `registryUse`,
+             *                 `methodologyScript`, `expression`, `sourceBinding`, `externalSource`, `externalKey`,
+             *                 `permit`, `documentData`, `methodology`, `registryLink`, `system`, `foreignKey`). */
+            kind: string;
+            /** @description Де саме: `схема.таблиця.стовпець`, методологія з версією тощо. */
+            location: string;
+        };
+        /** @description Власні рядки довідника — те, що зникне при видаленні. */
+        RegistryDeletionCounts: {
+            /**
+             * Format: int64
+             * @description Чернетка опису (0 або 1).
+             */
+            drafts: number;
+            /**
+             * Format: int64
+             * @description Записи.
+             */
+            entries: number;
+            /**
+             * Format: int64
+             * @description Рядки ключів записів.
+             */
+            entryKeys: number;
+            /**
+             * Format: int64
+             * @description Зв'язки M:N між записами довідника.
+             */
+            entryLinks: number;
+            /**
+             * Format: int64
+             * @description Поля опису.
+             */
+            fields: number;
+            /**
+             * Format: int64
+             * @description Гранти/заборони ролей на цей довідник.
+             */
+            grants: number;
+            /**
+             * Format: int64
+             * @description Рядки історії записів і значень (лишаються в темпоральній історії).
+             */
+            historyRows: number;
+            /**
+             * Format: int64
+             * @description Профілі імпорту.
+             */
+            importProfiles: number;
+            /**
+             * Format: int64
+             * @description Ключі опису.
+             */
+            keyDefs: number;
+            /**
+             * Format: int64
+             * @description Рівні ієрархії.
+             */
+            levels: number;
+            /**
+             * Format: int64
+             * @description Ребра використання (власні правила, що читають довідники).
+             */
+            registryUses: number;
+            /**
+             * Format: int64
+             * @description Правила.
+             */
+            rules: number;
+            /**
+             * Format: int64
+             * @description Значення полів записів.
+             */
+            values: number;
+        };
+        /** @description Попередній перегляд архівування й видалення довідника. */
+        RegistryDeletionPreviewDto: {
+            /** @description Ключ причини, чому не можна архівувати; `null` — можна. */
+            archiveBlocker: null | string;
+            /** @description Посилання, що не дають архівувати чи видалити (порожньо — немає). */
+            blockers: components["schemas"]["RegistryDeletionBlocker"][];
+            /** @description Код (людина набирає його для остаточного видалення). */
+            code: string;
+            /** @description Власні рядки, що зникнуть при видаленні. */
+            counts: components["schemas"]["RegistryDeletionCounts"];
+            /** @description Довідник у архіві. */
+            isArchived: boolean;
+            /** @description Назва. */
+            nameL10n: components["schemas"]["LocalizedText"];
+            /** @description Ключ причини, чому не можна видалити остаточно; `null` — можна. */
+            purgeBlocker: null | string;
+            /**
+             * Format: int32
+             * @description Довідник.
+             */
+            registryDefId: number;
+            /** @description Ключ причини, чому не можна повернути з архіву; `null` — можна. */
+            restoreBlocker: null | string;
         };
         /** @description Один запис довідника цілком — для форми правки (X-03, R-04). */
         RegistryEntryDetailDto: {

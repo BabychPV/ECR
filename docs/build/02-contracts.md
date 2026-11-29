@@ -2663,6 +2663,26 @@ public interface IDocumentDeletionStore
 }
 ```
 
+#### `IRegistryDeletionStore`
+
+✎ 29.11 (P-1129-REGDEL, людина: «функція видалення довідника, але безпечна»). Два кроки, право `Registry.Delete`
+(глобальне, з вбудованих ролей лише `SystemAdministrator`), обробник `RegistryDeletionHandler`, контролер
+`RegistryDeletionController`: `GET /api/v1/registries/{code}/deletion-preview` (власні рядки, блокери, ключ причини для
+кожного кроку), `POST …/archive` і `…/restore` з `{ reason }` (архів = `cfg.RegistryDef.IsActive = 0`: немає в переліку й
+пікерах, нова Lookup-прив'язка — 422, ручна правка записів — `409 ECR-REG-0409 registryArchived`; опис, записи, історія
+читаються), `POST …/purge` з `{ code, reason }` — лише архівований і невикористаний, блокери ЗНОВУ в транзакції
+(`sp_getapplock` + `UPDLOCK, HOLDLOCK` на рядок довідника + `HOLDLOCK` на таблиці cfg/calc/ext/sec), `GET …/archived`.
+Блокери: кожен зовнішній ключ на `cfg.RegistryDef`/поля/ключі/рівні/`dic.RegistryEntry` і кожен стовпець
+`*RegistryDefId`/`*RegistryEntryId` без ключа (з каталогу бази; власні рядки довідника — перелік `Owned`), скрипти
+методологій усіх версій за `CompiledScript.RegistryCodes` (не підрядком), вирази/JSON налаштувань — код цілим словом або
+`registryDefId: N`, системні коди (склад газу, факели, HSE400, NAE, повітряні ліміти, `LAND_GENERIC_EQUIPSTATUS`) і
+`SourceKind ≠ Local`. Видаляються записи, значення, ключі, зв'язки, поля, ключі опису, правила, рівні, профілі імпорту,
+чернетка, ребра `cfg.RegistryUse` власних правил, гранти `sec.ResourceGrant` на довідник; історія темпоральних таблиць і
+`aud.*` лишаються. Відмови: `422 ECR-REG-0422` — `purgeCodeMismatch`, `deletionReasonRequired`; `409 ECR-REG-0409` —
+`registryInUse`, `registrySystem`, `registryAlreadyArchived`, `registryNotArchived`, `registryChangedDuringPurge` (FK 547).
+Події безпеки `RegistryArchived`, `RegistryRestored`, `RegistryDeleted` (причина, кількості) + `aud.StructureChange`
+(`cfg.RegistryDef`, `Archive`/`Restore`/`Purge`). Нових об'єктів БД для служби немає (гранти не змінюються).
+
 #### `IProjectPurgeStore`
 
 ✎ 25.11 (людина: видалити АКТИВНІ проєкти через інтерфейс). Видалення проєкту будь-якого стану з усіма даними
@@ -5422,6 +5442,11 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/registries/{code}/definition/publish` | `Registry.Publish` | 8 |
 | `GET` | `/api/v1/registries/{code}/history` | `Registry.View` | 8 |
 | `GET` | `/api/v1/registries/{code}/usage` | `Registry.EditDefinition` | 8 |
+| `GET` | `/api/v1/registries/archived` | `Registry.Delete` (✎ 29.11) | 8 |
+| `GET` | `/api/v1/registries/{code}/deletion-preview` | `Registry.Delete` (✎ 29.11) | 8 |
+| `POST` | `/api/v1/registries/{code}/archive` | `Registry.Delete` (✎ 29.11) | 8 |
+| `POST` | `/api/v1/registries/{code}/restore` | `Registry.Delete` (✎ 29.11) | 8 |
+| `POST` | `/api/v1/registries/{code}/purge` | `Registry.Delete` (✎ 29.11) | 8 |
 | `GET` | `/api/v1/registries/{code}/entries/{entryId}/usage` | `Registry.EditDefinition` (+ `Document.View` у проєкті документа: чужі документи не рахуються) | 8 |
 | `GET` | `/api/v1/registries/{code}/impact` | `Registry.View` + `Calculation.View` | 8 |
 | `POST` | `/api/v1/registries/{code}/recalculate-impacted` | `Calculation.Recalculate` | 8 |
