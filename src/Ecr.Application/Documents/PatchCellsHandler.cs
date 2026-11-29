@@ -1913,7 +1913,13 @@ public sealed partial class PatchCellsHandler(
                        && !(patchByRow.TryGetValue(rowId, out var written) && written.ContainsKey(columnId))
                        && !baseline.ContainsKey(new CellAddress(context.PeriodKey, rowId, columnId))
                        && Recalculation.ColumnDefaultValues.HasEffectiveDefault(context.Table, rowKey, columnId));
-            var missing = MethodologyRequiredInputs.EvaluateRow(applicable, neededColumnIds, ValueOf, IsFilled, humanBatch);
+            // ✎ R3 F1 (Q1): запис комірки є (у батчі записано/стерто або в базі) — дефолт статусу (B175) не підставляється.
+            bool IsStored(int columnId)
+                => (deletedByRow.TryGetValue(rowId, out var erased) && erased.Contains(columnId))
+                   || (patchByRow.TryGetValue(rowId, out var put) && put.ContainsKey(columnId))
+                   || baseline.ContainsKey(new CellAddress(context.PeriodKey, rowId, columnId));
+            var missing = MethodologyRequiredInputs.EvaluateRow(
+                applicable, neededColumnIds, ValueOf, IsFilled, humanBatch, rowKey: rowKey, isStored: IsStored);
             messages.AddRange(missing.Messages(context.Instance.TableDefId, context.Snapshot.ColumnsById, rowKey, language));
         }
 

@@ -136,6 +136,8 @@ public sealed class MethodologyRequiredInputs(
     /// <param name="valueOf">Значення колонки рядка як текст; <c>null</c> — порожньо.</param>
     /// <param name="isFilled">Чи вимога заповнена (значення або дефолт колонки, C-5).</param>
     /// <param name="humanBatch">Блокує лише людині (F1-01); інтеграції — попередження.</param>
+    /// <param name="rowKey">✎ R3 F1 (Q1): ключ рядка — для дефолтів статусу (B175) у правилі виключення; <c>null</c> — без дефолтів.</param>
+    /// <param name="isStored">✎ R3 F1 (Q1): чи є запис комірки (явна порожнеча дефолту не має); <c>null</c> — без дефолтів.</param>
     /// <param name="ruleKeyInput">
     /// ✎ DOCUX (живий прохід 27.11): лише перелік таблиці (<see cref="RequiredInputsScanner"/>) для РОЗПОЧАТОГО рядка — чи колонка
     /// є полем вводу цієї таблиці. Задано — порожній ключ правил (<c>MatchJson</c>) рядка, з яким не збіглася ЖОДНА методологія
@@ -148,7 +150,9 @@ public sealed class MethodologyRequiredInputs(
         Func<int, string?> valueOf,
         Func<int, bool> isFilled,
         bool humanBatch,
-        Func<int, bool>? ruleKeyInput = null)
+        Func<int, bool>? ruleKeyInput = null,
+        string? rowKey = null,
+        Func<int, bool>? isStored = null)
     {
         var matchValues = neededColumnIds.ToDictionary(
             columnId => columnId.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -167,9 +171,12 @@ public sealed class MethodologyRequiredInputs(
             // ⛔ D-425 / ✎ R3 F1: рядок, який прогін відсіює (статус не активний або порожній), не має вимог: інакше
             // gate блокував би збереження через входи, які ніхто не прочитає. Рішення — ЛИШЕ провайдера (IRowExclusion): для
             // версії-скрипта це `active when` скрипта (як у розрахунку), а не прапорець контейнера.
+            // ✎ Q1: незаписана комірка статусу отримує дефолт (B175, RUNNING) так само, як у зрізі розрахунку.
+            string? StatusOf(int c) => matchValues.GetValueOrDefault(c.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (applied.Exclusion is { HasActivity: true } exclusion
-                && RowExclusionRule.IsExcluded(exclusion.Classify(
-                    c => matchValues.GetValueOrDefault(c.ToString(System.Globalization.CultureInfo.InvariantCulture)))))
+                && RowExclusionRule.IsExcluded(rowKey is not null && isStored is not null
+                    ? exclusion.Classify(StatusOf, rowKey, isStored)
+                    : exclusion.Classify(StatusOf)))
             {
                 continue;
             }
