@@ -66,6 +66,22 @@ public sealed class UserPreferencesApiTests(SqlServerFixture sql)
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Розмір_тексту_зберігається_для_користувача_і_читається_назад()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app).ConfigureAwait(true);
+
+        var put = await ReadAsync(await client.PutAsync(At("textSize"), Json("\"xlarge\"")).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal("xlarge", put.GetProperty("value").GetString());
+
+        var all = await ReadAsync(await client.GetAsync(List).ConfigureAwait(true)).ConfigureAwait(true);
+        var item = Assert.Single(all.EnumerateArray());
+        Assert.Equal("textSize", item.GetProperty("key").GetString());
+        Assert.Equal("xlarge", item.GetProperty("value").GetString());
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Користувач_не_бачить_і_не_змінює_чужих_налаштувань()
     {
         using var app = new EcrApiFactory(sql);
