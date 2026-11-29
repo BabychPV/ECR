@@ -116,14 +116,29 @@ public sealed partial class PatchCellsTests
         var only = Assert.Single(messages);
         Assert.Equal(expected, only.ColumnCode);
         Assert.Equal("LTD-A07", only.RowKey);
-        // Рівень — як доти: версія з правилами — Block для подання, збереження не блокує (виведена).
-        Assert.Equal(Domain.Enums.ValidationSeverity.Error, only.Severity);
+        // ✎ P-1129-MONTHWARN (рішення людини 29.11): вимога, знайдена через місячний розв'язувач, — лише попередження (амбра,
+        // Issues), подання не блокує — навіть на версії з правилами.
+        Assert.Equal(Domain.Enums.ValidationSeverity.Warning, only.Severity);
         Assert.False(only.BlocksSave);
 
         // ⛔ Подання (422) і «Перевірити» йдуть через PlanManyAsync — той самий розв'язувач, та сама вимога.
         var many = await new RequiredInputsScanner(_methodologies, _periods).PlanManyAsync(700, October, 2, [table], CancellationToken.None, snapshot);
         var submitMessages = ScanOctober(many[table.Id], table, snapshot).Where(m => m.ColumnCode != "Volume").ToList();
         Assert.Equal(messages.Select(m => (m.RowKey, m.ColumnCode, m.Severity)), submitMessages.Select(m => (m.RowKey, m.ColumnCode, m.Severity)));
+    }
+
+    /// <summary>✎ P-1129-MONTHWARN, контроль: ту саму колонку скрипт читає ТОЧНИМ кодом (<c>…_M10</c>) — рівень як доти, Block.</summary>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "D-578")]
+    public async Task MonthWarn_контроль_точне_читання_колонки_місяця_лишається_Block()
+    {
+        var (table, snapshot) = YearlyTable("Land_Measure_QuantLiquid_M10", withAlias: false);
+
+        var plan = await new RequiredInputsScanner(_methodologies, _periods).PlanAsync(700, October, 2, table, CancellationToken.None, snapshot);
+        var only = Assert.Single(ScanOctober(plan!, table, snapshot), m => m.ColumnCode != "Volume");
+
+        Assert.Equal("Land_Measure_QuantLiquid_M10", only.ColumnCode);
+        Assert.Equal(Domain.Enums.ValidationSeverity.Error, only.Severity);
     }
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)]

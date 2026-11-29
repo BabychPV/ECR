@@ -150,6 +150,107 @@ public sealed class SubmitBlockedMessageOrderTests(SqlServerFixture sql)
         Assert.Equal(requiredColumn.Code, (string?)type.GetProperty("ColumnCode")!.GetValue(only));
     }
 
+    /// <summary>
+    /// ✎ P-1129-MONTHWARN (рішення людини 29.11): виведена вимога, знайдена через МІСЯЧНИЙ розв'язувач річної розкладки (скрипт
+    /// читає <c>QTY</c>, у таблиці — <c>QTY_M01</c> місяця періоду), — лише Warn: подання з порожньою коміркою НЕ дає 422.
+    /// Контроль: та сама колонка, яку скрипт читає ТОЧНИМ кодом (<c>QTY_M01</c>) на версії з правилами, — Block, 422.
+    /// </summary>
+    /// <remarks>Мутація (локально): <c>DerivedSeverity</c> без гілки <c>monthResolved</c> — «base» червоний (422).</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-578")]
+    [InlineData("base", false)]
+    [InlineData("exact", true)]
+    public async Task MonthWarn_місячний_вхід_річної_розкладки_не_блокує_подання_точний_блокує(string read, bool blocks)
+    {
+        var arranged = await ArrangeAsync();
+        var firstSpec = arranged.Tables.Single(t => t.TableDefId == arranged.Document.TableDefId);
+        var month = (byte)(arranged.PeriodKey.Value % 100);
+        var monthColumn = firstSpec.Columns.OrderBy(c => c.Ordinal).Skip(1).First();
+        var monthCode = $"QTY_M{month:00}";
+        var doc = arranged with
+        {
+            Tables =
+            [
+                .. arranged.Tables.Select(t => t with
+                {
+                    Columns =
+                    [
+                        .. t.Columns.Select(c => c.Id == monthColumn.Id
+                            ? c with { Required = false, Code = monthCode, Month = month }
+                            : c with { Required = false }),
+                    ],
+                }),
+            ],
+        };
+        var first = doc.Tables.Single(t => t.TableDefId == doc.Document.TableDefId);
+        var started = first.Rows.OrderBy(r => r.Id).First();
+        var inputColumn = first.Columns.OrderBy(c => c.Ordinal).First();
+
+        await using (var db = CreateContext())
+        {
+            await new NormalizedCellStore(db).ApplyAsync(
+                new CellChangeSet(
+                    doc.Document.TableInstanceId,
+                    [new CellRecord(new CellAddress(doc.PeriodKey, started.Id, inputColumn.Id), first.TableDefId, new CellValueData { ValueNumeric = 5m })],
+                    [], [], UserId, IsLateEdit: false),
+                CancellationToken.None);
+        }
+
+        await using var context = CreateContext();
+        var submit = BuildSubmit(context, doc, DerivedRequiredInputs(first.TableDefId, read == "base" ? "QTY" : monthCode));
+        if (!blocks)
+        {
+            // Жодного 422 з ECR-CALC-0437: вимога місячного входу — лише попередження.
+            var error = await Record.ExceptionAsync(() => submit.HandleAsync(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value, CancellationToken.None));
+            Assert.False(
+                error is BusinessRuleException rule && Equals(rule.Details?["messageKey"], "err.ECR-SUB-4221.validationBlocked"),
+                $"подання заблоковано: {error}");
+            return;
+        }
+
+        var blocked = await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            submit.HandleAsync(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value, CancellationToken.None));
+        Assert.Equal("err.ECR-SUB-4221.validationBlocked", blocked.Details?["messageKey"]);
+        var only = Assert.Single(Assert.IsAssignableFrom<System.Collections.IEnumerable>(blocked.Details?["messages"]).Cast<object>());
+        Assert.Equal("ECR-CALC-0437", (string?)only.GetType().GetProperty("RuleCode")!.GetValue(only));
+        Assert.Equal(monthCode, (string?)only.GetType().GetProperty("ColumnCode")!.GetValue(only));
+    }
+
+    /// <summary>Сканер над версією-скриптом із правилом, без заведених вимог: виведена вимога — з поля <paramref name="readField"/>.</summary>
+    private static Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner DerivedRequiredInputs(int tableDefId, string readField)
+    {
+        const int MethodologyId = 4_578;
+        var at = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        var version = new Ecr.Domain.Entities.Calculations.MethodologyVersion(
+            MethodologyId, "1.0", CalculationLevel.Configuration, 1, at, MethodologyEngine.Script);
+        IReadOnlyList<Ecr.Domain.Entities.Calculations.MethodologyRule> rules = [version.AddRule(EcrCode.Create("all"), "{}", 100)];
+        version.Publish(publishedByUserId: 2, "monthwarn", new DateOnly(2026, 1, 1), testsPassed: true, at);
+
+        var store = Substitute.For<IMethodologyStore>();
+        store.GetMethodologyIdsBoundToTableAsync(tableDefId, Arg.Any<CancellationToken>()).Returns(new List<int> { MethodologyId });
+        store.GetMethodologyIdsBoundPerTableAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+             .Returns(call => (IReadOnlyDictionary<int, IReadOnlyList<int>>)call.Arg<IReadOnlyCollection<int>>()
+                 .ToDictionary(id => id, id => (IReadOnlyList<int>)(id == tableDefId ? [MethodologyId] : [])));
+        store.GetMethodologyIdsBoundToTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+             .Returns(new List<int> { MethodologyId });
+        store.GetPublishedVersionsOfAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+             .Returns(new List<Ecr.Domain.Entities.Calculations.MethodologyVersion> { version });
+        store.GetRulesOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(rules);
+        store.GetRequiredInputsOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+             .Returns(new List<Ecr.Domain.Entities.Calculations.MethodologyRequiredInput>());
+        store.GetReadFieldsOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+             .Returns(new List<MethodologyReadFieldInfo> { new(version.Id, "", false), new(version.Id, readField, false) });
+        store.GetVersionLabelsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+             .Returns(new Dictionary<int, MethodologyVersionLabel> { [version.Id] = new(version.Id, "MW_TEST", "1.0") });
+
+        var periods = Substitute.For<IPeriodStore>();
+        periods.FindPeriodBoundsAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+               .Returns(new PeriodBounds(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31)));
+        return new Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner(store, periods);
+    }
+
     /// <summary>Сканер вимог над методологією з однією вимогою Block на <paramref name="columnId"/> таблиці <paramref name="tableDefId"/>.</summary>
     private static Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner RequiredInputs(int tableDefId, int columnId)
     {
@@ -307,7 +408,7 @@ public sealed class SubmitBlockedMessageOrderTests(SqlServerFixture sql)
         methodologies.GetMethodologyIdsBoundToTableAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
                      .Returns(new List<int>());
         methodologies.GetMethodologyIdsBoundToTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-                     .Returns(requiredInputs is null ? new List<int>() : new List<int> { 4_577 });
+                     .Returns(requiredInputs is null ? new List<int>() : new List<int> { 4_577, 4_578 });
         methodologies.GetCalculationFreshnessAsync(
                          Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
                      .Returns(new CalculationFreshness(null, null));
@@ -381,6 +482,11 @@ public sealed class SubmitBlockedMessageOrderTests(SqlServerFixture sql)
                 var column = new ColumnDef(spec.TableDefId, EcrCode.Create(columnSpec.Code), Name("Col"), columnSpec.Ordinal, CellDataType.Decimal);
                 SetId(column, columnSpec.Id);
                 column.SetRequired(columnSpec.Required);
+                if (columnSpec.Month is { } month)
+                {
+                    column.SetMonth(true, month);
+                }
+
                 table.AddColumn(column);
                 columnsById[column.Id] = column;
             }
@@ -421,7 +527,7 @@ public sealed class SubmitBlockedMessageOrderTests(SqlServerFixture sql)
     private EcrDbContext CreateContext()
         => new(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
 
-    private sealed record ColumnSpec(int Id, string Code, int Ordinal, bool Required);
+    private sealed record ColumnSpec(int Id, string Code, int Ordinal, bool Required, byte? Month = null);
 
     private sealed record RowSpec(long Id, string Key);
 

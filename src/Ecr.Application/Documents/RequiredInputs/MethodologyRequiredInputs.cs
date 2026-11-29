@@ -435,9 +435,10 @@ public sealed class MethodologyRequiredInputs(
 
         // ✎ D-578 (рішення людини 26.11): вимоги, ВИВЕДЕНІ з полів, які читає скрипт версії (лише коли викликач передав
         // таблицю: перелік при відкритті, «Перевірити», подання; ворота PATCH їх не мають — збереження комірки не блокується).
+        var monthResolved = new HashSet<(int Version, int Column)>();
         var derived = derivedFor is null
             ? new Dictionary<int, IReadOnlyList<int>>()
-            : await DerivedColumnsAsync(withRules, derivedFor, ct, derivedMonth, snapshot).ConfigureAwait(false);
+            : await DerivedColumnsAsync(withRules, derivedFor, ct, derivedMonth, snapshot, monthResolved).ConfigureAwait(false);
 
         var gated = withRules.Where(id => inputsByVersion[id].Any() || derived.ContainsKey(id)).ToHashSet();
         if (gated.Count == 0)
@@ -505,7 +506,7 @@ public sealed class MethodologyRequiredInputs(
                     // версій виведена вимога лише ПОПЕРЕДЖАЄ; Block — коли застосовність рядка задають правила.
                     .Select(c => new LocalizedRequiredInput(
                         c, c, true,
-                        scriptWithoutRules.Contains(version.Id) ? RequiredInputSeverity.Warn : RequiredInputSeverity.Block,
+                        DerivedSeverity(scriptWithoutRules.Contains(version.Id), monthResolved.Contains((version.Id, c))),
                         null, Derived: true)),
             ];
 
@@ -524,6 +525,14 @@ public sealed class MethodologyRequiredInputs(
     }
 
     /// <summary>
+    /// Рівень ВИВЕДЕНОЇ вимоги (D-578) — одне місце: скрипт без правил відбору — Warn (огляд H3); ✎ P-1129-MONTHWARN (рішення
+    /// людини 29.11): поле, знайдене через місячний розв'язувач річної розкладки (<c>&lt;основа&gt;_Mnn</c> / <c>cfg.MonthInputAlias</c>),
+    /// — теж лише Warn (амбра «Fill in» + Issues, подання НЕ блокує); решта — Block.
+    /// </summary>
+    internal static RequiredInputSeverity DerivedSeverity(bool scriptWithoutRules, bool monthResolved)
+        => scriptWithoutRules || monthResolved ? RequiredInputSeverity.Warn : RequiredInputSeverity.Block;
+
+    /// <summary>
     /// ✎ D-578: колонки таблиці <paramref name="table"/>, які читає скрипт кожної версії (за кодом поля), — одним зверненням на
     /// всі версії. Версія без запису (скрипт не дозаписано), з маркером «читає будь-що» (<c>*</c> — скрипт не скомпілювався)
     /// чи без полів — без виведених вимог (лише перелік методолога). Поля за ІНШИЙ місяць і поля інших таблиць — поза межами
@@ -539,9 +548,11 @@ public sealed class MethodologyRequiredInputs(
     /// <c>null</c> — лише точний код (як доти).
     /// </param>
     /// <param name="snapshot">Знімок версії шаблону (псевдоніми місячних входів); <c>null</c> — лише правило суфікса.</param>
+    /// <param name="monthResolved">✎ P-1129-MONTHWARN: сюди додаються (версія, колонка), знайдені ЛИШЕ через місячний розв'язувач (точне
+    /// читання тієї самої колонки тією самою версією — не місячне).</param>
     internal async Task<Dictionary<int, IReadOnlyList<int>>> DerivedColumnsAsync(
         IReadOnlyCollection<int> versionIds, TableDef table, CancellationToken ct,
-        int? month = null, TemplateVersionSnapshot? snapshot = null)
+        int? month = null, TemplateVersionSnapshot? snapshot = null, ISet<(int Version, int Column)>? monthResolved = null)
     {
         var result = new Dictionary<int, IReadOnlyList<int>>();
         if (versionIds.Count == 0)
@@ -559,10 +570,10 @@ public sealed class MethodologyRequiredInputs(
             .Where(c => !c.IsDeleted && !c.IsComputed && !c.IsReadOnly && !formulaColumns.Contains(c.Id))
             .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        int? ColumnOf(string code)
+        (int? Id, bool ByMonth) ColumnOf(string code)
             => inputColumns.TryGetValue(code, out var exact)
-                ? exact.Id
-                : month is { } m ? MonthInputColumns.Resolve(snapshot, table.Id, code, m, inputColumns)?.Id : null;
+                ? (exact.Id, false)
+                : (month is { } m ? MonthInputColumns.Resolve(snapshot, table.Id, code, m, inputColumns)?.Id : null, true);
         foreach (var version in (await MemoAsync("reads", versionIds, () => methodologies.GetReadFieldsOfVersionsAsync(versionIds, ct), NarrowReads).ConfigureAwait(false))
                      .GroupBy(f => f.MethodologyVersionId))
         {
@@ -571,13 +582,17 @@ public sealed class MethodologyRequiredInputs(
                 continue;
             }
 
-            var columns = version
+            var found = version
                 .Where(f => f.FieldCode.Length > 0 && !f.OtherMonths)
                 .Select(f => ColumnOf(f.FieldCode))
-                .OfType<int>()
-                .Distinct()
-                .Order()
+                .Where(f => f.Id is not null)
                 .ToList();
+            var columns = found.Select(f => f.Id!.Value).Distinct().Order().ToList();
+            var exactIds = found.Where(f => !f.ByMonth).Select(f => f.Id!.Value).ToHashSet();
+            foreach (var byMonth in found.Where(f => f.ByMonth && !exactIds.Contains(f.Id!.Value)))
+            {
+                monthResolved?.Add((version.Key, byMonth.Id!.Value));
+            }
             if (columns.Count > 0)
             {
                 result[version.Key] = columns;
