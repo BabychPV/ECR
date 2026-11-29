@@ -23,6 +23,7 @@ import { RegistryDraftPanel, type SaveRegistryDraftBody } from '@/features/regis
 import { CompositionEditorLink } from '@/features/registries/rc816/CompositionEditorLink';
 import { getRegistryHierarchy } from '@/features/registries/tree/treeApi';
 import { RegistryUsagePanel } from '@/features/registries/RegistryUsage';
+import { RegistryDeletionPanel } from '@/features/registries/deletion/RegistryDeletionPanel';
 import {
   buildSaveRequest,
   draftLevelEdits,
@@ -297,6 +298,7 @@ export function RegistryConstructorPage(): JSX.Element {
   // тож лишається за самим правом.
   const mayView = can(session.data, 'Registry.EditDefinition');
   const mayEdit = mayView && session.data?.isSimulation !== true;
+  const mayDelete = can(session.data, 'Registry.Delete') && session.data?.isSimulation !== true;
   const ready =
     rules.every(isComplete) &&
     newFields.every((field) => isFieldComplete(field, entryCount === 0)) &&
@@ -505,6 +507,10 @@ export function RegistryConstructorPage(): JSX.Element {
                 </Tabs.Panel>
               )}
             </Tabs>
+
+            {/* ✎ 29.11 (P-1129-REGDEL): архів і остаточне видалення — лише `Registry.Delete` і не під симуляцією
+                (сервер відхиляє кожен не-GET під симуляцією). */}
+            {mayDelete && <RegistryDeletionPanel code={loaded.code} />}
           </>
         )}
       </AsyncBoundary>
