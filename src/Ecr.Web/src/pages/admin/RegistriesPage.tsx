@@ -17,6 +17,7 @@ import { RegistriesList } from '@/features/registries/list/RegistriesList';
 import { RegistryExportButton } from '@/features/registries/export/RegistryExportButton';
 import { EntryUsageButton } from '@/features/registries/rc814/EntryUsageButton';
 import { SourceKindSwitch } from '@/features/registries/SourceKindSwitch';
+import { ArchivedRegistriesList } from '@/features/registries/deletion/ArchivedRegistriesList';
 import { todayDateOnly } from '@/shared/format';
 import { localized } from '@/shared/i18n/localized';
 import { can, useSession } from '@/shared/session/useSession';
@@ -576,6 +577,9 @@ function RegistryOverview(): JSX.Element {
         onClose={() => setCreating(false)}
         onCreated={setCode}
       />
+
+      {/* ✎ 29.11 (P-1129-REGDEL): архівованих немає в переліку вище — повернути чи видалити їх можна лише звідси. */}
+      {can(session.data, 'Registry.Delete') && !simulation && <ArchivedRegistriesList />}
     </>
   );
 }
