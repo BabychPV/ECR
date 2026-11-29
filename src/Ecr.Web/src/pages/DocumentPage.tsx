@@ -7,6 +7,7 @@ import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantin
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshTableStatus } from '@/features/documents/tableStatusKey';
+import '@/features/documents/docHeadRow.css';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { problemText } from '@/shared/ui/problemText';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -1311,6 +1312,19 @@ export function DocumentPage(): JSX.Element {
         />
       </Suspense>
 
+      {unreadableValidation !== null && (
+        <ErrorAlert
+          error={unreadableValidation}
+          onRetry={() => {
+            void lastValidation.refetch();
+          }}
+        />
+      )}
+
+      {/* ✎ integ-ux-inspector-textsize-required AC-4 (людина 29.11: «тут змістити на одну строку з issues»): згорнута шапка
+          документа — ліворуч, «N on this sheet · M in document · Discussion · History» — праворуч, в ОДНОМУ рядку, без
+          окремого порожнього рядка; розгорнута шапка займає рядок цілком; на вузькому екрані — перенос (`docHeadRow.css`). */}
+      <div className="ecr-doc-headrow" data-doc-headrow="">
       <Suspense fallback={null}>
         <DocumentHeaderPanel
           documentId={documentId}
@@ -1349,16 +1363,9 @@ export function DocumentPage(): JSX.Element {
           `data`), і ховати його заради банера означало б втратити відомі
           зауваження. Тоді на екрані обидва — «ось що ми знали» і «оновити не
           вдалося», а не одне замість одного. */}
-      {unreadableValidation !== null && (
-        <ErrorAlert
-          error={unreadableValidation}
-          onRetry={() => {
-            void lastValidation.refetch();
-          }}
-        />
-      )}
+      {/* ⚠ Банер «зауваження прочитати не вдалося» — тепер НАД рядком шапки й кнопок Issues (✎ AC-4), той самий предмет.
 
-      {/* ⚠ Панель — ПІД заголовком і НАД вкладками: зауваження стосуються
+          ⚠ Панель — ПІД заголовком і НАД вкладками: зауваження стосуються
           документа за період цілком, а не активного аркуша, і сховати їх під
           вкладку означало б показувати їх лише тому, хто вгадав, куди
           дивитися.
@@ -1436,6 +1443,7 @@ export function DocumentPage(): JSX.Element {
           }}
         />
       </Suspense>
+      </div>
 
       <Suspense fallback={null}>
         <TableChatHost

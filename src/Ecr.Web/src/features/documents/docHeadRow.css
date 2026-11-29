@@ -1,0 +1,24 @@
+/*
+ * ✎ integ-ux-inspector-textsize-required AC-4: згорнута шапка документа і кнопки «Issues · Discussion · History» — один
+ * рядок (шапка ліворуч, кнопки праворуч). Розгорнута шапка займає рядок цілком (кнопки — над нею праворуч не лізуть, а
+ * переносяться під неї); вузьке вікно — перенос без накладання.
+ */
+.ecr-doc-headrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+}
+
+.ecr-doc-headrow > [data-testid='document-header-panel'] {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.ecr-doc-headrow > [data-testid='document-header-panel'][data-expanded='true'] {
+  flex-basis: 100%;
+}
+
+.ecr-doc-headrow > [data-inspector-triggers] {
+  margin-inline-start: auto;
+}
