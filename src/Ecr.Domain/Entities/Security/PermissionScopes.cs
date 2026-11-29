@@ -38,6 +38,7 @@ public static class PermissionScopes
         "Registry.EditData",
         "Registry.EditDefinition",
         "Registry.Publish",
+        "Registry.Delete", // ✎ 29.11 (P-1129-REGDEL): архів і остаточне видалення довідника — довідник спільний для всіх проєктів
         "Permit.EditType",
         "Permit.PublishType",
         "Uom.EditCatalog",

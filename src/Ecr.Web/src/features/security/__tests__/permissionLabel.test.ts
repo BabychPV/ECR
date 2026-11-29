@@ -115,8 +115,10 @@ describe('Сід покриває ВЕСЬ каталог прав (U-11)', () =
   // seed/features/GAS-composition.sql). Разом 51 − 4 + 2 = 49 (зведення пачки b12).
   // ✎ 2026-11-25: 50-те — `Project.DeleteWithData` (видалення проєкту з даними; назви ru/kz/en —
   // seed/features/PURGE-project-with-data.sql).
-  it('у каталозі 50 прав — рівно стільки колонок і має матриця', () => {
-    expect(codes.size).toBe(50);
+  // ✎ 2026-11-29: 51-ше — `Registry.Delete` (архів і остаточне видалення довідника, P-1129-REGDEL; назви ru/kz/en —
+  // seed/features/REG-delete.sql).
+  it('у каталозі 51 право — рівно стільки колонок і має матриця', () => {
+    expect(codes.size).toBe(51);
   });
 
   it('кожне право має назву в каталозі рядків', () => {

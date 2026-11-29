@@ -655,6 +655,8 @@ try {
             'GasComposition.View', 'GasComposition.Edit',
             # ✎ 25.11: видалення проєкту з даними — e2e projectPurge.spec (проєкт-жертва створюється тестом). Лише тестова роль.
             'Project.DeleteWithData',
+            # ✎ 29.11: архів і видалення довідника — e2e registryDelete.spec (довідник-жертва створюється тестом). Лише тестова роль.
+            'Registry.Delete',
             'Project.Manage', 'Period.Configure', 'Period.Reopen',
             # ✎ P44: `Calculation.EditFormula` — `resizableModal.spec` заводить методологію з чернеткою й відкриває
             # вікно формули. Лише тестова роль стенда; ролі продукту не змінюються.

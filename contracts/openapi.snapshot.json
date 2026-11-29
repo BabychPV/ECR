@@ -1740,6 +1740,30 @@
         ],
         "type": "object"
       },
+      "ArchivedRegistryDto": {
+        "description": "Архівований довідник у переліку.",
+        "properties": {
+          "code": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Довідник.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Назва."
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "nameL10n"
+        ],
+        "type": "object"
+      },
       "AssignGroupRoleRequest": {
         "description": "Тіло призначення ролі групі.",
         "properties": {
@@ -22054,6 +22078,30 @@
         ],
         "type": "object"
       },
+      "PurgeRegistryRequest": {
+        "description": "Тіло остаточного видалення довідника.",
+        "properties": {
+          "code": {
+            "description": "Код довідника, набраний людиною (точний збіг, з урахуванням регістру).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "description": "Причина (обов'язкова; іде в журнал безпеки).",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "reason"
+        ],
+        "type": "object"
+      },
       "RawCollectionStatus": {
         "description": "Стан збору сутності.",
         "properties": {
@@ -22657,6 +22705,22 @@
           "NotVisible"
         ]
       },
+      "RegistryArchiveRequest": {
+        "description": "Тіло архівування чи повернення довідника.",
+        "properties": {
+          "reason": {
+            "description": "Причина (обов'язкова; іде в журнал безпеки).",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "RegistryBatchItemDto": {
         "description": "Один рядок пакета.",
         "properties": {
@@ -23252,6 +23316,182 @@
         },
         "required": [
           "definitionVersion"
+        ],
+        "type": "object"
+      },
+      "RegistryDeletionBlocker": {
+        "description": "Посилання на довідник, яке не дає архівувати чи видалити його.",
+        "properties": {
+          "count": {
+            "description": "Скільки рядків (стеля — 1000, для переліку досить).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "Вид (`templateColumn`, `headerField`, `registryField`, `registryUse`,\n            `methodologyScript`, `expression`, `sourceBinding`, `externalSource`, `externalKey`,\n            `permit`, `documentData`, `methodology`, `registryLink`, `system`, `foreignKey`).",
+            "type": "string"
+          },
+          "location": {
+            "description": "Де саме: `схема.таблиця.стовпець`, методологія з версією тощо.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "location",
+          "count"
+        ],
+        "type": "object"
+      },
+      "RegistryDeletionCounts": {
+        "description": "Власні рядки довідника — те, що зникне при видаленні.",
+        "properties": {
+          "drafts": {
+            "description": "Чернетка опису (0 або 1).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "entries": {
+            "description": "Записи.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "entryKeys": {
+            "description": "Рядки ключів записів.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "entryLinks": {
+            "description": "Зв'язки M:N між записами довідника.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "fields": {
+            "description": "Поля опису.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "grants": {
+            "description": "Гранти/заборони ролей на цей довідник.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "historyRows": {
+            "description": "Рядки історії записів і значень (лишаються в темпоральній історії).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "importProfiles": {
+            "description": "Профілі імпорту.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "keyDefs": {
+            "description": "Ключі опису.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "levels": {
+            "description": "Рівні ієрархії.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "registryUses": {
+            "description": "Ребра використання (власні правила, що читають довідники).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rules": {
+            "description": "Правила.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "values": {
+            "description": "Значення полів записів.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "values",
+          "entryKeys",
+          "entryLinks",
+          "fields",
+          "keyDefs",
+          "rules",
+          "levels",
+          "importProfiles",
+          "registryUses",
+          "grants",
+          "drafts",
+          "historyRows"
+        ],
+        "type": "object"
+      },
+      "RegistryDeletionPreviewDto": {
+        "description": "Попередній перегляд архівування й видалення довідника.",
+        "properties": {
+          "archiveBlocker": {
+            "description": "Ключ причини, чому не можна архівувати; `null` — можна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "blockers": {
+            "description": "Посилання, що не дають архівувати чи видалити (порожньо — немає).",
+            "items": {
+              "$ref": "#/components/schemas/RegistryDeletionBlocker"
+            },
+            "type": "array"
+          },
+          "code": {
+            "description": "Код (людина набирає його для остаточного видалення).",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RegistryDeletionCounts",
+            "description": "Власні рядки, що зникнуть при видаленні."
+          },
+          "isArchived": {
+            "description": "Довідник у архіві.",
+            "type": "boolean"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Назва."
+          },
+          "purgeBlocker": {
+            "description": "Ключ причини, чому не можна видалити остаточно; `null` — можна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "registryDefId": {
+            "description": "Довідник.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "restoreBlocker": {
+            "description": "Ключ причини, чому не можна повернути з архіву; `null` — можна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "registryDefId",
+          "code",
+          "nameL10n",
+          "isArchived",
+          "counts",
+          "blockers",
+          "archiveBlocker",
+          "restoreBlocker",
+          "purgeBlocker"
         ],
         "type": "object"
       },
@@ -66066,6 +66306,65 @@
         ]
       }
     },
+    "/api/v1/registries/archived": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ArchivedRegistryDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ArchivedRegistryDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ArchivedRegistryDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Архівовані довідники (їх немає в загальному переліку). Право `Registry.Delete`.",
+        "tags": [
+          "RegistryDeletion"
+        ]
+      }
+    },
     "/api/v1/registries/by-id/{id}": {
       "get": {
         "description": "⛔ S18: неіснуючий Id і довідник під забороною дають ОДНУ `404 ECR-REG-0404` (у відповіді лише переданий Id);\nбез права й без гранта - `403` однаково для існуючого й неіснуючого Id.",
@@ -66218,6 +66517,131 @@
         "summary": "Перемикає master-джерело <b>набору</b> довідників. Право `Integration.Manage`.",
         "tags": [
           "Registries"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/archive": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Код довідника.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Крок 1: архівує невикористаний довідник — зникає з переліків вибору й редакторів, нові прив'язки відмовляють,\nдані й історія лишаються. Причина обов'язкова (`422 ECR-REG-0422`); відмова `409 ECR-REG-0409`:\n`registryAlreadyArchived`, `registrySystem`, `registryInUse`. Подія безпеки `RegistryArchived`.",
+        "tags": [
+          "RegistryDeletion"
         ]
       }
     },
@@ -66774,6 +67198,87 @@
         "summary": "Публікує чернетку опису. Право `Registry.Publish` (`BE-24`).",
         "tags": [
           "Registries"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/deletion-preview": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Код довідника.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDeletionPreviewDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDeletionPreviewDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDeletionPreviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Попередній перегляд архівування й видалення: власні рядки довідника (записи, значення, ключі, зв'язки, поля,\nправила, чернетка, історія) і посилання, що заважають (колонки шаблонів будь-якої версії, поля шапки, поля інших\nдовідників, ребра використання, скрипти методологій за компільованими кодами, вирази, зв'язки документа-джерела,\nзовнішні джерела й ключі, дозволи, дані документів, системні довідники). Право `Registry.Delete`.",
+        "tags": [
+          "RegistryDeletion"
         ]
       }
     },
@@ -69096,6 +69601,131 @@
         ]
       }
     },
+    "/api/v1/registries/{code}/purge": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Код довідника.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeRegistryRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeRegistryRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeRegistryRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Крок 2: видаляє АРХІВОВАНИЙ невикористаний довідник остаточно — незворотно. Тіло — набраний код (точний збіг) і\nпричина (`422 ECR-REG-0422`: `purgeCodeMismatch`, `deletionReasonRequired`). Блокери перевіряються\nзнову в транзакції видалення; відмова `409 ECR-REG-0409`: `registryNotArchived`, `registrySystem`,\n`registryInUse`, `registryChangedDuringPurge`. Історія темпоральних таблиць і журнали лишаються.\nПодія безпеки `RegistryDeleted`.",
+        "tags": [
+          "RegistryDeletion"
+        ]
+      }
+    },
     "/api/v1/registries/{code}/recalculate-impacted": {
       "post": {
         "description": "⚠ `202`: рахує черга, а не запит. Один `jobId` на набір; стан — GET /api/v1/jobs/{jobId}.",
@@ -69216,6 +69846,131 @@
         "summary": "Ставить перерахунок зачеплених документів у чергу. Права `Calculation.Recalculate` у проєкті\nкожного документа і доступ до довідника.",
         "tags": [
           "RegistryImpact"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Код довідника.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Повертає довідник з архіву. Причина обов'язкова; відмова `409`: `registryNotArchived`,\n`registrySystem`. Подія безпеки `RegistryRestored`.",
+        "tags": [
+          "RegistryDeletion"
         ]
       }
     },
@@ -82099,6 +82854,9 @@
     },
     {
       "name": "RegistryDefinitionTools"
+    },
+    {
+      "name": "RegistryDeletion"
     },
     {
       "name": "RegistryExternalKeys"
