@@ -91,6 +91,9 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         ["dic.RegistryEntry.ParentEntryId"] = "r.RegistryDefId = @id",
         ["dic.RegistryEntry.LevelId"] = "r.RegistryDefId = @id",
         ["dic.RegistryEntryKey.RegistryEntryId"] = "1 = 1",
+        // ✎ R3 AC-7: зовнішні ключі ВЛАСНИХ записів (лишок синку після перемикання на Local) видаляються разом із записами;
+        // довідник, що синхронізується зараз (SourceKind ≠ Local), і так системний — відмова.
+        ["dic.RegistryExternalKey.RegistryEntryId"] = "1 = 1",
         ["dic.RegistryEntryKey.RegistryKeyDefId"] = "1 = 1",
         ["dic.RegistryValue.RegistryEntryId"] = "1 = 1",
         ["dic.RegistryValue.RegistryFieldDefId"] = "1 = 1",
@@ -214,6 +217,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
                 DELETE FROM cfg.RegistryUse
                  WHERE SourceKind = 2 AND SourceId IN (SELECT x.Id FROM cfg.RegistryRuleDef AS x WHERE x.RegistryDefId = @id);
                 DELETE FROM dic.RegistryEntryKey WHERE RegistryEntryId IN {Entries};
+                DELETE FROM dic.RegistryExternalKey WHERE RegistryEntryId IN {Entries};
                 DELETE FROM dic.RegistryEntryLink WHERE LeftEntryId IN {Entries} OR RightEntryId IN {Entries};
                 DELETE FROM dic.RegistryValue WHERE RegistryEntryId IN {Entries};
                 DELETE FROM dic.RegistryEntry WHERE RegistryDefId = @id;
@@ -317,9 +321,12 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
             var owned = Owned.TryGetValue(column.Key, out var condition) ? condition : "1 = 0";
 
             // ⚠ Таблиці конфігурації — під HOLDLOCK у транзакції видалення: нове посилання (колонка шаблону, ребро,
-            // правило) чекає кінця транзакції й бачить, що довідника вже немає. Дані документів (doc/arc) без
-            // діапазонних замків: їх пише лише Lookup-колонка, а та сама є блокером.
-            var hint = lockForChange && column.Schema is "cfg" or "calc" or "ext" or "sec"
+            // правило) чекає кінця транзакції й бачить, що довідника вже немає. Дані документів і розрахунків
+            // (doc/arc/calc) без діапазонних замків (✎ R3 AC-6): серіалізований скан великих таблиць розрахунків
+            // (calc.CalculationStep на live ~46 ГБ, індексу на SubstanceEntryId немає) ескалював би до табличного S-замка
+            // й зупинив би запис розрахунків до коміту. Під RCSI читання тут замків не бере; посилання з FK
+            // (MethodologySubstance/Constant) нова вставка під час видалення валить на 547 → 409, відкат.
+            var hint = lockForChange && column.Schema is "cfg" or "ext" or "sec"
                 ? " WITH (HOLDLOCK)"
                 : string.Empty;
 

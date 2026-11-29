@@ -590,6 +590,139 @@ public sealed class RegistryDeletionApiTests(SqlServerFixture sql)
         Assert.True(await check.RegistryFieldDefs.AnyAsync(f => f.RegistryDefId == owner.Id && f.RefRegistryDefId == target.Id).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// ✎ R3 AC-6: остаточне видалення НЕ тримає жодного замка на таблицях <c>calc.*</c>/<c>arc.*</c> (раніше — HOLDLOCK на
+    /// скані <c>SubstanceEntryId</c> без індексу: на live ескалація до табличного S-замка й зупинка запису розрахунків).
+    /// </summary>
+    /// <remarks>
+    /// Детерміновано: тест тримає X-замок рядка гранту на довідник (<c>sec.ResourceGrant</c>), який видалення прибирає
+    /// ПІСЛЯ всіх сканів; поки видалення чекає на цей рядок, його сесія показує в <c>sys.dm_tran_locks</c> усі взяті
+    /// замки. Мутація: повернути <c>"calc"</c> у перелік схем під HOLDLOCK — на calc.* з'являються замки, червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Видалення_не_тримає_замків_на_таблицях_розрахунків()
+    {
+        var target = await AddRegistryAsync("RK", entries: 1).ConfigureAwait(true);
+        var user = await AddUserAsync(RegistryDeletionHandler.Permission).ConfigureAwait(true);
+        long grantId;
+        await using (var db = Context())
+        {
+            var roleId = await db.RoleAssignments.Where(a => a.UserId == user.Id).Select(a => a.RoleId).FirstAsync().ConfigureAwait(true);
+            grantId = (await db.Database.SqlQuery<long>($"""
+                INSERT INTO sec.ResourceGrant (RoleId, ResourceKind, ResourceId, [Level], IsDeny)
+                OUTPUT CAST(INSERTED.Id AS bigint) AS Value
+                VALUES ({roleId}, 4, {target.Id}, 1, 0)
+                """).ToListAsync().ConfigureAwait(true)).Single();
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, user.Name).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NoContent, (await ActAsync(client, target.Code, "archive", "x").ConfigureAwait(true)).StatusCode);
+
+        await using var holder = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+        await holder.OpenAsync().ConfigureAwait(true);
+        await using var tx = (Microsoft.Data.SqlClient.SqlTransaction)await holder.BeginTransactionAsync().ConfigureAwait(true);
+        await ExecAsync(holder, tx, $"UPDATE sec.ResourceGrant SET [Level] = [Level] WHERE Id = {grantId.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(true);
+
+        var purge = PurgeAsync(client, target.Code, target.Code, "lock test");
+
+        int? purgeSession = null;
+        var deadline = DateTime.UtcNow.AddSeconds(120);
+        while (purgeSession is null)
+        {
+            Assert.False(purge.IsCompleted, "видалення завершилось, не дійшовши до рядка гранту");
+            Assert.True(DateTime.UtcNow < deadline, $"видалення не дійшло до рядка гранту: {app.ErrorsText}");
+            purgeSession = await WaitingSessionAsync().ConfigureAwait(true);
+            if (purgeSession is null)
+            {
+                await Task.WhenAny(purge, Task.Delay(50)).ConfigureAwait(true);
+            }
+        }
+
+        var calcLocks = await CalcLocksAsync(purgeSession.Value).ConfigureAwait(true);
+        await tx.RollbackAsync().ConfigureAwait(true);
+
+        var response = await purge.ConfigureAwait(true);
+        Assert.True(response.StatusCode == HttpStatusCode.NoContent, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+        Assert.True(calcLocks.Count == 0, "замки видалення на calc/arc: " + string.Join("; ", calcLocks));
+
+        async Task<int?> WaitingSessionAsync()
+        {
+            await using var probe = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+            await probe.OpenAsync().ConfigureAwait(false);
+            await using var command = probe.CreateCommand();
+            command.CommandText = """
+                SELECT TOP (1) l.request_session_id FROM sys.dm_tran_locks AS l
+                  JOIN sys.partitions AS p ON p.hobt_id = l.resource_associated_entity_id
+                 WHERE l.resource_database_id = DB_ID() AND l.request_status = N'WAIT'
+                   AND p.object_id = OBJECT_ID(N'sec.ResourceGrant')
+                """;
+            var value = await command.ExecuteScalarAsync().ConfigureAwait(false);
+            return value is null or DBNull ? null : Convert.ToInt32(value, CultureInfo.InvariantCulture);
+        }
+
+        async Task<List<string>> CalcLocksAsync(int session)
+        {
+            await using var probe = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+            await probe.OpenAsync().ConfigureAwait(false);
+            await using var command = probe.CreateCommand();
+            command.CommandText = $"""
+                SELECT l.resource_type + N' ' + l.request_mode + N' ' + OBJECT_SCHEMA_NAME(o.object_id) + N'.' + OBJECT_NAME(o.object_id)
+                  FROM sys.dm_tran_locks AS l
+                  CROSS APPLY (SELECT CASE WHEN l.resource_type = N'OBJECT' THEN CAST(l.resource_associated_entity_id AS int)
+                                           ELSE (SELECT TOP (1) p.object_id FROM sys.partitions AS p WHERE p.hobt_id = l.resource_associated_entity_id) END AS object_id) AS o
+                 WHERE l.resource_database_id = DB_ID() AND l.request_session_id = {session.ToString(CultureInfo.InvariantCulture)}
+                   AND l.resource_type IN (N'OBJECT', N'KEY', N'PAGE', N'RID', N'HOBT')
+                   AND OBJECT_SCHEMA_NAME(o.object_id) IN (N'calc', N'arc')
+                """;
+            var result = new List<string>();
+            await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+            while (await reader.ReadAsync().ConfigureAwait(false))
+            {
+                result.Add(reader.GetString(0));
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// ✎ R3 AC-7: зовнішній ключ ВЛАСНОГО запису (лишок синку після перемикання на Local) — не блокер, видаляється разом
+    /// із записом.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Зовнішній_ключ_власного_запису_видаляється_разом_із_довідником()
+    {
+        var target = await AddRegistryAsync("RE", entries: 1).ConfigureAwait(true);
+        var user = await AddUserAsync(RegistryDeletionHandler.Permission).ConfigureAwait(true);
+        var sourceCode = $"RDS{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
+        var sourceName = """{"en":"t"}""";
+        await using (var db = Context())
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO ext.DataSource (Code, NameL10n, Transport, Endpoint, SecretName) VALUES ({sourceCode}, {sourceName}, 0, N'x', N'x');
+                INSERT INTO dic.RegistryExternalKey (RegistryEntryId, DataSourceId, ExternalId)
+                SELECT {target.EntryIds[0]}, d.Id, N'EXT-1' FROM ext.DataSource AS d WHERE d.Code = {sourceCode};
+                """).ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, user.Name).ConfigureAwait(true);
+        Assert.Empty((await PreviewAsync(client, target.Code, app).ConfigureAwait(true)).GetProperty("blockers").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NoContent, (await ActAsync(client, target.Code, "archive", "x").ConfigureAwait(true)).StatusCode);
+        var purge = await PurgeAsync(client, target.Code, target.Code, "x").ConfigureAwait(true);
+        Assert.True(purge.StatusCode == HttpStatusCode.NoContent, $"{purge.StatusCode}: {await purge.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+
+        await using var check = Context();
+        Assert.Equal(0, (await check.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM dic.RegistryExternalKey WHERE RegistryEntryId = {target.EntryIds[0]}").ToListAsync().ConfigureAwait(true)).Single());
+        Assert.False(await check.RegistryDefs.AnyAsync(d => d.Id == target.Id).ConfigureAwait(true));
+        await check.Database.ExecuteSqlAsync($"DELETE FROM ext.DataSource WHERE Code = {sourceCode}").ConfigureAwait(true);
+    }
+
     /// <summary>Довідник-власник з одним ключовим полем <c>VAL</c> (без ключа опис не зберігається).</summary>
     private async Task<(TestRegistry Registry, int KeyFieldId)> AddKeyedOwnerAsync(string prefix)
     {
