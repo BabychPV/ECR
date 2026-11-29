@@ -188,6 +188,7 @@ public static class DependencyInjection
         services.AddScoped<GetDocumentHandler>();
         services.AddScoped<Documents.CalcStatus.DocumentStaleMonths>();               // D-577 (L3)
         services.AddScoped<Documents.CalcStatus.GetDocumentCalcStatusHandler>();      // D-577 (L3)
+        services.AddScoped<Ports.IRowExclusion, Calculations.RowExclusion.RowExclusionProvider>(); // R3 F1
         services.AddScoped<Documents.RequiredInputs.RequiredInputsScanner>();         // D-577 (L6)
         services.AddScoped<Documents.RequiredInputs.GetRequiredInputsHandler>();      // D-577 (L6)
         services.AddScoped<GetTableSliceHandler>();

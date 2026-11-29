@@ -74,7 +74,7 @@ public sealed class MethodologyResolverRowDefaultTests
                 new Dictionary<int, IReadOnlyList<int>> { [table.Id] = [status.Id] }));
 
         var resolver = new MethodologyResolver(
-            store, cells, rows, columnMapper: null, rowActivity: activity,
+            store, cells, rows, columnMapper: null, rowExclusion: new Ecr.Application.Calculations.RowExclusion.RowExclusionProvider(store, activity),
             defaults: new ColumnDefaultValues(metadata, registries));
 
         var outcome = await resolver.MatchRowsDetailedAsync(71, InstanceId, CancellationToken.None);

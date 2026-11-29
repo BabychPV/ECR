@@ -1,0 +1,302 @@
+// src/Ecr.Application/Calculations/RowExclusion/RowExclusionProvider.cs
+using System.Collections.Concurrent;
+using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
+using Ecr.Scripting;
+
+namespace Ecr.Application.Calculations.RowExclusion;
+
+/// <summary>
+/// ✎ R3 F1: реалізація <see cref="IRowExclusion"/> — одне місце, де вирішується «рядок не рахується»: версія-скрипт —
+/// речення скрипта (<see cref="ScriptRowActivity"/>, та сама функція, що в прогоні), legacy-версія — прапорець
+/// <c>Methodology.RowActivityFilter</c> (D-425) через <see cref="IRowActivityFilterSource"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Правило — раз на (версія шаблону, таблиця, версія методології) на час області (scoped); розбір тексту скрипта — раз на
+/// (версія, хеш тексту) на процес. Коди таблиці й колонок — зі знімка версії шаблону (<see cref="IMetadataCache"/>), Id записів
+/// <c>entry()</c> — через <see cref="IRegistryStore"/> без урахування регістру кодів (як <c>ScriptRuntime.EntryKey</c>).
+/// </para>
+/// <para>
+/// ⚠ Версія-скрипт без тексту, без речень для цієї таблиці або без знімка/довідників — <see cref="RowExclusionRule.None"/>
+/// (рядок рахується), як і відсутній <c>active when</c> (<c>Match.cs</c>: «нікого не виключає»).
+/// </para>
+/// </remarks>
+/// <param name="methodologies">Сховище методологій (текст і рушій версії).</param>
+/// <param name="legacy">Прапорці D-425 legacy-версій; <c>null</c> — фільтра немає.</param>
+/// <param name="metadata">Знімки версій шаблону; <c>null</c> — скрипти не перевіряються (лише тести без шаблону).</param>
+/// <param name="registries">Записи довідників для <c>entry()</c>.</param>
+/// <param name="templates">Коди шаблонів (речення <c>rows from Шаблон.Таблиця</c>).</param>
+public sealed class RowExclusionProvider(
+    IMethodologyStore methodologies,
+    IRowActivityFilterSource? legacy = null,
+    IMetadataCache? metadata = null,
+    IRegistryStore? registries = null,
+    IScriptRuntimeStore? templates = null) : IRowExclusion
+{
+    private const int MaxParsedScripts = 4096;
+
+    private static readonly ConcurrentDictionary<(int VersionId, string Hash), IReadOnlyList<RowsClause>> Parsed = new();
+
+    private readonly ConcurrentDictionary<(int TemplateVersionId, int TableDefId, int VersionId), RowExclusionRule> _rules = new();
+    private readonly ConcurrentDictionary<int, MethodologyScript?> _scripts = new();
+    private readonly ConcurrentDictionary<string, string?> _entries = new(StringComparer.Ordinal);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
+        int templateVersionId, int tableDefId, IReadOnlyCollection<RowExclusionVersion> versions, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(versions);
+
+        var result = new Dictionary<int, RowExclusionRule>();
+        var legacyVersions = new List<RowExclusionVersion>();
+        foreach (var version in versions.DistinctBy(v => v.MethodologyVersionId))
+        {
+            var key = (templateVersionId, tableDefId, version.MethodologyVersionId);
+            if (_rules.TryGetValue(key, out var known))
+            {
+                result[version.MethodologyVersionId] = known;
+                continue;
+            }
+
+            if (version.Engine == MethodologyEngine.Formulas)
+            {
+                legacyVersions.Add(version);
+                continue;
+            }
+
+            var script = await ScriptAsync(version.MethodologyVersionId, ct).ConfigureAwait(false);
+            if (script is null || script.Engine != MethodologyEngine.Script)
+            {
+                if (version.Engine == MethodologyEngine.Script)
+                {
+                    result[version.MethodologyVersionId] = _rules.GetOrAdd(key, RowExclusionRule.None);
+                }
+                else
+                {
+                    legacyVersions.Add(version);
+                }
+
+                continue;
+            }
+
+            var rule = await ScriptRuleAsync(version.MethodologyVersionId, script, templateVersionId, tableDefId, ct)
+                .ConfigureAwait(false);
+            result[version.MethodologyVersionId] = _rules.GetOrAdd(key, rule);
+        }
+
+        if (legacyVersions.Count > 0)
+        {
+            await LegacyRulesAsync(templateVersionId, tableDefId, legacyVersions, result, ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    private async Task LegacyRulesAsync(
+        int templateVersionId, int tableDefId, List<RowExclusionVersion> versions, Dictionary<int, RowExclusionRule> result,
+        CancellationToken ct)
+    {
+        void Put(RowExclusionVersion version, RowActivityFilterResolution? resolution)
+            => result[version.MethodologyVersionId] = _rules.GetOrAdd(
+                (templateVersionId, tableDefId, version.MethodologyVersionId),
+                resolution is null ? RowExclusionRule.None : new LegacyRowActivityRule(resolution, tableDefId));
+
+        if (legacy is null)
+        {
+            foreach (var version in versions)
+            {
+                Put(version, null);
+            }
+
+            return;
+        }
+
+        // Методологію знаємо — прапорці одним читанням (як доти в обов'язкових входах); ні — за версією (як доти в прогоні).
+        var byMethodology = versions.Where(v => v.MethodologyId > 0).ToList();
+        if (byMethodology.Count > 0)
+        {
+            var resolved = await legacy
+                .ResolveForMethodologiesAsync([.. byMethodology.Select(v => v.MethodologyId).Distinct()], [tableDefId], ct)
+                .ConfigureAwait(false);
+            foreach (var version in byMethodology)
+            {
+                Put(version, resolved.GetValueOrDefault(version.MethodologyId));
+            }
+        }
+
+        foreach (var version in versions.Where(v => v.MethodologyId <= 0))
+        {
+            Put(version, await legacy.ResolveForVersionAsync(version.MethodologyVersionId, [tableDefId], ct).ConfigureAwait(false));
+        }
+    }
+
+    private async Task<MethodologyScript?> ScriptAsync(int versionId, CancellationToken ct)
+    {
+        if (_scripts.TryGetValue(versionId, out var known))
+        {
+            return known;
+        }
+
+        var script = await methodologies.GetScriptAsync(versionId, ct).ConfigureAwait(false);
+        _scripts[versionId] = script;
+        return script;
+    }
+
+    private async Task<RowExclusionRule> ScriptRuleAsync(
+        int versionId, MethodologyScript script, int templateVersionId, int tableDefId, CancellationToken ct)
+    {
+        if (metadata is null)
+        {
+            return RowExclusionRule.None;
+        }
+
+        var rows = Parse(versionId, script);
+        if (rows.Count == 0)
+        {
+            return RowExclusionRule.None;
+        }
+
+        var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
+        var table = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == tableDefId);
+        if (table is null)
+        {
+            return RowExclusionRule.None;
+        }
+
+        string? templateCode = null;
+        if (templates is not null && rows.Any(c => c.Tables.Any(t => t.TemplateCode is not null)))
+        {
+            var codes = await templates.GetTemplateCodesAsync([templateVersionId], ct).ConfigureAwait(false);
+            templateCode = codes.GetValueOrDefault(templateVersionId);
+        }
+
+        var clauses = ScriptRowActivity.ClausesFor(rows, table.Code, templateCode);
+        if (clauses.Count == 0)
+        {
+            return RowExclusionRule.None;
+        }
+
+        var entries = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var entry in ScriptRowActivity.EntriesOf(clauses))
+        {
+            var key = EntryKey(entry.RegistryCode, entry.EntryCode);
+            if (!entries.ContainsKey(key))
+            {
+                entries[key] = await EntryIdTextAsync(entry.RegistryCode, entry.EntryCode, ct).ConfigureAwait(false);
+            }
+        }
+
+        var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var column in table.Columns.Where(c => !c.IsDeleted))
+        {
+            columns.TryAdd(column.Code, column.Id);
+        }
+
+        return new ScriptRowActivityRule(clauses, columns, entries);
+    }
+
+    private async Task<string?> EntryIdTextAsync(string registryCode, string entryCode, CancellationToken ct)
+    {
+        var key = EntryKey(registryCode, entryCode);
+        if (_entries.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        string? text = null;
+        if (registries is not null
+            && await registries.FindDefinitionAsync(registryCode, ct).ConfigureAwait(false) is { } definition
+            && await registries.FindEntryByCodeAsync(definition.Id, entryCode, ct).ConfigureAwait(false) is { } found)
+        {
+            text = found.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        _entries[key] = text;
+        return text;
+    }
+
+    /// <summary>Ключ запису без регістру — той самий, що <c>ScriptRuntime.EntryKey</c> (статуси «Running»/«RUNNING» — одне).</summary>
+    internal static string EntryKey(string registryCode, string entryCode)
+        => registryCode.ToUpperInvariant() + "\u0001" + entryCode.ToUpperInvariant();
+
+    private static IReadOnlyList<RowsClause> Parse(int versionId, MethodologyScript script)
+    {
+        var hash = Convert.ToHexString(script.Hash ?? ScriptCompiler.Hash(script.Text));
+        if (Parsed.TryGetValue((versionId, hash), out var known))
+        {
+            return known;
+        }
+
+        // ⚠ Семантичні діагностики (напр. імпорт без резолвера) скрипт не скасовують — речення rows будуються «як є».
+        var compiled = ScriptCompiler.Compile(script.Text, new ScriptCompileOptions(script.NumericMode, script.IsLibrary)).Script;
+        IReadOnlyList<RowsClause> rows = compiled?.Rows ?? [];
+        if (Parsed.Count >= MaxParsedScripts)
+        {
+            Parsed.Clear();
+        }
+
+        Parsed[(versionId, hash)] = rows;
+        return rows;
+    }
+
+    /// <summary>Правило версії-скрипта: речення таблиці над значеннями рядка за <c>ColumnDefId</c>.</summary>
+    private sealed class ScriptRowActivityRule : RowExclusionRule
+    {
+        private readonly IReadOnlyList<RowsClause> _clauses;
+        private readonly Dictionary<string, int> _columns;
+        private readonly Dictionary<string, string?> _entries;
+
+        public ScriptRowActivityRule(
+            IReadOnlyList<RowsClause> clauses, Dictionary<string, int> columns, Dictionary<string, string?> entries)
+        {
+            _clauses = clauses;
+            _columns = columns;
+            _entries = entries;
+            HasActivity = clauses.Any(c => c.Active is not null);
+            ColumnIds = [.. clauses
+                .SelectMany(c => ScriptRowActivity.ColumnsOf(c.Where).Concat(ScriptRowActivity.ColumnsOf(c.Active)))
+                .Select(code => columns.TryGetValue(code, out var id) ? id : 0)
+                .Where(id => id != 0)
+                .Distinct()];
+        }
+
+        public override bool HasActivity { get; }
+
+        public override IReadOnlyList<int> ColumnIds { get; }
+
+        public override RowExclusionOutcome Classify(Func<int, string?> valueOf)
+        {
+            ArgumentNullException.ThrowIfNull(valueOf);
+            return ScriptRowActivity.Classify(
+                _clauses,
+                code => _columns.TryGetValue(code, out var id) ? valueOf(id) : null,
+                (registry, entry) => _entries.GetValueOrDefault(EntryKey(registry, entry)));
+        }
+    }
+
+    /// <summary>Правило legacy-версії: прапорець контейнера D-425, колонки статусу таблиці за довідником.</summary>
+    private sealed class LegacyRowActivityRule(RowActivityFilterResolution resolution, int tableDefId) : RowExclusionRule
+    {
+        private readonly IReadOnlyList<int> _columns = resolution.ColumnsOf(tableDefId);
+
+        public override bool HasActivity => _columns.Count > 0;
+
+        public override bool IsInert => _columns.Count == 0;
+
+        public override IReadOnlyList<int> ColumnIds => _columns;
+
+        public override RowExclusionOutcome Classify(Func<int, string?> valueOf)
+        {
+            ArgumentNullException.ThrowIfNull(valueOf);
+            if (_columns.Count == 0 || resolution.Admits(tableDefId, valueOf))
+            {
+                return RowExclusionOutcome.Included;
+            }
+
+            return _columns.Any(c => valueOf(c) is null)
+                ? RowExclusionOutcome.ExcludedEmpty
+                : RowExclusionOutcome.ExcludedInactive;
+        }
+    }
+}
