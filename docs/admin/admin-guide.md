@@ -28,6 +28,7 @@
 | `Viewer` | `Document.View`, `Registry.View`, `Calculation.View`, `Report.ViewRegulatory`, `Report.Export` |
 | `Auditor` | `Document.View`, `Registry.View`, `Calculation.View`, `Template.View`, `Integration.View`, `Report.ViewRegulatory`, `Report.ViewSnapshot` (без `Report.Export`), `Security.ViewAudit`, `System.ViewHealth` |
 | `ReportViewer` | `Report.ViewRegulatory`, `Report.ViewSnapshot`, `Report.Export` (секція `SEC:RPT` сіду). Без ресурсного гранта Read на проєкт не бачить нічого. Стартова сторінка — «Report snapshots» (без `Document.View` перелік документів недоступний); перелік проєктів для вибору (`GET /api/v1/projects`) віддається і за `Report.ViewRegulatory` (FP-1) |
+| `RegistryDeleter` | ✎ 29.11 (P-1129-REGDEL-ROLE): «Видалення довідників» — `Registry.Delete`, `Registry.View` (секція `REG:delete-role` у `00-prelude.sql`). Архівує, повертає з архіву й остаточно видаляє невикористаний довідник (Configure → Registries → довідник → «Archive and delete»). `Registry.EditDefinition` не має: опис довідника не змінює. Адміністратор видає роль будь-якому користувачу на `/admin/users` |
 | `BootstrapAdministrator` | лише `Security.ManageUsers`, `Security.ManageRoles` |
 
 ⛔ Шаблонні роздачі сіду фільтруються `WHERE p.IsDangerous = 0` у самому `MERGE`.
@@ -89,6 +90,7 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | `Registry.EditData` | | записи довідників | SysAdm |
 | `Registry.EditDefinition` | | структура довідника (конструктор) | SysAdm |
 | `Registry.Publish` | | публікація довідника | SysAdm |
+| `Registry.Delete` | | ✎ 29.11: архів (зворотний) і остаточне видалення невикористаного архівованого довідника — набраний код і причина, події `RegistryArchived`/`RegistryRestored`/`RegistryDeleted` у журналі безпеки; глобальне | RegistryDeleter, SysAdm |
 | `Document.View` | | перегляд документів | TemplateAdm, PeriodAdm, DataEntry, Approver, Viewer, Auditor, SysAdm |
 | `Document.Create` | | створення документа | DataEntry, SysAdm |
 | `Document.Delete` | | видалення документа | SysAdm |
@@ -261,6 +263,7 @@ Known limitations (не цього циклу): (а) заборона, дода�
 |---|---|---|---|
 | Шаблони форм | `/admin/templates` | `Template.Edit` | `Template.Publish` |
 | Довідники | `/admin/registries` | `Registry.EditData`, `Registry.EditDefinition` | `Registry.Publish` |
+| Архів і видалення довідника | `/admin/registries/{code}/definition` (панель «Archive and delete»), архівовані — внизу `/admin/registries` | — | `Registry.Delete` |
 | Методики | `/admin/methodologies` | `Calculation.Edit*` | `Calculation.Publish` (небезп.) |
 | Вирази | `/admin/expressions` | `Calculation.EditFormula` | — |
 | Одиниці | `/admin/units` | `Uom.EditCatalog` | — |

@@ -341,7 +341,12 @@ public sealed class RegistryDeletionApiTests(SqlServerFixture sql)
     /// ✎ 29.11 (AC-4, P-1129-REGDEL-ROLE): вбудована роль <c>RegistryDeleter</c> — рівно <c>Registry.Delete</c> і
     /// <c>Registry.View</c>; її носій (без SystemAdministrator) архівує й видаляє, носій <c>TemplateAdministrator</c> — 403.
     /// </summary>
-    /// <remarks>Мутація: прибрати <c>Registry.Delete</c> з роздачі ролі в <c>REG-delete.sql</c> — червоніє.</remarks>
+    /// <remarks>
+    /// ⚠ Пари прав ролі спершу знімаються й сід проганяється заново: MERGE … WHEN NOT MATCHED не прибирає пару, яку сід
+    /// перестав видавати, тож без цього тест перевіряв би стару базу, а не сід. Мутації (локально): у
+    /// <c>00-prelude.sql</c>, секція <c>REG:delete-role</c>, (a) лишити лише <c>Registry.View</c>; (b) додати
+    /// <c>Registry.EditDefinition</c> — червоніє цей тест.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -353,6 +358,14 @@ public sealed class RegistryDeletionApiTests(SqlServerFixture sql)
 
         await using (var db = Context())
         {
+            await db.Database.ExecuteSqlAsync($"""
+                DELETE rp FROM sec.RolePermission AS rp
+                  JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+                 WHERE r.Code = N'RegistryDeleter'
+                """).ConfigureAwait(true);
+            db.Database.SetCommandTimeout(300);
+            await new SeedRunner(db).RunAsync(CancellationToken.None).ConfigureAwait(true);
+
             var rights = await db.Database.SqlQuery<string>($"""
                 SELECT rp.PermissionCode AS Value FROM sec.RolePermission AS rp
                   JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
@@ -391,6 +404,225 @@ public sealed class RegistryDeletionApiTests(SqlServerFixture sql)
         db.RoleAssignments.Add(new RoleAssignment(roleId, user.Id, null));
         await db.SaveChangesAsync().ConfigureAwait(false);
         return userName;
+    }
+
+    /// <summary>
+    /// ✎ 29.11 (R3 №1): поле-посилання ІНШОГО довідника (<c>RefRegistryDefId</c>, без зовнішнього ключа) — публікація
+    /// опису, що прочитала ціль активною, але пише під час її видалення, не лишає висячого посилання.
+    /// </summary>
+    /// <remarks>
+    /// Детерміновано, як <see cref="Прив_язка_колонки_під_час_видалення_довідника_чекає_замка_і_дає_422"/>.
+    /// Мутація: у <c>SaveRegistryDefinitionHandler</c> не брати <c>IRegistryBindingLock</c> — публікація проходить (200),
+    /// а після коміту «видалення» лишається поле на неіснуючий довідник — червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Поле_посилання_довідника_під_час_видалення_цілі_чекає_замка_і_дає_422()
+    {
+        var target = await AddRegistryAsync("RF", entries: 0).ConfigureAwait(true);
+        var (owner, keyFieldId) = await AddKeyedOwnerAsync("RW").ConfigureAwait(true);
+        var user = await AddUserAsync("Registry.View", "Registry.EditDefinition", "Registry.Publish").ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, user.Name).ConfigureAwait(true);
+        var url = new Uri($"/api/v1/registries/{owner.Code}/definition", UriKind.Relative);
+        var version = await RegistryDefinitionHttpExtensions.ReadVersionAsync(client, url).ConfigureAwait(true);
+
+        await using var purge = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+        await purge.OpenAsync().ConfigureAwait(true);
+        await using var tx = (Microsoft.Data.SqlClient.SqlTransaction)await purge.BeginTransactionAsync().ConfigureAwait(true);
+        await ExecAsync(purge, tx, """
+            DECLARE @r int;
+            EXEC @r = sys.sp_getapplock @Resource = N'ecr.registry-deletion', @LockMode = N'Exclusive', @LockOwner = N'Transaction';
+            IF @r < 0 THROW 51000, N'lock', 1;
+            """).ConfigureAwait(true);
+
+        var publish = client.PutDefinitionAsync(url, WithReference(keyFieldId, target.Id, "race test"), version);
+
+        // ⚠ Подія, а не пауза: або публікація стала в чергу на замок, або (без замка) вже завершилась.
+        var deadline = DateTime.UtcNow.AddSeconds(120);
+        while (!publish.IsCompleted && await WaitingOnDeletionLockAsync().ConfigureAwait(true) == 0)
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"публікація не дійшла до замка: {app.ErrorsText}");
+            await Task.WhenAny(publish, Task.Delay(50)).ConfigureAwait(true);
+        }
+
+        await ExecAsync(purge, tx, $"""
+            DELETE FROM cfg.RegistryFieldDef WHERE RegistryDefId = {target.Id.ToString(CultureInfo.InvariantCulture)};
+            DELETE FROM cfg.RegistryDef WHERE Id = {target.Id.ToString(CultureInfo.InvariantCulture)};
+            """).ConfigureAwait(true);
+        await tx.CommitAsync().ConfigureAwait(true);
+
+        await AssertProblemAsync(await publish.ConfigureAwait(true), HttpStatusCode.UnprocessableEntity, "err.ECR-REG-0422.lookupTargetUnknown", app).ConfigureAwait(true);
+
+        await using var check = Context();
+        Assert.False(
+            await check.RegistryFieldDefs.AnyAsync(f => f.RefRegistryDefId == target.Id).ConfigureAwait(true),
+            "висяче поле-посилання на видалений довідник");
+    }
+
+    /// <summary>R3 №1: нове поле-посилання на АРХІВОВАНИЙ довідник — 422 (нова прив'язка до архіву відмовляє).</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Поле_посилання_на_архівований_довідник_422()
+    {
+        var target = await AddRegistryAsync("RA", entries: 0).ConfigureAwait(true);
+        var (owner, keyFieldId) = await AddKeyedOwnerAsync("RV").ConfigureAwait(true);
+        var user = await AddUserAsync("Registry.View", "Registry.EditDefinition", "Registry.Publish").ConfigureAwait(true);
+        await using (var db = Context())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.RegistryDef SET IsActive = 0 WHERE Id = {target.Id}").ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, user.Name).ConfigureAwait(true);
+        var response = await client.PutDefinitionAsync(
+            new Uri($"/api/v1/registries/{owner.Code}/definition", UriKind.Relative),
+            WithReference(keyFieldId, target.Id, "archived target")).ConfigureAwait(true);
+
+        await AssertProblemAsync(response, HttpStatusCode.UnprocessableEntity, "err.ECR-REG-0422.lookupTargetUnknown", app).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// ✎ 29.11 (R3 №2): сторож каталогу — кожен стовпець, що посилається на довідник (FK або ім'я <c>*RegistryDefId</c> /
+    /// <c>*EntryId</c>), відомий і класифікований. Новий стовпець червонить тест: перевір, чи він «свій»
+    /// (<c>RegistryDeletionStore.Owned</c>), який у нього вид блокера (<c>KindOf</c>), і додай його сюди.
+    /// </summary>
+    /// <remarks>Мутація: повернути шаблон імені <c>%RegistryEntryId</c> замість <c>%EntryId</c> — зникають
+    /// <c>SubstanceEntryId</c> розрахунків і архіву, тест червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Каталог_стовпців_посилань_збігається_з_переліком()
+    {
+        string[] expected =
+        [
+            "arc.CalculationResult.SubstanceEntryId", "arc.CalculationStep.SubstanceEntryId", "arc.CellPermitPart.RegistryEntryId",
+            "arc.CellValue.ValueRegistryEntryId", "calc.CalculationResult.SubstanceEntryId", "calc.CalculationStep.SubstanceEntryId",
+            "calc.MethodologyConstant.SubstanceEntryId", "calc.MethodologySubstance.SubstanceEntryId", "cfg.ColumnDef.LookupRegistryDefId",
+            "cfg.DocumentSourceBinding.RegistryDefId", "cfg.HeaderFieldDef.LookupRegistryDefId", "cfg.PermitFieldMeta.ListRegistryDefId",
+            "cfg.PermitFieldMeta.RegistryFieldDefId", "cfg.PermitGroup.RegistryDefId", "cfg.PermitTypeDef.HeaderRegistryDefId",
+            "cfg.PermitTypeTable.RegistryDefId", "cfg.RegistryDefinitionDraft.RegistryDefId", "cfg.RegistryFieldDef.LevelId",
+            "cfg.RegistryFieldDef.RefRegistryDefId", "cfg.RegistryFieldDef.RegistryDefId", "cfg.RegistryImportProfile.RegistryDefId",
+            "cfg.RegistryKeyDef.RegistryDefId", "cfg.RegistryKeyField.RegistryFieldDefId", "cfg.RegistryKeyField.RegistryKeyDefId",
+            "cfg.RegistryLevelDef.RegistryDefId", "cfg.RegistryRuleDef.RegistryDefId", "cfg.RegistryUse.RegistryDefId",
+            "dic.RegistryEntry.LevelId", "dic.RegistryEntry.ParentEntryId", "dic.RegistryEntry.RegistryDefId",
+            "dic.RegistryEntryKey.RegistryEntryId", "dic.RegistryEntryKey.RegistryKeyDefId", "dic.RegistryEntryLink.LeftEntryId",
+            "dic.RegistryEntryLink.RightEntryId", "dic.RegistryExternalKey.RegistryEntryId", "dic.RegistryValue.RegistryEntryId",
+            "dic.RegistryValue.RegistryFieldDefId", "dic.RegistryValue.ValueRefEntryId", "doc.CellPermitPart.RegistryEntryId",
+            "doc.CellValue.ValueRegistryEntryId", "doc.DocumentHeaderValue.ValueRegistryEntryId", "doc.PermitSegment.RegistryEntryId",
+            "ext.EntityFieldMap.TargetRegistryFieldDefId", "ext.SourceEntity.RegistryDefId", "ext.SourceEventValueMap.RegistryEntryId",
+        ];
+
+        await using var db = Context();
+#pragma warning disable EF1002 // ⚠ Константа сховища, без вводу.
+        var actual = await db.Database
+            .SqlQueryRaw<string>($"SELECT DISTINCT q.[Schema] + N'.' + q.[Table] + N'.' + q.[Column] AS Value FROM ({RegistryDeletionStore.ReferenceColumnsSql}) AS q")
+            .ToListAsync().ConfigureAwait(true);
+#pragma warning restore EF1002
+
+        Assert.Equal(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// ✎ 29.11 (R3 №3): код довідника в налаштуванні системи чи зовнішніх налаштуваннях проєкту — блокер
+    /// (<c>expression</c>), архів 409.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Код_у_налаштуванні_системи_й_проєкту_блокує_архів()
+    {
+        var target = await AddRegistryAsync("RZ", entries: 0).ConfigureAwait(true);
+        var user = await AddUserAsync(RegistryDeletionHandler.Permission).ConfigureAwait(true);
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(columnCount: 1, rowCount: 1).ConfigureAwait(true);
+        var key = $"RegDelTest.{target.Code}";
+        var settings = $$"""{"regionRegistry":"{{target.Code}}"}""";
+        await using (var db = Context())
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO sys_ecr.SystemSetting ([Key], [Value], ModifiedAt) VALUES ({key}, {target.Code}, SYSUTCDATETIME());
+                UPDATE doc.Project SET ExternalSettingsJson = {settings} WHERE Id = {document.ProjectId};
+                """).ConfigureAwait(true);
+        }
+
+        try
+        {
+            using var app = new EcrApiFactory(sql);
+            using var client = await SignedInAsync(app, user.Name).ConfigureAwait(true);
+
+            var blockers = (await PreviewAsync(client, target.Code, app).ConfigureAwait(true)).GetProperty("blockers")
+                .EnumerateArray().Select(b => b.GetProperty("kind").GetString() + "|" + b.GetProperty("location").GetString()).ToList();
+            Assert.Contains($"expression|sys_ecr.SystemSetting {key}", blockers);
+            Assert.Contains(blockers, b => b.StartsWith("expression|project ", StringComparison.Ordinal) && b.EndsWith(" external settings", StringComparison.Ordinal));
+            await AssertProblemAsync(
+                await ActAsync(client, target.Code, "archive", "x").ConfigureAwait(true),
+                HttpStatusCode.Conflict, RegistryDeletionHandler.InUseKey, app).ConfigureAwait(true);
+        }
+        finally
+        {
+            await using var db = Context();
+            await db.Database.ExecuteSqlAsync($"DELETE FROM sys_ecr.SystemSetting WHERE [Key] = {key}").ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Позитивний контроль для двох тестів вище: те саме тіло на АКТИВНУ ціль без гонки — 200 і поле збережено.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Поле_посилання_на_активний_довідник_200()
+    {
+        var target = await AddRegistryAsync("RP", entries: 0).ConfigureAwait(true);
+        var (owner, keyFieldId) = await AddKeyedOwnerAsync("RQ").ConfigureAwait(true);
+        var user = await AddUserAsync("Registry.View", "Registry.EditDefinition", "Registry.Publish").ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, user.Name).ConfigureAwait(true);
+        var response = await client.PutDefinitionAsync(
+            new Uri($"/api/v1/registries/{owner.Code}/definition", UriKind.Relative),
+            WithReference(keyFieldId, target.Id, "active target")).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+
+        await using var check = Context();
+        Assert.True(await check.RegistryFieldDefs.AnyAsync(f => f.RegistryDefId == owner.Id && f.RefRegistryDefId == target.Id).ConfigureAwait(true));
+    }
+
+    /// <summary>Довідник-власник з одним ключовим полем <c>VAL</c> (без ключа опис не зберігається).</summary>
+    private async Task<(TestRegistry Registry, int KeyFieldId)> AddKeyedOwnerAsync(string prefix)
+    {
+        var owner = await AddRegistryAsync(prefix, entries: 0).ConfigureAwait(false);
+        await using var db = Context();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.RegistryFieldDef SET IsKey = 1 WHERE RegistryDefId = {owner.Id}").ConfigureAwait(false);
+        var keyFieldId = await db.RegistryFieldDefs.Where(f => f.RegistryDefId == owner.Id).Select(f => f.Id).SingleAsync().ConfigureAwait(false);
+        return (owner, keyFieldId);
+    }
+
+    /// <summary>Повний опис: наявне ключове поле + нове поле Lookup на <paramref name="targetId"/>.</summary>
+    private static object WithReference(int keyFieldId, int targetId, string reason) => new
+    {
+        fields = new object[]
+        {
+            new { id = (int?)keyFieldId, code = "VAL", nameL10n = new Dictionary<string, string> { ["en"] = "VAL" }, dataType = "String", ordinal = 1, isRequired = false, isKey = true, lookupRegistryDefId = (int?)null, unitId = (int?)null },
+            new { id = (int?)null, code = "REF", nameL10n = new Dictionary<string, string> { ["en"] = "REF" }, dataType = "Lookup", ordinal = 2, isRequired = false, isKey = false, lookupRegistryDefId = (int?)targetId, unitId = (int?)null },
+        },
+        rules = Array.Empty<object>(),
+        reason,
+    };
+
+    private async Task<int> WaitingOnDeletionLockAsync()
+    {
+        await using var probe = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+        await probe.OpenAsync().ConfigureAwait(false);
+        await using var command = probe.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FROM sys.dm_tran_locks
+             WHERE resource_type = N'APPLICATION' AND request_status = N'WAIT'
+               AND resource_database_id = DB_ID() AND resource_description LIKE N'%ecr.registry%'
+            """;
+        return (int)(await command.ExecuteScalarAsync().ConfigureAwait(false))!;
     }
 
     private static async Task ExecAsync(Microsoft.Data.SqlClient.SqlConnection connection, Microsoft.Data.SqlClient.SqlTransaction tx, string sqlText)
