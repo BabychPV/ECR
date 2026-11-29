@@ -337,7 +337,7 @@ public sealed class SeedTests(SqlServerFixture sql)
         // як робоча конфігурація і мовчки не працює — це той самий клас
         // дефекту, що й «робота, якої ніхто не робить».
         // ✎ 2026-09-29: дев'ята — `ReportViewer` (рішення людини, секція `SEC:RPT`).
-        // ✎ 2026-11-29: десята — `RegistryDeleter` (P-1129-REGDEL-ROLE, seed/features/REG-delete.sql).
+        // ✎ 2026-11-29: десята — `RegistryDeleter` (P-1129-REGDEL-ROLE, 00-prelude.sql, секція `REG:delete-role`).
         Assert.Equal(10, await ScalarAsync("""
             SELECT COUNT(DISTINCT rp.RoleId)
             FROM sec.RolePermission AS rp

@@ -100,7 +100,40 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
     };
 
     /// <summary>Стовпці, без яких перелік посилань неповний: їх відсутність у каталозі — відмова, а не «нуль посилань».</summary>
-    private static readonly string[] Sentinels = ["cfg.ColumnDef.LookupRegistryDefId", "dic.RegistryEntry.RegistryDefId", "cfg.HeaderFieldDef.LookupRegistryDefId"];
+    private static readonly string[] Sentinels =
+    [
+        "cfg.ColumnDef.LookupRegistryDefId", "dic.RegistryEntry.RegistryDefId", "cfg.HeaderFieldDef.LookupRegistryDefId",
+        "calc.CalculationResult.SubstanceEntryId", // R3 №2: стовпець запису без FK і без «Registry» в імені
+    ];
+
+    /// <summary>
+    /// Стовпці-посилання на довідник з каталогу бази (<c>Schema</c>, <c>Table</c>, <c>Column</c>, <c>Target</c>): кожен FK на
+    /// <c>cfg.RegistryDef</c>/поля/ключі/рівні/<c>dic.RegistryEntry</c>, плюс кожен стовпець <c>*RegistryDefId</c>
+    /// (ціль — довідник) і <c>*EntryId</c> (ціль — запис довідника; R3 №2: <c>SubstanceEntryId</c> розрахунків і архіву
+    /// ключа не мають) поза історією темпоральних таблиць і <c>aud.*</c>.
+    /// </summary>
+    /// <remarks>Сторож <c>RegistryDeletionApiTests.Каталог_стовпців_посилань_збігається_з_переліком</c> тримає перелік.</remarks>
+    public const string ReferenceColumnsSql = """
+        SELECT DISTINCT ps.name AS [Schema], pt.name AS [Table], pc.name AS [Column],
+               CASE rt.name WHEN N'RegistryDef' THEN N'def' WHEN N'RegistryEntry' THEN N'entry'
+                            WHEN N'RegistryFieldDef' THEN N'field' WHEN N'RegistryKeyDef' THEN N'key'
+                            ELSE N'level' END AS Target
+          FROM sys.foreign_key_columns AS fkc
+          JOIN sys.tables AS pt ON pt.object_id = fkc.parent_object_id
+          JOIN sys.schemas AS ps ON ps.schema_id = pt.schema_id
+          JOIN sys.columns AS pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
+          JOIN sys.tables AS rt ON rt.object_id = fkc.referenced_object_id
+          JOIN sys.schemas AS rs ON rs.schema_id = rt.schema_id
+         WHERE (rs.name = N'cfg' AND rt.name IN (N'RegistryDef', N'RegistryFieldDef', N'RegistryKeyDef', N'RegistryLevelDef'))
+            OR (rs.name = N'dic' AND rt.name = N'RegistryEntry')
+        UNION
+        SELECT s.name, t.name, c.name, CASE WHEN c.name LIKE N'%RegistryDefId' THEN N'def' ELSE N'entry' END
+          FROM sys.columns AS c
+          JOIN sys.tables AS t ON t.object_id = c.object_id
+          JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+         WHERE t.is_ms_shipped = 0 AND t.temporal_type <> 1 AND s.name <> N'aud'
+           AND (c.name LIKE N'%RegistryDefId' OR c.name LIKE N'%EntryId')
+        """;
 
     /// <inheritdoc />
     public async Task<RegistryDeletionFacts?> ReadFactsAsync(string code, bool lockForChange, CancellationToken ct)
@@ -252,27 +285,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
     /// <summary>Посилання з таблиць бази: кожен знайдений у каталозі стовпець мінус власні рядки довідника.</summary>
     private async Task<IReadOnlyList<RegistryDeletionBlocker>> ReferencesAsync(int id, bool lockForChange, CancellationToken ct)
     {
-        var columns = await db.Database.SqlQueryRaw<ReferenceColumn>("""
-            SELECT DISTINCT ps.name AS [Schema], pt.name AS [Table], pc.name AS [Column],
-                   CASE rt.name WHEN N'RegistryDef' THEN N'def' WHEN N'RegistryEntry' THEN N'entry'
-                                WHEN N'RegistryFieldDef' THEN N'field' WHEN N'RegistryKeyDef' THEN N'key'
-                                ELSE N'level' END AS Target
-              FROM sys.foreign_key_columns AS fkc
-              JOIN sys.tables AS pt ON pt.object_id = fkc.parent_object_id
-              JOIN sys.schemas AS ps ON ps.schema_id = pt.schema_id
-              JOIN sys.columns AS pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
-              JOIN sys.tables AS rt ON rt.object_id = fkc.referenced_object_id
-              JOIN sys.schemas AS rs ON rs.schema_id = rt.schema_id
-             WHERE (rs.name = N'cfg' AND rt.name IN (N'RegistryDef', N'RegistryFieldDef', N'RegistryKeyDef', N'RegistryLevelDef'))
-                OR (rs.name = N'dic' AND rt.name = N'RegistryEntry')
-            UNION
-            SELECT s.name, t.name, c.name, CASE WHEN c.name LIKE N'%RegistryDefId' THEN N'def' ELSE N'entry' END
-              FROM sys.columns AS c
-              JOIN sys.tables AS t ON t.object_id = c.object_id
-              JOIN sys.schemas AS s ON s.schema_id = t.schema_id
-             WHERE t.is_ms_shipped = 0 AND t.temporal_type <> 1 AND s.name <> N'aud'
-               AND (c.name LIKE N'%RegistryDefId' OR c.name LIKE N'%RegistryEntryId')
-            """).ToListAsync(ct).ConfigureAwait(false);
+        var columns = await db.Database.SqlQueryRaw<ReferenceColumn>(ReferenceColumnsSql).ToListAsync(ct).ConfigureAwait(false);
 
         var names = columns.Select(c => c.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = Sentinels.Where(s => !names.Contains(s)).ToList();
@@ -405,6 +418,33 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
             UNION ALL
             SELECT N'sec.RoleAssignment#' + CAST(a.Id AS nvarchar(20)) + N' scope', a.ScopeJson FROM sec.RoleAssignment AS a
              WHERE a.ScopeJson LIKE {like} OR a.ScopeJson LIKE {likeId}
+            UNION ALL
+            -- ✎ R3 №3: налаштування системи (напр. AirLimits `Default*Registry`), аргументи формул, тест-кейси методологій,
+            -- значення рядків за замовчуванням, фільтри залежностей формул, зовнішні налаштування проєкту.
+            SELECT N'sys_ecr.SystemSetting ' + s.[Key], s.[Value] FROM sys_ecr.SystemSetting AS s
+             WHERE s.[Value] LIKE {like} OR s.[Value] LIKE {likeId}
+            UNION ALL
+            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N'.' + f.Code + N' arguments', f.ArgumentsCsv
+              FROM calc.MethodologyFormula AS f
+              JOIN calc.MethodologyVersion AS v ON v.Id = f.MethodologyVersionId
+              JOIN calc.Methodology AS m ON m.Id = v.MethodologyId
+             WHERE f.ArgumentsCsv LIKE {like}
+            UNION ALL
+            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N' test case ' + c.Code,
+                   ISNULL(c.InputJson, N'') + N' ' + ISNULL(c.ExpectedJson, N'')
+              FROM calc.TestCase AS c
+              JOIN calc.MethodologyVersion AS v ON v.Id = c.MethodologyVersionId
+              JOIN calc.Methodology AS m ON m.Id = v.MethodologyId
+             WHERE c.InputJson LIKE {like} OR c.ExpectedJson LIKE {like} OR c.InputJson LIKE {likeId} OR c.ExpectedJson LIKE {likeId}
+            UNION ALL
+            SELECT N'cfg.RowDef#' + CAST(r.Id AS nvarchar(20)) + N' cell defaults', r.CellDefaultsJson FROM cfg.RowDef AS r
+             WHERE r.CellDefaultsJson LIKE {like} OR r.CellDefaultsJson LIKE {likeId}
+            UNION ALL
+            SELECT N'cfg.FormulaDependency#' + CAST(d.Id AS nvarchar(20)) + N' filter', d.FilterJson FROM cfg.FormulaDependency AS d
+             WHERE d.FilterJson LIKE {like} OR d.FilterJson LIKE {likeId}
+            UNION ALL
+            SELECT N'project ' + p.Code + N' external settings', p.ExternalSettingsJson FROM doc.Project AS p
+             WHERE p.ExternalSettingsJson LIKE {like} OR p.ExternalSettingsJson LIKE {likeId}
             """).ToListAsync(ct).ConfigureAwait(false);
 
         result.AddRange(rows
@@ -424,6 +464,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         "EXT.SOURCEENTITY" or "EXT.ENTITYFIELDMAP" or "EXT.SOURCEEVENTVALUEMAP" => "externalSource",
         "CFG.PERMITGROUP" or "CFG.PERMITTYPEDEF" or "CFG.PERMITTYPETABLE" or "CFG.PERMITFIELDMETA" => "permit",
         "CALC.METHODOLOGYSUBSTANCE" or "CALC.METHODOLOGYCONSTANT" => "methodology",
+        "CALC.CALCULATIONRESULT" or "CALC.CALCULATIONSTEP" => "documentData", // R3 №2: результати й траса розрахунків
         _ when schema is "doc" or "arc" => "documentData",
         _ when schema is "dic" => "registryLink",
         _ => "foreignKey",
