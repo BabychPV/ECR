@@ -23,6 +23,13 @@
 #   shard — `e2e-stand (shard k/M)`, паралельно, `fail-fast: false`;
 #   e2e   — АГРЕГАТ з незмінним ім'ям `e2e-stand (linux)` (за ним стежать спостерігач
 #           `cancel-when-closed`, сторожі й ruleset): зелений лише коли зелені `plan` і ВСІ шарди.
+# ✎ 2026-11-29 (слово людини «Чи дозволяєш foundation-зміну e2e-stand - так», лейн integ-e2e-reuse-green):
+# e2e ішов ДВІЧІ на той самий код — `workflow_dispatch` на SHA пачки і ще раз на PR `rc/*` → `main`
+# (~20-22 хв, 5 шардів, кожен раз). Тепер повний зелений прогін вручну (без `grep`) лишає артефакт
+# `e2e-green-<SHA перевіреного коміту>`, а PR НЕ ганяє шарди, якщо (1) head PR уже містить base
+# (behind_by = 0: дерево тестового злиття = дерево head), (2) для head SHA є такий артефакт від run
+# `e2e-stand` з `workflow_dispatch` на файлі з `main` і conclusion=success. Агрегат `e2e-stand (linux)`
+# тоді зелений з посиланням на той run. Будь-яка умова не виконана — повний прогін, як раніше.
 # Чому свій раннер, а не свої бази на одному: спецфайли міняють спільний документ стенда
 # (кожен повертає його у базову лінію в `afterAll`), а на одному раннері три стенди ще й
 # ділили б 2 ядра/7 ГБ — лише повільніші прогони. Об'єднання звітів не потрібне: артефакти
@@ -65,14 +72,61 @@ jobs:
       startsWith(github.base_ref, 'rc/')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # actions: read — лише щоб знайти зелений вердикт на тому ж SHA (артефакт і run); писати нічого не може.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      sha: ${{ steps.sha.outputs.sha }}
+      reuse: ${{ steps.reuse.outputs.reuse }}
+      from: ${{ steps.reuse.outputs.from }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || '' }}
           sparse-checkout: src/Ecr.Web/e2e/shard-plan.json
           sparse-checkout-cone-mode: false
+
+      # Коміт, який РЕАЛЬНО перевіряється: у `workflow_dispatch` `github.sha` — вершина гілки файла
+      # workflow (main), а не `inputs.ref`.
+      - name: Перевірений коміт
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Зелений e2e на цьому SHA вже є?
+        id: reuse
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          reuse=false
+          from=""
+          # Дерево тестового злиття = дерево head лише коли head уже містить base.
+          behind="$(gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" --jq .behind_by 2>/dev/null || echo "?")"
+          if [ "$behind" = "0" ]; then
+            run="$(gh api "repos/$REPO/actions/artifacts?name=e2e-green-$HEAD_SHA&per_page=10" \
+              --jq '[.artifacts[] | select(.expired == false) | .workflow_run.id] | first // empty' 2>/dev/null || true)"
+            if [ -n "$run" ]; then
+              meta="$(gh api "repos/$REPO/actions/runs/$run" \
+                --jq '[.name, .conclusion, .event, .head_branch] | join(" ")' 2>/dev/null || true)"
+              if [ "$meta" = "e2e-stand success workflow_dispatch main" ]; then
+                reuse=true
+                from="$run"
+              fi
+            fi
+          fi
+          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
+          echo "from=$from" >> "$GITHUB_OUTPUT"
+          {
+            echo "### e2e-stand: повторне використання вердикту"
+            echo "- head \`$HEAD_SHA\`, base \`$BASE_SHA\`, behind_by: $behind"
+            echo "- зелений run на цьому SHA: ${from:-немає} → шарди $([ "$reuse" = true ] && echo 'НЕ запускаються' || echo 'запускаються')"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Число шардів = 1 (шард 1 — решта) + кількість заявлених у плані. З `grep` — один шард.
       - name: Матриця шардів
@@ -93,6 +147,7 @@ jobs:
   shard:
     name: e2e-stand (shard ${{ matrix.shard }}/${{ matrix.count }})
     needs: plan
+    if: needs.plan.outputs.reuse != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:
@@ -287,16 +342,38 @@ jobs:
         env:
           PLAN: ${{ needs.plan.result }}
           SHARDS: ${{ needs.shard.result }}
+          REUSE: ${{ needs.plan.outputs.reuse }}
+          FROM: ${{ needs.plan.outputs.from }}
+          REPO: ${{ github.repository }}
         run: |
           {
             echo "### e2e-stand (linux): вердикт"
             echo "- plan: $PLAN"
             echo "- шарди: $SHARDS"
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PLAN" = "success" ] && [ "$REUSE" = "true" ] && [ -n "$FROM" ]; then
+            echo "- вердикт повторно використано: https://github.com/$REPO/actions/runs/$FROM" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "$PLAN" != "success" ] || [ "$SHARDS" != "success" ]; then
             echo "::error::e2e-stand: plan=$PLAN, шарди=$SHARDS - потрібні success/success."
             exit 1
           fi
+
+      # Зелений ПОВНИЙ прогін вручну лишає мітку для PR rc → main на тому ж SHA (див. шапку).
+      - name: Мітка зеленого повного прогону
+        if: github.event_name == 'workflow_dispatch' && inputs.grep == ''
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: echo "e2e-stand повний зелений на $SHA, run ${{ github.run_id }}" > e2e-green.txt
+
+      - name: Артефакт-мітка
+        if: github.event_name == 'workflow_dispatch' && inputs.grep == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-green-${{ needs.plan.outputs.sha }}
+          path: e2e-green.txt
+          retention-days: 14
 
   # ✎ 2026-10-13 (ретро #8): прогін без споживача. GitHub НЕ скасовує вже запущений
   # run, коли PR змержено/закрито, а e2e іде 23-38 хв. Тому паралельний легкий
