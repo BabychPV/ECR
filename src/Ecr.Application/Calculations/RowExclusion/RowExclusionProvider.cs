@@ -87,20 +87,20 @@ public sealed class RowExclusionProvider(
 
         if (legacyVersions.Count > 0)
         {
-            await LegacyRulesAsync(templateVersionId, tableDefId, legacyVersions, result, ct).ConfigureAwait(false);
+            await ContainerFilterRulesAsync(templateVersionId, tableDefId, legacyVersions, result, ct).ConfigureAwait(false);
         }
 
         return result;
     }
 
-    private async Task LegacyRulesAsync(
+    private async Task ContainerFilterRulesAsync(
         int templateVersionId, int tableDefId, List<RowExclusionVersion> versions, Dictionary<int, RowExclusionRule> result,
         CancellationToken ct)
     {
         void Put(RowExclusionVersion version, RowActivityFilterResolution? resolution)
             => result[version.MethodologyVersionId] = _rules.GetOrAdd(
                 (templateVersionId, tableDefId, version.MethodologyVersionId),
-                resolution is null ? RowExclusionRule.None : new LegacyRowActivityRule(resolution, tableDefId));
+                resolution is null ? RowExclusionRule.None : new ContainerFilterRule(resolution, tableDefId));
 
         if (legacy is null)
         {
@@ -276,7 +276,7 @@ public sealed class RowExclusionProvider(
     }
 
     /// <summary>Правило legacy-версії: прапорець контейнера D-425, колонки статусу таблиці за довідником.</summary>
-    private sealed class LegacyRowActivityRule(RowActivityFilterResolution resolution, int tableDefId) : RowExclusionRule
+    private sealed class ContainerFilterRule(RowActivityFilterResolution resolution, int tableDefId) : RowExclusionRule
     {
         private readonly IReadOnlyList<int> _columns = resolution.ColumnsOf(tableDefId);
 
