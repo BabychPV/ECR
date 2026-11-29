@@ -401,7 +401,8 @@ public sealed class SaveRegistryDefinitionHandler(
     Keys.RegistryKeyService keyService,
     Rules.RegistryRuleCompiler? ruleCompiler = null,
     IRegistryHierarchyStore? hierarchy = null,
-    FlaringRegistryLock? flaring = null)
+    FlaringRegistryLock? flaring = null,
+    IRegistryBindingLock? bindingLock = null)
 {
     // ⚠ `hierarchy` (типи вузлів НАЕ) — лише для прив'язки поля до рівня (`LevelCode`); контейнер підставляє його завжди.
     // ⚠ `ruleCompiler` (RT-17a) необов'язковий лише для тестів, що будують обробник руками: їхні
@@ -584,6 +585,15 @@ public sealed class SaveRegistryDefinitionHandler(
         var version = 0;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            // ✎ 29.11 (P-1129-REGDEL): спільний замок проти архівування/видалення — ПЕРШИМ, до блокування рядка опису, у тому
+            // самому порядку, що й видалення (замок → рядки): інакше правка опису й видалення того самого довідника могли б
+            // чекати одна одну. Результат (чи активний сам довідник) тут не потрібен — цілі посилань перевіряє
+            // `RequireUsableTargetAsync` під цим самим замком.
+            if (bindingLock is not null)
+            {
+                _ = await bindingLock.EnterBindAsync(definition.Id, innerCt).ConfigureAwait(false);
+            }
+
             if (await registries.LockDefinitionIsStaleAsync(definition.Id, definition.DefinitionVersion, innerCt)
                     .ConfigureAwait(false))
             {
@@ -1255,7 +1265,15 @@ public sealed class SaveRegistryDefinitionHandler(
             throw RegistryAccess.NotFound(id);
         }
 
-        if (await registries.FindDefinitionByIdAsync(id, ct).ConfigureAwait(false) is null)
+        if (await registries.FindDefinitionByIdAsync(id, ct).ConfigureAwait(false) is not { IsActive: true })
+        {
+            throw Retarget("err.ECR-REG-0422.lookupTargetUnknown", fieldCode);
+        }
+
+        // ✎ 29.11 (P-1129-REGDEL, R3 №1): `RefRegistryDefId` без зовнішнього ключа — ціль ЗНОВУ під спільним замком
+        // проти архівування/видалення довідника (виклик — у транзакції `ApplyAsync`): опис, що прочитав ціль активною,
+        // не публікує поле на щойно видалений довідник.
+        if (bindingLock is not null && !await bindingLock.EnterBindAsync(id, ct).ConfigureAwait(false))
         {
             throw Retarget("err.ECR-REG-0422.lookupTargetUnknown", fieldCode);
         }
