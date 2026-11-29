@@ -25,6 +25,7 @@ public sealed class CalculationJobCache : IDisposable
 {
     private static readonly AsyncLocal<CalculationJobCache?> Ambient = new();
 
+    private readonly ConcurrentDictionary<string, Lazy<Task<object?>>> _values = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<Task<IRegistrySnapshotSource>>> _sources = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<DatedRegistrySnapshots>> _dated = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<IRegistrySnapshot>> _snapshots = new(StringComparer.Ordinal);
@@ -102,6 +103,27 @@ public sealed class CalculationJobCache : IDisposable
             new Dictionary<string, byte?>(StringComparer.OrdinalIgnoreCase),
             () => Interlocked.Increment(ref _scaleBatches),
             ct);
+
+    /// <summary>Значення з кешу задачі або обчислене <paramref name="factory"/> (один раз на ключ).</summary>
+    /// <typeparam name="T">Тип значення; незмінне або лише для читання.</typeparam>
+    /// <param name="key">Ключ: усе, від чого значення залежить (версія, дата…).</param>
+    /// <param name="factory">Як обчислити, якщо в кеші немає.</param>
+    public async Task<T> GetOrAddAsync<T>(string key, Func<Task<T>> factory)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(factory);
+
+        var entry = _values.GetOrAdd(key, _ => new Lazy<Task<object?>>(async () => await factory().ConfigureAwait(false)));
+        try
+        {
+            return (T)(await entry.Value.ConfigureAwait(false))!;
+        }
+        catch
+        {
+            _values.TryRemove(new KeyValuePair<string, Lazy<Task<object?>>>(key, entry));
+            throw;
+        }
+    }
 
     /// <summary>
     /// ✎ P2-fix: знімок довідників на бізнес-дату будується в пам'яті з ДЖЕРЕЛА задачі (одне читання БД на набір довідників
