@@ -34,7 +34,7 @@ public interface ICalculationRowStatusStore
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Period.</param>
-    /// <param name="tableInstanceId">Table instance; <c>null</c> — all.</param>
+    /// <param name="tableInstanceId">Table instance of ANY period of the document (a year document shows its anchor); its instance in <paramref name="periodKey"/> is read; <c>null</c> — all.</param>
     /// <param name="rowKey">Row key; <c>null</c> — all rows.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<RowStatusRow>> ReadCurrentAsync(

@@ -148,6 +148,32 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
         Assert.True(await db.CalculationRuns.AnyAsync(r => r.Id == run));
     }
 
+    /// <summary>LAND year layout: the inspector holds the anchor instance, the month's run stored rows under its own.</summary>
+    /// <remarks>Mutation (build OK): compare <c>s.TableInstanceId == instance</c> in <c>ReadCurrentAsync</c> — red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R3-F2-AC8")]
+    public async Task Інспектор_річного_документа_читає_місяць_за_екземпляром_якоря()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202608);
+        await using var db = f.Builder.CreateContext();
+        var doc = f.Document.DocumentId;
+        var anchor = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        db.TableInstances.Add(new Ecr.Domain.Entities.Documents.TableInstance(
+            new Ecr.Domain.ValueObjects.PeriodKey(202601), anchor, doc, f.Document.TableDefId, T0));
+        await db.SaveChangesAsync();
+        var run = await PurgeKit.AddRunAsync(db, f, "Current", T0);
+        var store = new CalculationRowStatusStore(db);
+        await store.WriteAsync(
+            run, [new RowStatusInput(doc, f.Document.TableInstanceId, "R1", f.MethodologyId, RowCalculationReason.ExcludedInactive)],
+            [f.Document.TableInstanceId], [], CancellationToken.None);
+
+        var row = Assert.Single(await store.ReadCurrentAsync(doc, 202608, anchor, "R1", CancellationToken.None));
+        Assert.Equal(f.Document.TableInstanceId, row.TableInstanceId);
+        Assert.Empty(await store.ReadCurrentAsync(doc, 202601, anchor, "R1", CancellationToken.None));
+    }
+
     private static async Task<int> SecondMethodologyAsync(EcrDbContext db)
     {
         var methodology = new Methodology(

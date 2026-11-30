@@ -143,7 +143,13 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
             .Where(s => runIds.Contains(s.CalculationRunId));
         if (tableInstanceId is { } instance)
         {
-            query = query.Where(s => s.TableInstanceId == instance);
+            // ⛔ A year document shows the ANCHOR instance in every month, while a month's run stores rows under that month's
+            // own instance: the address is «same document, table and sheet copy in the asked period».
+            query = query.Where(s => db.TableInstances.Any(own =>
+                own.PeriodKeyValue == periodKey && own.Id == s.TableInstanceId && own.DocumentId == documentId
+                && db.TableInstances.Any(shown =>
+                    shown.Id == instance && shown.DocumentId == documentId && shown.TableDefId == own.TableDefId
+                    && (shown.SheetCopyId == own.SheetCopyId || (shown.SheetCopyId == null && own.SheetCopyId == null)))));
         }
 
         if (rowKey is not null)

@@ -3147,7 +3147,8 @@ GO
 -- run stored (calc.CalculationRowStatus) — the same source as the row inspector and the results export. Inactive rows are
 -- kept (status «Not calculated — …»); a row no methodology selects (no rule) is not here (rpt.v_CalculationIssue).
 -- Join to a generated table view: _DocumentId = DocumentId AND _PeriodKey = PeriodKey AND _RowId = RowId.
--- The document's own current run wins over the project run (as in the results readers).
+-- The document's own current run wins over the project run (as in the results readers). No XML method (.value): it would
+-- fail with Msg 1934 for a reader with QUOTED_IDENTIFIER OFF; methodology codes (EcrCode) hold nothing XML escapes.
 CREATE OR ALTER VIEW rpt.v_CalculationRowStatus
 AS
 SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS DocumentKey, g.PeriodKey,
@@ -3162,14 +3163,14 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
                WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = g.TableInstanceId
                  AND x.RowKey = g.RowKey AND x.Reason = 0
                ORDER BY m.Code
-                 FOR XML PATH(''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'') AS CountedBy,
+                 FOR XML PATH('')), 1, 2, N'') AS CountedBy,
        STUFF((SELECT N', ' + m.Code + CASE x.Reason WHEN 2 THEN N' (empty status)' ELSE N' (inactive)' END
                 FROM calc.CalculationRowStatus AS x
                 JOIN calc.Methodology AS m ON m.Id = x.MethodologyId
                WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = g.TableInstanceId
                  AND x.RowKey = g.RowKey AND x.Reason <> 0
                ORDER BY m.Code
-                 FOR XML PATH(''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'') AS NotCountedBy,
+                 FOR XML PATH('')), 1, 2, N'') AS NotCountedBy,
        g.CalculationRunId
   FROM (SELECT s.CalculationRunId, run.DocumentId AS RunDocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey,
                COUNT(*) AS Total,

@@ -956,7 +956,7 @@ function InfoTab({
       <KeyValue items={items} />
       <Suspense fallback={null}>
         <RowCalculationSection
-          row={{ documentId, periodKey, tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey }}
+          row={{ documentId, periodKey: cell.ownerPeriodKey ?? periodKey, tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey }}
         />
       </Suspense>
       <Suspense fallback={null}>
