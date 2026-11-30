@@ -89,6 +89,15 @@ function Get-HseTemplateDiff {
     return $diff.ToArray()   # викликати як @(Get-HseTemplateDiff ...)
 }
 
+function Get-HseWorkflowDiff {
+    <# ✎ v2 AC-8 (D-579; людина 13.11/25.11: HSE401 - таблиця без подання й погодження): опублікована версія з режимом,
+       відмінним від None (v13 на live = SubmitApprove), дає пункт різниці WorkflowMode -> нова версія отримує None ДО publish.
+       Режим читається з GET /template-versions/{id}/structure (поле workflowMode). Порожній режим = невідомо = теж міняємо. #>
+    param([AllowNull()][string]$PublishedMode)
+    if ([string]$PublishedMode -ceq 'None') { return @() }
+    return @([pscustomobject]@{ Kind = 'WorkflowMode'; Code = '*'; Field = 'workflowMode'; From = [string]$PublishedMode; To = 'None' })
+}
+
 function Get-HseNextVersion {
     <# '1.0.0.2' -> '1.0.0.3'; пропускає вже наявні номери. #>
     param([string]$Published, [string[]]$Existing = @())
@@ -170,6 +179,9 @@ function Get-TableOf($vid) {
 }
 $liveTable = Get-TableOf $pubId
 $diff = @(Get-HseTemplateDiff -LiveColumns $liveTable.columns -ModelColumns $model -DeleteRemoved:$DeleteRemovedColumns)
+# ✎ v2 AC-8: режим погодження опублікованої версії (HSE401 - без подання й погодження)
+$pubMode = [string](Invoke-HseOk GET "/api/v1/template-versions/$pubId/structure").Json.workflowMode
+$diff = @($diff) + @(Get-HseWorkflowDiff -PublishedMode $pubMode)
 if ($HideInsteadOfDelete) { Write-HseLog '  -HideInsteadOfDelete застаріло: приховування тепер типове, ключ нічого не змінює.' }
 
 # 2. документи проєкту і чи всі вже на останній версії (GET /documents/{id} віддає лише рядок templateVersion, напр. "1.0.0.3")
@@ -264,6 +276,13 @@ if ($diff.Count -gt 0) {
     $draftTable = Get-TableOf $newVid
     $left = @(Get-HseTemplateDiff -LiveColumns $draftTable.columns -ModelColumns $model -DeleteRemoved:$DeleteRemovedColumns)
     if ($left.Count -gt 0) { throw ("Після змін чернетка id $newVid ще відрізняється від моделі: " + (($left | ForEach-Object { "$($_.Kind) $($_.Code)" }) -join '; ') + '. Publish не виконано.') }
+    # ✎ v2 AC-8: режим None - у чернетці, до publish (той самий PUT, що Build-Hse401Template -Stage WorkflowNone); перечитати
+    if (@($diff | Where-Object { $_.Kind -eq 'WorkflowMode' }).Count -gt 0) {
+        $null = Invoke-HseOk PUT "/api/v1/template-versions/$newVid/workflow-mode" @{ workflowMode = 'None' }
+        $gotMode = [string](Invoke-HseOk GET "/api/v1/template-versions/$newVid/structure").Json.workflowMode
+        if ($gotMode -cne 'None') { throw "Після PUT workflow-mode чернетка id $newVid має режим '$gotMode', очікували 'None'. Publish не виконано." }
+        Write-HseLog '  режим погодження чернетки: None (без подання й погодження)'
+    }
     $p = Invoke-Hse POST "/api/v1/template-versions/$newVid/publish" @{ reason = "HSE401: оновлення з моделі ($((@($diff | ForEach-Object { $_.Kind }) | Sort-Object -Unique) -join ', '))" }
     if ($p.Status -notin 200, 201, 202, 204) { throw "publish -> $($p.Status) $(Get-EcrErrorCode $p) $($p.Text)" }
     Write-HseLog "  опубліковано версію $NewVersion (id $newVid)"

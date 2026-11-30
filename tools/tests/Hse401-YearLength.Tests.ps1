@@ -49,6 +49,29 @@ Describe 'HSE401 v14 year length' {
         foreach ($c in $live) { if ($c.code -eq 'H_RATE') { $c.expression = $rate.Expr } }
         if (@(Get-HseTemplateDiff -LiveColumns $live -ModelColumns $model | Where-Object { $_.Kind -eq 'Formula' }).Count) { throw 'v14 вже опубліковано - Formula diff має бути порожнім' }
     }
+    It 'v2 AC-8: опублікована версія з погодженням (v13 SubmitApprove) дає різницю WorkflowMode -> None, None - порожньо' {
+        # Мутація (локально, 30.11): Get-HseWorkflowDiff завжди @() - червоний цей тест.
+        $d = @(Get-HseWorkflowDiff -PublishedMode 'SubmitApprove')
+        if ($d.Count -ne 1 -or $d[0].Kind -ne 'WorkflowMode' -or $d[0].To -ne 'None') { throw "SubmitApprove: $($d | Out-String)" }
+        if (@(Get-HseWorkflowDiff -PublishedMode '').Count -ne 1) { throw 'невідомий режим має теж давати різницю' }
+        if (@(Get-HseWorkflowDiff -PublishedMode 'None').Count -ne 0) { throw 'None - різниці немає (повтор no-op)' }
+        if ($src -notmatch 'workflow-mode" @\{ workflowMode = ''None'' \}') { throw 'оновлювач не ставить workflow-mode None у чернетці' }
+        if ($src.IndexOf('workflow-mode') -gt $src.IndexOf('/publish"')) { throw 'режим має ставитись ДО publish' }
+    }
+
+    It 'v2 AC-12: будівник не відтворює HSE401_2026 на live і коли документ HSE401 уже є в LANDUI2026' {
+        # Мутація (локально, 30.11): Get-Hse401ProjectCreateRefusal завжди $null - червоний цей тест.
+        $b = [IO.File]::ReadAllText((Join-Path $root 'tools/hse401/Build-Hse401Template.ps1'), [Text.Encoding]::UTF8)
+        $s = $b.IndexOf('function Get-Hse401ProjectCreateRefusal'); $e = $b.IndexOf('# B140:', $s)
+        . ([scriptblock]::Create($b.Substring($s, $e - $s)))
+        if (-not (Get-Hse401ProjectCreateRefusal -Target 'Live' -LandDocumentId $null)) { throw 'Live: має відмовити' }
+        if (-not (Get-Hse401ProjectCreateRefusal -Target 'Scratch' -LandDocumentId 93)) { throw 'документ у LANDUI2026: має відмовити' }
+        if (Get-Hse401ProjectCreateRefusal -Target 'Scratch' -LandDocumentId $null) { throw 'scratch без документа в LANDUI2026: створення дозволене' }
+        $create = $b.IndexOf("POST '/api/v1/projects' @{ code = 'HSE401_2026'")
+        $guard = $b.IndexOf('Get-Hse401ProjectCreateRefusal -Target $Target')
+        if ($guard -lt 0 -or $guard -gt $create) { throw 'перевірка має стояти перед POST /projects HSE401_2026' }
+    }
+
     It 'оновлювач переносить лише документ HSE401 і бере проєкт з -ProjectCode' {
         if ($src -notmatch '\[string\]\$ProjectCode') { throw 'немає параметра -ProjectCode' }
         if ($src -notmatch "Find-Hse401Document -ProjectCode \`$ProjectCode") { throw 'Find-Hse401Document без -ProjectCode' }

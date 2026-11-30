@@ -15,7 +15,8 @@
 
   Refusals (THROW 51810, message lists the codes; result set "blockers" before it): jobsRunning, archived,
   sameProject, otherYear, templateNotInTarget, versionMismatch, singleDocument, keyClash, periodMissing,
-  workflowKindMismatch, columnRenames, projectRuns. After Q-17: q17Conflicts (51811), copyDiffers (51812),
+  workflowKindMismatch, columnRenames, projectRuns; v2 (30.11): pendingDelayed, unknownReference, instanceBound,
+  documentLimit (instead of singleDocument once cfg.Template.MaxDocumentsPerProject exists). After Q-17: q17Conflicts (51811), copyDiffers (51812),
   ownerMismatch (51813), projectMismatch (51814).
 
   Result sets (success): 1..5 = Q-17 (totals, per document, conflicts, noPeriodRow, lockedTargets),
@@ -137,15 +138,110 @@ END;
 -------------------------------------------------------------------------------------------------
 IF @MvSrc = @MvTgt INSERT #MvBlock VALUES ('sameProject', @MvTargetProjectCode);
 
+-- AC-11 (v2 C9): ANY queued/running job refuses (worker drained, then stopped); the list names them - never killed here
 INSERT #MvBlock (Code, Detail)
-SELECT 'jobsRunning', CONCAT(COUNT(*), N' queued/running job(s), e.g. ', MIN(JobId))
+SELECT 'jobsRunning', CONCAT(COUNT(*), N' queued/running job(s): ',
+       STRING_AGG(CAST(CONCAT(JobId, N' [', State, N', heartbeat ', CONVERT(nvarchar(23), HeartbeatAt, 126), N']') AS nvarchar(max)), N'; '))
 FROM itg.JobProgress WHERE State IN (N'Queued', N'Running') HAVING COUNT(*) > 0;
+
+-- AC-10 (v2 C8, T3-1): delayed enqueues (D582 itg.PendingDelayedJob) fire after the worker restarts - refuse while any exist
+IF OBJECT_ID(N'itg.PendingDelayedJob', N'U') IS NOT NULL
+BEGIN
+    DECLARE @MvDelayed int, @MvDelayedIds nvarchar(max);
+    EXEC sp_executesql N'SELECT @n = COUNT(*), @ids = STRING_AGG(CAST(JobId AS nvarchar(max)), N''; '') FROM itg.PendingDelayedJob;',
+         N'@n int OUTPUT, @ids nvarchar(max) OUTPUT', @n = @MvDelayed OUTPUT, @ids = @MvDelayedIds OUTPUT;
+    IF @MvDelayed > 0 INSERT #MvBlock VALUES ('pendingDelayed', CONCAT(@MvDelayed, N' delayed job(s): ', LEFT(@MvDelayedIds, 3500)));
+END;
+
+-- AC-10/AC-17 (T3-3): every column that ties a row to THIS document (DocumentId, TableInstanceId, TableRowId,
+-- CalculationRunId) or to the SOURCE project (ProjectId) is scanned. A table outside the reviewed lists below that holds such
+-- rows refuses ('unknownReference') - new schema of the window batch must be reviewed before the move, not silently left
+-- behind. Reviewed document-bound tables follow the document unchanged (they are keyed by document/instance/row/run Ids).
+DECLARE @MvKnownDoc TABLE (Name sysname COLLATE DATABASE_DEFAULT PRIMARY KEY);
+INSERT @MvKnownDoc VALUES
+ (N'arc.AuditCellChange'),(N'arc.CalculationResult'),(N'arc.CalculationStep'),(N'arc.CellChange'),(N'arc.CellPermitPart'),
+ (N'arc.TableInstance'),(N'arc.CellFormulaOverride'),(N'arc.TableRow'),(N'arc.CellStyle'),(N'arc.CellValue'),
+ (N'aud.CellChange'),(N'aud.RowChange'),
+ (N'calc.CalculationInput'),(N'calc.CalculationIssue'),(N'calc.CalculationResult'),(N'calc.CalculationRun'),(N'calc.CalculationStep'),
+ (N'calc.FormulaError'),(N'calc.SubmissionSnapshot'),
+ (N'doc.CellPermitPart'),(N'doc.DocumentHeaderValue'),(N'doc.DocumentIndexValue'),(N'doc.DocumentPeriodReopen'),(N'doc.DocumentSheet'),
+ (N'doc.EditAssignment'),(N'doc.PermitSegment'),(N'doc.RowLock'),(N'doc.TableDiscussion'),(N'doc.TableDiscussionMention'),
+ (N'doc.TableDiscussionMessage'),(N'doc.TableDiscussionRead'),(N'doc.TableInstance'),(N'doc.TableRow'),(N'doc.CellValue'),
+ (N'doc.CellStyle'),(N'doc.CellFormulaOverride'),
+ (N'ext.SourceEventMap'),(N'ext.RowWindowValue'),(N'ext.SourceEventLink'),
+ (N'itg.JobProgress'),
+ (N'wf.ApprovalEvent'),(N'wf.ApprovalState'),(N'wf.ValidationResult');
+-- project-bound: not moved (calendar, bindings, route, grants of the source stay with it and go with the purge)
+DECLARE @MvKnownPrj TABLE (Name sysname COLLATE DATABASE_DEFAULT PRIMARY KEY);
+INSERT @MvKnownPrj VALUES
+ (N'calc.CalculationRun'),(N'calc.RecalculationApproval'),(N'cfg.ColumnRenameProject'),(N'doc.Document'),(N'doc.Period'),
+ (N'doc.ProjectTemplate'),(N'doc.ProjectTemplateVersion'),(N'itg.ArchiveRun'),(N'rpt.ViewProjectScope'),(N'wf.ApprovalRoute');
+
+DECLARE @MvScanTbl sysname, @MvScanCol sysname, @MvScanSql nvarchar(max), @MvScanN int;
+DECLARE scan CURSOR LOCAL FAST_FORWARD FOR
+    SELECT s.name + N'.' + t.name, c.name
+    FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
+    WHERE t.is_ms_shipped = 0 AND t.temporal_type <> 1
+      AND ((c.name IN (N'DocumentId', N'TableInstanceId', N'TableRowId', N'CalculationRunId')
+            AND s.name + N'.' + t.name NOT IN (SELECT Name FROM @MvKnownDoc))
+        OR (c.name = N'ProjectId' AND s.name + N'.' + t.name NOT IN (SELECT Name FROM @MvKnownPrj)))
+    ORDER BY 1, 2;
+OPEN scan; FETCH NEXT FROM scan INTO @MvScanTbl, @MvScanCol;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    SET @MvScanSql = N'SELECT @n = COUNT(*) FROM ' + QUOTENAME(PARSENAME(@MvScanTbl, 2)) + N'.' + QUOTENAME(PARSENAME(@MvScanTbl, 1))
+        + N' x WHERE x.' + QUOTENAME(@MvScanCol) + CASE @MvScanCol
+            WHEN N'DocumentId'       THEN N' = @d'
+            WHEN N'ProjectId'        THEN N' = @p'
+            WHEN N'TableInstanceId'  THEN N' IN (SELECT Id FROM doc.TableInstance WHERE DocumentId = @d)'
+            WHEN N'TableRowId'       THEN N' IN (SELECT r.Id FROM doc.TableRow r JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.DocumentId = @d)'
+            ELSE                          N' IN (SELECT Id FROM calc.CalculationRun WHERE DocumentId = @d)' END + N';';
+    EXEC sp_executesql @MvScanSql, N'@d bigint, @p int, @n int OUTPUT', @d = @MvDocumentId, @p = @MvSrc, @n = @MvScanN OUTPUT;
+    IF @MvScanN > 0 INSERT #MvBlock VALUES ('unknownReference', CONCAT(@MvScanTbl, N'.', @MvScanCol, N': ', @MvScanN, N' row(s) not reviewed for the move'));
+    FETCH NEXT FROM scan INTO @MvScanTbl, @MvScanCol;
+END;
+CLOSE scan; DEALLOCATE scan;
+
+-- AC-17: the Q-17 relocation (monthly target, MonthsInColumns) writes owner copies of CELLS only; rows bound to the source
+-- instance/row ids that it does not carry (formula overrides, formula errors, row windows, source event links) would stay on
+-- the January instance - refuse instead of leaving them behind.
+IF @MvTgtKind = 0
+BEGIN
+    INSERT #MvBlock (Code, Detail)
+    SELECT 'instanceBound', CONCAT(x.Name, N': ', x.N, N' row(s) on a relocated instance')
+    FROM (SELECT N'doc.CellFormulaOverride' AS Name, COUNT(*) AS N FROM doc.CellFormulaOverride o JOIN doc.TableInstance i ON i.Id = o.TableInstanceId
+            JOIN cfg.TableDef td ON td.Id = i.TableDefId AND td.LayoutKind = 0 WHERE i.DocumentId = @MvDocumentId
+          UNION ALL
+          SELECT N'calc.FormulaError', COUNT(*) FROM calc.FormulaError e JOIN doc.TableInstance i ON i.Id = e.TableInstanceId
+            JOIN cfg.TableDef td ON td.Id = i.TableDefId AND td.LayoutKind = 0 WHERE i.DocumentId = @MvDocumentId
+          UNION ALL
+          SELECT N'ext.RowWindowValue', COUNT(*) FROM ext.RowWindowValue w JOIN doc.TableInstance i ON i.Id = w.TableInstanceId
+            JOIN cfg.TableDef td ON td.Id = i.TableDefId AND td.LayoutKind = 0 WHERE i.DocumentId = @MvDocumentId
+          UNION ALL
+          SELECT N'ext.SourceEventLink', COUNT(*) FROM ext.SourceEventLink l JOIN doc.TableInstance i ON i.Id = l.TableInstanceId
+            JOIN cfg.TableDef td ON td.Id = i.TableDefId AND td.LayoutKind = 0 WHERE i.DocumentId = @MvDocumentId) x
+    WHERE x.N > 0;
+END;
 
 INSERT #MvBlock (Code, Detail)
 SELECT 'archived', CONCAT(N'project ', p.Code, N' status ', p.Status, N' archiving ', p.IsArchiving)
 FROM doc.Project p WHERE p.Id IN (@MvSrc, @MvTgt) AND (p.Status = 4 OR p.IsArchiving = 1);   -- ProjectStatus.Archived = 4 (review M-3)
 IF EXISTS (SELECT 1 FROM arc.TableInstance WHERE DocumentId = @MvDocumentId)
     INSERT #MvBlock VALUES ('archived', N'document has archived instances (arc.TableInstance)');
+-- B69: any other archive row of the document (arc.* with DocumentId) refuses too - the archive is immutable
+DECLARE @MvArcTbl sysname, @MvArcN int, @MvArcSql nvarchar(max);
+DECLARE arcs CURSOR LOCAL FAST_FORWARD FOR
+    SELECT t.name FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
+    WHERE t.schema_id = SCHEMA_ID(N'arc') AND c.name = N'DocumentId' AND t.name <> N'TableInstance' AND t.temporal_type <> 1;
+OPEN arcs; FETCH NEXT FROM arcs INTO @MvArcTbl;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    SET @MvArcSql = N'SELECT @n = COUNT(*) FROM arc.' + QUOTENAME(@MvArcTbl) + N' WHERE DocumentId = @d;';
+    EXEC sp_executesql @MvArcSql, N'@d bigint, @n int OUTPUT', @d = @MvDocumentId, @n = @MvArcN OUTPUT;
+    IF @MvArcN > 0 INSERT #MvBlock VALUES ('archived', CONCAT(N'document has ', @MvArcN, N' row(s) in arc.', @MvArcTbl));
+    FETCH NEXT FROM arcs INTO @MvArcTbl;
+END;
+CLOSE arcs; DEALLOCATE arcs;
 
 INSERT #MvBlock (Code, Detail)
 SELECT 'otherYear', CONCAT(N'instance year ', x.Yr, N' outside target ', YEAR(p.PeriodStart), N'..', YEAR(p.PeriodEnd))
@@ -172,7 +268,19 @@ FROM (SELECT DISTINCT PeriodKey FROM doc.TableInstance WHERE DocumentId = @MvDoc
       WHERE ti.DocumentId = @MvDocumentId AND @MvTgtKind = 0) k
 WHERE ISNULL(doc.fn_TemplateVersionOf(@MvTgt, @MvTpl, k.PeriodKey), -1) <> ISNULL(doc.fn_TemplateVersionOf(@MvSrc, @MvTpl, k.PeriodKey), -2);
 
-IF EXISTS (SELECT 1 FROM cfg.Template t WHERE t.Id = @MvTpl AND t.SingleDocumentPerProject = 1)
+-- T3-4 (P-1129-ACCESS-QZ): once owner-access 3b adds cfg.Template.MaxDocumentsPerProject, the template limit decides
+-- (documents of the template in the target + this one > limit -> refuse); before that the boolean below does.
+DECLARE @MvLimit int = NULL, @MvHasLimitCol bit = CASE WHEN COL_LENGTH(N'cfg.Template', N'MaxDocumentsPerProject') IS NULL THEN 0 ELSE 1 END;
+IF @MvHasLimitCol = 1
+BEGIN
+    EXEC sp_executesql N'SELECT @l = MaxDocumentsPerProject FROM cfg.Template WHERE Id = @t;', N'@t int, @l int OUTPUT', @t = @MvTpl, @l = @MvLimit OUTPUT;
+    INSERT #MvBlock (Code, Detail)
+    SELECT 'documentLimit', CONCAT(N'target holds ', COUNT(*), N' document(s) of template ', @MvTpl, N', limit ', @MvLimit)
+    FROM doc.Document d JOIN doc.Project p ON p.Id = d.ProjectId JOIN cfg.TemplateVersion v ON v.Id = p.TemplateVersionId
+    WHERE @MvLimit IS NOT NULL AND d.ProjectId = @MvTgt AND d.Id <> @MvDocumentId AND COALESCE(d.TemplateId, v.TemplateId) = @MvTpl
+    HAVING COUNT(*) + 1 > @MvLimit;
+END;
+IF @MvHasLimitCol = 0 AND EXISTS (SELECT 1 FROM cfg.Template t WHERE t.Id = @MvTpl AND t.SingleDocumentPerProject = 1)
    AND EXISTS (SELECT 1 FROM doc.Document d JOIN doc.Project p ON p.Id = d.ProjectId JOIN cfg.TemplateVersion v ON v.Id = p.TemplateVersionId
                WHERE d.ProjectId = @MvTgt AND d.Id <> @MvDocumentId AND COALESCE(d.TemplateId, v.TemplateId) = @MvTpl)
     INSERT #MvBlock VALUES ('singleDocument', CONCAT(N'target already has a document of template ', @MvTpl));
@@ -210,7 +318,8 @@ IF EXISTS (SELECT 1 FROM calc.CalculationRun WHERE ProjectId = @MvSrc AND Docume
 IF EXISTS (SELECT 1 FROM #MvBlock)
 BEGIN
     SELECT MoveBlocker = Code, Detail FROM #MvBlock ORDER BY Code;
-    SELECT @MvMsg = CONCAT(N'Move refused: ', STRING_AGG(CAST(Code AS nvarchar(max)), N', ')) FROM (SELECT DISTINCT Code FROM #MvBlock) b;
+    -- v2 AC-11: the message carries the details too (a failing Fill drops the result set; the operator must see WHICH jobs)
+    SELECT @MvMsg = LEFT(CONCAT(N'Move refused: ', STRING_AGG(CAST(CONCAT(Code, N' (', Detail, N')') AS nvarchar(max)), N', ')), 2000) FROM #MvBlock;
     ROLLBACK;
     THROW 51810, @MvMsg, 1;
 END;
