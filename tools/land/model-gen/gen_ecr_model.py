@@ -1325,8 +1325,8 @@ def _decided_table_formulas():
 
 _decided_table_formulas()
 
-# ---- склад газу HSE400 (LP-10): довідники LAND_HSE400_STREAM / LAND_HSE400_COMPOSITION і мости аргументів Density20, Vddg ...
-# Значень складу в моделі немає (їх одноразово завантажує tools/land/Import-LandHse400Composition.ps1); див. hse400_bridges.py.
+# ---- склад газу HSE400 (LP-10): словник LAND_HSE400_STREAM і мости аргументів Density20, Vddg ... (DOCVALUE документа HSE400)
+# Значень складу в моделі немає (їх дає документ HSE400 проєкту); див. hse400_bridges.py.
 import hse400_bridges  # noqa: E402
 import af_attr_bridges  # noqa: E402
 _af_attrs = json.load(open('af-land-table-attributes.json', encoding='utf-8'))['tables']

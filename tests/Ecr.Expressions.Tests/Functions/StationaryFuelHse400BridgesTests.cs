@@ -1,5 +1,7 @@
 // tests/Ecr.Expressions.Tests/Functions/StationaryFuelHse400BridgesTests.cs
 using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
 using Ecr.Expressions;
@@ -15,7 +17,7 @@ namespace Ecr.Expressions.Tests.Functions;
 /// Рідке паливо (дизель, гас, бензин) не має складу HSE400 і в C05_05 не потрапляє: для нього ці клітинки «не
 /// застосовується» - ПОРОЖНЬО без <c>#N/A</c>, подання не блокують (doc 96: LTD-A01/A02 бензин, A03/A05 дизель -
 /// 16 помилок на місяць). Береться ТОЙ САМИЙ текст моста й ТІ САМІ довідники (паливо T3_00, словник потоків), що
-/// згенеровані в моделі Land (<c>land-template.model.json</c>); склад - синтетичні числа.
+/// згенеровані в моделі Land (<c>land-template.model.json</c>); склад - синтетичні числа документа HSE400 (DOCVALUE).
 /// </summary>
 /// <remarks>
 /// Межа фіксу (✎ B98(3), F13 AU): порожнім стає лише паливо з кодами liquidFuels (у виразі - їхні назви: діалект
@@ -199,10 +201,21 @@ public sealed class StationaryFuelHse400BridgesTests
     private static decimal Composition(string stream, string indicator)
         => (stream == "FG_Makat" ? 10m : 20m) + Array.IndexOf(IndicatorOf.Values.ToArray(), indicator) + 0.5m;
 
+    /// <summary>✎ hse400-direct-ref: документ HSE400 проєкту 1 за 2026 рік - лютий, FG_HMB і FG_Makat (DOCVALUE моста).</summary>
+    private static PreparedSourceDocuments Source()
+        => new(1, 2026, new Dictionary<string, SourceDocumentData?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["HSE400"] = new SourceDocumentData([
+                .. new[] { "FG_HMB", "FG_Makat" }.SelectMany(stream => IndicatorOf.Values.Select(
+                    indicator => new SourceDocumentValue(2, stream, indicator, Composition(stream, indicator)))),
+            ]),
+        });
+
     private static ExpressionValue Eval(string expression, InMemoryRegistrySnapshot snapshot, ExpressionValue fuel, int month = 2)
     {
         var inner = new TestEvaluationContext
         {
+            SourceDocuments = Source(),
             Period = new PeriodContext(new DateOnly(2026, month, 1), new DateOnly(2026, month, 28), CalendarMode.Actual, 2026, (byte)month),
         };
         inner.SetCell("S", "T", string.Empty, "Land_TypeFuel", fuel);
@@ -242,7 +255,6 @@ public sealed class StationaryFuelHse400BridgesTests
     {
         var snapshot = new InMemoryRegistrySnapshot()
             .AddRegistry("LAND_HSE400_STREAM", ["TEXT", "PREFIX"], primaryKey: ["TEXT"])
-            .AddRegistry("LAND_HSE400_COMPOSITION", ["YEAR", "MONTH", "STREAM", "INDICATOR", "VALUE"], primaryKey: ["YEAR", "MONTH", "STREAM", "INDICATOR"])
             .AddRegistry(FuelRegistry, ["NAME"]);
         var ids = new Dictionary<string, long>(StringComparer.Ordinal);
 
@@ -286,26 +298,6 @@ public sealed class StationaryFuelHse400BridgesTests
         ids["HIDDEN"] = id;
         snapshot.AddEntry(FuelRegistry, ++id, "RENAMED", new() { ["NAME"] = ExpressionValue.Text("Diesel (renamed)") }, ordinal: (int)id);
         ids["RENAMED"] = id;
-
-        foreach (var stream in new[] { "FG_HMB", "FG_Makat" })
-        {
-            foreach (var indicator in IndicatorOf.Values)
-            {
-                snapshot.AddEntry(
-                    "LAND_HSE400_COMPOSITION",
-                    ++id,
-                    $"H{id}",
-                    new()
-                    {
-                        ["YEAR"] = ExpressionValue.Number(2026),
-                        ["MONTH"] = ExpressionValue.Number(2),
-                        ["STREAM"] = ExpressionValue.Text(stream),
-                        ["INDICATOR"] = ExpressionValue.Text(indicator),
-                        ["VALUE"] = ExpressionValue.Number(Composition(stream, indicator)),
-                    },
-                    ordinal: (int)id);
-            }
-        }
 
         return (snapshot, ids);
     }

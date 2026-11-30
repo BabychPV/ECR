@@ -2,17 +2,16 @@
 """LP-10: склад газу HSE400 для розрахунку методологій Land C11/C12 (таблиці 9-11).
 
 Стара система бере склад із dbo.CalcResult_AirGasCompositions_HSE400 за (рік, місяць), а ПОТІК - префіксом колонки,
-який вибирає значення Land-поля типу палива/потоку через словник PrefixProvider. У ECR це два довідники БЕЗ нової
-міграції й БЕЗ нових функцій рушія (лише REGFIND/REGFIELD, які вже є в діалекті шаблонів):
+який вибирає значення Land-поля типу палива/потоку через словник PrefixProvider. У ECR склад читається НАПРЯМУ з документа
+HSE400 свого проєкту (✎ hse400-direct-ref, людина 30.11, P-1130-HSE400-DIRECT: у формулі немає ні року, ні документа, ні
+проєкту), а потік - зі словника:
 
-  LAND_HSE400_STREAM       текст палива/потоку (ключ) -> префікс потоку (FG_Internal, LPG_HMB ...);
-  LAND_HSE400_COMPOSITION  нормалізований склад: (YEAR, MONTH, STREAM, INDICATOR) -> VALUE; значень у моделі НЕМАЄ,
-                           їх одноразово завантажує tools/land/Import-LandHse400Composition.ps1 з локальної копії прода.
+  LAND_HSE400_STREAM       текст палива/потоку (ключ) -> префікс потоку = таблиця HSE400 (FG_Internal, LPG_HMB ...).
 
 Аргумент методології (Density20, Vddg ...) отримує міст-колонку Formula:
-  REGFIELD(REGFIND('LAND_HSE400_COMPOSITION', [Period].Year, [Period].Sequence,
-                   REGFIELD(REGFIND('LAND_HSE400_STREAM', <текст потоку>), 'PREFIX'), '<показник>'), 'VALUE')
-Немає запису за (рік, місяць, потік, показник) -> REGFIND дає #N/A -> аргумент не обчислено -> результатів рядка немає
+  DOCVALUE('HSE400', REGFIELD(REGFIND('LAND_HSE400_STREAM', <текст потоку>), 'PREFIX'), '<показник>')
+Рік - період, що рахується; місяць - місяць колонки (річний аркуш, LandYearMonths.Lib.ps1) або місяць періоду.
+Немає значення за (місяць, потік, показник) -> DOCVALUE дає #N/A -> аргумент не обчислено -> результатів рядка немає
 (стара система: continue, рядок мовчки пропущено). Це ОДНЕ правило, а не помилка даних.
 
 ⛔ Мости робляться лише там, де колонка-джерело потоку однозначна (див. STREAM_SOURCE); решта лишається в
@@ -21,7 +20,7 @@ argumentBridges.unresolved з причиною: нічого не вгадуєм
 import hashlib
 
 STREAM_REGISTRY = 'LAND_HSE400_STREAM'
-COMPOSITION_REGISTRY = 'LAND_HSE400_COMPOSITION'
+SOURCE_TEMPLATE = 'HSE400'
 
 # Аргумент методології -> показник реєстру (канонічне ім'я суфікса колонки прода: `_20`->`20`, `_0`->`0`).
 # Правила підбору колонки в старій системі: F_Air_GetPropertyValueFromHSE400.cs; аргументи - ECW_C11_*.cs / ECW_C12_*.cs.
@@ -135,8 +134,8 @@ STREAM_SOURCE = {
 
 REASON_SUBSTANCE = ('склад газу HSE400 по речовині: колонки-моста бути не може (значення залежить від речовини '
                     'проходу, а діалект шаблонів не має CURRENT_SUBSTANCE()); у формулі версії методології '
-                    '@CompositionMass замінюється фрагментом через довідники ' + COMPOSITION_REGISTRY + ' і '
-                    + SUBSTANCE_REGISTRY + ' (argumentBridges.hse400.compositionMass; Build-LandTemplate -Stage '
+                    '@CompositionMass замінюється фрагментом (DOCVALUE документа ' + SOURCE_TEMPLATE + ' і довідник '
+                    + SUBSTANCE_REGISTRY + ': argumentBridges.hse400.compositionMass; Build-LandTemplate -Stage '
                     'CompositionMass)')
 REASON_STREAM = {
     '9a': 'колонка-джерело потоку не доведена: таблиця має і Stream, і TypeOfStream (селектор Land_TypeFuelOrStream)',
@@ -164,8 +163,7 @@ def legacy_prefix(text):
 
 def composition_expression(stream_expr, indicator):
     stream = "REGFIELD(REGFIND('%s', %s), 'PREFIX')" % (STREAM_REGISTRY, stream_expr)
-    return "REGFIELD(REGFIND('%s', [Period].Year, [Period].Sequence, %s, '%s'), 'VALUE')" % (
-        COMPOSITION_REGISTRY, stream, indicator)
+    return "DOCVALUE('%s', %s, '%s')" % (SOURCE_TEMPLATE, stream, indicator)
 
 
 def composition_mass_fragment(prefix_expr):
@@ -176,8 +174,7 @@ def composition_mass_fragment(prefix_expr):
     словника - саме SUBSTANCE_CODE (первинний ключ), а не REGFIND по LAND_AIR_SUBSTANCE.
     """
     indicator = "REGFIELD(REGFIND('%s', CURRENT_SUBSTANCE()), 'INDICATOR')" % SUBSTANCE_REGISTRY
-    return "REGFIELD(REGFIND('%s', [Period].Year, [Period].Sequence, %s, %s), 'VALUE')" % (
-        COMPOSITION_REGISTRY, prefix_expr, indicator)
+    return "DOCVALUE('%s', %s, %s)" % (SOURCE_TEMPLATE, prefix_expr, indicator)
 
 
 def _substance_registry():
@@ -221,23 +218,6 @@ def _stream_registry(registries):
             {'code': 'PREFIX', 'dataType': 'String', 'isKey': False},
         ],
         'keys': [{'code': 'PK', 'fields': ['TEXT'], 'isPrimary': True, 'ignoreCase': True}],
-    }
-
-
-def _composition_registry():
-    return {
-        'code': COMPOSITION_REGISTRY,
-        'nameEn': 'Land: HSE400 gas composition (period x stream x indicator), normalized',
-        'excel': 'dbo.CalcResult_AirGasCompositions_HSE400 (values are loaded locally by Import-LandHse400Composition.ps1)',
-        'entries': [], 'fieldNames': ['YEAR', 'MONTH', 'STREAM', 'INDICATOR', 'VALUE'], 'keyField': 'YEAR',
-        'fieldSpecs': [
-            {'code': 'YEAR', 'dataType': 'Int', 'isKey': True},
-            {'code': 'MONTH', 'dataType': 'Int', 'isKey': True},
-            {'code': 'STREAM', 'dataType': 'String', 'isKey': True},
-            {'code': 'INDICATOR', 'dataType': 'String', 'isKey': True},
-            {'code': 'VALUE', 'dataType': 'Decimal', 'isKey': False},
-        ],
-        'keys': [{'code': 'PK', 'fields': ['YEAR', 'MONTH', 'STREAM', 'INDICATOR'], 'isPrimary': True, 'ignoreCase': True}],
     }
 
 
@@ -385,7 +365,7 @@ def apply_existing_inputs(out, registries):
                                if liquid_names else composition_expression(stream_expr, INDICATOR_OF_ARG[arg]))
             c['headerEn'] = '%s (argument bridge: HSE400 composition)' % arg
             c['ecrAdded'] = ('bridge: methodology argument %s = %s[%s] by period and stream (HSE400, %s)'
-                             % (arg, COMPOSITION_REGISTRY, INDICATOR_OF_ARG[arg], spec['evidence']))
+                             % (arg, SOURCE_TEMPLATE, INDICATOR_OF_ARG[arg], spec['evidence']))
             bridged.setdefault(tcode, [])
             bridged[tcode] = sorted(set(bridged[tcode]) | {arg})
             if tcode in unresolved and arg in unresolved[tcode]:
@@ -423,7 +403,6 @@ def apply(out, registries, extra_stream_sources=None, af_attrs=None):
     sources = dict(extra_stream_sources or {})
     sources.update(STREAM_SOURCE)
     registries[STREAM_REGISTRY] = _stream_registry(registries)
-    registries[COMPOSITION_REGISTRY] = _composition_registry()
     registries[SUBSTANCE_REGISTRY] = _substance_registry()
 
     by_code = {}
@@ -467,7 +446,7 @@ def apply(out, registries, extra_stream_sources=None, af_attrs=None):
                     'headerEn': '%s (argument bridge: HSE400 composition)' % arg, 'unit': None,
                     'expression': composition_expression(stream_expr, INDICATOR_OF_ARG[arg]),
                     'ecrAdded': 'bridge: methodology argument %s = %s[%s] by period and stream (LP-10, HSE400)'
-                                % (arg, COMPOSITION_REGISTRY, INDICATOR_OF_ARG[arg])}
+                                % (arg, SOURCE_TEMPLATE, INDICATOR_OF_ARG[arg])}
             t_['columns'].append(col_)
             bridged.setdefault(tcode, [])
             bridged[tcode] = sorted(set(bridged[tcode]) | {arg})
@@ -488,7 +467,8 @@ def apply(out, registries, extra_stream_sources=None, af_attrs=None):
         'streamArgumentAliases': [
             {'methodology': a['methodology'], 'argument': a['argument'], 'sourceAttribute': a['sourceAttribute'],
              'tables': a['tables'], 'evidence': a['evidence']} for a in STREAM_ARGUMENT_ALIASES],
-        'registries': [STREAM_REGISTRY, COMPOSITION_REGISTRY, SUBSTANCE_REGISTRY],
+        'registries': [STREAM_REGISTRY, SUBSTANCE_REGISTRY],
+        'sourceTemplate': SOURCE_TEMPLATE,
         # CompositionMass - склад ПО РЕЧОВИНІ: у шаблоні (діалект без CURRENT_SUBSTANCE) колонки-моста бути не може;
         # у формулі версії методології `@CompositionMass` замінюється фрагментом (Build-LandTemplate -Stage
         # CompositionMass; Convert-LandHse400CompositionMassFormula). Показник береться з LAND_HSE400_SUBSTANCE.
@@ -507,6 +487,6 @@ def apply(out, registries, extra_stream_sources=None, af_attrs=None):
         'rule': 'no record for (year, month, stream, indicator) -> #N/A -> row has no results (legacy: row skipped)',
         'unitsNote': 'unit not set: the legacy unit is unverified (FInfo/AIR.xml)',
     }
-    print('hse400 bridges: columns %d, tables %d; registries %s, %s (stream entries %d)' % (
-        added, len(source_used), STREAM_REGISTRY, COMPOSITION_REGISTRY, len(registries[STREAM_REGISTRY]['entries'])))
+    print('hse400 bridges: columns %d, tables %d; registry %s (stream entries %d)' % (
+        added, len(source_used), STREAM_REGISTRY, len(registries[STREAM_REGISTRY]['entries'])))
     return added

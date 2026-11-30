@@ -475,8 +475,8 @@ public sealed class LandHse400CompositionScriptTests
         var registries = model.RootElement.GetProperty("registries").EnumerateArray()
             .ToDictionary(r => r.GetProperty("code").GetString()!, r => r);
 
-        // Склад - порожній: його значення вантажить скрипт із локальної копії прода.
-        Assert.Empty(registries["LAND_HSE400_COMPOSITION"].GetProperty("entries").EnumerateArray());
+        // ✎ hse400-direct-ref P3: складу як довідника в моделі немає взагалі (міст читає документ HSE400).
+        Assert.DoesNotContain("LAND_HSE400_COMPOSITION", registries.Keys);
 
         // Словник потоків - це тексти й префікси (код старої системи й випадні списки шаблону), а не значення складу.
         foreach (var entry in registries["LAND_HSE400_STREAM"].GetProperty("entries").EnumerateArray())

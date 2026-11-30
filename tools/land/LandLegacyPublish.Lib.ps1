@@ -104,7 +104,7 @@ function Test-LandGoldenBridgeArgument {
     param([Parameter(Mandatory)][string]$Argument, [object[]]$Columns = @())
 
     $col = @($Columns | Where-Object { [string]$_.code -eq $Argument }) | Select-Object -First 1
-    return ($null -ne $col -and [string]$col.expression -match 'LAND_HSE400_COMPOSITION')
+    return ($null -ne $col -and [string]$col.expression -match "DOCVALUE\s*\(\s*'HSE400'")
 }
 
 function Get-LandGoldenMissingArguments {

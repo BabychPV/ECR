@@ -318,6 +318,10 @@ public sealed class InMemoryRegistrySnapshot : IRegistrySnapshot
 
         public string? SheetName => inner.SheetName;
 
+        public ISourceDocumentLookup? SourceDocuments => inner.SourceDocuments;
+
+        public int? SourceMonth => inner.SourceMonth;
+
         public IReadOnlyList<ExpressionValue> Read(CellReferenceNode reference) => inner.Read(reference);
 
         public ExpressionValue GetCell(int tableDefId, string rowKey, int columnDefId, int periodOffset)

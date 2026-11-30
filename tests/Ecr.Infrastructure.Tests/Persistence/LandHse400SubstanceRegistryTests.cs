@@ -94,8 +94,10 @@ public sealed class LandHse400SubstanceRegistryTests(SqlServerFixture sql)
             root?.FullName ?? throw new InvalidOperationException("Не знайдено Ecr.sln від каталогу збірки вгору."),
             "docs", "delivery", "reference-data", "land-template", "land-template.model.json");
         using var model = JsonDocument.Parse(File.ReadAllText(path));
-        return model.RootElement.GetProperty("argumentBridges").GetProperty("hse400").GetProperty("compositionMass")
-            .GetProperty("methodologies").GetProperty("ECW_C11_01").GetProperty("fragment").GetString()!;
+        // ✎ hse400-direct-ref P3: довідник складу живе до P4 - рахуємо текст версій до переходу.
+        return CompositionBridgeText.BeforeDirectRef(
+            model.RootElement.GetProperty("argumentBridges").GetProperty("hse400").GetProperty("compositionMass")
+                .GetProperty("methodologies").GetProperty("ECW_C11_01").GetProperty("fragment").GetString()!);
     }
 
     private async Task<IRegistrySnapshot> LoadAsync(Fixture f)

@@ -17,7 +17,7 @@ namespace Ecr.Architecture.Tests;
 /// суфіксу (<c>__ECW_</c>) — червоніє <c>Суфіксний_аргумент_читає_базову_колонку_рядка_а_власна_колонка_має_перевагу</c>; так само
 /// без псевдоніму <c>IDCodeNAEProject</c> → <c>Land_NAE</c>; у <c>Get-LandGoldenRowColumn</c> послабити регулярний вираз
 /// <c>[X]</c> (прибрати <c>$</c>) — червоніє той самий тест (<c>I=True</c>); у <c>Test-LandGoldenBridgeArgument</c> замінити
-/// <c>LAND_HSE400_COMPOSITION</c> на інший текст — червоніє <c>Мостова_колонка_складу_HSE400_не_робить_таблицю_неповною_а_звичайна_відсутня_робить</c>;
+/// <c>DOCVALUE</c> на інший текст — червоніє <c>Мостова_колонка_складу_HSE400_не_робить_таблицю_неповною_а_звичайна_відсутня_робить</c>;
 /// у <c>Get-LandGoldenLookupRegistry</c> прибрати гілку місячної формули (повертати <c>$null</c> після Lookup) — червоніє
 /// <c>Довідник_колонки_формули_вибору_місяця_береться_з_місячної_Lookup_колонки</c>.
 /// </remarks>
@@ -190,7 +190,7 @@ public sealed class LandLegacyPublishLibTests
     {
         var script = Script("""
             $cols = @(
-                [pscustomobject]@{ code = 'Density20'; expression = "REGFIELD(REGFIND('LAND_HSE400_COMPOSITION', 1, 1, 'X', 'Density20'), 'VALUE')" },
+                [pscustomobject]@{ code = 'Density20'; expression = "DOCVALUE('HSE400', 'X', 'Density20')" },
                 [pscustomobject]@{ code = 'Other'; expression = '[A] + 1' })
             $row = @{ A = 1; Land_NAE = '1' }
             $m = @(Get-LandGoldenMissingArguments -Arguments @('Density20', 'Other', 'Land_NAE', 'Gone') -Row $row -Columns $cols)

@@ -6,7 +6,7 @@
 # Що робить з моделлю (land-template.model.json), лише в таблицях MonthsInColumns:
 #   * Calculated немісячна колонка C (вихід методології) -> C_M01..C_M12 (Calculated, місяць m), прив'язка виходу C до
 #     кожної з 12 колонок (рішення 3: T7b_00.ECW_EC_tons теж);
-#   * Formula немісячна колонка F, що (транзитивно, в межах таблиці) читає [Period].<не Year> або [Period:…] ->
+#   * Formula немісячна колонка F, що (транзитивно, в межах таблиці) читає [Period].<не Year>, [Period:…] або DOCVALUE ->
 #     F_M01..F_M12, вираз переписано на місяць m: [Period].Sequence -> m, [Period].Days -> дні місяця m, [S] селектора ->
 #     його джерело місяця m, [V] іншої змінної формули -> [V_Mmm];
 #   * селектор «поточного періоду» ([Period].Sequence = 1 ? [X1] : … : [X12]) прибирається (рішення 4); його ім'я
@@ -78,7 +78,8 @@ function Get-LandYearMonthsTableClasses {
         $e = [string]$c.expression
         if (Test-LandYearMonthSelector $e) { $cls[$code] = 'Selector'; continue }
         $props = @(Get-LandPeriodProperties $e | Where-Object { $_ -ne 'Year' })
-        if ($props.Count -gt 0 -or $e -match '\[Period:') { $cls[$code] = 'Varying'; continue }
+        # ✎ hse400-direct-ref: DOCVALUE бере місяць колонки, тож без [Period] у тексті міст усе одно місячний (12 однакових текстів).
+        if ($props.Count -gt 0 -or $e -match '\[Period:' -or $e -match '\bDOCVALUE\s*\(') { $cls[$code] = 'Varying'; continue }
         $formulas[$code] = $e
     }
     do {

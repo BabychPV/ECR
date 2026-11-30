@@ -6,9 +6,9 @@ using Xunit;
 namespace Ecr.Architecture.Tests;
 
 /// <summary>
-/// LP-10 (HSE400): склад газу для методологій Land C11/C12 - два довідники (<c>LAND_HSE400_STREAM</c>,
-/// <c>LAND_HSE400_COMPOSITION</c>, складений ключ рік/місяць/потік/показник) і мости аргументів Density20, Vddg ...
-/// на REGFIND/REGFIELD. Нових функцій рушія й міграцій немає. Мости - лише там, де колонка-джерело потоку однозначна;
+/// LP-10 (HSE400): склад газу для методологій Land C11/C12 - словник потоків <c>LAND_HSE400_STREAM</c> і мости аргументів
+/// Density20, Vddg ... на <c>DOCVALUE('HSE400', потік, показник)</c> (✎ hse400-direct-ref P3: складу як довідника в моделі
+/// немає, міст читає документ HSE400 проєкту). Мости - лише там, де колонка-джерело потоку однозначна;
 /// решта (і склад по речовині CompositionMass) - в <c>argumentBridges.unresolved</c> з причиною. Значень складу в моделі
 /// немає.
 /// </summary>
@@ -39,26 +39,15 @@ public sealed class LandHse400BridgesModelTests
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Довідники_мають_типізовані_поля_і_складений_первинний_ключ()
+    public void Словник_потоків_має_ключ_TEXT_а_складу_як_довідника_в_моделі_немає()
     {
         using var model = Load("land-template.model.json");
         var registries = model.RootElement.GetProperty("registries").EnumerateArray()
             .ToDictionary(r => r.GetProperty("code").GetString()!, r => r);
 
-        var composition = registries["LAND_HSE400_COMPOSITION"];
-        var fields = composition.GetProperty("fieldSpecs").EnumerateArray()
-            .ToDictionary(f => f.GetProperty("code").GetString()!, f => f.GetProperty("dataType").GetString()!);
-        Assert.Equal("Int", fields["YEAR"]);
-        Assert.Equal("Int", fields["MONTH"]);
-        Assert.Equal("String", fields["STREAM"]);
-        Assert.Equal("String", fields["INDICATOR"]);
-        Assert.Equal("Decimal", fields["VALUE"]);
-
-        var key = Assert.Single(composition.GetProperty("keys").EnumerateArray());
-        Assert.True(key.GetProperty("isPrimary").GetBoolean());
-        Assert.Equal(
-            ["YEAR", "MONTH", "STREAM", "INDICATOR"],
-            key.GetProperty("fields").EnumerateArray().Select(f => f.GetString()!).ToArray());
+        // ✎ hse400-direct-ref P3: складу як довідника в моделі немає - міст читає документ HSE400 (DOCVALUE).
+        Assert.DoesNotContain(registries.Keys, k => k.Contains("COMPOSITION", StringComparison.Ordinal) && k.Contains("HSE400", StringComparison.Ordinal));
+        Assert.Equal("HSE400", model.RootElement.GetProperty("argumentBridges").GetProperty("hse400").GetProperty("sourceTemplate").GetString());
 
         var stream = registries["LAND_HSE400_STREAM"];
         var streamKey = Assert.Single(stream.GetProperty("keys").EnumerateArray());
@@ -70,13 +59,12 @@ public sealed class LandHse400BridgesModelTests
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Міст_вибирає_склад_за_роком_місяцем_потоком_із_тексту_палива_і_показником()
+    public void Міст_вибирає_склад_за_потоком_із_тексту_палива_і_показником()
     {
         using var model = Load("land-template.model.json");
 
         Assert.Equal(
-            "REGFIELD(REGFIND('LAND_HSE400_COMPOSITION', [Period].Year, [Period].Sequence, "
-            + "REGFIELD(REGFIND('LAND_HSE400_STREAM', [TypeOfFuel]), 'PREFIX'), 'Density20'), 'VALUE')",
+            "DOCVALUE('HSE400', REGFIELD(REGFIND('LAND_HSE400_STREAM', [TypeOfFuel]), 'PREFIX'), 'Density20')",
             Expression(model, "T9_04", "Density20"));
 
         // Показник - канонічне ім'я суфікса колонки прода, а не ім'я аргументу.
@@ -113,6 +101,10 @@ public sealed class LandHse400BridgesModelTests
                 Assert.Equal("Formula", c.GetProperty("dataType").GetString());
                 Assert.True(c.GetProperty("readOnly").GetBoolean());
                 var expr = c.GetProperty("expression").GetString()!;
+
+                // AC-5/AC-8: пряме читання документа; у тексті немає ні року, ні місяця, ні документа, ні проєкту.
+                Assert.Contains("DOCVALUE('HSE400', ", expr, StringComparison.Ordinal);
+                Assert.DoesNotContain("[Period]", expr, StringComparison.Ordinal);
 
                 foreach (Match m in Regex.Matches(expr, @"REG(?:FIND|ONE)\('([^']+)'"))
                 {
@@ -172,9 +164,8 @@ public sealed class LandHse400BridgesModelTests
                 + Name + " = 'Diesel - Дизель' OR "
                 + Name + " = 'Gasoline - Бензин' OR "
                 + Name + " = 'Kerosene (Jet fuel) - Керосин') ? NULL : "
-                + "REGFIELD(REGFIND('LAND_HSE400_COMPOSITION', [Period].Year, [Period].Sequence, "
-                + "REGFIELD(REGFIND('LAND_HSE400_STREAM', " + Name + "), 'PREFIX'), '"
-                + indicator + "'), 'VALUE'))",
+                + "DOCVALUE('HSE400', REGFIELD(REGFIND('LAND_HSE400_STREAM', " + Name + "), 'PREFIX'), '"
+                + indicator + "'))",
                 c.GetProperty("expression").GetString());
             Assert.DoesNotContain("IFERROR", c.GetProperty("expression").GetString()!, StringComparison.Ordinal);
             Assert.Equal(34, c.GetProperty("precision").GetInt32());
