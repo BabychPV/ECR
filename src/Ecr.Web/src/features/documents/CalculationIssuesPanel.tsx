@@ -78,7 +78,7 @@ function cellsText(count: number, atLeast = false): string {
 function causeTitle(cause: IssueCause): string {
   switch (cause.kind) {
     case 'sourceProjectMissing':
-      // ✎ hse400-per-project AC-5: у проєкті немає HSE400 — даних немає, подання заблоковано.
+      // ✎ hse400-direct-ref AC-4 (P-1130-HSE400-NOSRC): DOCVALUE, а в проєкті немає HSE400 — даних немає, подання заблоковано.
       return t('document.calcIssues.source.projectMissing.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceNotApproved':
       return t('document.calcIssues.source.notApproved.title', { months: namesOf(cause.subjects, 4) });

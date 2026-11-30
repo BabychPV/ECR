@@ -18,7 +18,8 @@ import { groupRowCount, groupUnmatchedRows } from './unmatchedRowsModel';
  *   (D-425), лише кількістю.
  * - ✎ B80 N4: `sourceNotApproved` / `sourceChanged` / `sourceOther` — місяці джерела HSE400 (`sourceIssues`): не
  *   затверджено, змінено після затвердження цього місяця, інший (невідомий клієнту) вид.
- * - ✎ hse400-per-project AC-5: `sourceProjectMissing` — у проєкті Land немає HSE400 за рік (`SourceProjectMissing`): даних немає,
+ * - ✎ hse400-direct-ref AC-4 (P-1130-HSE400-NOSRC): `sourceProjectMissing` — Land читає HSE400 напряму (`DOCVALUE`), а в
+ *   його проєкті HSE400 за рік немає (`SourceProjectMissing`): даних немає,
  *   подання заблоковано.
  */
 export type IssueCauseKind =

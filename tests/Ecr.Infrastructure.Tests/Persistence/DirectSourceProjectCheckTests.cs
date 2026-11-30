@@ -1,0 +1,165 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/DirectSourceProjectCheckTests.cs
+using Ecr.Application.Ports;
+using Ecr.Application.Registries;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.Scripting;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// ✎ hse400-direct-ref P2 (огляд R3 P1, AC-17/AC-18): блок подання «у проєкті немає документа-джерела» бачить
+/// <c>DOCVALUE</c> і в методологіях (формули, скрипт), прив'язаних до таблиць версії документа; ознака — без регістру; усі
+/// періоди — сталою кількістю запитів; рішення щодо проєкту золотих тестів — блок (він джерелом не буває, AC-10).
+/// </summary>
+/// <remarks>
+/// Мутації (локально, build OK): прибрати з <c>DirectSourceProjectCheck.FindManyAsync</c> тексти методологій →
+/// <see cref="DOCVALUE_у_скрипті_прив_язаної_методології_блокує_подання"/> червоний; прибрати <c>RegexOptions.IgnoreCase</c> з
+/// літерала → <see cref="DOCVALUE_будь_яким_регістром_блокує_подання"/> червоний; повернути цикл «FindAsync на період» в
+/// <c>IssuesAsync</c> → <see cref="Проблеми_12_періодів_не_дорожчі_за_один"/> червоний; прибрати виключення золотого проєкту з
+/// наявності → <see cref="Споживач_золотого_проєкту_заблокований_бо_золотий_проєкт_не_джерело"/> червоний.
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Finding", "hse400-direct-ref")]
+public sealed class DirectSourceProjectCheckTests(SqlServerFixture sql)
+{
+    private const int Year = 2095;
+    private const int Month = 4;
+    private const int PeriodKeyValue = (Year * 100) + Month;
+    private static readonly DateTime Now = new(2026, 11, 30, 10, 0, 0, DateTimeKind.Utc);
+
+    private readonly string _tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+
+    [Fact]
+    [Trait("Requirement", "hse400-direct-ref-AC-18")]
+    public async Task DOCVALUE_будь_яким_регістром_блокує_подання()
+    {
+        var consumer = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(PeriodKeyValue);
+        await FormulaAsync(consumer, $"docvalue('NOSRC{_tag}', 'FG_Internal', 'Density20')");
+
+        await using var db = sql.CreateContext();
+        var (_, missing) = await DirectSourceProjectCheck.FindAsync(db, consumer.DocumentId, PeriodKeyValue, CancellationToken.None);
+
+        Assert.Equal([$"NOSRC{_tag}"], missing);
+    }
+
+    [Fact]
+    [Trait("Requirement", "hse400-direct-ref-AC-17")]
+    public async Task DOCVALUE_у_скрипті_прив_язаної_методології_блокує_подання()
+    {
+        var consumer = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(PeriodKeyValue);
+        await ScriptMethodologyAsync(consumer, $"rows from T1;\noutput OUT_A : one = DOCVALUE(\"SCRSRC{_tag}\", \"FG_Internal\", \"Density20\");");
+
+        await using var db = sql.CreateContext();
+        var gate = new DocumentSourceMonthGate(db, readOverride: false, Substitute.For<IDependencyGraphProvider>());
+        var blocked = await gate.FindUnapprovedSourceMonthAsync(consumer.DocumentId, PeriodKeyValue, CancellationToken.None);
+
+        Assert.NotNull(blocked);
+        Assert.True(blocked.SourceProjectMissing);
+        Assert.Equal($"SCRSRC{_tag}", blocked.SourceDocumentKey);
+    }
+
+    [Fact]
+    [Trait("Requirement", "hse400-direct-ref-AC-18")]
+    public async Task Проблеми_12_періодів_не_дорожчі_за_один()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var consumer = await builder.BuildAsync((Year * 100) + 1);
+        foreach (var month in Enumerable.Range(2, 11))
+        {
+            await builder.AddPeriodInstanceAsync(consumer, new PeriodKey((Year * 100) + month));
+        }
+
+        await FormulaAsync(consumer, $"DOCVALUE('NOSRC{_tag}', 'FG_Internal', 'Density20')");
+
+        var one = await IssuesCountAsync(consumer, [(Year * 100) + 1]);
+        var twelve = await IssuesCountAsync(consumer, [.. Enumerable.Range(1, 12).Select(m => (Year * 100) + m)]);
+
+        Assert.Equal(1, one.Rows);
+        Assert.Equal(12, twelve.Rows);
+        Assert.True(twelve.Queries <= one.Queries, $"12 періодів: {twelve.Queries} звернень, 1 період: {one.Queries}.");
+    }
+
+    [Fact]
+    [Trait("Requirement", "hse400-direct-ref-AC-18")]
+    public async Task Споживач_золотого_проєкту_заблокований_бо_золотий_проєкт_не_джерело()
+    {
+        // Документ читає шаблон, документ якого в проєкті Є (власний шаблон — екземпляр за рік) — перешкоди немає.
+        var consumer = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(PeriodKeyValue);
+        string code;
+        await using (var db = sql.CreateContext())
+        {
+            code = await db.Templates.Where(t => t.Id == consumer.TemplateId).Select(t => t.Code).SingleAsync();
+        }
+
+        await FormulaAsync(consumer, $"DOCVALUE('{code}', 'FG_Internal', 'Density20')");
+        await using (var db = sql.CreateContext())
+        {
+            Assert.Empty((await DirectSourceProjectCheck.FindAsync(db, consumer.DocumentId, PeriodKeyValue, CancellationToken.None)).Missing);
+
+            // ⛔ Рішення AC-18: той самий проєкт як ЗОЛОТИЙ — джерелом не буває (AC-10), споживач заблокований з причиною.
+            await db.Projects.Where(p => p.Code == Hse400CompositionMapping.GoldProjectCode)
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.Code, $"OLDGOLD{_tag}"));
+            await db.Projects.Where(p => p.Id == consumer.ProjectId)
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.Code, Hse400CompositionMapping.GoldProjectCode));
+        }
+
+        await using (var db = sql.CreateContext())
+        {
+            try
+            {
+                Assert.Equal([code], (await DirectSourceProjectCheck.FindAsync(db, consumer.DocumentId, PeriodKeyValue, CancellationToken.None)).Missing);
+            }
+            finally
+            {
+                await db.Projects.Where(p => p.Id == consumer.ProjectId)
+                    .ExecuteUpdateAsync(x => x.SetProperty(p => p.Code, $"WASGOLD{_tag}"));
+                await db.Projects.Where(p => p.Code == $"OLDGOLD{_tag}")
+                    .ExecuteUpdateAsync(x => x.SetProperty(p => p.Code, Hse400CompositionMapping.GoldProjectCode));
+            }
+        }
+    }
+
+    private async Task<(int Rows, int Queries)> IssuesCountAsync(TestDocument consumer, IReadOnlyCollection<int> periods)
+    {
+        var counter = new DbCommandCounter();
+        await using var db = sql.CreateContext(counter);
+        counter.Tally.Reset();
+        var rows = await DirectSourceProjectCheck.IssuesAsync(db, consumer.DocumentId, periods, CancellationToken.None);
+        return (rows.Count, counter.Tally.Snapshot().Total);
+    }
+
+    private async Task FormulaAsync(TestDocument document, string expression)
+    {
+        await using var db = sql.CreateContext();
+        var formula = new FormulaDef(document.TableDefId, FormulaScope.Column, expression, ExpressionDialect.Template);
+        formula.AssignColumn(document.ColumnDefIds[1]);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Опублікована скриптова методологія з активною прив'язкою до колонки таблиці документа.</summary>
+    private async Task ScriptMethodologyAsync(TestDocument target, string text)
+    {
+        await using var db = sql.CreateContext();
+        var methodology = new Methodology(EcrCode.Create($"DSRC{_tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+        version.SetScript(text, ScriptCompiler.Hash(text));
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+        version.Publish(1, "hse400-direct-ref", new DateOnly(Year, 1, 1), testsPassed: true, Now);
+        db.CalculationBindings.Add(new CalculationBinding(target.TableDefId, target.ColumnDefIds[2], methodology.Id, "OUT_A", "{}"));
+        await db.SaveChangesAsync();
+    }
+}

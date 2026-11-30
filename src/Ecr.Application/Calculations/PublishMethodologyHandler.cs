@@ -39,7 +39,9 @@ public sealed class PublishMethodologyHandler(
     IEnumerable<ICalculationModule>? modules = null,
     Scripting.ScriptPublishChecks? scriptChecks = null,
     IDependencyGraphProvider? dependencyGraph = null,
-    FormulaEngineAuthoring? formulaAuthoring = null) : IFormulaLinkRebuilder, IGoldenSetGate
+    FormulaEngineAuthoring? formulaAuthoring = null,
+    // ✎ hse400-direct-ref P2 (AC-14): шаблони-джерела для перевірки DOCVALUE; без нього (ручна збірка) — перевірки немає.
+    ISourceDocumentValues? sourceDocuments = null) : IFormulaLinkRebuilder, IGoldenSetGate
 {
     /// <summary>Ключ попередження: комбінації значень реальних рядків, яких не зачіпає жодне правило (ФВ-13.9).</summary>
     public const string CoverageGapsWarningKey = "publish.warning.ruleCoverageGaps";
@@ -106,6 +108,9 @@ public sealed class PublishMethodologyHandler(
                     ["version"] = version.Version,
                 });
         }
+
+        // ✎ hse400-direct-ref P2 (AC-14): DOCVALUE у формулах і скрипті — шаблон, таблиця й рядок джерела (422 до золотого набору).
+        await RequireValidSourceReferencesAsync(methodology, version, ct).ConfigureAwait(false);
 
         // ✎ MS (план 4.6): версія зі скриптом не має формул, констант, правил і правила категорії — замість
         // формульних кроків тут перевірки скрипта, матеріалізація й той самий золотий набір (через модуль скрипта).
@@ -1803,6 +1808,53 @@ public sealed class PublishMethodologyHandler(
     /// речовини й прив'язки з бази, тож їх треба зберегти до прогону, а червоний набір чи відмова публікації мусять
     /// відкотити і додані прив'язки, і решту. Закриті періоди тут не перераховуються — як і для формул (ФВ-9.7).
     /// </remarks>
+    /// <summary>
+    /// ✎ hse400-direct-ref P2 (AC-14): <c>DOCVALUE</c> версії (формули чи скрипт) — відомий шаблон-джерело, таблиця й рядок
+    /// (<see cref="MethodologySourceChecks"/>). Без <c>DOCVALUE</c> у тексті — жодного звернення.
+    /// </summary>
+    private async Task RequireValidSourceReferencesAsync(Methodology methodology, MethodologyVersion version, CancellationToken ct)
+    {
+        if (sourceDocuments is null)
+        {
+            return;
+        }
+
+        var roots = new List<(string Where, Ecr.Expressions.Ast.AstNode Root)>();
+        if (version.Engine == MethodologyEngine.Script)
+        {
+            if (!Ecr.Expressions.Evaluation.SourceDocumentForms.MayUse(version.ScriptText))
+            {
+                return;
+            }
+
+            var compiled = Ecr.Scripting.ScriptCompiler.Compile(
+                version.ScriptText!,
+                new Ecr.Scripting.ScriptCompileOptions(
+                    version.NumericMode, methodology.Kind == MethodologyKind.Library, IsModuleLevel: version.Level == CalculationLevel.Module));
+            roots.AddRange((compiled.Script?.SourceCalls ?? []).Select(call => ("script", call)));
+        }
+        else
+        {
+            var formulas = await methodologies.GetFormulasAsync(version.Id, ct).ConfigureAwait(false);
+            foreach (var formula in formulas.Where(f => Ecr.Expressions.Evaluation.SourceDocumentForms.MayUse(f.Expression)))
+            {
+                if (formulaEngine.Parse(formula.Expression, Ecr.Domain.Enums.ExpressionDialect.Methodology).Expression is { } parsed)
+                {
+                    roots.Add((formula.Code, parsed.Root));
+                }
+            }
+        }
+
+        if (roots.Count == 0)
+        {
+            return;
+        }
+
+        var sources = new Ecr.Expressions.Binding.SourceTemplateCatalog(
+            await sourceDocuments.ListSourceTemplatesAsync(ct).ConfigureAwait(false));
+        MethodologySourceChecks.Require(MethodologySourceChecks.Find(roots, sources));
+    }
+
     private async Task<MethodologyPublicationDiff> PublishScriptAsync(
         Methodology methodology,
         MethodologyVersion version,
