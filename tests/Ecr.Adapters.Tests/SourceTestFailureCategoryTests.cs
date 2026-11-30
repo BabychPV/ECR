@@ -57,8 +57,8 @@ public sealed class SourceTestFailureCategoryTests(SqlServerFixture sql)
     {
         var store = Substitute.For<ICollectionStore>();
         var source = new DataSource(
-            EcrCode.Create("SRC"),
-            new LocalizedText(new Dictionary<string, string> { ["uk"] = "SRC" }),
+            EcrCode.Create("AIR"),
+            new LocalizedText(new Dictionary<string, string> { ["uk"] = "AIR" }),
             transport,
             endpoint,
             "Src.Primary");
