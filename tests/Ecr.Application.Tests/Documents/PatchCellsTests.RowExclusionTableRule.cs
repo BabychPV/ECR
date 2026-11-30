@@ -177,6 +177,17 @@ public sealed partial class PatchCellsTests
             rules[_lastMethodology.Version.Id].Classify(c => c == ExclStatusColumnId ? status.ToString(System.Globalization.CultureInfo.InvariantCulture) : null));
     }
 
+    /// <summary>AC-5: перелік таблиці називає колонки, від яких залежить «рядок рахується» (клієнт перечитує перелік після їх зміни).</summary>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "R3-F2-AC5")]
+    public async Task F2_AC5_перелік_називає_колонку_статусу_як_колонку_виключення()
+    {
+        var (scanner, table, _) = ArrangeScriptExclusion(ScriptWithActiveWhen, containerFilter: false);
+        var plan = await scanner.PlanAsync(700, Period, 2, table, CancellationToken.None);
+
+        Assert.Equal(["Status"], GetRequiredInputsHandler.ExclusionColumnsOf(plan!, table));
+    }
+
     /// <summary>AC-8 (N1): версія-скрипт правила таблиці НЕ успадковує — відсутній <c>active when</c> = усі рядки, як і доти.</summary>
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "R3-F2-AC8")]
