@@ -28858,6 +28858,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/template-versions/{id}/sheets/{sheetCode}/tables/{code}/row-exclusion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** ✎ R3 row-active-condition F2 (AC-1): правило таблиці «Rows excluded when» у ЧЕРНЕТЦІ версії шаблону — колонка статусу,
+         *     значення, при яких рядок рахується, «порожньо = не рахується», «статус обов'язковий». Право `Template.Edit`.
+         *     Опублікована версія — 409 `ECR-TMPL-0409` (зміна — новою версією, AC-4). */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Версія-чернетка. */
+                    id: number;
+                    /** @description Код аркуша. */
+                    sheetCode: string;
+                    /** @description Код таблиці. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveTableRowExclusionRequest"];
+                    "application/json": components["schemas"]["SaveTableRowExclusionRequest"];
+                    "text/json": components["schemas"]["SaveTableRowExclusionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableRowExclusionStateDto"];
+                        "text/json": components["schemas"]["TableRowExclusionStateDto"];
+                        "text/plain": components["schemas"]["TableRowExclusionStateDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/template-versions/{id}/structure": {
         parameters: {
             query?: never;
@@ -36663,6 +36750,7 @@ export interface components {
              */
             maxDynamicRows: null | number;
             permitBinding?: null | components["schemas"]["DocumentTablePermitBindingDto"];
+            rowExclusion?: null | components["schemas"]["TableRowExclusionDto"];
             /** @description Код аркуша; він же ключ у `DocumentSummary.SheetStates`. */
             sheetCode: string;
             /**
@@ -45720,6 +45808,23 @@ export interface components {
              */
             targetTableDefId: number;
         };
+        /** @description ✎ R3 F2 (AC-1): тіло `PUT …/tables/{code}/row-exclusion`. */
+        SaveTableRowExclusionRequest: {
+            /** @description Записи довідника колонки, при яких рядок рахується. */
+            countedEntryIds: null | number[];
+            /**
+             * @description Порожній статус — рядок не рахується (за замовчуванням так).
+             * @default true
+             */
+            emptyIsExcluded: boolean;
+            /** @description Код колонки статусу (Lookup); `null` — прибрати правило. */
+            statusColumnCode: null | string;
+            /**
+             * @description Статус обов'язковий у рядку з даними (блокує подання).
+             * @default false
+             */
+            statusRequired: boolean;
+        };
         /** @description Налаштування правила валідації (`ФВ-2.1`, продовжено на `ValidationRule`). */
         SaveValidationRuleRequest: {
             /**
@@ -47897,6 +48002,7 @@ export interface components {
              * @description Порядок відображення на аркуші; не ідентичність.
              */
             ordinal: number;
+            rowExclusion?: null | components["schemas"]["TableRowExclusionDto"];
             /** @description Спосіб формування рядків. */
             rowMode: components["schemas"]["TableRowMode"];
             /** @description Рядки таблиці в порядку `Ordinal`. */
@@ -47956,6 +48062,26 @@ export interface components {
             isEditable: boolean;
             /** @description Зв'язки в порядку коду; порожньо — таблиці незалежні. */
             relations: components["schemas"]["TableRelationDto"][];
+        };
+        /** @description ✎ R3 F2 (AC-1): правило таблиці «рядок не рахується, коли статус не з переліку» — у версії шаблону. */
+        TableRowExclusionDto: {
+            /** @description Записи довідника, при яких рядок РАХУЄТЬСЯ. */
+            countedEntryIds: number[];
+            /** @description Порожній статус — рядок не рахується. */
+            emptyIsExcluded: boolean;
+            /** @description Код колонки статусу (Lookup). */
+            statusColumnCode: string;
+            /**
+             * Format: int32
+             * @description Колонка статусу цієї версії; `null` — колонки з таким кодом у таблиці немає (правило не діє).
+             */
+            statusColumnDefId: null | number;
+            /** @description Статус обов'язковий у рядку з даними (блокує подання). */
+            statusRequired: boolean;
+        };
+        /** @description ✎ R3 F2: відповідь — збережене правило таблиці. */
+        TableRowExclusionStateDto: {
+            rowExclusion: null | components["schemas"]["TableRowExclusionDto"];
         };
         /**
          * @description Спосіб формування рядків таблиці.

@@ -9021,6 +9021,17 @@
               }
             ]
           },
+          "rowExclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TableRowExclusionDto",
+                "description": "✎ R3 row-active-condition F2 (DESIGN §4): правило таблиці «Rows excluded when» версії документа — клієнт миттєво\nприбирає/повертає «Required» і показує причину; `null` — правила немає."
+              }
+            ]
+          },
           "sheetCode": {
             "description": "Код аркуша; він же ключ у `DocumentSummary.SheetStates`.",
             "type": "string"
@@ -28551,6 +28562,44 @@
         ],
         "type": "object"
       },
+      "SaveTableRowExclusionRequest": {
+        "description": "✎ R3 F2 (AC-1): тіло `PUT …/tables/{code}/row-exclusion`.",
+        "properties": {
+          "countedEntryIds": {
+            "description": "Записи довідника колонки, при яких рядок рахується.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "emptyIsExcluded": {
+            "default": true,
+            "description": "Порожній статус — рядок не рахується (за замовчуванням так).",
+            "type": "boolean"
+          },
+          "statusColumnCode": {
+            "description": "Код колонки статусу (Lookup); `null` — прибрати правило.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statusRequired": {
+            "default": false,
+            "description": "Статус обов'язковий у рядку з даними (блокує подання).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "statusColumnCode",
+          "countedEntryIds"
+        ],
+        "type": "object"
+      },
       "SaveValidationRuleRequest": {
         "description": "Налаштування правила валідації (`ФВ-2.1`, продовжено на `ValidationRule`).",
         "properties": {
@@ -33380,6 +33429,17 @@
             "format": "int32",
             "type": "integer"
           },
+          "rowExclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TableRowExclusionDto",
+                "description": "✎ R3 row-active-condition F2 (AC-1): правило «Rows excluded when» таблиці; `null` — правила немає."
+              }
+            ]
+          },
           "rowMode": {
             "$ref": "#/components/schemas/TableRowMode",
             "description": "Спосіб формування рядків."
@@ -33513,6 +33573,67 @@
         "required": [
           "isEditable",
           "relations"
+        ],
+        "type": "object"
+      },
+      "TableRowExclusionDto": {
+        "description": "✎ R3 F2 (AC-1): правило таблиці «рядок не рахується, коли статус не з переліку» — у версії шаблону.",
+        "properties": {
+          "countedEntryIds": {
+            "description": "Записи довідника, при яких рядок РАХУЄТЬСЯ.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "emptyIsExcluded": {
+            "description": "Порожній статус — рядок не рахується.",
+            "type": "boolean"
+          },
+          "statusColumnCode": {
+            "description": "Код колонки статусу (Lookup).",
+            "type": "string"
+          },
+          "statusColumnDefId": {
+            "description": "Колонка статусу цієї версії; `null` — колонки з таким кодом у таблиці немає (правило не діє).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "statusRequired": {
+            "description": "Статус обов'язковий у рядку з даними (блокує подання).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "statusColumnCode",
+          "statusColumnDefId",
+          "countedEntryIds",
+          "emptyIsExcluded",
+          "statusRequired"
+        ],
+        "type": "object"
+      },
+      "TableRowExclusionStateDto": {
+        "description": "✎ R3 F2: відповідь — збережене правило таблиці.",
+        "properties": {
+          "rowExclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TableRowExclusionDto",
+                "description": "Правило; `null` — правила немає."
+              }
+            ]
+          }
+        },
+        "required": [
+          "rowExclusion"
         ],
         "type": "object"
       },
@@ -77674,6 +77795,148 @@
           }
         },
         "summary": "Записує таблицю на аркуші чернетки. Право `Template.Edit`.",
+        "tags": [
+          "TemplateVersions"
+        ]
+      }
+    },
+    "/api/v1/template-versions/{id}/sheets/{sheetCode}/tables/{code}/row-exclusion": {
+      "put": {
+        "parameters": [
+          {
+            "description": "Версія-чернетка.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Код аркуша.",
+            "in": "path",
+            "name": "sheetCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Код таблиці.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTableRowExclusionRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTableRowExclusionRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTableRowExclusionRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowExclusionStateDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowExclusionStateDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowExclusionStateDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ R3 row-active-condition F2 (AC-1): правило таблиці «Rows excluded when» у ЧЕРНЕТЦІ версії шаблону — колонка статусу,\nзначення, при яких рядок рахується, «порожньо = не рахується», «статус обов'язковий». Право `Template.Edit`.\nОпублікована версія — 409 `ECR-TMPL-0409` (зміна — новою версією, AC-4).",
         "tags": [
           "TemplateVersions"
         ]
