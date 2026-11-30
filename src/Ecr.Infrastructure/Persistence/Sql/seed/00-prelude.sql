@@ -163,8 +163,16 @@ USING (VALUES
   -- Глобальне (`PermissionScopes.Global`), не небезпечне (0) — як `Project.DeleteWithData`: з вбудованих ролей його бере
   -- лише `SystemAdministrator` шаблоном `%`. Кожне застосування — причина й подія `RegistryArchived`/`RegistryRestored`/
   -- `RegistryDeleted` у журналі безпеки; остаточне видалення — лише архівованого невикористаного, з набраним кодом.
-  (N'Registry.Delete',          N'Registry',    0)
+  (N'Registry.Delete',          N'Registry',    0),
   -- REG:delete ── кінець секції ──
+  -- SEC:document-owner ── права режиму власника документа (✎ 30.11, P-1129-ACCESS-A/-SUPER) ──
+  -- Проєктні (не `PermissionScopes.Global`, не звужувані) і діють ЛИШЕ в проєкті з режимом власника (`DocumentAccessMode`);
+  -- у Legacy нічого не змінюють. `Document.ViewAll` — рольові гранти діють у ВСІХ документах проєкту (як сьогодні);
+  -- `Document.ApproveAny` — суперкористувач погодження (лише разом із ViewAll). Не небезпечні (0): `SystemAdministrator`
+  -- бере обидва шаблоном `%`; роль `DocumentSupervisor` і `Auditor` (лише ViewAll) — секція `SEC:document-owner-role` нижче.
+  (N'Document.ViewAll',         N'Document',    0),
+  (N'Document.ApproveAny',      N'Document',    0)
+  -- SEC:document-owner ── кінець секції ──
 ) AS s (Code, [Group], IsDangerous)
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT (Code, [Group], NameL10n, IsDangerous)
@@ -781,6 +789,42 @@ ON t.RoleId = s.RoleId AND t.PermissionCode = s.PermissionCode
 WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.PermissionCode);
 GO
 -- REG:delete-role ── кінець секції ── (у prelude, бо файл фічі лише наповнює тимчасові таблиці — SeedSplitLayoutTests)
+
+-- SEC:document-owner-role ── вбудована роль «Супервізор документів» (✎ 30.11, P-1129-ACCESS-SUPER, QZ2: «суперкористувач =
+-- одна роль: бачить і погоджує все, передачі видає лише власник») ──
+-- Права: `Document.ViewAll` + `Document.ApproveAny` (діють лише в проєктах режиму власника), `Document.View` (вхід у
+-- переліки), `Document.Discuss`, `Document.Export`, `Document.Reopen`. Рольового гранта на проєкт роль не потребує:
+-- ViewAll дає читання документів проєкту й без нього (дизайн 10-v2.16 B1), тож діє і в нових проєктах.
+-- `Auditor` отримує ЛИШЕ `Document.ViewAll` (читає всі документи, нічого не погоджує; грант Auditor на live знижено
+-- окремо, AC-3). LandOwner — ні (R3). ⚠ MERGE … WHEN NOT MATCHED: правку адміністратора не перезаписує; лише вбудовані
+-- ролі (U1-04: `IsBuiltIn = 1`); право, зняте адміністратором, повторний сід поверне (як решта вбудованих пар).
+MERGE sec.Role AS t
+USING (VALUES (N'DocumentSupervisor',
+               N'{"en":"Document supervisor","ru":"Супервизор документов","kz":"Құжаттар супервайзері"}')) AS s (Code, NameL10n)
+ON t.Code = s.Code
+WHEN NOT MATCHED THEN INSERT (Code, NameL10n, IsBuiltIn)
+     VALUES (s.Code, s.NameL10n, 1);
+GO
+
+MERGE sec.RolePermission AS t
+USING (
+    SELECT r.Id AS RoleId, p.Code AS PermissionCode
+    FROM (VALUES
+        (N'DocumentSupervisor', N'Document.ViewAll'),
+        (N'DocumentSupervisor', N'Document.ApproveAny'),
+        (N'DocumentSupervisor', N'Document.View'),
+        (N'DocumentSupervisor', N'Document.Discuss'),
+        (N'DocumentSupervisor', N'Document.Export'),
+        (N'DocumentSupervisor', N'Document.Reopen'),
+        (N'Auditor',            N'Document.ViewAll')
+    ) AS m (RoleCode, Code)
+    JOIN sec.Permission AS p ON p.Code = m.Code AND p.IsDangerous = 0
+    JOIN sec.Role       AS r ON r.Code = m.RoleCode AND r.IsBuiltIn = 1 -- U1-04
+) AS s
+ON t.RoleId = s.RoleId AND t.PermissionCode = s.PermissionCode
+WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.PermissionCode);
+GO
+-- SEC:document-owner-role ── кінець секції ──
 
 -- SEC:SUBMIT ── DataEntry подає свої форми (D-285, рішення людини 2026-10-05) ─
 -- ✎ Варіант B′: рівень Write подання НЕ дає; його дає рівень Submit АБО

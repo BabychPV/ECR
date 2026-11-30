@@ -17,7 +17,7 @@ public sealed class SeedTests(SqlServerFixture sql)
     /// сюди, тест впаде — і це правильно. Право, якого немає в цьому списку,
     /// ніхто не перевіряв.
     /// </remarks>
-    private const int ExpectedPermissions = 51; // ✎ 29.11: + Registry.Delete (архів і видалення довідника, глобальне, P-1129-REGDEL). ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
+    private const int ExpectedPermissions = 53; // ✎ 30.11: + Document.ViewAll, Document.ApproveAny (режим власника, проєктні, безпечні; P-1129-ACCESS). ✎ 29.11: + Registry.Delete (архів і видалення довідника, глобальне, P-1129-REGDEL). ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
 
     private const int ExpectedDangerous = 10; // P-1124-3: − Report.EditDefinition
 
@@ -338,7 +338,8 @@ public sealed class SeedTests(SqlServerFixture sql)
         // дефекту, що й «робота, якої ніхто не робить».
         // ✎ 2026-09-29: дев'ята — `ReportViewer` (рішення людини, секція `SEC:RPT`).
         // ✎ 2026-11-29: десята — `RegistryDeleter` (P-1129-REGDEL-ROLE, 00-prelude.sql, секція `REG:delete-role`).
-        Assert.Equal(10, await ScalarAsync("""
+        // ✎ 2026-11-30: одинадцята — `DocumentSupervisor` (P-1129-ACCESS-SUPER, секція `SEC:document-owner-role`).
+        Assert.Equal(11, await ScalarAsync("""
             SELECT COUNT(DISTINCT rp.RoleId)
             FROM sec.RolePermission AS rp
             JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
