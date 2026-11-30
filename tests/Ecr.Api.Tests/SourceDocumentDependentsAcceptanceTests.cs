@@ -33,7 +33,7 @@ namespace Ecr.Api.Tests;
 /// <c>cfg.DocumentSourceBindingConsumer</c> НЕМАЄ, ключа <c>Calculations:Hse400RecalculateLandDependents</c> НЕМАЄ (сам
 /// <c>appsettings.json</c> — постачений). Підміна в хості лише одна за суттю: завантажувач складу на коди шаблону й
 /// довідника цього тесту (робочих <c>HSE400</c>/<c>LAND_HSE400_COMPOSITION</c> у спільній базі тест не чіпає).
-/// Перекриття «читати з документа» (<see cref="IDocumentSourceFlagOverrides"/>) — СПРАВЖНЄ, з DI.
+/// Перекриття «читати з документа» (перекриття бітів зв'язки) — СПРАВЖНЄ, з DI.
 /// </para>
 /// <para>
 /// ✎ P-0118-31/33 («один вимикач»): ключ <c>Calculations:Hse400CompositionFromDocument</c> виведено. Прогін і без ключа
@@ -80,23 +80,8 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
 
-        using var app = new EcrApiFactory(sql)
-        {
-            ExtraServices = services =>
-            {
-                // Лише коди шаблону й довідника цього тесту; enabled: null — як у DI продукту.
-                services.AddScoped<IRegistrySnapshotLoader>(sp => new Hse400CompositionSnapshotLoader(
-                    sp.GetRequiredService<RegistrySnapshotLoader>(),
-                    sp.GetRequiredService<EcrDbContext>(),
-                    sp.GetRequiredService<ICalculationResultStore>(),
-                    enabled: null,
-                    registryCode: s.RegistryCode,
-                    templateCode: s.SourceTemplateCode));
-            },
-        };
+        using var app = new EcrApiFactory(sql);
 
-        // Перекриття — справжнє з DI продукту: виведений ключ не дає значення.
-        Assert.Null(app.Services.GetRequiredService<IDocumentSourceFlagOverrides>().ReadFromDocument);
         using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
 
         // 1. Перше значення складу за жовтень → формула жовтня споживача його показує (жодного ручного перерахунку).
@@ -120,7 +105,7 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
         Assert.NotEmpty(targets);
         Assert.All(targets, t => Assert.StartsWith($"{consumerPrefix}p{PeriodKeyValue}-", t, StringComparison.Ordinal));
 
-        var parent = $"IRegistryImpactRecalculationJob~{RegistryImpactRecalculationTarget.ForSourceChange(s.BindingId, Year, Month)}";
+        var parent = $"IRegistryImpactRecalculationJob~{RegistryImpactRecalculationTarget.ForDirectSourceChange(s.SourceTemplateId, Year, Month, s.Source.ProjectId)}";
         Assert.True(
             await db.JobProgresses.AsNoTracking()
                 .AnyAsync(p => p.JobId.StartsWith(parent + "~") || p.TargetKey == parent)
@@ -157,21 +142,7 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
     {
         var s = await ArrangeAsync(methodology: true).ConfigureAwait(true);
 
-        using var app = new EcrApiFactory(sql)
-        {
-            ExtraServices = services =>
-            {
-                services.AddScoped<IRegistrySnapshotLoader>(sp => new Hse400CompositionSnapshotLoader(
-                    sp.GetRequiredService<RegistrySnapshotLoader>(),
-                    sp.GetRequiredService<EcrDbContext>(),
-                    sp.GetRequiredService<ICalculationResultStore>(),
-                    enabled: null,
-                    registryCode: s.RegistryCode,
-                    templateCode: s.SourceTemplateCode));
-                services.AddScoped<ICalculationRunner>(sp => new DensityMethodology(
-                    sp.GetRequiredService<Ecr.Calculations.CalculationOrchestrator>(), sp.GetRequiredService<EcrDbContext>(), s));
-            },
-        };
+        using var app = new EcrApiFactory(sql);
         using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
 
         // Methane M10 = 80.756271 → F_Density20 = 0.7302 → споживач 0.7302.
@@ -204,7 +175,7 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
         TestDocument Consumer,
         int ConsumerColumnId,
         string RegistryCode,
-        int BindingId,
+        int SourceTemplateId,
         string UserName,
         long SourceRowId = 0,
         int MonthColumnId = 0,
@@ -444,7 +415,7 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
 
             var formula = new FormulaDef(
                 consumer.TableDefId, FormulaScope.Column,
-                $"REGFIELD(REGFIND('{registryCode}', [Period].Year, [Period].Sequence, '{stream}', '{indicator}'), 'VALUE')",
+                $"DOCVALUE('{sourceTemplateCode}', '{stream}', '{indicator}')",
                 ExpressionDialect.Template);
             formula.AssignColumn(column.Id);
             db.FormulaDefs.Add(formula);
@@ -460,14 +431,16 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
             await db.SaveChangesAsync().ConfigureAwait(false);
         }
 
-        // Зв'язка Any, біти 1/1; ручного переліку споживачів немає взагалі (B179 L7, D-574: таблицю знято).
-        int bindingId;
+        // Джерело Any, перерахунок залежних увімкнено; кожен проєкт читає свій документ — споживач у проєкті джерела.
         await using (var db = builder.CreateContext())
         {
-            var binding = new DocumentSourceBinding($"B179ACC_{tag}", source.TemplateId, registryId);
-            db.DocumentSourceBindings.Add(binding);
-            await db.SaveChangesAsync().ConfigureAwait(false);
-            bindingId = binding.Id;
+            await db.Templates.Where(t => t.Id == source.TemplateId).ExecuteUpdateAsync(x => x
+                .SetProperty(t => t.SingleDocumentPerProject, true).SetProperty(t => t.SourceRecalculateDependents, true)).ConfigureAwait(false);
+            await db.Documents.Where(d => d.Id == consumer.DocumentId)
+                .ExecuteUpdateAsync(x => x.SetProperty(d => d.ProjectId, source.ProjectId)).ConfigureAwait(false);
+            await db.Periods.Where(p => p.ProjectId == consumer.ProjectId
+                                        && !db.Periods.Any(o => o.ProjectId == source.ProjectId && o.PeriodKeyValue == p.PeriodKeyValue))
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.ProjectId, source.ProjectId)).ConfigureAwait(false);
         }
 
         string userName;
@@ -478,7 +451,7 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
 
         return new Scenario(
             builder, source, sourceInstance, rowKey, monthCode, sourceTemplateCode, consumer, consumerColumn, registryCode,
-            bindingId, userName, rowId, monthColumnId, methodologyVersionId);
+            source.TemplateId, userName, rowId, monthColumnId, methodologyVersionId);
     }
 
     /// <summary>Проєкт активний, усі його періоди відкриті з межами (як <c>CrossSheetFormulaRecalculationTests</c>).</summary>

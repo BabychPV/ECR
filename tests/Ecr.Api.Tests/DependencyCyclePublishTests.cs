@@ -21,10 +21,10 @@ namespace Ecr.Api.Tests;
 /// <remarks>
 /// <para>
 /// Справжній хост, SQL Server, публікація через <c>POST …/publish</c> (граф із DI — <c>IDependencyGraphProvider</c>).
-/// Шаблон наповнює довідник зв'язкою <c>cfg.DocumentSourceBinding</c>, формула версії читає довідник <c>REGCOUNT</c>.
+/// Формула версії читає документ шаблону (<c>DOCVALUE</c>) — ребро «джерело → шаблон».
 /// </para>
 /// <para>
-/// Мутації (локально): прибрати виклик перевірки в обробнику → <see cref="Версія_що_читає_довідник_який_наповнює_сам_шаблон_відхиляється_зі_шляхом"/>
+/// Мутації (локально): прибрати виклик перевірки в обробнику → <see cref="Версія_що_читає_власний_документ_відхиляється_зі_шляхом"/>
 /// червоний; не додавати ребра нової версії — те саме; будь-який наявний цикл графа блокує →
 /// <see cref="Чужий_наявний_цикл_не_блокує_публікацію_іншого_шаблону"/> червоний.
 /// </para>
@@ -38,12 +38,10 @@ public sealed class DependencyCyclePublishTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Directive", "B179")]
-    public async Task Версія_що_читає_довідник_який_наповнює_сам_шаблон_відхиляється_зі_шляхом()
+    public async Task Версія_що_читає_власний_документ_відхиляється_зі_шляхом()
     {
         var tag = Tag();
-        var registry = await RegistryAsync($"B179R{tag}");
-        var draft = await DraftAsync($"B179T{tag}", registry.Code);
-        await BindAsync(tag, draft.TemplateId, registry.Id);
+        var draft = await DraftAsync($"B179T{tag}", $"DOCVALUE('B179T{tag}', 'FG_Internal', 'Density20')");
 
         using var app = new EcrApiFactory(sql);
         using var client = await SystemHealthControllerTests.SignedInAsync(sql, app, "Template.View", "Template.Publish");
@@ -52,7 +50,7 @@ public sealed class DependencyCyclePublishTests(SqlServerFixture sql)
         Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode}: {body}\n{app.ErrorsText}");
 
         var problem = JsonDocument.Parse(body).RootElement;
-        var path = $"{draft.TemplateCode} → {registry.Code} → {draft.TemplateCode}";
+        var path = $"{draft.TemplateCode} → {draft.TemplateCode}";
         Assert.Equal("ECR-TMPL-0422", problem.GetProperty("errorCode").GetString());
         Assert.Equal(DependencyCyclePublishCheck.MessageKey, problem.GetProperty("messageKey").GetString());
         Assert.Equal(path, problem.GetProperty("cycle").GetString());
@@ -71,10 +69,8 @@ public sealed class DependencyCyclePublishTests(SqlServerFixture sql)
     public async Task Версія_без_циклу_публікується()
     {
         var tag = Tag();
-        var filled = await RegistryAsync($"B179F{tag}");
         var read = await RegistryAsync($"B179R{tag}");
-        var draft = await DraftAsync($"B179T{tag}", read.Code);
-        await BindAsync(tag, draft.TemplateId, filled.Id);
+        var draft = await DraftAsync($"B179T{tag}", $"REGCOUNT('{read.Code}', ROW.VALUE > 0)");
 
         await PublishOkAsync(draft);
     }
@@ -85,11 +81,10 @@ public sealed class DependencyCyclePublishTests(SqlServerFixture sql)
     [Trait("Directive", "B179")]
     public async Task Чужий_наявний_цикл_не_блокує_публікацію_іншого_шаблону()
     {
-        // Чужий цикл X → XR → X: версія X опублікована прямо в базі (ребра — тим самим видобуванням, що й публікація).
+        // Чужа петля X → X: версія X опублікована прямо в базі (ребра — тим самим видобуванням, що й публікація).
         var tag = Tag();
         var foreignRegistry = await RegistryAsync($"B179XR{tag}");
-        var foreign = await DraftAsync($"B179X{tag}", foreignRegistry.Code);
-        await BindAsync(tag + "X", foreign.TemplateId, foreignRegistry.Id);
+        var foreign = await DraftAsync($"B179X{tag}", $"DOCVALUE('B179X{tag}', 'FG_Internal', 'Density20')");
         await using (var db = Context())
         {
             var store = new TemplateVersionStore(db);
@@ -100,9 +95,7 @@ public sealed class DependencyCyclePublishTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
         }
 
-        var filled = await RegistryAsync($"B179F{tag}");
-        var draft = await DraftAsync($"B179T{tag}", foreignRegistry.Code);
-        await BindAsync(tag, draft.TemplateId, filled.Id);
+        var draft = await DraftAsync($"B179T{tag}", $"REGCOUNT('{foreignRegistry.Code}', ROW.VALUE > 0)");
 
         await PublishOkAsync(draft);
     }
@@ -136,13 +129,14 @@ public sealed class DependencyCyclePublishTests(SqlServerFixture sql)
         return (registry.Id, code);
     }
 
-    /// <summary>Чернетка з однією формулою колонки, що читає довідник <paramref name="registryCode"/>.</summary>
-    private async Task<Draft> DraftAsync(string templateCode, string registryCode)
+    /// <summary>Чернетка з однією формулою колонки, <paramref name="expression"/>.</summary>
+    private async Task<Draft> DraftAsync(string templateCode, string expression)
     {
         await using var db = Context();
         var template = new Template(EcrCode.Create(templateCode), Name(templateCode), 1, Now);
         db.Templates.Add(template);
         await db.SaveChangesAsync();
+        await db.Templates.Where(x => x.Id == template.Id).ExecuteUpdateAsync(x => x.SetProperty(y => y.SingleDocumentPerProject, true));
 
         var version = new TemplateVersion(template.Id, "1.0.0.0", 1, Now);
         db.TemplateVersions.Add(version);
@@ -161,19 +155,12 @@ public sealed class DependencyCyclePublishTests(SqlServerFixture sql)
         db.RowDefs.Add(new RowDef(table.Id, RowKey.Create("R1"), 1, Name("R1"), RowKind.Item));
         await db.SaveChangesAsync();
 
-        var formula = new FormulaDef(table.Id, FormulaScope.Column, $"REGCOUNT('{registryCode}', ROW.VALUE > 0)", ExpressionDialect.Template);
+        var formula = new FormulaDef(table.Id, FormulaScope.Column, expression, ExpressionDialect.Template);
         formula.AssignColumn(column.Id);
         db.FormulaDefs.Add(formula);
         await db.SaveChangesAsync();
 
         return new Draft(template.Id, templateCode, version.Id, formula.Id);
-    }
-
-    private async Task BindAsync(string tag, int templateId, int registryId)
-    {
-        await using var db = Context();
-        db.DocumentSourceBindings.Add(new DocumentSourceBinding($"B179L3_{tag}", templateId, registryId));
-        await db.SaveChangesAsync();
     }
 
     private EcrDbContext Context()

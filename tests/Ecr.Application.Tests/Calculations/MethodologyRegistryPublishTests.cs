@@ -589,7 +589,7 @@ public sealed class MethodologyRegistryPublishTests
 
         Assert.Equal("ECR-TMPL-0422", error.ErrorCode);
         Assert.Equal(Ecr.Application.Templates.DependencyCyclePublishCheck.MessageKey, error.Details!["messageKey"]);
-        Assert.Equal("HSE301 → HSE400 → COMPOSITION → HSE301", error.Details["cycle"]);
+        Assert.Equal("HSE301 → HSE400 → HSE301", error.Details["cycle"]);
     }
 
     /// <summary>Без нового циклу формульна публікація проходить.</summary>
