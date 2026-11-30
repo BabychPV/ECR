@@ -216,4 +216,15 @@ Describe 'AccessOwner library' {
         $m = Get-Rejection { Read-AccessInput -InputDir $d }
         if ($m -notlike '*not a positive whole number*' -or $m -notlike '*no OwnerUserName*') { throw "csv: $m" }
     }
+
+    It 'handoffs.csv: a month past 12 and a handoff without performers are both rejected, 12 is accepted' {
+        $d = New-TempDir
+        Set-Content (Join-Path $d 'handoffs.csv') "DocumentId,SheetCode,TableCode,MonthNumber,PeriodKey,Performers,Exclusive,Note`n96,S1,T1,13,,Performer One,yes,`n97,S1,T1,3,,,yes," -Encoding UTF8
+        $m = Get-Rejection { Read-AccessInput -InputDir $d }
+        if ($m -notlike '*MonthNumber 13 is not 1..12*' -or $m -notlike '*document 97 has no Performers*') { throw "csv: $m" }
+
+        $ok = New-TempDir
+        Set-Content (Join-Path $ok 'handoffs.csv') "DocumentId,SheetCode,TableCode,MonthNumber,PeriodKey,Performers,Exclusive,Note`n96,S1,T1,12,,Performer One,yes," -Encoding UTF8
+        if (@((Read-AccessInput -InputDir $ok).Handoffs).Count -ne 1) { throw 'month 12 refused' }
+    }
 }
