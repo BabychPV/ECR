@@ -1,6 +1,8 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/SourceDirectReferenceCascadeTests.cs
 using Ecr.Application.Calculations;
+using Ecr.Application.DocumentDependencies;
 using Ecr.Application.Ports;
+using Ecr.Application.Templates;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
@@ -97,6 +99,60 @@ public sealed class SourceDirectReferenceCascadeTests(SqlServerFixture sql) : Db
 
         Assert.True(await PendingAsync(w.Own));
         Assert.False(await PendingAsync(w.Foreign));
+    }
+
+    /// <summary>
+    /// Живий шлях після конвертера (огляд R3 H3): публікація пише ребро виду 6 (<c>cfg.FormulaDependency</c>), граф бере його
+    /// з бази (не з AST), і зміна документа-джерела будить документ Land свого проєкту.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально, build OK): <c>BindSourceTemplate</c> не ставить шаблон → червоний; у
+    /// <c>DependencyGraphProvider</c> гілка збережених ребер порожня (лишається AST) або бере не шаблон-джерело → червоний.
+    /// </remarks>
+    [Fact]
+    [Trait("Requirement", "hse400-direct-ref-AC-3")]
+    public async Task Опублікована_версія_ребро_виду_6_граф_з_бази_і_каскад_будить_Land()
+    {
+        var w = await ArrangeAsync();
+        await PublishAsync(w.Own);
+        await PublishAsync(w.Foreign);
+
+        await using (var db = Sql.CreateContext())
+        {
+            var edge = Assert.Single(await (
+                    from d in db.FormulaDependencies.AsNoTracking()
+                    join f in db.FormulaDefs.AsNoTracking() on d.FormulaDefId equals (int?)f.Id
+                    where f.TableDefId == w.Own.TableDefId && d.DependsOnKind == FormulaDependency.SourceDocumentKind
+                    select d)
+                .ToListAsync());
+            Assert.Equal(w.Source.TemplateId, edge.SourceTemplateId);
+
+            var graph = await SourceDependencyWorld.Graph(db).GetAsync(CancellationToken.None);
+            var reference = Assert.Single(graph.Edges, e =>
+                e.Kind == DependencyEdgeKind.DocumentReference
+                && e.From == new DependencyNodeRef(DependencyNodeKind.Template, w.Source.TemplateId)
+                && e.To == new DependencyNodeRef(DependencyNodeKind.Template, w.Own.TemplateId));
+            Assert.Equal(["formulaDependency"], reference.Evidence.Select(e => e.Source).Distinct());
+        }
+
+        await RunHookAsync(w.Source, [Month]);
+        await RunParentAsync(Assert.Single(await ParentRowsAsync($"src-t{w.Source.TemplateId}")).Payload!);
+
+        Assert.Single(await RecalculationRowsAsync(w.Own));
+        Assert.Empty(await RecalculationRowsAsync(w.Foreign));
+    }
+
+    /// <summary>Публікація тим самим шляхом, що в обробника: видобування → збереження ребер → перевірка циклу → стан.</summary>
+    private async Task PublishAsync(TestDocument consumer)
+    {
+        await using var db = Sql.CreateContext();
+        var store = new TemplateVersionStore(db);
+        var version = await store.GetWithStructureAsync(consumer.TemplateVersionId, CancellationToken.None);
+        var dependencies = PublishChecks.Dependencies(version, new RealFormulaEngine());
+        await store.ReplaceFormulaDependenciesAsync(consumer.TemplateVersionId, dependencies, CancellationToken.None);
+        await DependencyCyclePublishCheck.RefuseAsync(SourceDependencyWorld.Graph(db), version, dependencies, CancellationToken.None);
+        version.Publish(1, DateTime.UtcNow);
+        await db.SaveChangesAsync();
     }
 
     private sealed record World(TestDocument Source, TestDocument Own, TestDocument Foreign);

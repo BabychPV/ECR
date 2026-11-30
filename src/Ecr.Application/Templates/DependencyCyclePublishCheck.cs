@@ -75,7 +75,14 @@ public static class DependencyCyclePublishCheck
             return;
         }
 
-        var path = DependencyCycleCheck.Describe(graph, cycle);
+        // Петля DOCVALUE на власний шаблон: до публікації шаблону у графі немає — назва з коду посилання, а не «#id».
+        var known = graph.Nodes.Select(n => n.Ref).ToHashSet();
+        var named = dependencies
+            .Where(d => d.DependsOnKind == DependencyExtractor.KindSourceDocument && d.SourceTemplateId is not null && d.RowKey is not null)
+            .Select(d => new DependencyNode(new DependencyNodeRef(DependencyNodeKind.Template, d.SourceTemplateId!.Value), d.RowKey!))
+            .DistinctBy(n => n.Ref)
+            .Where(n => !known.Contains(n.Ref));
+        var path = DependencyCycleCheck.Describe(graph with { Nodes = [.. graph.Nodes, .. named] }, cycle);
         throw new BusinessRuleException(
             ErrorCodes.TemplateInvalid,
             $"Публікацію відхилено: версія замкнула б цикл залежностей документів ({path}) — документ читав би сам себе.",
