@@ -137,28 +137,31 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
             return 0;
         }
 
-        var bindingIds = await db.DocumentSourceBindings.AsNoTracking()
-            .Where(b => b.ReadFromDocument && templates.Contains(b.SourceTemplateId))
-            .Select(b => b.Id)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        if (bindingIds.Count == 0)
+        // ✎ hse400-direct-ref P2: ключ — шаблон-джерело (зв'язка B80 до P4 і пряме посилання DOCVALUE).
+        var sources = (await SourceLinks.LoadAsync(db, dependencyGraph, ct).ConfigureAwait(false))
+            .Where(l => l.ReadFromDocument && templates.Contains(l.SourceTemplateId))
+            .Select(l => l.SourceTemplateId)
+            .ToHashSet();
+        if (sources.Count == 0)
         {
             return 0;
         }
 
-        var consumers = (await dependencyGraph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies
-            .Where(d => bindingIds.Contains(d.BindingId))
-            .Select(d => d.ConsumerTemplateId)
-            .Distinct()
-            .Order()
+        var dependencies = (await dependencyGraph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies
+            .Where(d => sources.Contains(d.SourceTemplateId))
             .ToList();
-        if (consumers.Count == 0)
+
+        // Зв'язка — споживачі всіх проєктів (довідник спільний); лише пряме посилання — лише проєкт документа (P-1130-HSE400-PROJ).
+        var everywhere = dependencies.Where(d => !d.ProjectScoped).Select(d => d.ConsumerTemplateId).Distinct().Order().ToList();
+        var ownProject = dependencies.Where(d => d.ProjectScoped).Select(d => d.ConsumerTemplateId)
+            .Except(everywhere).Distinct().Order().ToList();
+        if (everywhere.Count == 0 && ownProject.Count == 0)
         {
             return 0;
         }
 
-        var json = System.Text.Json.JsonSerializer.Serialize(consumers);
+        var json = System.Text.Json.JsonSerializer.Serialize(everywhere);
+        var own = System.Text.Json.JsonSerializer.Serialize(ownProject);
         return await db.Database.ExecuteSqlAsync($"""
             UPDATE d SET d.ModifiedAt = {utcNow}, d.ModifiedByUserId = {userId}
               FROM doc.Document AS d
@@ -169,7 +172,9 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
                              JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
                              JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
                             WHERE i.DocumentId = d.Id
-                              AND v.TemplateId IN (SELECT CAST([value] AS int) FROM OPENJSON({json})))
+                              AND (v.TemplateId IN (SELECT CAST([value] AS int) FROM OPENJSON({json}))
+                                   OR (v.TemplateId IN (SELECT CAST([value] AS int) FROM OPENJSON({own}))
+                                       AND d.ProjectId = (SELECT src.ProjectId FROM doc.Document AS src WHERE src.Id = {documentId}))))
             """, ct).ConfigureAwait(false);
     }
 

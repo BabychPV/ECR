@@ -23,10 +23,18 @@ internal static class SourceCascadeRouting
         int ConsumerTemplateId, PeriodScope Scope, string? WholeYearReason, IReadOnlySet<int>? RoutedVersions,
         IReadOnlyList<RegistryImpactRow> Rows);
 
-    /// <summary>Споживачі зміни джерела зв'язки <paramref name="bindingId"/> за рік і місяць (<c>null</c> — увесь рік).</summary>
+    /// <summary>
+    /// Споживачі зміни документа шаблону-джерела <paramref name="sourceTemplateId"/> за рік і місяць (<c>null</c> — увесь рік).
+    /// </summary>
+    /// <remarks>
+    /// ✎ hse400-direct-ref P2 (DESIGN §3, AC-7): ключ — шаблон-джерело; ребра зв'язки B80 (до P4) і прямого посилання
+    /// <c>DOCVALUE</c> — одне ребро графа. Ребро лише прямого посилання (<see cref="TemplateDependency.ProjectScoped"/>) будить
+    /// документи лише проєкту <paramref name="sourceProjectId"/> (кожен проєкт читає свій документ, P-1130-HSE400-PROJ); ребро зі
+    /// зв'язкою — усі проєкти, як доти (довідник спільний).
+    /// </remarks>
     /// <param name="snapshot">Знімок графа залежностей.</param>
     /// <param name="impact">Сховище зачеплених.</param>
-    /// <param name="bindingId">Зв'язка.</param>
+    /// <param name="sourceTemplateId">Шаблон-джерело.</param>
     /// <param name="year">Рік зміни.</param>
     /// <param name="month">Місяць зміни 1–12; інше — увесь рік.</param>
     /// <param name="onCycle">Споживач у циклі з джерелом (не ставиться): шаблон-джерело, шаблон-споживач.</param>
@@ -35,17 +43,18 @@ internal static class SourceCascadeRouting
     /// ✎ D-581: і періоди будь-якого стану (політика зв'язки — затверджений закритий місяць теж застаріє); лише зі сховищем
     /// <see cref="Persistence.RegistryImpactStore"/>. Каскад — <c>false</c> (відкриті й пільгові).
     /// </param>
+    /// <param name="sourceProjectId">Проєкт документа-джерела; <c>null</c> — усі проєкти (зміна налаштувань джерела).</param>
     internal static async Task<IReadOnlyList<ConsumerRouting>> ConsumersAsync(
-        DependencyGraphSnapshot snapshot, IRegistryImpactStore impact, int bindingId, int year, int? month,
-        Action<int, int>? onCycle, CancellationToken ct, bool anyPeriodState = false)
+        DependencyGraphSnapshot snapshot, IRegistryImpactStore impact, int sourceTemplateId, int year, int? month,
+        Action<int, int>? onCycle, CancellationToken ct, bool anyPeriodState = false, int? sourceProjectId = null)
     {
-        var edges = snapshot.TemplateDependencies.Where(d => d.BindingId == bindingId).ToList();
+        var edges = snapshot.TemplateDependencies.Where(d => d.SourceTemplateId == sourceTemplateId).ToList();
         if (edges.Count == 0)
         {
             return [];
         }
 
-        var source = edges[0].SourceTemplateId;
+        var source = sourceTemplateId;
         var cycle = snapshot.Cycles.FirstOrDefault(c => c.Contains(source)) ?? [];
         month = month is >= 1 and <= 12 ? month : null;
 
@@ -90,6 +99,13 @@ internal static class SourceCascadeRouting
                 : await impact
                     .ListTemplateConsumersRoutedAsync([consumer.Key], first, last, onlyMonth, routedMonth, routedVersions, ct)
                     .ConfigureAwait(false);
+
+            // ✎ hse400-direct-ref P2 (P-1130-HSE400-PROJ): лише пряме посилання — документи лише проєкту джерела.
+            if (sourceProjectId is { } project && consumerEdges.TrueForAll(e => e.ProjectScoped))
+            {
+                found = [.. found.Where(r => r.ProjectId == project)];
+            }
+
             result.Add(new ConsumerRouting(consumer.Key, scope, reason, routedVersions, found));
         }
 

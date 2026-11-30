@@ -1,0 +1,181 @@
+// tests/Ecr.Infrastructure.Tests/Jobs/SourceDirectReferenceCascadeTests.cs
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Integration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// ✎ hse400-direct-ref P2 (DESIGN §3, AC-3/AC-7): каскад B80 ключований шаблоном-джерелом на справжній черзі в базі —
+/// зміна документа-джерела, який споживач читає напряму (<c>DOCVALUE</c>, без зв'язки), будить споживачів ЛИШЕ проєкту
+/// джерела; поки зв'язка є (Land v24 із REGFIND, до P4), її споживачі будяться як доти — у всіх проєктах (не замовкають).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Світ: документ-джерело (шаблон S) і два споживачі з <c>DOCVALUE('S', …)</c> у різних проєктах; документ-джерело
+/// переноситься в проєкт першого споживача (той самий проєкт). Графу джерел — справжній (AST-запасний шлях).
+/// </para>
+/// <para>
+/// Мутації (локально, build OK): у хуку не брати прямі джерела (<c>SourceLinks.LoadAsync</c> лише зі зв'язками) →
+/// <see cref="Правка_джерела_без_зв_язки_будить_лише_споживача_свого_проєкту"/> червоний; у <c>SourceCascadeRouting</c>
+/// фільтрувати проєкт і для ребер зі зв'язкою → <see cref="Зі_зв_язкою_REGFIND_споживач_іншого_проєкту_не_замовкає_AC7"/>
+/// червоний; у воротах <c>DirectSourceChange</c> не звіряти проєкт → <see cref="Ворота_тримають_лише_споживача_проєкту_джерела"/>
+/// червоний.
+/// </para>
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Directive", "hse400-direct-ref")]
+public sealed class SourceDirectReferenceCascadeTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
+{
+    private const int Month = 10;
+
+    [Fact]
+    [Trait("Requirement", "hse400-direct-ref-AC-3")]
+    public async Task Правка_джерела_без_зв_язки_будить_лише_споживача_свого_проєкту()
+    {
+        var w = await ArrangeAsync();
+
+        await RunHookAsync(w.Source, [Month]);
+
+        var parent = Assert.Single(await ParentRowsAsync($"t{w.Source.TemplateId}"));
+        Assert.Equal(
+            $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceTemplateChange(w.Source.TemplateId, SourceDependencyWorld.Year, Month, sourceProjectId: w.Own.ProjectId)}",
+            parent.TargetKey);
+        Assert.Contains($"\"sourceTemplateId\":{w.Source.TemplateId}", parent.Payload, StringComparison.Ordinal);
+        Assert.Contains($"\"sourceProjectId\":{w.Own.ProjectId}", parent.Payload, StringComparison.Ordinal);
+
+        await RunParentAsync(parent.Payload!);
+
+        Assert.Single(await RecalculationRowsAsync(w.Own));
+        Assert.Empty(await RecalculationRowsAsync(w.Foreign));
+    }
+
+    [Fact]
+    [Trait("Requirement", "hse400-direct-ref-AC-7")]
+    public async Task Зі_зв_язкою_REGFIND_споживач_іншого_проєкту_не_замовкає_AC7()
+    {
+        var w = await ArrangeAsync();
+        var world = new SourceDependencyWorld(Sql);
+        var (registryId, code) = await world.RegistryAsync();
+        var legacy = await world.DocumentAsync([9, Month, 11], code);
+        var bindingId = await world.BindingAsync(w.Source.TemplateId, registryId);
+
+        await RunHookAsync(w.Source, [Month]);
+
+        var parent = Assert.Single(await ParentRowsAsync($"b{bindingId}"));
+        Assert.StartsWith($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-", parent.TargetKey, StringComparison.Ordinal);
+        await RunParentAsync(parent.Payload!);
+
+        // REGFIND-споживач зв'язки (інший проєкт) — як доти; DOCVALUE-споживач свого проєкту — теж; чужий DOCVALUE — ні.
+        Assert.Single(await RecalculationRowsAsync(legacy));
+        Assert.Single(await RecalculationRowsAsync(w.Own));
+        Assert.Empty(await RecalculationRowsAsync(w.Foreign));
+    }
+
+    [Fact]
+    [Trait("Requirement", "hse400-direct-ref-AC-3")]
+    public async Task Ворота_тримають_лише_споживача_проєкту_джерела()
+    {
+        var w = await ArrangeAsync();
+        await RunHookAsync(w.Source, [Month]);
+        Assert.Single(await ParentRowsAsync($"t{w.Source.TemplateId}"));
+
+        Assert.True(await PendingAsync(w.Own));
+        Assert.False(await PendingAsync(w.Foreign));
+    }
+
+    private sealed record World(TestDocument Source, TestDocument Own, TestDocument Foreign);
+
+    private async Task<World> ArrangeAsync()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var source = await world.DocumentAsync([Month]);
+        string code;
+        await using (var db = Sql.CreateContext())
+        {
+            code = await db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
+        }
+
+        var own = await world.DocumentAsync([9, Month, 11]);
+        var foreign = await world.DocumentAsync([9, Month, 11]);
+        await using (var db = Sql.CreateContext())
+        {
+            foreach (var consumer in new[] { own, foreign })
+            {
+                var formula = new FormulaDef(
+                    consumer.TableDefId, FormulaScope.Column, $"DOCVALUE('{code}', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
+                formula.AssignColumn(consumer.ColumnDefIds[1]);
+                db.FormulaDefs.Add(formula);
+            }
+
+            await db.SaveChangesAsync();
+
+            // Документ-джерело — у проєкті першого споживача (той самий проєкт).
+            await db.Documents.Where(d => d.Id == source.DocumentId)
+                .ExecuteUpdateAsync(x => x.SetProperty(d => d.ProjectId, own.ProjectId));
+        }
+
+        return new World(source with { ProjectId = own.ProjectId }, own, foreign);
+    }
+
+    private async Task RunHookAsync(TestDocument document, int[] months)
+    {
+        await using var host = NewHost();
+        await new SourceDocumentChangeHook(host.Db, Scheduler(host), graph: SourceDependencyWorld.Graph(host.Db))
+            .OnSucceededAsync(
+                new Dictionary<long, int[]> { [document.DocumentId] = [.. months.Select(SourceDependencyWorld.Period)] },
+                0,
+                CancellationToken.None);
+    }
+
+    private async Task RunParentAsync(string payload)
+    {
+        await using var host = NewHost();
+        var jobs = Scheduler(host);
+        await new RegistryImpactRecalculationJob(
+                new RegistryImpactStore(host.Db),
+                new CalculationTrigger(
+                    jobs, new PeriodStore(host.Db), new WorkflowStore(host.Db), new DocumentStore(host.Db),
+                    new DocumentSheetCopyStore(host.Db)),
+                graph: SourceDependencyWorld.Graph(host.Db))
+            .ExecuteAsync(payload, Substitute.For<IJobProgress>(), CancellationToken.None);
+    }
+
+    private async Task<bool> PendingAsync(TestDocument consumer)
+    {
+        await using var db = Sql.CreateContext();
+        var gate = new SourceCascadePendingGate(db, gateCache: new SourceBindingGateCache(), SourceDependencyWorld.Graph(db));
+        return await gate.IsPendingAsync(consumer.DocumentId, SourceDependencyWorld.Period(Month), CancellationToken.None);
+    }
+
+    private static DbBackgroundJobScheduler Scheduler(Host host)
+        => new(
+            host.Queue,
+            new QuartzJobScheduler(null, new JobProgressStore(host.Db), new SystemClock()),
+            new JobQueueSignal());
+
+    private async Task<List<JobProgress>> ParentRowsAsync(string source)
+    {
+        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~source-change-{source}-";
+        await using var db = Sql.CreateContext();
+        return await db.JobProgresses.AsNoTracking().Where(p => p.TargetKey!.StartsWith(prefix) && p.State == "Queued").ToListAsync();
+    }
+
+    private async Task<List<JobProgress>> RecalculationRowsAsync(TestDocument document)
+    {
+        var prefix = $"{nameof(IRecalculationJob)}~doc{document.DocumentId}-";
+        await using var db = Sql.CreateContext();
+        return await db.JobProgresses.AsNoTracking().Where(p => p.TargetKey!.StartsWith(prefix)).ToListAsync();
+    }
+}

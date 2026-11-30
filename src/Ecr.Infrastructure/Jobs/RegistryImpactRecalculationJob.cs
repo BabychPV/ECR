@@ -205,9 +205,12 @@ public sealed partial class RegistryImpactRecalculationJob(
     private async Task<IReadOnlyList<RegistryImpactRow>> SourceDocumentConsumersAsync(
         RegistryImpactRecalculationRequest request, CancellationToken ct)
     {
+        var sourceKey = request.SourceTemplateId is { } t
+            ? string.Create(CultureInfo.InvariantCulture, $"t{t}")
+            : string.Create(CultureInfo.InvariantCulture, $"b{request.BindingId}");
         if (request.Hop >= RegistryImpactRecalculationRequest.MaxHops)
         {
-            LogHopCapReached(_logger, request.BindingId!.Value, request.Hop);
+            LogHopCapReached(_logger, sourceKey, request.Hop);
             return [];
         }
 
@@ -217,12 +220,22 @@ public sealed partial class RegistryImpactRecalculationJob(
         }
 
         var snapshot = await graph.GetAsync(ct).ConfigureAwait(false);
+
+        // ✎ hse400-direct-ref P2: ключ — шаблон-джерело; payload до P2 (лише зв'язка) — шаблон зв'язки з графа.
+        var sourceTemplateId = request.SourceTemplateId
+            ?? snapshot.TemplateDependencies.FirstOrDefault(d => d.BindingId == request.BindingId)?.SourceTemplateId;
+        if (sourceTemplateId is not { } source)
+        {
+            return [];
+        }
+
         var year = request.Year!.Value;
         var month = request.Month is >= 1 and <= 12 ? request.Month : null;
         var routed = await SourceCascadeRouting
             .ConsumersAsync(
-                snapshot, impact, request.BindingId!.Value, year, month,
-                (source, consumer) => LogCycleSkipped(_logger, request.BindingId!.Value, source, consumer), ct)
+                snapshot, impact, source, year, month,
+                (from, consumer) => LogCycleSkipped(_logger, sourceKey, from, consumer), ct,
+                sourceProjectId: request.SourceProjectId)
             .ConfigureAwait(false);
 
         var rows = new List<RegistryImpactRow>();
@@ -236,7 +249,7 @@ public sealed partial class RegistryImpactRecalculationJob(
                           ?? (monthScope ? "edge scope is month" : "owned versions " + string.Join(",", consumer.RoutedVersions!));
                 var periods = string.Join(",", consumer.Rows.Select(r => r.PeriodKey).Distinct().Order());
                 LogRouting(
-                    _logger, request.BindingId!.Value, consumer.ConsumerTemplateId, year, monthText,
+                    _logger, sourceKey, consumer.ConsumerTemplateId, year, monthText,
                     consumer.WholeYearReason is null ? "month owner" : "whole year", why, consumer.Rows.Count, periods);
             }
 
@@ -248,9 +261,9 @@ public sealed partial class RegistryImpactRecalculationJob(
 
     [LoggerMessage(
         Level = LogLevel.Information,
-        Message = "PERF-06b: binding {BindingId} → consumer template {ConsumerTemplateId}, year {Year}, edited month {Month}: {Decision} ({Reason}); consumer rows {Count}, periods {Periods}.")]
+        Message = "PERF-06b: source {Source} → consumer template {ConsumerTemplateId}, year {Year}, edited month {Month}: {Decision} ({Reason}); consumer rows {Count}, periods {Periods}.")]
     private static partial void LogRouting(
-        ILogger logger, int bindingId, int consumerTemplateId, int year, string month, string decision, string reason, int count,
+        ILogger logger, string source, int consumerTemplateId, int year, string month, string decision, string reason, int count,
         string periods);
 
     [LoggerMessage(
@@ -265,11 +278,11 @@ public sealed partial class RegistryImpactRecalculationJob(
 
     [LoggerMessage(
         Level = LogLevel.Error,
-        Message = "B179: ланцюжок документів-джерел зв'язки {BindingId} дійшов ланки {Hop} — стеля, залежних не поставлено (цикл чи помилка налаштування).")]
-    private static partial void LogHopCapReached(ILogger logger, int bindingId, int hop);
+        Message = "B179: ланцюжок документів-джерел {Source} дійшов ланки {Hop} — стеля, залежних не поставлено (цикл чи помилка налаштування).")]
+    private static partial void LogHopCapReached(ILogger logger, string source, int hop);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "B179: зв'язка {BindingId}: шаблон-споживач {ConsumerTemplateId} у циклі з джерелом {SourceTemplateId} — не ставиться.")]
-    private static partial void LogCycleSkipped(ILogger logger, int bindingId, int sourceTemplateId, int consumerTemplateId);
+        Message = "B179: джерело {Source}: шаблон-споживач {ConsumerTemplateId} у циклі з джерелом {SourceTemplateId} — не ставиться.")]
+    private static partial void LogCycleSkipped(ILogger logger, string source, int sourceTemplateId, int consumerTemplateId);
 }

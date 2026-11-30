@@ -52,7 +52,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
         if (expected == 1)
         {
             var row = rows[0];
-            Assert.Equal(TargetKey(bindingId, Month), row.TargetKey);
+            Assert.Equal(TargetKey(bindingId, Month, source), row.TargetKey);
             Assert.Equal("Queued", row.State);
             Assert.Contains($"\"bindingId\":{bindingId}", row.Payload, StringComparison.Ordinal);
             Assert.Contains($"\"month\":{Month}", row.Payload, StringComparison.Ordinal);
@@ -114,7 +114,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
         }
 
         var parent = Assert.Single(await ParentRowsAsync(bindingId));
-        Assert.Equal(TargetKey(bindingId, Month), parent.TargetKey);
+        Assert.Equal(TargetKey(bindingId, Month, source), parent.TargetKey);
 
         await RunParentAsync(parent.Payload!);
         await RunParentAsync(parent.Payload!); // повтор (наприклад, ретрай) — той самий перерахунок, злиття
@@ -439,8 +439,9 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
             new QuartzJobScheduler(null, new JobProgressStore(host.Db), new SystemClock()),
             new JobQueueSignal());
 
-    private static string TargetKey(int bindingId, int? month)
-        => $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(bindingId, SourceDependencyWorld.Year, month)}";
+    // ✎ hse400-direct-ref P2: ціль несе проєкт документа-джерела (-p{id}): споживачі прямого посилання — лише його проєкт.
+    private static string TargetKey(int bindingId, int? month, TestDocument source)
+        => $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(bindingId, SourceDependencyWorld.Year, month, sourceProjectId: source.ProjectId)}";
 
     private async Task<List<JobProgress>> ParentRowsAsync(int bindingId)
     {

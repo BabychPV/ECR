@@ -49,13 +49,13 @@ internal sealed class StaleApprovedDependentCheck(EcrDbContext db, bool? readOve
         }
 
         // ✎ B179 L6: споживачі — з графа залежностей, а не з ручного cfg.DocumentSourceBindingConsumer.
-        var approvedOnly = await db.DocumentSourceBindings.AsNoTracking()
-            .Where(b => b.SourceState == DocumentSourceState.ApprovedOnly
-                        && b.MappingKind == DocumentSourceBinding.Hse400CompositionMapping)
-            .Select(b => b.Id)
-            .ToListAsync(ct).ConfigureAwait(false);
+        // ✎ hse400-direct-ref P2: ключ — шаблон-джерело (зв'язка B80 до P4 і пряме посилання DOCVALUE).
+        var approvedOnly = (await SourceLinks.LoadAsync(db, graph, ct).ConfigureAwait(false))
+            .Where(l => l.State == DocumentSourceState.ApprovedOnly)
+            .Select(l => l.SourceTemplateId)
+            .ToHashSet();
         var consumers = (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies
-            .Where(d => approvedOnly.Contains(d.BindingId))
+            .Where(d => approvedOnly.Contains(d.SourceTemplateId))
             .Select(d => d.ConsumerTemplateId)
             .Distinct()
             .ToList();

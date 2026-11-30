@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/Hse400DocumentReader.cs
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Expressions.Binding;
 using Microsoft.EntityFrameworkCore;
@@ -19,8 +20,12 @@ namespace Ecr.Infrastructure.Persistence;
 /// <c>HSE400_GOLD</c>) не підставляється ніколи; у проєкті документа немає — <c>null</c>, «немає даних» (AC-4).
 /// </para>
 /// <para>
-/// ⚠ Читає ПОТОЧНИЙ документ за правилом стану «Any» (рішення людини 16.11: ApprovedOnly вимкнено) — як живий знімок
-/// довідника сьогодні; стан-ворота шаблону-джерела переїдуть у P2 (<c>cfg.Template</c>).
+/// ✎ hse400-direct-ref P2: стан-ворота — шаблону-джерела (зв'язка B80 до P4, інакше <c>cfg.Template.SourceState</c>); за «Any»
+/// (рішення людини 16.11: ApprovedOnly вимкнено) — ПОТОЧНИЙ документ, як живий знімок довідника сьогодні.
+/// </para>
+/// <para>
+/// ✎ AC-20: джерелом бувають лише шаблони «один документ на проєкт» із таблицями-потоками складу HSE400 — відображення,
+/// яке P1 уміє читати (<see cref="ListSourceTemplatesAsync"/>).
 /// </para>
 /// <para>
 /// Значення — у канонічних іменах показників складу (<see cref="Hse400CompositionMapping.ToCompositionRows"/>), тобто
@@ -51,9 +56,23 @@ public sealed class Hse400DocumentReader(
     {
         ArgumentNullException.ThrowIfNull(templateCode);
 
+        // ✎ hse400-direct-ref P2 (DESIGN §3): стан-ворота шаблону-джерела — зв'язки B80, поки вона є (до P4), інакше
+        // cfg.Template.SourceState; «лише затверджене» — споживач бачить лише затверджені місяці (як знімок довідника B80).
+        var state = await (
+                from t in db.Templates.AsNoTracking()
+                where t.Code == templateCode
+                select new
+                {
+                    t.SourceState,
+                    Binding = db.DocumentSourceBindings.Where(b => b.SourceTemplateId == t.Id).OrderBy(b => b.Id)
+                        .Select(b => (DocumentSourceState?)b.SourceState).FirstOrDefault(),
+                })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var approvedOnly = (state?.Binding ?? state?.SourceState) == DocumentSourceState.ApprovedOnly;
+
         var loader = new Hse400CompositionSnapshotLoader(
             NoRegistries.Instance, db, results, enabled: true, Hse400CompositionMapping.RegistryCode, templateCode, cache, logger);
-        var (rows, years) = await loader.ReadDocumentsAsync(approvedOnly: false, ct, projectId).ConfigureAwait(false);
+        var (rows, years) = await loader.ReadDocumentsAsync(approvedOnly, ct, projectId).ConfigureAwait(false);
         if (!years.Contains(year))
         {
             return null;
@@ -121,7 +140,13 @@ public sealed class Hse400DocumentReader(
                 own.Add(new SourceTableShape(stream, Indicators(stream, rowKeys.GetValueOrDefault(table.Id) ?? [])));
             }
 
-            shapes.Add(new SourceTemplateShape(template.Code, own));
+            // ✎ hse400-direct-ref P2 (AC-20): кандидати — усі шаблони «один документ на проєкт», але DOCVALUE читає лише
+            // відображення складу HSE400 (таблиці-потоки). Шаблон без жодного потоку (HSE401 тощо) — не джерело: у вибір
+            // редактора й у перевірку він не потрапляє (DOCVALUE на нього — «невідомий шаблон-джерело», а не порожній перелік).
+            if (own.Count > 0)
+            {
+                shapes.Add(new SourceTemplateShape(template.Code, own));
+            }
         }
 
         return shapes;

@@ -210,13 +210,14 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
             [], [], []));
 
         await using var db = Context();
-        var bindings = autoBindings ?? [w.BindingId];
+        // ✎ hse400-direct-ref P2: ворота ключуються шаблоном-джерелом — зв'язка світу → її шаблон-джерело.
+        IReadOnlyCollection<int> bindings = [.. (autoBindings ?? [w.BindingId]).Select(b => b == w.BindingId ? w.SourceTemplateId : -b)];
         var gate = new SourceCascadePendingGate(db, gateCache: null, graph)
         {
             AutoBindingsProbe = _ => Task.FromResult(bindings),
             // ✎ Огляд b11 №3: справжнє джерело зв'язки за рік — документ-джерело світу (вибір документа року).
-            ChosenSourcesProbe = (_, _) => Task.FromResult<IReadOnlyDictionary<(int Binding, int Year), long>>(
-                new Dictionary<(int Binding, int Year), long> { [(w.BindingId, w.Year)] = w.Source.DocumentId }),
+            ChosenSourcesProbe = (_, _) => Task.FromResult<IReadOnlyDictionary<(int Template, int Year), long>>(
+                new Dictionary<(int Template, int Year), long> { [(w.SourceTemplateId, w.Year)] = w.Source.DocumentId }),
         };
         return await gate.IsPendingAsync(document.DocumentId, document.PeriodKey.Value, CancellationToken.None);
     }

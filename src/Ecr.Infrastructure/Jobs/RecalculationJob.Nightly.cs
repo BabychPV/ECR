@@ -485,30 +485,32 @@ public sealed partial class RecalculationJob
             return [];
         }
 
-        var bindingIds = (await dependencyGraph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies
+        // ✎ hse400-direct-ref P2: ключ — шаблон-джерело (зв'язка B80 до P4 і пряме посилання DOCVALUE).
+        var dependencies = (await dependencyGraph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies
             .Where(d => d.ConsumerTemplateId == consumerTemplateId)
-            .Select(d => d.BindingId)
-            .Distinct()
             .ToList();
-        if (bindingIds.Count == 0)
+        if (dependencies.Count == 0)
         {
             context.SourcesByConsumer[consumerTemplateId] = [];
             return [];
         }
 
-        var bindings = await db.DocumentSourceBindings
-            .AsNoTracking()
-            .Where(b => b.ReadFromDocument && bindingIds.Contains(b.Id))
-            .OrderBy(b => b.Id)
-            .Select(b => new { b.Id, b.SourceTemplateId, b.UpdatedAt })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var wanted = dependencies.Select(d => d.SourceTemplateId).ToHashSet();
+        var bindings = (await Persistence.SourceLinks
+                .LoadAsync(db, [.. dependencies.Where(d => d.Direct).Select(d => d.SourceTemplateId).Distinct()], ct)
+                .ConfigureAwait(false))
+            .Where(l => l.ReadFromDocument && wanted.Contains(l.SourceTemplateId))
+            .ToList();
 
         var fromKey = ((context.Year - 1) * 100) + 1;
         var toKey = (context.Year * 100) + 99;
         var result = new List<NightlySource>(bindings.Count);
         foreach (var binding in bindings)
         {
+            // Лише пряме посилання — документи-джерела лише ПРОЄКТУ споживача (P-1130-HSE400-PROJ).
+            int? project = dependencies.Where(d => d.SourceTemplateId == binding.SourceTemplateId).All(d => d.ProjectScoped)
+                ? context.ProjectId
+                : null;
             var documents = await (
                     from i in db.TableInstances.AsNoTracking()
                     where i.PeriodKeyValue >= fromKey && i.PeriodKeyValue <= toKey
@@ -516,6 +518,8 @@ public sealed partial class RecalculationJob
                     join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                     join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
                     where v.TemplateId == binding.SourceTemplateId
+                    join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+                    where project == null || d.ProjectId == project
                     select i.DocumentId)
                 .Distinct()
                 .OrderBy(id => id)
@@ -524,10 +528,10 @@ public sealed partial class RecalculationJob
                 .ConfigureAwait(false);
 
             result.Add(new NightlySource(
-                binding.UpdatedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null,
+                binding.UpdatedAt,
                 documents,
                 documents.Count > MaxNightlySourceDocuments,
-                binding.Id));
+                binding.SourceTemplateId));
         }
 
         context.SourcesByConsumer[consumerTemplateId] = result;
@@ -694,5 +698,8 @@ internal sealed record NightlyContext(int ProjectId, int Year, bool SkipUnchange
 /// <param name="UpdatedAt">Коли змінено стан чи біти зв'язки.</param>
 /// <param name="DocumentIds">Документи шаблону-джерела.</param>
 /// <param name="Overflow">Документів понад стелю — перелік неповний.</param>
-/// <param name="BindingId">✎ PERF-06b (<c>D-572</c>): зв'язка (обсяг ребра графа для помісячної гілки джерел детектора кнопки).</param>
-internal sealed record NightlySource(DateTime? UpdatedAt, IReadOnlyList<long> DocumentIds, bool Overflow, int BindingId = 0);
+/// <param name="SourceTemplateId">
+/// ✎ PERF-06b (<c>D-572</c>): джерело (обсяг ребра графа для помісячної гілки джерел детектора кнопки). ✎ hse400-direct-ref P2:
+/// ключ — шаблон-джерело, не зв'язка.
+/// </param>
+internal sealed record NightlySource(DateTime? UpdatedAt, IReadOnlyList<long> DocumentIds, bool Overflow, int SourceTemplateId = 0);

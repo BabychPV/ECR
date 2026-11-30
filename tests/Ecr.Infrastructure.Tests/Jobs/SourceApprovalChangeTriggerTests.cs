@@ -71,7 +71,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
             SourceApprovalChange.Approved, ActorId, CancellationToken.None);
 
         var row = Assert.Single(await RowsAsync(world.BindingId));
-        Assert.Equal(TargetKey(world.BindingId, Month), row.TargetKey);
+        Assert.Equal(TargetKey(world, Month), row.TargetKey);
         Assert.Equal("Queued", row.State);
         Assert.Equal(ActorId, row.CreatedByUserId);
         Assert.Contains($"\"bindingId\":{world.BindingId}", row.Payload, StringComparison.Ordinal);
@@ -109,9 +109,9 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
 
         var rows = await RowsAsync(world.BindingId);
         Assert.Equal(2, rows.Count);
-        var plain = Assert.Single(rows, r => r.TargetKey == TargetKey(world.BindingId, Month));
+        var plain = Assert.Single(rows, r => r.TargetKey == TargetKey(world, Month));
         Assert.DoesNotContain("\"includeApproved\":true", plain.Payload, StringComparison.Ordinal);
-        var over = Assert.Single(rows, r => r.TargetKey == TargetKey(world.BindingId, Month) + "-approved");
+        var over = Assert.Single(rows, r => r.TargetKey == TargetKey(world, Month) + "-approved");
         Assert.Contains("\"includeApproved\":true", over.Payload, StringComparison.Ordinal);
         Assert.Contains($"\"overrideUserId\":{ActorId}", over.Payload, StringComparison.Ordinal);
         Assert.Contains("\"overrideReason\":\"Act 12\"", over.Payload, StringComparison.Ordinal);
@@ -143,7 +143,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
         Assert.Equal(1, await trigger.RequestApprovedDependentsRecalculationAsync(
             world.Source.DocumentId, world.Source.SheetDefId, period, ovr, CancellationToken.None));
         var row = Assert.Single(await RowsAsync(world.BindingId));
-        Assert.Equal(TargetKey(world.BindingId, Month) + "-approved", row.TargetKey);
+        Assert.Equal(TargetKey(world, Month) + "-approved", row.TargetKey);
         Assert.Equal(ActorId, row.CreatedByUserId);
         Assert.Contains("\"includeApproved\":true", row.Payload, StringComparison.Ordinal);
     }
@@ -160,13 +160,13 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
             var deletion = await trigger.PrepareDocumentDeletionAsync(world.Source.DocumentId, CancellationToken.None);
             Assert.NotNull(deletion);
             Assert.Equal([SourceDependencyWorld.Year], deletion.Years);
-            Assert.Equal([world.BindingId], deletion.BindingIds);
+            Assert.Equal([world.Source.TemplateId], deletion.SourceTemplateIds);
 
             await trigger.OnSourceDocumentDeletedAsync(deletion, ActorId, CancellationToken.None);
         }
 
         var row = Assert.Single(await RowsAsync(world.BindingId));
-        Assert.Equal(TargetKey(world.BindingId, null), row.TargetKey);
+        Assert.Equal(TargetKey(world, null), row.TargetKey);
 
         await SetStateAsync(world.BindingId, DocumentSourceState.Any);
         await using var db = Sql.CreateContext();
@@ -249,8 +249,9 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
             new QuartzJobScheduler(null, new JobProgressStore(host.Db), new SystemClock()),
             new JobQueueSignal());
 
-    private static string TargetKey(int bindingId, int? month)
-        => $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(bindingId, SourceDependencyWorld.Year, month)}";
+    // ✎ hse400-direct-ref P2: ціль несе проєкт документа-джерела (-p{id}): споживачі прямого посилання — лише його проєкт.
+    private static string TargetKey((TestDocument Source, int BindingId) world, int? month)
+        => $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(world.BindingId, SourceDependencyWorld.Year, month, sourceProjectId: world.Source.ProjectId)}";
 
     private async Task<List<JobProgress>> RowsAsync(int bindingId)
     {

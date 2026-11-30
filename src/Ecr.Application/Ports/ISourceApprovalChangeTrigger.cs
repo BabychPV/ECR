@@ -19,9 +19,14 @@ public enum SourceApprovalChange
 
 /// <summary>Що треба знати про документ-джерело ДО його видалення (після видалення його вже немає).</summary>
 /// <param name="DocumentId">Документ.</param>
-/// <param name="BindingIds">✎ B179 L2: зв'язки <c>ApprovedOnly</c>, джерелом яких є шаблон документа.</param>
+/// <param name="SourceTemplateIds">
+/// ✎ B179 L2 → ✎ hse400-direct-ref P2: шаблони-джерела в стані <c>ApprovedOnly</c> (зв'язка B80 чи пряме посилання), якими є
+/// шаблон документа.
+/// </param>
 /// <param name="Years">Роки, у яких документ мав екземпляри таблиць (оригінал аркуша).</param>
-public sealed record SourceDocumentDeletion(long DocumentId, IReadOnlyList<int> BindingIds, IReadOnlyList<int> Years);
+/// <param name="ProjectId">✎ hse400-direct-ref P2: проєкт документа — споживачі прямого посилання лише цього проєкту; <c>null</c> — усі.</param>
+public sealed record SourceDocumentDeletion(
+    long DocumentId, IReadOnlyList<int> SourceTemplateIds, IReadOnlyList<int> Years, int? ProjectId = null);
 
 /// <summary>
 /// B80 (N2a, RW.2 T-A/T-B/T-C): за зв'язкою джерела в стані <c>ApprovedOnly</c> залежні бачать лише затверджені

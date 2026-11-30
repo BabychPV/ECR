@@ -164,6 +164,9 @@ public sealed class CalculationJobCache : IDisposable
         return _dated.GetOrAdd(key, _ => new Lazy<DatedRegistrySnapshots>(() => new DatedRegistrySnapshots(source))).Value;
     }
 
+    // ✎ hse400-direct-ref P2 (AC-8, рішення): проєкту в ключі немає — знімок довідників спільний для всіх проєктів (і підміна
+    // складу зв'язки B80 до P4 обирає документ у всіх проєктах, як доти); значення DOCVALUE тут не кешуються — їх читає
+    // Hse400DocumentReader зі своїм кешем на проєкт (Hse400CompositionCache, CacheScope «|p{id}»).
     private static string SourceKey(IReadOnlyList<int> ids, DateTime? asOf)
         => string.Join(',', ids) + "|" + (asOf?.Ticks.ToString(CultureInfo.InvariantCulture) ?? "-");
 

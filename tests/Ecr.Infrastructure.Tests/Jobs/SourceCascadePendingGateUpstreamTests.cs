@@ -343,19 +343,23 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
         // ✎ Огляд b11 №3: справжнє джерело зв'язки за рік (вибір документа року); за замовчуванням — документ-джерело світу.
         chosen ??= new Dictionary<(int, int), long> { [(w.BindingId, w.Year)] = w.Source.DocumentId };
         var graph = Substitute.For<IDependencyGraphProvider>();
-        graph.GetAsync(Arg.Any<CancellationToken>()).Returns(new DependencyGraphSnapshot(
-            "f5", [], [],
-            edges ?? [new TemplateDependency(w.SourceTemplateId, w.ConsumerTemplateId, w.BindingId, 1, new PeriodScope(PeriodScopeKind.Year, 0), true, false)],
-            [], [], []));
+        edges ??= [new TemplateDependency(w.SourceTemplateId, w.ConsumerTemplateId, w.BindingId, 1, new PeriodScope(PeriodScopeKind.Year, 0), true, false)];
+        graph.GetAsync(Arg.Any<CancellationToken>()).Returns(new DependencyGraphSnapshot("f5", [], [], edges, [], [], []));
+
+        // ✎ hse400-direct-ref P2: ворота ключуються шаблоном-джерелом — зв'язки світу (і їхній вибір документа) переводяться в
+        // шаблон-джерело тих самих ребер; зв'язка без ребра лишається чужим id (нічого не збігається, як доти).
+        var sourceOf = edges.Where(e => e.BindingId is not null).GroupBy(e => e.BindingId!.Value)
+            .ToDictionary(g => g.Key, g => g.First().SourceTemplateId);
+        int Source(int binding) => sourceOf.TryGetValue(binding, out var template) ? template : -binding;
 
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-        var bindings = autoBindings ?? [w.BindingId];
+        IReadOnlyCollection<int> sources = [.. (autoBindings ?? [w.BindingId]).Select(Source)];
         var gate = new SourceCascadePendingGate(db, gateCache: null, graph)
         {
-            AutoBindingsProbe = _ => Task.FromResult(bindings),
-            ChosenSourcesProbe = (_, _) => Task.FromResult<IReadOnlyDictionary<(int Binding, int Year), long>>(
-                chosen.ToDictionary(p => (p.Key.Binding, p.Key.Year), p => p.Value)),
+            AutoBindingsProbe = _ => Task.FromResult(sources),
+            ChosenSourcesProbe = (_, _) => Task.FromResult<IReadOnlyDictionary<(int Template, int Year), long>>(
+                chosen.ToDictionary(p => (Source(p.Key.Binding), p.Key.Year), p => p.Value)),
         };
         return await gate.GetPendingReasonAsync(document.DocumentId, document.PeriodKey.Value, CancellationToken.None);
     }

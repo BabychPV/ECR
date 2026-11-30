@@ -315,7 +315,8 @@ public sealed class SwitchDocumentSourceStateHandler(
                                 CultureInfo.InvariantCulture,
                                 $"{binding.Code}: source state {DocumentSourceBindings.StateName(old)} -> {DocumentSourceBindings.StateName(target)}"),
                             year,
-                            binding.Id));
+                            binding.Id,
+                            SourceTemplateId: binding.SourceTemplateId));
                     pending.Add((year, pendingJob.Item1, pendingJob.Item2));
 
                     // ✎ D-557: черга в базі приєднується до транзакції; Quartz — ні (див. нижче, після коміту).
@@ -486,7 +487,8 @@ public sealed class SwitchDocumentSourceFlagsHandler(
                                 CultureInfo.InvariantCulture,
                                 $"{binding.Code}: readFromDocument {oldRead} -> {binding.ReadFromDocument}"),
                             year,
-                            binding.Id));
+                            binding.Id,
+                            SourceTemplateId: binding.SourceTemplateId));
                     pending.Add((year, pendingJob.Item1, pendingJob.Item2));
 
                     // ✎ D-557: див. SwitchDocumentSourceStateHandler.

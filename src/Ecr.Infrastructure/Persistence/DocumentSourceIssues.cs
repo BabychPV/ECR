@@ -43,7 +43,8 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
     /// <summary>Причина <c>SourceChangedAfterApproval</c>: місяць джерела затверджено пізніше за споживача.</summary>
     public const string ReasonReapproved = "reapproved";
 
-    private readonly Dictionary<(int BindingId, int Year), SourceYear?> years = [];
+    // ✎ hse400-direct-ref P2: ключ — шаблон-джерело, рік і проєкт вибору (null — усі проєкти, зв'язка).
+    private readonly Dictionary<(int SourceTemplateId, int Year, int? ProjectId), SourceYear?> years = [];
     private readonly Dictionary<long, (string ProjectCode, string DocumentKey)> sources = [];
     private readonly Dictionary<(long DocumentId, int PeriodKey, DateTime Since, long ConsumerId, int ConsumerPeriod), DateTime?> changes = [];
     private readonly Dictionary<(long DocumentId, int PeriodKey), RecordedState> seen = [];
@@ -53,17 +54,22 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
     /// <summary>✎ F5-R (D-570): причина <c>SourceChangedAfterApproval</c> за <c>Any</c> — дані місяця джерела змінено після затвердження.</summary>
     public const string ReasonChanged = "changed";
 
-    /// <summary>Чи є хоч одна зв'язка складу HSE400 у стані <c>ApprovedOnly</c> — дрібна перевірка, за <c>Any</c> єдина.</summary>
+    /// <summary>
+    /// Чи є хоч одне джерело в стані <c>ApprovedOnly</c> — дрібна перевірка, за <c>Any</c> єдина. ✎ hse400-direct-ref P2: зв'язка
+    /// B80 або шаблон без зв'язки з налаштуванням <c>cfg.Template.SourceState</c> (пряме посилання).
+    /// </summary>
     /// <param name="db">Контекст.</param>
     /// <param name="ct">Токен скасування.</param>
-    public static Task<bool> AnyApprovedOnlyAsync(EcrDbContext db, CancellationToken ct)
+    public static async Task<bool> AnyApprovedOnlyAsync(EcrDbContext db, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        return db.DocumentSourceBindings.AsNoTracking()
-            .AnyAsync(
-                b => b.SourceState == DocumentSourceState.ApprovedOnly
-                     && b.MappingKind == DocumentSourceBinding.Hse400CompositionMapping,
-                ct);
+        return await db.DocumentSourceBindings.AsNoTracking()
+                   .AnyAsync(b => b.SourceState == DocumentSourceState.ApprovedOnly, ct).ConfigureAwait(false)
+               || await db.Templates.AsNoTracking()
+                   .AnyAsync(
+                       t => t.SourceState == DocumentSourceState.ApprovedOnly
+                            && !db.DocumentSourceBindings.Any(b => b.SourceTemplateId == t.Id),
+                       ct).ConfigureAwait(false);
     }
 
     /// <summary>Проблеми джерела документа за періоди.</summary>
@@ -132,7 +138,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
 
             foreach (var binding in bindings)
             {
-                if (!(readOverride ?? binding.ReadFromDocument)
+                if (!binding.Link.Reads(readOverride)
                     || (binding.State == DocumentSourceState.Any && approvedAt is null))
                 {
                     continue;
@@ -141,11 +147,12 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
                 // A5: документа-джерела за рік немає — рядки довідника, як доти; проблеми немає.
                 // ✎ Огляд b11 №5 (LOW 1): але якщо чинний прогін споживача ЧИТАВ джерело цієї зв'язки за рік (ключ у записаному
                 // стані), а тепер його немає (документ видалено) — числа змінилися: позначка за кожен місяць періоду.
-                var source = await SourceYearAsync(binding.Id, year, ct).ConfigureAwait(false);
+                // ✎ hse400-direct-ref P2: ключ — шаблон-джерело; лише пряме посилання — документ проєкту споживача.
+                var source = await SourceYearAsync(binding, year, ct).ConfigureAwait(false);
                 if (source is null)
                 {
                     if (binding.State == DocumentSourceState.Any
-                        && await VanishedSourceAsync(binding.Id, year, documentId, periodKey, ct).ConfigureAwait(false) is { } vanished)
+                        && await VanishedSourceAsync(binding.Link.StatePrefix, year, documentId, periodKey, ct).ConfigureAwait(false) is { } vanished)
                     {
                         var gone = vanished > 0 ? await SourceFactsAsync(vanished, ct).ConfigureAwait(false) : (ProjectCode: string.Empty, DocumentKey: string.Empty);
                         findings.AddRange(DocumentSourceGate.OwnedMonths(binding.PeriodKind, periodKey % 100).Select(month =>
@@ -181,7 +188,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
                         // ✎ Огляд b11 №5 (HIGH): стан «невідомо» (збій знімка, без графа, чинний прогін усього проєкту) — змінено;
                         // стан прогону до міграції (NULL) — за рішенням людини P-1123-21 (LegacyStateMeansChanged).
                         var changed = changedAt is not null
-                                      || await SourceStateChangedAsync(binding.Id, source, year, month, documentId, periodKey, ct).ConfigureAwait(false);
+                                      || await SourceStateChangedAsync(binding.Link.StatePrefix, source, year, month, documentId, periodKey, ct).ConfigureAwait(false);
 
                         (kind, reason) = !changed
                             ? (null, null)
@@ -237,13 +244,13 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
         {
             var bindingsByPeriod = await DocumentSourceMonthGate
                 .ConsumerBindingsByPeriodAsync(db, graph, documentId, periodKeys, ct, includeAny: true).ConfigureAwait(false);
-            var done = new HashSet<(int Binding, int Year)>();
+            var done = new HashSet<(int Source, int Year)>();
             foreach (var (periodKey, bindings) in bindingsByPeriod)
             {
-                foreach (var binding in bindings.Where(b => b.State == DocumentSourceState.Any && (readOverride ?? b.ReadFromDocument)))
+                foreach (var binding in bindings.Where(b => b.State == DocumentSourceState.Any && b.Link.Reads(readOverride)))
                 {
                     var year = periodKey / 100;
-                    if (!done.Add((binding.Id, year)) || await SourceYearAsync(binding.Id, year, ct).ConfigureAwait(false) is not { } source)
+                    if (!done.Add((binding.Id, year)) || await SourceYearAsync(binding, year, ct).ConfigureAwait(false) is not { } source)
                     {
                         continue;
                     }
@@ -251,7 +258,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
                     var owners = Enumerable.Range(1, 12).Select(m => OwnerPeriod(source.PeriodKind, year, m)).Distinct().ToList();
                     foreach (var (owner, state) in await SourceStatesAsync(source, owners, ct).ConfigureAwait(false))
                     {
-                        states[StateKey(binding.Id, source.DocumentId, owner)] = state;
+                        states[StateKey(binding.Link.StatePrefix, source.DocumentId, owner)] = state;
                     }
                 }
             }
@@ -260,9 +267,12 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
         return System.Text.Json.JsonSerializer.Serialize(states);
     }
 
-    /// <summary>Ключ стану джерела: зв'язка, документ і період-власник.</summary>
-    private static string StateKey(int bindingId, long documentId, int periodKey)
-        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{bindingId}:{documentId}:{periodKey}");
+    /// <summary>
+    /// Ключ стану джерела: джерело (<see cref="SourceLink.StatePrefix"/> — id зв'язки, як доти, чи <c>t{шаблон}</c>), документ і
+    /// період-власник.
+    /// </summary>
+    private static string StateKey(string source, long documentId, int periodKey)
+        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{source}:{documentId}:{periodKey}");
 
     /// <summary>
     /// ✎ Огляд b11 №5 (HIGH): стан «невідомо» — знімок не вдався (збій, без графа). Записується явно, а не <c>NULL</c>, і
@@ -327,7 +337,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
     /// (P-1123-21: «змінено») — <c>0</c> (джерело невідоме): той прогін міг читати джерело, яке потім видалили, тож позначка
     /// (хибна тривога допустима — зникне після прогону документа, що запише стан).
     /// </summary>
-    private async Task<long?> VanishedSourceAsync(int bindingId, int year, long consumerId, int consumerPeriod, CancellationToken ct)
+    private async Task<long?> VanishedSourceAsync(string source, int year, long consumerId, int consumerPeriod, CancellationToken ct)
     {
         var recorded = await RecordedAsync(consumerId, consumerPeriod, ct).ConfigureAwait(false);
         if (recorded.Known is null)
@@ -335,7 +345,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
             return !recorded.Legacy || LegacyStateMeansChanged ? 0L : null;
         }
 
-        var prefix = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{bindingId}:");
+        var prefix = source + ":";
         foreach (var key in recorded.Known.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)))
         {
             var parts = key.Split(':');
@@ -358,7 +368,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
     /// джерела в записі немає (тоді його не було) — так.
     /// </summary>
     private async Task<bool> SourceStateChangedAsync(
-        int bindingId, SourceYear source, int year, int month, long consumerId, int consumerPeriod, CancellationToken ct)
+        string sourceKey, SourceYear source, int year, int month, long consumerId, int consumerPeriod, CancellationToken ct)
     {
         var recorded = await RecordedAsync(consumerId, consumerPeriod, ct).ConfigureAwait(false);
         if (recorded.Known is null)
@@ -380,7 +390,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
             current = now[(source.DocumentId, owner)];
         }
 
-        return !recorded.Known.TryGetValue(StateKey(bindingId, source.DocumentId, owner), out var was)
+        return !recorded.Known.TryGetValue(StateKey(sourceKey, source.DocumentId, owner), out var was)
                || !string.Equals(was, current, StringComparison.Ordinal);
     }
 
@@ -510,7 +520,10 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
         _ => month,
     };
 
-    /// <summary>Які стани мають зв'язки складу HSE400 (з читанням із документа для <c>Any</c>); кеш на екземпляр.</summary>
+    /// <summary>
+    /// Які стани мають джерела (з читанням із документа для <c>Any</c>); кеш на екземпляр. ✎ hse400-direct-ref P2: джерела —
+    /// <see cref="SourceLinks"/> (зв'язка B80 до P4 і шаблони прямого посилання за графом).
+    /// </summary>
     private async Task<(bool ApprovedOnly, bool Any)> BindingKindsAsync(CancellationToken ct)
     {
         if (kindsCache is { } cached)
@@ -518,12 +531,10 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
             return cached;
         }
 
-        var found = await db.DocumentSourceBindings.AsNoTracking()
-            .Where(b => b.MappingKind == DocumentSourceBinding.Hse400CompositionMapping
-                        && (b.SourceState == DocumentSourceState.ApprovedOnly || readOverride == true || b.ReadFromDocument))
-            .Select(b => b.SourceState)
-            .Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
+        var found = (await SourceLinks.LoadAsync(db, graph, ct).ConfigureAwait(false))
+            .Where(l => l.State == DocumentSourceState.ApprovedOnly || readOverride == true || l.ReadFromDocument)
+            .Select(l => l.State)
+            .ToHashSet();
 
         kindsCache = (found.Contains(DocumentSourceState.ApprovedOnly), found.Contains(DocumentSourceState.Any));
         return kindsCache.Value;
@@ -547,17 +558,20 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
             : (null, null);
     }
 
-    /// <summary>Обраний документ-джерело року зв'язки і його затверджені місяці з моментом; кеш на зв'язку × рік.</summary>
-    private async Task<SourceYear?> SourceYearAsync(int bindingId, int year, CancellationToken ct)
+    /// <summary>
+    /// Обраний документ-джерело року і його затверджені місяці з моментом; кеш на шаблон-джерело × рік × проєкт вибору.
+    /// ✎ hse400-direct-ref P2: споживач лише прямого посилання — документ ЙОГО проєкту (<see cref="ConsumerBinding.SourceProjectId"/>).
+    /// </summary>
+    private async Task<SourceYear?> SourceYearAsync(ConsumerBinding binding, int year, CancellationToken ct)
     {
-        if (years.TryGetValue((bindingId, year), out var cached))
+        if (years.TryGetValue((binding.Id, year, binding.SourceProjectId), out var cached))
         {
             return cached;
         }
 
         var store = new DocumentSourceBindingStore(db, graph);
-        var tableIds = await store.BoundTableIdsAsync(bindingId, ct).ConfigureAwait(false);
-        var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct).ConfigureAwait(false);
+        var tableIds = await SourceLinks.TableIdsAsync(db, binding.Id, ct).ConfigureAwait(false);
+        var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct, binding.SourceProjectId).ConfigureAwait(false);
         SourceYear? result = null;
         if (chosen is not null)
         {
@@ -579,7 +593,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
             result = new SourceYear(chosen.DocumentId, approved, chosen.PeriodKind, [.. tableIds]);
         }
 
-        years[(bindingId, year)] = result;
+        years[(binding.Id, year, binding.SourceProjectId)] = result;
         return result;
     }
 

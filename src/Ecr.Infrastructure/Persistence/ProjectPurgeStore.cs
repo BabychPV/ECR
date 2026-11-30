@@ -271,9 +271,13 @@ public sealed class ProjectPurgeStore(
 
     /// <summary>
     /// B80: документ цього проєкту — ОБРАНЕ джерело зв'язки за рік (той самий вибір, що в завантажувачі:
-    /// <see cref="DocumentSourceBindingStore.ChosenSourceDocumentAsync(IReadOnlyCollection{int}, int, CancellationToken)"/>),
+    /// <see cref="DocumentSourceBindingStore.ChosenSourceDocumentAsync(IReadOnlyCollection{int}, int, CancellationToken, int?)"/>),
     /// і за той рік є документи-споживачі в інших проєктах (шаблон-споживач — з графа залежностей).
     /// </summary>
+    /// <remarks>
+    /// ✎ hse400-direct-ref P2: ключ — шаблон-джерело; споживач лише прямого посилання (<c>DOCVALUE</c>) читає документ СВОГО
+    /// проєкту — видалення проєкту прибирає його разом із джерелом, тож залежним поза проєктом він не буває (не блокує).
+    /// </remarks>
     private async Task<List<ProjectPurgeDependant>> SourceBindingDependantsAsync(
         int projectId, string projectCode, List<long> docIds, CancellationToken ct)
     {
@@ -283,10 +287,10 @@ public sealed class ProjectPurgeStore(
             return [];
         }
 
-        var bindings = await db.DocumentSourceBindings.AsNoTracking()
-            .Where(b => b.ReadFromDocument)
-            .Select(b => new { b.Id, b.Code })
-            .ToListAsync(ct).ConfigureAwait(false);
+        var bindings = (await SourceLinks.LoadAsync(db, graph, ct).ConfigureAwait(false))
+            .Where(l => l.ReadFromDocument)
+            .Select(l => new { Id = l.SourceTemplateId, l.Code })
+            .ToList();
         if (bindings.Count == 0)
         {
             return [];
@@ -297,13 +301,14 @@ public sealed class ProjectPurgeStore(
         var result = new List<ProjectPurgeDependant>();
         foreach (var binding in bindings)
         {
-            var consumers = dependencies.Where(d => d.BindingId == binding.Id).Select(d => d.ConsumerTemplateId).Distinct().ToList();
+            var consumers = dependencies.Where(d => d.SourceTemplateId == binding.Id && !d.ProjectScoped)
+                .Select(d => d.ConsumerTemplateId).Distinct().ToList();
             if (consumers.Count == 0)
             {
                 continue;
             }
 
-            var tableIds = await store.BoundTableIdsAsync(binding.Id, ct).ConfigureAwait(false);
+            var tableIds = await SourceLinks.TableIdsAsync(db, binding.Id, ct).ConfigureAwait(false);
             if (tableIds.Count == 0)
             {
                 continue;

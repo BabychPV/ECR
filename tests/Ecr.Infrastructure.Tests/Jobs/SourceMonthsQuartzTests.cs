@@ -289,7 +289,7 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
 
         await RunSourceEditAsync(w, jobs, monthEdit: true, runParents: false);
         var parents = await KeysAsync($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{w.BindingId}-");
-        Assert.Equal($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{w.BindingId}-y{SourceDependencyWorld.Year}-m10", Assert.Single(parents)[..^33]);
+        Assert.Equal($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{w.BindingId}-y{SourceDependencyWorld.Year}-m10-p{w.Source.ProjectId}", Assert.Single(parents)[..^33]);
 
         foreach (var month in new[] { 1, 9, 10, 11 })
         {
@@ -609,7 +609,7 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
         await using var db = Context();
         var gate = new SourceCascadePendingGate(db, gateCache: null, SourceDependencyWorld.Graph(db))
         {
-            AutoBindingsProbe = _ => Task.FromResult<IReadOnlyCollection<int>>([w.BindingId]),
+            AutoBindingsProbe = _ => Task.FromResult<IReadOnlyCollection<int>>([w.Source.TemplateId]), // ✎ hse400-direct-ref P2: ключ — шаблон-джерело
         };
         return await gate.IsPendingAsync(w.Consumer.DocumentId, SourceDependencyWorld.Period(month), CancellationToken.None);
     }
