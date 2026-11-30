@@ -10,13 +10,6 @@
  */
 export const HoldScrollBudgetMs = 5_000;
 
-/**
- * ✎ periodnav-scroll (30.11, e2e periodNavBounds.spec.ts:93, Received 120 = прокрутка скинута до 0): бюджет закінчувався,
- * поки сторінка ще була НИЖЧОЮ за збережену позицію (скелет сітки на повільному стенді > 5 с), - позиція не поверталась, коли
- * зрізи таки приходили. Якщо в кінці бюджету позицію не досягнуто (її притиснуто), утримання триває до цієї межі.
- */
-export const HoldScrollHardCapMs = 20_000;
-
 const UserScroll = ['wheel', 'touchstart', 'keydown', 'mousedown'] as const;
 
 export interface HoldScrollEnvironment {
@@ -59,9 +52,7 @@ export function holdScrollPosition(
   const retry = (): void => {
     if (stopped) return;
     if (Math.abs(env.scrollY() - y) > 1) env.scrollTo(y);
-    const elapsed = env.now() - started;
-    const pinned = Math.abs(env.scrollY() - y) > 1;
-    if (elapsed < budgetMs || (pinned && elapsed < HoldScrollHardCapMs)) frame = env.requestFrame(retry);
+    if (env.now() - started < budgetMs) frame = env.requestFrame(retry);
     else stop();
   };
   env.scrollTo(y);

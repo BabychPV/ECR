@@ -73,19 +73,6 @@ describe('holdScrollPosition', () => {
     expect(env.y).toBe(120);
   });
 
-  it('скелет довший за бюджет: позицію не досягнуто в кінці бюджету — утримання триває і повертає 120, коли сторінка виросла', () => {
-    const env = stand();
-    env.y = 120;
-    env.maxY = 0;
-    holdScrollPosition(120, 1_000, env);
-    env.tick(3_000); // бюджет вийшов, сторінка ще низька
-    expect(env.y).toBe(0);
-
-    env.maxY = 1_000;
-    env.tick(100);
-    expect(env.y).toBe(120);
-  });
-
   it('рух людини зупиняє утримання; бюджет часу — межа', () => {
     const env = stand();
     holdScrollPosition(120, 5_000, env);
