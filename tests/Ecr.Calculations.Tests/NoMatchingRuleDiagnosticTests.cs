@@ -239,6 +239,64 @@ public sealed class NoMatchingRuleDiagnosticTests
         Assert.Empty(profile.InactiveTables);
     }
 
+    /// <summary>
+    /// ✎ R3 F2 (AC-8/AC-9, human 29.11 Q1): the run records what EACH methodology did with each row — counted, excluded
+    /// because the status is inactive, excluded because it is empty; a row a methodology does not select gets no entry.
+    /// Folded per row: Calculated / Partly / Not calculated — inactive / — empty status.
+    /// </summary>
+    /// <remarks>
+    /// Mutation (build OK): drop <c>profile.RecordRowStatuses</c> in <c>CalculationOrchestrator.RunAsync</c> — red; record every
+    /// excluded key as inactive (ignore <c>ExcludedEmptyKeys</c>) — red (R002 must be «empty status»).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "R3-F2-AC8")]
+    public async Task Прогін_записує_по_рядку_і_методології_враховано_чи_ні_і_чому()
+    {
+        var activity = Substitute.For<IRowActivityFilterSource>();
+        activity.ResolveForVersionAsync(71, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new RowActivityFilterResolution(
+                "77", new Dictionary<int, IReadOnlyList<int>> { [3] = [StatusColumn] }));
+
+        // 42 — all rows, Running only; 43 — Diesel rows, no activity filter.
+        var provider = Arrange(
+            [
+                (Methodology: 42, Version: 71, Rule: "{}"),
+                (Methodology: 43, Version: 72, Rule: $$"""{"{{FuelColumn}}":"Diesel"}"""),
+            ],
+            [
+                Cell(1000, FuelColumn, "Gas"), StatusEntry(1000, 77),
+                Cell(1001, FuelColumn, "Diesel"), StatusEntry(1001, 78),
+                Cell(1002, FuelColumn, "Coal"),
+            ],
+            activity);
+
+        var profile = await Run(provider, [42, 43]);
+
+        var stored = profile.RowStatuses
+            .Select(r => (r.TableInstanceId, r.RowKey, r.MethodologyId, r.Reason))
+            .Order()
+            .ToList();
+        Assert.Equal(
+            [
+                (TableInstance, "R000", 42, RowCalculationReason.Counted),
+                (TableInstance, "R001", 42, RowCalculationReason.ExcludedInactive),
+                (TableInstance, "R001", 43, RowCalculationReason.Counted),
+                (TableInstance, "R002", 42, RowCalculationReason.ExcludedEmptyStatus),
+            ],
+            stored);
+        Assert.All(profile.RowStatuses, r => Assert.Equal(DocumentId, r.DocumentId));
+
+        RowCalculationStatus? Of(string key)
+            => RowCalculationStatusRule.Of(profile.RowStatuses.Where(r => r.RowKey == key).Select(r => r.Reason));
+        Assert.Equal(RowCalculationStatus.Calculated, Of("R000"));
+        Assert.Equal(RowCalculationStatus.Partly, Of("R001"));
+        Assert.Equal(RowCalculationStatus.NotCalculatedEmptyStatus, Of("R002"));
+
+        // Not in the stored JSON profile (the table is the store).
+        Assert.DoesNotContain("R000", profile.ToJson(), StringComparison.Ordinal);
+    }
+
     private static CellRecord StatusEntry(long rowId, long entryId)
         => new(
             new CellAddress(new PeriodKey(Period), rowId, StatusColumn),

@@ -1,0 +1,122 @@
+﻿// tests/Ecr.Infrastructure.Tests/Persistence/CalculationRowStatusStoreTests.cs
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// ✎ R3 row-active-condition F2 (AC-8, AC-9): <c>calc.CalculationRowStatus</c> — one source for the inspector, the export and
+/// <c>rpt.v_CalculationRowStatus</c>. Written in bulk in the switch transaction; a run that did not evaluate a table (approved
+/// sheet, B79) carries the previous rows; rows go with their run (same cleanup as <c>calc.CalculationIssue</c>).
+/// </summary>
+/// <remarks>
+/// Mutations (build OK): drop the carry-over UPDATE in <c>CalculationRowStatusStore.WriteAsync</c> — the carry test is red;
+/// drop the row status DELETE from <c>CalculationIssueRunCleanup.DeleteForRunsAsync</c> — the cleanup test is red (FK 547);
+/// change the inactive branch of <c>rpt.v_CalculationRowStatus</c> — the view test is red.
+/// </remarks>
+[Collection("SqlServer")]
+public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
+{
+    private static readonly DateTime T0 = new(2026, 11, 30, 8, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R3-F2-AC9")]
+    public async Task Прогін_пише_статуси_рядків_одним_пакетом_а_вʼюха_і_читання_дають_статус_рядка()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202611);
+        await using var db = f.Builder.CreateContext();
+        var run = await PurgeKit.AddRunAsync(db, f, "Current", T0);
+        var store = new CalculationRowStatusStore(db);
+        var table = f.Document.TableInstanceId;
+        var doc = f.Document.DocumentId;
+        var other = await SecondMethodologyAsync(db);
+
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            var (written, carried) = await store.WriteAsync(
+                run,
+                [
+                    new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.Counted),
+                    new RowStatusInput(doc, table, "R2", f.MethodologyId, RowCalculationReason.ExcludedInactive),
+                    new RowStatusInput(doc, table, "R3", f.MethodologyId, RowCalculationReason.ExcludedEmptyStatus),
+                    new RowStatusInput(doc, table, "R4", f.MethodologyId, RowCalculationReason.ExcludedInactive),
+                    new RowStatusInput(doc, table, "R4", other, RowCalculationReason.Counted),
+
+                    // Two bindings of one methodology: «counted» wins, one row.
+                    new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.ExcludedInactive),
+                ],
+                [table], [], CancellationToken.None);
+            await tx.CommitAsync();
+            Assert.Equal((5, 0), (written, carried));
+        }
+
+        var rows = await store.ReadCurrentAsync(doc, f.Period, table, null, CancellationToken.None);
+        Assert.Equal(5, rows.Count);
+        Assert.Equal(RowCalculationReason.Counted, rows.Single(r => r.RowKey == "R1").Reason);
+
+        var view = await db.Database
+            .SqlQuery<string>($"SELECT CONCAT(RowKey, N'=', CalculationStatus, N'|', ISNULL(CountedBy, N''), N'|', ISNULL(NotCountedBy, N'')) AS Value FROM rpt.v_CalculationRowStatus WHERE DocumentId = {doc} AND PeriodKey = {f.Period}")
+            .ToListAsync();
+        var code = await db.Methodologies.Where(m => m.Id == f.MethodologyId).Select(m => m.Code).SingleAsync();
+        var otherCode = await db.Methodologies.Where(m => m.Id == other).Select(m => m.Code).SingleAsync();
+        Assert.Equal(
+            [
+                $"R1=Calculated|{code}|",
+                $"R2=Not calculated — inactive||{code} (inactive)",
+                $"R3=Not calculated — empty status||{code} (empty status)",
+                $"R4=Partly|{otherCode}|{code} (inactive)",
+            ],
+            view.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R3-F2-AC9")]
+    public async Task Неперерахована_таблиця_переносить_статуси_на_новий_прогін_а_видалення_прогону_їх_прибирає()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202610);
+        await using var db = f.Builder.CreateContext();
+        var store = new CalculationRowStatusStore(db);
+        var table = f.Document.TableInstanceId;
+        var doc = f.Document.DocumentId;
+
+        var first = await PurgeKit.AddRunAsync(db, f, "Current", T0);
+        await store.WriteAsync(
+            first, [new RowStatusInput(doc, table, "R2", f.MethodologyId, RowCalculationReason.ExcludedInactive)],
+            [table], [], CancellationToken.None);
+
+        // Second run of the same document period: the approved sheet was not recalculated (evaluated: none).
+        var second = await PurgeKit.AddRunAsync(db, f, "Running", T0.AddMinutes(5));
+        await db.Database.ExecuteSqlAsync($"UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE Id = {first}");
+        await db.Database.ExecuteSqlAsync($"UPDATE calc.CalculationRun SET Status = N'Current' WHERE Id = {second}");
+        var (written, carried) = await store.WriteAsync(second, [], [], [first], CancellationToken.None);
+        Assert.Equal((0, 1), (written, carried));
+
+        var rows = await store.ReadCurrentAsync(doc, f.Period, table, "R2", CancellationToken.None);
+        var row = Assert.Single(rows);
+        Assert.Equal(second, row.CalculationRunId);
+        Assert.Equal(RowCalculationReason.ExcludedInactive, row.Reason);
+
+        // Same lifecycle as calc.CalculationIssue: the run's rows go first, then the run (FK NO ACTION).
+        await CalculationIssueRunCleanup.DeleteForRunsAsync(db, [second], CancellationToken.None);
+        await db.CalculationRuns.Where(r => r.Id == second).ExecuteDeleteAsync();
+        Assert.False(await db.CalculationRowStatuses.AnyAsync(s => s.CalculationRunId == second));
+    }
+
+    private static async Task<int> SecondMethodologyAsync(EcrDbContext db)
+    {
+        var methodology = new Methodology(
+            Ecr.Domain.ValueObjects.EcrCode.Create($"PG2_{Guid.NewGuid():N}"[..12].ToUpperInvariant()),
+            new Ecr.Domain.ValueObjects.LocalizedText(new Dictionary<string, string> { ["en"] = "second" }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        return methodology.Id;
+    }
+}

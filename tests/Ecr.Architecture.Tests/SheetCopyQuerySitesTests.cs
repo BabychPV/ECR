@@ -52,6 +52,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "правила узгодженості розрахунку: екземпляри оригіналів І копій, проблеми й затвердження — на (документ, таблиця/аркуш, копія); R1 «затверджений місяць» — оригінал",
         ["src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs"] =
             "AN-69: прохід замінює проблеми на (документ, таблиця, копія); читання — за sheetCopyId, null — оригінал",
+        ["src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs"] =
+            "R3 F2: статуси рядків — за екземпляром таблиці (оригінал і копія мають власний TableInstanceId); рік — з SheetCopyId екземпляра",
 
         // ── лише оригінал (Q5: інтеграція, збір, події джерел, дозволи) ──
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",

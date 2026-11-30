@@ -135,6 +135,8 @@ public sealed class OutboundConnectionPolicyTests
             ("new SqlBulkCopy", 1)),
         OwnDb("src/Ecr.Infrastructure/Persistence/CalculationResultStore.Bulk.cs", 0, // B85 + D-565 (кроки): з'єднання й транзакція EcrDbContext
             ("new SqlBulkCopy", 2)),
+        OwnDb("src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs", 0, // R3 F2: статуси рядків — з'єднання й транзакція EcrDbContext
+            ("new SqlBulkCopy", 1)),
     ];
 
     [Fact]
