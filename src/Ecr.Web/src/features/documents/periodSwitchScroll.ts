@@ -10,9 +10,18 @@ const ExpiryMs = 15_000;
 
 let remembered: { documentId: number; y: number; at: number } | null = null;
 
-/** Запам'ятовує поточну прокрутку; не перезаписує ще не використаний запис (редиректи якоря/найближчого періоду). */
-export function rememberScrollBeforePeriodSwitch(documentId: number, y: number = window.scrollY, now: number = performance.now()): void {
-  if (remembered !== null && remembered.documentId === documentId && now - remembered.at < ExpiryMs) return;
+/**
+ * Запам'ятовує поточну прокрутку; редирект (якір, найближчий період) не перезаписує ще не використаний запис.
+ * ✎ periodnav-scroll (30.11): перемикання ЛЮДИНОЮ (orce) перезаписує завжди - інакше швидкий другий клик (до того, як
+ * перший період усталився й спожив запис) брав позицію 0 від першого кліку, а не поточну (e2e periodNavBounds:93).
+ */
+export function rememberScrollBeforePeriodSwitch(
+  documentId: number,
+  y: number = window.scrollY,
+  now: number = performance.now(),
+  force = false,
+): void {
+  if (!force && remembered !== null && remembered.documentId === documentId && now - remembered.at < ExpiryMs) return;
   remembered = { documentId, y, at: now };
 }
 

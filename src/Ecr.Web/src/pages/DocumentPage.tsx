@@ -328,8 +328,8 @@ export function DocumentPage(): JSX.Element {
   const periodKey = urlPeriod ?? currentPeriodKey();
   // ✎ PERIODNAV: позицію прокрутки беремо ДО зміни адреси (див. `periodSwitchScroll`), а не з рендера нового періоду.
   const setPeriodKey = useCallback(
-    (value: number | null) => {
-      rememberScrollBeforePeriodSwitch(documentId);
+    (value: number | null, redirect = false) => {
+      rememberScrollBeforePeriodSwitch(documentId, window.scrollY, performance.now(), !redirect);
       setUrlPeriod(value);
     },
     [documentId, setUrlPeriod],
@@ -744,7 +744,7 @@ export function DocumentPage(): JSX.Element {
   useEffect(() => {
     if (yearAnchor === null || yearAnchor === periodKey) return;
     if (urlPeriod === null) {
-      setPeriodKey(yearAnchor);
+      setPeriodKey(yearAnchor, true);
       return;
     }
     setUrlParams({ periodKey: String(yearAnchor), focusMonth: String(urlPeriod % 100) });
@@ -753,7 +753,7 @@ export function DocumentPage(): JSX.Element {
   // Адреса з періодом поза проєктом (сервер його відхилив) сама веде на найближчий допустимий; кнопка в стані
   // помилки нижче - запасний шлях, якщо календар не завантажився.
   useEffect(() => {
-    if (nearestValid !== null) setPeriodKey(nearestValid);
+    if (nearestValid !== null) setPeriodKey(nearestValid, true);
   }, [nearestValid, setPeriodKey]);
 
   // PERIODNAV: перемикання періоду міняє ключі запитів, і сторінка на мить стає скелетом (нижчим за документ) -
