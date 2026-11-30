@@ -5,15 +5,16 @@
 .DESCRIPTION
   Default is PREVIEW (GET only). Changes need -Apply and -ConfirmProject equal to -ProjectCode.
   Passwords are random, written only to -OutFile (outside git), never printed; the product asks to change them at first sign-in.
-  Phases: Prepare and Mode and Verify - administrator; Handoffs - signed in as the OWNER of the documents (in owner mode only the
-  owner issues assignments), so it is run once per owner; documents of other owners are reported as skipped.
+  All phases run as the administrator (-Credential). Handoffs: the administrator may issue assignments on any document (AC-44);
+  a document where the server does not allow it is reported as skipped. Optional: Handoffs with -OutFile (the file of Prepare)
+  signs in as each owner of owners.csv instead, changing the one-time password through the product API at the first sign-in.
 .EXAMPLE
   .\Enable-OwnerAccess.ps1 -BaseUrl http://localhost:5180 -Credential (Get-Credential) -InputDir C:\in -ProjectCode LANDUI2026 -Phase Prepare
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$BaseUrl,
-    [Parameter(Mandatory)][System.Management.Automation.PSCredential]$Credential,
+    [System.Management.Automation.PSCredential]$Credential,
     [Parameter(Mandatory)][string]$InputDir,
     [Parameter(Mandatory)][string]$ProjectCode,
     [Parameter(Mandatory)][ValidateSet('Prepare', 'Mode', 'Handoffs', 'Verify')][string]$Phase,
@@ -31,18 +32,32 @@ if ($Apply -and $Phase -ne 'Verify' -and $ConfirmProject -cne $ProjectCode) { th
 $plan = Read-AccessInput -InputDir $InputDir
 if ($Apply -and $Phase -eq 'Prepare' -and @($plan.Users).Count -gt 0) { Assert-OutFile $OutFile }
 
-Connect-Ecr -BaseUrl $BaseUrl -User $Credential.UserName -Password $Credential.Password
-if ($Apply) { Set-EcrStandConfirmation -Stand $ProjectCode -Url $BaseUrl }
+$asOwners = $Phase -eq 'Handoffs' -and -not [string]::IsNullOrWhiteSpace($OutFile)
+if ($asOwners) { Assert-OutFile $OutFile }
+elseif ($null -eq $Credential) { throw '-Credential is required (only -Phase Handoffs with -OutFile signs in as the owners).' }
+else { Connect-Ecr -BaseUrl $BaseUrl -User $Credential.UserName -Password $Credential.Password }
+# The person confirms the project (-ConfirmProject above); the shared client asks for the confirmation of the address.
+if ($Apply) { Set-EcrStandConfirmation -Stand $BaseUrl -Url $BaseUrl }
 $api = {
     param($Method, $Path, $Body)
     if ($null -eq $Body) { return Invoke-Ecr -Method $Method -Path $Path }
     return Invoke-Ecr -Method $Method -Path $Path -Body $Body
 }
 
+$signIn = {
+    param($UserName, $Secret)
+    $secure = New-Object System.Security.SecureString
+    foreach ($ch in $Secret.ToCharArray()) { $secure.AppendChar($ch) }
+    try { Connect-Ecr -BaseUrl $BaseUrl -User $UserName -Password $secure; return $true } catch { return $false }
+}
+
 $steps = @(switch ($Phase) {
     'Prepare' { Invoke-AccessPrepare -Api $api -Plan $plan -Apply ([bool]$Apply) -OutFile $OutFile }
     'Mode' { Invoke-AccessMode -Api $api -ProjectCode $ProjectCode -Apply ([bool]$Apply) -Mode $Mode }
-    'Handoffs' { Invoke-AccessHandoffs -Api $api -Plan $plan -Apply ([bool]$Apply) }
+    'Handoffs' {
+        if ($asOwners) { Invoke-AccessOwnerHandoffs -Api $api -SignIn $signIn -Plan $plan -Apply ([bool]$Apply) -OutFile $OutFile }
+        else { Invoke-AccessHandoffs -Api $api -Plan $plan -Apply ([bool]$Apply) }
+    }
     'Verify' { Get-AccessMatrix -Api $api -Plan $plan -ProjectCode $ProjectCode }
 })
 

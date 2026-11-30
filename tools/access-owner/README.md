@@ -18,8 +18,12 @@ Order:
    never to the screen; the product asks to change them at first sign-in. Restrict access to that file yourself.
 2. `-Phase Mode` (administrator with `Project.Manage`, grant Manage and `Security.ManageRoles`): exit code 2 lists what blocks
    the switch (submitted sheets, parts sent to the owner, assignments not issued by the owner). `-Mode Legacy` is the rollback.
-3. `-Phase Handoffs`, once per owner, signed in as that owner: in owner mode only the owner issues assignments; an assignment
-   issued by anybody else stops working after the switch and blocks it.
+3. `-Phase Handoffs` (administrator): the administrator may issue assignments on any document. Optional variant with
+   `-OutFile <the file of Prepare>`: signs in as each owner of `owners.csv` instead. At the first sign-in the one-time
+   password is changed through the product API and the new one is added to the same file (the last line of a user is the valid
+   one). The person still has to set an own password afterwards: the file is known to whoever ran the tool. An owner without a
+   line in the file (existing account) is skipped; run the phase with `-Credential` of that owner and no `-OutFile`, or let the
+   owner do it in the product. Preview changes no password.
 4. `-Phase Verify` (administrator, read only): matrix user × document; exit code 3 when a row differs from the files.
 
 The matrix is computed from the owner, the assignments and the effective access of each person. It is not a sign-in as that

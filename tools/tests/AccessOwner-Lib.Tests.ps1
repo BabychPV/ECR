@@ -136,6 +136,58 @@ Describe 'AccessOwner library' {
         if (($rows | Where-Object { $_.User -eq '*' }).Ok) { throw 'Legacy mode reported as Ok' }
     }
 
+    It 'handoffs signed in as each owner: first password changed once, only in the file, preview changes nothing' {
+        $w = New-World; $inner = New-Api $w; $plan = New-Plan
+        $out = Join-Path (New-TempDir) 'pw.tsv'
+        $null = Invoke-AccessPrepare -Api $inner -Plan $plan -Apply $true -OutFile $out
+        $auth = @{ Secrets = @{ owner1 = $w.Passwords[0] }; Must = $true; Changes = 0; Refuse = $false }
+        $api = {
+            param($Method, $Path, $Body)
+            if ($Path -eq '/api/v1/me') { return [pscustomobject]@{ Status = 200; Text = ''; Json = [pscustomobject]@{ userId = $w.Me; mustChangePassword = $auth.Must } } }
+            if ($Path -eq '/api/v1/auth/change-password') {
+                $w.Calls.Add("$Method $Path")
+                if ($Body.currentPassword -cne $auth.Secrets.owner1) { return [pscustomobject]@{ Status = 422; Text = ''; Json = $null } }
+                $auth.Secrets.owner1 = $Body.newPassword; $auth.Must = $false; $auth.Changes++
+                return [pscustomobject]@{ Status = 204; Text = ''; Json = $null }
+            }
+            return & $inner $Method $Path $Body
+        }.GetNewClosure()
+        $signIn = {
+            param($UserName, $Secret)
+            if ($auth.Refuse -or $UserName -ne 'owner1' -or $Secret -cne $auth.Secrets.owner1) { return $false }
+            $w.Me = 2
+            return $true
+        }.GetNewClosure()
+
+        $w.Calls.Clear()
+        $seen = @(Invoke-AccessOwnerHandoffs -Api $api -SignIn $signIn -Plan $plan -Apply $false -OutFile $out)
+        if ($seen[0].Action -notlike 'first sign-in*' -or @(Get-Writes $w).Count -ne 0 -or @(Get-Content $out).Count -ne 2) { throw 'preview changed something' }
+
+        $steps = @(Invoke-AccessOwnerHandoffs -Api $api -SignIn $signIn -Plan $plan -Apply $true -OutFile $out)
+        if ($steps[0].Action -ne 'create' -or $w.Assignments.Count -ne 1) { throw "not created: $($steps[0].Action)" }
+        if ($auth.Changes -ne 1 -or $auth.Secrets.owner1 -ceq $w.Passwords[0]) { throw 'one-time password kept' }
+        $last = @(Get-Content $out)[-1]
+        if ($last -cne "owner1`t$($auth.Secrets.owner1)") { throw 'new password is not in the file' }
+        if (($steps | Out-String).Contains($auth.Secrets.owner1)) { throw 'password is in the output' }
+
+        $again = @(Invoke-AccessOwnerHandoffs -Api $api -SignIn $signIn -Plan $plan -Apply $true -OutFile $out)
+        if ($again[0].Action -ne 'already' -or $auth.Changes -ne 1 -or @(Get-Content $out).Count -ne 3) { throw 'not idempotent' }
+
+        # A crash after the line was written and before the change: the older line still signs in.
+        Add-Content -LiteralPath $out -Value "owner1`tnever-set" -Encoding UTF8
+        if (@(Invoke-AccessOwnerHandoffs -Api $api -SignIn $signIn -Plan $plan -Apply $true -OutFile $out)[0].Action -ne 'already') { throw 'older line not tried' }
+
+        $auth.Refuse = $true
+        if (@(Invoke-AccessOwnerHandoffs -Api $api -SignIn $signIn -Plan $plan -Apply $true -OutFile $out)[0].Kind -ne 'blocked') { throw 'refused sign-in not reported' }
+        Remove-Item -LiteralPath $out
+        if (@(Invoke-AccessOwnerHandoffs -Api $api -SignIn $signIn -Plan $plan -Apply $true -OutFile $out)[0].Action -notlike 'skipped: no issued password*') { throw 'owner without password' }
+    }
+
+    It 'the script confirms the stand address, not the project code (the shared client refuses anything else)' {
+        $script = Get-Content -Raw -LiteralPath (Join-Path $root 'tools/access-owner/Enable-OwnerAccess.ps1')
+        if ($script -notmatch 'Set-EcrStandConfirmation -Stand \$BaseUrl -Url \$BaseUrl') { throw 'every -Apply would be refused' }
+    }
+
     It 'busy mode is reported with causes and not switched; then switched once' {
         $w = New-World; $api = New-Api $w
         $w.Busy = $true

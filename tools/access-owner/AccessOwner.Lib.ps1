@@ -253,17 +253,17 @@ function Test-SameSlice {
 }
 
 function Invoke-AccessHandoffs {
-    <# Assignments of the documents OWNED by the signed-in user (in owner mode only the owner issues them); the rest is 'skipped'. #>
+    <# Assignments of the documents where the server lets the signed-in user issue them (owner or administrator); the rest is 'skipped'. #>
     param([scriptblock]$Api, $Plan, [bool]$Apply)
     $steps = New-Object System.Collections.Generic.List[object]
     $add = { param($target, $action) $steps.Add([pscustomobject]@{ Kind = 'handoff'; Target = $target; Action = $action }) }
-    $me = (Invoke-AccessApi $Api GET '/api/v1/me').Json
     foreach ($group in ($Plan.Handoffs | Group-Object DocumentId)) {
         $id = [long]$group.Name
         $card = & $Api GET "/api/v1/documents/$id" $null
         if ([int]$card.Status -ne 200) { foreach ($h in $group.Group) { & $add "document $id" 'skipped: document is not visible' }; continue }
-        if (-not $card.Json.canManageEditAccess -or [string]$card.Json.ownerUserId -ne [string]$me.userId) {
-            foreach ($h in $group.Group) { & $add "document $id" 'skipped: sign in as the document owner' }
+        # The server decides (the owner, or the administrator - AC-44); the tool does not guess from names.
+        if (-not $card.Json.canManageEditAccess) {
+            foreach ($h in $group.Group) { & $add "document $id" 'skipped: the signed-in user may not issue assignments here' }
             continue
         }
         $existing = @((Invoke-AccessApi $Api GET "/api/v1/documents/$id/edit-assignments").Json.assignments)
@@ -291,6 +291,57 @@ function Invoke-AccessHandoffs {
             & $add $label 'create'
             if ($Apply) { $null = Invoke-AccessApi $Api POST "/api/v1/documents/$id/edit-assignments" (New-HandoffBody $h $recipients $null) }
         }
+    }
+    return $steps
+}
+
+function Get-IssuedPasswords {
+    <# Passwords of one user from -OutFile, the newest first (at most two: a crash between "written" and "changed" leaves one extra line). #>
+    param([string]$OutFile, [string]$UserName)
+    if (-not (Test-Path -LiteralPath $OutFile)) { return @() }
+    $mine = @(Get-Content -LiteralPath $OutFile -Encoding UTF8 | Where-Object { $_.Contains("`t") -and ($_ -split "`t", 2)[0] -ieq $UserName } | ForEach-Object { ($_ -split "`t", 2)[1] })
+    [array]::Reverse($mine)
+    return @($mine | Select-Object -First 2)
+}
+
+function Connect-IssuedUser {
+    <# Signs in as a user created by Prepare. Returns '' (signed in), 'noPassword', 'refused' or 'mustChange' (preview only).
+       The first sign-in changes the one-time password through the product; the new one goes to -OutFile before the call. #>
+    param([scriptblock]$Api, [scriptblock]$SignIn, [string]$UserName, [string]$OutFile, [bool]$Apply)
+    $known = @(Get-IssuedPasswords $OutFile $UserName)
+    if ($known.Count -eq 0) { return 'noPassword' }
+    $current = $null
+    foreach ($p in $known) { if (& $SignIn $UserName $p) { $current = $p; break } }
+    if ($null -eq $current) { return 'refused' }
+    if (-not [bool](Invoke-AccessApi $Api GET '/api/v1/me').Json.mustChangePassword) { return '' }
+    if (-not $Apply) { return 'mustChange' }
+    $next = New-AccessPassword
+    Add-Content -LiteralPath $OutFile -Value ("{0}`t{1}" -f $UserName, $next) -Encoding UTF8
+    $null = Invoke-AccessApi $Api POST '/api/v1/auth/change-password' @{ currentPassword = $current; newPassword = $next }
+    # The product ends the session with the password: a new sign-in is the proof that the new password works.
+    if (-not (& $SignIn $UserName $next)) { return 'refused' }
+    return ''
+}
+
+function Invoke-AccessOwnerHandoffs {
+    <# Assignments of every owner of owners.csv, signed in as that owner (passwords issued by Prepare). #>
+    param([scriptblock]$Api, [scriptblock]$SignIn, $Plan, [bool]$Apply, [string]$OutFile)
+    $steps = New-Object System.Collections.Generic.List[object]
+    $add = { param($target, $action) $steps.Add([pscustomobject]@{ Kind = 'handoff'; Target = $target; Action = $action }) }
+    $ownerOf = @{}
+    foreach ($o in $Plan.Owners) { $ownerOf[[string]$o.DocumentId] = $o.OwnerUserName }
+    foreach ($h in @($Plan.Handoffs | Where-Object { -not $ownerOf.ContainsKey([string]$_.DocumentId) })) {
+        & $add "document $($h.DocumentId)" 'skipped: the document is not in owners.csv'
+    }
+    foreach ($owner in @($ownerOf.Values | Sort-Object -Unique)) {
+        $own = @($Plan.Handoffs | Where-Object { $ownerOf.ContainsKey([string]$_.DocumentId) -and $ownerOf[[string]$_.DocumentId] -ieq $owner })
+        if ($own.Count -eq 0) { continue }
+        $why = Connect-IssuedUser -Api $Api -SignIn $SignIn -UserName $owner -OutFile $OutFile -Apply $Apply
+        if ($why -eq 'noPassword') { & $add $owner 'skipped: no issued password, this owner issues the assignments in person'; continue }
+        if ($why -eq 'refused') { $steps.Add([pscustomobject]@{ Kind = 'blocked'; Target = $owner; Action = 'sign-in refused (password changed by the person?)' }); continue }
+        if ($why -eq 'mustChange') { & $add $owner "first sign-in: the password will be changed, then $($own.Count) assignment(s)"; continue }
+        $part = [pscustomobject]@{ Users = $Plan.Users; Owners = $Plan.Owners; Limits = $Plan.Limits; Handoffs = $own }
+        foreach ($s in @(Invoke-AccessHandoffs -Api $Api -Plan $part -Apply $Apply)) { $steps.Add($s) }
     }
     return $steps
 }
