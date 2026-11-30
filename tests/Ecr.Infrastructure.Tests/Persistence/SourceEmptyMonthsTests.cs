@@ -175,6 +175,37 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     public async Task Пряме_посилання_не_бере_HSE400_чужого_проєкту()
         => Assert.Empty(await ListAsync(await ArrangeAsync(new Options { DocValueBridge = true, DirectOnly = true })));
 
+    /// <summary>
+    /// AC-4: лише пряме посилання — порожній HSE400 СВОГО проєкту названо, хоч у чужому проєкті є новіший (більший id)
+    /// заповнений. Мутація: читати склад без проєкту — береться чужий заповнений, проблема зникає.
+    /// </summary>
+    [Fact]
+    public async Task Пряме_посилання_бере_нульовий_HSE400_свого_проєкту_а_не_новіший_чужий()
+    {
+        var w = await ArrangeAsync(new Options { DocValueBridge = true, DirectOnly = true });
+        await using (var db = sql.CreateContext())
+        {
+            await db.Documents.Where(d => d.Id == w.World.Source.DocumentId)
+                .ExecuteUpdateAsync(s => s.SetProperty(d => d.ProjectId, w.World.Land.ProjectId));
+            var foreign = new Document(w.World.Source.ProjectId, $"FOREIGN-{w.World.Source.DocumentId}", 1, Stamp);
+            db.Documents.Add(foreign);
+            await db.SaveChangesAsync();
+            Assert.True(foreign.Id > w.World.Source.DocumentId);
+            var ids = new BulkCellLoader(sql.ConnectionString, 1000);
+            var instance = await ids.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+            var row = await ids.ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
+            var key = new PeriodKey(March);
+            db.TableInstances.Add(new TableInstance(key, instance, foreign.Id, w.StreamTableId, Stamp));
+            db.TableRows.Add(new TableRow(key, row, instance, RowKey.Create("Methane"), 1, Stamp));
+            await db.SaveChangesAsync();
+            var column = await db.ColumnDefs.Where(c => c.TableDefId == w.StreamTableId).Select(c => c.Id).SingleAsync();
+            db.CellValues.Add(new CellValue(new CellAddress(key, row, column), w.StreamTableId, new CellValueData { ValueNumeric = 85m }));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(w.World.Source.DocumentId, Assert.Single(await ListAsync(w)).SourceDocumentId);
+    }
+
     /// <summary>AC-5: за ApprovedOnly незатверджений місяць називає SourceMonthNotApproved, затверджений нульовий — цей вид.</summary>
     [Fact]
     public async Task ApprovedOnly_незатверджений_має_свій_вид_а_затверджений_нульовий_цей()
