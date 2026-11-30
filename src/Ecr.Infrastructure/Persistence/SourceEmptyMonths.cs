@@ -206,10 +206,18 @@ public sealed partial class SourceEmptyMonths(
                 select new
                 {
                     i.PeriodKeyValue, InstanceId = i.Id, i.TableDefId, i.SheetCopyId, r.RowKeyValue, c.ValueString, c.ValueRegistryEntryId,
+                    ColumnCode = col.Code,
                     Entered = c.IsCalculated ? null : c.ValueNumeric, Month = col.IsMonthColumn ? col.MonthNumber : null,
                 })
             .ToListAsync(ct).ConfigureAwait(false);
         var names = await NamesAsync([.. cells.Select(c => c.ValueRegistryEntryId).OfType<long>().Distinct()], ct).ConfigureAwait(false);
+
+        // ✎ silent-zero-2 AC-2: текст палива/потоку — лише з колонок, які читає скрипт версії (T9a: Stream/TypeOfStream), а не
+        // з будь-якого тексту рядка (примітка «Fuel gas» не робить рядок споживачем порожнього потоку).
+        var versionsByRow = found
+            .GroupBy(r => (r.PeriodKey, r.InstanceId, r.RowKey))
+            .ToDictionary(g => g.Key, g => g.Select(r => r.MethodologyVersionId).Distinct().ToList());
+        var restricted = await RestrictedReadColumnsAsync([.. found.Select(r => r.MethodologyVersionId).Distinct()], ct).ConfigureAwait(false);
 
         var byRow = cells.ToLookup(c => (c.TableDefId, c.SheetCopyId, c.RowKeyValue));
         return
@@ -220,19 +228,57 @@ public sealed partial class SourceEmptyMonths(
                 var own = byRow[(table.TableDefId, table.SheetCopyId, w.RowKey)]
                     .Where(c => c.PeriodKeyValue / 100 == w.PeriodKey / 100)
                     .ToList();
+                var textCells = own.Where(c => c.InstanceId == w.InstanceId || table.YearLayout).ToList();
+                var readers = versionsByRow[(w.PeriodKey, w.InstanceId, w.RowKey)]
+                    .Where(v => reads.Contains((v, table.TableDefId))).ToList();
+                if (readers.Count > 0 && readers.TrueForAll(restricted.ContainsKey))
+                {
+                    var allowed = readers.SelectMany(v => restricted[v]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var narrowed = textCells.Where(c => allowed.Contains(c.ColumnCode)).ToList();
+                    if (narrowed.Count > 0)
+                    {
+                        // Немає тексту в прочитаних колонках — як було (будь-який текст рядка): мовчати гірше, ніж зайве попередження.
+                        textCells = narrowed;
+                    }
+                }
+
                 return new ConsumerRow(
                     w.PeriodKey, w.InstanceId, table.TableDefId, table.Code, table.SheetCopyId, w.RowKey,
                     [
-                        .. own.Where(c => c.InstanceId == w.InstanceId || table.YearLayout)
+                        .. textCells
                             .SelectMany(c => c.ValueRegistryEntryId is { } entry ? names[entry] : [c.ValueString])
                             .Distinct(),
                     ],
                     [
-                        .. own.Where(c => c.InstanceId == w.InstanceId && c.Entered is not null && (!table.YearLayout || c.Month is not null))
+                        // ✎ silent-zero-2 AC-3: у річній розкладці явний 0 місячної колонки може лежати лише в екземплярі-якорі
+                        // (перенесений документ) — число з усіх екземплярів року; місяць відсікає ListAsync (e.Month == місяць).
+                        .. own.Where(c => (c.InstanceId == w.InstanceId || table.YearLayout) && c.Entered is not null
+                                          && (!table.YearLayout || c.Month is not null))
                             .Select(c => ((int?)c.Month, c.Entered!.Value)),
                     ]);
             }),
         ];
+    }
+
+    /// <summary>
+    /// Версії-скрипти з ЯВНИМ переліком прочитаних полів (не «усе» і не порожній): код версії → коди колонок. Решта (формули,
+    /// «читає будь-що», перелік не записано) — без обмеження.
+    /// </summary>
+    private async Task<Dictionary<int, HashSet<string>>> RestrictedReadColumnsAsync(List<int> versionIds, CancellationToken ct)
+    {
+        var rows = await db.MethodologyReadFields.AsNoTracking()
+            .Where(f => versionIds.Contains(f.MethodologyVersionId)
+                        && db.MethodologyVersions.Any(v => v.Id == f.MethodologyVersionId && v.Engine == MethodologyEngine.Script))
+            .Select(f => new { f.MethodologyVersionId, f.FieldCode })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return rows
+            .GroupBy(f => f.MethodologyVersionId)
+            .Where(g => !g.Any(f => f.FieldCode == MethodologyReadField.AllFields)
+                        && g.Any(f => f.FieldCode != MethodologyReadField.RecordedMarker))
+            .ToDictionary(
+                g => g.Key,
+                g => g.Where(f => f.FieldCode != MethodologyReadField.RecordedMarker).Select(f => f.FieldCode)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>Пари (версія методології, таблиця), де версія читає склад — прямо чи через колонку-міст таблиці.</summary>

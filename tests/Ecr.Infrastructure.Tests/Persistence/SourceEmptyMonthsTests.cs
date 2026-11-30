@@ -314,6 +314,36 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         Assert.Equal(expected, (await ListAsync(w)).Count);
     }
 
+    /// <summary>
+    /// ✎ silent-zero-2 AC-2: текст палива/потоку береться лише з колонки, яку читає скрипт версії; примітка «Fuel gas» в іншій
+    /// колонці рядок не зачіпає. Скрипт «читає будь-що» чи перелік не про текстові колонки — як було (будь-який текст рядка).
+    /// </summary>
+    /// <remarks>Мутація: у <c>ConsumerRowsAsync</c> не звужувати <c>textCells</c> — перший і третій рядки червоніють.</remarks>
+    [Theory]
+    [InlineData(Reader.FuelField, "Diesel - Дизель", Gas, 0)]
+    [InlineData(Reader.FuelField, Gas, "інше", 1)]
+    [InlineData(Reader.FuelField, "Diesel - Дизель", null, 0)]
+    [InlineData(Reader.AllFields, "Diesel - Дизель", Gas, 1)]
+    [InlineData(Reader.BridgeField, "Diesel - Дизель", Gas, 1)]
+    public async Task Текст_потоку_лише_з_колонки_яку_читає_скрипт(Reader reader, string fuel, string? note, int expected)
+        => Assert.Equal(
+            expected,
+            (await ListAsync(await ArrangeAsync(new Options { Reader = reader, Fuel = fuel, Note = note }))).Count);
+
+    /// <summary>
+    /// ✎ silent-zero-2 AC-3: явний 0 лише в екземплярі-якорі перенесеного документа (річна розкладка) — законний нуль; у
+    /// розкладці по місяцях екземпляр січня чужий, нуль не зараховується. Ненульовий обсяг якоря нуль не пояснює.
+    /// </summary>
+    /// <remarks>Мутація: повернути <c>c.InstanceId == w.InstanceId</c> без <c>|| table.YearLayout</c> — перший рядок червоніє.</remarks>
+    [Theory]
+    [InlineData(TemplateLayout.YearWithMonthColumns, 0.0, 0)]
+    [InlineData(TemplateLayout.PerMonthCopies, 0.0, 1)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, 85000.0, 1)]
+    public async Task Явний_нуль_лише_в_якорі_річної_розкладки(TemplateLayout layout, double volume, int expected)
+        => Assert.Equal(
+            expected,
+            (await ListAsync(await ArrangeAsync(new Options { Layout = layout, Volume = (decimal)volume, VolumeInJanuary = true }))).Count);
+
     /// <summary>Читання з документа вимкнено — запитів і проблем немає.</summary>
     [Fact]
     public async Task Вимкнене_читання_порожньо()
@@ -332,6 +362,9 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     {
         /// <summary>Скрипт читає колонку-міст.</summary>
         BridgeField,
+
+        /// <summary>Скрипт читає колонку палива (і лише її серед текстових).</summary>
+        FuelField,
 
         /// <summary>Скрипт читає інше поле.</summary>
         OtherField,
@@ -366,6 +399,10 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         public bool FuelAsLookup { get; init; }
 
         public bool FuelInJanuary { get; init; }
+
+        public bool VolumeInJanuary { get; init; }
+
+        public string? Note { get; init; }
 
         public decimal? Volume { get; init; } = 85000m;
 
@@ -439,7 +476,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     {
         var o = options ?? new Options();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        ColumnDef fuelColumn = null!, volume = null!, other = null!;
+        ColumnDef fuelColumn = null!, volume = null!, other = null!, note = null!;
 
         // Структура Land — до публікації версії (опублікована заморожена). Колонка-міст — формула на ColumnDefIds[1].
         var world = await SourceIssueWorld.ArrangeAsync(sql, o.State, async (c, consumer, code) =>
@@ -449,7 +486,8 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
             volume.SetMonth(true, 3);
             other = new ColumnDef(consumer.TableDefId, EcrCode.Create($"VOL_{tag}_M04"), Text("v4"), 62, CellDataType.Decimal);
             other.SetMonth(true, 4);
-            c.ColumnDefs.AddRange(fuelColumn, volume, other);
+            note = new ColumnDef(consumer.TableDefId, EcrCode.Create($"NOTE_{tag}"), Text("note"), 63, CellDataType.String);
+            c.ColumnDefs.AddRange(fuelColumn, volume, other, note);
             await c.SaveChangesAsync();
             if (o.Layout != TemplateLayout.PerMonthCopies)
             {
@@ -517,16 +555,28 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
 
         foreach (var (column, value) in new[] { (volume.Id, o.Volume), (other.Id, o.OtherMonthVolume) })
         {
-            if (value is not null)
+            if (value is not null && !(o.VolumeInJanuary && column == volume.Id))
             {
                 db.CellValues.Add(new CellValue(new CellAddress(key, land.RowIds[0], column), land.TableDefId, new CellValueData { ValueNumeric = value }));
             }
         }
 
+        if (o.VolumeInJanuary && o.Volume is not null)
+        {
+            // ✎ AC-3: явне значення лише в екземплярі-якорі (січень) — як у перенесеному документі.
+            var anchor = await new TestDocumentBuilder(sql.ConnectionString).AddPeriodInstanceAsync(land, new PeriodKey((Year * 100) + 1));
+            db.CellValues.Add(new CellValue(new CellAddress(anchor.PeriodKey, anchor.RowIds[0], volume.Id), land.TableDefId, new CellValueData { ValueNumeric = o.Volume }));
+        }
+
+        if (o.Note is not null)
+        {
+            db.CellValues.Add(new CellValue(new CellAddress(key, land.RowIds[0], note.Id), land.TableDefId, new CellValueData { ValueString = o.Note }));
+        }
+
         await db.SaveChangesAsync();
         if (o.HasResult)
         {
-            await AddResultAsync(db, land, rowKey, instanceId, await AddVersionAsync(db, o.Reader, bridgeCode, compositionCode, tag));
+            await AddResultAsync(db, land, rowKey, instanceId, await AddVersionAsync(db, o.Reader, bridgeCode, compositionCode, tag, fuelColumn.Code));
         }
 
         var documentGraph = (EcrDbContext c) => DependencyGraphTestKit.Provider(c);
@@ -565,7 +615,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         }
     }
 
-    private static async Task<int> AddVersionAsync(EcrDbContext db, Reader reader, string bridgeCode, string compositionCode, string tag)
+    private static async Task<int> AddVersionAsync(EcrDbContext db, Reader reader, string bridgeCode, string compositionCode, string tag, string fuelCode)
     {
         var methodology = new Methodology(EcrCode.Create($"EM{tag}"), Text("m"));
         db.Methodologies.Add(methodology);
@@ -590,6 +640,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         string[] fields = reader switch
         {
             Reader.BridgeField => [MethodologyReadField.RecordedMarker, bridgeCode],
+            Reader.FuelField => [MethodologyReadField.RecordedMarker, bridgeCode, fuelCode],
             Reader.OtherField or Reader.DirectScript or Reader.DocValueScript => [MethodologyReadField.RecordedMarker, "Other"],
             Reader.AllFields => [MethodologyReadField.AllFields],
             _ => [],
