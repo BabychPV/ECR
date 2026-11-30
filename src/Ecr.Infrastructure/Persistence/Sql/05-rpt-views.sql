@@ -322,6 +322,7 @@ BEGIN
     IF @wid IS NULL OR (@mid IS NOT NULL AND CHARINDEX(@mMarker, COALESCE(@existing, N'')) = 0)
         RETURN;
 
+    DECLARE @yearly bit = COALESCE((SELECT MAX(j.y) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (y tinyint N'$.y') AS j), 0);
     DECLARE @meta TABLE (Code nvarchar(128) NOT NULL PRIMARY KEY, Mo tinyint NOT NULL);
     INSERT INTO @meta (Code, Mo)
     SELECT j.c, MAX(j.m) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (c nvarchar(128) N'$.c', m tinyint N'$.m') AS j
@@ -391,7 +392,12 @@ AS
 ', @mMarker, N': ', @Header, N'. Не редагувати руками. Читає rpt.', QUOTENAME(@View), N': місячна родина <Код>_M01..<Код>_M12 - одна колонка <Код> у рядку _Month = місяць; немісячні колонки - у рядку _Month = 0.
 SELECT', @list, N'
 FROM rpt.', QUOTENAME(@View), N' AS w
-CROSS APPLY (VALUES', @rows, N') AS mo ([_Month]', @names, N');');
+CROSS APPLY (VALUES', @rows, N') AS mo ([_Month]', @names, N')', CASE WHEN @yearly = 1 THEN N'
+-- P-1130 AC-20: річна розкладка в місячному проєкті - кожен місяць лише у СВОЄМУ періоді (немісячне й місяць без періоду - у першому періоді року)
+WHERE w.[_PeriodKey] = CASE WHEN mo.[_Month] BETWEEN 1 AND 12
+           AND EXISTS (SELECT 1 FROM doc.Period AS pe WHERE pe.ProjectId = w.[_ProjectId] AND pe.PeriodKey = w.[_PeriodKey] / 100 * 100 + mo.[_Month])
+      THEN w.[_PeriodKey] / 100 * 100 + mo.[_Month]
+      ELSE COALESCE((SELECT MIN(pe.PeriodKey) FROM doc.Period AS pe WHERE pe.ProjectId = w.[_ProjectId] AND pe.PeriodKey / 100 = w.[_PeriodKey] / 100), w.[_PeriodKey]) END' ELSE N'' END, N';');
 
     IF @existing IS NOT NULL
        AND SUBSTRING(@existing, CHARINDEX(@mMarker, @existing), LEN(@existing)) COLLATE Latin1_General_BIN2
@@ -1264,7 +1270,8 @@ WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
                             THEN 1 ELSE 0 END;
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяці колонок версії. Широка без змін -
         -- спершу питання, чи _m потрібен DDL; інакше _m перебудовується в тій самій транзакції після широкої.
-        SET @mCodes = (SELECT c.Code AS c, CASE WHEN c.IsMonthColumn = 1 AND c.MonthNumber BETWEEN 1 AND 12 THEN c.MonthNumber ELSE 0 END AS m
+        SET @mCodes = (SELECT c.Code AS c, CASE WHEN c.IsMonthColumn = 1 AND c.MonthNumber BETWEEN 1 AND 12 THEN c.MonthNumber ELSE 0 END AS m,
+                              CAST(CASE WHEN @rc = 1 AND @layout = 0 THEN 1 ELSE 0 END AS tinyint) AS y
                          FROM cfg.ColumnDef AS c WHERE c.TableDefId = @id AND c.IsDeleted = 0 FOR JSON PATH);
         SET @mNeed = 0;
         IF @ddl = 0
@@ -2529,7 +2536,9 @@ UNION ALL
                             THEN 1 ELSE 0 END;
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяць і тип - ОСТАННЬОЇ версії коду
         -- (@cols, як колонки широкої). Широка без змін - спершу питання, чи _m потрібен DDL.
-        SET @mCodes = (SELECT Code AS c, CASE WHEN LastIsMonth = 1 AND LastMonthNo BETWEEN 1 AND 12 THEN LastMonthNo ELSE 0 END AS m
+        SET @mCodes = (SELECT Code AS c, CASE WHEN LastIsMonth = 1 AND LastMonthNo BETWEEN 1 AND 12 THEN LastMonthNo ELSE 0 END AS m,
+                              COALESCE((SELECT TOP (1) CAST(CASE WHEN g.Rc = 1 AND g.LayoutKind = 0 THEN 1 ELSE 0 END AS tinyint)
+                                          FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) ORDER BY g.TableDefId DESC), 0) AS y
                          FROM @cols FOR JSON PATH);
         SET @mNeed = 0;
         IF @ddl = 0
@@ -2616,8 +2625,8 @@ GO
 -- ✎ P-1130-HSE400-PROJ (людина 30.11: «представлення в SSRS мають мати поле проект»): КОЖНА вʼюха rpt.* має поле проєкту.
 -- Звʼязані з проєктом (документи, періоди, комірки, результати) — `ProjectId`/`ProjectCode` (стабільні вʼюхи таблиць — `_ProjectId`/
 -- `_ProjectCode`, int/nvarchar(128) NOT NULL). Довідкові вʼюхи (колонки в кінці, типи ті самі, NULL-able):
---   * v_TemplateColumn — РЯДОК НА ПРОЄКТ, до якого привʼязано версію шаблону (doc.Project.TemplateVersionId, ProjectTemplate,
---     ProjectTemplateVersion); NULL — версія без проєкту (один рядок);
+--   * v_TemplateColumn — РЯДОК НА ПРОЄКТ, до якого привʼязано версію шаблону (doc.ProjectTemplate,
+--     doc.ProjectTemplateVersion); NULL — версія без проєкту (один рядок);
 --   * v_MethodologyVersion / v_MethodologyOutput — рядок на проєкт, чиї шаблони мають активну привʼязку методології до таблиці
 --     (cfg.CalculationBinding); NULL — методологія без привʼязки; ⚠ рядків стає більше, ніж версій (звіт групує за версією);
 --   * v_Permit*, v_RegistryEntry, v_Unit — СПІЛЬНІ каталоги: звʼязку запису з проєктом у схемі немає, тож завжди NULL.
@@ -3006,8 +3015,7 @@ SELECT t.Code AS TemplateCode, tv.[Version] AS TemplateVersion, sd.Code AS Sheet
   JOIN cfg.SheetDef        AS sd ON sd.Id = td.SheetDefId AND sd.IsDeleted = 0
   JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.Status IN (1, 2)
   JOIN cfg.Template        AS t  ON t.Id = tv.TemplateId
-  LEFT JOIN (SELECT p0.TemplateVersionId, p0.Id AS ProjectId FROM doc.Project AS p0
-             UNION SELECT x1.TemplateVersionId, x1.ProjectId FROM doc.ProjectTemplateVersion AS x1
+  LEFT JOIN (SELECT x1.TemplateVersionId, x1.ProjectId FROM doc.ProjectTemplateVersion AS x1
              UNION SELECT x2.CurrentTemplateVersionId, x2.ProjectId FROM doc.ProjectTemplate AS x2
               WHERE x2.CurrentTemplateVersionId IS NOT NULL) AS pv ON pv.TemplateVersionId = tv.Id
   LEFT JOIN doc.Project    AS pr ON pr.Id = pv.ProjectId
@@ -3081,8 +3089,7 @@ SELECT m.Id AS MethodologyId, m.Code AS MethodologyCode,
                FROM cfg.CalculationBinding AS cb
                JOIN cfg.TableDef AS td ON td.Id = cb.TableDefId
                JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
-               JOIN (SELECT p0.TemplateVersionId, p0.Id AS ProjectId FROM doc.Project AS p0
-                     UNION SELECT x1.TemplateVersionId, x1.ProjectId FROM doc.ProjectTemplateVersion AS x1
+               JOIN (SELECT x1.TemplateVersionId, x1.ProjectId FROM doc.ProjectTemplateVersion AS x1
                      UNION SELECT x2.CurrentTemplateVersionId, x2.ProjectId FROM doc.ProjectTemplate AS x2
                       WHERE x2.CurrentTemplateVersionId IS NOT NULL) AS pv ON pv.TemplateVersionId = sd.TemplateVersionId
               WHERE cb.IsActive = 1) AS mp ON mp.MethodologyId = m.Id
@@ -3101,8 +3108,7 @@ SELECT mv.MethodologyId, m.Code AS MethodologyCode, mo.MethodologyVersionId, mv.
                FROM cfg.CalculationBinding AS cb
                JOIN cfg.TableDef AS td ON td.Id = cb.TableDefId
                JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
-               JOIN (SELECT p0.TemplateVersionId, p0.Id AS ProjectId FROM doc.Project AS p0
-                     UNION SELECT x1.TemplateVersionId, x1.ProjectId FROM doc.ProjectTemplateVersion AS x1
+               JOIN (SELECT x1.TemplateVersionId, x1.ProjectId FROM doc.ProjectTemplateVersion AS x1
                      UNION SELECT x2.CurrentTemplateVersionId, x2.ProjectId FROM doc.ProjectTemplate AS x2
                       WHERE x2.CurrentTemplateVersionId IS NOT NULL) AS pv ON pv.TemplateVersionId = sd.TemplateVersionId
               WHERE cb.IsActive = 1) AS mp ON mp.MethodologyId = mv.MethodologyId

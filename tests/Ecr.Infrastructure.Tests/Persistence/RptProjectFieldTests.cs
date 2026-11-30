@@ -43,9 +43,11 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = {Now}, PublishedByUserId = 1
                  WHERE Id IN ({a.TemplateVersionId}, {b.TemplateVersionId}, {c.TemplateVersionId});
-                UPDATE doc.Project SET TemplateVersionId = {a.TemplateVersionId} WHERE Id = {b.ProjectId};
+                INSERT INTO doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId)
+                VALUES ({a.ProjectId}, {a.TemplateId}, {a.TemplateVersionId}), ({c.ProjectId}, {c.TemplateId}, {c.TemplateVersionId});
                 INSERT INTO doc.ProjectTemplateVersion (ProjectId, FromPeriodKey, TemplateVersionId, TemplateId)
-                VALUES ({a.ProjectId}, 202601, {c.TemplateVersionId}, {c.TemplateId});
+                VALUES ({b.ProjectId}, 202601, {a.TemplateVersionId}, {a.TemplateId}),
+                       ({a.ProjectId}, 202601, {c.TemplateVersionId}, {c.TemplateId});
                 """);
 
             var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
