@@ -73,6 +73,16 @@ public sealed partial class DocumentVersionMigrationTests
         // ⛔ Review LOW-e: what AC-16 is about — the NEXT run does not recalculate the approved sheet (no evaluated tables); its
         // switch carries the issue over, and the old run is purged. The issue must still be there, on the new run.
         var old = issue.CalculationRunId;
+        db.Methodologies.Add(new Ecr.Domain.Entities.Calculations.Methodology(
+            Ecr.Domain.ValueObjects.EcrCode.Create($"AC16_{s.Tag}"), Name("AC-16")));
+        await db.SaveChangesAsync().ConfigureAwait(true);
+        var methodologyCode = $"AC16_{s.Tag}";
+        var methodologyId = await db.Methodologies.Where(m => m.Code == methodologyCode).Select(m => m.Id).SingleAsync().ConfigureAwait(true);
+
+        // The target table is bound (as the clone of a real version is): issues of an unbound table are removed by AN-160.
+        db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(
+            s.TargetTableDefId, s.TargetColumns["C2"], methodologyId, "OUT1", "{}"));
+        await db.SaveChangesAsync().ConfigureAwait(true);
         var next = (await db.Database
             .SqlQuery<long>($"""
                 INSERT calc.CalculationRun (ProjectId, PeriodKey, Status, StartedAt, DocumentId)

@@ -106,7 +106,7 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
     [
         "v_DocumentCells", "v_Permit", "v_PermitAirSource", "v_PermitAirSourceSubstance", "v_DocumentCellsByPermit",
         "v_RegistryEntry", "v_Unit", "v_TemplateColumn", "v_Project", "v_Period", "v_Document", "v_MethodologyVersion",
-        "v_MethodologyOutput", "v_CalculationResult", "v_CalculationIssue",
+        "v_MethodologyOutput", "v_CalculationResult", "v_CalculationIssue", "v_CalculationRowStatus",
     ];
 
     /// <summary>
@@ -169,7 +169,7 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
             }
         }
 
-        Assert.Equal(StaticViews.Length, total - generated);   // усі 15 статичних на місці
+        Assert.Equal(StaticViews.Length, total - generated);   // усі статичні на місці
         Assert.True(generated > 0, "Немає жодної згенерованої вʼюхи - перевірка не мала б сили.");
         Assert.Empty(wrong);
     }

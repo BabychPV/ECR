@@ -44,6 +44,9 @@ public sealed class RptCalculationViewsTests(SqlServerFixture sql)
         { "v_CalculationIssue", ["IssueId", "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "TableCode",
             "SheetCopyId", "RowKey", "RowNumber", "Kind", "MethodologyId", "MethodologyCode", "ErrorCode", "StepCode",
             "AffectedCount", "DetectedAt", "CalculationRunId"] },
+        { "v_CalculationRowStatus", ["ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "Year", "Month", "SheetCode",
+            "TableCode", "SheetCopyId", "SheetCopyOrdinal", "TableInstanceId", "RowKey", "RowId", "CalculationStatus", "CountedBy",
+            "NotCountedBy", "CalculationRunId"] },
     };
 
     [Theory]

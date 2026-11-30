@@ -32,11 +32,18 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait("Task", "R3-F2-AC18")]
     public async Task Помилки_формул_переїжджають_з_переносом_і_наступний_прогін_їх_не_усуває()
     {
-        var s = await ArrangeAsync(Target.OnlyLabels, submitted: true).ConfigureAwait(true);
+        var s = await ArrangeAsync(Target.OnlyLabels, submitted: true, publishTarget: false).ConfigureAwait(true);
         var period = s.Doc.PeriodKey.Value;
-        await GiveAsync(s, "Document.View", "Document.Approve", "Calculation.View").ConfigureAwait(true);
+        await GiveAsync(s, "Document.View", "Document.ApproveAny", "Calculation.View").ConfigureAwait(true);
         await FormulaAsync(s.Doc.TableDefId, s.Doc.ColumnDefIds[2]).ConfigureAwait(true);
         await FormulaAsync(s.TargetTableDefId, s.TargetColumns["C3"]).ConfigureAwait(true);
+        await using (var publish = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            // A published version is frozen (trigger): the formula first, then the publication.
+            (await publish.TemplateVersions.SingleAsync(v => v.Id == s.TargetVersionId).ConfigureAwait(true))
+                .Publish(1, new DateTime(2026, 1, 16, 9, 0, 0, DateTimeKind.Utc));
+            await publish.SaveChangesAsync().ConfigureAwait(true);
+        }
 
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
@@ -58,6 +65,7 @@ public sealed partial class DocumentVersionMigrationTests
             WHERE Id = {before[1].Id};
             """).ConfigureAwait(true);
         var sliceBefore = await CalcErrorsAsync(client, s).ConfigureAwait(true);
+        var issuesBefore = await IssuesAsync(client, s).ConfigureAwait(true);
         var refusedBefore = await ApproveAsync(client, s, s.Doc.SheetDefId).ConfigureAwait(true);
 
         var response = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
@@ -76,9 +84,8 @@ public sealed partial class DocumentVersionMigrationTests
         // The readers: same cells with errors, an Issues entry per cell, the same refusal.
         Assert.Equal(2, sliceBefore);
         Assert.Equal(2, await CalcErrorsAsync(client, s).ConfigureAwait(true));
-        var issues = JsonDocument.Parse(await client.GetStringAsync(
-            new Uri($"/api/v1/documents/{s.Doc.DocumentId}/calculation-issues?periodKey={period}", UriKind.Relative)).ConfigureAwait(true));
-        Assert.Equal(2, issues.RootElement.GetProperty("formulaErrors").GetArrayLength());
+        Assert.NotEqual("[]", issuesBefore);
+        Assert.Equal(issuesBefore, await IssuesAsync(client, s).ConfigureAwait(true));
         var refusedAfter = await ApproveAsync(client, s, s.TargetSheetDefId).ConfigureAwait(true);
         Assert.Contains("FORMULA-ERROR", refusedBefore, StringComparison.Ordinal);
         Assert.Contains("FORMULA-ERROR", refusedAfter, StringComparison.Ordinal);
@@ -149,11 +156,29 @@ public sealed partial class DocumentVersionMigrationTests
 
     private static async Task<int> CalcErrorsAsync(HttpClient client, Scenario s)
     {
-        var slice = JsonDocument.Parse(await client.GetStringAsync(
-            new Uri($"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}", UriKind.Relative)).ConfigureAwait(false));
-        return slice.RootElement.TryGetProperty("calcErrors", out var errors) && errors.ValueKind == JsonValueKind.Object
+        // The structure window of the migration may still be closing (409 structureChanging) — wait it out, as the client does.
+        var uri = new Uri($"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}", UriKind.Relative);
+        var response = await client.GetAsync(uri).ConfigureAwait(false);
+        for (var i = 0; i < 120 && response.StatusCode == HttpStatusCode.Conflict; i++)
+        {
+            await Task.Delay(500).ConfigureAwait(false);
+            response = await client.GetAsync(uri).ConfigureAwait(false);
+        }
+
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);        Assert.True(response.IsSuccessStatusCode, $"slice: {response.StatusCode} {body}");
+        var slice = JsonDocument.Parse(body);        return slice.RootElement.TryGetProperty("calcErrors", out var errors) && errors.ValueKind == JsonValueKind.Object
             ? errors.EnumerateObject().Count()
             : 0;
+    }
+
+    /// <summary>Formula errors of the Issues panel: row and error code of each entry (column codes differ by version labels only).</summary>
+    private static async Task<string> IssuesAsync(HttpClient client, Scenario s)
+    {
+        var body = JsonDocument.Parse(await client.GetStringAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/calculation-issues?periodKey={s.Doc.PeriodKey.Value}", UriKind.Relative)).ConfigureAwait(false));
+        return body.RootElement.TryGetProperty("formulaErrors", out var list) && list.ValueKind == JsonValueKind.Array
+            ? "[" + string.Join(';', list.EnumerateArray().Select(e => $"{e.GetProperty("rowKey").GetString()}|{e.GetProperty("columnCode").GetString()}|{e.GetProperty("errorCode").GetString()}")) + "]"
+            : "[]";
     }
 
     private static async Task<string> ApproveAsync(HttpClient client, Scenario s, int sheetDefId)
