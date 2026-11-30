@@ -62,6 +62,20 @@ public sealed class Template : Entity<int>
     /// </summary>
     public bool YearEditWindow { get; private set; }
 
+    /// <summary>
+    /// ✎ hse400-direct-ref P2 (DESIGN §3, AC-12): стан-ворота шаблону як ДЖЕРЕЛА прямого посилання
+    /// (<c>DOCVALUE('&lt;код&gt;', …)</c>): з якого стану документа споживачі беруть дані. Переїхало з
+    /// <see cref="DocumentSourceBinding.SourceState"/> (дані — міграцією P2); до P4 зв'язка, якщо є, лишається
+    /// джерелом налаштувань, а її перемикачі дзеркаляться сюди.
+    /// </summary>
+    public DocumentSourceState SourceState { get; private set; } = DocumentSourceState.Any;
+
+    /// <summary>✎ hse400-direct-ref P2: політика згоди на зміну джерела (як <see cref="DocumentSourceBinding.Policy"/>).</summary>
+    public DocumentSourcePolicy SourcePolicy { get; private set; } = DocumentSourcePolicy.ConfirmWithReason;
+
+    /// <summary>✎ hse400-direct-ref P2: ставити перерахунок залежних після зміни документа-джерела (аварійний вимикач).</summary>
+    public bool SourceRecalculateDependents { get; private set; } = true;
+
     /// <summary>Версії шаблону.</summary>
     public IReadOnlyList<TemplateVersion> Versions => _versions;
 
@@ -92,6 +106,36 @@ public sealed class Template : Entity<int>
     /// <summary>Задає «вікно редагування = рік проєкту + зміщення» для річних даних (D-579).</summary>
     /// <param name="enabled"><c>true</c> — вікно року; <c>false</c> — стан періоду, як доти.</param>
     public void SetYearEditWindow(bool enabled) => YearEditWindow = enabled;
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P2: задає налаштування шаблону як джерела прямого посилання (до P4 — дзеркало зв'язки).
+    /// </summary>
+    /// <param name="state">Стан-ворота.</param>
+    /// <param name="policy">Політика згоди.</param>
+    /// <param name="recalculateDependents">Ставити перерахунок залежних.</param>
+    /// <returns><c>true</c> — щось справді змінилося.</returns>
+    public bool SetSourceSettings(DocumentSourceState state, DocumentSourcePolicy policy, bool recalculateDependents)
+    {
+        if (!Enum.IsDefined(state))
+        {
+            throw new ArgumentOutOfRangeException(nameof(state));
+        }
+
+        if (!Enum.IsDefined(policy))
+        {
+            throw new ArgumentOutOfRangeException(nameof(policy));
+        }
+
+        if (SourceState == state && SourcePolicy == policy && SourceRecalculateDependents == recalculateDependents)
+        {
+            return false;
+        }
+
+        SourceState = state;
+        SourcePolicy = policy;
+        SourceRecalculateDependents = recalculateDependents;
+        return true;
+    }
 
     /// <summary>
     /// Змінює назву шаблону. <b>Код не змінюється ніколи</b>.

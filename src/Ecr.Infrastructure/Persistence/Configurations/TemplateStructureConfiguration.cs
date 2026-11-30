@@ -30,6 +30,21 @@ public sealed class TemplateConfiguration : IEntityTypeConfiguration<Template>
 
         // ✎ b14 (D-579): типово — стан періоду, як доти (Land, HSE400); HSE401 вмикає міграція B14.
         builder.Property(x => x.YearEditWindow).HasDefaultValue(false, "DF_Template_YearEditWindow");
+
+        // ✎ hse400-direct-ref P2 (DESIGN §3, AC-12): налаштування шаблону як джерела DOCVALUE — умовчання зв'язки B80 (Any,
+        // запит із причиною, перераховувати залежних); дані наявної зв'язки переносить міграція P2. ⚠ ValueGeneratedNever:
+        // EF завжди пише значення сутності (умовчання схеми — лише для рядків, вставлених поза EF).
+        builder.Property(x => x.SourceState).HasConversion<byte>()
+               .HasDefaultValue(DocumentSourceState.Any, "DF_Template_SourceState").ValueGeneratedNever();
+        builder.Property(x => x.SourcePolicy).HasConversion<byte>()
+               .HasDefaultValue(DocumentSourcePolicy.ConfirmWithReason, "DF_Template_SourcePolicy").ValueGeneratedNever();
+        builder.Property(x => x.SourceRecalculateDependents)
+               .HasDefaultValue(true, "DF_Template_SourceRecalculateDependents").ValueGeneratedNever();
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_Template_SourceState", "[SourceState] IN (0, 1)");
+            t.HasCheckConstraint("CK_Template_SourcePolicy", "[SourcePolicy] BETWEEN 0 AND 3");
+        });
         builder.LocalizedText(x => x.NameL10n);
         builder.Property(x => x.ArchivedAt).HasColumnType("datetime2(3)");
         builder.Navigation(x => x.Versions).UsePropertyAccessMode(PropertyAccessMode.Field);

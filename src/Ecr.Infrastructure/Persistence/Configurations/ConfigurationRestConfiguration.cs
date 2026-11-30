@@ -75,15 +75,31 @@ public sealed class FormulaDependencyConfiguration : IEntityTypeConfiguration<Fo
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("FormulaDependency", "cfg", t => t.HasCheckConstraint(
-            "CK_FDep_Source",
-            "(SourceKind = 0 AND FormulaDefId IS NOT NULL) OR (SourceKind = 1 AND BindingId IS NOT NULL)"));
+        builder.ToTable("FormulaDependency", "cfg", t =>
+        {
+            t.HasCheckConstraint(
+                "CK_FDep_Source",
+                "(SourceKind = 0 AND FormulaDefId IS NOT NULL) OR (SourceKind = 1 AND BindingId IS NOT NULL)");
+
+            // ✎ hse400-direct-ref P2: ребро DOCVALUE (вид 6) завжди названо шаблоном-джерелом, і лише воно.
+            t.HasCheckConstraint(
+                "CK_FDep_SourceDocument",
+                "(DependsOnKind = 6 AND SourceTemplateId IS NOT NULL) OR (DependsOnKind <> 6 AND SourceTemplateId IS NULL)");
+        });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.RowKey).HasMaxLength(100);
         builder.Property(x => x.FilterJson).HasColumnType("nvarchar(max)");
 
         builder.HasOne<FormulaDef>().WithMany().HasForeignKey(x => x.FormulaDefId)
                .HasConstraintName("FK_FDep_Formula");
+
+        // ✎ hse400-direct-ref P2: шаблон-джерело ребра DOCVALUE (граф залежностей документів читає за ним) — фільтрований
+        // індекс: ребер виду 6 одиниці на тисячі.
+        builder.HasOne<Template>().WithMany().HasForeignKey(x => x.SourceTemplateId)
+               .HasConstraintName("FK_FDep_SourceTemplate");
+        builder.HasIndex(x => x.SourceTemplateId)
+               .HasDatabaseName("IX_FormulaDependency_SourceTemplate")
+               .HasFilter("[SourceTemplateId] IS NOT NULL");
 
         // Індекс під зворотний пошук «які формули залежать від цієї комірки».
         builder.HasIndex(x => new { x.TableDefId, x.RowKey, x.ColumnDefId })
@@ -103,7 +119,7 @@ public sealed class FormulaDependencyConfiguration : IEntityTypeConfiguration<Fo
                .IncludeProperties(x => new
                {
                    x.SourceKind, x.BindingId, x.DependsOnKind, x.TableDefId, x.RowKey,
-                   x.ColumnDefId, x.FilterJson, x.PeriodOffset,
+                   x.ColumnDefId, x.FilterJson, x.PeriodOffset, x.SourceTemplateId,
                });
     }
 }

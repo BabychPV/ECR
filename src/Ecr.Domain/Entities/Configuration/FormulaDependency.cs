@@ -13,6 +13,13 @@ namespace Ecr.Domain.Entities.Configuration;
 /// </remarks>
 public sealed class FormulaDependency : Entity<long>
 {
+    /// <summary>
+    /// ✎ hse400-direct-ref P2: вид залежності «документ шаблону-джерела того самого проєкту» — <c>DOCVALUE('&lt;код&gt;', …)</c>.
+    /// Ребро без таблиці: <see cref="RowKey"/> — код шаблону, як його написано у формулі, <see cref="SourceTemplateId"/> —
+    /// сам шаблон (CHECK <c>CK_FDep_SourceDocument</c>).
+    /// </summary>
+    public const byte SourceDocumentKind = 6;
+
     private FormulaDependency() { }
 
     private FormulaDependency(byte sourceKind, byte dependsOnKind, int sortOrder)
@@ -85,8 +92,13 @@ public sealed class FormulaDependency : Entity<long>
     public int? FormulaDefId { get; private init; }
     public int? BindingId { get; private init; }
 
-    /// <summary>0 Cell, 1 Header, 2 Registry, 3 CrossPeriod, 4 CrossProject, 5 CrossPeriodAbsolute (WW-03: k у <c>PeriodOffset</c>).</summary>
+    /// <summary>0 Cell, 1 Header, 2 Registry, 3 CrossPeriod, 4 CrossProject, 5 CrossPeriodAbsolute (WW-03: k у <c>PeriodOffset</c>), 6 SourceDocument (DOCVALUE).</summary>
     public byte DependsOnKind { get; private set; }
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P2: шаблон-джерело ребра <see cref="SourceDocumentKind"/>; для інших видів — <c>null</c>.
+    /// </summary>
+    public int? SourceTemplateId { get; private set; }
 
     public int? TableDefId { get; private init; }
 
@@ -103,4 +115,18 @@ public sealed class FormulaDependency : Entity<long>
 
     /// <summary>Позиція в розкритому діапазоні.</summary>
     public int SortOrder { get; private set; }
+
+    /// <summary>✎ hse400-direct-ref P2: прив'язує ребро <see cref="SourceDocumentKind"/> до шаблону-джерела (код → id при збереженні).</summary>
+    /// <param name="templateId">Шаблон-джерело.</param>
+    /// <exception cref="InvalidOperationException">Ребро іншого виду.</exception>
+    public void BindSourceTemplate(int templateId)
+    {
+        if (DependsOnKind != SourceDocumentKind)
+        {
+            throw new InvalidOperationException("Шаблон-джерело має лише ребро DOCVALUE (вид 6).");
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(templateId);
+        SourceTemplateId = templateId;
+    }
 }
