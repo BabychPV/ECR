@@ -168,6 +168,10 @@ public interface ICalculationModule
 /// категорії, якого серед них немає (ні точно, ні префіксом <c>{ключ}_</c>), відхиляє рядок, а не дає мовчки
 /// порожній результат. <c>null</c> — правила немає або категорій лише <c>Common</c>: перевірки немає.
 /// </param>
+/// <param name="SourceDocuments">
+/// ✎ hse400-direct-ref P1: значення документа-джерела ПРОЄКТУ документа прив'язки для <c>DOCVALUE</c>; <c>null</c> —
+/// версія <c>DOCVALUE</c> не кличе або прогін без документа (тест-кейс): «немає проєкту» (AC-10).
+/// </param>
 public sealed record CalculationBindingContext(
     MethodologyDescriptor Methodology,
     long DocumentId,
@@ -186,7 +190,8 @@ public sealed record CalculationBindingContext(
     Ecr.Scripting.CompiledScript? Script = null,
     IReadOnlyDictionary<string, long>? SubstanceIds = null,
     object? ScriptRuntime = null,
-    IReadOnlyDictionary<string, IReadOnlyList<string>>? StepDependencies = null);
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? StepDependencies = null,
+    Ecr.Expressions.Evaluation.ISourceDocumentLookup? SourceDocuments = null);
 
 /// <summary>
 /// Замикання бібліотечних формул версії (HSE301 L): що з імпортованих методологій

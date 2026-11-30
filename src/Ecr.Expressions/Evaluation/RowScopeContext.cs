@@ -42,6 +42,12 @@ internal sealed class RegistryRowScope(IEvaluationContext inner, long entryId) :
     public string? SheetName => inner.SheetName;
 
     /// <inheritdoc />
+    public ISourceDocumentLookup? SourceDocuments => inner.SourceDocuments;
+
+    /// <inheritdoc />
+    public int? SourceMonth => inner.SourceMonth;
+
+    /// <inheritdoc />
     public IReadOnlyList<ExpressionValue> Read(CellReferenceNode reference) => inner.Read(reference);
 
     /// <inheritdoc />

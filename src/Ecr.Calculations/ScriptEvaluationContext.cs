@@ -78,6 +78,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         _arguments = arguments;
         _instance = instance;
         _registries = binding.Registries;
+        _sourceDocuments = binding.SourceDocuments;
         Period = binding.Period;
 
         // ⛔ Правило плану §3.5: Strict, або скрипт читає довідники (знімок є) — Id запису; Legacy-числовий текст — лише Legacy.
@@ -101,6 +102,12 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
 
     /// <inheritdoc />
     public string? CurrentSubstanceCode => _substances.TryPeek(out var top) ? top.Code : null;
+
+    /// <inheritdoc />
+    /// <remarks>✎ hse400-direct-ref P1: значення документа-джерела проєкту документа прив'язки (місяць — <c>period.Month</c>).</remarks>
+    public ISourceDocumentLookup? SourceDocuments => _sourceDocuments;
+
+    private readonly ISourceDocumentLookup? _sourceDocuments;
 
     /// <summary>
     /// ✎ DESIGN-sg-flaring §5.2a (E5): знімок довідників на дату рядка з <c>registry as of</c> — для ВСІХ читань довідників

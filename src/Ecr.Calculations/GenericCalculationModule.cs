@@ -31,6 +31,7 @@ namespace Ecr.Calculations;
 /// і стенди, що збирають модуль вручну, не мусять їх знати.
 /// </param>
 /// <param name="registryLoader">Завантажувач знімка довідників (RT-22).</param>
+/// <param name="sourceDocuments">✎ hse400-direct-ref P1: документ-джерело свого проєкту для <c>DOCVALUE</c>; <c>null</c> — «немає проєкту».</param>
 public sealed class GenericCalculationModule(
     IFormulaEngine formulaEngine,
     IMethodologyStore methodologies,
@@ -40,7 +41,8 @@ public sealed class GenericCalculationModule(
     IPeriodStore periods,
     ICalculationBindingStore bindingStore,
     IRegistryStore? registryStore = null,
-    IRegistrySnapshotLoader? registryLoader = null) : ICalculationModule
+    IRegistrySnapshotLoader? registryLoader = null,
+    ISourceDocumentValues? sourceDocuments = null) : ICalculationModule
 {
     private UnitTable? _units;
 
@@ -171,12 +173,25 @@ public sealed class GenericCalculationModule(
             .ConfigureAwait(false);
         await UnitsAsync(ct).ConfigureAwait(false);
 
+        // ✎ hse400-direct-ref P1: DOCVALUE — документ-джерело ПРОЄКТУ документа прив'язки за рік періоду; шаблони — з
+        // літералів формул версії (текстова ознака відсікає розбір у версіях без DOCVALUE).
+        var sourceValues = await Application.Recalculation.SourceDocumentLookups.ForDocumentAsync(
+                sourceDocuments,
+                documentId,
+                Application.Recalculation.SourceDocumentLookups.TemplateCodes(ordered
+                    .Where(f => SourceDocumentForms.MayUse(f.Expression))
+                    .Select(f => formulaEngine.Parse(f.Expression, ExpressionDialect.Methodology).Expression?.Root)),
+                period.Year,
+                ct)
+            .ConfigureAwait(false);
+
         return new CalculationBindingContext(
             methodology, documentId, periodKey, ordered, substances, outputs, period,
             scales ?? EmptyScales, constantsByCode, snapshot, libraries,
             string.IsNullOrWhiteSpace(categoryRule) ? null : categoryRule,
             substanceCodes,
-            string.IsNullOrWhiteSpace(categoryRule) ? null : KnownCategoriesOf(constants, libraries));
+            string.IsNullOrWhiteSpace(categoryRule) ? null : KnownCategoriesOf(constants, libraries),
+            SourceDocuments: sourceValues);
     }
 
     /// <summary>
@@ -476,7 +491,10 @@ public sealed class GenericCalculationModule(
             rowConstants,
             units,
             binding.Registries,
-            library is null ? null : name => library.Resolve(name, rowPhase: true));
+            library is null ? null : name => library.Resolve(name, rowPhase: true))
+        {
+            SourceDocuments = binding.SourceDocuments,
+        };
         var rowScope = new TraceScope(input, formulasByCode, rowConstantUnits, SubstanceEntryId: null);
 
         library?.EvaluateRow();
@@ -615,7 +633,10 @@ public sealed class GenericCalculationModule(
             var context = new MethodologyEvaluationContext(
                 period, arguments, resolved, units, binding.Registries,
                 library is null ? null : name => library.Resolve(name, rowPhase: false),
-                currentSubstanceCode: substanceCode);
+                currentSubstanceCode: substanceCode)
+            {
+                SourceDocuments = binding.SourceDocuments,
+            };
             var scope = new TraceScope(input, formulasByCode, constantUnits, substance?.SubstanceEntryId);
 
             // Кроки цієї речовини — з її адресою: за нею крок знаходить свій результат.

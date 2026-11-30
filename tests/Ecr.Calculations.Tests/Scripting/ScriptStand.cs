@@ -119,6 +119,9 @@ internal sealed class ScriptStand
     /// <summary>Кеш знімків прогону, спільний для прив'язок (<c>null</c> — власний на кожну).</summary>
     public RegistrySnapshotCache? RegistryCache { get; set; }
 
+    /// <summary>✎ hse400-direct-ref P1: читач документа-джерела свого проєкту для <c>DOCVALUE</c>; <c>null</c> — немає.</summary>
+    public ISourceDocumentValues? SourceDocuments { get; set; }
+
     public IReadOnlyList<StandTable> Tables => _tables;
 
     public StandTable Main => _tables[0];
@@ -319,7 +322,8 @@ internal sealed class ScriptStand
             registries,
             registryLoader: RegistryLoader,
             scriptStore: null,
-            limits: Limits);
+            limits: Limits,
+            sourceDocuments: SourceDocuments);
     }
 
     /// <summary>

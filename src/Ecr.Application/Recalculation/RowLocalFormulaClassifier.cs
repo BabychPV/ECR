@@ -105,6 +105,13 @@ public static class RowLocalFormulaClassifier
     /// </summary>
     private static bool IsLocalFunction(FunctionNode function)
     {
+        // ✎ hse400-direct-ref P1 (AC-9, огляд F4): DOCVALUE читає ІНШИЙ документ (HSE400 проєкту) — його зміна мусить
+        // перерахувати й нередагований рядок, тож функція нелокальна навіть із літеральними аргументами.
+        if (string.Equals(function.Name, Ecr.Expressions.Evaluation.SourceDocumentForms.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         if (Functions.GetSignature(function.Name) is not { } signature)
         {
             return false;

@@ -66,7 +66,11 @@ public sealed class RecalculationService(
 
     // ✎ C-1 (D-475): стан помилок формул. Необов'язковий: прямі `new RecalculationService(...)` у тестах його не
     // передають (тоді стан не читається й не пишеться, але залежні від помилки однаково не перераховуються).
-    IFormulaErrorStore? formulaErrors = null) : ISubmitRecalculation
+    IFormulaErrorStore? formulaErrors = null,
+
+    // ✎ hse400-direct-ref P1: значення документа-джерела ПРОЄКТУ документа прогону для DOCVALUE. Необов'язковий: без
+    // нього DOCVALUE дає «немає даних» (null, причина «немає проєкту»); DI підставляє Hse400DocumentReader.
+    ISourceDocumentValues? sourceDocuments = null) : ISubmitRecalculation
 {
     /// <summary>
     /// LP-40: джерела знімків довідників цього екземпляра сервісу (скоуп = один прогін задачі чи запит):
@@ -923,6 +927,13 @@ public sealed class RecalculationService(
                 registrySnapshots, registryStore, ct)
             .ConfigureAwait(false);
 
+        // ✎ hse400-direct-ref P1: DOCVALUE — документ-джерело ПРОЄКТУ цього документа за рік періоду (явний документ прогону,
+        // AC-5/AC-10); шаблони — з літералів розібраних цілей, нуль DOCVALUE — нуль звернень.
+        var sourceValues = await SourceDocumentLookups.ForDocumentAsync(
+                sourceDocuments, instance.DocumentId,
+                SourceDocumentLookups.TemplateCodes(parsed.Values.Select(p => p.Root)), periodContext.Year, ct)
+            .ConfigureAwait(false);
+
         // SHEETNAME(): назви аркушів «виду» прогону («<Назва> N» для копії). Один запит — лише коли хоч одна формула версії
         // згадує SHEETNAME (за текстом, без розбору; разом із каскадними цілями нижче); інакше — нуль звернень.
         var sheetNames = sheetCopies is not null
@@ -949,6 +960,9 @@ public sealed class RecalculationService(
 
                 // ✎ C-11: рядки сусідніх періодів для предиката зі зсувом.
                 OtherPeriodRows = loadExtras.OtherPeriodRows,
+
+                // ✎ hse400-direct-ref P1: значення документа-джерела свого проєкту.
+                SourceDocuments = sourceValues,
             };
 
         var context = NewContext(registryFields);

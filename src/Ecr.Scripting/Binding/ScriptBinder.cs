@@ -56,6 +56,9 @@ internal sealed class ScriptBinder
     private readonly List<string> matchColumns = [];
     private readonly List<RegistryEntryRef> registryEntries = [];
     private readonly List<string> registryCodes = [];
+
+    /// <summary>✎ hse400-direct-ref P1: шаблони-джерела з літералів першого аргументу <c>DOCVALUE</c>.</summary>
+    private readonly List<string> sourceTemplates = [];
     private readonly List<UnitUse> units = [];
     private readonly List<MemberInfo> members = [];
     private readonly List<AggregateInfo> aggregates = [];
@@ -334,6 +337,7 @@ internal sealed class ScriptBinder
             ReadTables = readTables,
             TableColumns = tableColumnMap,
             Aggregates = aggregates,
+            SourceTemplates = sourceTemplates,
         };
     }
 
@@ -1353,6 +1357,14 @@ internal sealed class ScriptBinder
         else if (name == "CURRENT_SUBSTANCE")
         {
             needsRegistries = true;
+        }
+        else if (name == SourceDocumentForms.Name
+                 && call.Args.Count > 0
+                 && call.Args[0] is StringExpr source
+                 && !sourceTemplates.Contains(source.Value, StringComparer.OrdinalIgnoreCase))
+        {
+            // ✎ hse400-direct-ref P1: модуль скрипта готує значення документа-джерела свого проєкту лише для цих шаблонів.
+            sourceTemplates.Add(source.Value);
         }
 
         return At(new FunctionNode(name, args), call.Span);
