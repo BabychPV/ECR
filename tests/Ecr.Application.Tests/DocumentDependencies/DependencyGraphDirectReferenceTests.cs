@@ -9,13 +9,13 @@ namespace Ecr.Application.Tests.DocumentDependencies;
 
 /// <summary>
 /// ✎ hse400-direct-ref P2 (DESIGN §3, AC-3/AC-7): пряме посилання <c>DOCVALUE</c> — ребро графа «шаблон-джерело → споживач»
-/// без довідника; зв'язка B80 (до P4) і пряме посилання — ОДНЕ ребро (ключ — шаблон-джерело × шаблон-споживач).
+/// без довідника; зв'язка B80 (до P4) і пряме посилання — ребра поряд.
 /// </summary>
 /// <remarks>
 /// Мутації (локально, build OK): прибрати цикл прямих джерел у <c>DependencyGraphAssembler.Collapse</c> →
 /// <see cref="Пряме_посилання_формулою_і_методологією_дає_ребро_без_зв_язки"/> і
-/// <see cref="Зв_язка_і_пряме_посилання_одного_джерела_одне_ребро_з_обома_ознаками"/> червоні; власність версій перетином
-/// (як до P2) → <see cref="Зв_язка_і_пряме_посилання_одного_джерела_одне_ребро_з_обома_ознаками"/> червоний (v25 втрачає
+/// <see cref="Зв_язка_і_пряме_посилання_одного_джерела_два_ребра_зі_спільною_власністю_версій"/> червоні; власність версій перетином
+/// (як до P2) → <see cref="Зв_язка_і_пряме_посилання_одного_джерела_два_ребра_зі_спільною_власністю_версій"/> червоний (v25 втрачає
 /// звуження до власника місяця).
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -60,7 +60,7 @@ public sealed class DependencyGraphDirectReferenceTests
     }
 
     [Fact]
-    public void Зв_язка_і_пряме_посилання_одного_джерела_одне_ребро_з_обома_ознаками()
+    public void Зв_язка_і_пряме_посилання_одного_джерела_два_ребра_зі_спільною_власністю_версій()
     {
         // AC-7: Land v24 (240) читає склад через довідник зв'язки (REGFIND, власник місяця), v25 (250) — DOCVALUE напряму.
         var graph = DependencyGraphAssembler.Assemble(new DependencyGraphInputs(
@@ -72,14 +72,16 @@ public sealed class DependencyGraphDirectReferenceTests
             TemplateDocumentReads = [new TemplateDocumentRead(20, 250, 10, PeriodScope.FixedMonth(3), 5000, "formulaDependency", "t", MonthOwned: true)],
         });
 
-        var land = Assert.Single(graph.ConsumersOf(10));
-        Assert.Equal(20, land.ConsumerTemplateId);
-        Assert.Equal(1, land.BindingId);
-        Assert.Equal(100, land.RegistryDefId);
-        Assert.True(land.Direct);
-        Assert.False(land.ProjectScoped);
-        Assert.True(land.MonthOwned);
-        Assert.Equal([240, 250], land.OwnedVersions);
+        var bound = Assert.Single(graph.ConsumersOf(10), d => d.BindingId == 1);
+        Assert.Equal(100, bound.RegistryDefId);
+        Assert.False(bound.Direct || bound.ProjectScoped);
+        var direct = Assert.Single(graph.ConsumersOf(10), d => d.BindingId is null);
+        Assert.True(direct.Direct && direct.ProjectScoped);
+        Assert.Equal(-10, direct.EdgeKey);
+
+        // Версія читає одним способом — другого ребра вона не псує: обидві звужуються до власника місяця.
+        Assert.All(graph.ConsumersOf(10), d => Assert.Equal([240, 250], d.OwnedVersions));
+        Assert.All(graph.ConsumersOf(10), d => Assert.True(d.MonthOwned));
     }
 
     [Fact]
@@ -94,9 +96,8 @@ public sealed class DependencyGraphDirectReferenceTests
             TemplateDocumentReads = [new TemplateDocumentRead(20, 250, 10, PeriodScope.Month, 5000, "ast", "t")],
         });
 
-        var land = Assert.Single(graph.ConsumersOf(10));
-        Assert.False(land.MonthOwned);
-        Assert.Empty(land.OwnedVersions!);
+        Assert.All(graph.ConsumersOf(10), d => Assert.Empty(d.OwnedVersions!));
+        Assert.Contains(graph.ConsumersOf(10), d => !d.MonthOwned);
     }
 
     [Fact]

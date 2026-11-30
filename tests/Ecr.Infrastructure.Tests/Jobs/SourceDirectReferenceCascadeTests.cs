@@ -48,9 +48,9 @@ public sealed class SourceDirectReferenceCascadeTests(SqlServerFixture sql) : Db
 
         await RunHookAsync(w.Source, [Month]);
 
-        var parent = Assert.Single(await ParentRowsAsync($"t{w.Source.TemplateId}"));
+        var parent = Assert.Single(await ParentRowsAsync($"src-t{w.Source.TemplateId}"));
         Assert.Equal(
-            $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceTemplateChange(w.Source.TemplateId, SourceDependencyWorld.Year, Month, sourceProjectId: w.Own.ProjectId)}",
+            $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(w.Source.TemplateId, SourceDependencyWorld.Year, Month, w.Own.ProjectId)}",
             parent.TargetKey);
         Assert.Contains($"\"sourceTemplateId\":{w.Source.TemplateId}", parent.Payload, StringComparison.Ordinal);
         Assert.Contains($"\"sourceProjectId\":{w.Own.ProjectId}", parent.Payload, StringComparison.Ordinal);
@@ -73,9 +73,13 @@ public sealed class SourceDirectReferenceCascadeTests(SqlServerFixture sql) : Db
 
         await RunHookAsync(w.Source, [Month]);
 
-        var parent = Assert.Single(await ParentRowsAsync($"b{bindingId}"));
-        Assert.StartsWith($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-", parent.TargetKey, StringComparison.Ordinal);
+        // Зв'язка — своя ціль, як доти (без проєкту); пряме посилання — своя.
+        var parent = Assert.Single(await ParentRowsAsync($"source-change-b{bindingId}"));
+        Assert.Equal(
+            $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(bindingId, SourceDependencyWorld.Year, Month)}",
+            parent.TargetKey);
         await RunParentAsync(parent.Payload!);
+        await RunParentAsync(Assert.Single(await ParentRowsAsync($"src-t{w.Source.TemplateId}")).Payload!);
 
         // REGFIND-споживач зв'язки (інший проєкт) — як доти; DOCVALUE-споживач свого проєкту — теж; чужий DOCVALUE — ні.
         Assert.Single(await RecalculationRowsAsync(legacy));
@@ -89,7 +93,7 @@ public sealed class SourceDirectReferenceCascadeTests(SqlServerFixture sql) : Db
     {
         var w = await ArrangeAsync();
         await RunHookAsync(w.Source, [Month]);
-        Assert.Single(await ParentRowsAsync($"t{w.Source.TemplateId}"));
+        Assert.Single(await ParentRowsAsync($"src-t{w.Source.TemplateId}"));
 
         Assert.True(await PendingAsync(w.Own));
         Assert.False(await PendingAsync(w.Foreign));
@@ -171,7 +175,7 @@ public sealed class SourceDirectReferenceCascadeTests(SqlServerFixture sql) : Db
 
     private async Task<List<JobProgress>> ParentRowsAsync(string source)
     {
-        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~source-change-{source}-";
+        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~{source}-";
         await using var db = Sql.CreateContext();
         return await db.JobProgresses.AsNoTracking().Where(p => p.TargetKey!.StartsWith(prefix) && p.State == "Queued").ToListAsync();
     }

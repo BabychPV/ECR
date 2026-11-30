@@ -186,37 +186,31 @@ public static class RegistryImpactRecalculationTarget
     /// ⛔ Місяць — у КЛЮЧІ, а не в payload: злиття лишає payload однієї постановки, тож сплеск правок одного місяця дає
     /// одну задачу, а правки різних місяців — окремі (≤ 13 цілей на рік). Ні документа, ні ланки в ключі немає.
     /// </remarks>
-    /// <param name="sourceProjectId">
-    /// ✎ hse400-direct-ref P2: проєкт документа-джерела (суфікс <c>-p{id}</c>: зміни джерел різних проєктів не зливаються —
-    /// злиття лишає payload однієї постановки); <c>null</c> — без суфікса.
-    /// </param>
-    public static string ForSourceChange(int bindingId, int year, int? month, bool includeApproved = false, int? sourceProjectId = null)
-        => SourceKey(string.Create(CultureInfo.InvariantCulture, $"b{bindingId}"), year, month, includeApproved, sourceProjectId);
+    public static string ForSourceChange(int bindingId, int year, int? month, bool includeApproved = false)
+    {
+        var key = month is { } m
+            ? string.Create(CultureInfo.InvariantCulture, $"source-change-b{bindingId}-y{year}-m{m}")
+            : string.Create(CultureInfo.InvariantCulture, $"source-change-b{bindingId}-y{year}");
+        return includeApproved ? key + "-approved" : key;
+    }
 
     /// <summary>
-    /// ✎ hse400-direct-ref P2: ціль «шаблон-джерело × рік × місяць» — джерело без зв'язки B80 (лише пряме посилання
-    /// <c>DOCVALUE</c>); форма та сама, що <see cref="ForSourceChange"/>, з <c>t{шаблон}</c> замість <c>b{зв'язка}</c>.
+    /// ✎ hse400-direct-ref P2: ціль прямого посилання <c>DOCVALUE</c> — «шаблон-джерело × рік × місяць × проєкт документа».
     /// </summary>
+    /// <remarks>
+    /// ⛔ Коротка форма (<c>src-…</c>, <c>-appr</c>): у Quartz ціль лежить у <c>itg.JobProgress.JobId nvarchar(100)</c> разом із
+    /// типом задачі й guid — довга форма з проєктом не вміщалась (500).
+    /// </remarks>
     /// <param name="sourceTemplateId">Шаблон-джерело.</param>
     /// <param name="year">Рік.</param>
     /// <param name="month">Місяць; <c>null</c> — увесь рік.</param>
-    /// <param name="includeApproved">Перекриття адміністратора («й затверджені») — суфікс <c>-approved</c>.</param>
-    /// <param name="sourceProjectId">Проєкт документа-джерела (суфікс <c>-p{id}</c>); <c>null</c> — без суфікса.</param>
+    /// <param name="sourceProjectId">Проєкт документа-джерела; <c>null</c> — усі.</param>
+    /// <param name="includeApproved">Перекриття адміністратора («й затверджені»).</param>
     /// <returns>Ключ цілі.</returns>
-    public static string ForSourceTemplateChange(
-        int sourceTemplateId, int year, int? month, bool includeApproved = false, int? sourceProjectId = null)
-        => SourceKey(string.Create(CultureInfo.InvariantCulture, $"t{sourceTemplateId}"), year, month, includeApproved, sourceProjectId);
-
-    private static string SourceKey(string source, int year, int? month, bool includeApproved, int? sourceProjectId)
-    {
-        var key = month is { } m
-            ? string.Create(CultureInfo.InvariantCulture, $"source-change-{source}-y{year}-m{m}")
-            : string.Create(CultureInfo.InvariantCulture, $"source-change-{source}-y{year}");
-        if (sourceProjectId is { } project)
-        {
-            key += string.Create(CultureInfo.InvariantCulture, $"-p{project}");
-        }
-
-        return includeApproved ? key + "-approved" : key;
-    }
+    public static string ForDirectSourceChange(
+        int sourceTemplateId, int year, int? month, int? sourceProjectId, bool includeApproved = false)
+        => string.Create(CultureInfo.InvariantCulture, $"src-t{sourceTemplateId}-y{year}")
+           + (month is { } m ? string.Create(CultureInfo.InvariantCulture, $"-m{m}") : string.Empty)
+           + (sourceProjectId is { } p ? string.Create(CultureInfo.InvariantCulture, $"-p{p}") : string.Empty)
+           + (includeApproved ? "-appr" : string.Empty);
 }

@@ -495,11 +495,11 @@ public sealed partial class RecalculationJob
             return [];
         }
 
-        var wanted = dependencies.Select(d => d.SourceTemplateId).ToHashSet();
+        var wanted = dependencies.Select(d => d.EdgeKey).ToHashSet();
         var bindings = (await Persistence.SourceLinks
-                .LoadAsync(db, [.. dependencies.Where(d => d.Direct).Select(d => d.SourceTemplateId).Distinct()], ct)
+                .LoadAsync(db, ct, [.. dependencies.Where(d => d.Direct).Select(d => d.SourceTemplateId).Distinct()])
                 .ConfigureAwait(false))
-            .Where(l => l.ReadFromDocument && wanted.Contains(l.SourceTemplateId))
+            .Where(l => l.ReadFromDocument && wanted.Contains(l.EdgeKey))
             .ToList();
 
         var fromKey = ((context.Year - 1) * 100) + 1;
@@ -508,9 +508,7 @@ public sealed partial class RecalculationJob
         foreach (var binding in bindings)
         {
             // Лише пряме посилання — документи-джерела лише ПРОЄКТУ споживача (P-1130-HSE400-PROJ).
-            int? project = dependencies.Where(d => d.SourceTemplateId == binding.SourceTemplateId).All(d => d.ProjectScoped)
-                ? context.ProjectId
-                : null;
+            int? project = binding.BindingId is null ? context.ProjectId : null;
             var documents = await (
                     from i in db.TableInstances.AsNoTracking()
                     where i.PeriodKeyValue >= fromKey && i.PeriodKeyValue <= toKey
@@ -531,7 +529,7 @@ public sealed partial class RecalculationJob
                 binding.UpdatedAt,
                 documents,
                 documents.Count > MaxNightlySourceDocuments,
-                binding.SourceTemplateId));
+                binding.EdgeKey));
         }
 
         context.SourcesByConsumer[consumerTemplateId] = result;
@@ -698,8 +696,8 @@ internal sealed record NightlyContext(int ProjectId, int Year, bool SkipUnchange
 /// <param name="UpdatedAt">Коли змінено стан чи біти зв'язки.</param>
 /// <param name="DocumentIds">Документи шаблону-джерела.</param>
 /// <param name="Overflow">Документів понад стелю — перелік неповний.</param>
-/// <param name="SourceTemplateId">
-/// ✎ PERF-06b (<c>D-572</c>): джерело (обсяг ребра графа для помісячної гілки джерел детектора кнопки). ✎ hse400-direct-ref P2:
-/// ключ — шаблон-джерело, не зв'язка.
+/// <param name="EdgeKey">
+/// ✎ PERF-06b (<c>D-572</c>): ребро графа (обсяг для помісячної гілки джерел детектора кнопки): зв'язка або (✎ hse400-direct-ref
+/// P2) від'ємний шаблон-джерело прямого посилання.
 /// </param>
-internal sealed record NightlySource(DateTime? UpdatedAt, IReadOnlyList<long> DocumentIds, bool Overflow, int SourceTemplateId = 0);
+internal sealed record NightlySource(DateTime? UpdatedAt, IReadOnlyList<long> DocumentIds, bool Overflow, int EdgeKey = 0);

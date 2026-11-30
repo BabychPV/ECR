@@ -24,17 +24,17 @@ internal static class SourceCascadeRouting
         IReadOnlyList<RegistryImpactRow> Rows);
 
     /// <summary>
-    /// Споживачі зміни документа шаблону-джерела <paramref name="sourceTemplateId"/> за рік і місяць (<c>null</c> — увесь рік).
+    /// Споживачі зміни документа-джерела ребра <paramref name="edgeKey"/> за рік і місяць (<c>null</c> — увесь рік).
     /// </summary>
     /// <remarks>
-    /// ✎ hse400-direct-ref P2 (DESIGN §3, AC-7): ключ — шаблон-джерело; ребра зв'язки B80 (до P4) і прямого посилання
-    /// <c>DOCVALUE</c> — одне ребро графа. Ребро лише прямого посилання (<see cref="TemplateDependency.ProjectScoped"/>) будить
+    /// ✎ hse400-direct-ref P2 (DESIGN §3, AC-7): ребра зв'язок B80 (до P4) і прямого посилання <c>DOCVALUE</c> —
+    /// поряд, кожне своєю задачею. Ребро лише прямого посилання (<see cref="TemplateDependency.ProjectScoped"/>) будить
     /// документи лише проєкту <paramref name="sourceProjectId"/> (кожен проєкт читає свій документ, P-1130-HSE400-PROJ); ребро зі
     /// зв'язкою — усі проєкти, як доти (довідник спільний).
     /// </remarks>
     /// <param name="snapshot">Знімок графа залежностей.</param>
     /// <param name="impact">Сховище зачеплених.</param>
-    /// <param name="sourceTemplateId">Шаблон-джерело.</param>
+    /// <param name="edgeKey">Ключ ребра: id зв'язки або від'ємний id шаблону-джерела (пряме посилання).</param>
     /// <param name="year">Рік зміни.</param>
     /// <param name="month">Місяць зміни 1–12; інше — увесь рік.</param>
     /// <param name="onCycle">Споживач у циклі з джерелом (не ставиться): шаблон-джерело, шаблон-споживач.</param>
@@ -45,16 +45,16 @@ internal static class SourceCascadeRouting
     /// </param>
     /// <param name="sourceProjectId">Проєкт документа-джерела; <c>null</c> — усі проєкти (зміна налаштувань джерела).</param>
     internal static async Task<IReadOnlyList<ConsumerRouting>> ConsumersAsync(
-        DependencyGraphSnapshot snapshot, IRegistryImpactStore impact, int sourceTemplateId, int year, int? month,
+        DependencyGraphSnapshot snapshot, IRegistryImpactStore impact, int edgeKey, int year, int? month,
         Action<int, int>? onCycle, CancellationToken ct, bool anyPeriodState = false, int? sourceProjectId = null)
     {
-        var edges = snapshot.TemplateDependencies.Where(d => d.SourceTemplateId == sourceTemplateId).ToList();
+        var edges = snapshot.TemplateDependencies.Where(d => d.EdgeKey == edgeKey).ToList();
         if (edges.Count == 0)
         {
             return [];
         }
 
-        var source = sourceTemplateId;
+        var source = edges[0].SourceTemplateId;
         var cycle = snapshot.Cycles.FirstOrDefault(c => c.Contains(source)) ?? [];
         month = month is >= 1 and <= 12 ? month : null;
 

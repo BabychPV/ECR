@@ -76,6 +76,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
     /// <param name="documentId">Документ-споживач.</param>
     /// <param name="periodKeys">Періоди документа.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="owners">Уже прочитані власники періодів; <c>null</c> — читати.</param>
     /// <returns>За зростанням періоду й місяця; без повторів (кілька зв'язок одного місяця — один рядок).</returns>
     /// <remarks>
     /// ✎ F5-R (D-570, рішення людини P-1122-4): і зв'язки в стані <c>Any</c> — для ЗАТВЕРДЖЕНОГО періоду споживача, чиї дані
@@ -84,7 +85,8 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
     /// затверджено, а зв'язок <c>ApprovedOnly</c> немає — далі станів запитів немає.
     /// </remarks>
     public async Task<List<SourceIssueFinding>> ListAsync(
-        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct,
+        IReadOnlyCollection<OwnTemplate>? owners = null)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
 
@@ -120,7 +122,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
 
         // ✎ B80 N5 (F13): зв'язки споживача для ВСІХ періодів — один прохід поза циклом (раніше 2 запити на період).
         var bindingsByPeriod = await DocumentSourceMonthGate
-            .ConsumerBindingsByPeriodAsync(db, graph, documentId, keys, ct, includeAny: kinds.Any).ConfigureAwait(false);
+            .ConsumerBindingsByPeriodAsync(db, graph, documentId, keys, ct, includeAny: kinds.Any, owners).ConfigureAwait(false);
 
         var findings = new List<SourceIssueFinding>();
         foreach (var periodKey in keys)
@@ -570,7 +572,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
         }
 
         var store = new DocumentSourceBindingStore(db, graph);
-        var tableIds = await SourceLinks.TableIdsAsync(db, binding.Id, ct).ConfigureAwait(false);
+        var tableIds = await SourceLinks.TableIdsAsync(db, binding.Link.SourceTemplateId, ct).ConfigureAwait(false);
         var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct, binding.SourceProjectId).ConfigureAwait(false);
         SourceYear? result = null;
         if (chosen is not null)

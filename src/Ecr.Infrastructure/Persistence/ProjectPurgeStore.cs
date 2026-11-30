@@ -300,7 +300,7 @@ public sealed class ProjectPurgeStore(
 
         var bindings = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
             .Where(l => l.ReadFromDocument)
-            .Select(l => new { Id = l.SourceTemplateId, l.Code })
+            .Select(l => new { Id = l.SourceTemplateId, l.EdgeKey, Direct = l.BindingId is null, l.Code })
             .ToList();
         if (bindings.Count == 0)
         {
@@ -312,12 +312,11 @@ public sealed class ProjectPurgeStore(
         var result = new List<ProjectPurgeDependant>();
         foreach (var binding in bindings)
         {
-            var edges = dependencies.Where(d => d.SourceTemplateId == binding.Id).ToList();
-            var everywhere = edges.Where(d => !d.ProjectScoped).Select(d => d.ConsumerTemplateId).Distinct().ToList();
-            var direct = excludeProjectId is null
-                ? edges.Where(d => d.Direct).Select(d => d.ConsumerTemplateId).Distinct().ToList()
-                : [];
-            if (everywhere.Count == 0 && direct.Count == 0)
+            // Пряме посилання залежить лише від документа СВОГО проєкту: видалення проєкту прибирає обох, видалення документа — ні.
+            var consumers = binding.Direct && excludeProjectId is not null
+                ? []
+                : dependencies.Where(d => d.EdgeKey == binding.EdgeKey).Select(d => d.ConsumerTemplateId).Distinct().ToList();
+            if (consumers.Count == 0)
             {
                 continue;
             }
@@ -336,19 +335,11 @@ public sealed class ProjectPurgeStore(
                 .Order();
 
             // Зв'язка — обране джерело в усіх проєктах; пряме посилання — у проєкті документа, що видаляється.
-            var projects = direct.Count == 0
-                ? []
-                : await db.Documents.AsNoTracking().Where(d => docIds.Contains(d.Id)).Select(d => d.ProjectId).Distinct()
-                    .ToListAsync(ct).ConfigureAwait(false);
-            var passes = new List<(List<int> Consumers, int? Project)>();
-            if (everywhere.Count > 0)
-            {
-                passes.Add((everywhere, null));
-            }
-
-            passes.AddRange(projects.Select(project => (direct, (int?)project)));
-
-            foreach (var (year, consumers, sourceProject) in years.SelectMany(y => passes.Select(pass => (y, pass.Consumers, pass.Project))))
+            List<int?> projects = binding.Direct
+                ? await db.Documents.AsNoTracking().Where(d => docIds.Contains(d.Id)).Select(d => (int?)d.ProjectId).Distinct()
+                    .ToListAsync(ct).ConfigureAwait(false)
+                : [null];
+            foreach (var (year, sourceProject) in years.SelectMany(y => projects.Select(project => (y, project))))
             {
                 var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct, sourceProject).ConfigureAwait(false);
                 if (chosen is null || !docIds.Contains(chosen.DocumentId))

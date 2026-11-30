@@ -52,10 +52,10 @@ internal sealed class StaleApprovedDependentCheck(EcrDbContext db, bool? readOve
         // ✎ hse400-direct-ref P2: ключ — шаблон-джерело (зв'язка B80 до P4 і пряме посилання DOCVALUE).
         var approvedOnly = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
             .Where(l => l.State == DocumentSourceState.ApprovedOnly)
-            .Select(l => l.SourceTemplateId)
+            .Select(l => l.EdgeKey)
             .ToHashSet();
         var consumers = (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies
-            .Where(d => approvedOnly.Contains(d.SourceTemplateId))
+            .Where(d => approvedOnly.Contains(d.EdgeKey))
             .Select(d => d.ConsumerTemplateId)
             .Distinct()
             .ToList();

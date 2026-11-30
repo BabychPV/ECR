@@ -140,7 +140,7 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         // ✎ hse400-direct-ref P2: ключ — шаблон-джерело (зв'язка B80 до P4 і пряме посилання DOCVALUE).
         var sources = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
             .Where(l => l.ReadFromDocument && templates.Contains(l.SourceTemplateId))
-            .Select(l => l.SourceTemplateId)
+            .Select(l => l.EdgeKey)
             .ToHashSet();
         if (sources.Count == 0)
         {
@@ -148,7 +148,7 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         }
 
         var dependencies = (await dependencyGraph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies
-            .Where(d => sources.Contains(d.SourceTemplateId))
+            .Where(d => sources.Contains(d.EdgeKey))
             .ToList();
 
         // Зв'язка — споживачі всіх проєктів (довідник спільний); лише пряме посилання — лише проєкт документа (P-1130-HSE400-PROJ).

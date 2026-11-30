@@ -181,7 +181,12 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
             ownConsumerId = own.Id;
         }
 
-        var graph = Graph(new TemplateDependency(source.TemplateId, consumer.TemplateId, bindingId, registryId, default, true, false, Direct: true));
+        TemplateDependency[] edges =
+        [
+            new TemplateDependency(source.TemplateId, consumer.TemplateId, null, null, default, true, false, Direct: true),
+            .. withBinding ? [new TemplateDependency(source.TemplateId, consumer.TemplateId, bindingId, registryId, default, true, false)] : Array.Empty<TemplateDependency>(),
+        ];
+        var graph = Graph(edges);
         await using var read = builder.CreateContext();
         var facts = await Store(read, graph).ReadFactsAsync(source.DocumentId, lockForDelete: false, CancellationToken.None);
 

@@ -124,10 +124,9 @@ internal sealed partial class SourceImpactAssessor(
             }
 
             // Споживачі читають лише документ, який обрав би завантажувач; інший документ того ж шаблону їх не зачіпає.
-            // ✎ hse400-direct-ref P2: лише пряме посилання — вибір у проєкті джерела (споживачі читають документ свого проєкту).
-            var scoped = snapshot.TemplateDependencies.Where(d => d.SourceTemplateId == binding.SourceTemplateId).ToList();
+            // ✎ hse400-direct-ref P2: пряме посилання — вибір у проєкті джерела (споживачі читають документ свого проєкту).
             var chosen = await store
-                .ChosenSourceDocumentAsync(tableIds, year, ct, scoped.Count > 0 && scoped.TrueForAll(d => d.ProjectScoped) ? source.ProjectId : null)
+                .ChosenSourceDocumentAsync(tableIds, year, ct, binding.BindingId is null ? source.ProjectId : null)
                 .ConfigureAwait(false);
             if (chosen?.DocumentId != documentId)
             {
@@ -142,7 +141,7 @@ internal sealed partial class SourceImpactAssessor(
             {
                 var routed = await Jobs.SourceCascadeRouting
                     .ConsumersAsync(
-                        snapshot, impact, binding.SourceTemplateId, year, month, onCycle: null, ct, anyPeriodState: true,
+                        snapshot, impact, binding.EdgeKey, year, month, onCycle: null, ct, anyPeriodState: true,
                         sourceProjectId: source.ProjectId)
                     .ConfigureAwait(false);
                 foreach (var (consumer, row) in routed.SelectMany(r => r.Rows.Select(row => (r, row))))

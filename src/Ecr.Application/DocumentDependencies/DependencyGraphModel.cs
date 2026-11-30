@@ -86,10 +86,9 @@ public sealed record DependencyEdge(
 
 /// <summary>Згорнуте ребро рівня шаблонів: документи <paramref name="ConsumerTemplateId"/> читають дані джерела.</summary>
 /// <remarks>
-/// ✎ hse400-direct-ref P2 (DESIGN §3, AC-7): ключ — шаблон-джерело × шаблон-споживач. Два джерела ребра об'єднуються:
-/// зв'язка B80 (довідник, який наповнює документ; до P4) і пряме посилання <c>DOCVALUE</c> (<paramref name="Direct"/>).
-/// Лише пряме (<see cref="ProjectScoped"/>) — споживачі лише проєкту документа-джерела; є зв'язка — усі проєкти, як доти
-/// (довідник спільний, обраний документ року — один на систему).
+/// ✎ hse400-direct-ref P2 (DESIGN §3, AC-7): до P4 два джерела ребер поряд — зв'язка B80 (кожна зі своїми налаштуваннями,
+/// як доти) і пряме посилання <c>DOCVALUE</c> (<paramref name="Direct"/>, без зв'язки). Пряме (<see cref="ProjectScoped"/>) —
+/// споживачі лише проєкту документа-джерела; зв'язка — усі проєкти (довідник спільний).
 /// </remarks>
 /// <param name="SourceTemplateId">Шаблон-джерело (наповнює довідник зв'язки або його читають напряму).</param>
 /// <param name="ConsumerTemplateId">Шаблон-споживач.</param>
@@ -133,6 +132,9 @@ public sealed record TemplateDependency(
     /// проєкт читає свій документ). Із зв'язкою — усі проєкти (довідник спільний).
     /// </summary>
     public bool ProjectScoped => BindingId is null;
+
+    /// <summary>Ключ ребра: id зв'язки, для прямого посилання — від'ємний id шаблону-джерела.</summary>
+    public int EdgeKey => BindingId ?? -SourceTemplateId;
 }
 
 /// <summary>Зауваження побудови (ключ — для екрана L5).</summary>

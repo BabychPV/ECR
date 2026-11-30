@@ -153,16 +153,20 @@ public sealed partial class SourceApprovalChangeTrigger(
                 .Distinct()
                 .ToListAsync(ct).ConfigureAwait(false);
 
-            var sourceTemplateIds = bindings
-                .Where(b => found.Any(f => f.TemplateId == b.SourceTemplateId))
-                .Select(b => b.SourceTemplateId)
-                .Order()
-                .ToList();
+            var sources = bindings.Where(b => found.Any(f => f.TemplateId == b.SourceTemplateId)).ToList();
             var years = found.Select(f => f.PeriodKeyValue / 100).Distinct().Order().ToList();
+            if (sources.Count == 0 || years.Count == 0)
+            {
+                return null;
+            }
+
             var (_, projectId) = await DocumentFactsAsync(documentId, ct).ConfigureAwait(false);
-            return sourceTemplateIds.Count == 0 || years.Count == 0
-                ? null
-                : new SourceDocumentDeletion(documentId, sourceTemplateIds, years, projectId);
+            return new SourceDocumentDeletion(
+                documentId,
+                [.. sources.Where(s => s.BindingId is not null).Select(s => s.BindingId!.Value).Order()],
+                years,
+                projectId,
+                [.. sources.Where(s => s.BindingId is null).Select(s => s.SourceTemplateId).Order()]);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -178,7 +182,9 @@ public sealed partial class SourceApprovalChangeTrigger(
         try
         {
             var bindings = (await ActiveBindingsAsync(ct).ConfigureAwait(false))
-                .Where(b => deletion.SourceTemplateIds.Contains(b.SourceTemplateId))
+                .Where(b => b.BindingId is { } id
+                    ? deletion.BindingIds.Contains(id)
+                    : deletion.DirectTemplateIds?.Contains(b.SourceTemplateId) == true)
                 .ToList();
             foreach (var binding in bindings)
             {

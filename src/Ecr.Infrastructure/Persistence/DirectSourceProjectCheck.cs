@@ -24,8 +24,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// <para>
 /// ✎ AC-18: ознака <c>DOCVALUE</c> — без регістру (колація <c>CI</c>; колація бази може бути регістрозалежною); усі періоди —
-/// сталою кількістю запитів (версії періодів, формули шаблону, формули й скрипти методологій, наявність джерел), а не два
-/// запити на період (річний Land — 24).
+/// одним запитом текстів (і ще одним — наявність джерел, коли DOCVALUE є), а не два запити на період (річний Land — 24).
 /// </para>
 /// <para>
 /// ⛔ AC-18, рішення щодо проєкту золотих тестів (<see cref="Hse400CompositionMapping.GoldProjectCode"/>): він джерелом НЕ
@@ -55,6 +54,15 @@ internal static partial class DirectSourceProjectCheck
     /// <returns>Період → код проєкту й відсутні шаблони; період без версії — немає в словнику.</returns>
     public static async Task<Dictionary<int, (string ProjectCode, IReadOnlyList<string> Missing)>> FindManyAsync(
         EcrDbContext db, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => (await ReadAsync(db, documentId, periodKeys, ct).ConfigureAwait(false)).Found;
+
+    /// <summary>Те саме разом із власниками періодів (шаблон, проєкт, періодичність) — панель проблем читає їх раз.</summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="documentId">Документ-споживач.</param>
+    /// <param name="periodKeys">Періоди.</param>
+    /// <param name="ct">Токен скасування.</param>
+    internal static async Task<(Dictionary<int, (string ProjectCode, IReadOnlyList<string> Missing)> Found, List<OwnTemplate> Owners)> ReadAsync(
+        EcrDbContext db, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(periodKeys);
@@ -63,80 +71,59 @@ internal static partial class DirectSourceProjectCheck
         var keys = periodKeys.Distinct().ToList();
         if (keys.Count == 0)
         {
-            return result;
+            return (result, []);
         }
 
-        var owners = await OwnersAsync(db, documentId, keys, ct).ConfigureAwait(false);
-        if (owners.Count == 0)
-        {
-            return result;
-        }
-
-        var projectId = owners[0].ProjectId;
-        var projectCode = owners[0].ProjectCode;
-        var versionIds = owners.Select(o => o.VersionId).Distinct().ToList();
-
-        // Формули шаблону версій періодів, що згадують DOCVALUE (без регістру).
-        var templateFormulas = await (
-                from f in db.FormulaDefs.AsNoTracking()
+        // ⛔ Один запит: тексти з DOCVALUE (формули версії періоду, формули й скрипт методологій з активною прив'язкою до її
+        // таблиць, AC-17). Рядки без тексту — власники періодів. Без текстів звернень більше немає (стеля SubmissionTargetQueryCountTests).
+        var owners = OwnersQuery(db, documentId, keys);
+        var bound = from o in owners
+                    join s in db.SheetDefs.AsNoTracking() on o.VersionId equals s.TemplateVersionId
+                    join t in db.TableDefs.AsNoTracking() on s.Id equals t.SheetDefId
+                    join b in db.CalculationBindings.AsNoTracking() on t.Id equals b.TableDefId
+                    where b.IsActive
+                    join v in db.MethodologyVersions.AsNoTracking() on b.MethodologyId equals v.MethodologyId
+                    where v.Status == TemplateVersionStatus.Published
+                    select new { o.PeriodKey, o.ProjectId, o.ProjectCode, o.TemplateId, o.PeriodKind, v.Id, v.ScriptText };
+        var owned = await (
+                from o in owners
+                join s in db.SheetDefs.AsNoTracking() on o.VersionId equals s.TemplateVersionId
+                join t in db.TableDefs.AsNoTracking() on s.Id equals t.SheetDefId
+                join f in db.FormulaDefs.AsNoTracking() on t.Id equals f.TableDefId
                 where !f.IsDeleted
                       && EF.Functions.Like(EF.Functions.Collate(f.Expression, MethodologyRegistryEdges.CaseInsensitiveCollation), "%DOCVALUE%")
-                join t in db.TableDefs.AsNoTracking() on f.TableDefId equals t.Id
-                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                where versionIds.Contains(s.TemplateVersionId)
-                select new { s.TemplateVersionId, Text = f.Expression })
+                select new { o.PeriodKey, o.ProjectId, o.ProjectCode, o.TemplateId, o.PeriodKind, Text = (string?)f.Expression })
+            .Concat(
+                from b in bound
+                join f in db.MethodologyFormulas.AsNoTracking() on b.Id equals f.MethodologyVersionId
+                where EF.Functions.Like(EF.Functions.Collate(f.Expression, MethodologyRegistryEdges.CaseInsensitiveCollation), "%DOCVALUE%")
+                select new { b.PeriodKey, b.ProjectId, b.ProjectCode, b.TemplateId, b.PeriodKind, Text = (string?)f.Expression })
+            .Concat(
+                from b in bound
+                where b.ScriptText != null
+                      && EF.Functions.Like(EF.Functions.Collate(b.ScriptText, MethodologyRegistryEdges.CaseInsensitiveCollation), "%DOCVALUE%")
+                select new { b.PeriodKey, b.ProjectId, b.ProjectCode, b.TemplateId, b.PeriodKind, Text = b.ScriptText })
+            .Concat(from o in owners select new { o.PeriodKey, o.ProjectId, o.ProjectCode, o.TemplateId, o.PeriodKind, Text = (string?)null })
             .ToListAsync(ct).ConfigureAwait(false);
-
-        // ✎ AC-17: методології, прив'язані до таблиць версій періодів (активна прив'язка), — опубліковані версії, формули й скрипт.
-        var methodologyIds = await (
-                from b in db.CalculationBindings.AsNoTracking()
-                where b.IsActive
-                join t in db.TableDefs.AsNoTracking() on b.TableDefId equals t.Id
-                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                where versionIds.Contains(s.TemplateVersionId)
-                select new { s.TemplateVersionId, b.MethodologyId })
-            .Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
-        var methodologyTexts = new List<(int MethodologyId, string Text)>();
-        if (methodologyIds.Count > 0)
+        var read = owned.Where(r => r.Text == null)
+            .Select(r => new OwnTemplate(r.PeriodKey, r.TemplateId, r.PeriodKind, r.ProjectId)).ToList();
+        var texts = owned.Where(r => r.Text != null).ToList();
+        if (texts.Count == 0)
         {
-            var ids = methodologyIds.Select(m => m.MethodologyId).Distinct().ToList();
-            methodologyTexts.AddRange((await (
-                    from v in db.MethodologyVersions.AsNoTracking()
-                    where ids.Contains(v.MethodologyId) && v.Status == TemplateVersionStatus.Published
-                    join f in db.MethodologyFormulas.AsNoTracking() on v.Id equals f.MethodologyVersionId
-                    where EF.Functions.Like(EF.Functions.Collate(f.Expression, MethodologyRegistryEdges.CaseInsensitiveCollation), "%DOCVALUE%")
-                    select new { v.MethodologyId, Text = f.Expression })
-                .ToListAsync(ct).ConfigureAwait(false)).Select(m => (m.MethodologyId, m.Text)));
-            methodologyTexts.AddRange((await (
-                    from v in db.MethodologyVersions.AsNoTracking()
-                    where ids.Contains(v.MethodologyId) && v.Status == TemplateVersionStatus.Published && v.ScriptText != null
-                          && EF.Functions.Like(EF.Functions.Collate(v.ScriptText, MethodologyRegistryEdges.CaseInsensitiveCollation), "%DOCVALUE%")
-                    select new { v.MethodologyId, Text = v.ScriptText! })
-                .ToListAsync(ct).ConfigureAwait(false)).Select(m => (m.MethodologyId, m.Text)));
+            return (result, read);
         }
 
-        var codesByVersion = versionIds.ToDictionary(
-            v => v,
-            v => templateFormulas.Where(f => f.TemplateVersionId == v).Select(f => f.Text)
-                .Concat(methodologyIds.Where(m => m.TemplateVersionId == v)
-                    .SelectMany(m => methodologyTexts.Where(t => t.MethodologyId == m.MethodologyId).Select(t => t.Text)))
-                .SelectMany(text => Literal().Matches(text).Select(m => m.Groups["code"].Value))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList());
-        var allCodes = codesByVersion.Values.SelectMany(c => c).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (allCodes.Count == 0)
-        {
-            foreach (var owner in owners)
-            {
-                result[owner.PeriodKey] = (projectCode, []);
-            }
-
-            return result;
-        }
+        var (projectId, projectCode) = (texts[0].ProjectId, texts[0].ProjectCode);
+        var codesByPeriod = texts
+            .GroupBy(t => t.PeriodKey)
+            .ToDictionary(
+                g => g.Key,
+                g => g.SelectMany(t => Literal().Matches(t.Text!).Select(m => m.Groups["code"].Value))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        var allCodes = codesByPeriod.Values.SelectMany(c => c).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         // Наявність документа шаблону-джерела в проєкті споживача за кожен рік — одним запитом (золотий проєкт — не джерело).
-        var years = owners.Select(o => o.PeriodKey / 100).Distinct().ToList();
+        var years = codesByPeriod.Keys.Select(k => k / 100).Distinct().ToList();
         var (first, last) = (years.Min() * 100, (years.Max() * 100) + 99);
         var present = (await (
                     from i in db.TableInstances.AsNoTracking()
@@ -156,15 +143,12 @@ internal static partial class DirectSourceProjectCheck
             .Select(p => (p.Code.ToUpperInvariant(), p.Year))
             .ToHashSet();
 
-        foreach (var owner in owners)
+        foreach (var (periodKey, codes) in codesByPeriod)
         {
-            var year = owner.PeriodKey / 100;
-            result[owner.PeriodKey] = (
-                projectCode,
-                [.. codesByVersion[owner.VersionId].Where(code => !present.Contains((code.ToUpperInvariant(), year)))]);
+            result[periodKey] = (projectCode, [.. codes.Where(code => !present.Contains((code.ToUpperInvariant(), periodKey / 100)))]);
         }
 
-        return result;
+        return (result, read);
     }
 
     /// <summary>Перший рядок <see cref="UnapprovedSourceMonth"/> «у проєкті немає джерела»; <c>null</c> — перешкоди немає.</summary>
@@ -181,7 +165,13 @@ internal static partial class DirectSourceProjectCheck
     public static async Task<IReadOnlyList<SourceIssueRow>> IssuesAsync(
         EcrDbContext db, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
-        var found = await FindManyAsync(db, documentId, periodKeys, ct).ConfigureAwait(false);
+        return Rows(await FindManyAsync(db, documentId, periodKeys, ct).ConfigureAwait(false), periodKeys);
+    }
+
+    /// <summary>Рядки проблеми за вже прочитаним (<see cref="ReadAsync"/>).</summary>
+    internal static List<SourceIssueRow> Rows(
+        Dictionary<int, (string ProjectCode, IReadOnlyList<string> Missing)> found, IReadOnlyCollection<int> periodKeys)
+    {
         var rows = new List<SourceIssueRow>();
         foreach (var periodKey in periodKeys.Distinct().Order())
         {
@@ -198,48 +188,33 @@ internal static partial class DirectSourceProjectCheck
         return rows;
     }
 
-    /// <summary>
-    /// Версія документа за кожен період і проєкт — одним запитом через <c>doc.Period</c>; ключ, якого там немає, — окремим
-    /// запитом (як <see cref="DocumentSourceMonthGate"/>: у продукті періоди документа завжди є в <c>doc.Period</c>).
-    /// </summary>
-    private static async Task<List<Owner>> OwnersAsync(EcrDbContext db, long documentId, List<int> keys, CancellationToken ct)
+    /// <summary>Версія документа й проєкт за кожен період, заведений у <c>doc.Period</c> (у продукті — кожен період документа).</summary>
+    private static IQueryable<Owner> OwnersQuery(EcrDbContext db, long documentId, List<int> keys)
+        => from d in db.Documents.AsNoTracking()
+           where d.Id == documentId
+           join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+           join per in db.Periods.AsNoTracking() on d.ProjectId equals per.ProjectId
+           where keys.Contains(per.PeriodKeyValue)
+           from pv in db.TemplateVersions.AsNoTracking()
+           where pv.Id == (d.TemplateId == null
+               ? EcrDbContext.VersionOf(d.ProjectId, per.PeriodKeyValue)
+               : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
+           select new Owner { PeriodKey = per.PeriodKeyValue, ProjectId = d.ProjectId, ProjectCode = p.Code, VersionId = pv.Id, TemplateId = d.TemplateId ?? pv.TemplateId, PeriodKind = p.PeriodKind };
+
+    private sealed class Owner
     {
-        var found = await (
-                from d in db.Documents.AsNoTracking()
-                where d.Id == documentId
-                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                join per in db.Periods.AsNoTracking() on d.ProjectId equals per.ProjectId
-                where keys.Contains(per.PeriodKeyValue)
-                from pv in db.TemplateVersions.AsNoTracking()
-                where pv.Id == (d.TemplateId == null
-                    ? EcrDbContext.VersionOf(d.ProjectId, per.PeriodKeyValue)
-                    : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
-                select new Owner(per.PeriodKeyValue, d.ProjectId, p.Code, pv.Id))
-            .ToListAsync(ct).ConfigureAwait(false);
+        public int PeriodKey { get; init; }
 
-        foreach (var key in keys.Except(found.Select(o => o.PeriodKey)))
-        {
-            var periodKey = key;
-            var single = await (
-                    from d in db.Documents.AsNoTracking()
-                    where d.Id == documentId
-                    join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                    from pv in db.TemplateVersions.AsNoTracking()
-                    where pv.Id == (d.TemplateId == null
-                        ? EcrDbContext.VersionOf(d.ProjectId, periodKey)
-                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, periodKey))
-                    select new Owner(periodKey, d.ProjectId, p.Code, pv.Id))
-                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-            if (single is not null)
-            {
-                found.Add(single);
-            }
-        }
+        public int ProjectId { get; init; }
 
-        return found;
+        public string ProjectCode { get; init; } = string.Empty;
+
+        public int VersionId { get; init; }
+
+        public int TemplateId { get; init; }
+
+        public PeriodKind PeriodKind { get; init; }
     }
-
-    private sealed record Owner(int PeriodKey, int ProjectId, string ProjectCode, int VersionId);
 
     /// <summary>
     /// Літерал шаблону першого аргументу <c>DOCVALUE</c>: діалект шаблону й методології — одинарні лапки, скрипт — подвійні.

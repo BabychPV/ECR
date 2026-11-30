@@ -159,14 +159,13 @@ public static class DependencyGraphAssembler
         var registryVersions = ownedByVersion.ToLookup(p => (p.Key.Registry, p.Key.Template), p => (p.Key.Version, p.Value));
         var directVersions = directByVersion.ToLookup(p => (p.Key.Source, p.Key.Template), p => (p.Key.Version, p.Value));
 
-        // ✎ hse400-direct-ref P2 (AC-7): ключ — шаблон-джерело × шаблон-споживач; зв'язка (до P4) і пряме посилання — два
-        // джерела ОДНОГО ребра (об'єднання, без дублів).
-        var result = new Dictionary<(int Source, int Consumer), Accumulator>();
-        Accumulator Of(int source, int consumer)
+        // ✎ hse400-direct-ref P2 (AC-7): зв'язки (до P4, кожна окремо) і пряме посилання — ребра поряд.
+        var result = new Dictionary<(int Source, int Consumer, int Binding), Accumulator>();
+        Accumulator Of(int source, int consumer, SourceBindingRow? binding)
         {
-            if (!result.TryGetValue((source, consumer), out var acc))
+            if (!result.TryGetValue((source, consumer, binding?.BindingId ?? 0), out var acc))
             {
-                result[(source, consumer)] = acc = new Accumulator(source, consumer);
+                result[(source, consumer, binding?.BindingId ?? 0)] = acc = new Accumulator(source, consumer, binding);
             }
 
             return acc;
@@ -193,9 +192,7 @@ public static class DependencyGraphAssembler
 
                 foreach (var (template, scope, formula) in consumers)
                 {
-                    var acc = Of(binding.SourceTemplateId, template);
-                    acc.BindingId ??= binding.BindingId;
-                    acc.RegistryDefId ??= binding.RegistryDefId;
+                    var acc = Of(binding.SourceTemplateId, template, binding);
 
                     // ✎ PERF-06b: лише прямі читання формулами, кожне — у комірці періоду-власника місяця; методологія чи
                     // похідний довідник (правило) знімають позначку для всього ребра.
@@ -225,8 +222,7 @@ public static class DependencyGraphAssembler
                     .SelectMany(m => writes[m.Methodology].Select(t => (Template: t, m.Scope, Formula: false))));
             foreach (var (template, scope, formula) in consumers)
             {
-                var acc = Of(source, template);
-                acc.Direct = true;
+                var acc = Of(source, template, null);
                 acc.Add(
                     scope,
                     formula,
@@ -237,12 +233,13 @@ public static class DependencyGraphAssembler
         }
 
         return [.. result.Values
-            .Select(a => a.ToDependency())
+            .Select(a => a.ToDependency(result.Values.Where(o =>
+                o.Source == a.Source && o.Consumer == a.Consumer && (o.Binding is null) != (a.Binding is null))))
             .OrderBy(d => d.SourceTemplateId).ThenBy(d => d.ConsumerTemplateId).ThenBy(d => d.BindingId)];
     }
 
     /// <summary>Накопичувач одного ребра «шаблон-джерело → шаблон-споживач» з усіх його джерел.</summary>
-    private sealed class Accumulator(int source, int consumer)
+    private sealed class Accumulator(int source, int consumer, SourceBindingRow? binding)
     {
         private readonly Dictionary<int, bool> versions = [];
         private PeriodScope? scope;
@@ -252,11 +249,11 @@ public static class DependencyGraphAssembler
         private bool monthOwned = true;
         private bool poisoned;
 
-        public int? BindingId { get; set; }
+        public int Source => source;
 
-        public int? RegistryDefId { get; set; }
+        public int Consumer => consumer;
 
-        public bool Direct { get; set; }
+        public SourceBindingRow? Binding => binding;
 
         /// <summary>Внесок одного читання.</summary>
         /// <param name="effective">Обсяг читання.</param>
@@ -284,22 +281,31 @@ public static class DependencyGraphAssembler
         }
 
         /// <summary>
-        /// ✎ W15z M1 + hse400-direct-ref P2: версія звужується до власника місяця, коли КОЖНЕ її читання (довідника зв'язки чи
-        /// документа напряму) — комірка власника; версія, що одне з джерел не читає, від нього не залежить.
+        /// ✎ W15z M1 + hse400-direct-ref P2: версія звужується до власника місяця, коли КОЖНЕ її читання джерела — комірка
+        /// власника, чи то довідник зв'язки, чи документ напряму (<paramref name="others"/> — ребра іншого виду тієї самої пари:
+        /// версія, що читає лише одним способом, другого не псує). Без ребер іншого виду — рівно як до P2.
         /// </summary>
-        public TemplateDependency ToDependency()
-            => new(
+        public TemplateDependency ToDependency(IEnumerable<Accumulator> others)
+        {
+            var known = new Dictionary<int, bool>(versions);
+            foreach (var (version, owned) in others.SelectMany(o => o.versions))
+            {
+                known[version] = known.GetValueOrDefault(version, true) && owned;
+            }
+
+            return new(
                 source,
                 consumer,
-                BindingId,
-                RegistryDefId,
+                binding?.BindingId,
+                binding?.RegistryDefId,
                 scope ?? PeriodScope.All,
                 viaFormula,
                 viaMethodology,
                 monthOwned,
-                !viaFormula ? null : poisoned ? [] : [.. versions.Where(v => v.Value).Select(v => v.Key).Order()],
+                !viaFormula ? null : poisoned ? [] : [.. known.Where(v => v.Value).Select(v => v.Key).Order()],
                 methodologyScope,
-                Direct);
+                binding is null);
+        }
     }
 
     /// <summary>

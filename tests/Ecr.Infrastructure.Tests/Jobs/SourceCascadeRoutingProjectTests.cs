@@ -44,14 +44,14 @@ public sealed class SourceCascadeRoutingProjectTests
     private static DependencyGraphSnapshot Graph(int? bindingId)
         => new(
             "r", [], [],
-            [new TemplateDependency(Source, Consumer, bindingId, bindingId is null ? null : 100, PeriodScope.Month, true, false, Direct: true)],
+            [new TemplateDependency(Source, Consumer, bindingId, bindingId is null ? null : 100, PeriodScope.Month, true, false, Direct: bindingId is null)],
             [[Source], [Consumer]], [], []);
 
     [Fact]
     public async Task Пряме_посилання_будить_лише_проєкт_джерела()
     {
         var routed = await SourceCascadeRouting.ConsumersAsync(
-            Graph(bindingId: null), Impact(), Source, 2099, 3, null, CancellationToken.None, sourceProjectId: 7);
+            Graph(bindingId: null), Impact(), -Source, 2099, 3, null, CancellationToken.None, sourceProjectId: 7);
 
         Assert.Equal([96L], Assert.Single(routed).Rows.Select(r => r.DocumentId));
     }
@@ -60,7 +60,7 @@ public sealed class SourceCascadeRoutingProjectTests
     public async Task Ребро_зі_зв_язкою_будить_усі_проєкти_AC7()
     {
         var routed = await SourceCascadeRouting.ConsumersAsync(
-            Graph(bindingId: 1), Impact(), Source, 2099, 3, null, CancellationToken.None, sourceProjectId: 7);
+            Graph(bindingId: 1), Impact(), 1, 2099, 3, null, CancellationToken.None, sourceProjectId: 7);
 
         Assert.Equal([96L, 500L], Assert.Single(routed).Rows.Select(r => r.DocumentId).Order());
     }
@@ -69,23 +69,29 @@ public sealed class SourceCascadeRoutingProjectTests
     public async Task Зміна_налаштувань_джерела_без_проєкту_будить_усіх()
     {
         var routed = await SourceCascadeRouting.ConsumersAsync(
-            Graph(bindingId: null), Impact(), Source, 2099, 3, null, CancellationToken.None);
+            Graph(bindingId: null), Impact(), -Source, 2099, 3, null, CancellationToken.None);
 
         Assert.Equal(2, Assert.Single(routed).Rows.Count);
     }
 
     [Theory]
-    [InlineData("source-change-b4-y2099-m3", false, 4, 3, null, false)]
-    [InlineData("source-change-t10-y2099-m3-p7", true, 10, 3, 7, false)]
-    [InlineData("source-change-t10-y2099-p7-approved", true, 10, null, 7, true)]
-    public void Ціль_задачі_впливу_розбирається_в_обох_формах(string target, bool isTemplate, int id, int? month, int? project, bool approved)
+    [InlineData("source-change-b4-y2099-m3", 4, 3, null, false)]
+    [InlineData("src-t10-y2099-m3-p7", -10, 3, 7, false)]
+    [InlineData("src-t10-y2099-p7-appr", -10, null, 7, true)]
+    public void Ціль_задачі_впливу_розбирається_в_обох_формах(string target, int edgeKey, int? month, int? project, bool approved)
     {
         Assert.True(SourceChangeKey.TryParse(target, out SourceChangeKey.Parsed key));
-        Assert.Equal(new SourceChangeKey.Parsed(isTemplate, id, 2099, month, project, approved), key);
+        Assert.Equal(new SourceChangeKey.Parsed(edgeKey, 2099, month, project, approved), key);
         Assert.Equal(
             target,
-            isTemplate
-                ? Application.Ports.RegistryImpactRecalculationTarget.ForSourceTemplateChange(id, 2099, month, approved, project)
-                : Application.Ports.RegistryImpactRecalculationTarget.ForSourceChange(id, 2099, month, approved, project));
+            edgeKey < 0
+                ? RegistryImpactRecalculationTarget.ForDirectSourceChange(-edgeKey, 2099, month, project, approved)
+                : RegistryImpactRecalculationTarget.ForSourceChange(edgeKey, 2099, month, approved));
     }
+
+    /// <summary>Ціль із типом задачі й guid уміщається в <c>JobId nvarchar(100)</c> (дзеркало Quartz) — інакше 500.</summary>
+    [Fact]
+    public void Ціль_прямого_посилання_вміщається_в_JobId()
+        => Assert.True(
+            $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(99999, 2099, 12, 99999, true)}~{Guid.NewGuid():N}".Length <= 100);
 }

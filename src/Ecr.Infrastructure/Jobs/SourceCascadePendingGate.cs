@@ -99,9 +99,12 @@ public sealed class SourceCascadePendingGate(
     // ⛔ Огляд b9: ціль у черзі в базі — `{тип задачі}~{ціль}` (DbBackgroundJobScheduler.TargetKeyOf).
     private static readonly string AnyRecalcLike = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc") + "%";
     private static readonly string AnyFormulaLike = DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>("doc") + "%-formula%";
-    // ✎ hse400-direct-ref P2: ціль задачі впливу — зв'язка (b) чи шаблон-джерело (t).
     private static readonly string SourceChangeLike =
-        DbBackgroundJobScheduler.TargetKeyOf<IRegistryImpactRecalculationJob>("source-change-") + "%";
+        DbBackgroundJobScheduler.TargetKeyOf<IRegistryImpactRecalculationJob>("source-change-b") + "%";
+
+    // ✎ hse400-direct-ref P2: ціль прямого посилання (ForDirectSourceChange).
+    private static readonly string DirectChangeLike =
+        DbBackgroundJobScheduler.TargetKeyOf<IRegistryImpactRecalculationJob>("src-t") + "%";
 
     // Задачі впливу зв'язок — лише живі рядки (фільтровані індекси цілі; дзеркало Quartz — ціль з JobId).
     private static readonly string SourceChangeSql = """
@@ -109,10 +112,11 @@ public sealed class SourceCascadePendingGate(
                CAST(NULL AS bigint), CAST(NULL AS int)
           FROM itg.JobProgress AS q WITH (INDEX({0}))
         {effective}
-         WHERE {2} AND @t IS NOT NULL AND e.Tk LIKE N'{source}'
+         WHERE {2} AND @t IS NOT NULL AND (e.Tk LIKE N'{source}' OR e.Tk LIKE N'{direct}')
         """
         .Replace("{effective}", EffectiveTarget, StringComparison.Ordinal)
-        .Replace("{source}", SourceChangeLike, StringComparison.Ordinal);
+        .Replace("{source}", SourceChangeLike, StringComparison.Ordinal)
+        .Replace("{direct}", DirectChangeLike, StringComparison.Ordinal);
 
     private static string SourceChangePart(string index, string where)
         => SourceChangeSql.Replace("{0}", index, StringComparison.Ordinal).Replace("{2}", where, StringComparison.Ordinal);
@@ -275,20 +279,22 @@ public sealed class SourceCascadePendingGate(
         CancellationToken ct)
     {
         var bySink = upstream.Edges
-            .Where(e => upstream.AutoSources.Contains(e.SourceTemplateId)
+            .Where(e => upstream.AutoSources.Contains(e.EdgeKey)
                         && (e.ConsumerTemplateId == consumerTemplateId || templates.Contains(e.ConsumerTemplateId)))
             .ToLookup(e => e.ConsumerTemplateId);
-        var global = bySink.SelectMany(g => g.Where(e => !e.ProjectScoped).Select(e => e.SourceTemplateId)).ToHashSet();
-        var scoped = bySink.SelectMany(g => g.Where(e => e.ProjectScoped).Select(e => e.SourceTemplateId)).ToHashSet();
-        var chosen = ChosenSourcesProbe is not null
-            ? await ChosenSourcesProbe(global, ct).ConfigureAwait(false)
-            : await ChosenSourcesAsync(global, null, ct).ConfigureAwait(false);
-        var chosenScoped = scoped.Count == 0
-            ? new Dictionary<(int Template, int Year), long>()
-            : ChosenSourcesProbe is not null
-                ? await ChosenSourcesProbe(scoped, ct).ConfigureAwait(false)
-                : await ChosenSourcesAsync(scoped, await consumerProject().ConfigureAwait(false), ct).ConfigureAwait(false);
-        IReadOnlyDictionary<(int Template, int Year), long> Of(TemplateDependency edge) => edge.ProjectScoped ? chosenScoped : chosen;
+        var bindings = bySink.SelectMany(g => g.Select(e => e.EdgeKey)).Where(k => k > 0).ToHashSet();
+        var direct = bySink.SelectMany(g => g.Select(e => e.EdgeKey)).Where(k => k < 0).ToHashSet();
+        var chosen = new Dictionary<(int Edge, int Year), long>(
+            ChosenSourcesProbe is not null
+                ? await ChosenSourcesProbe(bindings, ct).ConfigureAwait(false)
+                : await ChosenSourcesAsync(bindings, ct).ConfigureAwait(false));
+        if (direct.Count > 0)
+        {
+            foreach (var (key, id) in await ChosenDirectAsync(direct, await consumerProject().ConfigureAwait(false), ct).ConfigureAwait(false))
+            {
+                chosen[key] = id;
+            }
+        }
 
         var result = new HashSet<SourceNode>();
         var frontier = new List<(int Template, int Year)> { (consumerTemplateId, consumerYear) };
@@ -299,13 +305,12 @@ public sealed class SourceCascadePendingGate(
             {
                 foreach (var edge in bySink[template])
                 {
-                    var map = Of(edge);
                     IEnumerable<int> edgeYears = edge.Scope.Kind == PeriodScopeKind.All
-                        ? map.Keys.Where(k => k.Template == edge.SourceTemplateId).Select(k => k.Year)
+                        ? chosen.Keys.Where(k => k.Edge == edge.EdgeKey).Select(k => k.Year)
                         : [year];
                     foreach (var sourceYear in edgeYears)
                     {
-                        if (map.TryGetValue((edge.SourceTemplateId, sourceYear), out var id)
+                        if (chosen.TryGetValue((edge.EdgeKey, sourceYear), out var id)
                             && result.Add(new SourceNode(id, edge.SourceTemplateId, sourceYear)))
                         {
                             next.Add((edge.SourceTemplateId, sourceYear));
@@ -320,20 +325,41 @@ public sealed class SourceCascadePendingGate(
         return result;
     }
 
-    /// <summary>
-    /// Обраний документ-джерело кожного шаблону-джерела за кожен рік — одним запитом (той самий вибір, що
-    /// <see cref="DocumentSourceBindingStore"/>: найбільший документ з екземплярами таблиць потоків за рік, без копій і золотого
-    /// проєкту). ✎ hse400-direct-ref P2: <paramref name="projectId"/> — лише документи цього проєкту (фільтр ДО вибору).
-    /// </summary>
-    private async Task<IReadOnlyDictionary<(int Template, int Year), long>> ChosenSourcesAsync(
-        HashSet<int> sourceTemplateIds, int? projectId, CancellationToken ct)
+    /// <summary>Обраний документ-джерело кожної зв'язки за кожен рік — одним запитом.</summary>
+    private async Task<IReadOnlyDictionary<(int Binding, int Year), long>> ChosenSourcesAsync(
+        HashSet<int> bindingIds, CancellationToken ct)
     {
-        if (sourceTemplateIds.Count == 0)
+        if (bindingIds.Count == 0)
         {
             return new Dictionary<(int, int), long>();
         }
 
-        var ids = sourceTemplateIds.ToList();
+        var ids = bindingIds.ToList();
+        var streams = Ecr.Application.Registries.Hse400CompositionMapping.Streams.ToList();
+        var rows = await (
+                from b in db.DocumentSourceBindings.AsNoTracking()
+                where ids.Contains(b.Id)
+                join v in db.TemplateVersions.AsNoTracking() on b.SourceTemplateId equals v.TemplateId
+                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+                where !s.IsDeleted
+                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+                where !d.IsDeleted && streams.Contains(d.Code)
+                join i in db.TableInstances.AsNoTracking() on d.Id equals i.TableDefId
+                where i.SheetCopyId == null
+                join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
+                join p in db.Projects.AsNoTracking() on doc.ProjectId equals p.Id
+                where p.Code != Ecr.Application.Registries.Hse400CompositionMapping.GoldProjectCode
+                group i.DocumentId by new { BindingId = b.Id, Year = i.PeriodKeyValue / 100 } into g
+                select new { g.Key.BindingId, g.Key.Year, DocumentId = g.Max() })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return rows.ToDictionary(r => (r.BindingId, r.Year), r => r.DocumentId);
+    }
+
+    /// <summary>✎ hse400-direct-ref P2: документ-джерело прямого посилання за кожен рік — у ПРОЄКТІ споживача (фільтр ДО вибору).</summary>
+    private async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenDirectAsync(
+        HashSet<int> edgeKeys, int projectId, CancellationToken ct)
+    {
+        var ids = edgeKeys.Select(k => -k).ToList();
         var streams = Ecr.Application.Registries.Hse400CompositionMapping.Streams.ToList();
         var rows = await (
                 from v in db.TemplateVersions.AsNoTracking()
@@ -345,14 +371,15 @@ public sealed class SourceCascadePendingGate(
                 join i in db.TableInstances.AsNoTracking() on d.Id equals i.TableDefId
                 where i.SheetCopyId == null
                 join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
-                where projectId == null || doc.ProjectId == projectId
+                where doc.ProjectId == projectId
                 join p in db.Projects.AsNoTracking() on doc.ProjectId equals p.Id
                 where p.Code != Ecr.Application.Registries.Hse400CompositionMapping.GoldProjectCode
                 group i.DocumentId by new { v.TemplateId, Year = i.PeriodKeyValue / 100 } into g
                 select new { g.Key.TemplateId, g.Key.Year, DocumentId = g.Max() })
             .ToListAsync(ct).ConfigureAwait(false);
-        return rows.ToDictionary(r => (r.TemplateId, r.Year), r => r.DocumentId);
+        return rows.ToDictionary(r => (-r.TemplateId, r.Year), r => r.DocumentId);
     }
+
     /// <summary>Чи ланка (задача документа-джерела чи задача впливу зв'язки до шаблону-джерела) доходить до справжнього джерела.</summary>
     private static bool ResolvedPends(Upstream upstream, HashSet<SourceNode> sources, GateRow row)
     {
@@ -370,14 +397,13 @@ public sealed class SourceCascadePendingGate(
 
         if (row.TargetKey is null
             || !SourceChangeKey.TryParse(BareTarget(row.TargetKey), out var key)
-            || key.Approved
-            || upstream.SourceOf(key) is not { } source)
+            || key.Approved)
         {
             return false;
         }
 
         // Каскад задачі впливу перераховує кожен документ шаблону-споживача джерела за рік (усі роки — обсяг «усе»).
-        return upstream.Edges.Where(e => e.SourceTemplateId == source).Any(e =>
+        return upstream.Edges.Where(e => e.EdgeKey == key.EdgeKey).Any(e =>
             sources.Any(s => s.TemplateId == e.ConsumerTemplateId && (e.Scope.Kind == PeriodScopeKind.All || s.Year == key.Year)));
     }
 
@@ -553,18 +579,15 @@ public sealed class SourceCascadePendingGate(
 
         IReadOnlyCollection<int> auto = AutoBindingsProbe is not null
             ? await AutoBindingsProbe(ct).ConfigureAwait(false)
-            : [.. (await gateCache!.GetAsync(db, ct).ConfigureAwait(false)).Links.Where(b => b.ReadFromDocument).Select(b => b.SourceTemplateId)];
+            : [.. (await gateCache!.GetAsync(db, ct).ConfigureAwait(false)).Links.Where(b => b.ReadFromDocument).Select(b => b.EdgeKey)];
         return new Upstream(snapshot.TemplateDependencies, [.. auto]);
     }
 
-    /// <summary>
-    /// Тести: шаблони-джерела, документні ланки яких ведуть до каскаду (замість знімка <see cref="SourceBindingGateCache"/>).
-    /// ✎ hse400-direct-ref P2: ключ — шаблон-джерело, не зв'язка.
-    /// </summary>
+    /// <summary>Тести: ребра (зв'язки), документні ланки яких ведуть до каскаду (замість знімка <see cref="SourceBindingGateCache"/>).</summary>
     internal Func<CancellationToken, Task<IReadOnlyCollection<int>>>? AutoBindingsProbe { get; init; }
 
-    /// <summary>Тести: обраний документ шаблону-джерела за рік (замість запиту <see cref="ChosenSourcesAsync"/>).</summary>
-    internal Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyDictionary<(int Template, int Year), long>>>? ChosenSourcesProbe { get; init; }
+    /// <summary>Тести: обраний документ-джерело зв'язки за рік (замість запиту <see cref="ChosenSourcesAsync"/>).</summary>
+    internal Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyDictionary<(int Binding, int Year), long>>>? ChosenSourcesProbe { get; init; }
 
     /// <summary>
     /// ✎ Огляд b11-2 (B): шаблони-ПРЕДКИ споживача — усі, з яких ланцюжок зв'язок (документні ланки ведуть до каскаду,
@@ -573,7 +596,7 @@ public sealed class SourceCascadePendingGate(
     /// </summary>
     private static HashSet<int> AncestorsOf(Upstream upstream, int consumerTemplateId)
     {
-        var bySink = upstream.Edges.Where(e => upstream.AutoSources.Contains(e.SourceTemplateId)).ToLookup(e => e.ConsumerTemplateId);
+        var bySink = upstream.Edges.Where(e => upstream.AutoSources.Contains(e.EdgeKey)).ToLookup(e => e.ConsumerTemplateId);
         var seen = new HashSet<int>();
         var frontier = new List<int> { consumerTemplateId };
         for (var hop = 0; hop < RegistryImpactRecalculationRequest.MaxHops && frontier.Count > 0; hop++)
@@ -598,8 +621,7 @@ public sealed class SourceCascadePendingGate(
         => row.TargetKey is not null
            && SourceChangeKey.TryParse(BareTarget(row.TargetKey), out var key)
            && !key.Approved
-           && upstream.SourceOf(key) is { } source
-           && upstream.Edges.Any(e => e.SourceTemplateId == source && templates.Contains(e.ConsumerTemplateId));
+           && upstream.Edges.Any(e => e.EdgeKey == key.EdgeKey && templates.Contains(e.ConsumerTemplateId));
 
     /// <summary>
     /// Чи задача впливу джерела ПРЯМО до шаблону споживача доведе каскад до його періоду (обсяг ребра). ✎ hse400-direct-ref P2:
@@ -611,14 +633,13 @@ public sealed class SourceCascadePendingGate(
         project = null;
         if (row.TargetKey is null
             || !SourceChangeKey.TryParse(BareTarget(row.TargetKey), out var key)
-            || key.Approved
-            || upstream.SourceOf(key) is not { } source)
+            || key.Approved)
         {
             // «З затвердженими» перераховує й затверджені аркуші — затвердження не закріпить старих чисел.
             return false;
         }
 
-        var direct = upstream.Edges.Where(e => e.SourceTemplateId == source && e.ConsumerTemplateId == consumerTemplateId).ToList();
+        var direct = upstream.Edges.Where(e => e.EdgeKey == key.EdgeKey && e.ConsumerTemplateId == consumerTemplateId).ToList();
         project = direct.Count > 0 && direct.TrueForAll(e => e.ProjectScoped) ? key.ProjectId : null;
         return ScopeOf(direct) is { } scope && Affects(scope, key.Year, key.Month, periodKey, consumerKind);
     }
@@ -668,17 +689,9 @@ public sealed class SourceCascadePendingGate(
                || (scope.MonthMask & (1 << m)) != 0;
     }
 
-    /// <summary>Ребра графа й шаблони-джерела, документні ланки яких ведуть до каскаду.</summary>
+    /// <summary>Ребра графа й ключі ребер, документні ланки яких ведуть до каскаду.</summary>
     private sealed record Upstream(
-        IReadOnlyList<TemplateDependency> Edges, HashSet<int> AutoSources)
-    {
-        /// <summary>
-        /// ✎ hse400-direct-ref P2: шаблон-джерело цілі задачі впливу — <c>t{шаблон}</c> напряму, <c>b{зв'язка}</c> — шаблон зв'язки
-        /// за ребрами графа; <c>null</c> — невідомо.
-        /// </summary>
-        public int? SourceOf(SourceChangeKey.Parsed key)
-            => key.IsTemplate ? key.Id : Edges.FirstOrDefault(e => e.BindingId == key.Id)?.SourceTemplateId;
-    }
+        IReadOnlyList<TemplateDependency> Edges, HashSet<int> AutoSources);
 
     /// <summary>
     /// ✎ F5 (огляд b9, п. 1): чи задача цілі <c>doc{id}-p{період}</c> — прохід читача (<c>foreignOwnerPass</c>, його ставить
@@ -732,22 +745,21 @@ public sealed class SourceCascadePendingGate(
 }
 
 /// <summary>
-/// Розбір цілі задачі впливу джерела <c>source-change-{b{зв'язка}|t{шаблон}}-y{рік}[-m{місяць}][-p{проєкт}][-approved]</c>
-/// (✎ hse400-direct-ref P2: <c>t</c> — шаблон-джерело без зв'язки, <c>-p</c> — проєкт документа-джерела).
+/// Розбір цілі задачі впливу: зв'язка <c>source-change-b{зв'язка}-y{рік}[-m{місяць}][-approved]</c> або (✎ hse400-direct-ref
+/// P2) пряме посилання <c>src-t{шаблон}-y{рік}[-m{місяць}][-p{проєкт}][-appr]</c>.
 /// </summary>
 internal static partial class SourceChangeKey
 {
-    [System.Text.RegularExpressions.GeneratedRegex(@"^source-change-([bt])(\d+)-y(\d{4})(?:-m(\d{1,2}))?(?:-p(\d+))?(-approved)?\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(?:source-change-b(\d+)|src-t(\d+))-y(\d{4})(?:-m(\d{1,2}))?(?:-p(\d+))?(-approved|-appr)?\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex Pattern();
 
     /// <summary>Розібрана ціль.</summary>
-    /// <param name="IsTemplate"><c>true</c> — <see cref="Id"/> шаблон-джерело (<c>t</c>), інакше зв'язка (<c>b</c>).</param>
-    /// <param name="Id">Зв'язка чи шаблон-джерело.</param>
+    /// <param name="EdgeKey">Ключ ребра: id зв'язки або від'ємний id шаблону-джерела.</param>
     /// <param name="Year">Рік.</param>
     /// <param name="Month">Місяць; <c>null</c> — увесь рік.</param>
     /// <param name="ProjectId">Проєкт документа-джерела; <c>null</c> — усі.</param>
     /// <param name="Approved">Перекриття «й затверджені».</param>
-    internal readonly record struct Parsed(bool IsTemplate, int Id, int Year, int? Month, int? ProjectId, bool Approved);
+    internal readonly record struct Parsed(int EdgeKey, int Year, int? Month, int? ProjectId, bool Approved);
 
     /// <summary>Розбирає ціль; <c>false</c> — не задача впливу джерела.</summary>
     public static bool TryParse(string target, out Parsed key)
@@ -759,22 +771,21 @@ internal static partial class SourceChangeKey
             return false;
         }
 
-        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        int Number(int group) => int.Parse(match.Groups[group].ValueSpan, System.Globalization.CultureInfo.InvariantCulture);
         key = new Parsed(
-            match.Groups[1].ValueSpan[0] == 't',
-            int.Parse(match.Groups[2].ValueSpan, culture),
-            int.Parse(match.Groups[3].ValueSpan, culture),
-            match.Groups[4].Success ? int.Parse(match.Groups[4].ValueSpan, culture) : null,
-            match.Groups[5].Success ? int.Parse(match.Groups[5].ValueSpan, culture) : null,
+            match.Groups[1].Success ? Number(1) : -Number(2),
+            Number(3),
+            match.Groups[4].Success ? Number(4) : null,
+            match.Groups[5].Success ? Number(5) : null,
             match.Groups[6].Success);
         return true;
     }
 
-    /// <summary>Розбирає ціль (форма до P2: лише зв'язка).</summary>
+    /// <summary>Розбирає ціль зв'язки; <c>false</c> — не задача впливу зв'язки.</summary>
     public static bool TryParse(string target, out int bindingId, out int year, out int? month, out bool approved)
     {
-        var ok = TryParse(target, out Parsed key) && !key.IsTemplate;
-        bindingId = ok ? key.Id : 0;
+        var ok = TryParse(target, out Parsed key) && key.EdgeKey > 0;
+        bindingId = ok ? key.EdgeKey : 0;
         year = ok ? key.Year : 0;
         month = ok ? key.Month : null;
         approved = ok && key.Approved;

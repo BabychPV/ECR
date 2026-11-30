@@ -10,17 +10,13 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>
 /// ✎ hse400-direct-ref P2 (DESIGN §3, AC-3/AC-7): джерело залежних документів — ШАБЛОН-джерело з його налаштуваннями (стан,
 /// політика, перерахунок залежних), а не зв'язка B80. Споживачі (каскад, ворота, проблеми, нічний детектор…) ключуються
-/// шаблоном-джерелом.
+/// ребром (<see cref="EdgeKey"/>): кожна зв'язка окремо, як до P2, і пряме посилання шаблону.
 /// </summary>
 /// <remarks>
 /// <para>
 /// ⚠ До P4 зв'язка <c>cfg.DocumentSourceBinding</c>, якщо вона є для шаблону, лишається ДЖЕРЕЛОМ налаштувань (поведінка B80 без
 /// змін, AC-7), а її перемикачі дзеркаляться в <c>cfg.Template</c> (<see cref="DocumentSourceBindingStore.SaveAsync"/>); шаблон
 /// лише прямого посилання (<c>DOCVALUE</c>) бере налаштування з <c>cfg.Template</c> (дані — міграція P2) і читає документ завжди.
-/// </para>
-/// <para>
-/// ⚠ Текстовий ключ (<see cref="Key"/>) — <c>b{зв'язка}</c>, поки зв'язка є (цілі черги й записаний стан прогонів
-/// <c>SourceStateJson</c> на live не змінюються), інакше <c>t{шаблон}</c>.
 /// </para>
 /// </remarks>
 /// <param name="SourceTemplateId">Шаблон-джерело — ключ.</param>
@@ -33,6 +29,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="RegistryDefId">Довідник зв'язки; <c>null</c> — лише пряме посилання.</param>
 /// <param name="BindingCode">Код зв'язки; <c>null</c> — лише пряме посилання.</param>
 /// <param name="UpdatedAt">Остання зміна стану-воріт зв'язки, UTC; <c>null</c> — невідомо.</param>
+/// <param name="StateBindingId">Зв'язка, під якою записано стан джерела в прогонах (пряме посилання шаблону зі зв'язкою).</param>
 public sealed record SourceLink(
     int SourceTemplateId,
     string TemplateCode,
@@ -43,7 +40,8 @@ public sealed record SourceLink(
     int? BindingId = null,
     int? RegistryDefId = null,
     string? BindingCode = null,
-    DateTime? UpdatedAt = null)
+    DateTime? UpdatedAt = null,
+    int? StateBindingId = null)
 {
     /// <summary>Код для журналу й переліків: код зв'язки, без неї — код шаблону.</summary>
     public string Code => BindingCode ?? TemplateCode;
@@ -53,16 +51,14 @@ public sealed record SourceLink(
         ? string.Create(CultureInfo.InvariantCulture, $"source binding {binding}")
         : string.Create(CultureInfo.InvariantCulture, $"source template {SourceTemplateId}");
 
-    /// <summary>Текстовий ключ джерела: <c>b{зв'язка}</c> поки зв'язка є, інакше <c>t{шаблон}</c>.</summary>
-    public string Key => BindingId is { } binding
-        ? string.Create(CultureInfo.InvariantCulture, $"b{binding}")
-        : string.Create(CultureInfo.InvariantCulture, $"t{SourceTemplateId}");
+    /// <summary>Ключ ребра графа (<see cref="Ecr.Application.DocumentDependencies.TemplateDependency.EdgeKey"/>).</summary>
+    public int EdgeKey => BindingId ?? -SourceTemplateId;
 
     /// <summary>
     /// Префікс ключа записаного стану джерела в прогоні споживача (<c>CalculationRun.SourceStateJson</c>): id зв'язки, як доти
     /// (записані стани на live лишаються чинними), без зв'язки — <c>t{шаблон}</c>.
     /// </summary>
-    public string StatePrefix => BindingId is { } binding
+    public string StatePrefix => (BindingId ?? StateBindingId) is { } binding
         ? binding.ToString(CultureInfo.InvariantCulture)
         : string.Create(CultureInfo.InvariantCulture, $"t{SourceTemplateId}");
 
@@ -77,8 +73,8 @@ public sealed record SourceLink(
     /// <param name="sourceProjectId">Проєкт документа-джерела; <c>null</c> — усі проєкти.</param>
     public string Target(int year, int? month, bool includeApproved = false, int? sourceProjectId = null)
         => BindingId is { } binding
-            ? RegistryImpactRecalculationTarget.ForSourceChange(binding, year, month, includeApproved, sourceProjectId)
-            : RegistryImpactRecalculationTarget.ForSourceTemplateChange(SourceTemplateId, year, month, includeApproved, sourceProjectId);
+            ? RegistryImpactRecalculationTarget.ForSourceChange(binding, year, month, includeApproved)
+            : RegistryImpactRecalculationTarget.ForDirectSourceChange(SourceTemplateId, year, month, sourceProjectId, includeApproved);
 
     /// <summary>Завдання задачі впливу джерела.</summary>
     /// <param name="reason">Причина (журнал задач).</param>
@@ -101,61 +97,12 @@ public sealed record SourceLink(
             OverrideUserId: approvedOverride?.UserId,
             OverrideReason: approvedOverride?.Reason,
             SourceTemplateId: SourceTemplateId,
-            SourceProjectId: sourceProjectId);
+            SourceProjectId: BindingId is null ? sourceProjectId : null);
 }
 
 /// <summary>✎ hse400-direct-ref P2: читання джерел (<see cref="SourceLink"/>) — одне місце правила «зв'язка, інакше шаблон».</summary>
 public static class SourceLinks
 {
-    /// <summary>
-    /// Джерела: шаблони зі зв'язкою B80 (налаштування — зв'язки, перша за id) і шаблони, документ яких читають напряму
-    /// (<paramref name="directSourceTemplateIds"/>; налаштування — <c>cfg.Template</c>). Без прямих — один запит.
-    /// </summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="directSourceTemplateIds">Шаблони прямого посилання (ребра графа з ознакою Direct).</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>За зростанням id шаблону.</returns>
-    public static async Task<List<SourceLink>> LoadAsync(
-        EcrDbContext db, IReadOnlyCollection<int> directSourceTemplateIds, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(db);
-        ArgumentNullException.ThrowIfNull(directSourceTemplateIds);
-
-        var bindings = await (
-                from b in db.DocumentSourceBindings.AsNoTracking()
-                join t in db.Templates.AsNoTracking() on b.SourceTemplateId equals t.Id
-                orderby b.Id
-                select new
-                {
-                    b.Id, b.Code, b.SourceTemplateId, TemplateCode = t.Code, b.RegistryDefId, b.SourceState, b.Policy,
-                    b.RecalculateDependents, b.ReadFromDocument, b.UpdatedAt,
-                })
-            .ToListAsync(ct).ConfigureAwait(false);
-
-        var links = new Dictionary<int, SourceLink>();
-        foreach (var b in bindings.Where(b => !links.ContainsKey(b.SourceTemplateId)))
-        {
-            links[b.SourceTemplateId] = new SourceLink(
-                b.SourceTemplateId, b.TemplateCode, b.SourceState, b.Policy, b.RecalculateDependents, b.ReadFromDocument,
-                b.Id, b.RegistryDefId, b.Code, b.UpdatedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null);
-        }
-
-        var direct = directSourceTemplateIds.Where(id => !links.ContainsKey(id)).Distinct().ToList();
-        if (direct.Count > 0)
-        {
-            var templates = await db.Templates.AsNoTracking()
-                .Where(t => direct.Contains(t.Id))
-                .Select(t => new { t.Id, t.Code, t.SourceState, t.SourcePolicy, t.SourceRecalculateDependents })
-                .ToListAsync(ct).ConfigureAwait(false);
-            foreach (var t in templates)
-            {
-                links[t.Id] = new SourceLink(t.Id, t.Code, t.SourceState, t.SourcePolicy, t.SourceRecalculateDependents, ReadFromDocument: true);
-            }
-        }
-
-        return [.. links.Values.OrderBy(l => l.SourceTemplateId)];
-    }
-
     /// <summary>
     /// Усі джерела ОДНИМ запитом і без графа: шаблони зі зв'язкою B80, шаблони ребер виду 6 і шаблони, які <c>DOCVALUE</c>
     /// взагалі може читати (один документ на проєкт і таблиця-потік — те саме правило, що перевірка публікації, AC-20).
@@ -167,45 +114,57 @@ public static class SourceLinks
     /// </remarks>
     /// <param name="db">Контекст.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>За зростанням id шаблону.</returns>
-    public static async Task<List<SourceLink>> LoadAsync(EcrDbContext db, CancellationToken ct)
+    /// <param name="directTemplateIds">Шаблони прямих ребер графа, відомі викликачу; <c>null</c> — лише за правилом вище.</param>
+    /// <returns>За шаблоном і зв'язкою; пряме посилання шаблону — останнім.</returns>
+    public static async Task<List<SourceLink>> LoadAsync(
+        EcrDbContext db, CancellationToken ct, IReadOnlyCollection<int>? directTemplateIds = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         var streams = Hse400CompositionMapping.Streams.ToList();
+        var known = directTemplateIds?.ToList() ?? [];
         var rows = await (
                 from t in db.Templates.AsNoTracking()
-                where db.DocumentSourceBindings.Any(b => b.SourceTemplateId == t.Id)
-                      || db.FormulaDependencies.Any(d => d.SourceTemplateId == t.Id)
-                      || (t.SingleDocumentPerProject
-                          && (from v in db.TemplateVersions
-                              where v.TemplateId == t.Id
-                              join s in db.SheetDefs on v.Id equals s.TemplateVersionId
-                              where !s.IsDeleted
-                              join d in db.TableDefs on s.Id equals d.SheetDefId
-                              where !d.IsDeleted && streams.Contains(d.Code)
-                              select d.Id).Any())
-                join b in db.DocumentSourceBindings.AsNoTracking() on t.Id equals b.SourceTemplateId into bs
-                from b in bs.DefaultIfEmpty()
-                orderby t.Id, b.Id
                 select new
                 {
                     t.Id, t.Code, t.SourceState, t.SourcePolicy, t.SourceRecalculateDependents,
-                    Binding = b == null ? null : new
-                    {
-                        b.Id, b.Code, b.RegistryDefId, b.SourceState, b.Policy, b.RecalculateDependents, b.ReadFromDocument, b.UpdatedAt,
-                    },
-                })
+                    Direct = known.Contains(t.Id)
+                             || db.FormulaDependencies.Any(d => d.SourceTemplateId == t.Id)
+                             || (t.SingleDocumentPerProject
+                                 && (from v in db.TemplateVersions
+                                     where v.TemplateId == t.Id
+                                     join s in db.SheetDefs on v.Id equals s.TemplateVersionId
+                                     where !s.IsDeleted
+                                     join d in db.TableDefs on s.Id equals d.SheetDefId
+                                     where !d.IsDeleted && streams.Contains(d.Code)
+                                     select d.Id).Any()),
+                }
+                into t
+                join b in db.DocumentSourceBindings.AsNoTracking() on t.Id equals b.SourceTemplateId into bs
+                from b in bs.DefaultIfEmpty()
+                where t.Direct || b != null
+                orderby t.Id, b.Id
+                select new { Template = t, Binding = b })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        return [.. rows
-            .GroupBy(r => r.Id)
-            .Select(g => g.First())
-            .OrderBy(r => r.Id)
-            .Select(r => r.Binding is { } b
-                ? new SourceLink(
-                    r.Id, r.Code, b.SourceState, b.Policy, b.RecalculateDependents, b.ReadFromDocument, b.Id, b.RegistryDefId, b.Code,
-                    b.UpdatedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null)
-                : new SourceLink(r.Id, r.Code, r.SourceState, r.SourcePolicy, r.SourceRecalculateDependents, ReadFromDocument: true))];
+        var links = new List<SourceLink>();
+        foreach (var group in rows.GroupBy(r => r.Template.Id).OrderBy(g => g.Key))
+        {
+            var t = group.First().Template;
+            var bindings = group.Where(r => r.Binding is not null).Select(r => r.Binding!).OrderBy(b => b.Id).ToList();
+            links.AddRange(bindings.Select(b => new SourceLink(
+                t.Id, t.Code, b.SourceState, b.Policy, b.RecalculateDependents, b.ReadFromDocument, b.Id, b.RegistryDefId, b.Code,
+                b.UpdatedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null)));
+            if (t.Direct)
+            {
+                // До P4 налаштування джерела — перша зв'язка шаблону (її перемикачі дзеркаляться в cfg.Template); читання — завжди.
+                var first = bindings.Count > 0 ? bindings[0] : null;
+                links.Add(new SourceLink(
+                    t.Id, t.Code, first?.SourceState ?? t.SourceState, first?.Policy ?? t.SourcePolicy,
+                    first?.RecalculateDependents ?? t.SourceRecalculateDependents, ReadFromDocument: true, StateBindingId: first?.Id));
+            }
+        }
+
+        return links;
     }
 
     /// <summary>

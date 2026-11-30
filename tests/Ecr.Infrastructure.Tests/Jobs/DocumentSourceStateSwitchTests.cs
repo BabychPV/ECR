@@ -204,7 +204,7 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
     {
         var a = await ArrangeAsync();
         var cache = new SourceBindingGateCache();
-        Assert.Contains(await GateBindingsAsync(cache), b => b.BindingId == a.BindingId && b.ReadFromDocument);
+        Assert.Contains(await GateBindingsAsync(cache), b => b.Id == a.BindingId && b.ReadFromDocument);
         var loads = cache.Loads;
 
         var off = await SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(ReadFromDocument: false, RecalculateDependents: null), cache);
@@ -223,7 +223,7 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         }
 
         // Кеш воріт скинуто: знімок перечитано й бачить новий біт.
-        Assert.Contains(await GateBindingsAsync(cache), b => b.BindingId == a.BindingId && !b.ReadFromDocument);
+        Assert.Contains(await GateBindingsAsync(cache), b => b.Id == a.BindingId && !b.ReadFromDocument);
         Assert.Equal(loads + 1, cache.Loads);
 
         // Повтор: нічого не змінилося - ні події, ні нового скидання кешу.
@@ -249,13 +249,13 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
     {
         var a = await ArrangeAsync();
         var cache = new SourceBindingGateCache();
-        Assert.Contains(await GateBindingsAsync(cache), b => b.BindingId == a.BindingId);
+        Assert.Contains(await GateBindingsAsync(cache), b => b.Id == a.BindingId);
 
         var off = await SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(null, RecalculateDependents: false), cache);
         Assert.True(off.Changed);
         Assert.Empty(off.QueuedYears);
         Assert.Equal(0, await QueuedAsync(a));
-        Assert.DoesNotContain(await GateBindingsAsync(cache), b => b.BindingId == a.BindingId);
+        Assert.DoesNotContain(await GateBindingsAsync(cache), b => b.Id == a.BindingId);
         Assert.Equal(1, await EventsAsync(a.BindingId));
 
         // Перерахунок вимкнено: зміна біта читання задачі не ставить (залежні тепер не перераховуються автоматично).
@@ -269,7 +269,7 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         Assert.True(on.Changed);
         Assert.Empty(on.QueuedYears);
         Assert.Equal(0, await QueuedAsync(a));
-        Assert.Contains(await GateBindingsAsync(cache), b => b.BindingId == a.BindingId && !b.ReadFromDocument);
+        Assert.Contains(await GateBindingsAsync(cache), b => b.Id == a.BindingId && !b.ReadFromDocument);
         Assert.Equal(3, await EventsAsync(a.BindingId));
     }
 
@@ -287,10 +287,10 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         Assert.Equal(1, await QueuedAsync(a));
     }
 
-    private async Task<IReadOnlyList<SourceLink>> GateBindingsAsync(SourceBindingGateCache cache)
+    private async Task<IReadOnlyList<SourceGateBinding>> GateBindingsAsync(SourceBindingGateCache cache)
     {
         await using var db = Sql.CreateContext();
-        return (await cache.GetAsync(db, CancellationToken.None)).Links;
+        return (await cache.GetAsync(db, CancellationToken.None)).Bindings;
     }
 
     private async Task<SwitchDocumentSourceFlagsResponse> SwitchFlagsAsync(
@@ -474,7 +474,7 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
     private async Task<bool> InGateAsync(SourceBindingGateCache cache, int bindingId)
     {
         await using var db = Sql.CreateContext();
-        return (await cache.GetAsync(db, CancellationToken.None)).Links.Any(b => b.BindingId == bindingId);
+        return (await cache.GetAsync(db, CancellationToken.None)).Bindings.Any(b => b.Id == bindingId);
     }
 
     private async Task<SwitchDocumentSourceStateResponse> SwitchAsync(

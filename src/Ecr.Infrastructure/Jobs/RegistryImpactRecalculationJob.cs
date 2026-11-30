@@ -205,9 +205,9 @@ public sealed partial class RegistryImpactRecalculationJob(
     private async Task<IReadOnlyList<RegistryImpactRow>> SourceDocumentConsumersAsync(
         RegistryImpactRecalculationRequest request, CancellationToken ct)
     {
-        var sourceKey = request.SourceTemplateId is { } t
-            ? string.Create(CultureInfo.InvariantCulture, $"t{t}")
-            : string.Create(CultureInfo.InvariantCulture, $"b{request.BindingId}");
+        // ✎ hse400-direct-ref P2: зв'язка (і payload до P2) — її ребра; лише шаблон-джерело — пряме посилання.
+        var edgeKey = request.BindingId is > 0 ? request.BindingId.Value : -request.SourceTemplateId!.Value;
+        var sourceKey = string.Create(CultureInfo.InvariantCulture, $"{(edgeKey > 0 ? "b" : "t")}{Math.Abs(edgeKey)}");
         if (request.Hop >= RegistryImpactRecalculationRequest.MaxHops)
         {
             LogHopCapReached(_logger, sourceKey, request.Hop);
@@ -221,19 +221,11 @@ public sealed partial class RegistryImpactRecalculationJob(
 
         var snapshot = await graph.GetAsync(ct).ConfigureAwait(false);
 
-        // ✎ hse400-direct-ref P2: ключ — шаблон-джерело; payload до P2 (лише зв'язка) — шаблон зв'язки з графа.
-        var sourceTemplateId = request.SourceTemplateId
-            ?? snapshot.TemplateDependencies.FirstOrDefault(d => d.BindingId == request.BindingId)?.SourceTemplateId;
-        if (sourceTemplateId is not { } source)
-        {
-            return [];
-        }
-
         var year = request.Year!.Value;
         var month = request.Month is >= 1 and <= 12 ? request.Month : null;
         var routed = await SourceCascadeRouting
             .ConsumersAsync(
-                snapshot, impact, source, year, month,
+                snapshot, impact, edgeKey, year, month,
                 (from, consumer) => LogCycleSkipped(_logger, sourceKey, from, consumer), ct,
                 sourceProjectId: request.SourceProjectId)
             .ConfigureAwait(false);

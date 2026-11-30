@@ -231,36 +231,40 @@ public sealed partial class SourceDocumentChangeHook(
             // ✎ PERF-06b (D-572): місяці, які довів власний перерахунок річного/квартального джерела (шлях RecalculationJob).
             var provenMonths = cellsEdited ? null : (periodsByDocument as ChangedPeriodsDictionary)?.SourceMonths;
 
-            // ✎ hse400-direct-ref P2: ціль — шаблон-джерело, рік, місяць і ПРОЄКТ документа-джерела (споживачі прямого посилання —
-            // лише цього проєкту, P-1130-HSE400-PROJ).
-            var targets = new SortedSet<(int SourceTemplateId, int Year, int Month, int ProjectId)>();
+            // ✎ hse400-direct-ref P2: ціль — джерело (зв'язка чи пряме посилання), рік, місяць; пряме — і ПРОЄКТ документа-джерела
+            // (споживачі лише цього проєкту, P-1130-HSE400-PROJ).
+            var targets = new SortedSet<(int EdgeKey, int Year, int Month, int ProjectId)>();
             foreach (var f in matched)
             {
                 // Місяць — лише місячного проєкту (0 — увесь рік): період іншої довжини володіє кількома місяцями.
                 // ✎ PERF-06b (D-572): річний/квартальний — місяці, доведені `-auto` джерела (у межах місяців періоду), кожен
-                // своєю задачею джерела; каскад споживача зливає їх об'єднанням. Не доведено — увесь рік, як доти.
+                // своєю задачею зв'язки; каскад споживача зливає їх об'єднанням. Не доведено — увесь рік, як доти.
                 int[] months = f.PeriodKind == PeriodKind.Monthly
                     ? [f.PeriodKeyValue % 100]
                     : OwnedProvenMonths(f.PeriodKind, f.PeriodKeyValue, provenMonths) ?? [0];
-                foreach (var month in months)
+                foreach (var link in links.Where(l => l.SourceTemplateId == f.TemplateId))
                 {
-                    targets.Add((f.TemplateId, f.PeriodKeyValue / 100, month, f.ProjectId));
+                    foreach (var month in months)
+                    {
+                        targets.Add((link.EdgeKey, f.PeriodKeyValue / 100, month, link.BindingId is null ? f.ProjectId : 0));
+                    }
                 }
             }
 
-            foreach (var (sourceTemplateId, year, month, projectId) in targets)
+            foreach (var (edgeKey, year, month, projectId) in targets)
             {
-                var link = links.First(l => l.SourceTemplateId == sourceTemplateId);
+                var link = links.First(l => l.EdgeKey == edgeKey);
                 int? targetMonth = month == 0 ? null : month;
+                int? project = projectId == 0 ? null : projectId;
                 await jobs
                     .EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
-                        link.Target(year, targetMonth, sourceProjectId: projectId),
+                        link.Target(year, targetMonth, sourceProjectId: project),
                         link.Request(
                             string.Create(CultureInfo.InvariantCulture, $"{link.Describe}: {year}/{month} changed"),
                             year,
                             targetMonth,
                             sourceHop,
-                            projectId),
+                            project),
                         ct,
                         createdByUserId: null)
                     .ConfigureAwait(false);
