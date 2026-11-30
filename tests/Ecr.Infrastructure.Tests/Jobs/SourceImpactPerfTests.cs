@@ -97,8 +97,8 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
     private async Task ArrangeAsync(TestDocument source, TestDocument first, int bindingId)
     {
         await using var db = Sql.CreateContext();
-        await db.DocumentSourceBindings.Where(b => b.Id == bindingId)
-            .ExecuteUpdateAsync(b => b.SetProperty(x => x.Policy, DocumentSourcePolicy.Warn));
+        await db.Templates.Where(b => b.Id == bindingId)
+            .ExecuteUpdateAsync(b => b.SetProperty(x => x.SourcePolicy, DocumentSourcePolicy.Warn));
         var stream = new TableDef(
             source.SheetDefId, EcrCode.Create("FG_Internal"),
             new LocalizedText(new Dictionary<string, string> { ["en"] = "FG_Internal" }), 50,

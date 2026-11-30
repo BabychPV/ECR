@@ -446,11 +446,11 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         graph.GetAsync(Arg.Any<CancellationToken>()).Returns(new Ecr.Application.DocumentDependencies.DependencyGraphSnapshot(
             "f5", [], [],
             [new Ecr.Application.DocumentDependencies.TemplateDependency(
-                -1, -2, -3, -4, new Ecr.Expressions.Binding.PeriodScope(Ecr.Expressions.Binding.PeriodScopeKind.Year, 0), true, false)],
+                -1, -2, new Ecr.Expressions.Binding.PeriodScope(Ecr.Expressions.Binding.PeriodScopeKind.Year, 0), true, false)],
             [], [], []));
         return new Ecr.Infrastructure.Jobs.SourceCascadePendingGate(db, gateCache: null, graph)
         {
-            AutoBindingsProbe = _ => Task.FromResult<IReadOnlyCollection<int>>([-3]),
+            AutoBindingsProbe = _ => Task.FromResult<IReadOnlyCollection<int>>([1]),
         };
     }
 

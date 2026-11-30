@@ -18,7 +18,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <remarks>
 /// Мутації (локально, build OK): прибрати фільтр проєкту в <c>SourceCascadeRouting.ConsumersAsync</c> →
 /// <see cref="Пряме_посилання_будить_лише_проєкт_джерела"/> червоний; фільтрувати й ребра зі зв'язкою (без
-/// <c>ProjectScoped</c>) → <see cref="Ребро_зі_зв_язкою_будить_усі_проєкти_AC7"/> червоний.
+/// <c>ProjectScoped</c>) → (до P4: ребро зв'язки) червоний.
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait("Directive", "hse400-direct-ref")]
@@ -41,52 +41,40 @@ public sealed class SourceCascadeRoutingProjectTests
         return impact;
     }
 
-    private static DependencyGraphSnapshot Graph(int? bindingId)
+    private static DependencyGraphSnapshot Graph()
         => new(
             "r", [], [],
-            [new TemplateDependency(Source, Consumer, bindingId, bindingId is null ? null : 100, PeriodScope.Month, true, false, Direct: bindingId is null)],
+            [new TemplateDependency(Source, Consumer, PeriodScope.Month, true, false, Direct: true)],
             [[Source], [Consumer]], [], []);
 
     [Fact]
     public async Task Пряме_посилання_будить_лише_проєкт_джерела()
     {
         var routed = await SourceCascadeRouting.ConsumersAsync(
-            Graph(bindingId: null), Impact(), -Source, 2099, 3, null, CancellationToken.None, sourceProjectId: 7);
+            Graph(), Impact(), -Source, 2099, 3, null, CancellationToken.None, sourceProjectId: 7);
 
         Assert.Equal([96L], Assert.Single(routed).Rows.Select(r => r.DocumentId));
-    }
-
-    [Fact]
-    public async Task Ребро_зі_зв_язкою_будить_усі_проєкти_AC7()
-    {
-        var routed = await SourceCascadeRouting.ConsumersAsync(
-            Graph(bindingId: 1), Impact(), 1, 2099, 3, null, CancellationToken.None, sourceProjectId: 7);
-
-        Assert.Equal([96L, 500L], Assert.Single(routed).Rows.Select(r => r.DocumentId).Order());
     }
 
     [Fact]
     public async Task Зміна_налаштувань_джерела_без_проєкту_будить_усіх()
     {
         var routed = await SourceCascadeRouting.ConsumersAsync(
-            Graph(bindingId: null), Impact(), -Source, 2099, 3, null, CancellationToken.None);
+            Graph(), Impact(), -Source, 2099, 3, null, CancellationToken.None);
 
         Assert.Equal(2, Assert.Single(routed).Rows.Count);
     }
 
     [Theory]
-    [InlineData("source-change-b4-y2099-m3", 4, 3, null, false)]
     [InlineData("src-t10-y2099-m3-p7", -10, 3, 7, false)]
     [InlineData("src-t10-y2099-p7-appr", -10, null, 7, true)]
-    public void Ціль_задачі_впливу_розбирається_в_обох_формах(string target, int edgeKey, int? month, int? project, bool approved)
+    public void Ціль_задачі_впливу_розбирається(string target, int edgeKey, int? month, int? project, bool approved)
     {
         Assert.True(SourceChangeKey.TryParse(target, out SourceChangeKey.Parsed key));
         Assert.Equal(new SourceChangeKey.Parsed(edgeKey, 2099, month, project, approved), key);
         Assert.Equal(
             target,
-            edgeKey < 0
-                ? RegistryImpactRecalculationTarget.ForDirectSourceChange(-edgeKey, 2099, month, project, approved)
-                : RegistryImpactRecalculationTarget.ForSourceChange(edgeKey, 2099, month, approved));
+            RegistryImpactRecalculationTarget.ForDirectSourceChange(-edgeKey, 2099, month, project, approved));
     }
 
     /// <summary>Ціль із типом задачі й guid уміщається в <c>JobId nvarchar(100)</c> (дзеркало Quartz) — інакше 500.</summary>

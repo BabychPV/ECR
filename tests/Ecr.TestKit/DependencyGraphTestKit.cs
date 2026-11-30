@@ -11,7 +11,7 @@ namespace Ecr.TestKit;
 
 /// <summary>
 /// B179 L6: помічники тестів, яким потрібен граф залежностей документів замість ручного
-/// <c>cfg.DocumentSourceBindingConsumer</c>: справжній постачальник графа без мемоїзації ревізії й споживач — шаблон із
+/// переліку споживачів: справжній постачальник графа без мемоїзації ревізії й споживач — шаблон із
 /// формулою, що читає довідник.
 /// </summary>
 public static class DependencyGraphTestKit
@@ -32,19 +32,19 @@ public static class DependencyGraphTestKit
     }
 
     /// <summary>
-    /// Робить шаблон документа споживачем довідника: формула колонки читає довідник (<c>REGCOUNT</c>), версія
-    /// опублікована — граф бачить ребро «довідник → шаблон» за AST.
+    /// Робить шаблон документа споживачем джерела: формула колонки читає документ шаблону-джерела (<c>DOCVALUE</c>), версія
+    /// опублікована — граф бачить ребро «джерело → шаблон» за AST.
     /// </summary>
     /// <param name="db">Контекст.</param>
     /// <param name="document">Документ-споживач.</param>
-    /// <param name="registryCode">Код довідника.</param>
-    public static async Task MakeConsumerAsync(EcrDbContext db, TestDocument document, string registryCode)
+    /// <param name="sourceTemplateCode">Код шаблону-джерела.</param>
+    public static async Task MakeConsumerAsync(EcrDbContext db, TestDocument document, string sourceTemplateCode)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(document);
 
         var formula = new FormulaDef(
-            document.TableDefId, FormulaScope.Column, $"REGCOUNT('{registryCode}', ROW.VALUE > 0)", ExpressionDialect.Template);
+            document.TableDefId, FormulaScope.Column, $"DOCVALUE('{sourceTemplateCode}', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
         formula.AssignColumn(document.ColumnDefIds[1]);
         db.FormulaDefs.Add(formula);
         var version = await db.TemplateVersions.FindAsync(document.TemplateVersionId).ConfigureAwait(false)

@@ -74,7 +74,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
         Assert.Equal(TargetKey(world.BindingId, Month), row.TargetKey);
         Assert.Equal("Queued", row.State);
         Assert.Equal(ActorId, row.CreatedByUserId);
-        Assert.Contains($"\"bindingId\":{world.BindingId}", row.Payload, StringComparison.Ordinal);
+        Assert.Contains($"\"sourceTemplateId\":{world.BindingId}", row.Payload, StringComparison.Ordinal);
         Assert.Contains($"\"month\":{Month}", row.Payload, StringComparison.Ordinal);
         Assert.Contains("approved", row.Payload, StringComparison.Ordinal);
 
@@ -111,7 +111,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
         Assert.Equal(2, rows.Count);
         var plain = Assert.Single(rows, r => r.TargetKey == TargetKey(world.BindingId, Month));
         Assert.DoesNotContain("\"includeApproved\":true", plain.Payload, StringComparison.Ordinal);
-        var over = Assert.Single(rows, r => r.TargetKey == TargetKey(world.BindingId, Month) + "-approved");
+        var over = Assert.Single(rows, r => r.TargetKey == TargetKey(world.BindingId, Month) + "-appr");
         Assert.Contains("\"includeApproved\":true", over.Payload, StringComparison.Ordinal);
         Assert.Contains($"\"overrideUserId\":{ActorId}", over.Payload, StringComparison.Ordinal);
         Assert.Contains("\"overrideReason\":\"Act 12\"", over.Payload, StringComparison.Ordinal);
@@ -143,7 +143,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
         Assert.Equal(1, await trigger.RequestApprovedDependentsRecalculationAsync(
             world.Source.DocumentId, world.Source.SheetDefId, period, ovr, CancellationToken.None));
         var row = Assert.Single(await RowsAsync(world.BindingId));
-        Assert.Equal(TargetKey(world.BindingId, Month) + "-approved", row.TargetKey);
+        Assert.Equal(TargetKey(world.BindingId, Month) + "-appr", row.TargetKey);
         Assert.Equal(ActorId, row.CreatedByUserId);
         Assert.Contains("\"includeApproved\":true", row.Payload, StringComparison.Ordinal);
     }
@@ -160,7 +160,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
             var deletion = await trigger.PrepareDocumentDeletionAsync(world.Source.DocumentId, CancellationToken.None);
             Assert.NotNull(deletion);
             Assert.Equal([SourceDependencyWorld.Year], deletion.Years);
-            Assert.Equal([world.BindingId], deletion.BindingIds);
+            Assert.Equal([world.BindingId], deletion.SourceTemplateIds);
 
             await trigger.OnSourceDocumentDeletedAsync(deletion, ActorId, CancellationToken.None);
         }
@@ -270,7 +270,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
     private async Task SetStateAsync(int bindingId, DocumentSourceState state)
     {
         await using var db = Sql.CreateContext();
-        await db.DocumentSourceBindings.Where(b => b.Id == bindingId)
+        await db.Templates.Where(b => b.Id == bindingId)
             .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourceState, state));
     }
 }

@@ -52,7 +52,6 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     private async Task<(TestDocument Source, int Period)> ConsumerReadsSourceAsync(
         TestDocumentBuilder builder, TestDocument document, string edge, bool yearlySource)
     {
-        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var sourcePeriod = yearlySource ? 202601 : 202603;
         var source = await builder.BuildAsync(periodKey: sourcePeriod, monthColumns: 12);
         await using var db = builder.CreateContext();
@@ -62,22 +61,20 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
                 .ExecuteUpdateAsync(s => s.SetProperty(p => p.PeriodKind, PeriodKind.Yearly));
         }
 
-        var registry = new RegistryDef(
-            EcrCode.Create($"P6BR{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "p6b" }), isTemporal: false);
-        db.RegistryDefs.Add(registry);
-        await db.SaveChangesAsync();
-
-        var keys = edge == "year" ? "[Period].Year" : "[Period].Year, [Period].Sequence";
+        await SourceDependencyWorld.MakeSourceAsync(Sql, source.TemplateId);
+        var code = await db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
         var formula = new FormulaDef(
-            document.TableDefId, FormulaScope.Column,
-            $"REGFIELD(REGFIND('{registry.Code}', {keys}, 'S', 'I'), 'VALUE')", ExpressionDialect.Template);
+            document.TableDefId, FormulaScope.Column, $"DOCVALUE('{code}', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
         formula.AssignColumn(document.ColumnDefIds[2]);
         db.FormulaDefs.Add(formula);
-
-        // ✎ B179 L7 (D-574): ручного переліку споживачів немає — споживача називає граф за формулою вище.
-        var binding = new DocumentSourceBinding($"P6B_{tag}", source.TemplateId, registry.Id);
-        db.DocumentSourceBindings.Add(binding);
         await db.SaveChangesAsync();
+        if (edge == "year")
+        {
+            SourceDependencyWorld.OverrideScope(document.TemplateId, "[Period].Year");
+        }
+
+        // Кожен проєкт читає свій документ: джерело — у проєкті споживача.
+        await SourceDependencyWorld.MoveAsync(Sql, document.DocumentId, source.ProjectId);
         return (source, sourcePeriod);
     }
 }

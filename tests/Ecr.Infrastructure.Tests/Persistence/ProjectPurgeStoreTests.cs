@@ -255,8 +255,6 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
         var consumer = await builder.BuildAsync(periodKey: (Year * 100) + 1, columnCount: 1, rowCount: 1);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
-        int bindingId;
-        int registryId;
         await using (var db = builder.CreateContext())
         {
             var table = new TableDef(
@@ -268,18 +266,8 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
                 .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
             db.TableInstances.Add(new TableInstance(source.PeriodKey, instanceId, source.DocumentId, table.Id, At));
 
-            var registry = new RegistryDef(EcrCode.Create($"HP{tag}"), Name("Composition"), isTemporal: false);
-            db.RegistryDefs.Add(registry);
-            await db.SaveChangesAsync();
-
-            var binding = new DocumentSourceBinding($"PURGE_{tag}", source.TemplateId, registry.Id);
-            db.DocumentSourceBindings.Add(binding);
-            await db.SaveChangesAsync();
-            await db.DocumentSourceBindings.Where(x => x.Id == binding.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.ReadFromDocument, true));
-
-            bindingId = binding.Id;
-            registryId = registry.Id;
+            await db.Templates.Where(x => x.Id == source.TemplateId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.SingleDocumentPerProject, true));
 
             // ⚠ Документ шаблону-споживача і в САМОМУ проєкті-джерелі: він зникне разом із проєктом, тож залежним
             // (тим, що блокує) не є — лише документи ІНШИХ проєктів.
@@ -292,7 +280,7 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
         }
 
-        var graph = Graph(new TemplateDependency(source.TemplateId, consumer.TemplateId, bindingId, registryId, default, true, false));
+        var graph = Graph(new TemplateDependency(source.TemplateId, consumer.TemplateId, default, true, false, Direct: true));
 
         await using var read = builder.CreateContext();
         var facts = await Store(read, graph).ReadFactsAsync(source.ProjectId, lockForDelete: false, CancellationToken.None);

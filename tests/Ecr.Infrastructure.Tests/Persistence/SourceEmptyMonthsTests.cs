@@ -507,8 +507,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
             await c.SaveChangesAsync();
         });
         await using var db = sql.CreateContext();
-        var registryId = await db.DocumentSourceBindings.Where(b => b.Id == world.BindingId).Select(b => b.RegistryDefId).SingleAsync();
-        var compositionCode = await db.RegistryDefs.Where(r => r.Id == registryId).Select(r => r.Code).SingleAsync();
+        var compositionCode = await db.Templates.Where(x => x.Id == world.Source.TemplateId).Select(x => x.Code).SingleAsync();
         var streamTable = await db.TableDefs.SingleAsync(t => t.SheetDefId == world.Source.SheetDefId && t.Code == "FG_Internal");
         var ids = new BulkCellLoader(sql.ConnectionString, 1000);
 
@@ -591,8 +590,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
                 [
                     .. real.TemplateDependencies.Where(d => d.ConsumerTemplateId != land.TemplateId),
                     new TemplateDependency(
-                        world.Source.TemplateId, land.TemplateId, o.DirectOnly ? null : world.BindingId, o.DirectOnly ? null : registryId,
-                        new PeriodScope(PeriodScopeKind.Month, 0), true, false, Direct: o.DirectOnly),
+                        world.Source.TemplateId, land.TemplateId, new PeriodScope(PeriodScopeKind.Month, 0), true, false, Direct: true),
                 ],
             });
             documentGraph = _ => graph;

@@ -249,7 +249,7 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
             {
                 case InputKind.SourceBindingChanged:
                     await db.Database.ExecuteSqlAsync(
-                        $"UPDATE cfg.DocumentSourceBinding SET UpdatedAt = {at} WHERE Id = {bound!.BindingId}");
+                        $"UPDATE cfg.Template SET SourceStateChangedAt = {at} WHERE Id = {bound!.Source.TemplateId}");
                     break;
                 case InputKind.SourceApprovalEvent:
                     db.ApprovalEvents.Add(new ApprovalEvent(
@@ -834,37 +834,27 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Документ-джерело іншого шаблону й зв'язка, де шаблон документа — споживач (B179). ✎ L7 (D-574): споживача називає
-    /// граф — формула шаблону документа читає довідник зв'язки (ручного переліку споживачів немає).
+    /// Документ-джерело іншого шаблону; шаблон документа — споживач: його формула читає документ джерела (<c>DOCVALUE</c>).
     /// </summary>
     private async Task<SourceBinding> BindSourceAsync(Arranged arranged)
     {
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: January.Value);
         await using var db = arranged.Builder.CreateContext();
-        var tag = Guid.NewGuid().ToString("N")[..10];
-        var code = $"N15S{tag}";
-        var registry = new RegistryDef(EcrCode.Create(code), Name("source"), isTemporal: false);
-        db.RegistryDefs.Add(registry);
-        await db.SaveChangesAsync();
-
-        var binding = new DocumentSourceBinding($"N15_{tag}", source.TemplateId, registry.Id);
-        db.DocumentSourceBindings.Add(binding);
-        await db.SaveChangesAsync();
+        await SourceDependencyWorld.MakeSourceAsync(sql, source.TemplateId);
+        var code = await db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
         await DependencyGraphTestKit.MakeConsumerAsync(db, arranged.Document, code);
-        return new SourceBinding(source, binding.Id, registry.Id);
+        return new SourceBinding(source);
     }
 
-    /// <summary>Прибирає зв'язку й її довідник — глобальні рядки спільної бази (огляд M4).</summary>
+    /// <summary>Прибирає ознаки джерела — глобальні рядки спільної бази (огляд M4).</summary>
     private static async Task UnbindAsync(Arranged arranged, SourceBinding bound)
     {
         await using var db = arranged.Builder.CreateContext();
-        await db.Database.ExecuteSqlAsync($"""
-            DELETE FROM cfg.DocumentSourceBinding WHERE Id = {bound.BindingId};
-            DELETE FROM cfg.RegistryDef WHERE Id = {bound.RegistryId};
-            """);
+        await db.Templates.Where(t => t.Id == bound.Source.TemplateId)
+            .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, false));
     }
 
-    private sealed record SourceBinding(TestDocument Source, int BindingId, int RegistryId);
+    private sealed record SourceBinding(TestDocument Source);
 
     private static async Task<NightlyResult> BaselineAsync(Arranged arranged, DateTime at)
     {

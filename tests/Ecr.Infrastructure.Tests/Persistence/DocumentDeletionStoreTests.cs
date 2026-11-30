@@ -271,7 +271,7 @@ public sealed class DocumentDeletionStoreTests(SqlServerFixture sql)
     /// </summary>
     /// <remarks>
     /// МУТАЦІЯ: прибрати UPDATE у <c>TouchSourceConsumersAsync</c> — дата споживача лишається старою, червоний.
-    /// ✎ B179 L7 (D-574): споживача називає граф (формула шаблону читає довідник зв'язки), ручного переліку немає;
+    /// ✎ B179 L7 (D-574): споживача називає граф (формула шаблону читає документ джерела), ручного переліку немає;
     /// мутація «споживачі з порожнього списку замість графа» — споживача не торкнуто, червоний.
     /// </remarks>
     [Fact]
@@ -286,20 +286,13 @@ public sealed class DocumentDeletionStoreTests(SqlServerFixture sql)
         var stranger = await builder.BuildAsync(columnCount: 1, rowCount: 1);
         var old = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-        int bindingId;
-        int registryId;
         await using (var seed = builder.CreateContext())
         {
-            var tag = Guid.NewGuid().ToString("N")[..10];
-            var code = $"N15D{tag}";
-            var registry = new RegistryDef(EcrCode.Create(code), Name("source"), isTemporal: false);
-            seed.RegistryDefs.Add(registry);
-            await seed.SaveChangesAsync();
-            var binding = new DocumentSourceBinding($"N15D_{tag}", source.TemplateId, registry.Id);
-            seed.DocumentSourceBindings.Add(binding);
-            await seed.SaveChangesAsync();
+            await Jobs.SourceDependencyWorld.MakeSourceAsync(sql, source.TemplateId);
+            var code = await seed.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
             await DependencyGraphTestKit.MakeConsumerAsync(seed, consumer, code);
-            (bindingId, registryId) = (binding.Id, registry.Id);
+            await seed.Documents.Where(d => d.Id == consumer.DocumentId)
+                .ExecuteUpdateAsync(x => x.SetProperty(d => d.ProjectId, source.ProjectId));
             await seed.Database.ExecuteSqlAsync(
                 $"UPDATE doc.Document SET ModifiedAt = {old} WHERE Id IN ({consumer.DocumentId}, {stranger.DocumentId})");
         }
@@ -323,10 +316,8 @@ public sealed class DocumentDeletionStoreTests(SqlServerFixture sql)
         finally
         {
             await using var cleanup = builder.CreateContext();
-            await cleanup.Database.ExecuteSqlAsync($"""
-                DELETE FROM cfg.DocumentSourceBinding WHERE Id = {bindingId};
-                DELETE FROM cfg.RegistryDef WHERE Id = {registryId};
-                """);
+            await cleanup.Templates.Where(t => t.Id == source.TemplateId)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, false));
         }
     }
 

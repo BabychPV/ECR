@@ -1,9 +1,12 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/SourceDependencyWorld.cs
 using Ecr.Application.Calculations;
+using Ecr.Application.DocumentDependencies;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Binding;
 using Ecr.Expressions.Evaluation;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.DocumentDependencies;
@@ -54,7 +57,11 @@ internal sealed class SourceDependencyWorld(SqlServerFixture sql)
     /// <summary>Документ (свій шаблон) з екземплярами за місяці <paramref name="months"/>; періоди відкриті.</summary>
     /// <param name="months">Місяці (перший — період будівника).</param>
     /// <param name="linkCode">Ланка джерела, яку читає формула колонки 2 (місяць періоду); <c>null</c> — без формули.</param>
-    public async Task<TestDocument> DocumentAsync(int[] months, string? linkCode = null)
+    /// <param name="keys">
+    /// Обсяг читання (<see cref="OverrideScope"/>): <c>[Period].Year, [Period].Sequence</c> — місяць (справжній граф),
+    /// <c>[Period].Year</c> — рік, <c>[Period].Year, 5</c> — літеральний місяць 5, інше — усе.
+    /// </param>
+    public async Task<TestDocument> DocumentAsync(int[] months, string? linkCode = null, string keys = MonthKeys)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(periodKey: Period(months[0]));
@@ -80,9 +87,14 @@ internal sealed class SourceDependencyWorld(SqlServerFixture sql)
         }
 
         await db.SaveChangesAsync();
+        if (linkCode is not null && keys != MonthKeys)
+        {
+            OverrideScope(document.TemplateId, keys);
+        }
+
         if (linkCode is not null)
         {
-            var (id, link) = _links.Single(l => l.Value.Code == linkCode);
+            var (_, link) = _links.Single(l => l.Value.Code == linkCode);
             link.Consumers.Add(document);
             if (link.SourceTemplateId is { } source)
             {
@@ -226,11 +238,44 @@ internal sealed class SourceDependencyWorld(SqlServerFixture sql)
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Ключі місячного читання (обсяг справжнього ребра <c>DOCVALUE</c>).</summary>
+    public const string MonthKeys = "[Period].Year, [Period].Sequence";
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, PeriodScope> Scopes = new();
+
+    /// <summary>
+    /// Обсяг ребра споживача: <c>DOCVALUE</c> дає «місяць», ширші обсяги приходять через методології й читання їхніх
+    /// результатів — тести розподілу періодів задають їх тут, решта графа справжня.
+    /// </summary>
+    public static void OverrideScope(int consumerTemplateId, string keys)
+        => Scopes[consumerTemplateId] = keys switch
+        {
+            MonthKeys => PeriodScope.Month,
+            "[Period].Year" => PeriodScope.Year,
+            _ when keys.StartsWith("[Period].Year, ", StringComparison.Ordinal)
+                => PeriodScope.FixedMonth(int.Parse(keys["[Period].Year, ".Length..], System.Globalization.CultureInfo.InvariantCulture)),
+            _ => PeriodScope.All,
+        };
+
     /// <summary>Справжній граф залежностей (без вікна ревізії — свіжі дані тесту видно одразу).</summary>
-    public static DependencyGraphProvider Graph(EcrDbContext db)
-        => new(
+    public static IDependencyGraphProvider Graph(EcrDbContext db)
+        => new ScopedGraph(new DependencyGraphProvider(
             db, new MemoryCache(new MemoryCacheOptions()), new RealFormulaEngine(), new MethodologyRegistryEdges(db),
-            new CacheLifetimes(TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(30), TimeSpan.Zero));
+            new CacheLifetimes(TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(30), TimeSpan.Zero)));
+
+    private sealed class ScopedGraph(IDependencyGraphProvider inner) : IDependencyGraphProvider
+    {
+        public async Task<DependencyGraphSnapshot> GetAsync(CancellationToken ct) => Apply(await inner.GetAsync(ct));
+
+        public async Task<DependencyGraphSnapshot> GetFreshAsync(CancellationToken ct) => Apply(await inner.GetFreshAsync(ct));
+
+        private static DependencyGraphSnapshot Apply(DependencyGraphSnapshot graph)
+            => graph with
+            {
+                TemplateDependencies = [.. graph.TemplateDependencies.Select(
+                    d => Scopes.TryGetValue(d.ConsumerTemplateId, out var scope) ? d with { Scope = scope } : d)],
+            };
+    }
 
     /// <summary>Ціль перерахунку залежного документа за місяць.</summary>
     public static string DependentsTarget(TestDocument document, int month)

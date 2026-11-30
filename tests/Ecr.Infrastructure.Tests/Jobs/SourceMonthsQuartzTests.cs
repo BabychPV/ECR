@@ -485,7 +485,7 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
             .Returns("cascade");
 
         var request = new RegistryImpactRecalculationRequest(
-            w.RegistryId, [], "test", SourceDependencyWorld.Year, w.BindingId, month);
+            0, [], "test", SourceDependencyWorld.Year, month, SourceTemplateId: w.BindingId);
         await new RegistryImpactRecalculationJob(new RegistryImpactStore(db), Trigger(db, jobs), graph: SourceDependencyWorld.Graph(db))
             .ExecuteAsync(JsonSerializer.Serialize(request, System.Text.Json.JsonSerializerOptions.Web), Substitute.For<IJobProgress>(), CancellationToken.None);
 

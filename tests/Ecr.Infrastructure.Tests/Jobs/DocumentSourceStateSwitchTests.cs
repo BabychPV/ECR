@@ -68,7 +68,7 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         var final = await Assert.ThrowsAsync<DomainException>(() => SwitchAsync(withoutWorkflow, "approvedOnly"));
         Assert.Equal("err.ECR-CALC-0409.sourceBindingWorkflowNone", final.Details!["messageKey"]);
 
-        Assert.Equal(DocumentSourceState.Any, await StateAsync(withoutWorkflow.BindingId));
+        Assert.Equal(DocumentSourceState.Any, await StateAsync(withoutWorkflow.TemplateId));
     }
 
     /// <remarks>
@@ -138,7 +138,7 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         string payload;
         await using (var db = Sql.CreateContext())
         {
-            var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(a.TemplateId, Year, null, PROJ)}";
+            var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(a.TemplateId, Year, null, null)}";
             payload = (await db.JobProgresses.AsNoTracking().SingleAsync(p => p.TargetKey == target)).Payload!;
         }
 
@@ -507,7 +507,7 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
     private async Task<int> QueuedAsync(Arranged a)
     {
         // ✎ B179 L2: ціль «шаблон-джерело × рік», усі проєкти.
-        var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(a.TemplateId, Year, null, PROJ)}";
+        var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(a.TemplateId, Year, null, null)}";
         await using var db = Sql.CreateContext();
         return await db.JobProgresses.AsNoTracking().CountAsync(p => p.TargetKey == target);
     }

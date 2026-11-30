@@ -62,7 +62,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
         await using var host = NewHost();
-        await Job(host).ExecuteAsync(Request(registryId, bindingId, 3), Substitute.For<IJobProgress>(), CancellationToken.None);
+        await Job(host).ExecuteAsync(Request(bindingId, 3), Substitute.For<IJobProgress>(), CancellationToken.None);
 
         var rows = await CascadeRowsAsync();
         Assert.Equal([Period(3)], rows[monthly.DocumentId].Periods);
@@ -101,7 +101,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
         await using var host = NewHost();
-        await Job(host).ExecuteAsync(Request(registryId, bindingId, 3), Substitute.For<IJobProgress>(), CancellationToken.None);
+        await Job(host).ExecuteAsync(Request(bindingId, 3), Substitute.For<IJobProgress>(), CancellationToken.None);
 
         var targets = await RowsAsync(consumer.DocumentId);
         Assert.Equal(
@@ -288,8 +288,8 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
 
     private static string Target(string target) => $"{nameof(IRecalculationJob)}~{target}";
 
-    private static RegistryImpactRecalculationRequest Request(int registryId, int bindingId, int? month)
-        => new(registryId, [], "PERF-06 test", SourceDependencyWorld.Year, bindingId, month, 0);
+    private static RegistryImpactRecalculationRequest Request(int bindingId, int? month)
+        => new(0, [], "PERF-06 test", SourceDependencyWorld.Year, month, 0, SourceTemplateId: bindingId);
 
     private static RecalculationRequest Parse(string? payload)
         => JsonSerializer.Deserialize<RecalculationRequest>(payload!, JsonSerializerOptions.Web)!;

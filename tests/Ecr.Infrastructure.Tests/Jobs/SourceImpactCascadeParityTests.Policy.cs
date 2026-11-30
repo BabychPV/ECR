@@ -176,7 +176,7 @@ public sealed partial class SourceImpactCascadeParityTests
 
     /// <summary>
     /// Кілька споживачів і зв'язок: документ A читає <c>[Period:-1]</c> (січень–березень), документ B того самого довідника — ні
-    /// (лише січень: правило міжмісячних читань — за документом, не перше обчислене), документ C — через ДРУГУ зв'язку (січень).
+    /// (лише січень: правило міжмісячних читань — за документом, не перше обчислене), документ C — ще один шаблон-споживач (січень).
     /// </summary>
     [Fact]
     public async Task Кілька_споживачів_і_звязок_кожен_за_своїм_правилом()
@@ -189,7 +189,7 @@ public sealed partial class SourceImpactCascadeParityTests
         var b = await world.DocumentAsync([1, 2, 3], code);
         var c = await world.DocumentAsync([1, 2, 3], secondCode);
         await world.BindingAsync(source.TemplateId, registryId);
-        var second = await world.BindingAsync(source.TemplateId, secondRegistryId);
+        await world.BindingAsync(source.TemplateId, secondRegistryId);
         await using (var db = Sql.CreateContext())
         {
             await CrossMonthAsync(db, a);
@@ -202,8 +202,11 @@ public sealed partial class SourceImpactCascadeParityTests
         Assert.Equal([SourceDependencyWorld.Period(1)], Recalculated(impact, b));
         Assert.Equal([SourceDependencyWorld.Period(1)], Recalculated(impact, c));
         await using var check = Sql.CreateContext();
-        var secondCode2 = await check.DocumentSourceBindings.Where(x => x.Id == second).Select(x => x.Code).SingleAsync();
-        Assert.Equal(secondCode2, Assert.Single(impact.Consumers, x => x.DocumentId == c.DocumentId).BindingCode);
+        var sourceCode = await check.Templates.Where(x => x.Id == source.TemplateId).Select(x => x.Code).SingleAsync();
+        Assert.All(impact.Consumers, x => Assert.Equal(sourceCode, x.BindingCode));
+
+        // direct-ref-2 AC-2: документ × період — рівно один рядок.
+        Assert.Equal(impact.Consumers.Count, impact.Consumers.DistinctBy(x => x.DocumentId).Count());
     }
 
     /// <summary>

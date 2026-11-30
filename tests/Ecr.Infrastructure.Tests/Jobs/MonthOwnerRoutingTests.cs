@@ -27,7 +27,6 @@ public sealed class MonthOwnerRoutingTests
 {
     private const int Source = 10;
     private const int Consumer = 20;
-    private const int Registry = 100;
     private const int OldVersion = 2;
     private const int NewVersion = 23;
 
@@ -65,31 +64,32 @@ public sealed class MonthOwnerRoutingTests
 
     private static List<TemplateDependency> Edges(PeriodScope? methodologyScope, bool resultReader = false, bool newVersion = true)
     {
-        var reads = new List<TemplateRegistryRead>
+        var reads = new List<TemplateDocumentRead>
         {
-            new(Consumer, OldVersion, Registry, PeriodScope.Year, 1, "formulaDependency", "old"),
+            new(Consumer, OldVersion, Source, PeriodScope.Year, 1, "formulaDependency", "old"),
         };
         if (newVersion)
         {
-            reads.Add(new(Consumer, NewVersion, Registry, PeriodScope.FixedMonth(10), 2, "formulaDependency", "M10", MonthOwned: true));
-            reads.Add(new(Consumer, NewVersion, Registry, PeriodScope.FixedMonth(11), 3, "formulaDependency", "M11", MonthOwned: true));
+            reads.Add(new(Consumer, NewVersion, Source, PeriodScope.FixedMonth(10), 2, "formulaDependency", "M10", MonthOwned: true));
+            reads.Add(new(Consumer, NewVersion, Source, PeriodScope.FixedMonth(11), 3, "formulaDependency", "M11", MonthOwned: true));
         }
 
         var snapshot = DependencyGraphAssembler.Assemble(new DependencyGraphInputs(
             "r",
             new Dictionary<int, string> { [Source] = "HSE400", [Consumer] = "LAND" },
-            new Dictionary<int, string> { [Registry] = "COMPOSITION" },
+            new Dictionary<int, string>(),
             new Dictionary<int, string> { [7] = "M7", [8] = "M8" },
-            [new SourceBindingRow(1, Source, Registry, DocumentSourceState.Any)],
-            reads,
-            methodologyScope is { } scope ? [new MethodologyScopedRead(7, 70, Registry, "F", scope)] : [],
+            [],
+            [],
             methodologyScope is null ? [] : [new MethodologyTemplateWrite(resultReader ? 8 : 7, Consumer, 900, "t")],
             [],
             [])
         {
+            TemplateDocumentReads = reads,
+            MethodologyDocumentReads = methodologyScope is { } scope ? [new MethodologyDocumentRead(7, 70, Source, "F", scope)] : [],
             MethodologyResultReads = resultReader ? [new MethodologyResultRead(8, 7)] : [],
         });
 
-        return [.. snapshot.TemplateDependencies.Where(d => d.BindingId == 1 && d.ConsumerTemplateId == Consumer)];
+        return [.. snapshot.TemplateDependencies.Where(d => d.ConsumerTemplateId == Consumer)];
     }
 }

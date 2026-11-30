@@ -36,8 +36,6 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait("Decision", "D-567")]
 public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
 {
-    private static int _binding = 1_800_000_000 - (Environment.ProcessId % 100_000 * 100);
-
     [Fact]
     public async Task Каскад_споживача_у_Quartz_тримає_місяць_а_скасований_ні()
     {
@@ -131,8 +129,8 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
         await using var q = await QuartzAsync();
 
         var jobId = await q.Jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
-            RegistryImpactRecalculationTarget.ForSourceChange(w.BindingId, w.Year, 3),
-            new { BindingId = w.BindingId, Year = w.Year, Month = 3 },
+            RegistryImpactRecalculationTarget.ForDirectSourceChange(w.SourceTemplateId, w.Year, 3, null),
+            new { SourceTemplateId = w.SourceTemplateId, Year = w.Year, Month = 3 },
             CancellationToken.None);
         try
         {
@@ -149,7 +147,7 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
 
     // ───────────────────────────── допоміжне ─────────────────────────────
 
-    private sealed record World(TestDocument Consumer, TestDocument Other, TestDocument Source, int BindingId, int ConsumerTemplateId, int SourceTemplateId, int Year);
+    private sealed record World(TestDocument Consumer, TestDocument Other, TestDocument Source, int EdgeKey, int ConsumerTemplateId, int SourceTemplateId, int Year);
 
     private sealed class QuartzHost(QuartzJobScheduler jobs, IScheduler scheduler, EcrDbContext db) : IAsyncDisposable
     {
@@ -196,8 +194,9 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
         var consumer = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
         var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(consumer.PeriodKey.Value);
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(consumer.PeriodKey.Value);
+        var sourceTemplate = await TemplateOfAsync(source);
         return new World(
-            consumer, other, source, Interlocked.Decrement(ref _binding), await TemplateOfAsync(consumer), await TemplateOfAsync(source),
+            consumer, other, source, -sourceTemplate, await TemplateOfAsync(consumer), sourceTemplate,
             consumer.PeriodKey.Value / 100);
     }
 
@@ -206,17 +205,17 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
         var graph = Substitute.For<IDependencyGraphProvider>();
         graph.GetAsync(Arg.Any<CancellationToken>()).Returns(new DependencyGraphSnapshot(
             "f5q", [], [],
-            [new TemplateDependency(w.SourceTemplateId, w.ConsumerTemplateId, w.BindingId, 1, new PeriodScope(PeriodScopeKind.Year, 0), true, false)],
+            [new TemplateDependency(w.SourceTemplateId, w.ConsumerTemplateId, new PeriodScope(PeriodScopeKind.Year, 0), true, false)],
             [], [], []));
 
         await using var db = Context();
-        var bindings = autoBindings ?? [w.BindingId];
+        var bindings = autoBindings ?? [w.EdgeKey];
         var gate = new SourceCascadePendingGate(db, gateCache: null, graph)
         {
             AutoBindingsProbe = _ => Task.FromResult(bindings),
             // ✎ Огляд b11 №3: справжнє джерело зв'язки за рік — документ-джерело світу (вибір документа року).
             ChosenSourcesProbe = (_, _) => Task.FromResult<IReadOnlyDictionary<(int Binding, int Year), long>>(
-                new Dictionary<(int Binding, int Year), long> { [(w.BindingId, w.Year)] = w.Source.DocumentId }),
+                new Dictionary<(int Binding, int Year), long> { [(w.EdgeKey, w.Year)] = w.Source.DocumentId }),
         };
         return await gate.IsPendingAsync(document.DocumentId, document.PeriodKey.Value, CancellationToken.None);
     }

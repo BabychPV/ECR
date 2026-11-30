@@ -54,7 +54,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         await world.CloseAsync(closed, Month);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        var queued = await RunAsync(Request(registryId, bindingId, Month, hop: 0));
+        var queued = await RunAsync(Request(bindingId, Month, hop: 0));
 
         Assert.Equal(
             new[]
@@ -82,7 +82,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         await world.GraceAsync(grace, Month);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        var queued = await RunAsync(Request(registryId, bindingId, Month, hop: 0));
+        var queued = await RunAsync(Request(bindingId, Month, hop: 0));
 
         Assert.Contains(SourceDependencyWorld.DependentsTarget(grace, Month), queued.Keys);
     }
@@ -105,7 +105,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         await world.SetSheetAsync(submitted, Month, DocumentStatus.Submitted);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        var queued = await RunAsync(Request(registryId, bindingId, Month, hop: 0));
+        var queued = await RunAsync(Request(bindingId, Month, hop: 0));
 
         Assert.DoesNotContain(SourceDependencyWorld.DependentsTarget(approved, Month), queued.Keys);
         Assert.Contains(SourceDependencyWorld.DependentsTarget(submitted, Month), queued.Keys);
@@ -129,7 +129,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         await world.CloseAsync(closed, Month);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        var queued = await RunAsync(Request(registryId, bindingId, Month, hop: 0));
+        var queued = await RunAsync(Request(bindingId, Month, hop: 0));
         Assert.DoesNotContain(SourceDependencyWorld.DependentsTarget(closed, Month), queued.Keys);
 
         await using var db = Sql.CreateContext();
@@ -149,7 +149,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         var consumer = await world.DocumentAsync([9, Month, 11], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        var queued = await RunAsync(Request(registryId, bindingId, month: null, hop: 0));
+        var queued = await RunAsync(Request(bindingId, month: null, hop: 0));
 
         Assert.Equal(
             new[] { 9, Month, 11 }.Select(m => SourceDependencyWorld.DependentsTarget(consumer, m)).Order(StringComparer.Ordinal),
@@ -167,8 +167,8 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         await world.DocumentAsync([Month], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        Assert.Empty(await RunAsync(Request(registryId, bindingId, Month, RegistryImpactRecalculationRequest.MaxHops)));
-        Assert.Single(await RunAsync(Request(registryId, bindingId, Month, RegistryImpactRecalculationRequest.MaxHops - 1)));
+        Assert.Empty(await RunAsync(Request(bindingId, Month, RegistryImpactRecalculationRequest.MaxHops)));
+        Assert.Single(await RunAsync(Request(bindingId, Month, RegistryImpactRecalculationRequest.MaxHops - 1)));
     }
 
     /// <summary>Цикл через зв'язку (шаблон-джерело читає власний довідник): споживач у циклі не ставиться.</summary>
@@ -182,7 +182,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         var consumer = await world.DocumentAsync([Month], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        var queued = await RunAsync(Request(registryId, bindingId, Month, hop: 0));
+        var queued = await RunAsync(Request(bindingId, Month, hop: 0));
 
         Assert.Equal([SourceDependencyWorld.DependentsTarget(consumer, Month)], queued.Keys);
     }
@@ -216,8 +216,8 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         Assert.Contains("\"sourceHop\":2", toB.Payload, StringComparison.Ordinal);
     }
 
-    private static RegistryImpactRecalculationRequest Request(int registryId, int bindingId, int? month, int hop)
-        => new(registryId, [], "B179 test", SourceDependencyWorld.Year, bindingId, month, hop);
+    private static RegistryImpactRecalculationRequest Request(int bindingId, int? month, int hop)
+        => new(0, [], "B179 test", SourceDependencyWorld.Year, month, hop, SourceTemplateId: bindingId);
 
     /// <summary>Виконує задачу на справжньому сховищі, графі й тригері; повертає ціль → payload поставлених перерахунків.</summary>
     private async Task<Dictionary<string, string>> RunAsync(RegistryImpactRecalculationRequest request)
