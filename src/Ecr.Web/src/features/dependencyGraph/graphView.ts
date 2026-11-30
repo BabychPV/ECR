@@ -18,14 +18,14 @@ export type DependencyDiagnostic = components['schemas']['DependencyDiagnosticDt
 /**
  * Методологія, через яку споживач читає дані джерела.
  *
- * `direct` — методологія сама читає довідник зв'язки (`cfg.RegistryUse`); інакше вона читає РЕЗУЛЬТАТИ іншої методології
- * (`via` — її код), яка читає довідник, — транзитивно.
+ * `direct` — методологія сама читає документ-джерело напряму (`DOCVALUE`); інакше вона читає РЕЗУЛЬТАТИ іншої методології
+ * (`via` — її код), яка читає документ-джерело, — транзитивно.
  */
 export interface MethodologyVia {
   readonly code: string;
   readonly direct: boolean;
   readonly via: string | null;
-  /** Коди формул/скрипта методології, що читають довідник (докази ребра довідник → методологія). */
+  /** Коди формул/скрипта методології, що читають документ-джерело (докази ребра documentReference). */
   readonly formulas: readonly string[];
 }
 
@@ -33,18 +33,10 @@ export interface MethodologyVia {
 export interface ReadLink {
   readonly link: TemplateLink;
   readonly sourceCode: string;
-  readonly registryCode: string;
   /** Докази читання формулами шаблону (з обмеженням сервера; скільки всього — `formulaTotal`). */
   readonly formulaEvidence: readonly DependencyEvidence[];
   readonly formulaTotal: number;
   readonly methodologies: readonly MethodologyVia[];
-}
-
-/** Зв'язка, яку цей шаблон-джерело наповнює (місце перемикачів). */
-export interface FillsLink {
-  readonly bindingId: number;
-  readonly registryCode: string;
-  readonly consumerCodes: readonly string[];
 }
 
 /** Шаблон на рівні графа. */
@@ -53,7 +45,8 @@ export interface TemplateView {
   readonly code: string;
   readonly level: number;
   readonly onCycle: boolean;
-  readonly fills: readonly FillsLink[];
+  /** Коди шаблонів-споживачів, що читають цей шаблон напряму (`DOCVALUE`). */
+  readonly consumerCodes: readonly string[];
   readonly reads: readonly ReadLink[];
 }
 
@@ -88,9 +81,9 @@ const byCode = (a: { readonly code: string }, b: { readonly code: string }): num
   a.code.localeCompare(b.code, 'en', { sensitivity: 'base' });
 
 /**
- * Методології, через які шаблон `consumerId` читає довідник `registryId`: прямі (читають довідник) і транзитивні
- * (читають результати методології, що читає довідник). Обхід ребер `registry → methodology` і
- * `methodology → methodology` (читання результатів) вшир; доказ прямого читання — коди формул ребра довідник → методологія.
+ * Методології, через які шаблон `consumerId` читає документ-джерело: прямі (читають документ) і транзитивні
+ * (читають результати методології, що читає документ). Обхід ребер `documentReference → methodology` і
+ * `methodology → methodology` (читання результатів) вшир; доказ прямого читання — коди формул ребра.
  */
 function methodologiesInto(
   graph: DependencyGraph,
@@ -100,15 +93,13 @@ function methodologiesInto(
 ): MethodologyVia[] {
   const direct = new Map<number, string[]>();
   for (const edge of graph.edges) {
-    // ✎ hse400-direct-ref P2: методологія читає довідник зв'язки або документ шаблону-джерела напряму (`DOCVALUE`).
-    const readsRegistry =
-      edge.kind === 'methodology' && edge.fromKind === 'registry' && edge.fromId === link.registryDefId;
+    // ✎ hse400-direct-ref P2: методологія читає документ шаблону-джерела напряму (`DOCVALUE`).
     const readsDocument =
       edge.kind === 'documentReference' &&
       edge.fromKind === 'template' &&
       edge.fromId === link.sourceTemplateId &&
       edge.toKind === 'methodology';
-    if (readsRegistry || readsDocument) {
+    if (readsDocument) {
       direct.set(
         edge.toId,
         edge.evidence.map((e) => e.detail).filter((d): d is string => typeof d === 'string' && d.length > 0),
@@ -163,12 +154,10 @@ function methodologiesInto(
  */
 export function buildGraphView(graph: DependencyGraph): GraphView {
   const templates = new Map<number, string>();
-  const registries = new Map<number, string>();
   const methodologies = new Map<number, string>();
 
   for (const node of graph.nodes) {
     if (node.kind === 'template') templates.set(node.id, node.code);
-    else if (node.kind === 'registry') registries.set(node.id, node.code);
     else if (node.kind === 'methodology') methodologies.set(node.id, node.code);
   }
 
@@ -184,26 +173,19 @@ export function buildGraphView(graph: DependencyGraph): GraphView {
           const reads = graph.templateDependencies
             .filter((d) => d.consumerTemplateId === id)
             .map((link): ReadLink => {
-              // ✎ hse400-direct-ref P2: докази формул — читання довідника зв'язки і пряме читання документа (`DOCVALUE`).
+              // ✎ hse400-direct-ref P2: докази формул — пряме читання документа (`DOCVALUE`).
               const formulaEdges = graph.edges.filter(
                 (e) =>
                   e.toKind === 'template' &&
                   e.toId === id &&
-                  ((e.kind === 'templateFormula' &&
-                    e.fromKind === 'registry' &&
-                    link.registryDefId != null &&
-                    e.fromId === link.registryDefId) ||
-                    (e.kind === 'documentReference' && e.fromKind === 'template' && e.fromId === link.sourceTemplateId)),
+                  e.kind === 'documentReference' &&
+                  e.fromKind === 'template' &&
+                  e.fromId === link.sourceTemplateId,
               );
-              const registryId = link.registryDefId;
 
               return {
                 link,
                 sourceCode: codeOf(link.sourceTemplateId),
-                registryCode:
-                  registryId == null
-                    ? DIRECT_REFERENCE
-                    : (registries.get(registryId) ?? `#${String(registryId)}`),
                 formulaEvidence: formulaEdges.flatMap((e) => e.evidence),
                 formulaTotal: formulaEdges.reduce((n, e) => n + e.evidenceTotal, 0),
                 methodologies: link.viaMethodology ? methodologiesInto(graph, methodologies, link, id) : [],
@@ -211,9 +193,12 @@ export function buildGraphView(graph: DependencyGraph): GraphView {
             })
             .sort((a, b) => a.sourceCode.localeCompare(b.sourceCode, 'en', { sensitivity: 'base' }));
 
-          const fills = fillsOf(graph, templates, registries, id);
+          const consumerCodes = graph.templateDependencies
+            .filter((d) => d.sourceTemplateId === id)
+            .map((d) => codeOf(d.consumerTemplateId))
+            .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
 
-          return { id, code: codeOf(id), level: level.level, onCycle: cycled.has(id), fills, reads };
+          return { id, code: codeOf(id), level: level.level, onCycle: cycled.has(id), consumerCodes, reads };
         })
         .sort(byCode),
     }));
@@ -226,33 +211,4 @@ export function buildGraphView(graph: DependencyGraph): GraphView {
     linkCount: graph.templateDependencies.length,
     truncated: graph.truncated,
   };
-}
-
-/** Зв'язки, які шаблон наповнює (ребра `fills`), із кодами споживачів. */
-function fillsOf(
-  graph: DependencyGraph,
-  templates: ReadonlyMap<number, string>,
-  registries: ReadonlyMap<number, string>,
-  templateId: number,
-): FillsLink[] {
-  const result: FillsLink[] = [];
-
-  for (const edge of graph.edges) {
-    if (edge.kind !== 'fills' || edge.fromKind !== 'template' || edge.fromId !== templateId) continue;
-
-    for (const evidence of edge.evidence) {
-      if (evidence.source !== 'sourceBinding') continue;
-
-      result.push({
-        bindingId: evidence.id,
-        registryCode: registries.get(edge.toId) ?? `#${String(edge.toId)}`,
-        consumerCodes: graph.templateDependencies
-          .filter((d) => d.bindingId === evidence.id)
-          .map((d) => templates.get(d.consumerTemplateId) ?? `#${String(d.consumerTemplateId)}`)
-          .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })),
-      });
-    }
-  }
-
-  return result.sort((a, b) => a.registryCode.localeCompare(b.registryCode, 'en', { sensitivity: 'base' }));
 }
