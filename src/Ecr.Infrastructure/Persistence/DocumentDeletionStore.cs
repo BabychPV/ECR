@@ -336,6 +336,18 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
 
         await db.CalculationIssues.Where(i => i.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
+        // ✎ R3 F2: row statuses of this document kept by PROJECT runs (its own runs are gone above) — seek by run (PK), not a scan.
+        var projectRunIds = await db.CalculationRuns.AsNoTracking()
+            .Where(r => r.DocumentId == null && r.ProjectId == projectId)
+            .Select(r => r.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var chunk in projectRunIds.Chunk(1_000))
+        {
+            await db.CalculationRowStatuses
+                .Where(s => chunk.Contains(s.CalculationRunId) && s.DocumentId == documentId)
+                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        }
+
         // ✎ C-1: стан помилок формул документа.
         await db.FormulaErrors.Where(e => e.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.DocumentIndexValues.Where(v => v.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);

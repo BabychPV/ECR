@@ -57,6 +57,15 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
             .Select(g => g.OrderBy(r => r.Reason).First())
             .ToList();
 
+        // A repeated switch of the same run is idempotent (as for issues): its own rows of these tables are replaced.
+        foreach (var chunk in evaluatedTableInstanceIds.Concat(distinct.Select(r => r.TableInstanceId)).Distinct().Chunk(1_000))
+        {
+            await db.CalculationRowStatuses
+                .Where(s => s.CalculationRunId == calculationRunId && chunk.Contains(s.TableInstanceId))
+                .ExecuteDeleteAsync(ct)
+                .ConfigureAwait(false);
+        }
+
         var written = 0;
         if (distinct.Count > 0)
         {

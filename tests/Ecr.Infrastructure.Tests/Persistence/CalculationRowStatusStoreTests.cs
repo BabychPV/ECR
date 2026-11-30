@@ -58,6 +58,17 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
 
         var rows = await store.ReadCurrentAsync(doc, f.Period, table, null, CancellationToken.None);
         Assert.Equal(5, rows.Count);
+
+        // A repeated switch of the same run replaces its own rows (no duplicate key, nothing left over).
+        await using (var again = await db.Database.BeginTransactionAsync())
+        {
+            await store.WriteAsync(
+                run, [.. rows.Select(r => new RowStatusInput(doc, table, r.RowKey, r.MethodologyId, r.Reason))],
+                [table], [], CancellationToken.None);
+            await again.CommitAsync();
+        }
+
+        Assert.Equal(5, (await store.ReadCurrentAsync(doc, f.Period, table, null, CancellationToken.None)).Count);
         Assert.Equal(RowCalculationReason.Counted, rows.Single(r => r.RowKey == "R1").Reason);
 
         var view = await db.Database
@@ -108,6 +119,33 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
         await CalculationIssueRunCleanup.DeleteForRunsAsync(db, [second], CancellationToken.None);
         await db.CalculationRuns.Where(r => r.Id == second).ExecuteDeleteAsync();
         Assert.False(await db.CalculationRowStatuses.AnyAsync(s => s.CalculationRunId == second));
+    }
+
+    /// <remarks>Mutation (build OK): drop the project-run row status DELETE in <c>DocumentDeletionStore</c> — red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R3-F2-AC9")]
+    public async Task Видалення_документа_прибирає_його_статуси_і_з_прогону_проєкту()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202609);
+        await using var db = f.Builder.CreateContext();
+        var run = await PurgeKit.AddRunAsync(db, f, "Current", T0, documentScoped: false);
+        var doc = f.Document.DocumentId;
+        await new CalculationRowStatusStore(db).WriteAsync(
+            run, [new RowStatusInput(doc, f.Document.TableInstanceId, "R1", f.MethodologyId, RowCalculationReason.Counted)],
+            [f.Document.TableInstanceId], [], CancellationToken.None);
+        Assert.True(await db.CalculationRowStatuses.AnyAsync(s => s.DocumentId == doc));
+        db.ChangeTracker.Clear();
+
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            await new DocumentDeletionStore(db).DeleteAsync(doc, CancellationToken.None);
+            await tx.CommitAsync();
+        }
+
+        Assert.False(await db.CalculationRowStatuses.AnyAsync(s => s.DocumentId == doc));
+        Assert.True(await db.CalculationRuns.AnyAsync(r => r.Id == run));
     }
 
     private static async Task<int> SecondMethodologyAsync(EcrDbContext db)
