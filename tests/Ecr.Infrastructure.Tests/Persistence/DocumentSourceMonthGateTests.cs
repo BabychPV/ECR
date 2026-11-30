@@ -131,14 +131,12 @@ public sealed class DocumentSourceMonthGateTests(SqlServerFixture sql)
         Assert.Equal(March, missing.SourcePeriodKey);
     }
 
-    /// <summary>Читання з документа вимкнено (біт 0 без ключа, або явний ключ false) — перешкоди немає; ключ true перекриває біт 0.</summary>
-    /// <remarks>Мутація: <c>readOverride ?? binding.ReadFromDocument</c> → <c>true</c> — червоний.</remarks>
     /// <summary>
-    /// Річний споживач: період-якір володіє 12 місяцями — затвердження року вимагає кожного місяця джерела; названо
-    /// перший незатверджений.
+    /// Річний проєкт: джерело й споживач — в одному календарі (пряме посилання — лише в межах проєкту): єдиний період року
+    /// джерела тримає рік споживача, його затвердження відкриває всі 12 місяців.
     /// </summary>
     [Fact]
-    public async Task Річний_якір_споживача_вимагає_кожного_місяця_джерела()
+    public async Task Річний_якір_споживача_вимагає_затвердженого_року_джерела()
     {
         var world = await ArrangeAsync(DocumentSourceState.ApprovedOnly);
         await using (var db = sql.CreateContext())
@@ -147,15 +145,13 @@ public sealed class DocumentSourceMonthGateTests(SqlServerFixture sql)
                 .ExecuteUpdateAsync(s => s.SetProperty(p => p.PeriodKind, PeriodKind.Yearly));
         }
 
-        for (var month = 1; month <= 12; month++)
-        {
-            await AddStateAsync(world.Source, (Year * 100) + month, approve: month != 5);
-        }
-
         var anchor = (Year * 100) + 1;
-        Assert.Equal((Year * 100) + 5, (await FindAsync(world.Land.DocumentId, anchor))?.SourcePeriodKey);
+        Assert.Equal(anchor, (await FindAsync(world.Land.DocumentId, anchor))?.SourcePeriodKey);
 
-        // Місячний проєкт споживача: січень затверджено — перешкоди немає.
+        await AddStateAsync(world.Source, anchor, approve: true);
+        Assert.Null(await FindAsync(world.Land.DocumentId, anchor));
+
+        // Місячний проєкт: затверджений січень не відкриває травня (те саме затвердження за Yearly — відкривало).
         await using (var db = sql.CreateContext())
         {
             await db.Projects.Where(p => p.Id == world.Land.ProjectId)
@@ -163,12 +159,13 @@ public sealed class DocumentSourceMonthGateTests(SqlServerFixture sql)
         }
 
         Assert.Null(await FindAsync(world.Land.DocumentId, anchor));
+        Assert.Equal((Year * 100) + 3, (await FindAsync(world.Land.DocumentId, March))?.SourcePeriodKey);
     }
 
-    private async Task<UnapprovedSourceMonth?> FindAsync(long documentId, int periodKey, bool? readOverride = null)
+    private async Task<UnapprovedSourceMonth?> FindAsync(long documentId, int periodKey)
     {
         await using var db = sql.CreateContext();
-        return await new DocumentSourceMonthGate(db, readOverride: readOverride, DependencyGraphTestKit.Provider(db))
+        return await new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db))
             .FindUnapprovedSourceMonthAsync(documentId, periodKey, CancellationToken.None);
     }
 

@@ -127,8 +127,8 @@ public sealed class StaleApprovedDependentCheckTests(SqlServerFixture sql)
         }
 
         await using var db = sql.CreateContext();
-        Assert.Single(await new StaleApprovedDependentCheck(db, readOverride: null, DependencyGraphTestKit.Provider(db)).RunAsync(1, CancellationToken.None));
-        Assert.Equal(2, (await new StaleApprovedDependentCheck(db, readOverride: null, DependencyGraphTestKit.Provider(db)).RunAsync(2, CancellationToken.None)).Count);
+        Assert.Single(await new StaleApprovedDependentCheck(db, DependencyGraphTestKit.Provider(db)).RunAsync(1, CancellationToken.None));
+        Assert.Equal(2, (await new StaleApprovedDependentCheck(db, DependencyGraphTestKit.Provider(db)).RunAsync(2, CancellationToken.None)).Count);
     }
 
     /// <summary>Наскрізно: нічна задача пише знахідку в <c>aud.ConsistencyIssue</c> конвертом каталогу з деталями.</summary>
@@ -158,7 +158,7 @@ public sealed class StaleApprovedDependentCheckTests(SqlServerFixture sql)
     private async Task<List<StaleApprovedDependent>> OwnAsync(long documentId)
     {
         await using var db = sql.CreateContext();
-        var all = await new StaleApprovedDependentCheck(db, readOverride: null, DependencyGraphTestKit.Provider(db)).RunAsync(int.MaxValue, CancellationToken.None);
+        var all = await new StaleApprovedDependentCheck(db, DependencyGraphTestKit.Provider(db)).RunAsync(int.MaxValue, CancellationToken.None);
         return [.. all.Where(s => s.DocumentId == documentId)];
     }
 

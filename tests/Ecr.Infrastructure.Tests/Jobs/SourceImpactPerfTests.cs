@@ -100,8 +100,8 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         await db.Templates.Where(b => b.Id == bindingId)
             .ExecuteUpdateAsync(b => b.SetProperty(x => x.SourcePolicy, DocumentSourcePolicy.Warn));
         var stream = new TableDef(
-            source.SheetDefId, EcrCode.Create("FG_Internal"),
-            new LocalizedText(new Dictionary<string, string> { ["en"] = "FG_Internal" }), 50,
+            source.SheetDefId, EcrCode.Create("FG_Flare"),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "FG_Flare" }), 50,
             TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
         db.TableDefs.Add(stream);
         await db.SaveChangesAsync();

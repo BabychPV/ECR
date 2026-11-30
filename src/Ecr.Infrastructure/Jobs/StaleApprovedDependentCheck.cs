@@ -23,16 +23,13 @@ namespace Ecr.Infrastructure.Jobs;
 /// документ × період; сутність — найменший id стану оригіналу аркуша (<c>wf.ApprovalState</c>) цієї пари.
 /// </para>
 /// <para>
-/// ⛔ Жодної зв'язки <c>ApprovedOnly</c> (усі стенди за сідом — <c>Any</c>) або перекриття «не читати з документа» —
+/// ⛔ Жодної зв'язки <c>ApprovedOnly</c> (усі стенди за сідом — <c>Any</c>) —
 /// один дрібний запит і порожній результат; повний прохід, тож старі знахідки правила закриваються.
 /// </para>
 /// </remarks>
 /// <param name="db">Контекст.</param>
-/// <param name="readOverride">
-/// Перекриття біта зв'язки <c>ReadFromDocument</c>; <c>null</c> — біт зв'язки.
-/// </param>
 /// <param name="graph">Граф залежностей документів: споживачі зв'язки (B179 L6; ручний перелік не читається).</param>
-internal sealed class StaleApprovedDependentCheck(EcrDbContext db, bool? readOverride, IDependencyGraphProvider graph)
+internal sealed class StaleApprovedDependentCheck(EcrDbContext db, IDependencyGraphProvider graph)
 {
     /// <summary>Сутність знахідки (EntityId — найменший id стану оригіналу аркуша документа × періоду).</summary>
     public const string EntityType = "wf.ApprovalState";
@@ -42,7 +39,7 @@ internal sealed class StaleApprovedDependentCheck(EcrDbContext db, bool? readOve
     /// <param name="ct">Токен скасування.</param>
     public async Task<List<StaleApprovedDependent>> RunAsync(int limit, CancellationToken ct)
     {
-        if (readOverride == false || !await DocumentSourceIssues.AnyApprovedOnlyAsync(db, ct).ConfigureAwait(false))
+        if (!await DocumentSourceIssues.AnyApprovedOnlyAsync(db, ct).ConfigureAwait(false))
         {
             return [];
         }
@@ -78,7 +75,7 @@ internal sealed class StaleApprovedDependentCheck(EcrDbContext db, bool? readOve
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
 
-        var issues = new DocumentSourceIssues(db, readOverride, graph);
+        var issues = new DocumentSourceIssues(db, graph);
         var found = new List<StaleApprovedDependent>();
         foreach (var document in candidates.GroupBy(c => c.DocumentId).OrderBy(g => g.Key))
         {

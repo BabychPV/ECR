@@ -400,13 +400,13 @@ public sealed class DocumentSourceStateTests(SqlServerFixture sql)
     }
 
     private static Task<string> StatesAsync(EcrDbContext db, StateWorld w)
-        => new DocumentSourceIssues(db, readOverride: null, DependencyGraphTestKit.Provider(db))
+        => new DocumentSourceIssues(db, DependencyGraphTestKit.Provider(db))
             .SourceStatesJsonAsync(w.World.Land.DocumentId, [March / 100], CancellationToken.None);
 
     private async Task<IReadOnlyList<SourceIssueRow>> ListAsync(StateWorld w)
     {
         await using var db = sql.CreateContext();
-        return await new DocumentSourceMonthGate(db, readOverride: null, DependencyGraphTestKit.Provider(db))
+        return await new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db))
             .ListSourceIssuesAsync(w.World.Land.DocumentId, [March], CancellationToken.None);
     }
 

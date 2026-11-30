@@ -48,6 +48,9 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
 {
     private const int YearKey = (SourceDependencyWorld.Year * 100) + 1;
 
+    /// <summary>Період документа-джерела (місячний проєкт, спільний зі споживачем).</summary>
+    private const int SourceKey = (SourceDependencyWorld.Year * 100) + 10;
+
     private static readonly DateTime Now = new(2026, 11, 24, 10, 0, 0, DateTimeKind.Utc);
 
     private static readonly TimeSpan Safety = TimeSpan.FromSeconds(30);
@@ -218,9 +221,9 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
     }
 
     /// <summary>
-    /// Повний шлях Quartz: правка місяця 10 річного джерела → <c>-auto</c> з місяцями [10] → доведені місяці → задача зв'язки
-    /// <c>-m10</c> → залежні споживача лише за період 10. Контролі: місяці невідомі (правка не-місячної колонки) і читання
-    /// місяця 10 у колонці M11 — увесь рік. ✎ W15z M1 (репетиція на справжніх даних): ще одна ОПУБЛІКОВАНА стара версія
+    /// Повний шлях Quartz: правка місяця 10 джерела → <c>-auto</c> → успіх → задача зв'язки
+    /// <c>-m10</c> → залежні споживача лише за період 10. Контроль: читання поза
+    /// власником (обсяг «усе») — увесь рік. ✎ W15z M1 (репетиція на справжніх даних): ще одна ОПУБЛІКОВАНА стара версія
     /// шаблону-споживача (PerMonthCopies, як Land 1.0.8–1.0.18) читає довідник поза власником — періоди документа на новій
     /// версії однаково звужуються (рішення по версії, не по шаблону).
     /// </summary>
@@ -228,14 +231,13 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
     [Theory]
     [InlineData("owned", new[] { 10 })]
     [InlineData("old-version", new[] { 10 })]
-    [InlineData("unknown-months", new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 })]
     [InlineData("misplaced", new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 })]
     public async Task Правка_місяця_джерела_будить_лише_період_власника(string arrangement, int[] expected)
     {
         var w = await ArrangeAsync(misplaced: arrangement == "misplaced", oldVersion: arrangement == "old-version");
         var (jobs, _) = await StandbyAsync();
 
-        await RunSourceEditAsync(w, jobs, monthEdit: arrangement != "unknown-months");
+        await RunSourceEditAsync(w, jobs);
 
         Assert.Equal(expected.Select(SourceDependencyWorld.Period), await DependentsPeriodsAsync(w.Consumer));
     }
@@ -252,7 +254,7 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
         var w = await ArrangeAsync(misplaced: false, skipMonth: 10);
         var (jobs, _) = await StandbyAsync();
 
-        await RunSourceEditAsync(w, jobs, monthEdit: true, runParents: false);
+        await RunSourceEditAsync(w, jobs, runParents: false);
         var parents = await KeysAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{w.BindingId}-");
         Assert.Single(parents);
 
@@ -287,9 +289,9 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
         var w = await ArrangeAsync(misplaced: false);
         var (jobs, _) = await StandbyAsync();
 
-        await RunSourceEditAsync(w, jobs, monthEdit: true, runParents: false);
+        await RunSourceEditAsync(w, jobs, runParents: false);
         var parents = await KeysAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{w.BindingId}-");
-        Assert.Equal($"{nameof(IRegistryImpactRecalculationJob)}~src-t{w.BindingId}-y{SourceDependencyWorld.Year}-m10", Assert.Single(parents)[..^33]);
+        Assert.Equal($"{nameof(IRegistryImpactRecalculationJob)}~src-t{w.BindingId}-y{SourceDependencyWorld.Year}-m10-p{SourceDependencyWorld.ProjectOf(w.BindingId)}", Assert.Single(parents)[..^33]);
 
         foreach (var month in new[] { 1, 9, 10, 11 })
         {
@@ -551,38 +553,27 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
     }
 
     /// <summary>Правка джерела → <c>-auto</c> (місяці з payload Quartz) → успіх із доведеними місяцями → задачі зв'язки.</summary>
-    private async Task RunSourceEditAsync(World w, QuartzJobScheduler jobs, bool monthEdit, bool runParents = true)
+    private async Task RunSourceEditAsync(World w, QuartzJobScheduler jobs, bool runParents = true)
     {
         await using (var db = Context())
         {
-            var column = monthEdit ? w.Source.MonthColumnDefIds[9] : w.Source.ColumnDefIds[1];
             await new SourceDocumentChangeHook(db, jobs, Trigger(db, jobs)).OnCellsEditedAsync(
                 new ChangedPeriodsDictionary
                 {
-                    [w.Source.DocumentId] = [YearKey],
-                    ChangedColumns = new Dictionary<int, IReadOnlySet<int>> { [YearKey] = new HashSet<int> { column } },
+                    [w.Source.DocumentId] = [SourceKey],
+                    ChangedColumns = new Dictionary<int, IReadOnlySet<int>> { [SourceKey] = new HashSet<int> { w.Source.ColumnDefIds[1] } },
                 },
                 CancellationToken.None);
         }
 
         var auto = Assert.Single(await KeysAsync(
-            $"{nameof(IRecalculationJob)}~{CalculationTrigger.AutoTargetOf(w.Source.DocumentId, new PeriodKey(YearKey))}~"));
-        var months = MonthsOf(await PayloadAsync(auto));
-        Assert.Equal(monthEdit ? "10" : null, months);
+            $"{nameof(IRecalculationJob)}~{CalculationTrigger.AutoTargetOf(w.Source.DocumentId, new PeriodKey(SourceKey))}~"));
 
-        // Успіх -auto: RecalculationJob віддає хуку доведені місяці payload (SourceKeepsMonthsAsync — джерело без методологій).
+        // Успіх -auto: місячний проєкт — місяць джерела це місяць його періоду (доказ місяців payload не потрібен).
         await using (var db = Context())
         {
             await new SourceDocumentChangeHook(db, jobs).OnSucceededAsync(
-                new ChangedPeriodsDictionary
-                {
-                    [w.Source.DocumentId] = [YearKey],
-                    SourceMonths = months is null
-                        ? null
-                        : new Dictionary<int, IReadOnlySet<int>> { [YearKey] = months.Split(',').Select(int.Parse).ToHashSet() },
-                },
-                0,
-                CancellationToken.None);
+                new ChangedPeriodsDictionary { [w.Source.DocumentId] = [SourceKey] }, 0, CancellationToken.None);
         }
 
         await jobs.CancelAsync(auto, CancellationToken.None);
@@ -615,15 +606,21 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
     }
 
     /// <summary>
-    /// Джерело — річний документ із M1..M12 і зв'язкою; споживач — місячний, версія <c>YearWithMonthColumns</c>, таблиця
-    /// «місяці в колонках», обчислювані M1..M12 з <c>REGFIND(код, [Period].Year, m, …)</c> (misplaced — місяць 10 у M11 і навпаки).
+    /// Джерело — документ місяця 10 місячного проєкту; споживач — того самого проєкту, версія <c>YearWithMonthColumns</c>, таблиця
+    /// «місяці в колонках», обчислювані M1..M12 з <c>DOCVALUE</c> — місяць колонки (misplaced — обсяг «усе»).
     /// </summary>
     private async Task<World> ArrangeAsync(bool misplaced, int? skipMonth = null, bool oldVersion = false)
     {
         var world = new SourceDependencyWorld(sql);
-        var (registryId, code) = world.Link();
+        var (registryId, _) = world.Link();
 
-        var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: YearKey, monthColumns: 12);
+        var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: SourceKey);
+        string code;
+        await using (var codes = Context())
+        {
+            code = await codes.Templates.Where(x => x.Id == source.TemplateId).Select(x => x.Code).SingleAsync();
+        }
+
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var consumer = await builder.BuildAsync(
             periodKey: SourceDependencyWorld.Period(1), layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
@@ -638,8 +635,6 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
 
         await using (var db = Context())
         {
-            await db.Projects.Where(p => p.Id == source.ProjectId)
-                .ExecuteUpdateAsync(s => s.SetProperty(p => p.PeriodKind, PeriodKind.Yearly));
             await db.TemplateVersions.Where(v => v.Id == consumer.TemplateVersionId)
                 .ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns));
             var monthColumns = consumer.MonthColumnDefIds.ToList();
@@ -654,12 +649,11 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
 
             for (var month = 1; month <= 12; month++)
             {
-                var column = misplaced && month is 10 or 11 ? (month == 10 ? 11 : 10) : month;
                 var formula = new FormulaDef(
                     consumer.TableDefId, FormulaScope.Column,
-                    $"REGFIELD(REGFIND('{code}', [Period].Year, {month.ToString(CultureInfo.InvariantCulture)}, 'S', 'I'), 'VALUE')",
+                    $"DOCVALUE('{code}', 'FG_Internal', 'Density20')",
                     ExpressionDialect.Template);
-                formula.AssignColumn(consumer.MonthColumnDefIds[column - 1]);
+                formula.AssignColumn(consumer.MonthColumnDefIds[month - 1]);
                 db.FormulaDefs.Add(formula);
             }
 
@@ -683,7 +677,7 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
                 db.ColumnDefs.Add(column);
                 await db.SaveChangesAsync();
                 var formula = new FormulaDef(
-                    table.Id, FormulaScope.Column, $"REGFIELD(REGFIND('{code}', [Period].Year, 10, 'S', 'I'), 'VALUE')",
+                    table.Id, FormulaScope.Column, $"DOCVALUE('{code}', 'FG_Internal', 'Density20')",
                     ExpressionDialect.Template);
                 formula.AssignColumn(column.Id);
                 db.FormulaDefs.Add(formula);
@@ -699,7 +693,20 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
         }
 
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
-        return new World(source, consumer, registryId, bindingId);
+        await SourceDependencyWorld.MoveAsync(sql, consumer.DocumentId, source.ProjectId);
+        if (misplaced)
+        {
+            // DOCVALUE місяць колонки не «промахує»; ширше читання (методологія) — обсяг «усе».
+            SourceDependencyWorld.OverrideScope(consumer.TemplateId, string.Empty);
+        }
+
+        if (skipMonth is { } skip)
+        {
+            await using var db = Context();
+            await db.Periods.Where(p => p.ProjectId == source.ProjectId && p.PeriodKeyValue == SourceDependencyWorld.Period(skip)).ExecuteDeleteAsync();
+        }
+
+        return new World(source, consumer with { ProjectId = source.ProjectId }, registryId, bindingId);
     }
 
     private EcrDbContext Context()

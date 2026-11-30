@@ -70,10 +70,12 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
         await using var read = builder.CreateContext();
         var facts = await Store(read, graph).ReadFactsAsync(source.DocumentId, lockForDelete: false, CancellationToken.None);
 
-        Assert.Equal(
-            new[] { consumer.DocumentId, ownConsumerId }.Order(),
-            facts!.Dependants.Select(d => d.DocumentId).Order());
-        Assert.All(facts.Dependants, d => Assert.Equal($"SourceBinding:DPURGE_{tag}:{Year}", d.Reason));
+        // Правило (координатор 30.11): пряме посилання зв'язує документи лише в межах проєкту; інший проєкт — не залежний.
+        var sourceCode = await read.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
+        var dependant = Assert.Single(facts!.Dependants);
+        Assert.Equal(ownConsumerId, dependant.DocumentId);
+        Assert.Equal($"Source:{sourceCode}:{Year}", dependant.Reason);
+        Assert.DoesNotContain(facts.Dependants, d => d.DocumentId == consumer.DocumentId);
         Assert.Equal(PurgeDocumentHandler.DependantsKey, PurgeDocumentHandler.BlockerKey(facts));
 
         // Споживач сам нікого не годує: його видаленню залежні не заважають.
@@ -113,16 +115,14 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
 
     /// <summary>
     /// ✎ hse400-direct-ref AC-22: документ-джерело прямого посилання (<c>DOCVALUE</c>) — залежний документ ТОГО САМОГО проєкту
-    /// блокує видалення; документ того ж шаблону в іншому проєкті (він читає СВІЙ HSE400) — ні. І коли зв'язка B80 теж є, а
-    /// обране в усіх проєктах джерело — чуже (новіший документ іншого проєкту).
+    /// блокує видалення; документ того ж шаблону в іншому проєкті (він читає СВІЙ HSE400) — ні.
+    /// І коли є новіший документ-джерело іншого проєкту (вибір «в усіх проєктах» узяв би його).
     /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "hse400-direct-ref-AC-22")]
-    public async Task Документ_джерело_DOCVALUE_блокує_споживач_свого_проєкту(bool withBinding)
+    public async Task Документ_джерело_DOCVALUE_блокує_споживач_свого_проєкту()
     {
         const int Year = 2026;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
