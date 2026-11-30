@@ -65,6 +65,11 @@ const CellSourceSection = lazy(async () => ({
   default: (await import('@/features/piData/CellSourceSection')).CellSourceSection,
 }));
 
+/** ✎ R3 F2 (AC-8): «counted by / not counted by» of the row — lazy chunk, only in Info for a chosen cell. */
+const RowCalculationSection = lazy(async () => ({
+  default: (await import('./RowCalculationSection')).RowCalculationSection,
+}));
+
 /**
  * Інспектор документа справа: вкладки Issues / History / Info / Messages (`UI-25`).
  *
@@ -949,6 +954,11 @@ function InfoTab({
   return (
     <Box p="sm" data-inspector-info="">
       <KeyValue items={items} />
+      <Suspense fallback={null}>
+        <RowCalculationSection
+          row={{ documentId, periodKey, tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey }}
+        />
+      </Suspense>
       <Suspense fallback={null}>
         <RowPermitSection
           documentId={documentId}
