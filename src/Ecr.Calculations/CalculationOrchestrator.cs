@@ -226,6 +226,12 @@ public sealed class CalculationOrchestrator(
         // пачок і паралельних гілок; не поле оркестратора й не за Id прогону (межі й безпека — MethodologyPhaseReadCache).
         var phaseReads = MethodologyPhaseReadCache.For(_limits);
 
+        // ✎ calc-speedup-2 (P3a, DESIGN B3): зрізи всіх екземплярів прив'язок — одним пакетом до паралельних гілок
+        // (комірки власників «місяців у колонках» — раз на документ, а не на кожен екземпляр).
+        await resolver
+            .PrefetchSlicesAsync([.. resolved.Select(r => r.TableInstanceId).Distinct()], periodKey, phaseReads, ct)
+            .ConfigureAwait(false);
+
         foreach (var batch in batches)
         {
             // 3. ⚠ Усередині пакета — ПАРАЛЕЛЬНО. Послідовний прогін у 10
