@@ -25,7 +25,8 @@ public sealed class DocumentEditAssignmentsController(
     ValidateEditAssignmentHandler validate,
     ReturnEditAssignmentHandler returnBack,
     ListEditAssignmentCandidatesHandler candidates,
-    BatchEditAssignmentsHandler batch) : ControllerBase
+    BatchEditAssignmentsHandler batch,
+    RecallEditAssignmentHandler recall) : ControllerBase
 {
     /// <summary>Передачі документа (для автора й менеджера проєкту).</summary>
     [HttpGet]
@@ -67,6 +68,16 @@ public sealed class DocumentEditAssignmentsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Fill(long documentId, long assignmentId, CancellationToken ct)
         => Ok(await fill.HandleAsync(documentId, assignmentId, ct).ConfigureAwait(false));
+
+    /// <summary>✎ P-1129-ACCESS: відкликати надіслане власникові — лише сам виконавець, поки зріз не погоджено.</summary>
+    /// <remarks>Повтор — 200 без змін; уже погоджено — <c>409 editAssignmentState</c>.</remarks>
+    [HttpPost("{assignmentId:long}/recall")]
+    [ProducesResponseType<EditAssignmentDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Recall(long documentId, long assignmentId, CancellationToken ct)
+        => Ok(await recall.HandleAsync(documentId, assignmentId, ct).ConfigureAwait(false));
 
     /// <summary>Валідація власником: усі виконавці мають бути «Заповнено».</summary>
     [HttpPost("{assignmentId:long}/validate")]

@@ -272,6 +272,34 @@ public sealed class EditAssignment : Entity<long>
     }
 
     /// <summary>
+    /// ✎ P-1129-ACCESS (AC-9): виконавець відкликає ВЛАСНЕ «надіслано власнику» — <c>Filled → Assigned</c>; лише поки
+    /// зріз не валідовано. Інші виконавці не зачіпаються. Повтор — без змін.
+    /// </summary>
+    /// <param name="userId">Виконавець (він же викликач).</param>
+    /// <param name="utcNow">Момент.</param>
+    /// <returns><c>true</c>, якщо стан змінено.</returns>
+    /// <exception cref="InvalidOperationException">Не виконавець або зріз уже валідовано.</exception>
+    public bool RecallRecipient(int userId, DateTime utcNow)
+    {
+        var recipient = FindRecipient(userId)
+            ?? throw new InvalidOperationException("Користувача немає серед виконавців передачі.");
+
+        if (ValidationStatus == EditAssignmentValidationStatus.Validated)
+        {
+            throw new InvalidOperationException("Зріз уже погоджено: відкликати не можна.");
+        }
+
+        if (recipient.Status != EditAssignmentRecipientStatus.Filled)
+        {
+            return false;
+        }
+
+        recipient.MarkRecalled(utcNow);
+        Touch(userId, utcNow);
+        return true;
+    }
+
+    /// <summary>
     /// Власник валідує зріз: усі виконавці мусять бути <c>Filled</c>. Повтор на <c>Validated</c> — без змін.
     /// </summary>
     /// <returns><c>true</c>, якщо стан змінено.</returns>
@@ -536,6 +564,14 @@ public sealed class EditAssignmentRecipient
     {
         Status = EditAssignmentRecipientStatus.Filled;
         FilledAt = utcNow;
+        StatusChangedAt = utcNow;
+    }
+
+    /// <summary>Назад у <c>Assigned</c> (відкликано самим виконавцем); викликає лише <see cref="EditAssignment"/>.</summary>
+    internal void MarkRecalled(DateTime utcNow)
+    {
+        Status = EditAssignmentRecipientStatus.Assigned;
+        FilledAt = null;
         StatusChangedAt = utcNow;
     }
 

@@ -224,6 +224,53 @@ public sealed class SingleDocumentPerProjectTests(SqlServerFixture sql)
         Assert.Equal(2, await DocumentCountAsync(builder, doc.ProjectId));
     }
 
+    /// <summary>
+    /// P-1129-ACCESS (portion 4, AC-7): limit as a number - below the existing count 409 with visible documents and nothing saved,
+    /// equal - saved; out of range 422. Mutations: L1 no over-limit check; L2 <c>HAVING COUNT(*) &gt; 1</c>; L3 no range check.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-QZ")]
+    public async Task Ліміт_числом_менший_за_наявне_409_рівний_збережено()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await BuildAsync(builder);
+        await using (var db = builder.CreateContext())
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                db.Documents.Add(new Document(doc.ProjectId, $"LIM{Guid.NewGuid():N}"[..14], UserId, Now, doc.TemplateId));
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        async Task SetAsync(int? max)
+        {
+            await using var db = builder.CreateContext();
+            await PolicyHandler(db, readable: id => id == doc.DocumentId)
+                .HandleAsync(doc.TemplateId, TemplateDocumentLimit.Of(max), yearEditWindow: null, CancellationToken.None);
+        }
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => SetAsync(2));
+        Assert.Equal("ECR-TMPL-0409", refused.ErrorCode);
+        Assert.Equal("err.ECR-TMPL-0409.documentLimitBelowExisting", refused.Details!["messageKey"]);
+        Assert.Equal("3", refused.Details["count"]);
+        Assert.Equal([doc.DocumentId], Assert.IsType<List<long>>(refused.Details["documentIds"]));
+        Assert.Null(await MaxAsync(builder, doc.TemplateId));
+
+        await SetAsync(3);
+        Assert.Equal(3, await MaxAsync(builder, doc.TemplateId));
+        Assert.False(await FlagAsync(builder, doc.TemplateId));
+
+        var range = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => SetAsync(0));
+        Assert.Equal("err.ECR-TMPL-0422.documentLimitInvalid", range.Details!["messageKey"]);
+
+        await SetAsync(null);
+        Assert.Null(await MaxAsync(builder, doc.TemplateId));
+    }
+
     private static async Task<int?> MaxAsync(TestDocumentBuilder builder, int templateId)
     {
         await using var db = builder.CreateContext();

@@ -118,7 +118,11 @@ public sealed class ListEditAssignmentsHandler(
             users.TryGetValue(document.CreatedByUserId, out var owner) ? owner.DisplayName : string.Empty,
             // ✎ P-1129-ACCESS: перелік бачить і погоджувач (власник/суперкористувач); видає передачі — лише CanIssue.
             CanManage: EditAssignmentAccess.CanManage(profile, document),
-            items);
+            items,
+            CanReview: EditAssignmentAccess.CanReview(
+                profile, document.ProjectId, document.CreatedByUserId,
+                document.ProjectStatus == ProjectStatus.Archived || document.IsArchiving),
+            CanTransferOwner: TransferDocumentOwnerHandler.CanTransfer(profile, document));
     }
 }
 
@@ -878,6 +882,96 @@ public sealed class FillEditAssignmentHandler(
     }
 }
 
+/// <summary>
+/// ✎ P-1129-ACCESS (AC-9, 10-v2.3): виконавець відкликає надіслане власникові — лише ВЛАСНИЙ рядок, лише поки зріз не
+/// погоджено; після цього знову пише.
+/// </summary>
+/// <remarks>
+/// ⛔ Ті самі межі, що у <see cref="FillEditAssignmentHandler"/>: невидимий документ, чужа чи неіснуюча передача,
+/// не-виконавець — одна відповідь «не знайдено»; рядок передачі під блокуванням (власник, що погоджує одночасно, або
+/// встигає — тоді <c>409 editAssignmentState</c> тут, або бачить відкликане). Повтор — 200 без змін і без події.
+/// </remarks>
+public sealed class RecallEditAssignmentHandler(
+    IEditAssignmentStore assignments,
+    IEditAssignmentManagementStore store,
+    IAccessDecisionService access,
+    IUnitOfWork uow,
+    IAuditWriter audit,
+    Common.ICurrentUser currentUser,
+    Domain.Abstractions.IClock clock)
+{
+    /// <summary>Тип події журналу безпеки.</summary>
+    public const string RecalledEvent = "EditAssignmentRecalled";
+
+    /// <summary>Відкликає «надіслано власнику» викликача.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="assignmentId">Передача.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task<EditAssignmentDto> HandleAsync(long documentId, long assignmentId, CancellationToken ct)
+    {
+        var userId = EditAssignmentAccess.RequireUser(currentUser);
+        var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        var document = await EditAssignmentAccess
+            .RequireVisibleDocumentAsync(store, access, profile, documentId, ct).ConfigureAwait(false);
+        var scope = await EditAssignmentAccess
+            .ReadScopeAsync(access, profile, documentId, ct).ConfigureAwait(false);
+
+        if (profile.IsSimulation || document.ProjectStatus == ProjectStatus.Archived || document.IsArchiving)
+        {
+            throw new AccessDeniedException(
+                Domain.Errors.ErrorCodes.AccessDenied, "Документ доступний лише для читання.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-ACCS-0403.editAssignmentReadOnly" });
+        }
+
+        var now = clock.UtcNow;
+        EditAssignment? result = null;
+
+        await EditAssignmentAccess.InTransactionAsync(uow, async innerCt =>
+        {
+            await store.LimitLockWaitAsync(innerCt).ConfigureAwait(false);
+
+            var assignment = await assignments.FindForUpdateAsync(documentId, assignmentId, innerCt).ConfigureAwait(false);
+            if (assignment is null || assignment.FindRecipient(userId) is null)
+            {
+                throw EditAssignmentAccess.AssignmentNotFound(documentId);
+            }
+
+            await store.LockRecipientsAsync(assignment.Id, innerCt).ConfigureAwait(false);
+            EditAssignmentAccess.RequireSheetVisible(scope, assignment, documentId);
+
+            if (assignment.Level != GrantLevel.Write)
+            {
+                throw EditAssignmentAccess.WrongState("NotHandoff");
+            }
+
+            if (assignment.ValidationStatus == EditAssignmentValidationStatus.Validated)
+            {
+                throw EditAssignmentAccess.WrongState("Validated");
+            }
+
+            result = assignment;
+            if (!assignment.RecallRecipient(userId, now))
+            {
+                return;
+            }
+
+            await audit.WriteSecurityEventAsync(
+                new SecurityEventRecord(
+                    now, RecalledEvent, userId, TargetRoleId: null,
+                    JsonSerializer.Serialize(new { documentId, assignmentId, slice = assignment.SliceKey }),
+                    userId, currentUser.CorrelationId),
+                innerCt).ConfigureAwait(false);
+
+            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+
+        var ids = new HashSet<int> { result!.DelegatedByUserId };
+        ids.UnionWith(result.Recipients.Select(r => r.UserId));
+        var names = await store.GetUsersAsync(ids, ct).ConfigureAwait(false);
+        return EditAssignmentMapper.ToDto(result, names);
+    }
+}
+
 /// <summary>Валідація власником: усі виконавці «Заповнено» → зріз «Валідовано».</summary>
 public sealed class ValidateEditAssignmentHandler(
     IEditAssignmentStore assignments,
@@ -1146,7 +1240,13 @@ public sealed class ListEditAssignmentCandidatesHandler(
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         var document = await EditAssignmentAccess
             .RequireVisibleDocumentAsync(store, access, profile, documentId, ct).ConfigureAwait(false);
-        EditAssignmentAccess.RequireManager(profile, document);
+
+        // ✎ P-1129-ACCESS: вибір людини потрібен і для передачі власності (адміністратор режиму власника передач не видає,
+        // але передає власність) — та сама умова, що в самій дії.
+        if (!TransferDocumentOwnerHandler.CanTransfer(profile, document))
+        {
+            EditAssignmentAccess.RequireManager(profile, document);
+        }
 
         var q = query?.Trim();
         if (string.IsNullOrEmpty(q) || q.Length < MinQueryLength)
@@ -1208,7 +1308,15 @@ public sealed class ListMyEditAssignmentsHandler(
         }
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
-        var rows = await store.ListMineAsync(userId, documentId, ct).ConfigureAwait(false);
+
+        // ✎ P-1129-ACCESS (AC-12, порція 4): суперкористувач погодження бачить у черзі подане в БУДЬ-ЯКОМУ документі своїх
+        // проєктів режиму власника; у решти (і в Legacy) — рівно попередній запит.
+        var reviewed = wantOwner
+            ? profile.OwnerScopedProjectIds.Where(p => profile.ApprovesAnyIn(p) && !profile.DeniesProject(p)).Order().ToList()
+            : [];
+        var rows = reviewed.Count == 0
+            ? await store.ListMineAsync(userId, documentId, ct).ConfigureAwait(false)
+            : await store.ListMineAsync(userId, documentId, reviewed, ct).ConfigureAwait(false);
 
         // ✎ D-443: власні рядки виконавця видно й без ролі на проєкт (надання дає видимість), крім заборони проєкту.
         var projectVisible = rows
@@ -1253,7 +1361,9 @@ public sealed class ListMyEditAssignmentsHandler(
 
         var awaiting = wantOwner
             ? visible
-                .Where(r => r.IsOwnerOf
+                .Where(r => (r.IsOwnerOf || profile.ApprovesAnyIn(r.ProjectId))
+                    // ✎ P-1129-ACCESS (порція 4): власну роботу виконавець не валідує (RequireReviewer), тож і в черзі її немає.
+                    && !(r.MyStatus is not null && profile.IsOwnerScoped(r.ProjectId))
                     // ✎ P-1129-ACCESS (3a, AC-12): у режимі власника валідує лише власник документа або суперкористувач
                     // (CanReview); делегатор-не-власник (B3) — ні. Legacy — як було.
                     && (!profile.IsOwnerScoped(r.ProjectId)
@@ -1266,7 +1376,17 @@ public sealed class ListMyEditAssignmentsHandler(
                 .ToList()
             : [];
 
-        return new MyEditAssignmentsDto(assigned, awaiting);
+        // ✎ P-1129-ACCESS (AC-9): надіслане й не погоджене — виконавець бачить стан і може відкликати.
+        var sent = wantAssignee
+            ? visible
+                .Where(r => r.Level == GrantLevel.Write
+                            && r.MyStatus == EditAssignmentRecipientStatus.Filled
+                            && r.ValidationStatus == EditAssignmentValidationStatus.NotValidated)
+                .Select(r => ToDto(r, "Filled"))
+                .ToList()
+            : [];
+
+        return new MyEditAssignmentsDto(assigned, awaiting, sent);
     }
 
     private static MyEditAssignmentDto ToDto(MyEditAssignmentRow r, string status)

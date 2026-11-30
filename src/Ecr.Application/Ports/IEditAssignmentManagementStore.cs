@@ -64,6 +64,18 @@ public interface IEditAssignmentManagementStore
     /// </summary>
     public Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
         int userId, long? documentId, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (AC-12): те саме плюс передачі, що ЧЕКАЮТЬ погодження (усі виконавці надіслали), у проєктах
+    /// <paramref name="reviewedProjectIds"/> — для суперкористувача погодження; рядки з <c>IsOwnerOf = false</c>.
+    /// </summary>
+    /// <param name="userId">Користувач.</param>
+    /// <param name="documentId">Документ; <c>null</c> — усі.</param>
+    /// <param name="reviewedProjectIds">Проєкти режиму власника, де користувач погоджує будь-що.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
+        int userId, long? documentId, IReadOnlyCollection<int> reviewedProjectIds, CancellationToken ct)
+        => ListMineAsync(userId, documentId, ct);
 }
 
 /// <summary>Документ для перевірки прав керування передачами.</summary>

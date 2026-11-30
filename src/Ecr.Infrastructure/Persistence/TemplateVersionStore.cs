@@ -1278,11 +1278,18 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
                 projects,
                 documents),
             template.SingleDocumentPerProject,
-            template.YearEditWindow);
+            template.YearEditWindow,
+            // ✎ P-1129-ACCESS (AC-7): рядок без ліміту з булевим B151 — ліміт 1 (те саме правило, що при створенні).
+            template.MaxDocumentsPerProject ?? (template.SingleDocumentPerProject ? 1 : null));
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<TemplateDuplicateDocument>> FindDuplicateDocumentsAsync(int templateId, CancellationToken ct)
+    public Task<IReadOnlyList<TemplateDuplicateDocument>> FindDuplicateDocumentsAsync(int templateId, CancellationToken ct)
+        => FindDocumentsOverLimitAsync(templateId, 1, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TemplateDuplicateDocument>> FindDocumentsOverLimitAsync(
+        int templateId, int limit, CancellationToken ct)
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
@@ -1300,7 +1307,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
                                        FROM   doc.Document x WITH (READCOMMITTEDLOCK)
                                        WHERE  x.TemplateId = {templateId}
                                        GROUP BY x.ProjectId
-                                       HAVING COUNT(*) > 1)
+                                       HAVING COUNT(*) > {limit})
                 """)
             .OrderBy(r => r.ProjectId)
             .ThenBy(r => r.DocumentId)

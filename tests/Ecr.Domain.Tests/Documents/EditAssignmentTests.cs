@@ -38,6 +38,30 @@ public sealed class EditAssignmentTests
         return assignment;
     }
 
+    /// <summary>P-1129-ACCESS (AC-9): відкликає лише сам виконавець, лише свій рядок, лише до погодження; повтор - без змін.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Requirement", "P-1129-ACCESS-A")]
+    public void Відкликання_свого_рядка_до_погодження()
+    {
+        var a = Create(1, 2);
+        Assert.False(a.RecallRecipient(1, T1));
+        a.FillRecipient(1, T1);
+        a.FillRecipient(2, T1);
+
+        Assert.True(a.RecallRecipient(1, T1));
+        Assert.Equal(EditAssignmentRecipientStatus.Assigned, a.FindRecipient(1)!.Status);
+        Assert.Null(a.FindRecipient(1)!.FilledAt);
+        Assert.Equal(EditAssignmentRecipientStatus.Filled, a.FindRecipient(2)!.Status);
+        Assert.False(a.AllFilled);
+        Assert.Throws<InvalidOperationException>(() => a.RecallRecipient(99, T1));
+
+        a.FillRecipient(1, T1);
+        a.Validate(10, T1);
+        Assert.Throws<InvalidOperationException>(() => a.RecallRecipient(1, T1));
+        Assert.Equal(EditAssignmentRecipientStatus.Filled, a.FindRecipient(1)!.Status);
+    }
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [InlineData(null, null, null, null, "S=*|T=*|M=*|P=*")]

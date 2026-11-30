@@ -110,22 +110,30 @@ public sealed class TransferDocumentOwnerHandler(
         return new DocumentOwnerDto(documentId, newOwnerId, newOwner.DisplayName, previousOwnerId);
     }
 
-    /// <summary>Вимагає права керування документом або 403 <c>documentOwnerTransferForbidden</c>.</summary>
-    private static void RequireOwnerOrManager(AccessProfile profile, EditAssignmentDocumentRef document)
+    /// <summary>Чи може викликач передати власність документа (P-1129-ACCESS: та сама умова — на екрані й у дії).</summary>
+    /// <param name="profile">Профіль.</param>
+    /// <param name="document">Документ.</param>
+    internal static bool CanTransfer(AccessProfile profile, EditAssignmentDocumentRef document)
     {
         if (EditAssignmentAccess.CanManage(profile, document))
         {
-            return;
+            return true;
         }
 
         // ✎ P-1129-ACCESS (10-v2.15, R5): у режимі власника передачі видає лише власник; коли власник недоступний,
         // адміністратор (Document.ViewAll ∧ Manage проєкту) передає власність.
-        if (profile.IsOwnerScoped(document.ProjectId)
+        return profile.IsOwnerScoped(document.ProjectId)
             && !profile.IsSimulation
             && document.ProjectStatus != Domain.Enums.ProjectStatus.Archived
             && !document.IsArchiving
             && PermissionCheck.IsGrantedIn(profile, AccessProfile.ViewAllPermission, document.ProjectId)
-            && profile.ProjectLevelForDocument(document.ProjectId, document.CreatedByUserId) >= GrantLevel.Manage)
+            && profile.ProjectLevelForDocument(document.ProjectId, document.CreatedByUserId) >= GrantLevel.Manage;
+    }
+
+    /// <summary>Вимагає права керування документом або 403 <c>documentOwnerTransferForbidden</c>.</summary>
+    private static void RequireOwnerOrManager(AccessProfile profile, EditAssignmentDocumentRef document)
+    {
+        if (CanTransfer(profile, document))
         {
             return;
         }

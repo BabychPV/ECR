@@ -1,0 +1,342 @@
+// tests/Ecr.Api.Tests/OwnerModeApiTests.cs
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Security;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// P-1129-ACCESS порція 4 справжнім HTTP: перемикання режиму, чотири персони (власник, виконавець, сторонній, суперкористувач
+/// без гранта), «надіслати власнику → відкликати → погодити», проєкт видимий власникові, проєкція <c>/me</c> і картка.
+/// </summary>
+/// <remarks>
+/// ⛔ МУТАЦІЇ (кожна — окремий прогін, «build OK», червоно): P1 <c>ChangeDocumentAccessModeHandler</c> без
+/// <c>Security.ManageRoles</c>; P2 без перевірки <c>ListBusyAsync</c>; P4 <c>RecallRecipient</c> без перевірки Validated і
+/// обробник без неї; P5 <c>ListMyEditAssignmentsHandler</c> без проєктів суперкористувача; P6 <c>OwnsDocumentsIn</c> —
+/// усі проєкти режиму; P7 <c>ListMine</c> без відсікання власної роботи.
+/// </remarks>
+[Collection("SqlServer")]
+public sealed class OwnerModeApiTests(SqlServerFixture sql)
+{
+    private const string Password = "Api-Owner-Mode-2026!";
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-A")]
+    public async Task Режим_перемикає_лише_керівник_проєкту_з_правом_керувати_ролями()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var manager = await SignedInAsync(app, s.Manager).ConfigureAwait(true);
+        using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);
+        using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
+        using var stranger = await SignedInAsync(app, s.Executor).ConfigureAwait(true);
+
+        // Manager: Project.Manage і грант Manage, але без Security.ManageRoles.
+        Assert.Equal(HttpStatusCode.Forbidden, (await SetModeAsync(manager, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SetModeAsync(owner, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+        Assert.False((await SetModeAsync(stranger, s, "OwnerScoped").ConfigureAwait(true)).IsSuccessStatusCode);
+        Assert.Equal(0, await ModeAsync(s).ConfigureAwait(true));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SetModeAsync(admin, s, 7).ConfigureAwait(true)).StatusCode);
+
+        var on = await JsonAsync(await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal("OwnerScoped", on.GetProperty("mode").GetString());
+        Assert.Equal(1, await ModeAsync(s).ConfigureAwait(true));
+
+        // Повтор — без змін і без другої події; назад — без перевірок.
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+        Assert.Single(await EventsAsync("DocumentAccessModeChanged", s).ConfigureAwait(true));
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "Legacy").ConfigureAwait(true)).StatusCode);
+        Assert.Equal(0, await ModeAsync(s).ConfigureAwait(true));
+        Assert.Equal(2, (await EventsAsync("DocumentAccessModeChanged", s).ConfigureAwait(true)).Count);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-A")]
+    public async Task Режим_не_вмикається_поки_є_подане_чи_передане_409_з_причинами()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
+        using var manager = await SignedInAsync(app, s.Manager).ConfigureAwait(true);
+        using var executor = await SignedInAsync(app, s.Executor).ConfigureAwait(true);
+
+        // Legacy: передачу видає менеджер (не власник) — B3; виконавець надсилає.
+        var created = await JsonAsync(
+            await manager.PostAsJsonAsync(Assignments(s), Body(s, s.Executor.Id)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        var id = created.GetProperty("id").GetInt64();
+
+        var busy = await JsonAsync(await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true), HttpStatusCode.Conflict, app).ConfigureAwait(true);
+        Assert.Equal("ECR-PRJ-4091", busy.GetProperty("errorCode").GetString());
+        Assert.Equal("err.ECR-PRJ-4091.accessModeBusy", busy.GetProperty("messageKey").GetString());
+        Assert.Equal("1", busy.GetProperty("foreignCount").GetString());
+        Assert.Equal("0", busy.GetProperty("filledCount").GetString());
+        var item = Assert.Single(busy.GetProperty("items").EnumerateArray());
+        Assert.Equal(s.DocumentId, item.GetProperty("documentId").GetInt64());
+        Assert.Equal(id, item.GetProperty("assignmentId").GetInt64());
+
+        Assert.Equal(HttpStatusCode.OK, (await executor.PostAsync(Action(s, id, "fill"), null).ConfigureAwait(true)).StatusCode);
+        busy = await JsonAsync(await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true), HttpStatusCode.Conflict, app).ConfigureAwait(true);
+        Assert.Equal("1", busy.GetProperty("filledCount").GetString());
+
+        // Подане на погодження.
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, SubmittedAt, SubmittedByUserId)
+                VALUES ({s.DocumentId}, {s.SheetDefId}, {s.PeriodKey}, {(byte)DocumentStatus.Submitted}, SYSUTCDATETIME(), {s.Owner.Id})
+                """).ConfigureAwait(true);
+        }
+
+        busy = await JsonAsync(await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true), HttpStatusCode.Conflict, app).ConfigureAwait(true);
+        Assert.Equal("1", busy.GetProperty("submittedCount").GetString());
+        Assert.Equal(0, await ModeAsync(s).ConfigureAwait(true));
+
+        // Прибрано — вмикається.
+        Assert.Equal(HttpStatusCode.NoContent, (await manager.DeleteAsync(new Uri(
+            $"/api/v1/documents/{Num(s.DocumentId)}/edit-assignments/{Num(id)}", UriKind.Relative)).ConfigureAwait(true)).StatusCode);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE wf.ApprovalState SET Status = {(byte)DocumentStatus.Draft} WHERE DocumentId = {s.DocumentId}").ConfigureAwait(true);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-A")]
+    public async Task Персони_в_режимі_власника_бачать_своє_і_працює_весь_цикл_передачі()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
+        using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);
+        using var other = await SignedInAsync(app, s.OtherAuthor).ConfigureAwait(true);
+        using var executor = await SignedInAsync(app, s.Executor).ConfigureAwait(true);
+        using var supervisor = await SignedInAsync(app, s.Supervisor).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+
+        // Сторонній автор із тією самою роллю: документа немає, проєкт є (може створити свій).
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode);
+
+        // Власник: картка, календар, шаблони; рішення сервера на картці.
+        var card = await JsonAsync(await owner.GetAsync(Card(s)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal("OwnerScoped", card.GetProperty("documentAccessMode").GetString());
+        Assert.Equal("Owner", card.GetProperty("myAccess").GetString());
+        Assert.True(card.GetProperty("canManageEditAccess").GetBoolean());
+        Assert.True(card.GetProperty("canReviewEditAccess").GetBoolean());
+        Assert.True(card.GetProperty("canApproveSheets").GetBoolean());
+        Assert.True(card.GetProperty("canDelete").GetBoolean());
+
+        // /me: власник — «лише свої»; адмін (ViewAll) і виконавець без ролі — ні.
+        Assert.Equal([s.ProjectId], await OwnsAsync(owner, app).ConfigureAwait(true));
+        Assert.Empty(await OwnsAsync(admin, app).ConfigureAwait(true));
+        Assert.Empty(await OwnsAsync(executor, app).ConfigureAwait(true));
+
+        // Адмін бачить усе, але передач не видає (R5).
+        var adminCard = await JsonAsync(await admin.GetAsync(Card(s)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal("ViewAll", adminCard.GetProperty("myAccess").GetString());
+        Assert.False(adminCard.GetProperty("canManageEditAccess").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync(Assignments(s), Body(s, s.Executor.Id)).ConfigureAwait(true)).StatusCode);
+
+        // Виконавець до передачі — 404; після — лише учасник.
+        Assert.Equal(HttpStatusCode.NotFound, (await executor.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode);
+        var created = await JsonAsync(
+            await owner.PostAsJsonAsync(Assignments(s), Body(s, s.Executor.Id)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        var id = created.GetProperty("id").GetInt64();
+        var mine = await JsonAsync(await executor.GetAsync(Card(s)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal("Participant", mine.GetProperty("myAccess").GetString());
+        Assert.False(mine.GetProperty("canReviewEditAccess").GetBoolean());
+        Assert.False(mine.GetProperty("canApproveSheets").GetBoolean());
+        Assert.False(mine.GetProperty("canDelete").GetBoolean());
+
+        // Надіслати → відкликати → надіслати.
+        var filled = await JsonAsync(await executor.PostAsync(Action(s, id, "fill"), null).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal("Filled", filled.GetProperty("status").GetString());
+        Assert.Equal(1, await AwaitingAsync(owner, app).ConfigureAwait(true));
+        Assert.Equal(1, await AwaitingAsync(supervisor, app).ConfigureAwait(true));
+        Assert.Equal(0, await AwaitingAsync(other, app).ConfigureAwait(true));
+        Assert.Equal(0, await AwaitingAsync(executor, app).ConfigureAwait(true));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.PostAsync(Action(s, id, "recall"), null).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync(Action(s, id, "recall"), null).ConfigureAwait(true)).StatusCode);
+        var recalled = await JsonAsync(await executor.PostAsync(Action(s, id, "recall"), null).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal("Assigned", recalled.GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await executor.PostAsync(Action(s, id, "recall"), null).ConfigureAwait(true)).StatusCode);
+        Assert.Single(await EventsAsync("EditAssignmentRecalled", s).ConfigureAwait(true));
+        Assert.Equal(0, await AwaitingAsync(owner, app).ConfigureAwait(true));
+
+        filled = await JsonAsync(await executor.PostAsync(Action(s, id, "fill"), null).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        var version = filled.GetProperty("version").GetString();
+
+        // Виконавець власну роботу не погоджує; сторонній — 404; суперкористувач без гранта — погоджує.
+        Assert.Equal(HttpStatusCode.Forbidden, (await executor.PostAsJsonAsync(Action(s, id, "validate"), new { baseVersion = version }).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsJsonAsync(Action(s, id, "validate"), new { baseVersion = version }).ConfigureAwait(true)).StatusCode);
+        var list = await JsonAsync(await supervisor.GetAsync(Assignments(s)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.False(list.GetProperty("canManage").GetBoolean());
+        Assert.True(list.GetProperty("canReview").GetBoolean());
+        var validated = await JsonAsync(
+            await supervisor.PostAsJsonAsync(Action(s, id, "validate"), new { baseVersion = version }).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal("Validated", validated.GetProperty("status").GetString());
+
+        // Погоджене виконавець не відкликає.
+        var late = await JsonAsync(await executor.PostAsync(Action(s, id, "recall"), null).ConfigureAwait(true), HttpStatusCode.Conflict, app).ConfigureAwait(true);
+        Assert.Equal("err.ECR-DOC-0409.editAssignmentState", late.GetProperty("messageKey").GetString());
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-SUPER")]
+    public async Task Суперкористувач_виконавець_своєї_передачі_в_черзі_погодження_не_бачить()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
+        using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);
+        using var supervisor = await SignedInAsync(app, s.Supervisor).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+
+        var created = await JsonAsync(
+            await owner.PostAsJsonAsync(Assignments(s), Body(s, s.Supervisor.Id)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        var id = created.GetProperty("id").GetInt64();
+        Assert.Equal(HttpStatusCode.OK, (await supervisor.PostAsync(Action(s, id, "fill"), null).ConfigureAwait(true)).StatusCode);
+
+        Assert.Equal(0, await AwaitingAsync(supervisor, app).ConfigureAwait(true));
+        Assert.Equal(1, await AwaitingAsync(owner, app).ConfigureAwait(true));
+    }
+
+    // ── спільне ─────────────────────────────────────────────────────────────────────
+
+    private static string Num(long value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static Uri Card(Scenario s) => new($"/api/v1/documents/{Num(s.DocumentId)}", UriKind.Relative);
+
+    private static Uri Project(Scenario s, string tail) => new($"/api/v1/projects/{Num(s.ProjectId)}/{tail}", UriKind.Relative);
+
+    private static Uri Assignments(Scenario s) => new($"/api/v1/documents/{Num(s.DocumentId)}/edit-assignments", UriKind.Relative);
+
+    private static Uri Action(Scenario s, long id, string action)
+        => new($"/api/v1/documents/{Num(s.DocumentId)}/edit-assignments/{Num(id)}/{action}", UriKind.Relative);
+
+    private static object Body(Scenario s, int recipient)
+        => new { slice = new { sheetCode = s.SheetCode }, recipientUserIds = new[] { recipient }, isExclusive = true };
+
+    private static Task<HttpResponseMessage> SetModeAsync(HttpClient client, Scenario s, object mode)
+        => client.PutAsJsonAsync(Project(s, "document-access-mode"), new { mode });
+
+    private static async Task<List<int>> OwnsAsync(HttpClient client, EcrApiFactory app)
+    {
+        var me = await JsonAsync(
+            await client.GetAsync(new Uri("/api/v1/me", UriKind.Relative)).ConfigureAwait(false), HttpStatusCode.OK, app).ConfigureAwait(false);
+        return [.. me.GetProperty("ownsDocumentsIn").EnumerateArray().Select(x => x.GetInt32())];
+    }
+
+    private static async Task<int> AwaitingAsync(HttpClient client, EcrApiFactory app)
+    {
+        var mine = await JsonAsync(
+            await client.GetAsync(new Uri("/api/v1/me/edit-assignments", UriKind.Relative)).ConfigureAwait(false), HttpStatusCode.OK, app)
+            .ConfigureAwait(false);
+        return mine.GetProperty("awaitingMyValidation").GetArrayLength();
+    }
+
+    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode status, EcrApiFactory app)
+    {
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.StatusCode == status, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+        return JsonDocument.Parse(body).RootElement.Clone();
+    }
+
+    private Task<int> ModeAsync(Scenario s) => ModeAsync(s.ProjectId);
+
+    private async Task<int> ModeAsync(int projectId)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        return await db.Database
+            .SqlQuery<int>($"SELECT CAST(DocumentAccessMode AS int) AS Value FROM doc.Project WHERE Id = {projectId}")
+            .SingleAsync().ConfigureAwait(false);
+    }
+
+    private async Task<List<string>> EventsAsync(string type, Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var marker = type.StartsWith("EditAssignment", StringComparison.Ordinal)
+            ? $"%\"documentId\":{Num(s.DocumentId)},%"
+            : $"%\"projectId\":{Num(s.ProjectId)},%";
+        return await db.Database
+            .SqlQuery<string>($"SELECT DetailsJson AS Value FROM aud.SecurityEvent WHERE EventType = {type} AND DetailsJson LIKE {marker}")
+            .ToListAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<HttpClient> SignedInAsync(EcrApiFactory app, Person person)
+    {
+        var client = app.CreateClient();
+        var login = await client.PostAsJsonAsync(
+            new Uri("/api/v1/login/local", UriKind.Relative), new { userName = person.UserName, password = Password }).ConfigureAwait(false);
+        Assert.True(login.IsSuccessStatusCode, $"Вхід {person.UserName}: {login.StatusCode}: {app.ErrorsText}");
+        return client;
+    }
+
+    private async Task<Scenario> ArrangeAsync()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(columnCount: 2, rowCount: 1).ConfigureAwait(false);
+        await using var db = builder.CreateContext();
+
+        async Task<Person> NewUserAsync(string prefix, GrantLevel? level, params string[] permissions)
+        {
+            var userName = $"{prefix}_{Guid.NewGuid():N}"[..20];
+            var user = new User(userName, userName, AuthProvider.Local);
+            user.SetPassword(new PasswordHasher().Hash(Password));
+            db.Users.Add(user);
+            var role = new Role(
+                EcrCode.Create($"OM_{Guid.NewGuid():N}"),
+                new LocalizedText(new Dictionary<string, string> { ["en"] = "Owner mode test" }));
+            db.Roles.Add(role);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+
+            db.RolePermissions.AddRange(permissions.Select(p => new RolePermission(role.Id, p)));
+            db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
+            if (level is { } l)
+            {
+                db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, document.ProjectId, l));
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            return new Person(user.Id, userName);
+        }
+
+        var owner = await NewUserAsync("omo", GrantLevel.Submit, "Document.View", "Document.Create").ConfigureAwait(false);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Document SET CreatedByUserId = {owner.Id} WHERE Id = {document.DocumentId}").ConfigureAwait(false);
+
+        return new Scenario(
+            document.ProjectId, document.DocumentId, document.SheetDefId, document.SheetCode, document.PeriodKey.Value,
+            document.TemplateVersionId, await db.PeriodPolicies.Select(p => p.Id).FirstAsync().ConfigureAwait(false),
+            Owner: owner,
+            OtherAuthor: await NewUserAsync("oma", GrantLevel.Submit, "Document.View", "Document.Create").ConfigureAwait(false),
+            Executor: await NewUserAsync("ome", null).ConfigureAwait(false),
+            Supervisor: await NewUserAsync("oms", null, "Document.View", "Document.ViewAll", "Document.ApproveAny").ConfigureAwait(false),
+            Manager: await NewUserAsync("omm", GrantLevel.Manage, "Document.View", "Project.Manage").ConfigureAwait(false),
+            Admin: await NewUserAsync(
+                "omx", GrantLevel.Manage, "Document.View", "Project.Manage", "Security.ManageRoles", "Document.ViewAll",
+                "Document.ApproveAny").ConfigureAwait(false));
+    }
+
+    private sealed record Person(int Id, string UserName);
+
+    private sealed record Scenario(
+        int ProjectId, long DocumentId, int SheetDefId, string SheetCode, int PeriodKey, int TemplateVersionId, int PolicyId,
+        Person Owner, Person OtherAuthor, Person Executor, Person Supervisor, Person Manager, Person Admin);
+}

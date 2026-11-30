@@ -117,16 +117,40 @@ public sealed class EditAssignmentManagementStore(EcrDbContext db) : IEditAssign
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(int userId, long? documentId, CancellationToken ct)
+        => ListMineAsync(userId, documentId, [], ct);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
-        int userId, long? documentId, CancellationToken ct)
+        int userId, long? documentId, IReadOnlyCollection<int> reviewedProjectIds, CancellationToken ct)
     {
-        var rows = await (
+        ArgumentNullException.ThrowIfNull(reviewedProjectIds);
+
+        var source =
             from a in db.EditAssignments.AsNoTracking()
             join d in db.Documents.AsNoTracking() on a.DocumentId equals d.Id
-            where (documentId == null || a.DocumentId == documentId)
-                && (a.DelegatedByUserId == userId
-                    || d.CreatedByUserId == userId
-                    || db.EditAssignmentRecipients.Any(r => r.AssignmentId == a.Id && r.UserId == userId))
+            where documentId == null || a.DocumentId == documentId
+            select new { a, d };
+
+        // ⚠ Без проєктів погодження — рівно попередній предикат (Legacy й усі, крім суперкористувача).
+        var reviewed = reviewedProjectIds.ToArray();
+        source = reviewed.Length == 0
+            ? source.Where(x => x.a.DelegatedByUserId == userId
+                || x.d.CreatedByUserId == userId
+                || db.EditAssignmentRecipients.Any(r => r.AssignmentId == x.a.Id && r.UserId == userId))
+            : source.Where(x => x.a.DelegatedByUserId == userId
+                || x.d.CreatedByUserId == userId
+                || db.EditAssignmentRecipients.Any(r => r.AssignmentId == x.a.Id && r.UserId == userId)
+                || (reviewed.Contains(x.d.ProjectId)
+                    && x.a.Level == GrantLevel.Write
+                    && x.a.ValidationStatus == EditAssignmentValidationStatus.NotValidated
+                    && x.a.Recipients.Any()
+                    && x.a.Recipients.All(r => r.Status == EditAssignmentRecipientStatus.Filled)));
+
+        var rows = await (
+            from x in source
+            let a = x.a
+            let d = x.d
             select new
             {
                 a.Id,

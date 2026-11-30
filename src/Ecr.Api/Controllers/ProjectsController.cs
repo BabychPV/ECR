@@ -34,7 +34,8 @@ public sealed class ProjectsController(
     Ecr.Application.Projects.GetProjectTemplateTimelineHandler templateTimeline,
     ListProjectTemplatesHandler listTemplates,
     AttachProjectTemplateHandler attachTemplate,
-    DetachProjectTemplateHandler detachTemplate) : ControllerBase
+    DetachProjectTemplateHandler detachTemplate,
+    ChangeDocumentAccessModeHandler changeAccessMode) : ControllerBase
 {
     /// <summary>
     /// B74 P3 (D-576): шаблони проєкту — основний і приєднані, з чинною версією кожного. Право <c>Document.View</c> у
@@ -494,6 +495,40 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
+    /// ✎ P-1129-ACCESS: перемикає режим доступу до документів проєкту. Права <c>Project.Manage</c> (і грант Manage) та
+    /// <c>Security.ManageRoles</c>.
+    /// </summary>
+    /// <remarks>
+    /// <c>OwnerScoped</c>: ролі діють лише у власних документах, чужі — за передачами чи <c>Document.ViewAll</c>; погоджує
+    /// власник або носій <c>Document.ApproveAny</c>. Увімкнення відмовляє <c>409 ECR-PRJ-4091 accessModeBusy</c> з причинами
+    /// (<c>items</c>), поки є подані аркуші, надіслані власникові передачі чи передачі від не-власника. Діє з наступного запиту.
+    /// </remarks>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="request">Режим.</param>
+    /// <param name="ct">Токен скасування.</param>
+    [HttpPut("{id:int}/document-access-mode")]
+    [ProducesResponseType<Ecr.Application.Projects.ProjectDocumentAccessModeDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> ChangeDocumentAccessMode(
+        int id, [FromBody] ChangeDocumentAccessModeRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        // ⛔ Число поза переліком JSON пропускає: невідомий режим — 422, а не «якось збережеться».
+        if (request.Mode is not { } mode || !Enum.IsDefined(mode))
+        {
+            throw new Ecr.Application.Errors.BusinessRuleException(
+                Ecr.Domain.Errors.ErrorCodes.RequestInvalid, "Невідомий режим доступу до документів.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.documentAccessModeInvalid" });
+        }
+
+        return Ok(await changeAccessMode.HandleAsync(id, mode, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>
     /// Перерахунок УСЬОГО проєкту. Право <c>Calculation.Recalculate</c>.
     /// </summary>
     /// <remarks>
@@ -558,6 +593,10 @@ public sealed class ProjectsController(
         return Ok(await getCalendar.HandleAsync(id, ct, withSheetCounts).ConfigureAwait(false));
     }
 }
+
+/// <summary>✎ P-1129-ACCESS: запит на режим доступу до документів.</summary>
+/// <param name="Mode"><c>Legacy</c> або <c>OwnerScoped</c>.</param>
+public sealed record ChangeDocumentAccessModeRequest(Ecr.Domain.Enums.DocumentAccessMode? Mode);
 
 /// <summary>Запит на створення проєкту.</summary>
 /// <param name="Code">Код проєкту.</param>

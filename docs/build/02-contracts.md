@@ -4891,6 +4891,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-REG-4094` | 409 | номер НАЕ вже зайнятий у своїй області (типи вузлів НАЕ, людина 03.11, Q3): `NaeCode` вузла SRC унікальний у межах (предок REGION, предок AREA), а де регіон без поділу On/Offshore — у межах REGION. Перевіряє upsert `POST /registries/{code}/entries` під блокуванням дерева; `messageKey` `naeCodeTaken` |
 | `ECR-REG-4222` | 422 | запис довідника без назви (D14 / AU-14, рішення координатора 19.10): ручний upsert `POST /registries/{code}/entries` створює запис без жодної непорожньої мови в `display` (немає мов, усі порожні чи з пробілів, або пласка мапа `{мова:текст}` замість `{"values":{…}}`) або правкою стирає всі мови наявної назви. Запис, що вже лежить без назви, правкою значень без назви в запиті не блокується. Константа — `ErrorCodes.RegistryEntryNameRequired`; `messageKey` `entryNameRequired` |
 | `ECR-DOC-4092` | 409 | B151/B165: `POST /documents` для шаблону «один документ на проєкт» (HSE400, HSE401), а документ цього шаблону в проєкті вже є. Окремий код, а не `ECR-DOC-0409` («подано, потрібен Reopen»): Reopen тут нічого не змінить, треба відкрити наявний документ (аудит F13). Константа — `ErrorCodes.DocumentExistsForTemplate`; `messageKey` `documentExistsForTemplate` |
+| `ECR-PRJ-4091` | 409 | P-1129-ACCESS: `PUT /projects/{id}/document-access-mode` у `OwnerScoped`, поки в проєкті є подані аркуші, надіслані власникові й не погоджені передачі або діючі передачі від не-власника; деталі `submittedCount`, `filledCount`, `foreignCount` і `items` (лише видимі викликачу документи). Константа — `ErrorCodes.ProjectAccessModeBusy`; `messageKey` `accessModeBusy` |
 | `ECR-SRC-0409` | 409 | B80 N5 (D-554): дія над джерелом чекає підтвердження наслідків для залежних документів — `Warn` без `confirmedImpact.hash` (`impactConfirmationRequired`) або відбиток застарів, вплив змінився (`impactChanged`); тіло несе `impactHash`, `policy`, `approvedDependents`, `dependents` |
 | `ECR-SRC-0422` | 422 | B80 N5 (D-554): політика зв'язки забороняє дію, доки залежні періоди затверджені (`sourceImpactBlocked`, `Block`), або підтвердженню бракує причини (`impactReasonRequired`, `ConfirmWithReason`; `recalculateApprovedReasonRequired` — для «перерахувати також затверджені») |
 
@@ -5009,6 +5010,11 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-REG-4222.entryNameRequired` | 422 | D14: у назві запису довідника немає жодної непорожньої мови (створення або правка, що стирає всі мови); деталі `registryCode`, `code` |
 | `err.ECR-TMPL-0409.presentationRevisionConflict` | 409 | `PATCH …/presentation?expectedPresentationRevision=N`: ревізія вигляду версії вже не `N` (правка з іншої вкладки, `PUT …/header-groups`); нічого не змінено; деталі `expectedRevision` (від клієнта), `actualRevision` (поточна). Той самий ключ дає й `TemplateVersion.ApplyPresentationRevision` |
 | `err.ECR-DOC-4092.documentExistsForTemplate` | 409 | B151/B165: документ шаблону «один документ на проєкт» у проєкті вже є; нового не створено; деталі `projectId`, `templateId` і `existingDocumentId` — лише коли наявний документ видно викликачу. До B165 відмова їхала з кодом `ECR-DOC-0409` (той самий суфікс; старий ключ прибрано з сіду) |
+| `err.ECR-DOC-4092.documentLimitReached` | 409 | P-1129-ACCESS (AC-7): ліміт документів шаблону на проєкт (> 1) вичерпано; деталі `limit`, `count`, `existingDocumentIds` — лише видимі викликачу |
+| `err.ECR-TMPL-0409.documentLimitBelowExisting` | 409 | P-1129-ACCESS (AC-7): `PUT /templates/{id}/document-policy` з лімітом, меншим за наявну кількість документів у якомусь проєкті; деталі `limit`, `count`, `documentIds` (видимі) |
+| `err.ECR-TMPL-0422.documentLimitInvalid` | 422 | P-1129-ACCESS (AC-7): ліміт поза 1..10000 |
+| `err.ECR-PRJ-4091.accessModeBusy` | 409 | див. `ECR-PRJ-4091` |
+| `err.ECR-REQ-0422.discussionSheetRequired` | 422 | P-1129-ACCESS (AC-2): чат таблиці, чий код є в кількох аркушах, без `sheetCode` |
 
 ---
 
@@ -5209,6 +5215,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/projects/{id}/settings/current-period` | `Period.Configure` | 3 |
 | `DELETE` | `/api/v1/projects/{id}/settings/current-period/pin` | `Period.Configure` | 3 |
 | `PUT` | `/api/v1/projects/{id}/timezone` | `Project.Manage` | 8 |
+| `PUT` | `/api/v1/projects/{id}/document-access-mode` | `Project.Manage` ∧ `Security.ManageRoles` (грант Manage; обробник) | 8 |
 | `GET` | `/api/v1/projects/{id}/periods` | `Document.View` | 3 |
 | `GET` | `/api/v1/projects/{id}/template-versions` | `Document.View` | 3 |
 | `GET` | `/api/v1/projects/{id}/templates` | `Document.View` (✎ B74 P3, D-576: шаблони проєкту — основний і приєднані, чинна версія, кількість документів; невидимий проєкт — 404) | 8 |
@@ -5260,6 +5267,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `DELETE` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/fill` | — (лише сам виконавець; інакше 404) | 8 |
+| `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/recall` | — (лише сам виконавець; інакше 404) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/validate` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/return` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `GET` | `/api/v1/documents/{id}/edit-assignments/candidates` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |

@@ -11,7 +11,9 @@ namespace Ecr.Api.Controllers;
 /// <summary>
 /// Чат таблиці документа: ОДНА розмова на трійку «документ × код таблиці × копія аркуша», кожне повідомлення несе період,
 /// у якому його написано. Простий текст, без HTML. TC02: необов'язковий query <c>sheetCopyId</c> (<c>doc.DocumentSheet.Id</c>
-/// копії; немає — оригінал) на кожному маршруті; копія — окремий чат, не мішається з оригіналом.
+/// копії; немає — оригінал) на кожному маршруті; копія — окремий чат, не мішається з оригіналом. ✎ P-1129-ACCESS (порція 6):
+/// <c>sheetCode</c> — аркуш таблиці; код, що є в кількох аркушах, без нього — <c>422 discussionSheetRequired</c>, чати різних
+/// аркушів не змішуються; аркуш, у якому такої таблиці немає, — <c>404</c>.
 /// </summary>
 /// <remarks>
 /// ⛔ Читання — те саме рішення про доступ, що й зріз таблиці: невидимий документ і схована таблиця — одна відповідь
@@ -58,6 +60,7 @@ public sealed class TableDiscussionsController(
     /// <param name="limit">1..100, за замовчуванням 50.</param>
     /// <param name="periodKey">Лише повідомлення цього періоду (фільтр «лише цей період»).</param>
     /// <param name="sheetCopyId">TC02: копія аркуша (<c>sheetCopyId</c> з <c>GET …/tables</c>); немає — оригінал.</param>
+    /// <param name="sheetCode">✎ P-1129-ACCESS: код аркуша таблиці; обов'язковий, коли код таблиці є в кількох аркушах.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Відповідь несе <c>ETag</c> (ревізія чату + права читача); <c>If-None-Match</c> → <c>304</c> без тіла.
@@ -72,12 +75,12 @@ public sealed class TableDiscussionsController(
     public async Task<IActionResult> Messages(
         long documentId, string tableCode,
         [FromQuery] long? before, [FromQuery] long? after, [FromQuery] int? limit, [FromQuery] int? periodKey,
-        [FromQuery] long? sheetCopyId, CancellationToken ct)
+        [FromQuery] long? sheetCopyId, [FromQuery] string? sheetCode, CancellationToken ct)
     {
         var (page, etag) = await queries
             .ListMessagesAsync(
                 documentId, tableCode, before, after, limit, periodKey,
-                Request.Headers[HeaderNames.IfNoneMatch].ToString(), sheetCopyId, ct)
+                Request.Headers[HeaderNames.IfNoneMatch].ToString(), sheetCopyId, sheetCode, ct)
             .ConfigureAwait(false);
 
         Response.Headers[HeaderNames.ETag] = etag;
@@ -95,8 +98,8 @@ public sealed class TableDiscussionsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> MentionCandidates(
         long documentId, string tableCode, [FromQuery] string? q, [FromQuery] int? periodKey,
-        [FromQuery] long? sheetCopyId, CancellationToken ct)
-        => Ok(await queries.MentionCandidatesAsync(documentId, tableCode, q, periodKey, sheetCopyId, ct).ConfigureAwait(false));
+        [FromQuery] long? sheetCopyId, [FromQuery] string? sheetCode, CancellationToken ct)
+        => Ok(await queries.MentionCandidatesAsync(documentId, tableCode, q, periodKey, sheetCopyId, sheetCode, ct).ConfigureAwait(false));
 
     /// <summary>Пише повідомлення в чат таблиці. Право <c>Document.Discuss</c>.</summary>
     /// <remarks>
@@ -116,9 +119,9 @@ public sealed class TableDiscussionsController(
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Post(
         long documentId, string tableCode, [FromBody] PostTableDiscussionMessageRequest request,
-        [FromQuery] long? sheetCopyId, CancellationToken ct)
+        [FromQuery] long? sheetCopyId, [FromQuery] string? sheetCode, CancellationToken ct)
     {
-        var (message, created) = await commands.PostAsync(documentId, tableCode, request, sheetCopyId, ct).ConfigureAwait(false);
+        var (message, created) = await commands.PostAsync(documentId, tableCode, request, sheetCopyId, sheetCode, ct).ConfigureAwait(false);
 
         // 201 — нове повідомлення; 200 — повтор із тим самим clientMessageId (повернуто існуюче, друге не створено).
         return created ? StatusCode(StatusCodes.Status201Created, message) : Ok(message);
@@ -137,8 +140,8 @@ public sealed class TableDiscussionsController(
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Edit(
         long documentId, string tableCode, long messageId,
-        [FromBody] EditTableDiscussionMessageRequest request, [FromQuery] long? sheetCopyId, CancellationToken ct)
-        => Ok(await commands.EditAsync(documentId, tableCode, messageId, request, sheetCopyId, ct).ConfigureAwait(false));
+        [FromBody] EditTableDiscussionMessageRequest request, [FromQuery] long? sheetCopyId, [FromQuery] string? sheetCode, CancellationToken ct)
+        => Ok(await commands.EditAsync(documentId, tableCode, messageId, request, sheetCopyId, sheetCode, ct).ConfigureAwait(false));
 
     /// <summary>М'яке видалення: власне повідомлення або будь-яке — з правом <c>Document.DiscussModerate</c>.</summary>
     /// <remarks>
@@ -150,9 +153,9 @@ public sealed class TableDiscussionsController(
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(
-        long documentId, string tableCode, long messageId, [FromQuery] long? sheetCopyId, CancellationToken ct)
+        long documentId, string tableCode, long messageId, [FromQuery] long? sheetCopyId, [FromQuery] string? sheetCode, CancellationToken ct)
     {
-        await commands.DeleteAsync(documentId, tableCode, messageId, sheetCopyId, ct).ConfigureAwait(false);
+        await commands.DeleteAsync(documentId, tableCode, messageId, sheetCopyId, sheetCode, ct).ConfigureAwait(false);
         return NoContent();
     }
 
@@ -164,9 +167,9 @@ public sealed class TableDiscussionsController(
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> MarkRead(
         long documentId, string tableCode, [FromBody] MarkTableDiscussionReadRequest request,
-        [FromQuery] long? sheetCopyId, CancellationToken ct)
+        [FromQuery] long? sheetCopyId, [FromQuery] string? sheetCode, CancellationToken ct)
     {
-        await commands.MarkReadAsync(documentId, tableCode, request, sheetCopyId, ct).ConfigureAwait(false);
+        await commands.MarkReadAsync(documentId, tableCode, request, sheetCopyId, sheetCode, ct).ConfigureAwait(false);
         return NoContent();
     }
 }

@@ -210,6 +210,16 @@ public interface ITemplateVersionStore
     public Task<IReadOnlyList<TemplateDuplicateDocument>> FindDuplicateDocumentsAsync(int templateId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ P-1129-ACCESS (AC-7): документи шаблону в проєктах, де їх БІЛЬШЕ за <paramref name="limit"/> (ліміт 1 — те саме,
+    /// що <see cref="FindDuplicateDocumentsAsync"/>). Лише в транзакції, після запису ліміту.
+    /// </summary>
+    /// <param name="templateId">Шаблон.</param>
+    /// <param name="limit">Ліміт (≥ 1).</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<TemplateDuplicateDocument>> FindDocumentsOverLimitAsync(
+        int templateId, int limit, CancellationToken ct);
+
+    /// <summary>
     /// ВІДСТЕЖУВАНИЙ шаблон для правки; <c>null</c> — такого немає.
     /// </summary>
     /// <remarks>
@@ -500,6 +510,9 @@ public sealed record TemplateDuplicateDocument(int ProjectId, long DocumentId);
 /// ✎ b14 (D-579): <c>true</c> — річні дані документів шаблону в місячному проєкті правляться у вікні «рік проєкту +
 /// зміщення», а не за станом місяця-якоря.
 /// </param>
+/// <param name="MaxDocumentsPerProject">
+/// ✎ P-1129-ACCESS (AC-7): ліміт документів шаблону на проєкт (на рік); <c>null</c> — без ліміту.
+/// </param>
 public sealed record TemplateCard(
     int Id,
     string Code,
@@ -508,7 +521,8 @@ public sealed record TemplateCard(
     DateTime CreatedAt,
     TemplateDependents Dependents,
     bool SingleDocumentPerProject = false,
-    bool YearEditWindow = false);
+    bool YearEditWindow = false,
+    int? MaxDocumentsPerProject = null);
 
 /// <summary>Скільки всього посилається на шаблон — ціна архівування.</summary>
 /// <param name="Versions">Версій шаблону всього.</param>

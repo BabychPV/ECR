@@ -4608,6 +4608,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ✎ P-1129-ACCESS: відкликати надіслане власникові — лише сам виконавець, поки зріз не погоджено.
+         * @description Повтор — 200 без змін; уже погоджено — `409 editAssignmentState`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: number;
+                    assignmentId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditAssignmentDto"];
+                        "text/json": components["schemas"]["EditAssignmentDto"];
+                        "text/plain": components["schemas"]["EditAssignmentDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/return": {
         parameters: {
             query?: never;
@@ -5901,6 +5978,7 @@ export interface paths {
                     q?: string;
                     periodKey?: number;
                     sheetCopyId?: number;
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -5980,6 +6058,8 @@ export interface paths {
                     periodKey?: number;
                     /** @description TC02: копія аркуша (`sheetCopyId` з `GET …/tables`); немає — оригінал. */
                     sheetCopyId?: number;
+                    /** @description ✎ P-1129-ACCESS: код аркуша таблиці; обов'язковий, коли код таблиці є в кількох аркушах. */
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -6047,6 +6127,7 @@ export interface paths {
             parameters: {
                 query?: {
                     sheetCopyId?: number;
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -6156,6 +6237,7 @@ export interface paths {
             parameters: {
                 query?: {
                     sheetCopyId?: number;
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -6210,6 +6292,7 @@ export interface paths {
             parameters: {
                 query?: {
                     sheetCopyId?: number;
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -6291,6 +6374,7 @@ export interface paths {
             parameters: {
                 query?: {
                     sheetCopyId?: number;
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -19760,6 +19844,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/document-access-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * ✎ P-1129-ACCESS: перемикає режим доступу до документів проєкту. Права `Project.Manage` (і грант Manage) та
+         *     `Security.ManageRoles`.
+         * @description `OwnerScoped`: ролі діють лише у власних документах, чужі — за передачами чи `Document.ViewAll`; погоджує
+         *     власник або носій `Document.ApproveAny`. Увімкнення відмовляє `409 ECR-PRJ-4091 accessModeBusy` з причинами
+         *     (`items`), поки є подані аркуші, надіслані власникові передачі чи передачі від не-власника. Діє з наступного запиту.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ChangeDocumentAccessModeRequest"];
+                    "application/json": components["schemas"]["ChangeDocumentAccessModeRequest"];
+                    "text/json": components["schemas"]["ChangeDocumentAccessModeRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectDocumentAccessModeDto"];
+                        "text/json": components["schemas"]["ProjectDocumentAccessModeDto"];
+                        "text/plain": components["schemas"]["ProjectDocumentAccessModeDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/document-template": {
         parameters: {
             query?: never;
@@ -30983,6 +31165,8 @@ export interface paths {
          * ✎ B151: скільки документів шаблону дозволено в проєкті — один чи скільки завгодно. Право `Template.Edit`.
          * @description Увімкнення «один документ на проєкт», коли в якомусь проєкті документів шаблону вже кілька, —
          *     `409 ECR-TMPL-0409` (`singleDocumentDuplicates`) з переліком видимих дублікатів.
+         *     ✎ P-1129-ACCESS (AC-7): `maxDocumentsPerProject` — ліміт числом (без обох полів — без ліміту); менший за наявну
+         *     кількість документів у проєкті — `409 ECR-TMPL-0409` (`documentLimitBelowExisting`).
          *     ✎ b14 (D-579): `yearEditWindow` — «вікно редагування = рік проєкту + зміщення» (не передано — без змін).
          */
         put: {
@@ -34934,6 +35118,10 @@ export interface components {
          * @enum {unknown}
          */
         ChangeClass: "Presentation" | "Safe" | "Guarded" | "Breaking";
+        /** @description ✎ P-1129-ACCESS: запит на режим доступу до документів. */
+        ChangeDocumentAccessModeRequest: {
+            mode: null | components["schemas"]["DocumentAccessMode"];
+        };
         /** @description Запит на зміну бізнес-ключа документа (ФВ-3.9). */
         ChangeDocumentKeyRequest: {
             /** @description Новий ключ. */
@@ -36109,6 +36297,8 @@ export interface components {
             language: string;
             /** @description Разовий пароль: доки не змінено, доступні лише зміна і вихід (ФВ-6.18). */
             mustChangePassword: boolean;
+            /** @description P-1129-ACCESS: owner-mode projects where the user sees only own documents (role on the project, no Document.ViewAll). */
+            ownsDocumentsIn?: null | number[];
             /** @description Функціональні права; за ними ховаються кнопки. */
             permissions: string[];
             /**
@@ -36386,6 +36576,11 @@ export interface components {
              */
             position: number;
         };
+        /**
+         * @description ✎ P-1129-ACCESS: режим доступу до документів проєкту (`doc.Project.DocumentAccessMode`).
+         * @enum {unknown}
+         */
+        DocumentAccessMode: "Legacy" | "OwnerScoped";
         /** @description ✎ D-577 (UX-огляд екрана документа, L3): стан розрахунку документа за період — один об'єкт для чипа «Calculated / Out of
          *     date / Queued / Recalculating / Failed» (`GET /documents/{id}/calc-status`). Стан береться із сервера, тож
          *     переживає перезавантаження сторінки й показує чужі, нічні та автоматичні перерахунки. */
@@ -36861,6 +37056,12 @@ export interface components {
             approverDisplayName?: null | string;
             /** @description Бізнес-ключ, унікальний у межах проєкту. */
             businessKey: string;
+            /** @description ✎ P-1129-ACCESS: режим власника — чи затверджує й повертає аркуші цей читач (власник або суперкористувач погодження);
+             *     Legacy — `null`: рішення за маршрутом і рівнем, як доти. Лише картка. */
+            canApproveSheets?: null | boolean;
+            /** @description ✎ P-1129-ACCESS: чи показувати «Видалити» — рішення СЕРВЕРА за правом (власник з `Document.Create` чи носій
+             *     `Document.Delete`); стан документа перевіряє сама дія. Лише картка. */
+            canDelete?: null | boolean;
             /** @description ✎ B143 (D-538): чи може поточний користувач блокувати рядки документа за запитаний період — рішення СЕРВЕРА, те саме, що
              *     приймає `POST /documents/{id}/row-locks` (`RowLockRules.LockDenial`: носій права `Document.RowLock`
              *     або власник документа з рівнем Write на таблицю; архів, архівація й закритий період — ні). `true` — є хоч одна
@@ -36870,11 +37071,17 @@ export interface components {
             /** @description EA-C: чи може поточний користувач керувати передачами місяця — рішення СЕРВЕРА (автор ∨ `Manage` проєкту,
              *     та сама функція, що в обробниках `edit-assignments`). Клієнт показує пункт меню лише за ним. Лише картка. */
             canManageEditAccess?: null | boolean;
+            /** @description ✎ P-1129-ACCESS: погоджувати й повертати надіслане за передачами — рішення СЕРВЕРА (власник або суперкористувач; та
+             *     сама функція, що в `validate`/`return`). Лише картка. */
+            canReviewEditAccess?: null | boolean;
             /**
              * Format: date-time
              * @description Момент створення.
              */
             createdAt: string;
+            /** @description ✎ P-1129-ACCESS (порція 4): режим доступу проєкту документа (`Legacy` | `OwnerScoped`) — рядком, як
+             *     PeriodKind. Лише картка (`GET /documents/{id}`); перелік — `null`. */
+            documentAccessMode?: null | string;
             /**
              * Format: int32
              * @description Помилки з ОСТАННЬОГО збереженого підсумку перевірки за період (`BE-09`).
@@ -36901,6 +37108,9 @@ export interface components {
             modifiedAt?: null | string;
             /** @description Хто змінив; `null` — користувача вже немає. */
             modifiedByDisplayName?: null | string;
+            /** @description ✎ P-1129-ACCESS: за що читач бачить документ — `Owner`, `ViewAll`, `Participant` (передачі) або `Role`
+             *     (Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка. */
+            myAccess?: null | string;
             nameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Автор документа (`CreatedBy`): відображуване ім'я, не логін (`D-86`); `null` — автора
              *     вже немає. ⛔ Для читача, чий доступ звужено нижче проєкту, — `null` (`DocumentSheetVisibility.For`):
@@ -37514,8 +37724,18 @@ export interface components {
         EditAssignmentListDto: {
             /** @description Передачі (без аркушів, схованих від викликача). */
             assignments: components["schemas"]["EditAssignmentDto"][];
-            /** @description Викликач може керувати (завжди `true` для 200). */
+            /** @description Викликач видає й знімає передачі. ✎ P-1129-ACCESS: у режимі власника — лише власник; погоджувач отримує 200 із `false`. */
             canManage: boolean;
+            /**
+             * @description ✎ P-1129-ACCESS: викликач погоджує й повертає надіслане (власник або суперкористувач); власну роботу — ні (сервер 403).
+             * @default false
+             */
+            canReview: boolean;
+            /**
+             * @description ✎ P-1129-ACCESS: викликач може передати власність — власник, а в режимі власника ще й `Document.ViewAll` ∧ Manage.
+             * @default false
+             */
+            canTransferOwner: boolean;
             /** @description Автор документа. */
             ownerDisplayName: string;
         };
@@ -37645,6 +37865,8 @@ export interface components {
         };
         /** @description Розріз «ресурс → підсумковий рівень → який грант якої ролі його дав» (ФВ-6.16, D-220). */
         EffectiveAccessView: {
+            /** @description Погоджує дані будь-якого документа (`ApproveAny` ∧ `ViewAll`); довідник — `null`. */
+            approvesAnyDocument?: null | boolean;
             /** @description string EffectiveAccessView.DocumentStateNotConsidered для аркуша, таблиці й колонки: розріз не знає стану документа
              *             й звужень області періодами; для довідника й проєкту — `null`. */
             caveat?: null | string;
@@ -37652,6 +37874,9 @@ export interface components {
             contributions: components["schemas"]["EffectiveAccessContribution"][];
             /** @description `ExplicitDeny` або `NoGrant`; `null` — рівень є. */
             denyReason: null | string;
+            /** @description ✎ P-1129-ACCESS: режим доступу проєкту, у якому дивляться (`Legacy` | `OwnerScoped`); довідник — `null`.
+             *     У `OwnerScoped` показаний рівень діє лише у ВЛАСНИХ документах людини, якщо SeesAllDocuments = false. */
+            documentAccessMode?: null | string;
             /** @description Чи враховані групи сесії; для чужого запису — ні (`P-02`). */
             groupsFromTicket: boolean;
             /** @description Чи є явна заборона, що перекриває все. */
@@ -37672,6 +37897,8 @@ export interface components {
             projectId?: null | number;
             /** @description Ресурс у формі запиту: `Registry:5`. */
             resource: string;
+            /** @description Бачить усі документи проєкту (у режимі власника — `Document.ViewAll`); довідник — `null`. */
+            seesAllDocuments?: null | boolean;
             /**
              * Format: int32
              * @description Людина.
@@ -40607,8 +40834,11 @@ export interface components {
         MyEditAssignmentsDto: {
             /** @description Виконати: `Assigned` і `Returned`. */
             assignedToMe: components["schemas"]["MyEditAssignmentDto"][];
-            /** @description Усі виконавці заповнили — чекає валідації мною. */
+            /** @description Усі виконавці заповнили — чекає валідації мною (✎ P-1129-ACCESS: суперкористувачеві — у будь-якому документі). */
             awaitingMyValidation: components["schemas"]["MyEditAssignmentDto"][];
+            /** @description ✎ P-1129-ACCESS (AC-9): надіслане мною власникові й ще не погоджене — можна відкликати (`…/recall`). Не задача:
+             *     у лічильник «Мої задачі» не входить. */
+            sentByMe?: null | components["schemas"]["MyEditAssignmentDto"][];
         };
         /** @description Result of `POST /api/v1/nae-tree/af-import`. */
         NaeAfImportReport: {
@@ -42839,6 +43069,16 @@ export interface components {
             status?: null | number;
             title?: null | string;
             type?: null | string;
+        };
+        /** @description Режим доступу до документів проєкту після зміни. */
+        ProjectDocumentAccessModeDto: {
+            /** @description Режим. */
+            mode: components["schemas"]["DocumentAccessMode"];
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
         };
         /** @description Діючий виняток документа проєкту — рядок вкладки Periods (приймальна i4). */
         ProjectDocumentReopenItem: {
@@ -46733,10 +46973,16 @@ export interface components {
             /** @description `КОД_ДОВІДНИКА:КОД_ЗАПИСУ`, наприклад `LAND_GENERIC_EQUIPSTATUS:Running`; `null` — зняти. */
             filter: null | string;
         };
-        /** @description ✎ B151: запит на правило «один документ на проєкт». */
+        /** @description ✎ B151 / P-1129-ACCESS (AC-7): запит на ліміт документів шаблону на проєкт. */
         SetTemplateDocumentPolicyRequest: {
-            /** @description `true` — один документ шаблону на проєкт; `false` — скільки завгодно. */
-            singleDocumentPerProject: boolean;
+            /**
+             * Format: int32
+             * @description Ліміт ≥ 1; `null` (не передано, разом із булевим) — без ліміту.
+             */
+            maxDocumentsPerProject?: null | number;
+            /** @description ⚠ ЗАСТАРІЛО (ще один реліз): `true` — один документ шаблону на проєкт; `false` — без ліміту. Діє, лише коли
+             *     MaxDocumentsPerProject не передано. */
+            singleDocumentPerProject?: null | boolean;
             /** @description ✎ b14 (D-579): `true` — річні дані правляться у вікні «рік проєкту + зміщення»; `false` — за станом періоду;
              *     `null` (не передано) — без змін. */
             yearEditWindow?: null | boolean;
@@ -48193,6 +48439,8 @@ export interface components {
              * @description Період повідомлення.
              */
             periodKey: number;
+            /** @description ✎ Порція 6: аркуш таблиці — посилання веде саме на неї. */
+            sheetCode?: null | string;
             /**
              * Format: int64
              * @description TC02: згадка в чаті копії аркуша (`doc.DocumentSheet.Id` копії); `null` — в чаті оригінала.
@@ -48295,7 +48543,8 @@ export interface components {
         };
         /** @description Підсумок чату однієї таблиці. */
         TableDiscussionSummaryItemDto: {
-            /** @description TC02: ключ рядка — «КОД» для оригінала, «КОД#sheetCopyId» для копії (як `sheetStates` у `GET documents/{id}/tables`). */
+            /** @description TC02: ключ рядка — «КОД» для оригінала, «КОД#sheetCopyId» для копії (як `sheetStates` у `GET documents/{id}/tables`).
+             *     ✎ P-1129-ACCESS (порція 6): код, що є в кількох аркушах, — «КОД@АРКУШ» («КОД@АРКУШ#sheetCopyId»). */
             key: string;
             /**
              * Format: date-time
@@ -48315,6 +48564,8 @@ export interface components {
              *     Опитування порівнює її з попередньою і перечитує сторінку лише тоді, коли вона змінилась.
              */
             revision: number;
+            /** @description ✎ Порція 6: аркуш — лише для неоднозначного коду таблиці; інакше `null`. */
+            sheetCode?: null | string;
             /**
              * Format: int64
              * @description TC02: чат копії аркуша (`doc.DocumentSheet.Id` копії); `null` — чат оригінала.
@@ -48596,6 +48847,11 @@ export interface components {
             /** @description `false` — шаблон архівований: для нових документів не пропонується,
              *             наявні працюють далі. */
             isActive: boolean;
+            /**
+             * Format: int32
+             * @description ✎ P-1129-ACCESS (AC-7): ліміт документів шаблону на проєкт (на рік); `null` — без ліміту.
+             */
+            maxDocumentsPerProject?: null | number;
             /** @description Назва мовами каталогу. */
             nameL10n: components["schemas"]["LocalizedText"];
             /**

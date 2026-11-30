@@ -45,6 +45,19 @@ public sealed class TableDiscussionState
     /// <summary>Коли написано останнє живе повідомлення (UTC); <c>null</c> — живих немає.</summary>
     public DateTime? LastMessageAt { get; private set; }
 
+    /// <summary>
+    /// ✎ P-1129-ACCESS (порція 6): початковий стан зведення чату, чиї повідомлення вже є (код таблиці став неоднозначним).
+    /// </summary>
+    /// <param name="liveCount">Живих повідомлень.</param>
+    /// <param name="lastMessageId">Найбільший ідентифікатор.</param>
+    /// <param name="lastAt">Час останнього живого.</param>
+    public void StartFrom(int liveCount, long lastMessageId, DateTime? lastAt)
+    {
+        MessageCount = liveCount;
+        LastMessageId = lastMessageId;
+        LastMessageAt = lastAt;
+    }
+
     /// <summary>Нове повідомлення.</summary>
     public void OnPosted(long messageId, DateTime at)
     {

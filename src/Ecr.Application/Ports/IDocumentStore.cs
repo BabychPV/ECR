@@ -168,6 +168,26 @@ namespace Ecr.Application.Ports;
 /// проєкті «рік · об'єкт» документи різних шаблонів. <c>null</c> — документ без шаблону (до ремонту 99-epilogue).
 /// Метадані шаблону не секрет — звуження читача не знімає.
 /// </param>
+/// <param name="DocumentAccessMode">
+/// ✎ P-1129-ACCESS (порція 4): режим доступу проєкту документа (<c>Legacy</c> | <c>OwnerScoped</c>) — рядком, як
+/// <paramref name="PeriodKind"/>. Лише картка (<c>GET /documents/{id}</c>); перелік — <c>null</c>.
+/// </param>
+/// <param name="MyAccess">
+/// ✎ P-1129-ACCESS: за що читач бачить документ — <c>Owner</c>, <c>ViewAll</c>, <c>Participant</c> (передачі) або <c>Role</c>
+/// (Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка.
+/// </param>
+/// <param name="CanReviewEditAccess">
+/// ✎ P-1129-ACCESS: погоджувати й повертати надіслане за передачами — рішення СЕРВЕРА (власник або суперкористувач; та
+/// сама функція, що в <c>validate</c>/<c>return</c>). Лише картка.
+/// </param>
+/// <param name="CanApproveSheets">
+/// ✎ P-1129-ACCESS: режим власника — чи затверджує й повертає аркуші цей читач (власник або суперкористувач погодження);
+/// Legacy — <c>null</c>: рішення за маршрутом і рівнем, як доти. Лише картка.
+/// </param>
+/// <param name="CanDelete">
+/// ✎ P-1129-ACCESS: чи показувати «Видалити» — рішення СЕРВЕРА за правом (власник з <c>Document.Create</c> чи носій
+/// <c>Document.Delete</c>); стан документа перевіряє сама дія. Лише картка.
+/// </param>
 public sealed record DocumentSummary(
     long Id,
     int ProjectId,
@@ -203,7 +223,12 @@ public sealed record DocumentSummary(
     bool? CanLockRows = null,
     string? ProjectStatus = null,
     IReadOnlyList<int>? SourceChangedPeriods = null,
-    string? TemplateCode = null);
+    string? TemplateCode = null,
+    string? DocumentAccessMode = null,
+    string? MyAccess = null,
+    bool? CanReviewEditAccess = null,
+    bool? CanApproveSheets = null,
+    bool? CanDelete = null);
 
 /// <summary>
 /// ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа

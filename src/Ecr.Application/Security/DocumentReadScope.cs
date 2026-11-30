@@ -312,6 +312,48 @@ public sealed class DocumentReadScope
     public int? SheetDefIdOfTableCode(string tableCode)
         => TableIdsOf(tableCode) is [var id] && _sheetOfTable.TryGetValue(id, out var sheetDefId) ? sheetDefId : null;
 
+    /// <summary>
+    /// ✎ P-1129-ACCESS (порція 6): коди аркушів, у яких є таблиця з цим кодом (перший — поточної версії); порожньо — коду
+    /// немає; більше одного — код неоднозначний і чат адресується парою «аркуш, таблиця».
+    /// </summary>
+    /// <param name="tableCode">Код таблиці.</param>
+    public IReadOnlyList<string> SheetCodesOfTableCode(string tableCode)
+        => TableIdsOf(tableCode) is { } ids
+            ? [.. ids.Select(id => _sheetCodes[_sheetOfTable[id]]).Distinct(StringComparer.Ordinal)]
+            : [];
+
+    /// <summary>✎ Порція 6: аркуш шаблону таблиці з цим кодом САМЕ в цьому аркуші; <c>null</c> — такої пари немає.</summary>
+    /// <param name="tableCode">Код таблиці.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    public int? SheetDefIdOfTableCode(string tableCode, string sheetCode)
+        => TableIdIn(tableCode, sheetCode) is { } id ? _sheetOfTable[id] : null;
+
+    /// <summary>✎ Порція 6: чи бачить профіль таблицю з кодом САМЕ в цьому аркуші (без періоду).</summary>
+    /// <param name="tableCode">Код таблиці.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    public bool CanReadTableCode(string tableCode, string sheetCode)
+        => TableIdIn(tableCode, sheetCode) is { } id && CanReadTable(id);
+
+    /// <summary>✎ Порція 6: те саме в періоді (роль чи надання, звужені періодами).</summary>
+    /// <param name="tableCode">Код таблиці.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    /// <param name="period">Період.</param>
+    public bool CanReadTableCodeIn(string tableCode, string sheetCode, PeriodKey period)
+        => TableIdIn(tableCode, sheetCode) is { } id && CanReadTableIn(id, period);
+
+    private int? TableIdIn(string tableCode, string sheetCode)
+    {
+        foreach (var id in TableIdsOf(tableCode) ?? [])
+        {
+            if (string.Equals(_sheetCodes[_sheetOfTable[id]], sheetCode, StringComparison.Ordinal))
+            {
+                return id;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Чи знає знімок таблицю з таким кодом (видима вона чи ні).</summary>
     /// <param name="tableCode">Код таблиці.</param>
     public bool KnowsTableCode(string tableCode) => TableIdsOf(tableCode) is not null;
@@ -322,7 +364,7 @@ public sealed class DocumentReadScope
     /// </summary>
     /// <param name="tableCode">Код таблиці.</param>
     /// <param name="period">Період.</param>
-    /// <remarks>⛔ AC-2: неоднозначний код — лише коли кожна таблиця з ним читається в періоді (як <see cref="CanReadTableCode"/>).</remarks>
+    /// <remarks>⛔ AC-2: неоднозначний код — лише коли кожна таблиця з ним читається в періоді (як <see cref="CanReadTableCode(string)"/>).</remarks>
     public bool CanReadTableCodeIn(string tableCode, PeriodKey period)
     {
         if (TableIdsOf(tableCode) is not { } ids)

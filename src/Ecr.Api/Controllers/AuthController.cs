@@ -176,7 +176,8 @@ public sealed class AuthController(
             view.SimulatedForUserId,
             view.SimulatedForUserName,
             view.SimulationSessionId,
-            await idleTimeout.GetMinutesAsync(ct).ConfigureAwait(false)));
+            await idleTimeout.GetMinutesAsync(ct).ConfigureAwait(false),
+            view.OwnsDocumentsIn));
     }
 
     /// <summary>
@@ -283,6 +284,7 @@ public sealed record LocalLoginRequest(string UserName, string Password);
 /// <param name="SimulatedForUserId">Кого симулюють; <c>null</c> — не симуляція.</param>
 /// <param name="SimulatedForUserName">Ім'я того, кого симулюють, — для банера «Viewing as …» (V-06).</param>
 /// <param name="SimulationSessionId">Сеанс симуляції цього входу — щоб завершити його з будь-якої вкладки.</param>
+/// <param name="OwnsDocumentsIn">P-1129-ACCESS: owner-mode projects where the user sees only own documents (role on the project, no Document.ViewAll).</param>
 /// <param name="IdleTimeoutMinutes">Вихід після стількох хвилин без дій (D-471); попередження — за хвилину. <c>/me</c> заповнює завжди.</param>
 public sealed record CurrentUserDto(
     int UserId,
@@ -296,4 +298,5 @@ public sealed record CurrentUserDto(
     int? SimulatedForUserId,
     string? SimulatedForUserName = null,
     long? SimulationSessionId = null,
-    int? IdleTimeoutMinutes = null);
+    int? IdleTimeoutMinutes = null,
+    IReadOnlyList<int>? OwnsDocumentsIn = null);

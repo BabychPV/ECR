@@ -848,6 +848,21 @@ public sealed class GetDocumentHandler(
         {
             CanManageEditAccess = EditAssignments.EditAssignmentAccess.CanManage(
                 profile, document.ProjectId, document.OwnerUserId ?? 0, document.ProjectIsReadOnly),
+
+            // ✎ P-1129-ACCESS (порція 4): рішення сервера про доступ — клієнт їх показує, а не рахує.
+            DocumentAccessMode = (profile.IsOwnerScoped(document.ProjectId)
+                ? Domain.Enums.DocumentAccessMode.OwnerScoped
+                : Domain.Enums.DocumentAccessMode.Legacy).ToString(),
+            MyAccess = AccessBasis(profile, document.ProjectId, document.OwnerUserId),
+            CanReviewEditAccess = EditAssignments.EditAssignmentAccess.CanReview(
+                profile, document.ProjectId, document.OwnerUserId ?? 0, document.ProjectIsReadOnly),
+            CanApproveSheets = !profile.IsOwnerScoped(document.ProjectId)
+                ? null
+                : !profile.IsSimulation && !document.ProjectIsReadOnly && !profile.DeniesProject(document.ProjectId)
+                  && ((document.OwnerUserId == profile.UserId && profile.MayOwnDocumentsIn(document.ProjectId))
+                      || profile.ApprovesAnyIn(document.ProjectId)),
+            CanDelete = !document.ProjectIsReadOnly
+                && MayDelete(profile, document.ProjectId, document.OwnerUserId),
         };
 
         // ✎ B143 (D-538): «можна блокувати рядки» — лише картка з періодом (решта споживачів обробника не платять). Документ
@@ -910,4 +925,25 @@ public sealed class GetDocumentHandler(
 
         return result with { StepApproverNames = names, StepApproverNamesTruncated = truncated };
     }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS: чи дозволяє видалення ПРАВО (без стану документа) — ті самі умови, що в
+    /// <see cref="DeleteDocumentHandler"/>: рівень за правилом власника і <c>Document.Delete</c>, або власник режиму
+    /// власника з <c>Document.Create</c>.
+    /// </summary>
+    private static bool MayDelete(AccessProfile profile, int projectId, int? ownerUserId)
+        => !profile.IsSimulation
+           && profile.ProjectLevelForDocument(projectId, ownerUserId) >= GrantLevel.Write
+           && (PermissionCheck.IsGrantedIn(profile, DeleteDocumentHandler.Permission, projectId)
+               || (profile.IsOwnerScoped(projectId)
+                   && ownerUserId == profile.UserId
+                   && PermissionCheck.IsGrantedIn(profile, DeleteDocumentHandler.CreatePermission, projectId)));
+
+    /// <summary>✎ P-1129-ACCESS: за що читач бачить документ (<c>DocumentSummary.MyAccess</c>); документ уже видимий.</summary>
+    private static string AccessBasis(AccessProfile profile, int projectId, int? ownerUserId)
+        => !profile.IsOwnerScoped(projectId)
+            ? (profile.SeesDocumentsOf(projectId) ? "Role" : "Participant")
+            : ownerUserId == profile.UserId && profile.MayOwnDocumentsIn(projectId)
+                ? "Owner"
+                : profile.SeesDocumentsOf(projectId) ? "ViewAll" : "Participant";
 }

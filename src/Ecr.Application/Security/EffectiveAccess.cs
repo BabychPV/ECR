@@ -62,6 +62,12 @@ public sealed record EffectiveAccessContribution(
 /// тож заборона такого призначення в періоді не знижує показаний рівень — фактичний може бути НИЖЧИМ за показаний
 /// (грант за періодом, навпаки, у розріз не потрапляє).
 /// </param>
+/// <param name="DocumentAccessMode">
+/// ✎ P-1129-ACCESS: режим доступу проєкту, у якому дивляться (<c>Legacy</c> | <c>OwnerScoped</c>); довідник — <c>null</c>.
+/// У <c>OwnerScoped</c> показаний рівень діє лише у ВЛАСНИХ документах людини, якщо <paramref name="SeesAllDocuments"/> = false.
+/// </param>
+/// <param name="SeesAllDocuments">Бачить усі документи проєкту (у режимі власника — <c>Document.ViewAll</c>); довідник — <c>null</c>.</param>
+/// <param name="ApprovesAnyDocument">Погоджує дані будь-якого документа (<c>ApproveAny</c> ∧ <c>ViewAll</c>); довідник — <c>null</c>.</param>
 public sealed record EffectiveAccessView(
     int UserId,
     string UserName,
@@ -73,7 +79,10 @@ public sealed record EffectiveAccessView(
     IReadOnlyList<EffectiveAccessContribution> Contributions,
     string? Caveat = null,
     int? ProjectId = null,
-    bool LevelMayExceedActual = false)
+    bool LevelMayExceedActual = false,
+    string? DocumentAccessMode = null,
+    bool? SeesAllDocuments = null,
+    bool? ApprovesAnyDocument = null)
 {
     /// <summary>Значення <see cref="Caveat"/>: рівень без стану документа й без звужень за періодом.</summary>
     public const string DocumentStateNotConsidered = "DocumentStateNotConsidered";
@@ -196,8 +205,16 @@ public sealed class GetEffectiveAccessHandler(
             denied,
             denied ? "ExplicitDeny" : level == GrantLevel.None ? "NoGrant" : null,
             own,
-            contributions);
+            contributions,
+            DocumentAccessMode: kind == ResourceKind.Project ? ModeOf(profile, resourceId) : null,
+            SeesAllDocuments: kind == ResourceKind.Project ? profile.SeesDocumentsOf(resourceId) : null,
+            ApprovesAnyDocument: kind == ResourceKind.Project ? profile.ApprovesAnyIn(resourceId) : null);
     }
+
+    /// <summary>✎ P-1129-ACCESS: режим проєкту з профілю людини (тим самим, з яким приймаються рішення).</summary>
+    private static string ModeOf(AccessProfile profile, int projectId)
+        => (profile.IsOwnerScoped(projectId) ? Domain.Enums.DocumentAccessMode.OwnerScoped : Domain.Enums.DocumentAccessMode.Legacy)
+            .ToString();
 
     /// <summary>Аркуш, таблиця, колонка: ланцюжок предків у проєкті, рівень — <see cref="EditRules.Effective"/>.</summary>
     private async Task<EffectiveAccessView> HandleTemplateResourceAsync(
@@ -343,7 +360,10 @@ public sealed class GetEffectiveAccessHandler(
                 .Select(c => c.Row)],
             EffectiveAccessView.DocumentStateNotConsidered,
             project,
-            contributions.Any(c => c.Row.Scope == "Narrowed"));
+            contributions.Any(c => c.Row.Scope == "Narrowed"),
+            ModeOf(profile, project),
+            profile.SeesDocumentsOf(project),
+            profile.ApprovesAnyIn(project));
     }
 
     /// <summary>Заборона на ключ: ролі без області, ролі з областю проєкту, звужені шари, що діють на аркуш.</summary>

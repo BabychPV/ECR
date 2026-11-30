@@ -177,6 +177,7 @@ public static class DependencyInjection
         services.AddScoped<Registries.Deletion.RegistryDeletionHandler>(); // ✎ 29.11: архів і видалення довідника (Registry.Delete)
         services.AddScoped<Documents.PurgeDocumentHandler>(); // ✎ 29.11: видалення документа з даними (Project.DeleteWithData)
         services.AddScoped<Projects.ChangeProjectTimeZoneHandler>();
+        services.AddScoped<Projects.ChangeDocumentAccessModeHandler>(); // P-1129-ACCESS (порція 4)
 
         // Документи і комірки (модуль 1.8)
         services.AddScoped<CreateDocumentHandler>();
@@ -318,6 +319,7 @@ public static class DependencyInjection
         services.AddScoped<Documents.EditAssignments.UpsertEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.DeleteEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.FillEditAssignmentHandler>();
+        services.AddScoped<Documents.EditAssignments.RecallEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.ValidateEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.ReturnEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.ListEditAssignmentCandidatesHandler>();
