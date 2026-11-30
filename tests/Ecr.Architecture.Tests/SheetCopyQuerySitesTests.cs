@@ -59,7 +59,7 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] =
-            "огляд b11 №3: обраний документ-джерело зв'язки за рік — лише екземпляри оригіналу (SheetCopyId = NULL), як DocumentSourceBindingStore",
+            "огляд b11 №3: обраний документ-джерело зв'язки за рік — лише екземпляри оригіналу (SheetCopyId = NULL), як DocumentSourceStore",
         ["src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs"] =
             "P-1123-18: лише факт ЗАТВЕРДЖЕНОГО стану в періоді — оригінал чи будь-яка копія однаково знімає період із прибирання",
         ["src/Ecr.Infrastructure/Jobs/OpenedPeriodRecalculation.cs"] =
@@ -78,11 +78,11 @@ public sealed partial class SheetCopyQuerySitesTests
 
         ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] =
             "hse400-direct-ref P1: чи є в проєкті документ шаблону-джерела за рік — екземпляри оригіналу (SheetCopyId == null), як у читачі складу",
-        ["src/Ecr.Infrastructure/Persistence/Hse400CompositionSnapshotLoader.cs"] =
+        ["src/Ecr.Infrastructure/Persistence/Hse400CompositionReader.cs"] =
             "HSE400: склад газу для Land — лише екземпляри оригіналу (SheetCopyId == null); копії аркуша складу не дають",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceGate.cs"] =
             "B80: ворота «лише затверджене» — стан оригіналу аркуша (ApprovalState.SheetCopyId == null), як у завантажувачі складу",
-        ["src/Ecr.Infrastructure/Persistence/DocumentSourceBindingStore.cs"] =
+        ["src/Ecr.Infrastructure/Persistence/DocumentSourceStore.cs"] =
             "B80: обраний документ-джерело року — екземпляри оригіналу (SheetCopyId == null), як у завантажувачі складу",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.cs"] =
             "B80 N4: затвердження місяця споживача — стани оригіналів аркушів (ApprovalState.SheetCopyId == null); копії не враховуються",

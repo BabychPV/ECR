@@ -45,7 +45,7 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
 
         // Блокування рядка серіалізує два перемикання одного джерела.
         var locked = await db.Database
-            .SqlQuery<int>($"SELECT t.Id AS Value FROM cfg.Template AS t WITH (UPDLOCK, ROWLOCK) WHERE t.Id = {templateId}")
+            .SqlQueryRaw<int>("SELECT t.Id AS Value FROM cfg.Template AS t WITH (UPDLOCK, ROWLOCK) WHERE t.Id = {0}", templateId)
             .ToListAsync(ct).ConfigureAwait(false);
         if (locked.Count == 0)
         {
