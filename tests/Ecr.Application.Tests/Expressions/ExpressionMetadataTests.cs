@@ -1,4 +1,4 @@
-using Ecr.Application.Common;
+﻿using Ecr.Application.Common;
 using Ecr.Application.Expressions;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Calculations;
@@ -59,7 +59,9 @@ public sealed class ExpressionMetadataTests(SqlServerFixture sql)
         // (RT-20a, D-159; 02b «Функції довідників»).
         // 2026-09-28: двадцять, агрегати REGSUM/REGAVG/REGMIN/REGMAX/REGCOUNT (RT-20b).
         // 2026-11-09: двадцять одна, SHEETNAME — назва екземпляра аркуша (копії «<Назва> N»).
-        Assert.Equal(21, result.Functions.Count);
+        // ✎ 2026-11-30 (hse400-direct-ref P1): двадцять дві, DOCVALUE — значення документа-джерела свого проєкту.
+        Assert.Equal(22, result.Functions.Count);
+        Assert.Contains(result.Functions, f => f.Name == "DOCVALUE" && f.MinArgs == 3 && f.MaxArgs == 3);
         Assert.Contains(result.Functions, f => f.Name == "SHEETNAME" && f.MaxArgs == 0 && f.ResultType == "Text");
         Assert.Contains(result.Functions, f => f.Name == "CONVERT");
         Assert.Contains(result.Functions, f => f.Name == "REGFIELD");
@@ -96,7 +98,8 @@ public sealed class ExpressionMetadataTests(SqlServerFixture sql)
         // SUBSTANCE_APPLICABLE (2026-10-13), з RT-20a REGFIND, REGONE, REGFIELD і з RT-20b REGSUM,
         // REGAVG, REGMIN, REGMAX, REGCOUNT (функції довідників, ярус Extension).
         // ✎ 2026-11-11 (AN-165): +CONTAINS — 15 розширень.
-        Assert.Equal(37, result.Functions.Count);
+        // ✎ 2026-11-30 (hse400-direct-ref P1): +DOCVALUE — 16 розширень.
+        Assert.Equal(38, result.Functions.Count);
         Assert.Equal(22, result.Functions.Count(f => f.Tier == "Core"));
 
         Assert.Contains(result.Functions, f => f.Name == "SUBSTANCE");
@@ -137,7 +140,9 @@ public sealed class ExpressionMetadataTests(SqlServerFixture sql)
 
         // ✎ D-426: 22 ядра + 10 функцій довідників/речовини (REG*, CURRENT_SUBSTANCE, SUBSTANCE_APPLICABLE).
         // ✎ 2026-11-11 (AN-165): +CONTAINS (гілка чинного ECW_C11_01) — 11.
-        Assert.Equal(33, legacy.Functions.Count);
+        // ✎ 2026-11-30 (hse400-direct-ref P1): +DOCVALUE (заміна REGFIND складу в тих самих Legacy-версіях) — 12.
+        Assert.Equal(34, legacy.Functions.Count);
+        Assert.Contains(legacy.Functions, f => f.Name == "DOCVALUE");
         Assert.Contains(legacy.Functions, f => f.Name == "CONTAINS");
         Assert.Equal(22, legacy.Functions.Count(f => f.Tier == "Core"));
         Assert.DoesNotContain(legacy.Functions, f => f.Name == "CONVERT");
@@ -152,7 +157,7 @@ public sealed class ExpressionMetadataTests(SqlServerFixture sql)
         var strict = await Handler(db)
             .HandleAsync(ExpressionDialect.Methodology, null, strictVersion.VersionId, CancellationToken.None);
 
-        Assert.Equal(37, strict.Functions.Count);
+        Assert.Equal(38, strict.Functions.Count);
         Assert.Contains(legacy.Functions, f => f.Name == "REGFIND");
         Assert.Contains(legacy.Functions, f => f.Name == "REGSUM");
         Assert.Equal("Extension", Assert.Single(strict.Functions, f => f.Name == "Ln").Tier);
@@ -273,7 +278,28 @@ public sealed class ExpressionMetadataTests(SqlServerFixture sql)
 
     // ─────────────────────────────────────────────────────────────────────────
 
-    private GetExpressionMetadataHandler Handler(EcrDbContext db)
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "hse400-direct-ref-AC-5")]
+    public async Task Шаблони_джерела_DOCVALUE_приходять_у_метаданих_для_вибору_в_редакторі()
+    {
+        // ✎ hse400-direct-ref P1 (AC-5): вибір шаблон -> таблиця -> рядок у редакторі — з метаданих сервера.
+        await using var db = Context();
+        var sources = new FakeSourceDocumentValues();
+        sources.Templates.Add(new Ecr.Expressions.Binding.SourceTemplateShape(
+            "HSE400", [new Ecr.Expressions.Binding.SourceTableShape("FG_Internal", ["Density20", "H2S_V2"])]));
+
+        var result = await Handler(db, sources).HandleAsync(ExpressionDialect.Template, null, null, CancellationToken.None);
+        var without = await Handler(db).HandleAsync(ExpressionDialect.Template, null, null, CancellationToken.None);
+
+        var template = Assert.Single(result.Sources);
+        Assert.Equal("HSE400", template.Code);
+        Assert.Equal(["Density20", "H2S_V2"], Assert.Single(template.Tables).Rows);
+        Assert.Empty(without.Sources);
+    }
+
+    private GetExpressionMetadataHandler Handler(EcrDbContext db, Ecr.Application.Ports.ISourceDocumentValues? sources = null)
     {
         _user.UserId.Returns(9);
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
@@ -285,7 +311,8 @@ public sealed class ExpressionMetadataTests(SqlServerFixture sql)
             new MethodologyStore(db),
             new UnitCatalog(db),
             _access,
-            _user);
+            _user,
+            sources);
     }
 
     private EcrDbContext Context()
