@@ -135,8 +135,19 @@ public sealed class ScriptAuthoringRateLimitTests(SqlServerFixture sql)
         Assert.Equal(ScriptRunGate.DetailKey, refused.Details!["messageKey"]);
 
         // Місце в черзі звільнено: наступний знову стає в чергу й дочікується, щойно перший вийде.
+        // ✎ flaky-script-rate-limit: лімітер повертає місце скасованого запису черги ТРОХИ ПІЗНІШЕ за саму відмову (скасування
+        // завершує завдання раніше, ніж зменшується лічильник черги), тож негайна друга спроба на навантаженому раннері могла
+        // вперто отримати «черга повна» й завершитися відразу. Повторюємо спробу без жодного очікування часу воріт — доки
+        // запис не стане в чергу; межа повторів — кількість спроб, а не секунди.
         var queued = gate.EnterAsync(CancellationToken.None);
-        Assert.False(queued.IsCompleted);
+        for (var attempt = 0; attempt < 100_000 && queued.IsCompleted; attempt++)
+        {
+            await Assert.ThrowsAsync<BusinessRuleException>(() => queued);
+            await Task.Yield();
+            queued = gate.EnterAsync(CancellationToken.None);
+        }
+
+        Assert.False(queued.IsCompleted, "місце в черзі так і не звільнилося після відмови за межею очікування");
         running.Dispose();
         using (var next = await queued)
         {
