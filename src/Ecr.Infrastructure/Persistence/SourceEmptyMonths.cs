@@ -34,7 +34,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// </remarks>
 /// <param name="db">Контекст.</param>
-/// <param name="readOverride">Перекриття біта читання з документа (тести); <c>null</c> — налаштування джерела.</param>
 /// <param name="graph">Граф залежностей документів.</param>
 /// <param name="results">Результати прогонів (розрахункові рядки джерела).</param>
 /// <param name="cache">Кеш складу; <c>null</c> — без кешу.</param>
@@ -43,7 +42,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="mentions">b25: кеш формул версій, що читають склад; <c>null</c> — без кешу.</param>
 public sealed partial class SourceEmptyMonths(
     EcrDbContext db,
-    bool? readOverride,
     IDependencyGraphProvider graph,
     ICalculationResultStore results,
     Hse400CompositionCache? cache,
@@ -69,7 +67,7 @@ public sealed partial class SourceEmptyMonths(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
-        if (readOverride == false || periodKeys.Count == 0
+        if (periodKeys.Count == 0
             || (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies.Count == 0)
         {
             return [];

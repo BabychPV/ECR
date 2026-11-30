@@ -37,7 +37,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class RegistryDeletionApiTests(SqlServerFixture sql)
+public sealed partial class RegistryDeletionApiTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Reg-Delete-2026!";
 
@@ -502,7 +502,7 @@ public sealed class RegistryDeletionApiTests(SqlServerFixture sql)
             "arc.CalculationResult.SubstanceEntryId", "arc.CalculationStep.SubstanceEntryId", "arc.CellPermitPart.RegistryEntryId",
             "arc.CellValue.ValueRegistryEntryId", "calc.CalculationResult.SubstanceEntryId", "calc.CalculationStep.SubstanceEntryId",
             "calc.MethodologyConstant.SubstanceEntryId", "calc.MethodologySubstance.SubstanceEntryId", "cfg.ColumnDef.LookupRegistryDefId",
-            "cfg.DocumentSourceBinding.RegistryDefId", "cfg.HeaderFieldDef.LookupRegistryDefId", "cfg.PermitFieldMeta.ListRegistryDefId",
+            "cfg.HeaderFieldDef.LookupRegistryDefId", "cfg.PermitFieldMeta.ListRegistryDefId",
             "cfg.PermitFieldMeta.RegistryFieldDefId", "cfg.PermitGroup.RegistryDefId", "cfg.PermitTypeDef.HeaderRegistryDefId",
             "cfg.PermitTypeTable.RegistryDefId", "cfg.RegistryDefinitionDraft.RegistryDefId", "cfg.RegistryFieldDef.LevelId",
             "cfg.RegistryFieldDef.RefRegistryDefId", "cfg.RegistryFieldDef.RegistryDefId", "cfg.RegistryImportProfile.RegistryDefId",

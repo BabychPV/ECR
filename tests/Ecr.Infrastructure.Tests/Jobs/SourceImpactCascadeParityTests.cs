@@ -149,6 +149,11 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
         var world = new SourceDependencyWorld(Sql);
         var (registryId, code) = world.Link();
         var source = await YearlySourceAsync();
+        await using (var streamDb = Sql.CreateContext())
+        {
+            await StreamAsync(streamDb, source);
+        }
+
         var consumer = await world.DocumentAsync([1, 2, 3], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId, state);
         await using (var policyDb = Sql.CreateContext())
@@ -166,6 +171,7 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
             db.FormulaDefs.Add(formula);
             await db.SaveChangesAsync();
             db.FormulaDependencies.Add(FormulaDependency.ForFormula(formula.Id, 0, source.TableDefId, "R1", source.MonthColumnDefIds[3], null, null, 0));
+            await db.SaveChangesAsync();
         }
 
         if (crossMonth)
@@ -173,7 +179,6 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
             await CrossMonthAsync(db, consumer);
         }
 
-        await StreamAsync(db, source);
         if (approveFebruary)
         {
             await world.SetSheetAsync(consumer, 2, DocumentStatus.Approved);

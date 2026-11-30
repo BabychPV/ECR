@@ -52,7 +52,7 @@ public sealed class DocumentSourceIssuesQueryCountTests(SqlServerFixture sql)
         var world = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.ApprovedOnly);
 
         await using var db = sql.CreateContext();
-        var issues = await new DocumentSourceMonthGate(db, readOverride: null, DependencyGraphTestKit.Provider(db))
+        var issues = await new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db))
             .ListSourceIssuesAsync(
                 world.Land.DocumentId, [.. Enumerable.Range(1, 12).Select(m => (Year * 100) + m)], CancellationToken.None);
 
@@ -66,7 +66,7 @@ public sealed class DocumentSourceIssuesQueryCountTests(SqlServerFixture sql)
     {
         var counter = new DbCommandCounter();
         await using var db = sql.CreateContext(counter);
-        var issues = new DocumentSourceIssues(db, readOverride: null, DependencyGraphTestKit.Provider(db));
+        var issues = new DocumentSourceIssues(db, DependencyGraphTestKit.Provider(db));
         counter.Tally.Reset();
         await issues.ListAsync(documentId, periods, CancellationToken.None);
         return counter.Tally.Snapshot();

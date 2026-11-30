@@ -1,4 +1,4 @@
-﻿// tests/Ecr.Infrastructure.Tests/Persistence/Hse400DocumentReaderTests.cs
+// tests/Ecr.Infrastructure.Tests/Persistence/Hse400DocumentReaderTests.cs
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Calculations;
@@ -31,7 +31,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "hse400-direct-ref")]
-public sealed class Hse400DocumentReaderTests(SqlServerFixture sql)
+public sealed partial class Hse400DocumentReaderTests(SqlServerFixture sql)
 {
     private const int Year = 2096;
     private const int Month = 10;
@@ -117,7 +117,7 @@ public sealed class Hse400DocumentReaderTests(SqlServerFixture sql)
 
         await db.SaveChangesAsync();
 
-        var gate = new DocumentSourceMonthGate(db, readOverride: false, Substitute.For<IDependencyGraphProvider>());
+        var gate = new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db));
 
         var blocked = await gate.FindUnapprovedSourceMonthAsync(s.DocumentWithout, PeriodKeyValue, CancellationToken.None);
         Assert.NotNull(blocked);
@@ -153,6 +153,68 @@ public sealed class Hse400DocumentReaderTests(SqlServerFixture sql)
         var table = Assert.Single(shape.Tables);
         Assert.Equal(Stream, table.Code);
         Assert.True(table.HasRow(RowKeyValue));
+    }
+
+    /// <summary>
+    /// direct-ref-2 AC-3: за <c>ApprovedOnly</c> шаблону-джерела <c>DOCVALUE</c> бачить лише затверджені місяці — і крізь кеш,
+    /// наповнений за <c>Any</c>; рік документа лишається (порожній, а не «немає документа»).
+    /// </summary>
+    /// <remarks>Мутація: <c>approvedOnly = false</c> у <c>Hse400DocumentReader.GetAsync</c> — червоний.</remarks>
+    [Fact]
+    [Trait("Requirement", "direct-ref-2-AC-3")]
+    public async Task ApprovedOnly_читає_лише_затверджені_місяці()
+    {
+        var s = await ArrangeAsync();
+        var cache = new Hse400CompositionCache();
+        Assert.Equal(0.81m, Single(await ReadAsync(s, s.ProjectA, cache)));
+
+        await using (var db = sql.CreateContext())
+        {
+            await db.Templates.Where(t => t.Code == s.TemplateCode)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.SourceState, DocumentSourceState.ApprovedOnly));
+        }
+
+        var draft = await ReadAsync(s, s.ProjectA, cache);
+        Assert.DoesNotContain(draft?.Values ?? [], v => v.Row == RowKeyValue);
+
+        await using (var db = sql.CreateContext())
+        {
+            var sheet = await db.SheetDefs.Where(x => x.TemplateVersionId == s.TemplateVersionId).Select(x => x.Id).FirstAsync();
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(s.DocumentA, sheet, PeriodKeyValue);
+            state.Submit(userId: 5, DateTime.UtcNow);
+            state.Approve(userId: 6, DateTime.UtcNow);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(0.81m, Single(await ReadAsync(s, s.ProjectA, cache)));
+        var other = await ReadAsync(s, s.ProjectB, cache);
+        Assert.DoesNotContain(other?.Values ?? [], v => v.Row == RowKeyValue);
+    }
+
+    /// <summary>direct-ref-2 AC-4 (AC-20): «один документ на проєкт» без жодної таблиці-потоку — не джерело <c>DOCVALUE</c>.</summary>
+    /// <remarks>Мутація: <c>own.Count &gt; 0</c> → <c>true</c> — червоний.</remarks>
+    [Fact]
+    [Trait("Requirement", "direct-ref-2-AC-4")]
+    public async Task Шаблон_без_таблиць_потоків_не_джерело()
+    {
+        var s = await ArrangeAsync();
+        var plain = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(PeriodKeyValue, columnCount: 1, rowCount: 1);
+        await using var db = sql.CreateContext();
+        var plainCode = await db.Templates.Where(t => t.Id == plain.TemplateId).Select(t => t.Code).SingleAsync();
+        await db.Templates.Where(t => t.Code == s.TemplateCode || t.Code == plainCode)
+            .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true));
+        await db.TemplateVersions.Where(v => v.Id == s.TemplateVersionId || v.Id == plain.TemplateVersionId)
+            .ExecuteUpdateAsync(x => x
+                .SetProperty(v => v.Status, TemplateVersionStatus.Published)
+                .SetProperty(v => v.PublishedAt, DateTime.UtcNow)
+                .SetProperty(v => v.PublishedByUserId, 1));
+
+        var shapes = await Reader(db).ListSourceTemplatesAsync(CancellationToken.None);
+
+        Assert.Contains(shapes, t => t.Code == s.TemplateCode);
+        Assert.DoesNotContain(shapes, t => t.Code == plainCode);
+        Assert.All(shapes, t => Assert.NotEmpty(t.Tables));
     }
 
     // ───────────────────────────── допоміжне ─────────────────────────────
