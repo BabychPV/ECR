@@ -472,6 +472,7 @@ public sealed class DocumentConcurrencyScenarios(SqlServerFixture sql)
             });
         Assert.True(createProject.StatusCode == HttpStatusCode.Created, $"{createProject.StatusCode}: {app.ErrorsText}");
         var projectId = (await createProject.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("projectId").GetInt32();
+        await Provisioning.UseLegacyAccessAsync(app, projectId);
 
         await ProjectAndPeriodScenarios.ActivateProjectAsync(admin, projectId);
 

@@ -102,6 +102,7 @@ async function createOwnDocument(request: APIRequestContext): Promise<Seed> {
   const project = await ok<{ projectId: number }>(
     await request.post('/api/v1/projects', {
       data: {
+        documentAccessMode: 'Legacy', // AC-35: a new project starts in owner mode; this world relies on role grants
         code: projectCode,
         nameL10n: { en: `E2E version project ${stamp}` },
         periodKind: 'Monthly',

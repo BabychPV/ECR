@@ -343,6 +343,7 @@ test.describe('Pass2 (людський прохід 07.11)', () => {
     const created = await ok<{ projectId: number }>(
       await page.request.post('/api/v1/projects', {
         data: {
+          documentAccessMode: 'Legacy', // AC-35: a new project starts in owner mode; this world relies on role grants
           code: `E2EPass2Draft${stamp}`,
           nameL10n: { en: `E2E pass2 draft ${stamp}` },
           periodKind: 'Monthly',

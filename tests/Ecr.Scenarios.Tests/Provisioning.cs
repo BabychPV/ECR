@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Scenarios.Tests;
@@ -36,6 +38,21 @@ internal static class Provisioning
 
     private static readonly object Gate = new();
     private static string _bootstrapPassword = InitialBootstrapPassword;
+
+    /// <summary>
+    /// AC-35 (P-1130-ACCESS-ON): новий проєкт починається в режимі власника; сценарії, чиї дійові особи працюють за РОЛЯМИ в
+    /// чужому документі, ставлять Legacy явно. ⚠ Базою, а не PUT режиму: рольовий набір сценарію не має
+    /// <c>Security.ManageRoles</c>, і додавати його означало б змінити сам сценарій.
+    /// </summary>
+    public static async Task UseLegacyAccessAsync(EcrApiFactory app, int projectId)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Ecr.Infrastructure.Persistence.EcrDbContext>();
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+            $"UPDATE doc.Project SET DocumentAccessMode = 0 WHERE Id = {projectId}").ConfigureAwait(true));
+    }
 
     /// <summary>Обліковий запис, готовий діяти в системі: клієнт і його ідентифікатори.</summary>
     /// <param name="Client">Автентифікований клієнт. Застаріває одразу після зміни ролей/грантів (ФВ-6.7) —

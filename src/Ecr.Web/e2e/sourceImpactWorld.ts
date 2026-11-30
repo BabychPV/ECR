@@ -167,6 +167,7 @@ async function createProject(page: Page, code: string, versionId: number): Promi
   const project = await ok<{ projectId: number }>(
     await page.request.post('/api/v1/projects', {
       data: {
+        documentAccessMode: 'Legacy', // AC-35: a new project starts in owner mode; this world relies on role grants
         code,
         nameL10n: { en: code },
         periodKind: 'Monthly',

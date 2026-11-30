@@ -131,6 +131,7 @@ async function arrange(request: APIRequestContext): Promise<Arranged> {
   const project = await ok<{ projectId: number }>(
     await request.post('/api/v1/projects', {
       data: {
+        documentAccessMode: 'Legacy', // AC-35: a new project starts in owner mode; this world relies on role grants
         code: `E2EYrPrj${stamp}`, nameL10n: { en: `E2E year project ${stamp}` }, periodKind: 'Monthly', timeZoneId: 'UTC',
         templateVersionId: version.versionId, periodPolicyId: policy.id, year,
       },
