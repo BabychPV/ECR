@@ -47,6 +47,13 @@ public sealed class DocumentSourceMonthGate(EcrDbContext db, bool? readOverride,
         long documentId, int periodKey, CancellationToken ct)
     {
         // Явне «не читати з документа» — Land читає довідник, джерело не потрібне: жодного запиту.
+        // ✎ hse400-direct-ref P1 (AC-4, P-1130-HSE400-NOSRC): DOCVALUE без документа-джерела в проєкті — блок подання за
+        // будь-якого стану зв'язки (зв'язка для DOCVALUE не потрібна).
+        if (await DirectSourceProjectCheck.FirstMissingAsync(db, documentId, periodKey, ct).ConfigureAwait(false) is { } missing)
+        {
+            return missing;
+        }
+
         if (readOverride == false)
         {
             return null;
@@ -107,8 +114,12 @@ public sealed class DocumentSourceMonthGate(EcrDbContext db, bool? readOverride,
     /// </remarks>
     public async Task<IReadOnlyList<SourceIssueRow>> ListSourceIssuesAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
-        => [.. (await new DocumentSourceIssues(db, readOverride, graph).ListAsync(documentId, periodKeys, ct).ConfigureAwait(false))
-            .Select(f => f.Row)];
+        => [
+            // ✎ hse400-direct-ref P1 (AC-4): «у проєкті немає HSE400» — причина «немає даних» у панелі проблем.
+            .. await DirectSourceProjectCheck.IssuesAsync(db, documentId, periodKeys, ct).ConfigureAwait(false),
+            .. (await new DocumentSourceIssues(db, readOverride, graph).ListAsync(documentId, periodKeys, ct).ConfigureAwait(false))
+                .Select(f => f.Row),
+        ];
 
     /// <inheritdoc />
     /// <remarks>

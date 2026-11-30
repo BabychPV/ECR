@@ -6,8 +6,15 @@ namespace Ecr.Application.Ports;
 /// <param name="SourcePeriodKey">Місяць джерела <c>yyyyMM</c>.</param>
 /// <param name="SourceProjectCode">Код проєкту документа-джерела.</param>
 /// <param name="SourceDocumentKey">Бізнес-ключ документа-джерела.</param>
+/// <param name="SourceProjectMissing">
+/// ✎ hse400-direct-ref P1 (P-1130-HSE400-NOSRC, AC-4): формули документа читають <c>DOCVALUE</c>, а в ПРОЄКТІ документа
+/// за рік немає документа шаблону-джерела — «немає даних», подання й затвердження заблоковано. Тоді
+/// <paramref name="SourceDocumentId"/> = 0, <paramref name="SourceProjectCode"/> — код проєкту СПОЖИВАЧА,
+/// <paramref name="SourceDocumentKey"/> — код шаблону-джерела.
+/// </param>
 public sealed record UnapprovedSourceMonth(
-    long SourceDocumentId, int SourcePeriodKey, string SourceProjectCode, string SourceDocumentKey);
+    long SourceDocumentId, int SourcePeriodKey, string SourceProjectCode, string SourceDocumentKey,
+    bool SourceProjectMissing = false);
 
 /// <summary>
 /// B80 (N2b, R3.1 A3): подання і затвердження аркуша документа-споживача за місяць <c>yyyyMM</c> неможливі, поки

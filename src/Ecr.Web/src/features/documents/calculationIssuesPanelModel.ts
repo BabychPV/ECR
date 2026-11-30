@@ -18,8 +18,11 @@ import { groupRowCount, groupUnmatchedRows } from './unmatchedRowsModel';
  *   (D-425), лише кількістю.
  * - ✎ B80 N4: `sourceNotApproved` / `sourceChanged` / `sourceOther` — місяці джерела HSE400 (`sourceIssues`): не
  *   затверджено, змінено після затвердження цього місяця, інший (невідомий клієнту) вид.
+ * - ✎ hse400-per-project AC-5: `sourceProjectMissing` — у проєкті Land немає HSE400 за рік (`SourceProjectMissing`): даних немає,
+ *   подання заблоковано.
  */
 export type IssueCauseKind =
+  | 'sourceProjectMissing'
   | 'sourceNotApproved'
   | 'sourceChanged'
   | 'sourceOther'
@@ -281,6 +284,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
 
   // ✎ B80 N4: причини джерела — ПЕРШИМИ: вони пояснюють причину `hse400` (складу газу немає, бо місяць не затверджено).
   const order: Record<IssueCauseKind, number> = {
+    sourceProjectMissing: -1,
     sourceNotApproved: 0,
     sourceChanged: 1,
     sourceOther: 2,
@@ -301,6 +305,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
 
 /** Вид причини за `SourceIssueDto.kind`; невідомий вид — загальна причина джерела (новий вид сервера не ламає панель). */
 export function sourceKindOf(kind: string): IssueCauseKind {
+  if (kind === 'SourceProjectMissing') return 'sourceProjectMissing';
   if (kind === 'SourceMonthNotApproved') return 'sourceNotApproved';
   if (kind === 'SourceChangedAfterApproval') return 'sourceChanged';
 

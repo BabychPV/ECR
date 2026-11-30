@@ -551,7 +551,12 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const { cause, sheet } = acc;
     const months = monthsLabel(acc.months);
     const severity: IssueSeverity =
-      cause.kind === 'formula' || cause.kind === 'hse400' || cause.kind === 'sourceNotApproved' || cause.kind === 'blocked' || cause.kind === 'stepError'
+      cause.kind === 'formula' ||
+      cause.kind === 'hse400' ||
+      cause.kind === 'sourceNotApproved' ||
+      cause.kind === 'sourceProjectMissing' ||
+      cause.kind === 'blocked' ||
+      cause.kind === 'stepError'
         ? 'error'
         : 'warning';
     const entries = [...acc.cells.values()].map(({ cell, month }): IssueEntry => {
@@ -761,6 +766,11 @@ function calcText(
   params: { months: string; subjects: string; indicators: string; cause: string; changedData: boolean },
 ): { problem: string; why: string } {
   switch (kind) {
+    case 'sourceProjectMissing':
+      return {
+        problem: t('inspector.issues.calc.sourceProjectMissing.problem', { months: params.months }),
+        why: t('inspector.issues.calc.sourceProjectMissing.why'),
+      };
     case 'sourceNotApproved':
       return { problem: t('inspector.issues.calc.sourceNotApproved.problem', { months: params.months }), why: t('inspector.issues.calc.sourceNotApproved.why') };
     case 'sourceChanged':

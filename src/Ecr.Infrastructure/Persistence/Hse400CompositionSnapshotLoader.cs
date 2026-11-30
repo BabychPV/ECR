@@ -95,8 +95,12 @@ public sealed class Hse400CompositionSnapshotLoader(
     /// <summary>Склад із документів HSE400 (через кеш, якщо він заданий).</summary>
     /// <param name="approvedOnly">Стан-ворота зв'язки: лише затверджені місяці.</param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="projectId">
+    /// ✎ hse400-direct-ref P1 (P-1130-HSE400-PROJ, AC-10): лише документи ЦЬОГО проєкту — фільтр ДО вибору документа року
+    /// (<see cref="Hse400DocumentReader"/>); <c>null</c> — усі проєкти (знімок довідника до P4).
+    /// </param>
     internal async Task<(IReadOnlyList<Hse400CompositionRow> Rows, IReadOnlyCollection<int> Years)> ReadDocumentsAsync(
-        bool approvedOnly, CancellationToken ct)
+        bool approvedOnly, CancellationToken ct, int? projectId = null)
     {
         var allTables = await (
                 from t in db.Templates.AsNoTracking()
@@ -141,6 +145,7 @@ public sealed class Hse400CompositionSnapshotLoader(
                 join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
                 join project in db.Projects.AsNoTracking() on doc.ProjectId equals project.Id
                 where project.Code != Hse400CompositionMapping.GoldProjectCode
+                where projectId == null || doc.ProjectId == projectId
                 select new { i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, Monthly = project.PeriodKind == PeriodKind.Monthly })
             .ToListAsync(ct).ConfigureAwait(false);
         if (instances.Count == 0)
@@ -246,7 +251,7 @@ public sealed class Hse400CompositionSnapshotLoader(
                 monthColumns.Select(c => (c.Id, c.TableDefId, c.Code, (int)c.Month)),
                 currentRuns,
                 approved?.Select(a => (a.DocumentId, a.TableDefId, a.Year, a.Month)) ?? []);
-            if (cache!.TryGet(CacheScope(), fingerprint, out var hit))
+            if (cache!.TryGet(CacheScope(projectId), fingerprint, out var hit))
             {
                 return hit;
             }
@@ -390,7 +395,7 @@ public sealed class Hse400CompositionSnapshotLoader(
         IReadOnlyCollection<int> years = [.. documentByYear.Keys];
         if (cache is not null && fingerprint is not null)
         {
-            cache.Set(CacheScope(), fingerprint, (rows, years));
+            cache.Set(CacheScope(projectId), fingerprint, (rows, years));
         }
 
         return (rows, years);
@@ -456,10 +461,14 @@ public sealed class Hse400CompositionSnapshotLoader(
     /// <summary>Штамп рядків (<c>COUNT</c>, <c>MAX</c> і сума версій) для відбитка кешу.</summary>
     private sealed record RowStamp(long Cnt, byte[]? MaxVersion, decimal? SumVersion);
 
-    /// <summary>Область кешу: сервер + база + шаблон + довідник (інша база чи зв'язка не ділять запису).</summary>
-    private string CacheScope()
+    /// <summary>
+    /// Область кешу: сервер + база + шаблон + довідник (інша база чи зв'язка не ділять запису) + ✎ hse400-direct-ref P1:
+    /// проєкт читача (склад різних проєктів не змішується).
+    /// </summary>
+    private string CacheScope(int? projectId)
     {
         var connection = db.Database.GetDbConnection();
-        return $"{connection.DataSource}|{connection.Database}|{templateCode}|{registryCode}";
+        var who = projectId is { } project ? $"p{project}" : "all";
+        return $"{connection.DataSource}|{connection.Database}|{templateCode}|{registryCode}|{who}";
     }
 }

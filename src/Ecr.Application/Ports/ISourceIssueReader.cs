@@ -54,6 +54,13 @@ public interface ISourceIssueReader
     /// </summary>
     public const string SourceChangedAfterApproval = "SourceChangedAfterApproval";
 
+    /// <summary>
+    /// ✎ hse400-direct-ref P1 (P-1130-HSE400-NOSRC, AC-4; людина 30.11: «Немає даних» з причиною): формули документа
+    /// читають <c>DOCVALUE</c>, а в ПРОЄКТІ документа за рік немає документа шаблону-джерела (HSE400). Даних немає, подання
+    /// й затвердження заблоковано; <see cref="SourceIssueRow.SourceDocumentId"/> = 0, код проєкту — проєкту споживача.
+    /// </summary>
+    public const string SourceProjectMissing = "SourceProjectMissing";
+
     /// <summary>Проблеми джерела для документа за періоди.</summary>
     /// <param name="documentId">Документ-споживач.</param>
     /// <param name="periodKeys">Періоди документа (один — звичайне читання; місяці року — річна розкладка).</param>
