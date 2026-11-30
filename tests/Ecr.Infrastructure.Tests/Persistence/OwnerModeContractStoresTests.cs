@@ -76,6 +76,17 @@ public sealed class OwnerModeContractStoresTests(SqlServerFixture sql)
 
         Assert.Empty(await Busy());
 
+        // Подане (на погодженні) — причина; після відкликання/повернення (стан зник) — знову ні.
+        var submitted = new Ecr.Domain.Entities.Workflow.ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
+        submitted.Submit(userId: 1, now);
+        db.ApprovalStates.Add(submitted);
+        await db.SaveChangesAsync();
+        var sheet = Assert.Single(await Busy());
+        Assert.Equal((AccessModeBusyItem.Submitted, doc.DocumentId), (sheet.Kind, sheet.DocumentId));
+        db.ApprovalStates.Remove(submitted);
+        await db.SaveChangesAsync();
+        Assert.Empty(await Busy());
+
         // Передача власника, не надіслана, — не причина; надіслана — причина; погоджена — знову ні.
         var own = await AssignAsync(db, doc, 1, Owner, performer, now);
         Assert.Empty(await Busy());

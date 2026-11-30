@@ -208,6 +208,32 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
     }
 
     [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-A")]
+    public async Task Відкликати_можна_лише_передачу_на_запис_передача_на_читання_відмовляє_409()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
+        using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);
+        using var executor = await SignedInAsync(app, s.Executor).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+
+        var created = await JsonAsync(
+            await owner.PostAsJsonAsync(
+                Assignments(s),
+                new { slice = new { sheetCode = s.SheetCode }, recipientUserIds = new[] { s.Executor.Id }, isExclusive = false, level = "Read" })
+                .ConfigureAwait(true),
+            HttpStatusCode.OK,
+            app).ConfigureAwait(true);
+        var id = created.GetProperty("id").GetInt64();
+
+        var refusal = await JsonAsync(await executor.PostAsync(Action(s, id, "recall"), null).ConfigureAwait(true), HttpStatusCode.Conflict, app).ConfigureAwait(true);
+        Assert.Equal("err.ECR-DOC-0409.editAssignmentState", refusal.GetProperty("messageKey").GetString());
+    }
+
+    [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "P-1129-ACCESS-SUPER")]
     public async Task Суперкористувач_виконавець_своєї_передачі_в_черзі_погодження_не_бачить()

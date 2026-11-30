@@ -213,6 +213,26 @@ public sealed class OwnerModeListsTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "P-1129-ACCESS-IMPACT")]
+    public async Task Власна_робота_власника_документа_у_режимі_власника_не_йде_в_чергу_валідації_Legacy_йде()
+    {
+        // Власник сам виконавець своєї передачі (MyStatus - не null): сам себе він не валідує (RequireReviewer).
+        var store = Substitute.For<IEditAssignmentManagementStore>();
+        store.ListMineAsync(Me, null, Arg.Any<CancellationToken>()).Returns(
+        [
+            Mine(Own, owner: Me) with { MyStatus = Domain.Enums.EditAssignmentRecipientStatus.Filled },
+        ]);
+        var handler = new Ecr.Application.Documents.EditAssignments.ListMyEditAssignmentsHandler(store, _access, _user, _clock);
+
+        _access.BuildProfileAsync(Me, Arg.Any<CancellationToken>()).Returns(Author(true).Build());
+        Assert.Empty((await handler.HandleAsync(null, null, default)).AwaitingMyValidation);
+
+        _access.BuildProfileAsync(Me, Arg.Any<CancellationToken>()).Returns(Author(false).Build());
+        Assert.Equal([Own], (await handler.HandleAsync(null, null, default)).AwaitingMyValidation.Select(a => a.DocumentId));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1129-ACCESS-IMPACT")]
     public async Task Прострочена_передача_виконавцеві_в_режимі_власника_видна_з_позначкою_без_кодів_закритого_аркуша()
     {
         // Виконавець без ролі: діючих надань немає (строк минув), межі читання документа закриті.

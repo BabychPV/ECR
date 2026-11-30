@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EcrApiError } from '@/api/client';
+import { deleteDocument } from '@/features/documents/api';
 import type { MeDto } from '@/shared/session/useSession';
 import { limitRefusalDocuments } from '@/features/documents/CreateDocumentModal';
 import { lostDataLines } from '@/features/documents/lostData';
@@ -14,6 +15,10 @@ import { accessModeBusyItems } from '@/features/projects/documentAccessMode';
 function refusal(errorCode: string, extensions2: Record<string, unknown>): EcrApiError {
   return new EcrApiError({ title: 'x', status: 409, errorCode, correlationId: 'c', extensions2 });
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const me = { grants: { 'Project:7': 'Manage' }, denies: [] } as unknown as MeDto;
 
@@ -57,6 +62,22 @@ describe('режим власника на клієнті', () => {
     expect(lostDataLines(new Error('x'))).toBeNull();
   });
 
+  it('R1: підтвердження втрати даних іде в запиті лише коли людина його дала', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        urls.push(`${(init?.method ?? 'GET').toUpperCase()} ${String(input)}`);
+
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }),
+    );
+
+    await deleteDocument(5);
+    await deleteDocument(5, true);
+
+    expect(urls).toEqual(['DELETE /api/v1/documents/5', 'DELETE /api/v1/documents/5?confirmLostData=true']);
+  });
   it('accessModeBusy: перелік причин лише зі свого коду', () => {
     expect(accessModeBusyItems(refusal('ECR-PRJ-4091', { items: [{ kind: 'SubmittedSheet' }] }))).toHaveLength(1);
     expect(accessModeBusyItems(refusal('ECR-PRJ-4091', {}))).toEqual([]);
