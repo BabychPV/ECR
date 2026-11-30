@@ -418,6 +418,10 @@ test('required cells (DOCUX L2): word in the cell, cell counter, F8, live, named
     items = await openList(page);
     expect(items).toHaveLength(3);
     await page.keyboard.press('Escape');
+    // ✎ AC-5: лічильник живе в рядку стану ПОЗА панеллю з `key={historyRevision}` і більше не перемонтовується від
+    // кожної правки (раніше це мовчки скидало фокус із кнопки-лічильника) — після Escape фокус лишається на ній, тож,
+    // як перед F8 вище, повертаємо його з кнопки на сторінку перед набором у комірці.
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
     await savedPatches(page, 1, () => type(page, Headers.KIND, 1, 'Gas'));
     items = await openList(page);
     expect(items.every((item) => item.startsWith(`${Headers.A} · `))).toBe(true);

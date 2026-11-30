@@ -181,7 +181,7 @@ const freezeSelect = (page: Page) => page.locator('[data-frozen-columns] select'
 /** ✎ AC-5 п.3: закріплення колонок — у меню «View ▾» панелі таблиці; відкрити, якщо ще закрите. */
 async function freeze(page: Page): Promise<ReturnType<typeof freezeSelect>> {
   if (!(await freezeSelect(page).isVisible())) await page.locator('[data-grid-view-menu]').first().click();
-  await expect(await freeze(page)).toBeVisible({ timeout: 10_000 });
+  await expect(freezeSelect(page)).toBeVisible({ timeout: 10_000 });
   return freezeSelect(page);
 }
 
