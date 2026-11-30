@@ -278,12 +278,13 @@ public sealed class DependencyGraphProvider(
             .ToListAsync(ct).ConfigureAwait(false);
         // Основний шаблон проєкту (документи без власного) і запасна версія пари без кроку й чинної — функцією ОДИН раз на
         // такий проєкт, без періодів (за періодом 0 діє найперший крок — того самого шаблону).
+        var owners = db.Documents
+            .Where(d => d.TemplateId == null
+                        || !db.ProjectTemplates.Any(x => x.ProjectId == d.ProjectId && x.TemplateId == d.TemplateId))
+            .Select(d => d.ProjectId)
+            .Distinct();
         var main = await (
-                from owner in (
-                    from d in db.Documents
-                    where d.TemplateId == null
-                          || !db.ProjectTemplates.Any(x => x.ProjectId == d.ProjectId && x.TemplateId == d.TemplateId)
-                    select d.ProjectId).Distinct()
+                from owner in owners
                 join version in db.TemplateVersions.AsNoTracking() on EcrDbContext.VersionOf(owner, 0) equals version.Id
                 select new { Id = owner, VersionId = version.Id, version.TemplateId })
             .ToDictionaryAsync(x => x.Id, ct).ConfigureAwait(false);
