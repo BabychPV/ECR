@@ -67,6 +67,29 @@ internal sealed class MethodologyPhaseReadCache(long maxRetainedCells)
         => GetAsync(_slices, (tableInstanceId, period.Value), load, static s => s.Count);
 
     /// <summary>
+    /// ✎ calc-speedup-2 (P3a, B3): кладе в кеш зріз, уже прочитаний пакетом (<see cref="MethodologyResolver.PrefetchSlicesAsync"/>),
+    /// — той самий запис, що дав би <see cref="SliceAsync"/> з поодиноким читанням.
+    /// </summary>
+    /// <returns><c>false</c> — запис уже є або понад бюджет (тоді прив'язка прочитає сама, як до пакета).</returns>
+    internal bool TrySeedSlice(long tableInstanceId, PeriodKey period, IReadOnlyList<CellRecord> slice)
+    {
+        ArgumentNullException.ThrowIfNull(slice);
+        if (slice.Count > 0 && Interlocked.Add(ref _retainedCells, slice.Count) > MaxRetainedCells)
+        {
+            Interlocked.Add(ref _retainedCells, -slice.Count);
+            return false;
+        }
+
+        if (_slices.TryAdd((tableInstanceId, period.Value), new Lazy<Task<IReadOnlyList<CellRecord>>>(Task.FromResult(slice))))
+        {
+            return true;
+        }
+
+        Interlocked.Add(ref _retainedCells, -slice.Count);
+        return false;
+    }
+
+    /// <summary>
     /// Екземпляр, рядки й зріз, доповнений дефолтами колонок (<see cref="MethodologyResolver.ReadTableAsync"/>), —
     /// за періодом самого екземпляра.
     /// </summary>

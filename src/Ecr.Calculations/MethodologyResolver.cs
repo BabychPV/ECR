@@ -237,6 +237,55 @@ public sealed class MethodologyResolver(
             ? reads.TableAsync(tableInstanceId, () => ReadTableCoreAsync(tableInstanceId, reads, ct))
             : ReadTableCoreAsync(tableInstanceId, reads: null, ct);
 
+    /// <summary>
+    /// ✎ calc-speedup-2 (P3a, DESIGN B3): зрізи екземплярів прив'язок виклику — ОДНИМ пакетним читанням сховища, а не
+    /// по одному на екземпляр. Для таблиць «місяці в колонках» кожне поодиноке читання робило власні запити комірок
+    /// власників (<c>MonthRoutedCellStore.OwnerCellsQuery</c>/<c>OwnerComputedCellsQuery</c>) — 83 екземпляри × 2
+    /// запити × період; пакет робить їх раз на документ.
+    /// </summary>
+    /// <param name="tableInstanceIds">Екземпляри прив'язок виклику.</param>
+    /// <param name="period">Період виклику оркестратора.</param>
+    /// <param name="reads">Кеш виклику, куди кладуться зрізи.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Скільки зрізів покладено в кеш.</returns>
+    /// <remarks>
+    /// <para>
+    /// ⛔ Той самий зміст, що й поодинокі <c>ReadSliceAsync(id, period)</c>: пакет <c>ReadSlicesAsync(ids, period)</c> —
+    /// та сама маршрутизація й той самий відбір за період (екземпляр іншого періоду в результат не потрапляє, як і з
+    /// поодиноким читанням з чужим ключем). Кладеться лише те, що пакет ПОВЕРНУВ: екземпляр без жодної комірки
+    /// прочитає прив'язка сама — як до пакета.
+    /// </para>
+    /// <para>
+    /// ⛔ Свіжість: кеш виклику живе один виклик <c>RunAsync</c>, у якому <c>doc.CellValue</c> ніхто не пише
+    /// (<see cref="MethodologyPhaseReadCache"/>); наступний виклик (після формул наступного періоду) читає знову.
+    /// Читання — до паралельних гілок, у контексті викликача: його <c>DbContext</c> у цей момент вільний.
+    /// </para>
+    /// </remarks>
+    internal async Task<int> PrefetchSlicesAsync(
+        IReadOnlyList<long> tableInstanceIds, PeriodKey period, MethodologyPhaseReadCache reads, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableInstanceIds);
+        ArgumentNullException.ThrowIfNull(reads);
+
+        // Одна таблиця — поодиноке читання не дорожче за пакет.
+        if (tableInstanceIds.Count < 2)
+        {
+            return 0;
+        }
+
+        var slices = await cells.ReadSlicesAsync(tableInstanceIds, period, ct).ConfigureAwait(false);
+        var seeded = 0;
+        foreach (var id in tableInstanceIds)
+        {
+            if (slices.TryGetValue(id, out var slice) && slice is not null && reads.TrySeedSlice(id, period, slice))
+            {
+                seeded++;
+            }
+        }
+
+        return seeded;
+    }
+
     private async Task<TableRead> ReadTableCoreAsync(long tableInstanceId, MethodologyPhaseReadCache? reads, CancellationToken ct)
     {
         var instance = reads is null
