@@ -224,7 +224,8 @@ public sealed partial class PatchCellsHandler(
                 context.Instance.DocumentId, [context.Table.SheetDefId], request.PeriodKey, ct,
                 context.ColumnPeriods, context.InstancePeriodGoverns, context.AnnualPeriods,
                 includesOriginal: context.Instance.SheetCopyId is null,
-                sheetCopyIds: context.Instance.SheetCopyId is { } copy ? [copy] : null)
+                sheetCopyIds: context.Instance.SheetCopyId is { } copy ? [copy] : null,
+                profile: context.Profile)
             .ConfigureAwait(false);
 
         // ⚠ `BE-05`: ідентифікатор поставленої задачі їде клієнтові у відповіді.
@@ -2574,10 +2575,11 @@ public sealed partial class PatchCellsHandler(
         bool instancePeriodGoverns = true,
         SortedSet<int>? annualPeriods = null,
         bool includesOriginal = true,
-        IReadOnlyCollection<long>? sheetCopyIds = null)
+        IReadOnlyCollection<long>? sheetCopyIds = null,
+        AccessProfile? profile = null)
     {
         if (instancePeriodGoverns
-            && await IsLateEditInPeriodAsync(documentId, sheetDefIds, periodKeyValue, ct, includesOriginal, sheetCopyIds)
+            && await IsLateEditInPeriodAsync(documentId, sheetDefIds, periodKeyValue, ct, includesOriginal, sheetCopyIds, profile)
                 .ConfigureAwait(false))
         {
             return true;
@@ -2603,7 +2605,7 @@ public sealed partial class PatchCellsHandler(
 
         foreach (var columnPeriod in columnPeriods ?? [])
         {
-            if (await IsLateEditInPeriodAsync(documentId, sheetDefIds, columnPeriod, ct, includesOriginal, sheetCopyIds)
+            if (await IsLateEditInPeriodAsync(documentId, sheetDefIds, columnPeriod, ct, includesOriginal, sheetCopyIds, profile)
                     .ConfigureAwait(false))
             {
                 return true;
@@ -2615,13 +2617,16 @@ public sealed partial class PatchCellsHandler(
 
     private async Task<bool> IsLateEditInPeriodAsync(
         long documentId, IReadOnlyCollection<int> sheetDefIds, int periodKeyValue, CancellationToken ct,
-        bool includesOriginal = true, IReadOnlyCollection<long>? sheetCopyIds = null)
+        bool includesOriginal = true, IReadOnlyCollection<long>? sheetCopyIds = null, AccessProfile? profile = null)
     {
         var periodState = await periods
             .FindPeriodStateAsync(documentId, periodKeyValue, ct)
             .ConfigureAwait(false);
-        // ✎ AC-45: у закритий період пише лише адміністратор усього — така правка теж пізня.
-        if (periodState is PeriodState.Grace or PeriodState.Closed)
+        // ✎ AC-45: у закритий період пише лише адміністратор усього — така правка теж пізня. ✎ access-med AC-3: «закритий» —
+        // лише коли обхід закритого періоду справді спрацював (слід у журналі запиту); решті Closed — як на main (не пізня).
+        if (periodState == PeriodState.Grace
+            || (periodState == PeriodState.Closed
+                && profile?.BypassJournal?.Pending.Any(n => n.Kind == AdminBypassKind.ClosedPeriod && n.PeriodKey == periodKeyValue) == true))
         {
             return true;
         }

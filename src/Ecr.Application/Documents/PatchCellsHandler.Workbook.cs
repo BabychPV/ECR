@@ -350,7 +350,8 @@ public sealed partial class PatchCellsHandler
                 active.Exists(x => x.Context.InstancePeriodGoverns),
                 [.. active.SelectMany(x => x.Context.AnnualPeriods).Distinct()],
                 includesOriginal: active.Exists(x => x.Context.Instance.SheetCopyId is null),
-                sheetCopyIds: [.. active.Select(x => x.Context.Instance.SheetCopyId).OfType<long>().Distinct()])
+                sheetCopyIds: [.. active.Select(x => x.Context.Instance.SheetCopyId).OfType<long>().Distinct()],
+                profile: active[0].Context.Profile)
             .ConfigureAwait(false);
 
         await uow.ExecuteInTransactionAsync(
