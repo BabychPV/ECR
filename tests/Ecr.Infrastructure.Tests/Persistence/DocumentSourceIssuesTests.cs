@@ -197,29 +197,17 @@ public sealed class DocumentSourceIssuesTests(SqlServerFixture sql)
         Assert.Equal(T1, finding.Row.SourceApprovedAt);
     }
 
-    /// <summary>Читання з документа вимкнено явним ключем — порожньо навіть за <c>ApprovedOnly</c>.</summary>
-    [Fact]
-    public async Task Явний_ключ_не_читати_з_документа_проблем_немає()
-    {
-        var world = await ArrangeAsync(DocumentSourceState.ApprovedOnly);
-
-        Assert.NotEmpty(await ListAsync(world.Land.DocumentId, March));
-        await using var db = sql.CreateContext();
-        Assert.Empty(await new DocumentSourceMonthGate(db, readOverride: false, DependencyGraphTestKit.Provider(db))
-            .ListSourceIssuesAsync(world.Land.DocumentId, [March], CancellationToken.None));
-    }
-
     private async Task<IReadOnlyList<SourceIssueRow>> ListAsync(long documentId, params int[] periodKeys)
     {
         await using var db = sql.CreateContext();
-        return await new DocumentSourceMonthGate(db, readOverride: null, DependencyGraphTestKit.Provider(db))
+        return await new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db))
             .ListSourceIssuesAsync(documentId, periodKeys, CancellationToken.None);
     }
 
     private async Task<List<SourceIssueFinding>> FindingsAsync(long documentId, params int[] periodKeys)
     {
         await using var db = sql.CreateContext();
-        return await new DocumentSourceIssues(db, readOverride: null, DependencyGraphTestKit.Provider(db))
+        return await new DocumentSourceIssues(db, DependencyGraphTestKit.Provider(db))
             .ListAsync(documentId, periodKeys, CancellationToken.None);
     }
 

@@ -60,7 +60,7 @@ public sealed class DirectSourceProjectCheckTests(SqlServerFixture sql)
         await ScriptMethodologyAsync(consumer, $"rows from T1;\noutput OUT_A : one = DOCVALUE(\"SCRSRC{_tag}\", \"FG_Internal\", \"Density20\");");
 
         await using var db = sql.CreateContext();
-        var gate = new DocumentSourceMonthGate(db, readOverride: false, Substitute.For<IDependencyGraphProvider>());
+        var gate = new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db));
         var blocked = await gate.FindUnapprovedSourceMonthAsync(consumer.DocumentId, PeriodKeyValue, CancellationToken.None);
 
         Assert.NotNull(blocked);

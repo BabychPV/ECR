@@ -414,7 +414,10 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
         if (extract)
         {
             var dependencies = PublishChecks.Dependencies(version, new RealFormulaEngine());
-            Assert.Contains(dependencies, d => d.DependsOnKind == DependencyExtractor.KindRegistry && d.TableDefId is null && d.RowKey == Registry);
+            var (kind, code) = expression.StartsWith("DOCVALUE", StringComparison.Ordinal)
+                ? (DependencyExtractor.KindSourceDocument, Source)
+                : (DependencyExtractor.KindRegistry, Registry);
+            Assert.Contains(dependencies, d => d.DependsOnKind == kind && d.TableDefId is null && d.RowKey == code);
             await store.ReplaceFormulaDependenciesAsync(document.TemplateVersionId, dependencies, CancellationToken.None);
             await db.SaveChangesAsync();
         }

@@ -54,10 +54,10 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
             var row = rows[0];
             Assert.Equal(TargetKey(bindingId, Month), row.TargetKey);
             Assert.Equal("Queued", row.State);
-            Assert.Contains($"\"bindingId\":{bindingId}", row.Payload, StringComparison.Ordinal);
+            Assert.Contains($"\"sourceTemplateId\":{bindingId}", row.Payload, StringComparison.Ordinal);
+            Assert.Contains($"\"sourceProjectId\":{source.ProjectId}", row.Payload, StringComparison.Ordinal);
             Assert.Contains($"\"month\":{Month}", row.Payload, StringComparison.Ordinal);
             Assert.Contains("\"hop\":0", row.Payload, StringComparison.Ordinal);
-            Assert.Contains($"\"registryDefId\":{registryId}", row.Payload, StringComparison.Ordinal);
         }
     }
 
@@ -398,7 +398,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
         }
 
         var parent = Assert.Single(await ParentRowsAsync(bindingId));
-        Assert.EndsWith("-approved", parent.TargetKey, StringComparison.Ordinal);
+        Assert.Equal($"{TargetKey(bindingId, Month)}-appr", parent.TargetKey);
         await RunParentAsync(parent.Payload!);
 
         var only = Assert.Single(await RecalculationRowsAsync(consumer));

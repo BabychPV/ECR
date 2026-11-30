@@ -31,7 +31,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
 
     /// <summary>
     /// Обсяг «місяць»: лише період-власник місяця зміни, у кожного документа-споживача — і в того, що не має жодного
-    /// результату; затверджений аркуш пропущено, поданий — поставлено; закритий період і чужий шаблон — ні.
+    /// результату; затверджений аркуш пропущено, поданий — поставлено; чужий шаблон — ні (закритий період — окремий тест).
     /// </summary>
     /// <remarks>
     /// Мутації: ігнорувати обсяг (завжди рік: <c>onlyMonth</c> = <c>null</c>) — червоний (9 і 11 поставлено); брати
@@ -47,11 +47,9 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         var consumer = await world.DocumentAsync([9, Month, 11], code);
         var submitted = await world.DocumentAsync([Month], code);
         var approved = await world.DocumentAsync([Month], code);
-        var closed = await world.DocumentAsync([Month], code);
         var stranger = await world.DocumentAsync([Month], otherCode);
         await world.SetSheetAsync(submitted, Month, DocumentStatus.Submitted);
         await world.SetSheetAsync(approved, Month, DocumentStatus.Approved);
-        await world.CloseAsync(closed, Month);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
         var queued = await RunAsync(Request(bindingId, Month, hop: 0));
@@ -79,8 +77,8 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var grace = await world.DocumentAsync([Month], code);
-        await world.GraceAsync(grace, Month);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
+        await world.GraceAsync(grace, Month);
 
         var queued = await RunAsync(Request(bindingId, Month, hop: 0));
 
@@ -126,8 +124,10 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var closed = await world.DocumentAsync([Month], code);
-        await world.CloseAsync(closed, Month);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
+
+        // Періоди — проєкту (споживач у проєкті джерела): закрити після приєднання.
+        await world.CloseAsync(closed, Month);
 
         var queued = await RunAsync(Request(bindingId, Month, hop: 0));
         Assert.DoesNotContain(SourceDependencyWorld.DependentsTarget(closed, Month), queued.Keys);

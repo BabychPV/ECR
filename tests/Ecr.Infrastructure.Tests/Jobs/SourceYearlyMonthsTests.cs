@@ -237,8 +237,8 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
     }
 
     /// <summary>
-    /// Доведені місяці [3,5] → дві задачі зв'язки (<c>-m3</c>, <c>-m5</c>), не задача року → каскад місячного споживача лише за
-    /// березень і травень (одна злита задача). Без доведених — одна задача року → увесь рік споживача.
+    /// Доведені місяці [3,5] → дві задачі зв'язки (<c>-m3</c>, <c>-m5</c>), не задача року → каскад споживача того самого
+    /// річного проєкту: його єдиний період року (одна злита задача). Без доведених — одна задача року.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -248,8 +248,7 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
         var world = new SourceDependencyWorld(Sql);
         var (registryId, code) = world.Link();
         var source = await YearlySourceAsync();
-        int[] months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-        var consumer = await world.DocumentAsync(months, code);
+        var consumer = await world.DocumentAsync([1], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
         await using (var host = NewHost())
@@ -265,9 +264,9 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
         var parents = await ParentRowsAsync(bindingId);
         Assert.Equal(
             proven
-                ? [$"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-y{SourceDependencyWorld.Year}-m3",
-                   $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-y{SourceDependencyWorld.Year}-m5"]
-                : new[] { $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-y{SourceDependencyWorld.Year}" },
+                ? [$"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-y{SourceDependencyWorld.Year}-m3-p{source.ProjectId}",
+                   $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-y{SourceDependencyWorld.Year}-m5-p{source.ProjectId}"]
+                : new[] { $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-y{SourceDependencyWorld.Year}-p{source.ProjectId}" },
             parents.Select(p => p.TargetKey!).Order(StringComparer.Ordinal));
 
         foreach (var parent in parents)
@@ -278,9 +277,7 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
         var cascade = Assert.Single(await RecalculationRowsAsync(consumer));
         var periods = JsonDocument.Parse(cascade.Payload!).RootElement.GetProperty("cascadePeriods").EnumerateArray()
             .Select(e => e.GetInt32()).ToArray();
-        Assert.Equal(
-            proven ? [SourceDependencyWorld.Period(3), SourceDependencyWorld.Period(5)] : months.Select(SourceDependencyWorld.Period),
-            periods);
+        Assert.Equal([YearKey], periods);
     }
 
     /// <summary>Місяці <c>sourceMonths</c> payload через кому; <c>null</c> — поля немає (увесь рік).</summary>

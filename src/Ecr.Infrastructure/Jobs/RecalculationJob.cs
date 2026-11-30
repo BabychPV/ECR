@@ -3514,7 +3514,7 @@ public sealed partial class RecalculationJob(
                     .Distinct()
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
-            return await new DocumentSourceIssues(db, readOverride: null, dependencyGraph)
+            return await new DocumentSourceIssues(db, dependencyGraph)
                 .SourceStatesJsonAsync(request.DocumentId, years, ct)
                 .ConfigureAwait(false);
         }

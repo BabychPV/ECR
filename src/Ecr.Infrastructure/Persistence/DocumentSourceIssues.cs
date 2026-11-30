@@ -30,11 +30,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// </remarks>
 /// <param name="db">Контекст.</param>
-/// <param name="readOverride">
-/// Перекриття біта зв'язки <c>ReadFromDocument</c>; <c>null</c> — біт зв'язки.
-/// </param>
 /// <param name="graph">Граф залежностей документів: споживачі зв'язки (B179 L6; ручний перелік не читається).</param>
-internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, IDependencyGraphProvider graph)
+internal sealed class DocumentSourceIssues(EcrDbContext db, IDependencyGraphProvider graph)
 {
     /// <summary>Причина <c>SourceChangedAfterApproval</c>: місяць джерела зараз не затверджено.</summary>
     public const string ReasonNotApproved = "notApproved";
@@ -84,8 +81,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
 
-        // Явне «не читати з документа» — Land читає довідник, джерело не потрібне: жодного запиту.
-        if (readOverride == false || periodKeys.Count == 0)
+        if (periodKeys.Count == 0)
         {
             return [];
         }
@@ -235,7 +231,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
         var states = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var periodKeys = years.SelectMany(y => Enumerable.Range(1, 12).Select(m => (y * 100) + m)).ToList();
         var kinds = await BindingKindsAsync(ct).ConfigureAwait(false);
-        if (kinds.Any && readOverride != false && periodKeys.Count > 0)
+        if (kinds.Any && periodKeys.Count > 0)
         {
             var bindingsByPeriod = await DocumentSourceMonthGate
                 .ConsumerBindingsByPeriodAsync(db, graph, documentId, periodKeys, ct, includeAny: true).ConfigureAwait(false);

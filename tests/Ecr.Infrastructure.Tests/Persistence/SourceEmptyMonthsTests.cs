@@ -1,4 +1,4 @@
-// tests/Ecr.Infrastructure.Tests/Persistence/SourceEmptyMonthsTests.cs
+﻿// tests/Ecr.Infrastructure.Tests/Persistence/SourceEmptyMonthsTests.cs
 using Ecr.Application.Common;
 using Ecr.Application.DocumentDependencies;
 using Ecr.Application.Documents;
@@ -126,6 +126,10 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     {
         var w = await ArrangeAsync();
         await using var db = sql.CreateContext();
+
+        // Обидва документи — в одному проєкті режиму власника; виконавець Land — автор лише свого документа.
+        await db.Documents.Where(d => d.Id == w.World.Land.DocumentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.CreatedByUserId, userId));
         var currentUser = Substitute.For<ICurrentUser>();
         currentUser.UserId.Returns(userId);
         currentUser.GroupSids.Returns([]);
@@ -173,7 +177,20 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     /// <summary>AC-4: лише пряме посилання — тільки HSE400 СВОГО проєкту; чужий нульовий HSE400 проблеми не дає.</summary>
     [Fact]
     public async Task Пряме_посилання_не_бере_HSE400_чужого_проєкту()
-        => Assert.Empty(await ListAsync(await ArrangeAsync(new Options { DocValueBridge = true, DirectOnly = true })));
+    {
+        var w = await ArrangeAsync(new Options { DocValueBridge = true });
+        Assert.Single(await ListAsync(w));
+
+        // Той самий нульовий HSE400 — уже в іншому проєкті.
+        var foreign = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: March);
+        await using (var db = sql.CreateContext())
+        {
+            await db.Documents.Where(d => d.Id == w.World.Source.DocumentId)
+                .ExecuteUpdateAsync(s => s.SetProperty(d => d.ProjectId, foreign.ProjectId));
+        }
+
+        Assert.Empty(await ListAsync(w));
+    }
 
     /// <summary>
     /// AC-4: лише пряме посилання — порожній HSE400 СВОГО проєкту названо, хоч у чужому проєкті є новіший (більший id)
@@ -182,12 +199,11 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     [Fact]
     public async Task Пряме_посилання_бере_нульовий_HSE400_свого_проєкту_а_не_новіший_чужий()
     {
-        var w = await ArrangeAsync(new Options { DocValueBridge = true, DirectOnly = true });
+        var w = await ArrangeAsync(new Options { DocValueBridge = true });
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: March);
         await using (var db = sql.CreateContext())
         {
-            await db.Documents.Where(d => d.Id == w.World.Source.DocumentId)
-                .ExecuteUpdateAsync(s => s.SetProperty(d => d.ProjectId, w.World.Land.ProjectId));
-            var foreign = new Document(w.World.Source.ProjectId, $"FOREIGN-{w.World.Source.DocumentId}", 1, Stamp);
+            var foreign = new Document(other.ProjectId, $"FOREIGN-{w.World.Source.DocumentId}", 1, Stamp);
             db.Documents.Add(foreign);
             await db.SaveChangesAsync();
             Assert.True(foreign.Id > w.World.Source.DocumentId);
@@ -344,17 +360,6 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
             expected,
             (await ListAsync(await ArrangeAsync(new Options { Layout = layout, Volume = (decimal)volume, VolumeInJanuary = true }))).Count);
 
-    /// <summary>Читання з документа вимкнено — запитів і проблем немає.</summary>
-    [Fact]
-    public async Task Вимкнене_читання_порожньо()
-    {
-        var w = await ArrangeAsync();
-        await using var db = sql.CreateContext();
-        var empty = new SourceEmptyMonths(db, readOverride: false, w.Graph(db), Results(), null, w.CompositionCode, w.StreamCode);
-
-        Assert.Empty(await empty.ListAsync(w.World.Land.DocumentId, [March], CancellationToken.None));
-    }
-
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     /// <summary>Як версія методології читає склад.</summary>
@@ -414,8 +419,6 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
 
         public bool DocValueBridge { get; init; }
 
-        public bool DirectOnly { get; init; }
-
         public DocumentSourceState State { get; init; } = DocumentSourceState.Any;
 
         public TemplateLayout Layout { get; init; } = TemplateLayout.PerMonthCopies;
@@ -435,8 +438,8 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     {
         var graph = w.Graph(db);
         return new DocumentSourceMonthGate(
-            db, readOverride: null, graph,
-            new SourceEmptyMonths(db, readOverride: null, graph, Results(), cache, w.CompositionCode, w.StreamCode));
+            db, graph,
+            new SourceEmptyMonths(db, graph, Results(), cache, w.CompositionCode, w.StreamCode));
     }
 
     private async Task<(int Rows, int Queries)> CountAsync(EmptyWorld w, int[] periods, Hse400CompositionCache? cache)

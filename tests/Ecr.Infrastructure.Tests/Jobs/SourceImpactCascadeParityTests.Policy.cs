@@ -185,6 +185,11 @@ public sealed partial class SourceImpactCascadeParityTests
         var (registryId, code) = world.Link();
         var (secondRegistryId, secondCode) = world.Link();
         var source = await YearlySourceAsync();
+        await using (var streamDb = Sql.CreateContext())
+        {
+            await StreamAsync(streamDb, source);
+        }
+
         var a = await world.DocumentAsync([1, 2, 3], code);
         var b = await world.DocumentAsync([1, 2, 3], code);
         var c = await world.DocumentAsync([1, 2, 3], secondCode);
@@ -193,7 +198,6 @@ public sealed partial class SourceImpactCascadeParityTests
         await using (var db = Sql.CreateContext())
         {
             await CrossMonthAsync(db, a);
-            await StreamAsync(db, source);
         }
 
         var impact = await AssessAsync(source, source.SheetDefId, [1]);
@@ -206,7 +210,7 @@ public sealed partial class SourceImpactCascadeParityTests
         Assert.All(impact.Consumers, x => Assert.Equal(sourceCode, x.BindingCode));
 
         // direct-ref-2 AC-2: документ × період — рівно один рядок.
-        Assert.Equal(impact.Consumers.Count, impact.Consumers.DistinctBy(x => x.DocumentId).Count());
+        Assert.Equal(impact.Consumers.Count, impact.Consumers.DistinctBy(x => (x.DocumentId, x.PeriodKey)).Count());
     }
 
     /// <summary>

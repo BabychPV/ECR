@@ -232,7 +232,7 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
     {
         var source = bound?.Source;
         var baseline = ChangeSlot;
-        await BaselineAsync(arranged, baseline);
+        await BaselineAsync(arranged, baseline, source?.DocumentId);
         var at = kind switch
         {
             InputKind.EditJustBeforeBaseline => baseline.AddMinutes(-2),
@@ -312,6 +312,10 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
                     var run = new CalculationRun(source!.ProjectId, January.Value, null, at, source.DocumentId);
                     run.Complete("Succeeded", at, null, null);
                     run.MakeCurrent();
+
+                    // Джерело того самого проєкту вже має актуальний базовий прогін — новий заступає його.
+                    await db.CalculationRuns.Where(r => r.DocumentId == source.DocumentId && r.PeriodKey == January.Value && r.IsCurrent)
+                        .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsCurrent, false));
                     db.CalculationRuns.Add(run);
                     await db.SaveChangesAsync();
                     break;
@@ -330,9 +334,17 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
 
         var next = await NightlyAsync(arranged, baseline.AddDays(1));
 
-        var child = Assert.Single(next.Children);
-        Assert.Equal(arranged.Document.DocumentId, child.DocumentId);
-        Assert.Equal(reason, Assert.Single(Reasons(next.Details)).Key);
+        if (source is null)
+        {
+            Assert.Equal(arranged.Document.DocumentId, Assert.Single(next.Children).DocumentId);
+            Assert.Equal(reason, Assert.Single(Reasons(next.Details)).Key);
+            return;
+        }
+
+        // Документ-джерело — того самого проєкту: на власну правку він прокидається сам (не причина «source»); споживач — рівно раз.
+        Assert.Single(next.Children, c => c.DocumentId == arranged.Document.DocumentId);
+        Assert.DoesNotContain(next.Children, c => c.DocumentId != arranged.Document.DocumentId && c.DocumentId != source.DocumentId);
+        Assert.Equal(1, Assert.Single(Reasons(next.Details), r => r.Key == reason).Value);
     }
 
     /// <summary>Глобальні входи: дані будь-якого довідника, публікація шаблону/методології (і перемикання рушія), прив'язки.</summary>
@@ -843,7 +855,10 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
         await SourceDependencyWorld.MakeSourceAsync(sql, source.TemplateId);
         var code = await db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
         await DependencyGraphTestKit.MakeConsumerAsync(db, arranged.Document, code);
-        return new SourceBinding(source);
+
+        // Пряме посилання — у межах проєкту: документ-джерело лежить у проєкті споживача (його нічний прогін — свій).
+        await SourceDependencyWorld.MoveAsync(sql, source.DocumentId, arranged.Document.ProjectId);
+        return new SourceBinding(source with { ProjectId = arranged.Document.ProjectId });
     }
 
     /// <summary>Прибирає ознаки джерела — глобальні рядки спільної бази (огляд M4).</summary>
@@ -856,10 +871,12 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
 
     private sealed record SourceBinding(TestDocument Source);
 
-    private static async Task<NightlyResult> BaselineAsync(Arranged arranged, DateTime at)
+    private static async Task<NightlyResult> BaselineAsync(Arranged arranged, DateTime at, long? sourceDocumentId = null)
     {
         var first = await NightlyAsync(arranged, at);
-        Assert.Single(first.Children);
+        Assert.Equal(
+            sourceDocumentId is { } id ? new[] { arranged.Document.DocumentId, id }.Order() : [arranged.Document.DocumentId],
+            first.Children.Select(c => c.DocumentId).Order());
         await RunChildrenAsync(arranged, first.Children, at);
         return first;
     }

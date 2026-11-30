@@ -410,6 +410,16 @@ public sealed class DependencyGraphProvider(
             found.AddRange(byCode
                 .Where(b => ids.ContainsKey(b.Code))
                 .Select(b => (b.Id, b.VersionId, b.TableDefId, b.ColumnDefId, b.Expression, ids[b.Code], "ast")));
+
+            // Версія без збережених ребер — видно на екрані графа (те саме, що для читання довідника); без дубля.
+            diagnostics.AddRange(byCode
+                .Where(b => ids.ContainsKey(b.Code))
+                .Select(b => b.VersionId)
+                .Distinct()
+                .Order()
+                .Select(v => new DependencyGraphDiagnostic("astFallback", $"template version {v}"))
+                .Where(d => !diagnostics.Contains(d))
+                .ToList());
         }
 
         if (found.Count == 0)
