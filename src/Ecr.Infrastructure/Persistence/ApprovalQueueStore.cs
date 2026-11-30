@@ -225,6 +225,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
                 from r in db.EditAssignmentRecipients.AsNoTracking()
                 join a in db.EditAssignments.AsNoTracking() on r.AssignmentId equals a.Id
                 where r.UserId == userId && ids.Contains(a.DocumentId) && a.Level >= GrantLevel.Write
+                orderby a.DocumentId, a.Id
                 select new { a.DocumentId, a.Level, a.SheetCode, a.TableCode, a.PeriodKeyValue, a.MonthNumber })
             .Take(Domain.Entities.Documents.EditAssignment.MaxPerDocument * Math.Max(1, ids.Length))
             .ToListAsync(ct)

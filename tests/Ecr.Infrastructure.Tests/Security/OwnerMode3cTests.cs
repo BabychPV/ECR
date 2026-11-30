@@ -95,7 +95,7 @@ public sealed class OwnerMode3cTests(SqlServerFixture sql)
         {
             // Обчислене значення (перерахунок): у Legacy — «дані», у режимі власника — ні.
             await arrange.Database.ExecuteSqlInterpolatedAsync(
-                $"INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, ValueNumber, IsCalculated) VALUES ({w.Doc.PeriodKey.Value}, {w.Doc.RowIds[0]}, {w.Doc.ColumnDefIds[1]}, 1, 1)");
+                $"INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty) VALUES ({w.Doc.PeriodKey.Value}, {w.Doc.RowIds[0]}, {w.Doc.ColumnDefIds[1]}, {w.Doc.TableDefId}, 1, 1, 0)");
         }
 
         await using var db = sql.CreateContext();
@@ -217,7 +217,7 @@ public sealed class OwnerMode3cTests(SqlServerFixture sql)
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
-        var withId = table == "aud.CellChange" ? (Columns: "", Value: "") : (Columns: "Id, ", Value: "@id, ");
+        var withId = table == "arc.CellChange" ? (Columns: "Id, ", Value: "@id, ") : (Columns: "", Value: "");
         command.CommandText =
             $"INSERT INTO {table} ({withId.Columns}ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, "
             + "ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow, IsOverwrite) "
