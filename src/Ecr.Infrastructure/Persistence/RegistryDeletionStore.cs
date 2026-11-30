@@ -323,7 +323,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
             // ⚠ Таблиці конфігурації — під HOLDLOCK у транзакції видалення: нове посилання (колонка шаблону, ребро,
             // правило) чекає кінця транзакції й бачить, що довідника вже немає. Дані документів і розрахунків
             // (doc/arc/calc) без діапазонних замків (✎ R3 AC-6): серіалізований скан великих таблиць розрахунків
-            // (calc.CalculationStep на live ~46 ГБ, індексу на SubstanceEntryId немає) ескалював би до табличного S-замка
+            // (calc.CalculationStep на live ~46 ГБ) ескалював би до табличного S-замка
             // й зупинив би запис розрахунків до коміту. Під RCSI читання тут замків не бере; посилання з FK
             // (MethodologySubstance/Constant) нова вставка під час видалення валить на 547 → 409, відкат.
             var hint = lockForChange && column.Schema is "cfg" or "ext" or "sec"

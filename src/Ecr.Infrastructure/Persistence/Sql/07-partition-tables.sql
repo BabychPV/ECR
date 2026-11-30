@@ -303,6 +303,36 @@ BEGIN
 END
 GO
 
+-- ── calc-speedup-2 AC-3: результати й кроки ЗА РЕЧОВИНОЮ (сканер посилань видалення довідника) ─────────
+--
+-- `RegistryDeletionStore` рахує посилання на записи довідника в `SubstanceEntryId`; без індексу - скан усієї таблиці
+-- (на стенді Land `calc.CalculationStep` = 45,9 ГБ). Фільтр: більшість рядків речовини не має. Вирівняний по
+-- `ps_ByPeriodKey`, PAGE. ⚠ Фільтрований індекс: запис у ці таблиці вимагає `QUOTED_IDENTIFIER ON` (застосунок -
+-- завжди; `sqlcmd` - лише з `-I`, інакше помилка 1934).
+IF OBJECT_ID(N'calc.CalculationResult', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes
+                   WHERE object_id = OBJECT_ID(N'calc.CalculationResult') AND name = N'IX_CalculationResult_Substance')
+BEGIN
+    -- Динамічним SQL - як у блоках *_Run вище (помилка 1712 на Express/Standard).
+    DECLARE @sql nvarchar(max) = N'CREATE NONCLUSTERED INDEX IX_CalculationResult_Substance ON calc.CalculationResult (SubstanceEntryId) WHERE SubstanceEntryId IS NOT NULL WITH ('
+        + CASE WHEN CAST(SERVERPROPERTY('EngineEdition') AS int) IN (3, 5, 8) THEN N'ONLINE = ON, ' ELSE N'' END
+        + N'SORT_IN_TEMPDB = ON, DATA_COMPRESSION = PAGE) ON ps_ByPeriodKey (PeriodKey);';
+    EXEC sys.sp_executesql @sql;
+END
+GO
+
+IF OBJECT_ID(N'calc.CalculationStep', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes
+                   WHERE object_id = OBJECT_ID(N'calc.CalculationStep') AND name = N'IX_CalculationStep_Substance')
+BEGIN
+    -- Динамічним SQL - як у блоках *_Run вище (помилка 1712 на Express/Standard).
+    DECLARE @sql nvarchar(max) = N'CREATE NONCLUSTERED INDEX IX_CalculationStep_Substance ON calc.CalculationStep (SubstanceEntryId) WHERE SubstanceEntryId IS NOT NULL WITH ('
+        + CASE WHEN CAST(SERVERPROPERTY('EngineEdition') AS int) IN (3, 5, 8) THEN N'ONLINE = ON, ' ELSE N'' END
+        + N'SORT_IN_TEMPDB = ON, DATA_COMPRESSION = PAGE) ON ps_ByPeriodKey (PeriodKey);';
+    EXEC sys.sp_executesql @sql;
+END
+GO
+
 -- ── Повернення довіри зовнішнім ключам ───────────────────────────────────
 --
 -- ⛔ Перебудова кластерного індексу через `DROP_EXISTING` знімає з зовнішніх
