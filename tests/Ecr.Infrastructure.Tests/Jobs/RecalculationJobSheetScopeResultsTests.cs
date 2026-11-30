@@ -357,6 +357,29 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ AC-45: закритий період, відкритий прогону адміністратором (<c>AdminClosedPeriods</c>), перемикає актуальність і на
+    /// перевірці перед перемиканням; названо інший період — відмова, як доти.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1130-ADMIN-LITERAL")]
+    public async Task Прогін_адміністратора_перемикає_актуальність_закритого_періоду()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        await ClosePeriodAsync(arranged);
+        var key = arranged.Document.PeriodKey.Value;
+
+        Assert.NotNull(await Record.ExceptionAsync(() => RunJobAsync(
+            arranged, SheetRequest(arranged, sheetDefId: null) with { AdminClosedPeriods = [key + 1] }, label: 2_000m)));
+        Assert.Equal(["A|1001", "B|1001"], await ShapeAsync(arranged));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null) with { AdminClosedPeriods = [key] }, label: 3_000m);
+        Assert.Equal(["A|3001", "B|3001"], await ShapeAsync(arranged));
+    }
+
+    /// <summary>
     /// Y1-02: на 2-му аркуші саме йде подання (<c>EnterEditNoWaitAsync</c> → «аркуш подається») у мить
     /// перемикання — повторюється лише коротка транзакція перемикання, методології не перераховуються.
     /// </summary>
