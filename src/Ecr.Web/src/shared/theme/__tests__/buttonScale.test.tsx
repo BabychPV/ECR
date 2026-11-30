@@ -240,7 +240,7 @@ describe('шкала доходить до справжніх компонент
     // саму змінну, що й поле вводу, а змінна — число щільності.
     expect(button.getAttribute('data-size')).toBe('sm');
     expect(getComputedStyle(button).getPropertyValue('--button-height-sm').trim()).toBe('var(--ecr-ctl-height)');
-    expect(getComputedStyle(button).getPropertyValue('--button-height-xs').trim()).toBe('24px');
+    expect(getComputedStyle(button).getPropertyValue('--button-height-xs').trim()).toBe('calc(24px * var(--ecr-fs, 1))');
     expect(getComputedStyle(document.documentElement).getPropertyValue('--ecr-ctl-height').trim()).toBe('28px');
 
     const label = document.querySelector('.mantine-SegmentedControl-label');
