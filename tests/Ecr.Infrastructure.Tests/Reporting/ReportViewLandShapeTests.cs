@@ -158,6 +158,7 @@ public sealed class ReportViewLandShapeTests(SqlServerFixture sql, ITestOutputHe
         await CheckpointAsync();
         await SeedResultsAsync(doc, docIds);
         await CheckpointAsync();
+        await UpdateStatisticsAsync();
 
         var view = await ViewNameAsync(doc);
         return new Shape(doc, view, Docs * 12, Docs * 12 * rowKeys.Count);
@@ -181,6 +182,31 @@ public sealed class ReportViewLandShapeTests(SqlServerFixture sql, ITestOutputHe
             """;
         command.Parameters.AddWithValue("@p", s.Doc.ProjectId);
         command.Parameters.AddWithValue("@t", s.Doc.TableDefId);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>
+    /// Статистика таблиць, які щойно масово залиті: без цього форма плану (seek TableRow по екземпляру чи скан; 14 тис. або 35 тис.
+    /// читань на тих самих даних) залежить від того, коли автостатистика встигла оновитись і які рядки лишили в спільній базі
+    /// попередні класи процесу, тобто від складу шарду CI (core-reporting проти core: ReportViewLandShapeTests.cs:509, 34 893 проти
+    /// межі 23 040 читань). FULLSCAN прибирає цю залежність: оптимізатор бачить фактичні дані, а не вибірку.
+    /// </summary>
+    private async Task UpdateStatisticsAsync()
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 600;
+        command.CommandText = """
+            UPDATE STATISTICS doc.TableInstance WITH FULLSCAN;
+            UPDATE STATISTICS doc.TableRow WITH FULLSCAN;
+            UPDATE STATISTICS doc.CellValue WITH FULLSCAN;
+            UPDATE STATISTICS doc.Document WITH FULLSCAN;
+            UPDATE STATISTICS cfg.ColumnDef WITH FULLSCAN;
+            UPDATE STATISTICS cfg.CalculationBinding WITH FULLSCAN;
+            UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN;
+            UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN;
+            """;
         await command.ExecuteNonQueryAsync();
     }
 
