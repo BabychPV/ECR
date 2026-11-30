@@ -91,7 +91,26 @@ internal sealed class MethodologyPhaseReadCache(long maxRetainedCells)
     /// <summary>Ключ рядка → <c>TableRow.Id</c> екземпляра за періодом, з яким читають.</summary>
     internal Task<IReadOnlyDictionary<string, long>> RowIdsAsync(
         long tableInstanceId, PeriodKey period, Func<Task<IReadOnlyDictionary<string, long>>> load)
-        => GetAsync(_rowIds, (tableInstanceId, period.Value), load, static _ => 0);
+        => GetAsync(_rowIds, (tableInstanceId, period.Value), () => LoadCanonicalRowsAsync(load), static _ => 0);
+
+    /// <summary>
+    /// ✎ MED-1: ключі рядків, прочитані пакетом ДО зрізів (<see cref="MethodologyResolver.PrefetchSlicesAsync"/>): рядок,
+    /// доданий між двома читаннями, не з'явиться без своїх комірок.
+    /// </summary>
+    internal void SeedRowIds(long tableInstanceId, PeriodKey period, IReadOnlyDictionary<string, long> rowIds)
+        => _rowIds.TryAdd(
+            (tableInstanceId, period.Value),
+            new Lazy<Task<IReadOnlyDictionary<string, long>>>(Task.FromResult<IReadOnlyDictionary<string, long>>(Canonical(rowIds))));
+
+    /// <summary>
+    /// ✎ LOW-2: один порядок для пакетного й поодинокого читання — рядки за <c>Id</c>, комірки за (рядок, колонка);
+    /// запити сховища порядку не мають, тож без цього він залежав би від плану.
+    /// </summary>
+    private static Dictionary<string, long> Canonical(IReadOnlyDictionary<string, long> rowIds)
+        => rowIds.OrderBy(r => r.Value).ToDictionary(r => r.Key, r => r.Value, StringComparer.Ordinal);
+
+    private static List<CellRecord> Canonical(IReadOnlyList<CellRecord> slice)
+        => [.. slice.OrderBy(c => c.Address.TableRowId).ThenBy(c => c.Address.ColumnDefId)];
 
     /// <summary>Зріз комірок екземпляра як є у сховищі (без дефолтів колонок).</summary>
     internal Task<IReadOnlyList<CellRecord>> SliceAsync(
@@ -101,7 +120,7 @@ internal sealed class MethodologyPhaseReadCache(long maxRetainedCells)
             (tableInstanceId, period.Value),
             () => _handoff.TryRemove((tableInstanceId, period.Value), out var handed)
                 ? Task.FromResult(Taken(handed))
-                : load(),
+                : LoadCanonicalAsync(load),
             static s => s.Count,
             s => _retainedSlices[(tableInstanceId, period.Value)] = s.Count);
 
@@ -118,6 +137,7 @@ internal sealed class MethodologyPhaseReadCache(long maxRetainedCells)
     internal bool TrySeedSlice(long tableInstanceId, PeriodKey period, IReadOnlyList<CellRecord> slice)
     {
         ArgumentNullException.ThrowIfNull(slice);
+        slice = Canonical(slice);
         var key = (tableInstanceId, period.Value);
         if (_slices.ContainsKey(key) || _handoff.ContainsKey(key))
         {
@@ -195,6 +215,13 @@ internal sealed class MethodologyPhaseReadCache(long maxRetainedCells)
 
         return value;
     }
+
+    private static async Task<IReadOnlyDictionary<string, long>> LoadCanonicalRowsAsync(
+        Func<Task<IReadOnlyDictionary<string, long>>> load)
+        => Canonical(await load().ConfigureAwait(false));
+
+    private static async Task<IReadOnlyList<CellRecord>> LoadCanonicalAsync(Func<Task<IReadOnlyList<CellRecord>>> load)
+        => Canonical(await load().ConfigureAwait(false));
 
     /// <summary>Зріз пакета понад бюджет забрано читачем — більше не «в очікуванні».</summary>
     private IReadOnlyList<CellRecord> Taken(IReadOnlyList<CellRecord> handed)

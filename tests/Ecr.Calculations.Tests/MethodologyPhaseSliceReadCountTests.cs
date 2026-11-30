@@ -71,7 +71,7 @@ public sealed class MethodologyPhaseSliceReadCountTests
 
         cells.ReadSliceAsync(TableA, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(SliceOf(TableA, value: 2m));
         cells.ReadSliceAsync(TableB, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(SliceOf(TableB, value: 3m));
-        BatchOf(cells);
+        BatchOf(cells, rows);
 
         var writer = provider.GetRequiredService<ICalculationResultStore>();
         await Run(provider, periods, runId: 1,
@@ -132,8 +132,8 @@ public sealed class MethodologyPhaseSliceReadCountTests
     {
         // ⚠ Кеш тримає не більше MaxParallelism × MaxInputCellsPerBinding комірок (тут 1 × 20). Зріз A (20) вміщається,
         // зріз B — уже ні: його друга прив'язка читає сама, як до PSS-08, і числа від цього не змінюються.
-        // ✎ calc-speedup-2 AC-6: обидва зрізи приходять пакетом; B понад бюджет кеш не утримує, а віддає ПЕРШІЙ прив'язці
-        // (без другого читання), друга читає сама — разом B читається двічі, як і до пакета, але не тричі.
+        // ✎ calc-speedup-2 MED-2: за рядками (20 × стеля комірок) жодна таблиця не вміщається в бюджет 20 — пакета немає,
+        // читання ті самі, що до пакета.
         var cells = Substitute.For<ICellStore>();
         var rows = Substitute.For<IRowStore>();
         var periods = Substitute.For<IPeriodStore>();
@@ -142,7 +142,7 @@ public sealed class MethodologyPhaseSliceReadCountTests
 
         cells.ReadSliceAsync(TableA, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(SliceOf(TableA, value: 2m));
         cells.ReadSliceAsync(TableB, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(SliceOf(TableB, value: 3m));
-        BatchOf(cells);
+        BatchOf(cells, rows);
 
         var orchestrator = new CalculationOrchestrator(
             provider.GetRequiredService<MethodologyResolver>(),
@@ -158,9 +158,9 @@ public sealed class MethodologyPhaseSliceReadCountTests
             NoOpProgress.Instance,
             CancellationToken.None);
 
-        await cells.Received(1).ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
-        await cells.DidNotReceive().ReadSliceAsync(TableA, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
-        await cells.Received(1).ReadSliceAsync(TableB, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await cells.DidNotReceive().ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await cells.Received(1).ReadSliceAsync(TableA, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await cells.Received(2).ReadSliceAsync(TableB, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
 
         var written = WrittenOutputs(writer);
         Assert.Equal(4 * Rows, written.Count);
@@ -200,10 +200,17 @@ public sealed class MethodologyPhaseSliceReadCountTests
 
     /// <summary>Стенд: справжні резолвер, збирач входів, модуль і писар — підмінені лише сховища.</summary>
     /// <summary>Пакетне читання (calc-speedup-2) — ті самі зрізи, що й поодинокі <c>ReadSliceAsync</c> підставки.</summary>
-    private static void BatchOf(ICellStore cells)
-        => cells.ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+    private static void BatchOf(ICellStore cells, IRowStore rows)
+    {
+        cells.ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(call => (IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>)call.ArgAt<IReadOnlyList<long>>(0)
                 .ToDictionary(id => id, id => (IReadOnlyList<CellRecord>)SliceOf(id, value: id == TableA ? 2m : 3m)));
+        rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>)call.ArgAt<IReadOnlyList<long>>(0)
+                .ToDictionary(
+                    id => id,
+                    id => (IReadOnlyDictionary<string, long>)Enumerable.Range(0, Rows).ToDictionary(i => $"R{i:D3}", i => RowIdOf(id, i))));
+    }
 
     private static ServiceProvider Arrange(IPeriodStore periods, ICellStore cells, IRowStore rows)
     {

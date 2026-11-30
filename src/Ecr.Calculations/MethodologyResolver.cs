@@ -258,9 +258,13 @@ public sealed class MethodologyResolver(
     /// прив'язані порожні екземпляри × 2 запити власників на період — поодинці, повз пакет).
     /// </para>
     /// <para>
-    /// ⛔ AC-6, пам'ять: порції ростуть 4 → 16 → 64 і не більші, ніж вміщує решта бюджету за найбільшим зрізом, що вже
-    /// трапився; бюджету не лишилось — решту прив'язки читають самі. Розмір зрізу до читання невідомий, тож межа — оцінка:
-    /// раптово більший зріз може її перевищити в межах ОДНІЄЇ порції. Такий зріз кеш не утримує, а віддає першому читачеві.
+    /// ⛔ MED-1: спершу ключі рядків усіх екземплярів, потім зрізи — як і поодинокий шлях. Рядок, закомічений між двома
+    /// читаннями, у фазі не з'являється; у зворотному порядку він був би рядком без комірок (статус «порожній»).
+    /// </para>
+    /// <para>
+    /// ⛔ MED-2, пам'ять: розмір порції — за ВЖЕ відомими рядками: рядки × <see cref="MaxCellsPerRow"/> ×
+    /// <see cref="BatchCopies"/> (фізичний зріз, введені й обчислені комірки власників одночасно в пам'яті) не більше за
+    /// решту бюджету. Таблицю, що сама не вміщається, прив'язка читає поодинці, як до пакета.
     /// </para>
     /// <para>
     /// ⛔ Свіжість: кеш виклику живе один виклик <c>RunAsync</c>, у якому <c>doc.CellValue</c> ніхто не пише
@@ -281,25 +285,43 @@ public sealed class MethodologyResolver(
             return 0;
         }
 
+        var rowIds = await rows.GetRowIdsBatchAsync(tableInstanceIds, period, ct).ConfigureAwait(false);
+        foreach (var id in tableInstanceIds)
+        {
+            // Контракт пакета: екземпляра немає в результаті — рядків у нього немає.
+            reads.SeedRowIds(id, period, RowsOf(id));
+        }
+
         var seeded = 0;
         var next = 0;
-        var step = FirstPrefetchChunk;
-        var largest = 0;
         while (next < tableInstanceIds.Count)
         {
-            var fits = largest == 0 ? step : (int)Math.Min(step, reads.RemainingCells / largest);
-            if (fits == 0 || reads.RemainingCells == 0)
+            var chunk = new List<long>();
+            var cost = 0L;
+            for (; next < tableInstanceIds.Count && chunk.Count < PrefetchChunk; next++)
+            {
+                var bound = (long)RowsOf(tableInstanceIds[next]).Count * MaxCellsPerRow * BatchCopies;
+                if (cost + bound > reads.RemainingCells)
+                {
+                    if (chunk.Count > 0)
+                    {
+                        break;
+                    }
+
+                    continue;   // сама більша за решту бюджету — прочитає прив'язка
+                }
+
+                chunk.Add(tableInstanceIds[next]);
+                cost += bound;
+            }
+
+            if (chunk.Count == 0)
             {
                 break;
             }
 
-            var chunk = tableInstanceIds.Skip(next).Take(fits).ToList();
-            next += chunk.Count;
-            step = Math.Min(step * 4, PrefetchChunk);
-
             var slices = await cells.ReadSlicesAsync(chunk, period, ct).ConfigureAwait(false);
-            reads.NoteBatch(slices.Values.Sum(s => (long)s.Count));
-            largest = Math.Max(largest, slices.Values.Select(s => s.Count).DefaultIfEmpty(0).Max());
+            reads.NoteBatch(slices.Values.Sum(s => (long)s.Count) * BatchCopies);
             foreach (var id in chunk)
             {
                 var slice = slices.TryGetValue(id, out var found) && found is not null ? found : [];
@@ -311,12 +333,20 @@ public sealed class MethodologyResolver(
         }
 
         return seeded;
+
+        IReadOnlyDictionary<string, long> RowsOf(long id)
+            => rowIds.TryGetValue(id, out var found) && found is not null ? found : NoRows;
     }
 
-    /// <summary>✎ calc-speedup-2 AC-6: перша порція пакета — за нею оцінюється розмір зрізів.</summary>
-    internal const int FirstPrefetchChunk = 4;
+    private static readonly IReadOnlyDictionary<string, long> NoRows = new Dictionary<string, long>();
 
-    /// <summary>✎ calc-speedup-2 AC-6: найбільша порція пакетного читання фази методологій.</summary>
+    /// <summary>✎ MED-2: стеля комірок одного рядка — колонок у таблиці (найширша річна таблиця Land — 590).</summary>
+    internal const int MaxCellsPerRow = 600;
+
+    /// <summary>✎ MED-2: скільки копій комірки водночас у пам'яті під час пакета (зріз, введені й обчислені власників).</summary>
+    internal const int BatchCopies = 3;
+
+    /// <summary>✎ calc-speedup-2 AC-6: найбільше екземплярів в одній порції пакетного читання.</summary>
     internal const int PrefetchChunk = 64;
 
     private async Task<TableRead> ReadTableCoreAsync(long tableInstanceId, MethodologyPhaseReadCache? reads, CancellationToken ct)

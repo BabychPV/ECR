@@ -18,51 +18,119 @@ public sealed class MethodologyPhaseBudgetTests
     private static readonly PeriodKey Period = new(202610);
 
     /// <summary>
-    /// 130 екземплярів по 10 комірок, бюджет 500: порції 4 + 16 + 30 рівно заповнюють бюджет, решта 80 — поодинці. Пік
-    /// (утримане + щойно прочитана порція до перевірки бюджету) не перевищує бюджету, кожен зріз читається рівно раз.
+    /// MED-2: 4 порожні таблиці, далі 16 по повному рядку (600 комірок); бюджет — 4 таких рядки з копіями. Пік (утримане +
+    /// порція з усіма копіями ДО перевірки бюджету) не перевищує бюджету; кожен зріз читається рівно раз.
     /// </summary>
-    /// <remarks>⛔ Мутація: не обмежувати порцію рештою бюджету — третя порція читає 64 екземпляри, пік 840.</remarks>
+    /// <remarks>⛔ Мутації: не рахувати копії (<c>BatchCopies</c> = 1) або не обмежувати порцію — пік понад бюджет.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait("Requirement", "calc-speedup-2")]
-    public async Task Понад_бюджет_пік_у_бюджеті_і_жоден_зріз_не_читається_двічі()
+    public async Task Порожні_таблиці_а_за_ними_великі_пік_у_бюджеті_і_кожен_зріз_раз()
     {
-        var ids = Enumerable.Range(1, 130).Select(i => (long)i).ToList();
-        var store = new CountingStore(id => [.. Enumerable.Range(1, 10).Select(c => Cell(id, c))]);
-        var reads = new MethodologyPhaseReadCache(maxRetainedCells: 500);
+        const int row = 600;
+        var ids = Enumerable.Range(1, 20).Select(i => (long)i).ToList();
+        var store = new CountingStore(id => id <= 4 ? [] : [.. Enumerable.Range(1, row).Select(c => Cell(id, c))]);
+        var reads = new MethodologyPhaseReadCache(maxRetainedCells: row * 3 * 4);
 
-        await Resolver(store.Cells).PrefetchSlicesAsync(ids, Period, reads, CancellationToken.None);
+        await Resolver(store, ids.ToDictionary(id => id, id => id <= 4 ? 0 : 1)).PrefetchSlicesAsync(ids, Period, reads, CancellationToken.None);
+        Assert.Equal(8, store.BatchSizes[0]);
+        Assert.InRange(reads.PeakHeldCells, row * 3, reads.MaxRetainedCells);
+        Assert.Equal(0, reads.PendingCells);
+
         await ReadAllAsync(ids, store, reads);
-
-        Assert.Equal([4, 16, 30], store.BatchSizes);
-        Assert.Equal(80, store.SingleCalls);
-        Assert.Equal(500, reads.PeakHeldCells);
         Assert.All(ids, id => Assert.Equal(1, store.ReadsOf(id)));
+        Assert.True(reads.RetainedCells <= reads.MaxRetainedCells);
     }
 
-    /// <summary>
-    /// Зрізи різного розміру: оцінка за першими порціями мала (1 комірка), далі — по 10. Порція, що не вмістилась, не
-    /// утримується, але й не читається вдруге; наступних порцій немає.
-    /// </summary>
-    /// <remarks>⛔ Мутація: зріз понад бюджет не віддавати читачеві — він читається вдруге.</remarks>
+    /// <summary>Таблиця, що сама більша за бюджет, у пакет не йде, а решта за нею — йде.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait("Requirement", "calc-speedup-2")]
-    public async Task Раптово_більші_зрізи_не_утримуються_понад_бюджет_і_не_читаються_двічі()
+    public async Task Завелика_таблиця_читається_прив_язкою_а_решта_пакетом()
     {
-        var ids = Enumerable.Range(1, 130).Select(i => (long)i).ToList();
-        var store = new CountingStore(id => [.. Enumerable.Range(1, id <= 4 ? 1 : 10).Select(c => Cell(id, c))]);
-        var reads = new MethodologyPhaseReadCache(maxRetainedCells: 100);
+        var store = new CountingStore(id => [Cell(id, 1)]);
+        var reads = new MethodologyPhaseReadCache(maxRetainedCells: 4000);
 
-        await Resolver(store.Cells).PrefetchSlicesAsync(ids, Period, reads, CancellationToken.None);
-        Assert.Equal([4, 16], store.BatchSizes);
-        Assert.Equal(94, reads.RetainedCells);
-        Assert.Equal(70, reads.PendingCells);
+        await Resolver(store, new() { [1] = 100, [2] = 1, [3] = 1 }).PrefetchSlicesAsync([1, 2, 3], Period, reads, CancellationToken.None);
 
-        await ReadAllAsync(ids, store, reads);
-        Assert.All(ids, id => Assert.Equal(1, store.ReadsOf(id)));
+        Assert.Equal([2], store.BatchSizes);
+        Assert.Equal(0, store.ReadsOf(1));
+        Assert.Equal(1, store.ReadsOf(2));
+        Assert.Equal(1, store.ReadsOf(3));
+    }
+
+    /// <summary>Зріз понад бюджет не утримується, але віддається першому читачеві без другого читання.</summary>
+    /// <remarks>⛔ Мутація: не віддавати — поодиноке читання.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait("Requirement", "calc-speedup-2")]
+    public async Task Зріз_понад_бюджет_віддається_першому_читачеві()
+    {
+        var store = new CountingStore(id => [Cell(id, 1), Cell(id, 2)]);
+        var reads = new MethodologyPhaseReadCache(maxRetainedCells: 3);
+        Assert.True(reads.TrySeedSlice(1, Period, [Cell(1, 1), Cell(1, 2)]));
+        Assert.True(reads.TrySeedSlice(2, Period, [Cell(2, 1), Cell(2, 2)]));
+        Assert.Equal(2, reads.RetainedCells);
+        Assert.Equal(2, reads.PendingCells);
+
+        await ReadAllAsync([1, 2], store, reads);
+        Assert.Equal(0, store.SingleCalls);
         Assert.Equal(0, reads.PendingCells);
-        Assert.True(reads.RetainedCells <= reads.MaxRetainedCells);
+    }
+
+    /// <summary>MED-1: рядок, доданий між читанням рядків і зрізів, у фазі не з'являється.</summary>
+    /// <remarks>⛔ Мутація: читати ключі рядків ПІСЛЯ зрізів — «R2» є серед рядків без комірок.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait("Requirement", "calc-speedup-2")]
+    public async Task Рядок_доданий_між_читаннями_не_з_являється_без_комірок()
+    {
+        var added = false;
+        var cells = Substitute.For<ICellStore>();
+        cells.ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Period, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            added = true;
+            return Task.FromResult<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>>(
+                new Dictionary<long, IReadOnlyList<CellRecord>> { [1] = [Cell(1, 1)] });
+        });
+        var rows = Substitute.For<IRowStore>();
+        IReadOnlyDictionary<string, long> Now() => added
+            ? new Dictionary<string, long> { ["R1"] = 1, ["R2"] = 2 }
+            : new Dictionary<string, long> { ["R1"] = 1 };
+        rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Period, Arg.Any<CancellationToken>()).Returns(_ =>
+            Task.FromResult<IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>>(
+                new Dictionary<long, IReadOnlyDictionary<string, long>> { [1] = Now() }));
+        var reads = new MethodologyPhaseReadCache(maxRetainedCells: 100_000);
+
+        await new MethodologyResolver(Substitute.For<IMethodologyStore>(), cells, rows)
+            .PrefetchSlicesAsync([1, 2], Period, reads, CancellationToken.None);
+
+        Assert.True(added);
+        Assert.Equal(["R1"], (await reads.RowIdsAsync(1, Period, () => Task.FromResult(Now()))).Keys);
+        Assert.Empty(await reads.RowIdsAsync(2, Period, () => Task.FromResult(Now())));
+    }
+
+    /// <summary>LOW-2: той самий порядок комірок і рядків, чи зріз прийшов пакетом, чи поодинці, у будь-якому порядку бази.</summary>
+    /// <remarks>⛔ Мутація: не впорядковувати зріз пакета або поодинокого читання.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait("Requirement", "calc-speedup-2")]
+    public async Task Порядок_пакетного_і_поодинокого_читання_однаковий()
+    {
+        IReadOnlyList<CellRecord> shuffled = [Cell(2, 1), Cell(1, 2), Cell(2, 0), Cell(1, 1)];
+        var batch = new MethodologyPhaseReadCache(100);
+        batch.TrySeedSlice(7, Period, shuffled);
+        batch.SeedRowIds(7, Period, new Dictionary<string, long> { ["B"] = 2, ["A"] = 1 });
+        var single = new MethodologyPhaseReadCache(100);
+
+        foreach (var reads in new[] { batch, single })
+        {
+            var slice = await reads.SliceAsync(7, Period, () => Task.FromResult<IReadOnlyList<CellRecord>>([.. shuffled.Reverse()]));
+            Assert.Equal([(1L, 1), (1L, 2), (2L, 0), (2L, 1)], slice.Select(c => (c.Address.TableRowId, c.Address.ColumnDefId)));
+            var rowIds = await reads.RowIdsAsync(
+                7, Period, () => Task.FromResult<IReadOnlyDictionary<string, long>>(new Dictionary<string, long> { ["B"] = 2, ["A"] = 1 }));
+            Assert.Equal(["A", "B"], rowIds.Keys);
+        }
     }
 
     private static async Task ReadAllAsync(List<long> ids, CountingStore store, MethodologyPhaseReadCache reads)
@@ -85,9 +153,9 @@ public sealed class MethodologyPhaseBudgetTests
     public async Task Порожній_екземпляр_пакета_не_читається_поодинці()
     {
         var store = new CountingStore(id => id == 1 ? [Cell(id, 1)] : []);
-        var reads = new MethodologyPhaseReadCache(maxRetainedCells: 100);
+        var reads = new MethodologyPhaseReadCache(maxRetainedCells: 10_000);
 
-        await Resolver(store.Cells).PrefetchSlicesAsync([1, 2, 3], Period, reads, CancellationToken.None);
+        await Resolver(store, new() { [1] = 1 }).PrefetchSlicesAsync([1, 2, 3], Period, reads, CancellationToken.None);
 
         foreach (var id in new long[] { 2, 3 })
         {
@@ -119,8 +187,16 @@ public sealed class MethodologyPhaseBudgetTests
         Assert.Equal(12, reads.RetainedCells);
     }
 
-    private static MethodologyResolver Resolver(ICellStore cells)
-        => new(Substitute.For<IMethodologyStore>(), cells, Substitute.For<IRowStore>());
+    /// <summary>Резолвер над сховищем; <paramref name="rowCounts"/> — рядків у кожному екземплярі.</summary>
+    private static MethodologyResolver Resolver(CountingStore store, Dictionary<long, int> rowCounts)
+    {
+        var rows = Substitute.For<IRowStore>();
+        rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Period, Arg.Any<CancellationToken>()).Returns(
+            rowCounts.Where(r => r.Value > 0).ToDictionary(
+                r => r.Key,
+                r => (IReadOnlyDictionary<string, long>)Enumerable.Range(1, r.Value).ToDictionary(i => $"R{i}", i => (r.Key * 1000) + i)));
+        return new MethodologyResolver(Substitute.For<IMethodologyStore>(), store.Cells, rows);
+    }
 
     private static CellRecord Cell(long rowId, int column)
         => new(new CellAddress(Period, rowId, column), 1, new CellValueData { ValueNumeric = column });

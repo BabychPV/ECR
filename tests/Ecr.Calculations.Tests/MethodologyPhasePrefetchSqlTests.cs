@@ -43,7 +43,7 @@ public sealed class MethodologyPhasePrefetchSqlTests(SqlServerFixture sql) : IDi
     public void Dispose() => _memory.Dispose();
 
     /// <summary>
-    /// Стеля: 3 і 8 таблиць «місяці в колонках» — ОДНАКОВО 2 SQL-запити комірок власників (порції 4 + решта) на виклик, і
+    /// Стеля: 3 і 8 таблиць «місяці в колонках» — РІВНО ОДИН SQL-запит комірок власників на виклик, і
     /// числа з власника справді дійшли до методологій.
     /// </summary>
     /// <remarks>
@@ -56,7 +56,7 @@ public sealed class MethodologyPhasePrefetchSqlTests(SqlServerFixture sql) : IDi
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "calc-speedup-2")]
-    public async Task Запитів_комірок_власників_два_на_виклик_незалежно_від_числа_таблиць()
+    public async Task Запит_комірок_власників_один_на_виклик_незалежно_від_числа_таблиць()
     {
         foreach (var tables in (int[])[3, 8])
         {
@@ -68,8 +68,8 @@ public sealed class MethodologyPhasePrefetchSqlTests(SqlServerFixture sql) : IDi
             Assert.Equal(tables, values.Count);
             Assert.All(values, v => Assert.Equal(22m, v));
             Assert.True(
-                stand.OwnerQueries == 2,
-                $"{tables} + 2 порожні: запитів комірок власників {stand.OwnerQueries}, стеля 2 (порції 4 + решта), а не за екземплярами.");
+                stand.OwnerQueries == 1,
+                $"{tables} + 2 порожні: запитів комірок власників {stand.OwnerQueries}, стеля 1 на виклик, а не за екземплярами.");
         }
     }
 
