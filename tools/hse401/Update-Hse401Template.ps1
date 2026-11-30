@@ -70,9 +70,13 @@ function Get-HseTemplateDiff {
         $wantF = if ($m.DisplayFormat) { [string]$m.DisplayFormat } else { '' }
         $haveF = if ($l.displayFormat) { [string]$l.displayFormat } else { '' }
         if ($haveF -cne $wantF) { $diff.Add([pscustomobject]@{ Kind = 'DisplayFormat'; Code = $m.Code; Field = 'displayFormat'; From = $haveF; To = $wantF }) }
-        $haveX = if ($l.PSObject.Properties['expression'] -and $l.expression) { [string]$l.expression } else { '' }
-        if ($l.PSObject.Properties['expression'] -and $m.Expr -and $haveX -cne [string]$m.Expr) {
-            $diff.Add([pscustomobject]@{ Kind = 'Formula'; Code = $m.Code; Field = 'expression'; From = $haveX; To = [string]$m.Expr })
+        # ✎ v2 AC-9 (репетиція 30.11 на EcrLandB22Reh): GET /template-versions/{id}/structure віддає TemplateColumnDto з полем
+        # formulaExpression, а не ColumnDto.expression — за старою назвою різниця Formula НЕ бачилась, і v14 публікувалась би
+        # зі старими [Period].Days (×11,8 у LANDUI2026). Читаємо formulaExpression; expression — лише запасне.
+        $exprProp = if ($l.PSObject.Properties['formulaExpression']) { 'formulaExpression' } elseif ($l.PSObject.Properties['expression']) { 'expression' } else { $null }
+        $haveX = if ($exprProp -and $l.$exprProp) { [string]$l.$exprProp } else { '' }
+        if ($exprProp -and $m.Expr -and $haveX -cne [string]$m.Expr) {
+            $diff.Add([pscustomobject]@{ Kind = 'Formula'; Code = $m.Code; Field = $exprProp; From = $haveX; To = [string]$m.Expr })
         }
     }
     # колонки, яких у моделі більше немає (H_MPE): видалити (чернетка, м'яко) або сховати

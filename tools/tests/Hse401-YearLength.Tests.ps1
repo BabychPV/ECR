@@ -31,8 +31,12 @@ Describe 'HSE401 v14 year length' {
         # окремого списку formulas у TableDto НЕМАЄ - звіряємо зі знімком контракту.
         $snap = [IO.File]::ReadAllText((Join-Path $root 'contracts/openapi.snapshot.json')) | ConvertFrom-Json
         $schemas = $snap.components.schemas
-        if (-not $schemas.ColumnDto.properties.PSObject.Properties['expression']) { throw 'ColumnDto без expression - форма змінилась' }
-        if ($schemas.TableDto.properties.PSObject.Properties['formulas']) { throw 'TableDto отримав formulas - перегляньте Get-HseTemplateDiff' }
+        # ✎ v2 AC-9 (репетиція 30.11): структура версії = TemplateStructureDto → TemplateColumnDto.formulaExpression (не
+        # ColumnDto.expression — за ним різниця Formula на живій відповіді не бачилась). Мутація: читати лише expression —
+        # червоний цей тест (колонки нижче мають лише formulaExpression).
+        $structRef = [string]$snap.paths.'/api/v1/template-versions/{id}/structure'.get.responses.'200'.content.'application/json'.schema.'$ref'
+        if ($structRef -notlike '*TemplateStructureDto') { throw "структура версії не TemplateStructureDto: $structRef" }
+        if (-not $schemas.TemplateColumnDto.properties.PSObject.Properties['formulaExpression']) { throw 'TemplateColumnDto без formulaExpression - форма змінилась' }
 
         $rate = @($model | Where-Object { $_.Code -eq 'H_RATE' })[0]
         $i = 0
@@ -40,13 +44,13 @@ Describe 'HSE401 v14 year length' {
                 $i++
                 $expr = if ($_.Code -eq 'H_RATE') { '[H_LIMIT_T] / IF([H_BASIS] = NULL, [Period].Days, [H_BASIS])' } elseif ($_.Expr) { $_.Expr } else { $null }
                 [pscustomobject]@{ id = $i; code = $_.Code; ordinal = $i; dataType = [string]$_.Type; displayFormat = $_.DisplayFormat
-                    expression = $expr; headerL10n = [pscustomobject]@{ en = $_.En; ru = $_.Ru }; isHidden = $false }
+                    formulaExpression = $expr; headerL10n = [pscustomobject]@{ en = $_.En; ru = $_.Ru }; isHidden = $false }
             })
         $diff = @(Get-HseTemplateDiff -LiveColumns $live -ModelColumns $model)
         $formula = @($diff | Where-Object { $_.Kind -eq 'Formula' })
         if ($formula.Count -ne 1 -or $formula[0].Code -ne 'H_RATE' -or $formula[0].To -ne $rate.Expr) { throw "diff Formula: $($diff | Out-String)" }
 
-        foreach ($c in $live) { if ($c.code -eq 'H_RATE') { $c.expression = $rate.Expr } }
+        foreach ($c in $live) { if ($c.code -eq 'H_RATE') { $c.formulaExpression = $rate.Expr } }
         if (@(Get-HseTemplateDiff -LiveColumns $live -ModelColumns $model | Where-Object { $_.Kind -eq 'Formula' }).Count) { throw 'v14 вже опубліковано - Formula diff має бути порожнім' }
     }
     It 'v2 AC-8: опублікована версія з погодженням (v13 SubmitApprove) дає різницю WorkflowMode -> None, None - порожньо' {
