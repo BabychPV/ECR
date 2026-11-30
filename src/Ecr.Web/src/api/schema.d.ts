@@ -36211,7 +36211,8 @@ export interface components {
             fromId: number;
             /** @description Вид вузла-початку. */
             fromKind: string;
-            /** @description `fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`. */
+            /** @description `fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`,
+             *             `documentReference` (✎ hse400-direct-ref P2: `DOCVALUE`, шаблон-джерело → шаблон чи методологія). */
             kind: string;
             /**
              * Format: int32
@@ -36293,12 +36294,14 @@ export interface components {
              * Format: int32
              * @description Зв'язка джерела (`/document-source-bindings`).
              */
-            bindingId: number;
+            bindingId: null | number;
             /**
              * Format: int32
              * @description Шаблон-споживач.
              */
             consumerTemplateId: number;
+            /** @description ✎ hse400-direct-ref P2: споживач читає документ-джерело напряму (`DOCVALUE`). */
+            direct: boolean;
             /**
              * Format: int32
              * @description Для `year`: біти літеральних місяців; 0 — увесь рік.
@@ -36308,7 +36311,7 @@ export interface components {
              * Format: int32
              * @description Довідник зв'язки.
              */
-            registryDefId: number;
+            registryDefId: null | number;
             /** @description Обсяг за періодом: `month`, `year` або `all`. */
             scope: string;
             /**

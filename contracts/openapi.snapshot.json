@@ -7613,7 +7613,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`.",
+            "description": "`fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`,\n        `documentReference` (✎ hse400-direct-ref P2: `DOCVALUE`, шаблон-джерело → шаблон чи методологія).",
             "type": "string"
           },
           "monthMask": {
@@ -7803,12 +7803,19 @@
           "bindingId": {
             "description": "Зв'язка джерела (`/document-source-bindings`).",
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "consumerTemplateId": {
             "description": "Шаблон-споживач.",
             "format": "int32",
             "type": "integer"
+          },
+          "direct": {
+            "description": "✎ hse400-direct-ref P2: споживач читає документ-джерело напряму (`DOCVALUE`).",
+            "type": "boolean"
           },
           "monthMask": {
             "description": "Для `year`: біти літеральних місяців; 0 — увесь рік.",
@@ -7818,7 +7825,10 @@
           "registryDefId": {
             "description": "Довідник зв'язки.",
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "scope": {
             "description": "Обсяг за періодом: `month`, `year` або `all`.",
@@ -7846,7 +7856,8 @@
           "scope",
           "monthMask",
           "viaTemplateFormula",
-          "viaMethodology"
+          "viaMethodology",
+          "direct"
         ],
         "type": "object"
       },
