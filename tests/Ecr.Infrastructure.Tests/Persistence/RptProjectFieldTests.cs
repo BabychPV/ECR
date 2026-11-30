@@ -101,6 +101,79 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>15 статичних вʼюх (імена колонок - публічний контракт D-53): <c>ProjectId</c>/<c>ProjectCode</c>.</summary>
+    private static readonly string[] StaticViews =
+    [
+        "v_DocumentCells", "v_Permit", "v_PermitAirSource", "v_PermitAirSourceSubstance", "v_DocumentCellsByPermit",
+        "v_RegistryEntry", "v_Unit", "v_TemplateColumn", "v_Project", "v_Period", "v_Document", "v_MethodologyVersion",
+        "v_MethodologyOutput", "v_CalculationResult", "v_CalculationIssue",
+    ];
+
+    /// <summary>
+    /// AC-2: КОЖНА вʼюха rpt (статичні + згенеровані) має пару «Id + Code» з однаковими типом і довжиною: int і nvarchar(64)
+    /// (як <c>doc.Project.Code</c>); імена - <c>ProjectId</c>/<c>ProjectCode</c> у статичних, <c>_ProjectId</c>/<c>_ProjectCode</c>
+    /// у згенерованих. МУТАЦІЇ (збірка ОК): (а) ім'я - у <c>rpt.v_Unit</c> <c>AS ProjectId</c> -> <c>AS ProjId</c>; (б) тип -
+    /// <c>CAST(NULL AS int)</c> -> <c>bigint</c> у <c>rpt.v_Unit</c>; (в) довжина - <c>nvarchar(64)</c> -> <c>nvarchar(128)</c> у
+    /// <c>rpt.v_Unit</c>; (г) згенеровані - <c>AS _ProjectCode</c> -> <c>AS _ProjCode</c> у генераторі.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-10.4")]
+    public async Task Кожна_вʼюха_rpt_має_пару_проєкту_з_однаковими_іменем_типом_і_довжиною()
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(columnCount: 1, rowCount: 1);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            db.Database.SetCommandTimeout(120);
+            var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
+            version.Publish(publishedByUserId: 1, Now);
+            await db.SaveChangesAsync();
+            var generator = new Ecr.Infrastructure.Reporting.ReportViewGenerator(db);
+            await generator.GenerateVersionViewsAsync(doc.TemplateVersionId, CancellationToken.None);
+            await generator.GenerateStableViewsAsync(doc.TemplateId, doc.TemplateVersionId, CancellationToken.None);
+        }
+
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT v.name,
+                   MAX(CASE WHEN c.name IN (N'ProjectId', N'_ProjectId') THEN c.name + N':' + TYPE_NAME(c.user_type_id) + N':' + CAST(c.max_length AS nvarchar(10)) END),
+                   MAX(CASE WHEN c.name IN (N'ProjectCode', N'_ProjectCode') THEN c.name + N':' + TYPE_NAME(c.user_type_id) + N':' + CAST(c.max_length AS nvarchar(10)) END)
+              FROM sys.views AS v
+              LEFT JOIN sys.columns AS c ON c.object_id = v.object_id
+             WHERE v.schema_id = SCHEMA_ID(N'rpt')
+             GROUP BY v.name;
+            """;
+        var wrong = new List<string>();
+        var generated = 0;
+        var total = 0;
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                total++;
+                var name = reader.GetString(0);
+                var isStatic = StaticViews.Contains(name, StringComparer.Ordinal);
+                generated += isStatic ? 0 : 1;
+                var prefix = isStatic ? string.Empty : "_";
+                var expectedId = $"{prefix}ProjectId:int:4";
+                var expectedCode = $"{prefix}ProjectCode:nvarchar:128";   // max_length у байтах: nvarchar(64)
+                var id = reader.IsDBNull(1) ? "немає" : reader.GetString(1);
+                var code = reader.IsDBNull(2) ? "немає" : reader.GetString(2);
+                if (id != expectedId || code != expectedCode)
+                {
+                    wrong.Add($"{name}: {id} / {code}");
+                }
+            }
+        }
+
+        Assert.Equal(StaticViews.Length, total - generated);   // усі 15 статичних на місці
+        Assert.True(generated > 0, "Немає жодної згенерованої вʼюхи - перевірка не мала б сили.");
+        Assert.Empty(wrong);
+    }
+
     private async Task<List<int?>> ProjectsAsync(string query)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);

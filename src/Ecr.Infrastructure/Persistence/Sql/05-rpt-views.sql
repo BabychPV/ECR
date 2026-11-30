@@ -2624,7 +2624,8 @@ GO
 
 -- ✎ P-1130-HSE400-PROJ (людина 30.11: «представлення в SSRS мають мати поле проект»): КОЖНА вʼюха rpt.* має поле проєкту.
 -- Звʼязані з проєктом (документи, періоди, комірки, результати) — `ProjectId`/`ProjectCode` (стабільні вʼюхи таблиць — `_ProjectId`/
--- `_ProjectCode`, int/nvarchar(128) NOT NULL). Довідкові вʼюхи (колонки в кінці, типи ті самі, NULL-able):
+-- `_ProjectCode`, int/nvarchar(64) NOT NULL; префікс `_` - службові колонки згенерованих вʼюх, а імена статичних - контракт D-53).
+-- Довідкові вʼюхи (колонки в кінці, типи ті самі, NULL-able):
 --   * v_TemplateColumn — РЯДОК НА ПРОЄКТ, до якого привʼязано версію шаблону (doc.ProjectTemplate,
 --     doc.ProjectTemplateVersion); NULL — версія без проєкту (один рядок);
 --   * v_MethodologyVersion / v_MethodologyOutput — рядок на проєкт, чиї шаблони мають активну привʼязку методології до таблиці
@@ -2648,7 +2649,7 @@ AS
 SELECT e.Id AS PermitId, pt.Code AS TypeCode, e.Code AS EntryCode,
        COALESCE(h.PermitNumber, e.Code) AS PermitNumber, h.Location, h.IssueDate,
        e.ValidFrom, e.ValidTo, h.ActualEnd, e.IsActive,
-       h.Form300, h.Form301, h.Form302, h.Tox, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
+       h.Form300, h.Form301, h.Form302, h.Tox, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM cfg.PermitTypeDef AS pt
   JOIN dic.RegistryEntry AS e ON e.RegistryDefId = pt.HeaderRegistryDefId AND e.IsDeleted = 0
  OUTER APPLY (SELECT MAX(CASE WHEN f.Code = N'Permit_Number' THEN v.ValueString END) AS PermitNumber,
@@ -2672,7 +2673,7 @@ SELECT r.Id AS SourceId, a.PermitId, a.NaeId, nc.NaeCode,
        a.SiteLabel, a.ProductionCode, a.SourceName,
        a.Quantity, a.HoursPerYear, a.PointName, a.SourceType, a.Height, a.Diameter, a.Velocity, a.Volume, a.Temperature,
        a.X1, a.Y1, a.X2, a.Y2,
-       a.RegionId, a.AreaId, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
+       a.RegionId, a.AreaId, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM cfg.PermitTypeDef AS pt
   JOIN cfg.PermitTypeTable AS ptt ON ptt.PermitTypeDefId = pt.Id AND ptt.Code = N'AIR_SOURCES'
   JOIN dic.RegistryEntry AS r ON r.RegistryDefId = ptt.RegistryDefId AND r.IsDeleted = 0
@@ -2713,7 +2714,7 @@ GO
 CREATE OR ALTER VIEW rpt.v_PermitAirSourceSubstance
 AS
 SELECT r.Id AS SourceSubstanceId, a.PermitId, a.SourceId, s.NaeId, s.NaeCode, a.SubstanceId, sc.SubstanceCode,
-       a.GramsPerSecond, a.MgPerNm3, a.TonsPerYear, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
+       a.GramsPerSecond, a.MgPerNm3, a.TonsPerYear, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM cfg.PermitTypeDef AS pt
   JOIN cfg.PermitTypeTable AS ptt ON ptt.PermitTypeDefId = pt.Id AND ptt.Code = N'AIR_SOURCE_SUBSTANCES'
   JOIN dic.RegistryEntry AS r ON r.RegistryDefId = ptt.RegistryDefId AND r.IsDeleted = 0
@@ -2988,7 +2989,7 @@ SELECT e.Id AS EntryId, d.Code AS RegistryCode, e.Code AS EntryCode,
        JSON_VALUE(e.DisplayL10n, N'$.en') AS Name_en,
        JSON_VALUE(e.DisplayL10n, N'$.ru') AS Name_ru,
        JSON_VALUE(e.DisplayL10n, N'$.kz') AS Name_kz,
-       e.ParentEntryId, e.ValidFrom, e.ValidTo, e.IsActive, e.IsDeleted, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
+       e.ParentEntryId, e.ValidFrom, e.ValidTo, e.IsActive, e.IsDeleted, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM dic.RegistryEntry AS e
   JOIN cfg.RegistryDef   AS d ON d.Id = e.RegistryDefId;
 GO
@@ -2998,7 +2999,7 @@ SELECT u.Id AS UnitId, u.Code AS UnitCode,
        JSON_VALUE(u.SymbolL10n, N'$.en') AS Symbol_en, JSON_VALUE(u.SymbolL10n, N'$.ru') AS Symbol_ru,
        JSON_VALUE(u.SymbolL10n, N'$.kz') AS Symbol_kz,
        JSON_VALUE(u.NameL10n, N'$.en') AS Name_en, JSON_VALUE(u.NameL10n, N'$.ru') AS Name_ru,
-       JSON_VALUE(u.NameL10n, N'$.kz') AS Name_kz, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
+       JSON_VALUE(u.NameL10n, N'$.kz') AS Name_kz, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM uom.Unit AS u;
 GO
 CREATE OR ALTER VIEW rpt.v_TemplateColumn
