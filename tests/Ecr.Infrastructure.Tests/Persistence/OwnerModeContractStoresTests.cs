@@ -112,6 +112,7 @@ public sealed class OwnerModeContractStoresTests(SqlServerFixture sql)
     {
         var name = $"omc_{Guid.NewGuid():N}"[..20];
         var user = new User(name, name, AuthProvider.Local);
+        user.SetPassword("hash-for-test");
         db.Users.Add(user);
         await db.SaveChangesAsync();
         return user.Id;

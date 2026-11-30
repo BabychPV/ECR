@@ -152,7 +152,8 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync(Assignments(s), Body(s, s.Executor.Id)).ConfigureAwait(true)).StatusCode);
 
         // Виконавець до передачі — 404; після — лише учасник.
-        Assert.Equal(HttpStatusCode.NotFound, (await executor.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode);
+        // Без жодної ролі й передачі права перегляду немає зовсім — 403 ще до документа (як і доти).
+        Assert.Equal(HttpStatusCode.Forbidden, (await executor.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode);
         var created = await JsonAsync(
             await owner.PostAsJsonAsync(Assignments(s), Body(s, s.Executor.Id)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
         var id = created.GetProperty("id").GetInt64();

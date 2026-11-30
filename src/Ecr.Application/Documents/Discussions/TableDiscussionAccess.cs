@@ -74,8 +74,7 @@ internal static class TableDiscussionAccess
         {
             throw scope.CanReadTableCode(tableCode)
                 ? EditAssignmentAccess.Invalid(
-                    "err.ECR-REQ-0422.discussionSheetRequired", $"Код таблиці {tableCode} є в кількох аркушах: вкажіть sheetCode.",
-                    new Dictionary<string, object?> { ["tableCode"] = tableCode })
+                    "err.ECR-REQ-0422.discussionSheetRequired", "Код таблиці є в кількох аркушах: вкажіть sheetCode.")
                 : DocumentVisibility.DocumentNotFound(documentId);
         }
 

@@ -13,7 +13,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.documentAccessModeInvalid', N'en', N'Unknown document access mode.', 1),
     (N'err.ECR-TMPL-0422.documentLimitInvalid', N'en', N'The document limit must be a whole number from 1 to {max}, or empty for no limit.', 1),
     (N'err.ECR-TMPL-0409.documentLimitBelowExisting', N'en', N'A project already has {count} documents of this template, so the limit cannot be {limit}.', 1),
-    (N'err.ECR-REQ-0422.discussionSheetRequired', N'en', N'Table {tableCode} is on several sheets: choose the sheet to open its discussion.', 1)
+    (N'err.ECR-REQ-0422.discussionSheetRequired', N'en', N'This table code is on several sheets: choose the sheet to open its discussion.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -41,8 +41,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-TMPL-0422.documentLimitInvalid', N'kz', N'Құжаттар шегі — 1-ден {max}-ге дейінгі бүтін сан немесе бос (шексіз).'),
     (N'err.ECR-TMPL-0409.documentLimitBelowExisting', N'ru', N'В проекте уже {count} документа(ов) этого шаблона, поэтому предел не может быть {limit}.'),
     (N'err.ECR-TMPL-0409.documentLimitBelowExisting', N'kz', N'Жобада осы үлгінің {count} құжаты бар, сондықтан шек {limit} бола алмайды.'),
-    (N'err.ECR-REQ-0422.discussionSheetRequired', N'ru', N'Таблица {tableCode} есть на нескольких листах: выберите лист, чтобы открыть её обсуждение.'),
-    (N'err.ECR-REQ-0422.discussionSheetRequired', N'kz', N'{tableCode} кестесі бірнеше парақта бар: талқылауын ашу үшін парақты таңдаңыз.')
+    (N'err.ECR-REQ-0422.discussionSheetRequired', N'ru', N'Таблица с этим кодом есть на нескольких листах: выберите лист, чтобы открыть её обсуждение.'),
+    (N'err.ECR-REQ-0422.discussionSheetRequired', N'kz', N'Бұл кодты кесте бірнеше парақта бар: талқылауын ашу үшін парақты таңдаңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
