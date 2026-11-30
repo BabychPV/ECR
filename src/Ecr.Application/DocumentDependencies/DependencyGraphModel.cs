@@ -20,9 +20,6 @@ public enum DependencyNodeKind : byte
 /// <summary>B179 L1: вид ребра «читає/наповнює».</summary>
 public enum DependencyEdgeKind : byte
 {
-    /// <summary>Шаблон-джерело наповнює довідник (<c>cfg.DocumentSourceBinding</c>).</summary>
-    Fills = 0,
-
     /// <summary>Формула шаблону читає довідник (<c>cfg.FormulaDependency</c> вид 2 або AST).</summary>
     TemplateFormula = 1,
 
@@ -63,7 +60,7 @@ public sealed record DependencyNode(DependencyNodeRef Ref, string Code);
 /// <summary>Звідки відоме ребро.</summary>
 /// <param name="Source">
 /// <c>formulaDependency</c>, <c>ast</c>, <c>lookupColumn</c> (формула шаблону; <paramref name="Id"/> — <c>FormulaDef</c>),
-/// <c>registryUse</c> (методологія; <paramref name="Id"/> — версія), <c>calculationBinding</c>, <c>sourceBinding</c>,
+/// <c>registryUse</c> (методологія; <paramref name="Id"/> — версія), <c>calculationBinding</c>,
 /// <c>registryRule</c>.
 /// </param>
 /// <param name="Id">Id формули / версії методології / прив'язки / правила.</param>
@@ -85,30 +82,26 @@ public sealed record DependencyEdge(
     IReadOnlyList<DependencyEvidence> Evidence);
 
 /// <summary>Згорнуте ребро рівня шаблонів: документи <paramref name="ConsumerTemplateId"/> читають дані джерела.</summary>
-/// <remarks>
-/// ✎ hse400-direct-ref P2 (DESIGN §3, AC-7): до P4 два джерела ребер поряд — зв'язка B80 (кожна зі своїми налаштуваннями,
-/// як доти) і пряме посилання <c>DOCVALUE</c> (<paramref name="Direct"/>, без зв'язки). Пряме (<see cref="ProjectScoped"/>) —
-/// споживачі лише проєкту документа-джерела; зв'язка — усі проєкти (довідник спільний).
-/// </remarks>
-/// <param name="SourceTemplateId">Шаблон-джерело (наповнює довідник зв'язки або його читають напряму).</param>
+/// <remarks>✎ P4: джерело ребер одне — пряме посилання <c>DOCVALUE</c>; споживачі — лише проєкту документа-джерела.</remarks>
+/// <param name="SourceTemplateId">Шаблон-джерело (його документ читають напряму).</param>
 /// <param name="ConsumerTemplateId">Шаблон-споживач.</param>
 /// <param name="Scope">Обсяг за періодом (об'єднання формул і методологій споживача).</param>
 /// <param name="ViaTemplateFormula">Споживача знайдено за формулою шаблону.</param>
 /// <param name="ViaMethodology">Споживача знайдено за методологією, прив'язаною до нього.</param>
 /// <param name="MonthOwned">
-/// ✎ PERF-06b (<c>D-572</c>, live Quartz): КОЖНЕ читання довідника споживачем — формула шаблону з літеральним місяцем m
+/// ✎ PERF-06b (<c>D-572</c>, live Quartz): КОЖНЕ читання джерела споживачем — формула шаблону з літеральним місяцем m
 /// (<see cref="PeriodScope.FixedMonth"/>) у ОБЧИСЛЮВАНІЙ місячній колонці <c>M{m}</c> таблиці «місяці в колонках» версії
 /// <c>YearWithMonthColumns</c>, тобто комірку рахує лише період-власник місяця m (маршрутизація місячних колонок, D-474);
 /// методологій і похідних довідників немає. Тоді зміна місяця m джерела будить у МІСЯЧНОМУ проєкті споживача лише
 /// період m (пізніших читачів його чисел будить прогін цього періоду — <c>CrossPeriodFanOut</c>).
 /// </param>
 /// <param name="OwnedVersions">
-/// ✎ PERF-06b (W15z M1): версії шаблону-споживача, у яких КОЖНЕ читання довідника зв'язки — комірка періоду-власника
+/// ✎ PERF-06b (W15z M1): версії шаблону-споживача, у яких КОЖНЕ читання джерела — комірка періоду-власника
 /// місяця (як <paramref name="MonthOwned"/>, але по версії): періоди документа на такій версії звужуються до власника місяця,
-/// на інших — увесь рік. Порожньо — жодної (похідний довідник, усі версії читають поза власником); <c>null</c> — формул немає.
+/// на інших — увесь рік. Порожньо — жодної (усі версії читають поза власником); <c>null</c> — формул немає.
 /// </param>
 /// <param name="MethodologyScope">
-/// ✎ W15z M1: обсяг читання довідника МЕТОДОЛОГІЯМИ, що пишуть у шаблон (об'єднання); <c>null</c> — методологій немає.
+/// ✎ W15z M1: обсяг читання джерела МЕТОДОЛОГІЯМИ, що пишуть у шаблон (об'єднання); <c>null</c> — методологій немає.
 /// «Місяць» (<c>REGFIND(…, [Period].Year, [Period].Sequence, …)</c>) — період-власник місяця зміни, сумісно зі звуженням.
 /// </param>
 /// <param name="Direct">✎ hse400-direct-ref P2: споживач читає документ-джерело напряму (<c>DOCVALUE</c>).</param>
