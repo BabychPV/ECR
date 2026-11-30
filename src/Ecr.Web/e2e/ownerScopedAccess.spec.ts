@@ -11,7 +11,8 @@ import { openNoticeDetails } from './notices';
  * документа не бачить (404); супервізор бачить подане й погоджує, але передач не видає; виконавець погодженого не відкликає.
  * Перемикач режиму — з картки проєкту адміністратором.
  */
-const Admin = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
+// ✎ AC-45: адміністратор документів — окремий користувач стенда (Document.AdministerAll обходить заборони, тож не в E2EAdmin).
+const Admin = { user: 'e2e-docadmin', password: 'E2E-D0cAdm1n-Work-2026!' };
 const Enabled = (process.env['ECR_E2E_DOCUMENT'] ?? '') !== '';
 
 interface Person {
