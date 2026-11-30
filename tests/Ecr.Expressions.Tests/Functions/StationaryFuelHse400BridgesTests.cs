@@ -198,6 +198,8 @@ public sealed class StationaryFuelHse400BridgesTests
         Assert.Equal(["DIESEL", "GASOLINE", "KEROSENEJETFUEL"], missing);
     }
 
+    private static readonly string[] SourceStreams = ["FG_HMB", "FG_Makat"];
+
     private static decimal Composition(string stream, string indicator)
         => (stream == "FG_Makat" ? 10m : 20m) + Array.IndexOf(IndicatorOf.Values.ToArray(), indicator) + 0.5m;
 
@@ -206,7 +208,7 @@ public sealed class StationaryFuelHse400BridgesTests
         => new(1, 2026, new Dictionary<string, SourceDocumentData?>(StringComparer.OrdinalIgnoreCase)
         {
             ["HSE400"] = new SourceDocumentData([
-                .. new[] { "FG_HMB", "FG_Makat" }.SelectMany(stream => IndicatorOf.Values.Select(
+                .. SourceStreams.SelectMany(stream => IndicatorOf.Values.Select(
                     indicator => new SourceDocumentValue(2, stream, indicator, Composition(stream, indicator)))),
             ]),
         });

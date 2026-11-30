@@ -13,7 +13,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Capture', 'Compare')][string]$Mode,
-    [string]$Server = 'localhost', [string]$Database, [switch]$AllowLive, [string]$Documents = '96,100',
+    [string]$Server = 'localhost', [string]$Database, [switch]$AllowLive, [string[]]$Documents = @('96', '100'),
     [Parameter(Mandatory)][string]$OutDir, [string]$Before, [string]$After
 )
 $ErrorActionPreference = 'Stop'
@@ -34,7 +34,7 @@ if ($Mode -eq 'Compare') {
 }
 
 Assert-DirectRefDatabase $Database -AllowLive:$AllowLive
-$ids = @($Documents -split '[,; ]+' | Where-Object { $_ })
+$ids = @(($Documents -join ',') -split '[,; ]+' | Where-Object { $_ })
 foreach ($i in $ids) { if ($i -notmatch '^\d+$') { throw "document id '$i'" } }
 $in = $ids -join ','
 $value = "COALESCE(CONVERT(varchar(60), {0}.ValueNumeric), '') + '|' + COALESCE({0}.ValueString, N'') + '|' + COALESCE(CONVERT(varchar(30), {0}.ValueDate, 126), '') + '|' + COALESCE(CONVERT(varchar(20), {0}.ValueRegistryEntryId), '') + '|' + COALESCE(CONVERT(varchar(1), {0}.ValueBool), '') + '|' + COALESCE(CONVERT(varchar(12), {0}.ValueUnitId), '')" -f 'cv'
