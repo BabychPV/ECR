@@ -131,6 +131,36 @@ BEGIN
        OR ISNULL(@MvPiRuns, N'') <> ISNULL((SELECT STRING_AGG(CAST(Id AS nvarchar(max)), N',') WITHIN GROUP (ORDER BY Id)
                                             FROM calc.CalculationRun WHERE DocumentId = @MvDocumentId), N'')
         THROW 51816, 'Move: the document changed since the pre-image (cells or runs) - export a new pre-image.', 1;
+
+    -- AC-28: everything Reverse puts back must equal the pre-image NOW, by content (the checksum above covers cells only:
+    -- rows, styles, formula overrides and reopens changed between PreImage and Apply would be reverted silently)
+    DECLARE @MvPi TABLE (Ord int IDENTITY, Src nvarchar(128), Pre nvarchar(128), Cols nvarchar(max), Doc nvarchar(max));
+    DECLARE @MvPiByInst nvarchar(400) = N'EXISTS (SELECT 1 FROM <TableInstance> i WHERE i.PeriodKey = s.PeriodKey AND i.Id = s.TableInstanceId AND i.DocumentId = @d)',
+            @MvPiByRow nvarchar(400) = N'EXISTS (SELECT 1 FROM <TableRow> r JOIN <TableInstance> i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE r.PeriodKey = s.PeriodKey AND r.Id = s.TableRowId AND i.DocumentId = @d)';
+    INSERT @MvPi (Src, Pre, Cols, Doc) VALUES
+        (N'doc.TableInstance', N'doc_TableInstance', N's.PeriodKey, s.Id, s.TableDefId, s.SheetCopyId', N's.DocumentId = @d'),
+        (N'doc.TableRow', N'doc_TableRow', N's.PeriodKey, s.Id, s.TableInstanceId, s.RowKey, s.RowDefId, s.Ordinal, s.IsDeleted, s.IsOrphaned, s.OrphanedAt', @MvPiByInst),
+        (N'doc.CellValue', N'doc_CellValue', N's.PeriodKey, s.TableRowId, s.ColumnDefId, s.TableDefId, s.ValueString, s.ValueNumeric, s.ValueDate, s.ValueBool, s.ValueRegistryEntryId, s.ValueUnitId, s.IsCalculated, s.IsEmpty', @MvPiByRow),
+        (N'doc.CellStyle', N'doc_CellStyle', N's.PeriodKey, s.TableRowId, s.ColumnDefId, s.BackgroundHex, s.ForegroundHex, s.IsBold', @MvPiByRow),
+        (N'doc.CellFormulaOverride', N'doc_CellFormulaOverride', N's.PeriodKey, s.TableRowId, s.ColumnDefId, s.TableInstanceId, s.Reason, s.SetByUserId, s.SetAt', @MvPiByInst),
+        (N'doc.DocumentPeriodReopen', N'doc_DocumentPeriodReopen', N's.Id, s.PeriodKey, s.OpenUntil, s.Reason, s.OpenedByUserId, s.OpenedAt, s.ClosedAt', N's.DocumentId = @d');
+    DECLARE @MvPiOrd int = 1, @MvPiMax int = (SELECT MAX(Ord) FROM @MvPi), @MvPiName nvarchar(128), @MvPiDiff int,
+            @MvPiP nvarchar(300) = QUOTENAME(@MvPreImage) + N'.dbo.', @MvPiLive nvarchar(max), @MvPiPre nvarchar(max);
+    WHILE @MvPiOrd <= @MvPiMax
+    BEGIN
+        SELECT @MvPiName = Src,
+               @MvPiLive = N'SELECT ' + Cols + N' FROM ' + Src + N' s WHERE ' + REPLACE(REPLACE(Doc, N'<', N'doc.'), N'>', N''),
+               @MvPiPre = N'SELECT ' + Cols + N' FROM ' + @MvPiP + Pre + N' s WHERE ' + REPLACE(REPLACE(Doc, N'<', @MvPiP + N'doc_'), N'>', N'')
+        FROM @MvPi WHERE Ord = @MvPiOrd;
+        SET @MvPiSql = N'SELECT @n = (SELECT COUNT(*) FROM (' + @MvPiLive + N' EXCEPT ' + @MvPiPre + N') a) + (SELECT COUNT(*) FROM (' + @MvPiPre + N' EXCEPT ' + @MvPiLive + N') b);';
+        EXEC sp_executesql @MvPiSql, N'@d bigint, @n int OUTPUT', @d = @MvDocumentId, @n = @MvPiDiff OUTPUT;
+        IF @MvPiDiff > 0
+        BEGIN
+            SET @MvMsg = CONCAT(N'Move: the document changed since the pre-image (', @MvPiName, N': ', @MvPiDiff, N' row(s)) - export a new pre-image.');
+            THROW 51816, @MvMsg, 1;
+        END;
+        SET @MvPiOrd += 1;
+    END;
 END;
 
 -------------------------------------------------------------------------------------------------
@@ -490,6 +520,47 @@ DECLARE @MvDetails nvarchar(max) = (
 
 INSERT aud.SecurityEvent (ChangedAt, EventType, TargetUserId, TargetRoleId, DetailsJson, ChangedByUserId, CorrelationId)
 VALUES (CONVERT(datetime2(3), SYSUTCDATETIME()), N'DocumentMovedToProject', NULL, NULL, @MvDetails, @MvUserId, @MvCorrelationId);
+DECLARE @MvEventId bigint = SCOPE_IDENTITY();
+
+-------------------------------------------------------------------------------------------------
+-- AC-28: the post-move state, in this transaction and under these locks, into the pre-image database (Post<doc>_*).
+-- Reverse compares the current state with it: whatever differs is work done after the move. The list of tables must
+-- equal the one in Reverse-Move.sql (Reverse refuses 51842 otherwise).
+-------------------------------------------------------------------------------------------------
+IF @MvMode = 'Apply'
+BEGIN
+    DECLARE @MvPost TABLE (Ord int IDENTITY, Src nvarchar(128), Doc nvarchar(max));
+    DECLARE @MvByInst nvarchar(400) = N'EXISTS (SELECT 1 FROM doc.TableInstance i WHERE i.PeriodKey = s.PeriodKey AND i.Id = s.TableInstanceId AND i.DocumentId = @d)',
+            @MvByRow nvarchar(400) = N'EXISTS (SELECT 1 FROM doc.TableRow r JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE r.PeriodKey = s.PeriodKey AND r.Id = s.TableRowId AND i.DocumentId = @d)',
+            @MvByDoc nvarchar(400) = N's.DocumentId = @d';
+    INSERT @MvPost (Src, Doc) VALUES
+        -- restored / overwritten by Reverse
+        (N'doc.TableInstance', @MvByDoc), (N'doc.TableRow', @MvByInst), (N'doc.CellValue', @MvByRow), (N'doc.CellStyle', @MvByRow),
+        (N'doc.CellFormulaOverride', @MvByInst), (N'doc.DocumentPeriodReopen', @MvByDoc),
+        -- not touched by Reverse, must not have changed (51839)
+        (N'wf.ApprovalState', @MvByDoc), (N'wf.ApprovalEvent', @MvByDoc), (N'doc.EditAssignment', @MvByDoc),
+        (N'doc.EditAssignmentRecipient', N'EXISTS (SELECT 1 FROM doc.EditAssignment a WHERE a.Id = s.AssignmentId AND a.DocumentId = @d)'),
+        (N'doc.RowLock', @MvByDoc), (N'doc.CellPermitPart', @MvByDoc), (N'doc.PermitSegment', @MvByDoc), (N'doc.TableDiscussion', @MvByDoc),
+        (N'doc.TableDiscussionMessage', @MvByDoc), (N'doc.TableDiscussionMention', @MvByDoc), (N'doc.DocumentSheet', @MvByDoc),
+        (N'calc.SubmissionSnapshot', @MvByDoc);
+    DECLARE @MvPoOrd int = 1, @MvPoMax int = (SELECT MAX(Ord) FROM @MvPost), @MvPoSrc nvarchar(128), @MvPoDoc nvarchar(max),
+            @MvPoCols nvarchar(max), @MvPoDst nvarchar(400), @MvPoSql nvarchar(max);
+    WHILE @MvPoOrd <= @MvPoMax
+    BEGIN
+        SELECT @MvPoSrc = Src, @MvPoDoc = Doc, @MvPoDst = CONCAT(QUOTENAME(@MvPreImage), N'.dbo.Post', @MvDocumentId, N'_', REPLACE(Src, N'.', N'_'))
+        FROM @MvPost WHERE Ord = @MvPoOrd;
+        SELECT @MvPoCols = STRING_AGG(CAST(N's.' + QUOTENAME(c.name) AS nvarchar(max)), N', ') WITHIN GROUP (ORDER BY c.column_id)
+        FROM sys.columns c JOIN sys.types ty ON ty.user_type_id = c.user_type_id
+        WHERE c.object_id = OBJECT_ID(@MvPoSrc) AND ty.name <> N'timestamp' AND c.name NOT IN (N'PayloadJson', N'MethodologyVersionsJson');
+        SET @MvPoSql = N'DROP TABLE IF EXISTS ' + @MvPoDst + N'; SELECT ' + @MvPoCols + N' INTO ' + @MvPoDst + N' FROM ' + @MvPoSrc + N' s WHERE ' + @MvPoDoc + N';';
+        EXEC sp_executesql @MvPoSql, N'@d bigint', @d = @MvDocumentId;
+        SET @MvPoOrd += 1;
+    END;
+    SET @MvPoDst = CONCAT(QUOTENAME(@MvPreImage), N'.dbo.Post', @MvDocumentId, N'_Manifest');
+    SET @MvPoSql = N'DROP TABLE IF EXISTS ' + @MvPoDst + N'; SELECT EventId = @e, ProjectId = @p, TemplateId = @t, RecordedAt = SYSUTCDATETIME(),'
+        + N' CellChangeId = (SELECT ISNULL(MAX(Id), 0) FROM aud.CellChange) INTO ' + @MvPoDst + N';';
+    EXEC sp_executesql @MvPoSql, N'@e bigint, @p int, @t int', @e = @MvEventId, @p = @MvTgt, @t = @MvTpl;
+END;
 
 SELECT MoveReport = @MvMode, DatabaseName = DB_NAME(), DocumentId = @MvDocumentId, DocumentKey = @MvKey, TemplateId = @MvTpl,
        TemplateIdWasNull = @MvTplWasNull, FromProject = @MvSrcCode, FromPeriodKind = @MvSrcKind, ToProject = @MvTargetProjectCode,

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     b14 document-move (D-579, P-1125-ONEPROJ): one-off move of documents into another project of the same year
     (live: HSE400 98 and HSE401 93 -> LANDUI2026). Modes: PreImage | Preview | Apply | Reverse.
@@ -15,7 +15,7 @@
       Apply     same, commits. Needs -CorrelationId (the pre-image of it must exist), -Reason, -ConfirmBackup;
                 on EcrLandUi additionally -AllowLive (separate human word).
       Reverse   puts a document back from the pre-image (only while the source project exists). Preview first
-                (-ReversePreview), then Apply.
+                (-ReversePreview), then Apply. One document per call.
 
     Refused databases: ECR, FLERT, EcrLegacyProd (legacy / foreign). The SQL refuses as well.
 
@@ -39,8 +39,10 @@ param(
     [Parameter(Mandatory = $true)][int]$UserId,
     [switch]$AllowLive,
     [switch]$ReversePreview,
-    # AC-24: Reverse refuses (51840) when cells were edited after the move; this knowingly accepts erasing them (needs -Reason)
+    # AC-24/AC-28: Reverse refuses (51840) when the document was changed after the move; this knowingly accepts erasing the
+    # changes: needs -Reason and -ExpectedLostChanges = LostChanges of the -ReversePreview of the same document (AC-31)
     [switch]$AcceptLoss,
+    [Nullable[int]]$ExpectedLostChanges,
     [string]$ConfirmBackup,
     [int]$BackupMaxAgeHours = 12,
     [string]$PreImageDataPath,
@@ -56,6 +58,13 @@ Assert-CorrelationId $CorrelationId
 $writes = $Mode -eq 'Apply' -or ($Mode -eq 'Reverse' -and -not $ReversePreview)
 # guard BEFORE any connection (the SQL refuses as well, 51804/51833)
 if ($writes -and $Database -ieq 'EcrLandUi' -and -not $AllowLive) { throw 'Move: EcrLandUi is live; writing needs -AllowLive (separate human word).' }
+# AC-31: one document per Reverse (its LostChanges are its own); AcceptLoss only with the number seen in the preview
+if ($Mode -eq 'Reverse' -and $Documents.Count -ne 1) { throw 'Move: -Mode Reverse takes exactly one document per call.' }
+if ($AcceptLoss -and ($Mode -ne 'Reverse' -or [string]::IsNullOrWhiteSpace($Reason) -or $Reason.Trim().Length -lt 10)) {
+    throw 'Move: -AcceptLoss is for -Mode Reverse and needs -Reason (at least 10 characters).'
+}
+if ($AcceptLoss -and $null -eq $ExpectedLostChanges) { throw 'Move: -AcceptLoss needs -ExpectedLostChanges (LostChanges of the -ReversePreview).' }
+if (-not $AcceptLoss -and $null -ne $ExpectedLostChanges) { throw 'Move: -ExpectedLostChanges is only for -AcceptLoss.' }
 $preImage = Get-PreImageDatabaseName $CorrelationId
 $connectionString = "Server=$Server;Database=$Database;Integrated Security=true;TrustServerCertificate=true;Application Name=ECR-DocumentMove"
 
@@ -87,7 +96,7 @@ function Save-DataSet($ds, [string]$tag) {
         $name = $table.Columns[0].ColumnName
         $rows = @($table.Rows | ForEach-Object { $r = $_; $o = [ordered]@{}; foreach ($c in $table.Columns) { $o[$c.ColumnName] = $r[$c.ColumnName] }; [pscustomobject]$o })
         $rows | Export-Csv -LiteralPath (Join-Path $OutDir ("{0}-{1}-{2:00}-{3}.csv" -f $CorrelationId, $tag, $i, $name)) -NoTypeInformation -Encoding UTF8
-        if ($name -in @('MoveReport', 'ReverseReport', 'PreImage', 'MoveBlocker', 'RightsDelta', 'MoveCopyDiffers')) {
+        if ($name -in @('MoveReport', 'ReverseReport', 'ReverseLoss', 'PreImage', 'MoveBlocker', 'RightsDelta', 'MoveCopyDiffers')) {
             Write-Host "--- $tag : $name ---"
             $rows | Format-List | Out-String | Write-Host
         }
@@ -107,9 +116,6 @@ if ($writes) {
     [void](Invoke-MoveSql ("RESTORE VERIFYONLY FROM DISK = N'$bak' WITH FILE = {0}" -f [int]$hdr['Position']))
     if ([string]$hdr['DatabaseName'] -ine $Database) { throw "Move: the backup belongs to '$($hdr['DatabaseName'])', not '$Database'." }
     if (((Get-Date) - [datetime]$hdr['BackupFinishDate']).TotalHours -gt $BackupMaxAgeHours) { throw 'Move: the backup is older than -BackupMaxAgeHours.' }
-}
-if ($AcceptLoss -and ($Mode -ne 'Reverse' -or [string]::IsNullOrWhiteSpace($Reason) -or $Reason.Trim().Length -lt 10)) {
-    throw 'Move: -AcceptLoss is for -Mode Reverse and needs -Reason (at least 10 characters).'
 }
 if ($Mode -eq 'Apply') {
     if ([string]::IsNullOrWhiteSpace($Reason) -or $Reason.Trim().Length -lt 10) { throw 'Move: Apply needs -Reason (at least 10 characters).' }
@@ -140,7 +146,7 @@ foreach ($document in $Documents) {
     if ($Mode -eq 'Reverse') {
         $sqlMode = if ($ReversePreview) { 'Preview' } else { 'Apply' }
         $sql = New-ReverseScript -ReverseSql $reverseSql -Mode $sqlMode -DocumentId $document -CorrelationId $CorrelationId -UserId $UserId -AllowLive:$AllowLive `
-            -AcceptLoss:$AcceptLoss -Reason $Reason
+            -AcceptLoss:$AcceptLoss -Reason $Reason -ExpectedLostChanges $ExpectedLostChanges
         Save-DataSet (Invoke-MoveSql $sql) "reverse-$sqlMode-$document"
     }
     else {

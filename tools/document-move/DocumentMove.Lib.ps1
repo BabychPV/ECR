@@ -1,4 +1,4 @@
-﻿# b14 document-move (D-579): composition of the move / pre-image / reverse SQL. ONE place that builds the text
+# b14 document-move (D-579): composition of the move / pre-image / reverse SQL. ONE place that builds the text
 # executed by Move-Document.ps1; tests/Ecr.Infrastructure.Tests/Persistence/DocumentMoveSqlTests.cs mirrors it
 # (same markers, same substitution) and DocumentMove-Lib Pester tests pin it.
 
@@ -112,11 +112,13 @@ function New-ReverseScript {
         [Parameter(Mandatory = $true)][int]$UserId,
         [switch]$AllowLive,
         [switch]$AcceptLoss,
-        [string]$Reason
+        [string]$Reason,
+        [Nullable[int]]$ExpectedLostChanges
     )
 
     $header = @"
 DECLARE @RvAcceptLoss    bit          = $(if ($AcceptLoss) { 1 } else { 0 });
+DECLARE @RvExpectedLost  int          = $(ConvertTo-SqlLiteral $ExpectedLostChanges);
 DECLARE @RvReason        nvarchar(1000) = $(ConvertTo-SqlLiteral $(if ([string]::IsNullOrWhiteSpace($Reason)) { $null } else { $Reason }));
 DECLARE @RvMode         varchar(10)  = '$Mode';
 DECLARE @RvDocumentId    bigint       = $DocumentId;

@@ -285,46 +285,233 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Reverse_відмовляє_коли_після_перенесення_є_правки_комірок_поза_перенесенням_і_дозволяє_з_AcceptLoss()
+    public async Task Reverse_відмовляє_коли_є_правки_після_перенесення_і_AcceptLoss_потребує_причини_й_числа_з_ReversePreview()
     {
-        // AC-24 (огляд R3 MED 3): W-5 відкриває січень–вересень при піднятому API — правка людини після Apply не в pre-image.
+        // AC-24/AC-31: справжні правки людини після Apply (комірка змінена, комірка додана, рядок видалено) — 3 втрати.
         var w = await ArrangeAsync();
-        var preImage = $"EcrMovePre_{w.Correlation}";
-        try
+        await PreImageAsync(w);
+        await MoveAsync(w, "Apply");
+        var row = await RowAsync(w, 202603, 0);
+        await ExecAsync($"""
+            UPDATE doc.CellValue SET ValueNumeric = 777 WHERE PeriodKey = 202603 AND TableRowId = {row} AND ColumnDefId = {w.MonthColumns[2]};
+            INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty) VALUES (202603, {row}, {w.MonthColumns[11]}, {w.TableDefId}, 12, 0, 0);
+            UPDATE doc.TableRow SET IsDeleted = 1 WHERE PeriodKey = 202605 AND Id = {await RowAsync(w, 202605, 1)};
+            """);
+
+        // ReversePreview показує втрати числом і переліком; нічого не змінює.
+        var preview = await RunAsync(await ComposeAsync("ReversePreview", w));
+        Assert.Equal(3, Int(preview.Tables[^1].Rows[0], "LostChanges"));
+        Assert.Equal("cellAdded 1, cellChanged 1, rowChanged 1", preview.Tables[^1].Rows[0]["LostKinds"]);
+        Assert.Contains("REFUSES", (string)preview.Tables[^1].Rows[0]["Verdict"], StringComparison.Ordinal);
+        Assert.Equal(3, preview.Tables.Cast<DataTable>().Single(t => t.Columns.Contains("ReverseLoss")).Rows.Count);
+
+        var refused = await ReverseErrorAsync(w);
+        Assert.Equal(51840, refused.Number);
+        Assert.Contains("3 change(s)", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("cellChanged 202603", refused.Message, StringComparison.Ordinal);
+
+        // Свідома згода без причини, без числа чи з іншим числом — відмова; правки людини на місці.
+        Assert.Equal(51841, (await ReverseErrorAsync(w, "short", 3)).Number);
+        Assert.Equal(51843, (await ReverseErrorAsync(w, "b14 test: accept loss of three edits")).Number);
+        Assert.Equal(51843, (await ReverseErrorAsync(w, "b14 test: accept loss of three edits", 2)).Number);
+        Assert.Equal(w.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+        Assert.Equal(777, await CellAsync(w, 202603, 0, 2));
+
+        var reverse = (await RunAsync(await ComposeAsync("Reverse", w, reverseReason: "b14 test: accept loss of three edits", expectedLost: 3))).Tables[^1].Rows[0];
+        Assert.Equal("Apply", reverse["ReverseReport"]);
+        Assert.Equal(3, Int(reverse, "LostChanges"));
+        Assert.Equal(w.SourceProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+        Assert.Equal(1, await ScalarAsync(
+            $"SELECT COUNT(*) FROM aud.SecurityEvent WHERE EventType = N'DocumentMoveReversed' AND CorrelationId = N'{w.Correlation}' "
+            + "AND JSON_VALUE(DetailsJson, '$.acceptLoss') = N'true' AND JSON_VALUE(DetailsJson, '$.lostChanges') = N'3' "
+            + "AND JSON_VALUE(DetailsJson, '$.acceptLossReason') = N'b14 test: accept loss of three edits'"));
+    }
+
+    [Fact]
+    public async Task Reverse_відмовляє_51842_для_неперенесеного_і_вже_поверненого_документа()
+    {
+        // AC-27: pre-image знято, Apply не було, людина працює далі — Reverse не чіпає її правки.
+        var w = await ArrangeAsync();
+        await PreImageAsync(w);
+        await EditCellAsync(w, Jan, 0, 0, 555m);
+
+        foreach (var mode in new[] { "ReversePreview", "Reverse" })
         {
-            await PreImageAsync(w);
-            await MoveAsync(w, "Apply");
-
-            // Правка людини (UserEdit) і запис перерахунку (Recalculation, W-5): рахується лише перша.
-            await ExecAsync($"""
-                INSERT aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit, CorrelationId, IsOutOfWindow, IsOverwrite)
-                VALUES (SYSUTCDATETIME(), 202603, {w.DocumentId}, {w.Rows[0]}, N'R1', {w.MonthColumns[2]}, N'1', N'2', 1, N'UserEdit', 0, N'edit-after-move', 0, 0),
-                       (SYSUTCDATETIME(), 202603, {w.DocumentId}, {w.Rows[0]}, N'R1', {w.MonthColumns[2]}, N'2', N'3', 1, N'Recalculation', 0, N'w5-recalc', 0, 0);
-                """);
-
-            var refused = await Assert.ThrowsAsync<SqlException>(async () => await RunAsync(await ComposeAsync("Reverse", w)));
-            Assert.Equal(51840, refused.Number);
-            Assert.Contains("1 cell change(s) in 1 cell(s)", refused.Message, StringComparison.Ordinal);
-            Assert.Contains(" UTC", refused.Message, StringComparison.Ordinal);
-            Assert.Equal(w.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
-
-            // Свідома згода без причини — відмова; з причиною — Reverse іде й лишає слід в аудиті.
-            Assert.Equal(51841, (await Assert.ThrowsAsync<SqlException>(async () =>
-                await RunAsync(await ComposeAsync("Reverse", w, reverseReason: "short")))).Number);
-            Assert.Equal(w.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
-
-            var reverse = (await RunAsync(await ComposeAsync("Reverse", w, reverseReason: "b14 test: accept loss of one edit"))).Tables[^1].Rows[0];
-            Assert.Equal("Apply", reverse["ReverseReport"]);
-            Assert.Equal(w.SourceProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
-            Assert.Equal(1, await ScalarAsync(
-                $"SELECT COUNT(*) FROM aud.SecurityEvent WHERE EventType = N'DocumentMoveReversed' AND CorrelationId = N'{w.Correlation}' "
-                + "AND JSON_VALUE(DetailsJson, '$.acceptLoss') = N'true' AND JSON_VALUE(DetailsJson, '$.lostCellChanges') = N'1' "
-                + "AND JSON_VALUE(DetailsJson, '$.acceptLossReason') = N'b14 test: accept loss of one edit'"));
+            var script = await ComposeAsync(mode, w);
+            Assert.Equal(51842, (await Assert.ThrowsAsync<SqlException>(() => RunAsync(script))).Number);
         }
-        finally
+
+        Assert.Equal(555m, await CellAsync(w, Jan, 0, 0));
+
+        // Уже повернений: подія перенесення в журналі лишилась, але останній рух — відкат.
+        var back = await ArrangeAsync();
+        await PreImageAsync(back);
+        await MoveAsync(back, "Apply");
+        await RunAsync(await ComposeAsync("Reverse", back));
+        await EditCellAsync(back, Jan, 0, 0, 556m);
+
+        Assert.Equal(51842, (await ReverseErrorAsync(back)).Number);
+        Assert.Equal(51842, (await ReverseErrorAsync(back, "b14 test: accept loss does not matter", 0)).Number);
+        Assert.Equal(556m, await CellAsync(back, Jan, 0, 0));
+
+        // Перенесений ІНШИМ CorrelationId: останній рух документа — не Apply цього pre-image.
+        var other = await ArrangeAsync();
+        await PreImageAsync(other);
+        await MoveAsync(other, "Apply");
+        await RunAsync(await ComposeAsync("Reverse", other));
+        var second = other with { Correlation = other.Correlation + "-2" };
+        await PreImageAsync(second);
+        await MoveAsync(second, "Apply");
+
+        Assert.Equal(51842, (await ReverseErrorAsync(other)).Number);
+        Assert.Equal(other.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {other.DocumentId}"));
+    }
+
+    [Theory]
+    [InlineData("cellChanged", 51840)]
+    [InlineData("cellCleared", 51840)]
+    [InlineData("cellRemoved", 51840)]
+    [InlineData("rowAdded", 51840)]
+    [InlineData("rowSoftDeleted", 51840)]
+    [InlineData("rowRemoved", 51840)]
+    [InlineData("instanceRemoved", 51840)]
+    [InlineData("styleAdded", 51840)]
+    [InlineData("styleChanged", 51840)]
+    [InlineData("styleRemoved", 51840)]
+    [InlineData("overrideAdded", 51840)]
+    [InlineData("overrideChanged", 51840)]
+    [InlineData("overrideRemoved", 51840)]
+    [InlineData("reopen", 51840)]
+    [InlineData("sheetCopy", 51839)]
+    [InlineData("approval", 51839)]
+    [InlineData("assignment", 51839)]
+    [InlineData("assignmentRecipient", 51839)]
+    [InlineData("discussion", 51839)]
+    [InlineData("rowLock", 51839)]
+    public async Task Reverse_бачить_кожен_вид_правки_після_перенесення_і_нічого_не_затирає(string path, int expected)
+    {
+        // AC-28: справжня зміна рядка/комірки/стилю… без жодного запису аудиту: порівнюється стан, а не журнал.
+        var w = await ArrangeAsync();
+        await BeforeMoveAsync(w, path);
+        await PreImageAsync(w);
+        await MoveAsync(w, "Apply");
+        await UserChangeAsync(w, path, path is "overrideChanged" or "overrideRemoved" ? Jan : 202603);
+        var changed = await FingerprintAsync(w);
+
+        var error = await ReverseErrorAsync(w);
+
+        Assert.Equal(expected, error.Number);
+        Assert.Equal(changed, await FingerprintAsync(w));
+    }
+
+    [Theory]
+    [InlineData("rowSoftDeleted")]
+    [InlineData("rowAdded")]
+    [InlineData("styleAdded")]
+    [InlineData("overrideAdded")]
+    [InlineData("reopen")]
+    public async Task Apply_відмовляє_51816_коли_між_pre_image_і_Apply_змінилось_те_що_поверне_Reverse(string path)
+    {
+        // AC-28: інакше зміна увійшла б у післяпереносний стан, а Reverse мовчки повернув би pre-image.
+        // Рядок, стиль, ручне значення, reopen контрольної суми комірок не змінюють.
+        var w = await ArrangeAsync(layout: TableLayoutKind.PerPeriodInstance);
+        await PreImageAsync(w);
+        await UserChangeAsync(w, path, Jan);
+        var before = await FingerprintAsync(w);
+
+        Assert.Equal(51816, (await Assert.ThrowsAsync<SqlException>(() => MoveAsync(w, "Apply"))).Number);
+        Assert.Equal(before, await FingerprintAsync(w));
+    }
+
+    [Fact]
+    public async Task Reverse_бачить_правку_що_почалась_до_перенесення_а_записалась_після()
+    {
+        // AC-29: PATCH бере ChangedAt ДО очікування замка — правка з ранішим часом комітиться після перенесення.
+        var w = await ArrangeAsync();
+        await PreImageAsync(w);
+        var startedAt = (DateTime)(await RunAsync("SELECT CONVERT(datetime2(3), SYSUTCDATETIME());")).Tables[0].Rows[0][0];
+        await Task.Delay(50);
+        await MoveAsync(w, "Apply");
+        await EditCellAsync(w, 202603, 0, 2, 888m);
+        await AuditAsync(w, 202603, await RowAsync(w, 202603, 0), w.MonthColumns[2], "UserEdit", "late-commit", startedAt);
+        Assert.Equal(1, await ScalarAsync(
+            $"SELECT COUNT(*) FROM aud.CellChange c WHERE c.CorrelationId = N'late-commit' AND c.DocumentId = {w.DocumentId} AND c.ChangedAt < "
+            + $"(SELECT MAX(e.ChangedAt) FROM aud.SecurityEvent e WHERE e.EventType = N'DocumentMovedToProject' AND e.CorrelationId = N'{w.Correlation}')"));
+
+        Assert.Equal(51840, (await ReverseErrorAsync(w)).Number);
+        Assert.Equal(888m, await CellAsync(w, 202603, 0, 2));
+    }
+
+    [Fact]
+    public async Task Reverse_не_рахує_втратою_вихід_перерахунку_й_системні_рядки()
+    {
+        // AC-30: W-5 пише обчислені комірки й події помилок (Recalculation, CalcError, CalcErrorResolved); читання грудня
+        // створює екземпляр із дзеркалом рядка якоря; W-5 reopen — за своєю причиною. Нічого з цього не втрата.
+        var w = await ArrangeAsync();
+        await PreImageAsync(w);
+        var before = await StateAsync(w);
+        await MoveAsync(w, "Apply");
+        var row = await RowAsync(w, 202603, 0);
+        await ExtraInstanceAsync(w, 202612, w.MonthColumns[11], 5m, isCalculated: true);
+        await ExecAsync($"""
+            INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty) VALUES (202603, {row}, {w.MonthColumns[11]}, {w.TableDefId}, 3, 1, 0);
+            UPDATE doc.CellValue SET ValueNumeric = 4, IsCalculated = 1 WHERE PeriodKey = 202603 AND TableRowId = {row} AND ColumnDefId = {w.MonthColumns[2]};
+            INSERT doc.DocumentPeriodReopen (DocumentId, PeriodKey, OpenUntil, Reason, OpenedByUserId, OpenedAt)
+            VALUES ({w.DocumentId}, {Jan}, DATEADD(day, 1, SYSUTCDATETIME()), N'b14 move: recalc HSE400 by month', 1, SYSUTCDATETIME());
+            """);
+        foreach (var origin in new[] { "Recalculation", "CalcError", "CalcErrorResolved" })
         {
-            await ExecAsync($"IF DB_ID(N'{preImage}') IS NOT NULL BEGIN ALTER DATABASE [{preImage}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{preImage}]; END", master: true);
+            await AuditAsync(w, 202603, row, w.MonthColumns[2], origin, "w5-recalc");
         }
+
+        Assert.Equal(0, Int((await RunAsync(await ComposeAsync("ReversePreview", w))).Tables[^1].Rows[0], "LostChanges"));
+
+        // Та сама комірка, але її вводила людина після перенесення — це вже втрата.
+        await AuditAsync(w, 202603, row, w.MonthColumns[2], "UserEdit", "user");
+        Assert.Equal("cellRemoved 1", (await RunAsync(await ComposeAsync("ReversePreview", w))).Tables[^1].Rows[0]["LostKinds"]);
+
+        await RunAsync(await ComposeAsync("Reverse", w, reverseReason: "b14 test: one user edit", expectedLost: 1));
+        Assert.Equal(before, await StateAsync(w));
+    }
+
+    [Fact]
+    public async Task Reverse_правка_й_повернення_W6_не_втрата()
+    {
+        // AC-31: перевірка W-6 «правка комірки й повернення» не робить AcceptLoss рутиною.
+        var w = await ArrangeAsync();
+        await PreImageAsync(w);
+        var before = await StateAsync(w);
+        await MoveAsync(w, "Apply");
+        var was = await CellAsync(w, 202603, 0, 2);
+        foreach (var value in new[] { 999m, was })
+        {
+            await EditCellAsync(w, 202603, 0, 2, value);
+            await AuditAsync(w, 202603, await RowAsync(w, 202603, 0), w.MonthColumns[2], "UserEdit", "w6");
+        }
+
+        var reverse = (await RunAsync(await ComposeAsync("Reverse", w))).Tables[^1].Rows[0];
+
+        Assert.Equal(0, Int(reverse, "LostChanges"));
+        Assert.Equal(before, await StateAsync(w));
+    }
+
+    [Fact]
+    public async Task Reverse_не_SysAdmin_отримує_51817_і_нічого_не_змінюється()
+    {
+        // AC-32: роль перевіряє SQL і в Reverse (README обіцяє для всіх команд).
+        var w = await ArrangeAsync();
+        await PreImageAsync(w);
+        await MoveAsync(w, "Apply");
+        var plainUser = await PlainUserAsync();
+        var before = await FingerprintAsync(w);
+
+        foreach (var mode in new[] { "ReversePreview", "Reverse" })
+        {
+            var script = await ComposeAsync(mode, w, userId: plainUser);
+            Assert.Equal(51817, (await Assert.ThrowsAsync<SqlException>(() => RunAsync(script))).Number);
+        }
+
+        Assert.Equal(before, await FingerprintAsync(w));
     }
 
     [Fact]
@@ -376,17 +563,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         // AC-26 (огляд LOW 5, огляд M-5): SQL перевіряє роль SystemAdministrator сам, а не лише обгортка.
         var w = await ArrangeAsync();
         await PreImageAsync(w);
-        int plainUser;
-        await using (var db = Db())
-        {
-            var name = $"mv_{Guid.NewGuid():N}"[..20];
-            var user = new Ecr.Domain.Entities.Security.User(name, name, AuthProvider.Local);
-            user.SetPassword("not-a-real-hash");   // CK_User_Provider: локальному — хеш
-            db.Users.Add(user);
-            await db.SaveChangesAsync();
-            plainUser = user.Id;
-        }
-
+        var plainUser = await PlainUserAsync();
         var before = await StateAsync(w);
         foreach (var mode in new[] { "Preview", "Apply" })
         {
@@ -633,7 +810,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         }
     }
 
-    private async Task ExtraInstanceAsync(World w, int period, int column, decimal value)
+    private async Task ExtraInstanceAsync(World w, int period, int column, decimal value, bool isCalculated = false)
     {
         var loader = new BulkCellLoader(sql.ConnectionString, 1000);
         var instance = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
@@ -643,7 +820,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
             SELECT {period}, {row}, {instance}, RowKey, RowDefId, Ordinal, 0, 0, SYSUTCDATETIME() FROM doc.TableRow WHERE PeriodKey = {Jan} AND Id = {w.Rows[0]};
             INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
-            VALUES ({period}, {row}, {column}, {w.TableDefId}, {value.ToString(CultureInfo.InvariantCulture)}, 0, 0);
+            VALUES ({period}, {row}, {column}, {w.TableDefId}, {value.ToString(CultureInfo.InvariantCulture)}, {(isCalculated ? 1 : 0)}, 0);
             """);
     }
 
@@ -673,7 +850,158 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             """);
     }
 
+    /// <summary>Що має існувати до перенесення, щоб змінити на місці після нього.</summary>
+    private async Task BeforeMoveAsync(World w, string path)
+    {
+        switch (path)
+        {
+            case "approval":   // погодження переноситься лише між однаковими видами періодів
+                await ExecAsync($"UPDATE doc.Project SET PeriodKind = {(int)PeriodKind.Monthly} WHERE Id = {w.SourceProjectId};");
+                await using (var db = Db())
+                {
+                    db.ApprovalStates.Add(new Ecr.Domain.Entities.Workflow.ApprovalState(w.DocumentId, w.SheetDefId, 202611));
+                    await db.SaveChangesAsync();
+                }
+
+                break;
+            case "assignment":
+            case "assignmentRecipient":
+                await ExecAsync($"""
+                    INSERT doc.EditAssignment (DocumentId, SliceKey, DelegatedByUserId, HandoffId, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, Level)
+                    VALUES ({w.DocumentId}, N'*', 1, NEWID(), SYSUTCDATETIME(), 1, SYSUTCDATETIME(), 1, 2);
+                    INSERT doc.EditAssignmentRecipient (AssignmentId, UserId, Status, AssignedAt, AssignedByUserId, StatusChangedAt)
+                    SELECT Id, 1, 0, SYSUTCDATETIME(), 1, SYSUTCDATETIME() FROM doc.EditAssignment WHERE DocumentId = {w.DocumentId};
+                    """);
+                break;
+            case "discussion":
+                await ExecAsync($"INSERT doc.TableDiscussionMessage (DocumentId, TableDefCode, PeriodKey, AuthorUserId, Body, CreatedAt) VALUES ({w.DocumentId}, N'T', {Jan}, 1, N'before', SYSUTCDATETIME());");
+                break;
+            case "rowLock":
+                await ExecAsync($"INSERT doc.RowLock (DocumentId, PeriodKey, SheetCode, TableCode, RowKey, LockFrom, LockUntil, OwnerUserId, CreatedAt) VALUES ({w.DocumentId}, {Jan}, N'S', N'T', N'R1', '2026-11-01', '2026-12-01', 1, SYSUTCDATETIME());");
+                break;
+            case "styleChanged":
+            case "styleRemoved":
+                await ExecAsync($"INSERT doc.CellStyle (PeriodKey, TableRowId, ColumnDefId, BackgroundHex, IsBold, UpdatedAt, UpdatedByUserId) VALUES ({Jan}, {w.Rows[0]}, {w.MonthColumns[0]}, '#FFEE00', 0, SYSUTCDATETIME(), 1);");
+                break;
+            case "overrideChanged":
+            case "overrideRemoved":   // на екземплярі, який розкладає Q-17, перенесення відмовляє (instanceBound): беремо «екземпляр на період»
+                await ExecAsync($"""
+                    UPDATE cfg.TableDef SET LayoutKind = {(int)TableLayoutKind.PerPeriodInstance} WHERE Id = {w.TableDefId};
+                    INSERT doc.CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt)
+                    VALUES ({Jan}, {w.Rows[0]}, {w.MonthColumns[0]}, {w.Instance}, N'before move', 1, '2026-11-01');
+                    """);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /// <summary>Справжня правка людини: рядки продукту, не записи аудиту.</summary>
+    private async Task UserChangeAsync(World w, string path, int period)
+    {
+        // Рядок і місячна комірка, які є в цьому періоді (після Apply 202603 — екземпляр-власник M03).
+        var row = await RowAsync(w, period, 0);
+        var column = w.MonthColumns[(period % 100) - 1];
+        var instance = await ScalarAsync($"SELECT TableInstanceId FROM doc.TableRow WHERE PeriodKey = {period} AND Id = {row}");
+        var cell = $"PeriodKey = {period} AND TableRowId = {row} AND ColumnDefId = {column}";
+        var janCell = $"PeriodKey = {Jan} AND TableRowId = {w.Rows[0]} AND ColumnDefId = {w.MonthColumns[0]}";
+        var change = path switch
+        {
+            "cellChanged" => $"UPDATE doc.CellValue SET ValueNumeric = 777 WHERE {cell};",
+            "cellCleared" => $"UPDATE doc.CellValue SET ValueNumeric = NULL, IsEmpty = 1 WHERE {cell};",
+            "cellRemoved" => $"DELETE FROM doc.CellValue WHERE {cell};",
+            "rowAdded" => $"INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, IsOrphaned, ModifiedAt) VALUES ({period}, NEXT VALUE FOR doc.TableRowSeq, {instance}, N'USER_NEW', 99, 0, 0, SYSUTCDATETIME());",
+            "rowSoftDeleted" => $"UPDATE doc.TableRow SET IsDeleted = 1 WHERE PeriodKey = {period} AND Id = {row};",
+            "rowRemoved" => $"DELETE FROM doc.CellValue WHERE PeriodKey = {period} AND TableRowId = {row}; DELETE FROM doc.TableRow WHERE PeriodKey = {period} AND Id = {row};",
+            "instanceRemoved" => $"DELETE cv FROM doc.CellValue cv JOIN doc.TableRow r ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId WHERE r.PeriodKey = {period} AND r.TableInstanceId = {instance}; DELETE FROM doc.TableRow WHERE PeriodKey = {period} AND TableInstanceId = {instance}; DELETE FROM doc.TableInstance WHERE PeriodKey = {period} AND Id = {instance};",
+            "styleAdded" => $"INSERT doc.CellStyle (PeriodKey, TableRowId, ColumnDefId, BackgroundHex, IsBold, UpdatedAt, UpdatedByUserId) VALUES ({period}, {row}, {column}, '#00FF00', 1, SYSUTCDATETIME(), 1);",
+            "styleChanged" => $"UPDATE doc.CellStyle SET BackgroundHex = '#00FF00' WHERE {janCell};",
+            "styleRemoved" => $"DELETE FROM doc.CellStyle WHERE {janCell};",
+            "overrideAdded" => $"INSERT doc.CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt) VALUES ({period}, {row}, {column}, {instance}, N'after move', 1, SYSUTCDATETIME());",
+            "overrideChanged" => $"UPDATE doc.CellFormulaOverride SET Reason = N'changed after move' WHERE {janCell};",
+            "overrideRemoved" => $"DELETE FROM doc.CellFormulaOverride WHERE {janCell};",
+            "reopen" => $"INSERT doc.DocumentPeriodReopen (DocumentId, PeriodKey, OpenUntil, Reason, OpenedByUserId, OpenedAt) VALUES ({w.DocumentId}, 202604, DATEADD(day, 1, SYSUTCDATETIME()), N'user: correct April', 1, SYSUTCDATETIME());",
+            "sheetCopy" => $"""
+                DECLARE @original bigint = (SELECT TOP (1) Id FROM doc.DocumentSheet WHERE DocumentId = {w.DocumentId} AND SheetDefId = {w.SheetDefId} AND CopyOfId IS NULL);
+                IF @original IS NULL BEGIN INSERT doc.DocumentSheet (DocumentId, SheetDefId, IsIncluded, CopyOrdinal) VALUES ({w.DocumentId}, {w.SheetDefId}, 1, 1); SET @original = SCOPE_IDENTITY(); END;
+                INSERT doc.DocumentSheet (DocumentId, SheetDefId, IsIncluded, CopyOfId, CopyOrdinal) VALUES ({w.DocumentId}, {w.SheetDefId}, 1, @original, 2);
+                DECLARE @copy bigint = SCOPE_IDENTITY();
+                INSERT doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+                VALUES ({period}, NEXT VALUE FOR doc.TableInstanceSeq, {w.DocumentId}, {w.TableDefId}, SYSUTCDATETIME(), SYSUTCDATETIME(), @copy);
+                """,
+            "approval" => $"UPDATE wf.ApprovalState SET Status = 2, ApprovedAt = SYSUTCDATETIME(), ApprovedByUserId = 1 WHERE DocumentId = {w.DocumentId};",
+            "assignment" => $"UPDATE doc.EditAssignment SET Note = N'after move' WHERE DocumentId = {w.DocumentId};",
+            "assignmentRecipient" => $"UPDATE r SET Status = 1, FilledAt = SYSUTCDATETIME() FROM doc.EditAssignmentRecipient r JOIN doc.EditAssignment a ON a.Id = r.AssignmentId WHERE a.DocumentId = {w.DocumentId};",
+            "discussion" => $"UPDATE doc.TableDiscussionMessage SET Body = N'edited after move' WHERE DocumentId = {w.DocumentId};",
+            "rowLock" => $"UPDATE doc.RowLock SET LockUntil = '2026-12-15' WHERE DocumentId = {w.DocumentId};",
+            _ => throw new ArgumentOutOfRangeException(nameof(path), path, null),
+        };
+        var before = await FingerprintAsync(w);
+        await ExecAsync(change);
+        Assert.NotEqual(before, await FingerprintAsync(w));   // правка справді щось змінила
+    }
+
+    private Task AuditAsync(World w, int period, long row, int column, string origin, string correlation, DateTime? at = null)
+        => ExecAsync($"""
+            INSERT aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit, CorrelationId, IsOutOfWindow, IsOverwrite)
+            VALUES ({(at is { } t ? $"'{t.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture)}'" : "SYSUTCDATETIME()")}, {period}, {w.DocumentId}, {row}, N'R1', {column}, N'1', N'2', 1, N'{origin}', 0, N'{correlation}', 0, 0);
+            """);
+
+    /// <summary>Id рядка <paramref name="row"/> (за ключем січневого рядка) в екземплярі періоду.</summary>
+    private Task<long> RowAsync(World w, int period, int row)
+        => ScalarAsync($"SELECT r.Id FROM doc.TableRow r JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.DocumentId = {w.DocumentId} AND r.PeriodKey = {period} AND i.SheetCopyId IS NULL AND r.RowKey = (SELECT RowKey FROM doc.TableRow WHERE PeriodKey = {Jan} AND Id = {w.Rows[row]})");
+
+    private async Task EditCellAsync(World w, int period, int row, int month, decimal value)
+        => await ExecAsync($"UPDATE doc.CellValue SET ValueNumeric = {value.ToString(CultureInfo.InvariantCulture)} WHERE PeriodKey = {period} AND TableRowId = {await RowAsync(w, period, row)} AND ColumnDefId = {w.MonthColumns[month]};");
+
+    private async Task<decimal> CellAsync(World w, int period, int row, int month)
+        => Convert.ToDecimal((await RunAsync($"SELECT CAST(ValueNumeric AS decimal(20, 6)) FROM doc.CellValue WHERE PeriodKey = {period} AND TableRowId = {await RowAsync(w, period, row)} AND ColumnDefId = {w.MonthColumns[month]};")).Tables[0].Rows[0][0], CultureInfo.InvariantCulture);
+
+    private async Task<SqlException> ReverseErrorAsync(World w, string? reason = null, int? expectedLost = null)
+    {
+        var script = await ComposeAsync("Reverse", w, reverseReason: reason, expectedLost: expectedLost);
+        return await Assert.ThrowsAsync<SqlException>(() => RunAsync(script));
+    }
+
+    private async Task<int> PlainUserAsync()
+    {
+        await using var db = Db();
+        var name = $"mv_{Guid.NewGuid():N}"[..20];
+        var user = new Ecr.Domain.Entities.Security.User(name, name, AuthProvider.Local);
+        user.SetPassword("not-a-real-hash");   // CK_User_Provider: локальному — хеш
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        return user.Id;
+    }
+
     // ─────────────────────────────── склад і контрольні суми ───────────────────────────────
+
+    /// <summary><see cref="StateAsync"/> + усе, що Reverse затирає чи звіряє: рядки, стилі, ручні значення, копії, погодження, передачі, обговорення, замки.</summary>
+    private async Task<string> FingerprintAsync(World w)
+    {
+        string ByRow(string table, string columns) => $"SELECT ISNULL(SUM(CAST(CHECKSUM({columns}) AS bigint)), 0) + 1000000 * COUNT(*) FROM {table} s WHERE EXISTS (SELECT 1 FROM doc.TableRow r JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.DocumentId = {w.DocumentId} AND r.PeriodKey = s.PeriodKey AND r.Id = s.TableRowId)";
+        string ByDoc(string table, string columns) => $"SELECT ISNULL(SUM(CAST(CHECKSUM({columns}) AS bigint)), 0) + 1000000 * COUNT(*) FROM {table} s WHERE s.DocumentId = {w.DocumentId}";
+        var parts = new List<string> { await StateAsync(w) };
+        foreach (var query in new[]
+                 {
+                     $"SELECT ISNULL(SUM(CAST(CHECKSUM(r.Id, r.RowKey, r.Ordinal, r.IsDeleted) AS bigint)), 0) FROM doc.TableRow r JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.DocumentId = {w.DocumentId}",
+                     ByRow("doc.CellStyle", "s.TableRowId, s.ColumnDefId, s.BackgroundHex, s.IsBold"),
+                     ByRow("doc.CellFormulaOverride", "s.TableRowId, s.ColumnDefId, s.Reason"),
+                     ByDoc("doc.DocumentPeriodReopen", "s.Id, s.Reason"),
+                     ByDoc("doc.DocumentSheet", "s.Id, s.CopyOfId"),
+                     ByDoc("doc.TableInstance", "s.Id, s.SheetCopyId"),
+                     ByDoc("wf.ApprovalState", "s.Id, s.Status"),
+                     ByDoc("doc.EditAssignment", "s.Id, s.Note"),
+                     $"SELECT ISNULL(SUM(CAST(CHECKSUM(r.AssignmentId, r.UserId, r.Status) AS bigint)), 0) FROM doc.EditAssignmentRecipient r JOIN doc.EditAssignment a ON a.Id = r.AssignmentId WHERE a.DocumentId = {w.DocumentId}",
+                     ByDoc("doc.TableDiscussionMessage", "s.Id, s.Body"),
+                     ByDoc("doc.RowLock", "s.Id, s.LockUntil"),
+                 })
+        {
+            parts.Add((await ScalarAsync(query)).ToString(CultureInfo.InvariantCulture));
+        }
+
+        return string.Join('|', parts);
+    }
 
     private async Task<List<(int Year, int Month, string Stream, string Indicator, decimal Value)>> CompositionAsync(World w)
     {
@@ -757,7 +1085,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     }
 
     /// <summary>Текст скрипта — з <c>DocumentMove.Lib.ps1</c> (те саме складання, що й у <c>Move-Document.ps1</c>).</summary>
-    private static async Task<string> ComposeAsync(string mode, World w, string? target = null, string reason = "b14 test: one project (human 25.11)", int lockTimeoutMs = 60000, int userId = 1, string? reverseReason = null)
+    private static async Task<string> ComposeAsync(string mode, World w, string? target = null, string reason = "b14 test: one project (human 25.11)", int lockTimeoutMs = 60000, int userId = 1, string? reverseReason = null, int? expectedLost = null)
     {
         var dir =Directory.CreateTempSubdirectory("ecr-move-");
         try
@@ -767,7 +1095,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             {
                 "PreImage" => $"New-PreImageScript ([IO.File]::ReadAllText('{ToolPath("Export-PreImage.sql")}')) '{w.Correlation}' @({w.DocumentId}) $null",
                 "Reverse" or "ReversePreview" => $"New-ReverseScript -ReverseSql ([IO.File]::ReadAllText('{ToolPath("Reverse-Move.sql")}')) -Mode {(mode == "Reverse" ? "Apply" : "Preview")} -DocumentId {w.DocumentId} -CorrelationId '{w.Correlation}' -UserId {userId}"
-                    + (reverseReason is null ? string.Empty : $" -AcceptLoss -Reason '{reverseReason}'"),
+                    + (reverseReason is null ? string.Empty : $" -AcceptLoss -Reason '{reverseReason}'" + (expectedLost is null ? string.Empty : $" -ExpectedLostChanges {expectedLost}")),
                 _ => $"New-MoveScript -MoveSql ([IO.File]::ReadAllText('{ToolPath("Move-Document.sql")}')) -Q17Sql ([IO.File]::ReadAllText('{Q17Path()}')) -Mode {mode} -DocumentId {w.DocumentId} -TargetProjectCode '{target ?? w.TargetCode}' -CorrelationId '{w.Correlation}' -Reason '{reason}' -UserId {userId} -LockTimeoutMs {lockTimeoutMs}{(mode == "Apply" ? $" -PreImage 'EcrMovePre_{w.Correlation}'" : string.Empty)}",
             };
             var script = Path.Combine(dir.FullName, "compose.ps1");

@@ -8,9 +8,9 @@ B80 (Land читає склад HSE400) — ті самі числа; потім
 | Файл | Що робить |
 |---|---|
 | `Move-Document.ps1` | обгортка: `-Mode PreImage | Preview | Apply | Reverse`, запобіжники (бази `ECR`/`FLERT`/`EcrLegacyProd` — відмова; `EcrLandUi` — запис лише з `-AllowLive`; бекап цього вікна; причина ≥ 10 знаків; pre-image перед Apply) |
-| `Move-Document.sql` | один документ, одна транзакція: замки → відмови → знімок → переключення `doc.Document` (+ порожній `TemplateId` = шаблон джерела) і ВСІХ `calc.CalculationRun` документа → Q-17 Apply цього документа за календарем ЦІЛІ (`@WriteLocked = 1`) → видалення невласних місячних копій лише за рівності з власником → перевірки → `aud.SecurityEvent DocumentMovedToProject` → звіт. **Preview завжди відкочується (у самому SQL)** |
+| `Move-Document.sql` | один документ, одна транзакція: замки → відмови → знімок → переключення `doc.Document` (+ порожній `TemplateId` = шаблон джерела) і ВСІХ `calc.CalculationRun` документа → Q-17 Apply цього документа за календарем ЦІЛІ (`@WriteLocked = 1`) → видалення невласних місячних копій лише за рівності з власником → перевірки → `aud.SecurityEvent DocumentMovedToProject` → запис післяпереносного стану в бокову базу (`Post<doc>_*`, лише Apply, та сама транзакція) → звіт. **Preview завжди відкочується (у самому SQL)** |
 | `Export-PreImage.sql` | бокова база `EcrMovePre_<CorrelationId>`: документи, екземпляри, рядки, комірки, стилі, усі прогони з результатами/кроками/входами/проблемами, помилки формул, reopen, погодження; `dbo.Manifest` (комірки, контрольна сума, прогони, результати) |
-| `Reverse-Move.sql` | повертає документ як у pre-image (прогони з ОРИГІНАЛЬНИМИ Id, без W-5 прогонів і reopen, без нових екземплярів/рядків), звіряє з `Manifest`; лише поки проєкт-джерело існує |
+| `Reverse-Move.sql` | повертає документ як у pre-image (прогони з ОРИГІНАЛЬНИМИ Id, без W-5 прогонів і reopen, без нових екземплярів/рядків), звіряє з `Manifest`; лише поки проєкт-джерело існує і лише якщо останній рух документа — Apply цього `CorrelationId`; перед записом порівнює поточний стан із післяпереносним і не затирає роботу людей мовчки (розділ Reverse) |
 | `Parity-Baseline.sql` | набір паритету R2-4 (лише читання): Land 96/100 результати + контрольна сума, issues, formula errors, HSE400 значення місяців за (рядок, місяць), F_, HSE401 комірки, один робочий HSE400 року, `projectMismatch`, черга, rpt `_m` |
 | `DocumentMove.Lib.ps1` | складання тексту SQL (той самий текст ганяють `DocumentMoveSqlTests` і Pester `DocumentMove-Lib.Tests.ps1`) |
 
@@ -25,7 +25,7 @@ B80 (Land читає склад HSE400) — ті самі числа; потім
 `$cid` — один CorrelationId на все вікно, напр. `b14move-20261127`.
 
 Усім командам `Move-Document.ps1` потрібен `-UserId <sec.User.Id SysAdmin>` (огляд M-5: SQL перевіряє роль
-`SystemAdministrator`, у `DetailsJson` пишеться ще й `ORIGINAL_LOGIN()`).
+`SystemAdministrator` в Preview, Apply і Reverse — `51817`; у `DetailsJson` пишеться ще й `ORIGINAL_LOGIN()`).
 
 | Крок | Дія | Доказ / стоп |
 |---|---|---|
@@ -36,13 +36,15 @@ B80 (Land читає склад HSE400) — ті самі числа; потім
 | W-4 ⚠ | `.\Move-Document.ps1 -Database EcrLandUi -Mode Apply -Documents 98,93 -TargetProject LANDUI2026 -CorrelationId $cid -UserId <id> -Reason 'b14: one project LANDUI2026 (human 25.11)' -ConfirmBackup <bak W-2> -AllowLive` (бере замки продукту `ecr:doc-structure`/`ecr:sheet-edit`; відмовляє `51816`, якщо документ змінився після pre-image) | звіт Apply = звіт Preview |
 | W-4½ | ✎ v2 (AC-16): ПІСЛЯ Apply і ДО W-5 — перезапуск `Ecr.Api` і запуск `EcrWorker` (кеш графа залежностей `d{Count}:{Max}:{openPeriods}` не бачить зміни `ProjectId`) | `/health` зелений; воркер працює; жодного перерахунку до W-5 |
 | W-5 ⚠ | (воркер уже запущено в W-4½) document Reopen doc 98 для 202601–202609 (причина «b14 move: recalc HSE400 by month»); перерахунок doc 98 **202602…202611, а 202601 ОСТАННІМ** (огляд B2: до цього F_ лишаються з прогону 10181, який D-560 видаляє, щойно прогін 202601 стає актуальним — він є в pre-image; огляд L-6); жодного перерахунку Land, поки 202601 doc 98 не актуальний; закрити reopen | `hse400.currentF` = W-2 (за (рядок, код виходу)); ✎ v2 (AC-19): стани місяців doc 98 = стани doc 96 (календар LANDUI2026 «як у Land»: 01–09 Closed, 10 Grace, 11 Open, 12 Scheduled; активних reopen 98 = 0 — окремого вікна правки для HSE400 немає) |
-| W-6 | UI (SysAdmin): HSE400 березень і листопад — значення й F_; HSE401 відкривається на «Year 2026» (292 437 значень), правка комірки й повернення; `GET /documents/93/tables?periodKey=202611` — рядки якоря (B1); перерахунок doc 93 у LANDUI2026 — `hse401.cells.calculated` = W-1 (B5, N1) | — |
+| W-6 | UI (SysAdmin): HSE400 березень і листопад — значення й F_; HSE401 відкривається на «Year 2026» (292 437 значень), правка комірки й **повернення того самого значення** (тоді стан = післяпереносний, Reverse її втратою не вважає; неповернена правка дасть `51840`); `GET /documents/93/tables?periodKey=202611` — рядки якоря (B1); перерахунок doc 93 у LANDUI2026 — `hse401.cells.calculated` = W-1 (B5, N1) | — |
 | W-7 | перерахунок Land 96 202610/202611; `Parity-Baseline … -o after.txt`; diff з `before.txt` | усі рядки рівні, крім позначених «changes by design»; `projectMismatch 0`; `hse400.workDocumentsOfYear = 98` |
 | W-9 ⚠ | **одразу після W-7** (людина 25.11: «одразу у вікні»): deletion-preview HSE400_2026 і HSE401_2026 → «дозволено»; видалення через UI | після цього Reverse неможливий — відкат лише RESTORE (окреме слово людини) |
 | W-10 | після першого нічного: повтор W-7 (`Parity-Baseline` = `after.txt`, `projectMismatch 0`) | рівні; розбіжність — лише RESTORE |
 
 **Стоп (R2-5):** будь-яке число Preview поза правилами W-3 → стоп до Apply. Після Apply будь-яка розбіжність
-паритету, `projectMismatch > 0` чи збій W-6 → `Reverse` (лише до W-9), повторна звірка з `before.txt`.
+паритету, `projectMismatch > 0` чи збій W-6 → `-Mode Reverse -ReversePreview` по одному документу (лише до W-9). `LostChanges 0` → Reverse, повторна звірка з
+`before.txt`. `LostChanges > 0` — це робота людей після перенесення: перелік `ReverseLoss` показати людині; без її слова
+`-AcceptLoss` не вживати (варіанти — внести правки знову після Reverse або RESTORE).
 
 ### ✎ v2 (30.11, DESIGN §v2 + огляд AC-8…AC-22) — що змінено проти v1
 
@@ -54,7 +56,9 @@ B80 (Land читає склад HSE400) — ті самі числа; потім
 
 ```powershell
 .\Move-Document.ps1 -Database EcrLandUi -Mode Reverse -ReversePreview -Documents 98 -CorrelationId $cid -UserId <id>
-.\Move-Document.ps1 -Database EcrLandUi -Mode Reverse -Documents 98,93 -CorrelationId $cid -UserId <id> -ConfirmBackup <bak> -AllowLive
+.\Move-Document.ps1 -Database EcrLandUi -Mode Reverse -Documents 98 -CorrelationId $cid -UserId <id> -ConfirmBackup <bak> -AllowLive
+# те саме для 93 окремо: один документ за виклик (AC-31); свідома втрата, лише за словом людини:
+#   ... -AcceptLoss -ExpectedLostChanges <LostChanges з ReversePreview цього документа> -Reason '<>= 10 знаків>'
 ```
 
 - Бекап для Reverse — **свіжий, знятий перед Reverse** (огляд L-10; `-BackupMaxAgeHours`, типово 12): бекап W-2
@@ -64,7 +68,30 @@ B80 (Land читає склад HSE400) — ті самі числа; потім
   замки рядків, передачі, частини/сегменти дозволів, обговорення, зв'язки джерел чи вікна рядків (огляд M-7) — тоді
   рішення вручну або RESTORE. Інші колонки документа/екземплярів перенесення не змінює (лише `ProjectId`, `TemplateId`
   документа, `ProjectId`/`Status` прогонів, `ModifiedAt` рядків — усе повертається).
-- ✎ AC-24: **відмовляє `51840`**, якщо після перенесення в `aud.CellChange` документа є зміни комірок поза `CorrelationId` перенесення і поза `Origin = Recalculation` (правки людей/імпорту/інтеграції під час W-5…W-7 при піднятому API): повідомлення дає кількість змін, комірок і діапазон часу — Reverse їх затре. Свідомо: `-AcceptLoss -Reason '<≥ 10 знаків>'` (причина і підрахунок лишаються в `DetailsJson` події `DocumentMoveReversed`).
+- ✎ AC-27: **відмовляє `51842`**, якщо документ не перенесено цим `CorrelationId`, його вже повернуто чи перенесено знову,
+  або в боковій базі немає повного післяпереносного стану.
+- ✎ AC-28/29/30 (замінює перевірку AC-24 за `aud.CellChange`): Apply в кінці своєї транзакції, під замками, записує стан
+  документа в `EcrMovePre_$cid` (`Post<doc>_*`); Reverse порівнює з ним поточний стан. Джерела аудиту й час записів не
+  важать. **`51840`** — поточний стан відрізняється там, де Reverse пише; **`51839`** — змінилось те, чого Reverse не
+  повертає (тут `-AcceptLoss` не діє).
+
+  | Таблиця | Що робить Reverse | Як видно правку після перенесення |
+  |---|---|---|
+  | `doc.CellValue` | замінює на pre-image | введена комірка (`IsCalculated = 0`, непорожня) додана/змінена/зникла; обчислена поверх введеної — лише якщо є `aud.CellChange` вводу (не `Recalculation`/`CalcError`/`CalcErrorResolved`) |
+  | `doc.TableRow` | видаляє нові, повертає поля | зник/змінився (зміст без `ModifiedAt`); новий живий — крім рядків шаблону (`RowDefId`) і дзеркал ключа, що жив після перенесення в тій самій таблиці року |
+  | `doc.TableInstance` | видаляє нові | зник/змінився; новий сам по собі — не робота (створюється читанням), його рядки й комірки рахуються вище |
+  | `doc.CellStyle`, `doc.CellFormulaOverride` | замінює на pre-image | будь-яка різниця змісту |
+  | `doc.DocumentPeriodReopen` | видаляє нові | новий із причиною, що не починається з `b14 move: recalc` (причина W-5) |
+  | `doc.Document` (`ProjectId`, `TemplateId`) | повертає | не ті, що поставив Apply → `51842` |
+  | `calc.CalculationRun/Result/Step/Input/Issue`, `calc.FormulaError` | видаляє нові, повертає pre-image | не порівнюються: вихід розрахунку, після Reverse перераховується (нижче) |
+  | погодження, передачі (й отримувачі), замки рядків, частини/сегменти дозволів, обговорення (повідомлення, згадки), аркуші-копії (`doc.DocumentSheet`), знімки подання | не чіпає | зміст проти післяпереносного (не лише кількість) → `51839` |
+  | `ext.SourceEventLink`, `ext.RowWindowValue` | не чіпає | кількість проти pre-image (`SideRows`) → `51839` |
+
+  Apply так само звіряє з pre-image зміст усіх шести відновлюваних таблиць `doc.*` (`51816`) — правка між PreImage і Apply
+  не ввійде мовчки в післяпереносний стан.
+- ✎ AC-31: `ReversePreview` нічого не змінює і **не** відмовляє на втратах: `ReverseReport.LostChanges`/`LostKinds`/`Verdict`
+  і перелік `ReverseLoss` (перші 500). Запис із втратами — лише `-AcceptLoss -ExpectedLostChanges <LostChanges> -Reason …`;
+  інше число → `51843` (хтось змінив документ після Preview). Причина й числа — у `DetailsJson` події `DocumentMoveReversed`.
 - Потім (огляд B3): перерахунок Land 96/100 за 202610/202611 і `Parity-Baseline` = `before.txt` — витіснені після
   перенесення прогони Land у pre-image не входять.
 - Записи `aud.*` перенесення (у т.ч. `Migration` за періоди 202602…202611) лишаються: журнал незмінний (тригери
