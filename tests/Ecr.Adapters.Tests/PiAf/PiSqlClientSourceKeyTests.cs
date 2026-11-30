@@ -105,7 +105,7 @@ public sealed class PiSqlClientSourceKeyTests
             store, Substitute.For<ISecretProvider>(), Settings(("PiSqlClient:AIR:ElementListQuery", "SELECT ?")));
 
         // AIR: текст є — далі рядок з'єднання (не розбирається), тобто запит пройшов ворота.
-        var passed = await Assert.ThrowsAsync<BusinessRuleException>(
+        var passed = await Assert.ThrowsAsync<SourceNotConfiguredException>(
             () => adapter.DiscoverElementsAsync(1, "Plant", CancellationToken.None));
         Assert.Equal(("ECR-INT-0503", "err.ECR-INT-0503.connectionStringBroken"),
             (passed.ErrorCode, passed.Details!["messageKey"]));
@@ -131,12 +131,12 @@ public sealed class PiSqlClientSourceKeyTests
                 ("PiSqlClient:AIR:InterpolatedQuery", "SELECT ?, ?, ?, ?")));
 
         // Лише ключ джерела, спільного немає: ворота пройдено — далі рядок з'єднання (0503).
-        var current = await Assert.ThrowsAsync<BusinessRuleException>(
+        var current = await Assert.ThrowsAsync<SourceNotConfiguredException>(
             () => adapter.ReadCurrentAsync(1, ["EL|Capacity"], CancellationToken.None));
         Assert.Equal(("ECR-INT-0503", "err.ECR-INT-0503.connectionStringBroken"),
             (current.ErrorCode, current.Details!["messageKey"]));
 
-        var interpolated = await Assert.ThrowsAsync<BusinessRuleException>(
+        var interpolated = await Assert.ThrowsAsync<SourceNotConfiguredException>(
             () => adapter.ReadAsync(
                 new CollectionRequest(
                     1, 7, "EL|Capacity", new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),

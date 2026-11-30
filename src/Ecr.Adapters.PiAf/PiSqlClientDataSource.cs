@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Data.Common;
 using System.Data.Odbc;
 using System.Globalization;
@@ -1132,7 +1132,8 @@ public sealed partial class PiSqlClientDataSource(
         }
 
         // ⚠ Відмова називає джерело й вердикт, а не вміст рядка з'єднання.
-        throw new BusinessRuleException(
+        // ✎ source-test-categories: «не налаштовано» (адресу відхиляє НАША політика) — як у SqlDataSource, а не «недоступне».
+        throw new SourceNotConfiguredException(
             SourceUnavailable,
             $"Адресу джерела {sourceCode} відхилено політикою адреси ({verdict}): збір не з'єднується.",
             new Dictionary<string, object?>
@@ -1270,7 +1271,8 @@ public sealed partial class PiSqlClientDataSource(
             // збору, а не необроблений виняток десь у надрах. Інакше в
             // журналі прогону лежало б «ArgumentException» без натяку, що
             // правити треба поле Endpoint у конфігурації джерела.
-            throw new BusinessRuleException(
+            // ✎ source-test-categories: зіпсований рядок — «не налаштовано» (лагодити поле Endpoint), як у SqlDataSource.
+            throw new SourceNotConfiguredException(
                 SourceUnavailable,
                 // ⛔ SEC (TIER2): без `ex.Message` — він іде в `itg.CollectionRun.ErrorMessage`
                 // і до клієнта; подробиці — в журнал сервера за кореляцією.

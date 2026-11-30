@@ -68,7 +68,8 @@ public sealed class SourceConnectFailureTextTests
             Settings(("PiSqlClient:AIR:ElementListQuery", "SELECT ?")),
             log);
 
-        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+        // ✎ source-test-categories: як SQL — «не налаштовано».
+        var error = await Assert.ThrowsAsync<SourceNotConfiguredException>(
             () => adapter.DiscoverElementsAsync(1, "Plant", CancellationToken.None));
 
         Assert.Equal("ECR-INT-0503", error.ErrorCode);
