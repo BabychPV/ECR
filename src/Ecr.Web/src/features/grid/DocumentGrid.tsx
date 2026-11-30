@@ -3606,6 +3606,17 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       <div
         ref={gridContainerRef}
         className={sheetLockClass(sheetState)}
+        // ✎ AC-A12b: RevoGrid гасить mousedown, тож фокус лишався на кнопці поза сіткою (лічильник «required cells» після
+        // Escape), і Enter після кліку по комірці відкривав перелік замість редактора. Клік по сітці знімає фокус з елемента поза нею.
+        onPointerDownCapture={(event) => {
+          const active = document.activeElement;
+          if (active instanceof HTMLElement && active !== document.body && !event.currentTarget.contains(active)) {
+            active.blur();
+          }
+          // Перелік лічильника (Mantine Popover) закривається за mousedown на document, який сітка не пропускає, а Escape
+          // не завжди його закриває: клік по сітці закриває відкритий перелік тією ж кнопкою (aria-expanded), що й користувач.
+          document.querySelector<HTMLElement>('[data-needs-input-count][aria-expanded="true"]')?.click();
+        }}
         style={{ display: 'contents', ['--ecr-required-label' as string]: JSON.stringify(t('grid.needsInput.label')) }}
       >
         <RevoGrid

@@ -49,7 +49,16 @@ export function NeedsInputCounter({
     <Group gap="xs" wrap="nowrap" data-needs-input-counter={blocking ? 'block' : 'warn'}>
       <Popover position="bottom-start" withArrow shadow="md" width={480} trapFocus={false}>
         <Popover.Target>
-          <Button variant="light" color={blocking ? 'statusError' : 'statusWarning'} data-needs-input-count={cells.length}>
+          <Button
+            variant="light"
+            color={blocking ? 'statusError' : 'statusWarning'}
+            data-needs-input-count={cells.length}
+            // ✎ AC-A12b: Mantine закриває Popover по Escape лише коли фокус усередині вікна, а після кліку фокус на кнопці —
+            // Escape нічого не робив. Закриваємо тією ж кнопкою (toggle).
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && event.currentTarget.getAttribute('aria-expanded') === 'true') event.currentTarget.click();
+            }}
+          >
             {t('grid.needsInput.counter', { count: cells.length })}
           </Button>
         </Popover.Target>
