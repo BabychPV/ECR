@@ -8,14 +8,13 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { t } from '@/shared/i18n';
 import {
   useDependencyGraph,
-  useSourceBindings,
-  useSwitchBinding,
-  type BindingChange,
-  type SourceBinding,
+  useDocumentSources,
+  useSwitchSource,
+  type DocumentSource,
+  type SourceChange,
 } from '@/features/dependencyGraph/api';
 import {
   buildGraphView,
-  type FillsLink,
   type GraphView,
   type ReadLink,
   type TemplateView,
@@ -76,98 +75,73 @@ function diagnosticLabel(key: string): string {
 
 /** Зміна, яку людина просить підтвердити. */
 interface PendingChange {
-  readonly change: BindingChange;
-  readonly binding: SourceBinding;
+  readonly change: SourceChange;
+  readonly source: DocumentSource;
   readonly consequences: readonly string[];
   readonly danger: boolean;
 }
 
-function describeChange(change: BindingChange, binding: SourceBinding): PendingChange {
+function describeChange(change: SourceChange, source: DocumentSource): PendingChange {
   if (change.kind === 'state') {
     const toApproved = change.sourceState === 'approvedOnly';
 
     return {
       change,
-      binding,
+      source,
       danger: false,
       consequences: [t(toApproved ? 'dependencyGraph.confirm.approvedOnly' : 'dependencyGraph.confirm.any')],
     };
   }
 
-  if (change.readFromDocument !== undefined) {
-    return {
-      change,
-      binding,
-      danger: !change.readFromDocument,
-      consequences: [t(change.readFromDocument ? 'dependencyGraph.confirm.readOn' : 'dependencyGraph.confirm.readOff')],
-    };
-  }
-
-  const on = change.recalculateDependents === true;
-
   return {
     change,
-    binding,
-    danger: !on,
-    consequences: [t(on ? 'dependencyGraph.confirm.recalcOn' : 'dependencyGraph.confirm.recalcOff')],
+    source,
+    danger: !change.recalculateDependents,
+    consequences: [t(change.recalculateDependents ? 'dependencyGraph.confirm.recalcOn' : 'dependencyGraph.confirm.recalcOff')],
   };
 }
 
 interface ControlsProps {
-  readonly binding: SourceBinding;
+  readonly source: DocumentSource;
   readonly busy: boolean;
   readonly onRequest: (pending: PendingChange) => void;
 }
 
-/** Перемикачі зв'язки джерела: стан-ворота, «читати з документа», «перераховувати залежних». */
-function BindingControls({ binding, busy, onRequest }: ControlsProps): JSX.Element {
-  const label = binding.code;
-
+/** Перемикачі джерела прямого посилання: стан-ворота й «перераховувати залежних». */
+function SourceControls({ source, busy, onRequest }: ControlsProps): JSX.Element {
   return (
-    <Stack gap="xs" data-testid={`binding-controls-${String(binding.id)}`}>
+    <Stack gap="xs" data-testid={`source-controls-${String(source.templateId)}`}>
       <SegmentedControl
         size="xs"
-        aria-label={t('dependencyGraph.state.label', { code: label })}
-        value={binding.sourceState}
+        aria-label={t('dependencyGraph.state.label', { code: source.templateCode })}
+        value={source.sourceState}
         disabled={busy}
         data={[
           { value: 'any', label: t('dependencyGraph.state.any') },
           { value: 'approvedOnly', label: t('dependencyGraph.state.approvedOnly') },
         ]}
         onChange={(value) => {
-          if (value === binding.sourceState) return;
+          if (value === source.sourceState) return;
 
           onRequest(
             describeChange(
-              { kind: 'state', bindingId: binding.id, sourceState: value === 'approvedOnly' ? 'approvedOnly' : 'any' },
-              binding,
+              { kind: 'state', templateId: source.templateId, sourceState: value === 'approvedOnly' ? 'approvedOnly' : 'any' },
+              source,
             ),
           );
         }}
       />
       <Switch
         size="sm"
-        label={t('dependencyGraph.flag.readFromDocument')}
-        description={t('dependencyGraph.flag.readFromDocument.hint')}
-        checked={binding.readFromDocument}
-        disabled={busy}
-        onChange={(event) =>
-          onRequest(
-            describeChange({ kind: 'flags', bindingId: binding.id, readFromDocument: event.currentTarget.checked }, binding),
-          )
-        }
-      />
-      <Switch
-        size="sm"
         label={t('dependencyGraph.flag.recalculateDependents')}
         description={t('dependencyGraph.flag.recalculateDependents.hint')}
-        checked={binding.recalculateDependents}
+        checked={source.recalculateDependents}
         disabled={busy}
         onChange={(event) =>
           onRequest(
             describeChange(
-              { kind: 'flags', bindingId: binding.id, recalculateDependents: event.currentTarget.checked },
-              binding,
+              { kind: 'flags', templateId: source.templateId, recalculateDependents: event.currentTarget.checked },
+              source,
             ),
           )
         }
@@ -176,46 +150,30 @@ function BindingControls({ binding, busy, onRequest }: ControlsProps): JSX.Eleme
   );
 }
 
-function FillsBlock({
-  fills,
-  bindings,
+function SourceBlock({
+  template,
+  source,
   busy,
   onRequest,
 }: {
-  readonly fills: readonly FillsLink[];
-  readonly bindings: ReadonlyMap<number, SourceBinding>;
+  readonly template: TemplateView;
+  readonly source: DocumentSource | undefined;
   readonly busy: boolean;
   readonly onRequest: (pending: PendingChange) => void;
 }): JSX.Element | null {
-  if (fills.length === 0) return null;
+  if (template.consumerCodes.length === 0 && source === undefined) return null;
 
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" data-testid={`source-${String(template.id)}`}>
       <Text size="sm" fw={600}>
-        {t('dependencyGraph.fills')}
+        {t('dependencyGraph.source')}
       </Text>
-      <List listStyleType="none" spacing="sm" withPadding={false}>
-        {fills.map((fill) => {
-          const binding = bindings.get(fill.bindingId);
-
-          return (
-            <List.Item key={fill.bindingId} data-testid={`fills-${String(fill.bindingId)}`}>
-              <Stack gap="xs">
-                <Text size="sm">
-                  {t('dependencyGraph.fills.registry', { registry: fill.registryCode })}
-                  {binding === undefined ? '' : ` · ${binding.code}`}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {fill.consumerCodes.length === 0
-                    ? t('dependencyGraph.fills.noConsumers')
-                    : t('dependencyGraph.fills.consumers', { consumers: fill.consumerCodes.join(', ') })}
-                </Text>
-                {binding === undefined ? null : <BindingControls binding={binding} busy={busy} onRequest={onRequest} />}
-              </Stack>
-            </List.Item>
-          );
-        })}
-      </List>
+      <Text size="xs" c="dimmed">
+        {template.consumerCodes.length === 0
+          ? t('dependencyGraph.source.noConsumers')
+          : t('dependencyGraph.source.consumers', { consumers: template.consumerCodes.join(', ') })}
+      </Text>
+      {source === undefined ? null : <SourceControls source={source} busy={busy} onRequest={onRequest} />}
     </Stack>
   );
 }
@@ -230,10 +188,10 @@ function ReadsBlock({ reads }: { readonly reads: readonly ReadLink[] }): JSX.Ele
       </Text>
       <List listStyleType="none" spacing="sm" withPadding={false}>
         {reads.map((read) => (
-          <List.Item key={`${String(read.link.bindingId)}-${String(read.link.sourceTemplateId)}`}>
+          <List.Item key={`${String(read.link.consumerTemplateId)}-${String(read.link.sourceTemplateId)}`}>
             <Group gap="xs" wrap="wrap">
               <Text size="sm">
-                {t('dependencyGraph.reads.from', { source: read.sourceCode, registry: read.registryCode })}
+                {t('dependencyGraph.reads.from', { source: read.sourceCode })}
               </Text>
               <Badge variant="light" color="gray" size="sm">
                 {scopeLabel(read.link)}
@@ -300,12 +258,12 @@ function ReadsBlock({ reads }: { readonly reads: readonly ReadLink[] }): JSX.Ele
 
 function TemplateCard({
   template,
-  bindings,
+  source,
   busy,
   onRequest,
 }: {
   readonly template: TemplateView;
-  readonly bindings: ReadonlyMap<number, SourceBinding>;
+  readonly source: DocumentSource | undefined;
   readonly busy: boolean;
   readonly onRequest: (pending: PendingChange) => void;
 }): JSX.Element {
@@ -322,9 +280,9 @@ function TemplateCard({
             </Badge>
           ) : null}
         </Group>
-        <FillsBlock fills={template.fills} bindings={bindings} busy={busy} onRequest={onRequest} />
+        <SourceBlock template={template} source={source} busy={busy} onRequest={onRequest} />
         <ReadsBlock reads={template.reads} />
-        {template.fills.length === 0 && template.reads.length === 0 ? (
+        {template.consumerCodes.length === 0 && source === undefined && template.reads.length === 0 ? (
           <Text size="sm" c="dimmed">
             {t('dependencyGraph.noLinks')}
           </Text>
@@ -336,12 +294,12 @@ function TemplateCard({
 
 function GraphBody({
   view,
-  bindings,
+  sources,
 }: {
   readonly view: GraphView;
-  readonly bindings: ReadonlyMap<number, SourceBinding>;
+  readonly sources: ReadonlyMap<number, DocumentSource>;
 }): JSX.Element {
-  const toggle = useSwitchBinding();
+  const toggle = useSwitchSource();
   const [pending, setPending] = useState<PendingChange | null>(null);
 
   const confirm = (): void => {
@@ -410,7 +368,7 @@ function GraphBody({
           <List listStyleType="none" spacing="sm" withPadding={false}>
             {level.templates.map((template) => (
               <List.Item key={template.id}>
-                <TemplateCard template={template} bindings={bindings} busy={toggle.isPending} onRequest={setPending} />
+                <TemplateCard template={template} source={sources.get(template.id)} busy={toggle.isPending} onRequest={setPending} />
               </List.Item>
             ))}
           </List>
@@ -419,7 +377,7 @@ function GraphBody({
 
       <ConfirmModal
         opened={pending !== null}
-        title={t('dependencyGraph.confirm.title', { code: pending?.binding.code ?? '' })}
+        title={t('dependencyGraph.confirm.title', { code: pending?.source.templateCode ?? '' })}
         text={t('dependencyGraph.confirm.text')}
         consequences={pending?.consequences ?? []}
         verb={t('dependencyGraph.confirm.verb')}
@@ -443,10 +401,10 @@ function GraphBody({
  */
 export function DependencyGraphPage(): JSX.Element {
   const graph = useDependencyGraph();
-  const bindings = useSourceBindings();
+  const sources = useDocumentSources();
 
   const view = useMemo(() => (graph.data === undefined ? undefined : buildGraphView(graph.data)), [graph.data]);
-  const byId = useMemo(() => new Map((bindings.data ?? []).map((b) => [b.id, b] as const)), [bindings.data]);
+  const byId = useMemo(() => new Map((sources.data ?? []).map((s) => [s.templateId, s] as const)), [sources.data]);
 
   return (
     <>
@@ -457,8 +415,8 @@ export function DependencyGraphPage(): JSX.Element {
           : { meta: t('dependencyGraph.summary', { templates: view.templateCount, links: view.linkCount }) })}
       />
       <AsyncBoundary
-        isPending={graph.isPending || bindings.isPending}
-        error={graph.error ?? bindings.error}
+        isPending={graph.isPending || sources.isPending}
+        error={graph.error ?? sources.error}
         data={view}
         skeleton="table"
         isEmpty={(data) => data.templateCount === 0}
@@ -467,10 +425,10 @@ export function DependencyGraphPage(): JSX.Element {
         emptyHeadingOrder={2}
         onRetry={() => {
           void graph.refetch();
-          void bindings.refetch();
+          void sources.refetch();
         }}
       >
-        {(data) => <GraphBody view={data} bindings={byId} />}
+        {(data) => <GraphBody view={data} sources={byId} />}
       </AsyncBoundary>
     </>
   );
