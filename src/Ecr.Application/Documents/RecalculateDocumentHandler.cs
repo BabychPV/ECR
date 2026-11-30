@@ -30,7 +30,9 @@ public sealed class RecalculateDocumentHandler(
     ITemplateLayoutRegistry? layouts = null,
     IProjectVersionTimeline? timeline = null,
     // ✎ b14 (D-579, огляд H-2): «вікно року» шаблону — те саме рішення, що правка й RecalculationJob.
-    IYearEditWindowFacts? yearWindow = null)
+    IYearEditWindowFacts? yearWindow = null,
+    // ✎ AC-45: слід перерахунку закритого періоду адміністратором; без нього (тести) закритий період відмовляє й адміністратору.
+    Security.AdminBypassRecorder? bypass = null)
 {
     /// <summary>Право на перерахунок СВОГО документа: лише читання (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -239,6 +241,7 @@ public sealed class RecalculateDocumentHandler(
                 ? r.SheetDefId == only
                 : included is not { Count: > 0 } || included.Contains(r.SheetDefId))]);
         var nothing = false;
+        int[]? adminClosed = null;
 
         if (state is { } periodState)
         {
@@ -298,7 +301,19 @@ public sealed class RecalculateDocumentHandler(
             // ✎ LAND-YEAR B24 (D-NEW-3): закритий ЯКІР річної розкладки у відкритому році — не відмова: задача пише
             // не-місячні цілі під агрегатом року (`RecalculationJob.AnnualOnlyAnchorsAsync` — справжній гейт, за
             // ефективними станами й винятками документа; тут — швидка оцінка за збереженими станами).
-            if (denial != Calculations.RecalculationWriteDenial.None
+            // ✎ AC-45: адміністратор усього рахує й закритий період без перевідкриття (архів вище — ні): задача отримує саме
+            // цей період, подія безпеки — до постановки (постановка комітить сама).
+            if (denial == Calculations.RecalculationWriteDenial.PeriodClosed
+                && bypass is not null
+                && profile.Bypasses(
+                    Security.AdminBypassKind.ClosedPeriod,
+                    await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false) ?? 0,
+                    sheetDefId ?? 0,
+                    periodKey))
+            {
+                adminClosed = [periodKey.Value];
+            }
+            else if (denial != Calculations.RecalculationWriteDenial.None
                 && !(denial == Calculations.RecalculationWriteDenial.PeriodClosed
                      && await ClosedYearAnchorWritesAsync(documentId, periodKey, ct).ConfigureAwait(false)))
             {
@@ -360,6 +375,7 @@ public sealed class RecalculateDocumentHandler(
                 SkipUnchanged = !full,
                 ForceFull = full,
                 ScreenPeriods = new[] { periodKey.Value },
+                AdminClosedPeriods = adminClosed,
             }
             : new
             {
@@ -367,6 +383,7 @@ public sealed class RecalculateDocumentHandler(
                 PeriodKey = periodKey.Value,
                 TriggeredByUserId = currentUser.UserId,
                 SheetDefId = sheetDefId,
+                AdminClosedPeriods = adminClosed,
             };
         var target = year is { } targetYear
             ? YearScopedTargetOf(documentId, targetYear, sheetDefId)
@@ -392,6 +409,12 @@ public sealed class RecalculateDocumentHandler(
         // ✎ PERF-02 (D-564b): натискання на рік річного документа НЕ витісняє ланцюжок, що виконується (крок дорахує, а злиття
         // дасть ланцюжку перевірити зроблені місяці); витісняє лише «Повний перерахунок» — явний перезапуск року.
         var preempt = mayPreempt && (year is null || full);
+        if (adminClosed is not null && bypass is not null)
+        {
+            await bypass.WriteAsync(ct).ConfigureAwait(false);
+            bypass.Committed();
+        }
+
         var jobId = preempt
             ? await jobs
                 .EnqueueExclusiveAsync<IRecalculationJob>(target, payload, ct, currentUser.UserId)

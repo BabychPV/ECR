@@ -126,7 +126,8 @@ public sealed class RecallSheetHandler(
             // ⚠ Той самий `UPDLOCK`, що й у `Reopen`: аркуш не має повернутися в
             // `Draft` у періоді, який паралельно закриває `PeriodStateJob`.
             // ⛔ R5-W1 / W1-04: ЕФЕКТИВНИЙ стан періоду, а не збережений (F-08).
-            await ClosedPeriodGuard.RequireNotClosedAsync(workflow, documentId, key, clock.UtcNow, innerCt)
+            await ClosedPeriodGuard
+                .RequireNotClosedAsync(workflow, documentId, key, clock.UtcNow, profile, projectId.Value, innerCt)
                 .ConfigureAwait(false);
 
             var state = await workflow.GetOrCreateOfAsync(documentId, sheetDefId, key, sheetCopyId, innerCt).ConfigureAwait(false);

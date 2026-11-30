@@ -28,7 +28,8 @@ public sealed class AccessDecisionService(
     IClock clock,
     Application.Common.ICurrentUser currentUser,
     Application.Ports.IWorkflowStore workflow,
-    Application.Ports.IMonthColumnRouter? monthRouter = null) : IAccessDecisionService
+    Application.Ports.IMonthColumnRouter? monthRouter = null,
+    AdminBypassJournal? bypassJournal = null) : IAccessDecisionService
 {
     // ⚠ Q-17: `monthRouter` необов'язковий (тести будують службу напряму); `null` або вимкнений прапор
     // `Collection:MonthColumnRouting` = річних рішень немає, поведінка до Q-17.
@@ -117,7 +118,23 @@ public sealed class AccessDecisionService(
         // зігрів кеш (HTTP-запит чи задача), визначає права іншого.
         return currentUser.IsIntegrationJob && currentUser.UserId == userId
             ? IntegrationWriter(profile)
-            : profile;
+            : await AdministratorAsync(profile, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ AC-45: профіль адміністратора всього на цей запит — з усіма проєктами й журналом обходів (лише власний профіль
+    /// автора дії). Решті — той самий об'єкт, без жодного звернення до бази.
+    /// </summary>
+    private async Task<AccessProfile> AdministratorAsync(AccessProfile profile, CancellationToken ct)
+    {
+        if (!profile.AdministersAll)
+        {
+            return profile;
+        }
+
+        var projects = await db.Projects.AsNoTracking().OrderBy(p => p.Id).Select(p => p.Id).ToListAsync(ct).ConfigureAwait(false);
+        return profile.ForAdministrator(
+            projects.ToHashSet(), currentUser.UserId == profile.UserId && !currentUser.IsIntegrationJob ? bypassJournal : null);
     }
 
     /// <summary>Профіль автора задачі інтеграції поверх його звичайного профілю.</summary>
@@ -143,13 +160,14 @@ public sealed class AccessDecisionService(
             SecurityStamp = own.SecurityStamp,
             Permissions = new HashSet<string>(StringComparer.Ordinal),
             Grants = new Dictionary<string, GrantLevel>(StringComparer.Ordinal),
-            Denies = own.Denies,
+            // ⛔ AC-45: саме ОГОЛОШЕНІ: у технічного запису з правом адміністратора `Denies` порожні, а запис збору вони тримають.
+            Denies = own.DeclaredDenies,
             RoleIds = new HashSet<int>(),
             UnscopedRoleIds = new HashSet<int>(),
 
             // ⚠ Заборони ролей з областю дії (ФВ-6.14) лишаються в своїх
             // проєктах; гранти й ролі — порожні з тієї ж причини, що вище.
-            Scoped = own.Scoped.ToDictionary(
+            Scoped = own.DeclaredScoped.ToDictionary(
                 s => s.Key,
                 s => s.Value with
                 {
@@ -1978,7 +1996,11 @@ public sealed class AccessDecisionService(
                 facts,
                 profile.RoleIdsAt(shared.ProjectId, shared.SheetCode, shared.Period));
 
-            if (outcome.Blocks)
+            // ✎ AC-45: вікно доступу адміністратора всього не зупиняє (зі слідом); решта причин правил періоду (напр.
+            // чинність дозволу) — як для всіх.
+            if (outcome.Blocks
+                && !(outcome.Reason == EditDenyReason.OutOfAccessWindow
+                     && profile.Bypasses(AdminBypassKind.AccessWindow, shared.ProjectId, shared.SheetDefId, shared.Period)))
             {
                 decision = EditDecision.Deny(outcome.Reason, outcome.Detail);
             }
@@ -3408,7 +3430,7 @@ public sealed class AccessDecisionService(
 
             result[userId] = currentUser.IsIntegrationJob && currentUser.UserId == userId
                 ? IntegrationWriter(profile)
-                : profile;
+                : await AdministratorAsync(profile, ct).ConfigureAwait(false);
         }
 
         return result;

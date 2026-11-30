@@ -4,7 +4,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'permission.Document.ViewAll',    N'en', N'See all documents of the project (owner mode)', 1),
     (N'permission.Document.ApproveAny', N'en', N'Approve data of any document (owner mode)', 1),
-    (N'permission.Document.AdministerAll', N'en', N'Administer all documents of all projects (owner mode)', 1),
+    (N'permission.Document.AdministerAll', N'en', N'Administrator: everything in every project (closed periods and denials included, audited)', 1),
     -- ✎ 30.11 (3b, AC-7): ліміт документів шаблону на проєкт (HSE401 = 3).
     (N'err.ECR-DOC-4092.documentLimitReached', N'en', N'This project already has {limit} documents of this template — the template limit per project. Open an existing document.', 1),
     -- ✎ 30.11 (порція 4): режим доступу, ліміт шаблону, видалення з чужими даними; порція 6 — чат за аркушем.
@@ -31,8 +31,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permission.Document.ViewAll',    N'ru', N'Видеть все документы проекта (режим владельца)'),
     (N'permission.Document.ViewAll',    N'kz', N'Жобаның барлық құжаттарын көру (иесі режимі)'),
     (N'permission.Document.ApproveAny', N'ru', N'Утверждать данные любого документа (режим владельца)'),
-    (N'permission.Document.AdministerAll', N'ru', N'Администрировать все документы всех проектов (режим владельца)'),
-    (N'permission.Document.AdministerAll', N'kz', N'Барлық жобалардың барлық құжаттарын әкімшілендіру (иесі режимі)'),
+    (N'permission.Document.AdministerAll', N'ru', N'Администратор: всё во всех проектах (включая закрытые периоды и запреты, с записью в журнал)'),
+    (N'permission.Document.AdministerAll', N'kz', N'Әкімші: барлық жобаларда бәрі (жабық кезеңдер мен тыйымдарды қоса, журналға жазылады)'),
     (N'permission.Document.ApproveAny', N'kz', N'Кез келген құжаттың деректерін бекіту (иесі режимі)'),
     (N'err.ECR-DOC-4092.documentLimitReached', N'ru', N'В этом проекте уже {limit} документа(ов) этого шаблона — это предел шаблона на проект. Откройте существующий документ.'),
     (N'err.ECR-DOC-4092.documentLimitReached', N'kz', N'Бұл жобада осы үлгінің {limit} құжаты бар — бұл үлгінің жобаға шегі. Бар құжатты ашыңыз.'),

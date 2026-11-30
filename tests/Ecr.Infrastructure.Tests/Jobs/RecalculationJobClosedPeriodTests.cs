@@ -317,6 +317,57 @@ public sealed class RecalculationJobClosedPeriodTests(SqlServerFixture sql)
     }
 
     /// <remarks>
+    /// ✎ AC-45 (P-1130-ADMIN-LITERAL): закритий місяць, названий адміністратором (<c>AdminClosedPeriods</c>), рахується без
+    /// перевідкриття — і названим періодом, і роком; інший період, задача без документа й архів — ні.
+    /// </remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1130-ADMIN-LITERAL")]
+    public async Task Закритий_місяць_названий_адміністратором_перераховується_інший_ні(bool namedPeriod)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync();
+        var key = document.PeriodKey.Value;
+        await CloseAsync(builder, document.ProjectId, key);
+        Arrange(document);
+
+        RecalculationRequest Request(int allowed) => new(
+            document.ProjectId, document.DocumentId, namedPeriod ? key : null, TriggeredByUserId: 7, AdminClosedPeriods: [allowed]);
+
+        await using (var db = builder.CreateContext())
+        {
+            await Record.ExceptionAsync(() => Job(db).ExecuteAsync(Request(key + 1), NoOpProgress.Instance, CancellationToken.None));
+        }
+
+        Assert.Empty(AppliedOrEmpty());
+
+        await using (var db = builder.CreateContext())
+        {
+            await Job(db).ExecuteAsync(Request(key), NoOpProgress.Instance, CancellationToken.None);
+        }
+
+        var upsert = Assert.Single(Applied());
+        Assert.Equal(key, upsert.Address.PeriodKey.Value);
+
+        Assert.False(new RecalculationRequest(1, 0, null, 7, AdminClosedPeriods: [key]).AllowsClosed(key));
+        Assert.False(new RecalculationRequest(1, 5, null, 7).AllowsClosed(key));
+
+        _cells.ClearReceivedCalls();
+        await ArchiveAsync(builder, document.ProjectId);
+        await using (var db = builder.CreateContext())
+        {
+            var thrown = await Record.ExceptionAsync(
+                () => Job(db).ExecuteAsync(Request(key), NoOpProgress.Instance, CancellationToken.None));
+            Assert.Equal("err.ECR-CALC-4221.projectArchived", Assert.IsType<BusinessRuleException>(thrown).Details?["messageKey"]);
+        }
+
+        Assert.Empty(AppliedOrEmpty());
+    }
+
+    /// <remarks>
     /// Межа (i7): виняток ІНШОГО документа цей документ не відкриває. Мутація: шукати виняток без умови документа
     /// (будь-який документ місяця) → запис проходить, червоне.
     /// </remarks>

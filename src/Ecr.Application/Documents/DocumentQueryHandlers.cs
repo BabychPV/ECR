@@ -741,7 +741,7 @@ public sealed class ListDocumentsHandler(
         ids.UnionWith(profile.Scoped.Keys.Where(profile.SeesDocumentsOf));
 
         // ✎ P-1129-ACCESS (B1): носій Document.ViewAll у проєкті режиму власника бачить усі документи і без гранта.
-        ids.UnionWith(profile.OwnerScopedProjectIds.Where(profile.SeesDocumentsOf));
+        ids.UnionWith(profile.ProjectsSeenWithoutGrant());
         return ids;
     }
 

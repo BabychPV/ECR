@@ -92,7 +92,11 @@ public static class MonthDecisionRights
         // ⛔ M1: повернути в Draft (Recall, Reopen) не можна в закритому місяці й в архівному чи архівованому проєкті —
         // `ClosedPeriodGuard` дії; стан — ефективний із календаря (з винятком «місяць відкрито для документа»).
         var projectLocked = calendar.ProjectStatus == ProjectStatus.Archived || calendar.IsArchiving;
-        bool Reversible(int key) => !projectLocked && byKey[key].State != PeriodState.Closed;
+        bool Reversible(int key) => !projectLocked
+            && (byKey[key].State != PeriodState.Closed
+
+                // ✎ AC-45: показ права — без сліду (слід лишає сама дія, `ClosedPeriodGuard`).
+                || profile.AdministersAll);
 
         var recallCandidates = await RecallCandidatesAsync(
                 decideKeys.Where(Reversible).ToList(), byKey, workflow, documents, userId, documentId, ct)

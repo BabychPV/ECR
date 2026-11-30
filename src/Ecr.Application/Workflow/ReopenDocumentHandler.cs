@@ -192,7 +192,9 @@ public sealed class ReopenDocumentHandler(
             // ⚠ Період береться з UPDLOCK ДО будь-яких змін (ФВ-1.10a) — тепер
             // блокування справді тримається до кінця транзакції.
             // ⛔ R5-W1 / W1-04: ЕФЕКТИВНИЙ стан періоду, а не збережений (F-08).
-            await ClosedPeriodGuard.RequireNotClosedAsync(workflow, documentId, key, clock.UtcNow, innerCt)
+            var projectId = await access.DocumentProjectIdAsync(documentId, innerCt).ConfigureAwait(false) ?? 0;
+            await ClosedPeriodGuard
+                .RequireNotClosedAsync(workflow, documentId, key, clock.UtcNow, profile, projectId, innerCt)
                 .ConfigureAwait(false);
 
             var state = await workflow

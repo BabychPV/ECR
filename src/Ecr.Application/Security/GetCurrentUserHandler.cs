@@ -77,7 +77,13 @@ public sealed class GetCurrentUserHandler(
             currentUser.UserName,
             currentUser.Language,
             [.. profile.Permissions.OrderBy(p => p, StringComparer.Ordinal)],
-            profile.Grants.ToDictionary(g => g.Key, g => g.Value.ToString(), StringComparer.Ordinal),
+            // ✎ AC-45: адміністратор усього — Manage у кожному проєкті й без гранта; клієнт читає рівень звідси.
+            profile.Grants
+                .Where(g => !profile.AdministeredProjectIds.Any(id => g.Key == $"{ResourceKind.Project}:{id}"))
+                .Select(g => (g.Key, Level: g.Value))
+                .Concat(profile.AdministeredProjectIds.Select(id =>
+                    (Key: $"{ResourceKind.Project}:{id}", Level: profile.LevelFor(ResourceKind.Project, id))))
+                .ToDictionary(g => g.Key, g => g.Level.ToString(), StringComparer.Ordinal),
             [.. profile.Denies.OrderBy(d => d, StringComparer.Ordinal)],
 
             // ⚠ Ознака симуляції йде клієнтові ОБОВ'ЯЗКОВО. Адміністратор,

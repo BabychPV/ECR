@@ -84,9 +84,11 @@ public static class RowLockRules
     public const int MaxRangeDays = 3660;
 
     /// <summary>Причина, з якої блокування/зняття в цьому документі за період недоступні; <c>None</c> — доступні.</summary>
+    /// <param name="profile">Профіль: закритий період адміністратора всього не зупиняє (AC-45, зі слідом).</param>
     /// <param name="target">Факти документа.</param>
-    public static EditDenyReason StateDenial(RowLockTarget target)
+    public static EditDenyReason StateDenial(AccessProfile profile, RowLockTarget target)
     {
+        ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(target);
 
         if (target.ProjectStatus == ProjectStatus.Archived)
@@ -99,7 +101,9 @@ public static class RowLockRules
             return EditDenyReason.ArchivingInProgress;
         }
 
-        return target.PeriodState == PeriodState.Closed ? EditDenyReason.PeriodClosed : EditDenyReason.None;
+        return target.PeriodState == PeriodState.Closed && !profile.Bypasses(AdminBypassKind.ClosedPeriod, target.ProjectId)
+            ? EditDenyReason.PeriodClosed
+            : EditDenyReason.None;
     }
 
     /// <summary>
@@ -129,7 +133,7 @@ public static class RowLockRules
             return EditDenyReason.SimulationReadOnly;
         }
 
-        var state = StateDenial(target);
+        var state = StateDenial(profile, target);
         if (state != EditDenyReason.None)
         {
             return state;
@@ -293,7 +297,7 @@ public sealed class GetRowLocksHandler(
         }
 
         var snapshot = await metadata.GetAsync(target.TemplateVersionId, ct).ConfigureAwait(false);
-        var unlockAllowed = RowLockRules.StateDenial(target) == EditDenyReason.None;
+        var unlockAllowed = RowLockRules.StateDenial(profile, target) == EditDenyReason.None;
         var holdsRight = RowLockRules.HoldsRight(profile, target.ProjectId);
         var readable = new Dictionary<(string Sheet, string Table), bool>();
         var result = new List<RowLockDto>(records.Count);
@@ -599,7 +603,7 @@ public sealed class ReleaseRowLockHandler(
                 throw RowLockRules.Denied(EditDenyReason.SimulationReadOnly, "Зняття блокування");
             }
 
-            var state = RowLockRules.StateDenial(target);
+            var state = RowLockRules.StateDenial(profile, target);
             if (state != EditDenyReason.None)
             {
                 throw RowLockRules.Denied(state, "Зняття блокування");

@@ -88,10 +88,12 @@ internal static class EditAssignmentAccess
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        return profile.Grants.Any(g =>
-            g.Key.StartsWith(nameof(ResourceKind.Project) + ":", StringComparison.Ordinal)
-            && g.Value >= GrantLevel.Write
-            && !profile.Denies.Contains(g.Key));
+        // ✎ AC-45: адміністратор усього — і без гранта.
+        return profile.AdministersAll
+               || profile.Grants.Any(g =>
+                   g.Key.StartsWith(nameof(ResourceKind.Project) + ":", StringComparison.Ordinal)
+                   && g.Value >= GrantLevel.Write
+                   && !profile.Denies.Contains(g.Key));
     }
 
     /// <summary>Вимагає <c>Write</c> хоча б в одному проєкті (набори виконавців, S2) або 403.</summary>
@@ -166,8 +168,8 @@ internal static class EditAssignmentAccess
                    && !profile.Denies.Contains(g.Key))
                || profile.Scoped.Keys.Any(profile.SeesDocumentsOf)
 
-               // ✎ AC-44: адміністратор документів складає набори й без гранта на проєкт.
-               || profile.OwnerScopedProjectIds.Any(profile.AdministersAll);
+               // ✎ AC-44/AC-45: адміністратор усього складає набори й без гранта на проєкт.
+               || profile.AdministersAll;
     }
 
     /// <summary>Автентифікований користувач або 401.</summary>
@@ -409,14 +411,18 @@ internal static class EditAssignmentAccess
             return false;
         }
 
+        // ✎ P-1130-ADMIN-ALL (AC-44, AC-45): адміністратор усього — в обох режимах (замінює R5 лише для нього); супервізор — ні.
         var level = profile.ProjectLevelForDocument(projectId, authorUserId);
+        if (profile.AdministersAll)
+        {
+            return true;
+        }
+
         if (profile.IsOwnerScoped(projectId))
         {
-            // ✎ P-1130-ADMIN-ALL (AC-44): і адміністратор документів (замінює R5 лише для нього); супервізор — ні.
-            return profile.AdministersAll(projectId)
-                   || (authorUserId == profile.UserId
-                       && profile.MayOwnDocumentsIn(projectId)
-                       && level >= GrantLevel.Write);
+            return authorUserId == profile.UserId
+                   && profile.MayOwnDocumentsIn(projectId)
+                   && level >= GrantLevel.Write;
         }
 
         return profile.SeesDocumentsOf(projectId)
@@ -487,8 +493,8 @@ internal static class EditAssignmentAccess
         if (CanReview(profile, document.ProjectId, document.CreatedByUserId, ReadOnly(document))
             && !(assignment is not null
                  && profile.IsOwnerScoped(document.ProjectId)
-                 && !profile.AdministersAll(document.ProjectId)
-                 && assignment.FindRecipient(profile.UserId) is not null))
+                 && assignment.FindRecipient(profile.UserId) is not null
+                 && !profile.Bypasses(AdminBypassKind.OwnWork, document.ProjectId)))
         {
             return;
         }

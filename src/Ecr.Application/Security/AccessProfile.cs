@@ -28,7 +28,21 @@ public sealed class AccessProfile
     public required IReadOnlyDictionary<string, GrantLevel> Grants { get; init; }
 
     /// <summary>Явні заборони. <c>IsDeny</c> виграє завжди, на будь-якому рівні (ФВ-6.6).</summary>
-    public required IReadOnlySet<string> Denies { get; init; }
+    /// <remarks>
+    /// ✎ AC-45 (P-1130-ADMIN-LITERAL): для адміністратора всього (<see cref="AdministersAll"/>) — порожньо: заборона його не
+    /// обмежує ніде, бо кожен споживач читає саме цю властивість. Оголошене — <see cref="DeclaredDenies"/> (аудит обходу й
+    /// КОПІЇ профілю: копія з іншими правами не має успадкувати порожнечу).
+    /// </remarks>
+    public required IReadOnlySet<string> Denies
+    {
+        get => AdministersAll ? NoDenies : DeclaredDenies;
+        init => DeclaredDenies = value;
+    }
+
+    /// <summary>Заборони, як їх оголошено ролями, — і для адміністратора всього (аудит обходу, копії профілю).</summary>
+    public IReadOnlySet<string> DeclaredDenies { get; private init; } = NoDenies;
+
+    private static readonly IReadOnlySet<string> NoDenies = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
     /// Ролі користувача. Потрібні правилам доступу до періоду, обмеженим
@@ -62,7 +76,19 @@ public sealed class AccessProfile
     /// ⚠ Порожньо за замовчуванням — безпечний бік: профіль, складений без
     /// цього поля, просто не має прав з областю.
     /// </remarks>
-    public IReadOnlyDictionary<int, ScopedProjectAccess> Scoped { get; init; } = NoScoped;
+    /// <remarks>✎ AC-45: адміністратор усього — без заборон (<see cref="ScopedProjectAccess.WithoutDenies"/>), як <see cref="Denies"/>.</remarks>
+    public IReadOnlyDictionary<int, ScopedProjectAccess> Scoped
+    {
+        get => AdministersAll
+            ? _scopedWithoutDenies ??= DeclaredScoped.ToDictionary(p => p.Key, p => p.Value.WithoutDenies())
+            : DeclaredScoped;
+        init => DeclaredScoped = value;
+    }
+
+    /// <summary>Області, як їх оголошено призначеннями, із заборонами (аудит обходу, копії профілю).</summary>
+    public IReadOnlyDictionary<int, ScopedProjectAccess> DeclaredScoped { get; private init; } = NoScoped;
+
+    private IReadOnlyDictionary<int, ScopedProjectAccess>? _scopedWithoutDenies;
 
     private static readonly IReadOnlyDictionary<int, ScopedProjectAccess> NoScoped
         = new Dictionary<int, ScopedProjectAccess>();
@@ -123,7 +149,7 @@ public sealed class AccessProfile
     /// </remarks>
     public bool SeesDocumentsOf(int projectId)
         => IsOwnerScoped(projectId)
-            ? (Has(ViewAllPermission, projectId) && !DeniesProject(projectId)) || AdministersAll(projectId)
+            ? (Has(ViewAllPermission, projectId) && !DeniesProject(projectId)) || AdministersAll
             : MayOwnDocumentsIn(projectId);
 
     /// <summary>
@@ -208,7 +234,7 @@ public sealed class AccessProfile
     public bool RoleGrantsApplyIn(int projectId, int? ownerUserId)
         => !IsOwnerScoped(projectId)
            || Has(ViewAllPermission, projectId)
-           || AdministersAll(projectId)
+           || AdministersAll
            || (ownerUserId is { } owner && owner == UserId);
 
     /// <summary>
@@ -234,31 +260,133 @@ public sealed class AccessProfile
     /// <param name="projectId">Проєкт.</param>
     public bool ApprovesAnyIn(int projectId)
         => IsOwnerScoped(projectId)
-           && (AdministersAll(projectId) || (Has(ApproveAnyPermission, projectId) && Has(ViewAllPermission, projectId)));
+           && (AdministersAll || (Has(ApproveAnyPermission, projectId) && Has(ViewAllPermission, projectId)));
 
     /// <summary>
-    /// ✎ P-1130-ADMIN-ALL (AC-44): глобальне небезпечне право «адміністратор документів» — у режимі власника будь-яка дія з
-    /// будь-яким документом будь-якого проєкту без гранта. Сід дає його лише <c>SystemAdministrator</c>; роль з областю — ніколи
+    /// ✎ P-1130-ADMIN-ALL (AC-44) + P-1130-ADMIN-LITERAL (AC-45): глобальне небезпечне право «адміністратор усього» — будь-яка
+    /// дія з будь-яким документом будь-якого проєкту без гранта (Legacy і режим власника). Сід дає його лише <c>SystemAdministrator</c>; роль з областю — ніколи
     /// (<see cref="Domain.Entities.Security.PermissionScopes.Global"/>).
     /// </summary>
     public const string AdministerAllPermission = "Document.AdministerAll";
 
     /// <summary>
-    /// ЄДИНЕ правило адміністратора (AC-44): проєкт режиму власника, право <see cref="AdministerAllPermission"/> і немає заборони
-    /// проєкту. Звідси виводиться решта: рівень проєкту — <c>Manage</c> (<see cref="LevelFor"/>, <c>EditRules.Effective</c>),
+    /// ЄДИНЕ правило адміністратора (AC-44, AC-45): право <see cref="AdministerAllPermission"/>. Звідси виводиться решта: рівень проєкту — <c>Manage</c> (<see cref="LevelFor"/>, <c>EditRules.Effective</c>),
     /// рольові права в кожному документі (<see cref="RoleGrantsApplyIn"/>), видимість (<see cref="SeesDocumentsOf"/>), погодження
-    /// (<see cref="ApprovesAnyIn"/>), видача передач (<c>EditAssignmentAccess.CanIssue</c>).
+    /// (<see cref="ApprovesAnyIn"/>), видача передач (<c>EditAssignmentAccess.CanIssue</c>). ЗАБОРОНИ, які його не
+    /// обмежують (закритий період, власна робота, роль кроку, вікно доступу), питають <see cref="Bypasses"/> — він ще й
+    /// лишає слід; явна заборона знята в самих <see cref="Denies"/> / <see cref="Scoped"/>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Legacy — завжди <c>false</c>. Явна заборона, архів, закритий період і симуляція діють як для всіх: їх перевіряють правила
-    /// ДО рівня. Право — з ролей БЕЗ області (<see cref="Permissions"/>): роль лише проєкту A адміністратором усього не робить.
+    /// ⛔ Архів (дані фізично в <c>arc.*</c>) і симуляція (лише читання) діють як для всіх: їх перевіряють правила ДО рівня.
+    /// Право — з ролей БЕЗ області (<see cref="Permissions"/>): роль лише проєкту A адміністратором усього не робить.
+    /// Симуляція «очима користувача» бере права СУБ'ЄКТА, тож права актора сюди не потрапляють. Сторож
+    /// <c>AdminBypassRuleTests</c> (IL) тримає перелік читачів цього правила.
     /// </remarks>
+    public bool AdministersAll => !IsIntegrationWriter && Permissions.Contains(AdministerAllPermission);
+
+    /// <summary>
+    /// ✎ AC-45: чи обходить профіль заборону <paramref name="kind"/>. <c>true</c> — лише адміністратор усього; сам факт
+    /// дописується в журнал обходів запиту (<see cref="AdminBypassJournal"/>) і піде однією подією безпеки з комітом дії.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Кожна обійдена заборона питає САМЕ цей метод, а не <see cref="AdministersAll"/>: обхід без сліду неможливий.
+    /// Лише там, де заборона справді спрацювала б (після перевірки її умови), — інакше журнал писав би обходи, яких не було.
+    /// </remarks>
+    /// <param name="kind">Заборона.</param>
     /// <param name="projectId">Проєкт.</param>
-    public bool AdministersAll(int projectId)
-        => IsOwnerScoped(projectId)
-           && Permissions.Contains(AdministerAllPermission)
-           && !IsIntegrationWriter
-           && !DeniesProject(projectId);
+    /// <param name="sheetDefId">Аркуш; <c>0</c> — рівень документа.</param>
+    /// <param name="periodKey">Період.</param>
+    public bool Bypasses(AdminBypassKind kind, int projectId, int sheetDefId = 0, PeriodKey? periodKey = null)
+    {
+        if (!AdministersAll)
+        {
+            return false;
+        }
+
+        BypassJournal?.Note(new AdminBypassNote(kind, projectId, sheetDefId, periodKey?.Value));
+        return true;
+    }
+
+    /// <summary>
+    /// ✎ AC-45: слід явної заборони, знятої з адміністратора: оголошена заборона на один із <paramref name="keys"/> у
+    /// проєкті (без області, з областю, звужений шар, що діє на аркуш і період).
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="keys">Ключі ресурсів рішення (<c>"{ResourceKind}:{Id}"</c>).</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    /// <param name="periodKey">Період.</param>
+    internal void NoteBypassedDeny(
+        int projectId, IEnumerable<string> keys, int sheetDefId = 0, string? sheetCode = null, PeriodKey? periodKey = null)
+    {
+        if (BypassJournal is null || !AdministersAll)
+        {
+            return;
+        }
+
+        DeclaredScoped.TryGetValue(projectId, out var scoped);
+        if (DeclaredDenies.Count == 0 && scoped is null)
+        {
+            return;
+        }
+
+        if (keys.Any(key => DeclaredDenies.Contains(key)
+                            || (scoped is not null
+                                && (scoped.Denies.Contains(key)
+                                    || scoped.Narrowed.Any(l => l.AppliesTo(sheetCode, periodKey) && l.Denies.Contains(key))))))
+        {
+            Bypasses(AdminBypassKind.Deny, projectId, sheetDefId, periodKey);
+        }
+    }
+
+    /// <summary>Журнал обходів запиту; <c>null</c> — профіль не автора дії (кеш, чужий профіль, фонова задача): слід не пишеться.</summary>
+    public AdminBypassJournal? BypassJournal { get; private init; }
+
+    /// <summary>
+    /// ✎ AC-45: усі проєкти — лише для адміністратора всього (порожньо для решти): у Legacy перелік проєктів і документів
+    /// береться з грантів, а йому грант не потрібен.
+    /// </summary>
+    public IReadOnlySet<int> AdministeredProjectIds { get; private init; } = NoProjects;
+
+    private static readonly IReadOnlySet<int> NoProjects = new HashSet<int>();
+
+    /// <summary>Проєкти, документи яких видно без гранта: <c>Document.ViewAll</c> у режимі власника або адміністратор усього.</summary>
+    public IEnumerable<int> ProjectsSeenWithoutGrant()
+        => OwnerScopedProjectIds.Union(AdministeredProjectIds).Where(SeesDocumentsOf);
+
+    /// <summary>
+    /// Профіль адміністратора всього на ОДИН запит: повний набір проєктів і журнал обходів. Решті профілів — той самий об'єкт.
+    /// </summary>
+    /// <param name="projectIds">Усі проєкти.</param>
+    /// <param name="journal">Журнал запиту; <c>null</c> — профіль не автора дії.</param>
+    /// <remarks>⛔ Нова копія, а не зміна кешованого: кеш профілів спільний для всіх запитів користувача.</remarks>
+    public AccessProfile ForAdministrator(IReadOnlySet<int> projectIds, AdminBypassJournal? journal)
+        => AdministersAll
+            ? Copy(CacheKey, HasDocumentParticipations, projectIds, journal)
+            : this;
+
+    private AccessProfile Copy(
+        string cacheKey, bool hasDocumentParticipations, IReadOnlySet<int> administered, AdminBypassJournal? journal)
+        => new()
+        {
+            CacheKey = cacheKey,
+            UserId = UserId,
+            SecurityStamp = SecurityStamp,
+            Permissions = Permissions,
+            Grants = Grants,
+            Denies = DeclaredDenies,
+            RoleIds = RoleIds,
+            UnscopedRoleIds = UnscopedRoleIds,
+            Scoped = DeclaredScoped,
+            IsSimulation = IsSimulation,
+            IsIntegrationWriter = IsIntegrationWriter,
+            SimulatedForUserId = SimulatedForUserId,
+            SimulationActorUserId = SimulationActorUserId,
+            HasDocumentParticipations = hasDocumentParticipations,
+            OwnerScopedProjectIds = OwnerScopedProjectIds,
+            AdministeredProjectIds = administered,
+            BypassJournal = journal,
+        };
 
     /// <summary>
     /// Той самий профіль БЕЗ ознаки учасника (D-443): межі «лише за ролями» для фільтрів переліку, що діють на
@@ -267,24 +395,7 @@ public sealed class AccessProfile
     public AccessProfile WithoutParticipations()
         => !HasDocumentParticipations
             ? this
-            : new AccessProfile
-            {
-                CacheKey = CacheKey + "|roles-only",
-                UserId = UserId,
-                SecurityStamp = SecurityStamp,
-                Permissions = Permissions,
-                Grants = Grants,
-                Denies = Denies,
-                RoleIds = RoleIds,
-                UnscopedRoleIds = UnscopedRoleIds,
-                Scoped = Scoped,
-                IsSimulation = IsSimulation,
-                IsIntegrationWriter = IsIntegrationWriter,
-                SimulatedForUserId = SimulatedForUserId,
-                SimulationActorUserId = SimulationActorUserId,
-                HasDocumentParticipations = false,
-                OwnerScopedProjectIds = OwnerScopedProjectIds,
-            };
+            : Copy(CacheKey + "|roles-only", hasDocumentParticipations: false, AdministeredProjectIds, BypassJournal);
 
     /// <summary>Проєкти з забороною ролі на сам проєкт (D-443: надання учасника їх не відкриває).</summary>
     public IReadOnlyList<int> DeniedProjectIds()
@@ -401,9 +512,10 @@ public sealed class AccessProfile
     /// <summary>Ефективний рівень гранта на ресурс з урахуванням заборон.</summary>
     public GrantLevel LevelFor(ResourceKind kind, int resourceId)
     {
-        // ✎ AC-44: адміністратор документів — Manage у проєкті режиму власника й без гранта (заборона проєкту — всередині).
-        if (kind == ResourceKind.Project && AdministersAll(resourceId))
+        // ✎ AC-44/AC-45: адміністратор усього — Manage у будь-якому проєкті й без гранта; знята заборона лишає слід.
+        if (kind == ResourceKind.Project && AdministersAll)
         {
+            NoteBypassedDeny(resourceId, [$"{kind}:{resourceId}"]);
             return GrantLevel.Manage;
         }
 
@@ -479,6 +591,15 @@ public sealed record ScopedProjectAccess(
     /// <see cref="RegistryDenies"/> сильніша.
     /// </summary>
     public IReadOnlyDictionary<int, GrantLevel> RegistryGrants { get; init; } = new Dictionary<int, GrantLevel>();
+
+    /// <summary>✎ AC-45: та сама область без жодної заборони (адміністратор усього).</summary>
+    public ScopedProjectAccess WithoutDenies()
+        => this with
+        {
+            Denies = new HashSet<string>(StringComparer.Ordinal),
+            RegistryDenies = new HashSet<int>(),
+            Narrowed = [.. Narrowed.Select(l => l with { Denies = new HashSet<string>(StringComparer.Ordinal) })],
+        };
 }
 
 /// <summary>Що дає одне призначення ролі, звужене аркушами чи періодами (D-214), в одному проєкті.</summary>

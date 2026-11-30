@@ -345,6 +345,9 @@ public static class DependencyInjection
         // ⛔ V-06: назовні — обгортка, що підставляє профіль суб'єкта під час
         // симуляції. `SimulationService` отримує САМУ службу: обгортці він
         // потрібен, і через обгортку утворилося б коло залежностей.
+        // ✎ AC-45: обходи адміністратора всього — журнал запиту й одна подія безпеки з комітом дії (UnitOfWork).
+        services.AddScoped<Application.Security.AdminBypassJournal>();
+        services.AddScoped<Application.Security.AdminBypassRecorder>();
         services.AddScoped<AccessDecisionService>();
         services.AddScoped<Application.Security.IAccessDecisionService>(sp => new SimulationAwareAccessDecisionService(
             sp.GetRequiredService<AccessDecisionService>(),

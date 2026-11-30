@@ -2620,7 +2620,8 @@ public sealed partial class PatchCellsHandler(
         var periodState = await periods
             .FindPeriodStateAsync(documentId, periodKeyValue, ct)
             .ConfigureAwait(false);
-        if (periodState == PeriodState.Grace)
+        // ✎ AC-45: у закритий період пише лише адміністратор усього — така правка теж пізня.
+        if (periodState is PeriodState.Grace or PeriodState.Closed)
         {
             return true;
         }

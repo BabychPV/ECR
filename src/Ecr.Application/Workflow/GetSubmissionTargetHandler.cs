@@ -114,7 +114,7 @@ public sealed class GetSubmissionTargetHandler(
                            .ConfigureAwait(false)
                        ?? throw DocumentVisibility.DocumentNotFound(documentId);
 
-        var choice = SubmissionPeriodSelector.Choose(calendar);
+        var choice = SubmissionPeriodSelector.Choose(calendar, includeClosed: profile.AdministersAll);
 
         var templateVersionId = await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, key.Value, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);

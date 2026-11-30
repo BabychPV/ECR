@@ -139,7 +139,7 @@ public sealed class OwnerModeProjectReadsTests
 
         var owner = Builder(true).Grant(ResourceKind.Project, Project, GrantLevel.Write)
             .Permission(DeleteDocumentHandler.CreatePermission).Build();
-        var conflict = await Assert.ThrowsAsync<DomainException>(() => Delete(owner, deletion).HandleAsync(DocumentId, default));
+        var conflict = await Assert.ThrowsAsync<Ecr.Domain.Abstractions.DomainException>(() => Delete(owner, deletion).HandleAsync(DocumentId, default));
         Assert.Equal("ECR-DOC-0409", conflict.ErrorCode);
         Assert.Equal("err.ECR-DOC-0409.deleteHasAssigneeData", conflict.Details!["messageKey"]);
         Assert.Equal("3", conflict.Details["totalEdits"]);
@@ -156,6 +156,41 @@ public sealed class OwnerModeProjectReadsTests
         await deletion.Received(1).DeleteAsync(DocumentId, Arg.Any<CancellationToken>());
         await deletion.DidNotReceiveWithAnyArgs().FindLostDataAsync(default, default, default);
         await deletion.DidNotReceiveWithAnyArgs().LockHumanFreezeFactsAsync(default, default);
+    }
+
+    /// <summary>✎ AC-45: дані закритого періоду видалення адміністратором не зупиняють (зі слідом); архів і решту — так.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1130-ADMIN-LITERAL")]
+    public async Task Видалення_з_даними_закритого_періоду_лише_адміністратор(bool ownerScoped)
+    {
+        var closed = new Domain.Entities.Documents.Period(
+            Project, new Domain.ValueObjects.PeriodKey(202601), 1, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31));
+        closed.AdvanceTo(PeriodState.Closed, DateTime.UnixEpoch);
+        var deletion = Substitute.For<IDocumentDeletionStore>();
+        var facts = new DocumentFreezeFacts(ProjectStatus.Active, false, [closed]);
+        deletion.LockFreezeFactsAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(_ => facts);
+        deletion.LockHumanFreezeFactsAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(_ => facts);
+        deletion.LockWorkflowFactsAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(new DocumentWorkflowFacts([], false));
+        deletion.FindLostDataAsync(default, default, default).ReturnsForAnyArgs(DocumentLostData.None);
+
+        var owner = Builder(ownerScoped).Grant(ResourceKind.Project, Project, GrantLevel.Manage)
+            .Permission(DeleteDocumentHandler.Permission).Build();
+        var refused = await Assert.ThrowsAsync<Ecr.Domain.Abstractions.DomainException>(() => Delete(owner, deletion).HandleAsync(DocumentId, default));
+        Assert.Equal("err.ECR-DOC-0409.deleteClosedPeriod", refused.Details!["messageKey"]);
+
+        var journal = new AdminBypassJournal();
+        var admin = Builder(ownerScoped).Permission(AccessProfile.AdministerAllPermission)
+            .Permission(DeleteDocumentHandler.Permission).Build().ForAdministrator(new HashSet<int> { Project }, journal);
+        await Delete(admin, deletion).HandleAsync(DocumentId, default);
+        await deletion.Received(1).DeleteAsync(DocumentId, Arg.Any<CancellationToken>());
+        Assert.Equal(new AdminBypassNote(AdminBypassKind.ClosedPeriod, Project, 0, 202601), Assert.Single(journal.Pending));
+
+        facts = facts with { ProjectStatus = ProjectStatus.Archived };
+        refused = await Assert.ThrowsAsync<Ecr.Domain.Abstractions.DomainException>(() => Delete(admin, deletion).HandleAsync(DocumentId, default));
+        Assert.Equal("err.ECR-DOC-0409.deleteProjectArchived", refused.Details!["messageKey"]);
     }
 
     [Fact]

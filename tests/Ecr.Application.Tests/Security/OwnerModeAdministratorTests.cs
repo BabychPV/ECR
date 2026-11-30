@@ -16,7 +16,7 @@ namespace Ecr.Application.Tests.Security;
 
 /// <summary>
 /// P-1130-ADMIN-ALL (AC-44): у режимі власника носій <c>Document.AdministerAll</c> робить усе з будь-яким документом без гранта;
-/// супервізор передач не видає; заборона, архів, закритий період і Legacy — без змін.
+/// супервізор передач не видає; архів і симуляція — без змін. Обходи заборон (AC-45) — <see cref="AdminBypassTests"/>.
 /// </summary>
 /// <remarks>⛔ МУТАЦІЇ M50–M59: кожна похідна гілка правила <see cref="AccessProfile.AdministersAll"/> окремо — усі червоні.</remarks>
 public sealed class OwnerModeAdministratorTests
@@ -136,38 +136,41 @@ public sealed class OwnerModeAdministratorTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "P-1130-ADMIN-ALL")]
-    public void Заборона_архів_закритий_період_і_симуляція_діють_на_адміністратора()
+    public void Архів_і_симуляція_діють_на_адміністратора()
     {
-        var denied = Admin().Deny(ResourceKind.Project, Project).Build();
-        Assert.False(denied.AdministersAll(Project));
-        Assert.False(denied.SeesDocumentsOf(Project));
-        Assert.Equal(GrantLevel.None, denied.LevelFor(ResourceKind.Project, Project));
-        Assert.Equal(GrantLevel.None, EditRules.Effective(denied, Cell(Other)));
-        Assert.False(EditAssignmentAccess.CanIssue(denied, Project, Other, projectReadOnly: false));
-
-        Assert.Equal(GrantLevel.None, EditRules.Effective(Admin().Deny(ResourceKind.Sheet, AccessBuilder.SheetId).Build(), Cell(Other)));
-
         var admin = Admin().Build();
-        Assert.False(EditRules.CanEdit(admin, Cell(Other, project: ProjectStatus.Archived)).IsAllowed);
-        Assert.False(EditRules.CanEdit(admin, Cell(Other, period: PeriodState.Closed)).IsAllowed);
-        Assert.False(EditRules.CanApprove(Admin().Build(simulation: true), Sheet(Other, DocumentStatus.Submitted)).IsAllowed);
+        Assert.Equal(EditDenyReason.ProjectArchived, EditRules.CanEdit(admin, Cell(Other, project: ProjectStatus.Archived)).Reason);
+        Assert.Equal(
+            EditDenyReason.SimulationReadOnly,
+            EditRules.CanApprove(Admin().Build(simulation: true), Sheet(Other, DocumentStatus.Submitted)).Reason);
+        Assert.False(EditAssignmentAccess.CanIssue(Admin().Build(simulation: true), Project, Other, projectReadOnly: false));
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait("Requirement", "P-1130-ADMIN-ALL")]
-    public void Legacy_право_адміністратора_нічого_не_змінює()
+    [Trait("Requirement", "P-1130-ADMIN-LITERAL")]
+    public void Обидва_режими_адміністратор_без_гранта_робить_усе(bool ownerScoped)
     {
-        var legacy = Admin(ownerScoped: false).Build();
+        var admin = Admin(ownerScoped).Build();
 
-        Assert.False(legacy.AdministersAll(Project));
-        Assert.False(legacy.SeesDocumentsOf(Project));
-        Assert.Equal(GrantLevel.None, legacy.LevelFor(ResourceKind.Project, Project));
-        Assert.Equal(GrantLevel.None, EditRules.Effective(legacy, Cell(Other)));
-        Assert.False(EditAssignmentAccess.CanIssue(legacy, Project, Other, projectReadOnly: false));
+        Assert.True(admin.AdministersAll);
+        Assert.True(admin.SeesDocumentsOf(Project));
+        Assert.Equal(GrantLevel.Manage, admin.LevelFor(ResourceKind.Project, Project));
+        Assert.Equal(GrantLevel.Manage, EditRules.Effective(admin, Cell(Other)));
+        Assert.True(EditAssignmentAccess.CanIssue(admin, Project, Other, projectReadOnly: false));
+        Assert.True(EditAssignmentAccess.CanReview(admin, Project, Other, projectReadOnly: false));
+        Assert.True(EditAssignmentAccess.HasWriteInAnyProject(admin));
+        Assert.True(EditAssignmentAccess.HasReadInAnyProject(admin));
+        Assert.True(EditRules.CanApprove(admin, Sheet(Other, DocumentStatus.Submitted)).IsAllowed);
 
-        var approver = Admin(ownerScoped: false).Grant(ResourceKind.Project, Project, GrantLevel.Read).Build();
-        Assert.Equal(GrantLevel.Read, EditRules.Effective(approver, Cell(Other)));
+        // Без права — як було.
+        var plain = new AccessBuilder { UserId = Me, OwnerScopedProjects = ownerScoped ? OwnerScoped : new HashSet<int>() }.Build();
+        Assert.False(plain.AdministersAll);
+        Assert.Equal(GrantLevel.None, EditRules.Effective(plain, Cell(Other)));
+        Assert.False(EditAssignmentAccess.HasWriteInAnyProject(plain));
+        Assert.False(EditAssignmentAccess.HasReadInAnyProject(plain));
     }
 
     [Fact]

@@ -317,11 +317,55 @@ public sealed class RecalculateDocumentSheetScopeTests
         Assert.Equal("job-1", await control.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId, CancellationToken.None));
     }
 
+    /// <summary>✎ AC-45: адміністратор рахує закритий період без перевідкриття — подія й названий період у задачі; архів і решта — ні.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1130-ADMIN-LITERAL")]
+    public async Task Закритий_період_рахує_лише_адміністратор_з_подією(bool mayRecalculate)
+    {
+        var audit = Substitute.For<IAuditWriter>();
+        var plain = Arrange(null, null, PeriodState.Closed, mayRecalculate: mayRecalculate, audit: audit);
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => plain.Handler.HandleAsync(Document, new PeriodKey(Period), null, CancellationToken.None));
+        Assert.Equal("err.ECR-CALC-4221.periodClosed", refused.Details?["messageKey"]);
+        await audit.DidNotReceiveWithAnyArgs().WriteSecurityEventAsync(default!, default);
+
+        // Без рекордера (обхід без сліду) — відмова й адміністратору.
+        var silent = Arrange(null, null, PeriodState.Closed, administrator: true);
+        await Assert.ThrowsAsync<BusinessRuleException>(
+            () => silent.Handler.HandleAsync(Document, new PeriodKey(Period), null, CancellationToken.None));
+
+        var admin = Arrange(null, null, PeriodState.Closed, mayRecalculate: mayRecalculate, administrator: true, audit: audit);
+        Assert.Equal("job-1", await admin.Handler.HandleAsync(Document, new PeriodKey(Period), null, CancellationToken.None));
+        await audit.Received(1).WriteSecurityEventAsync(
+            Arg.Is<SecurityEventRecord>(e => e.EventType == AdminBypassRecorder.EventType && e.DetailsJson!.Contains("ClosedPeriod")),
+            Arg.Any<CancellationToken>());
+        var payload = admin.Jobs.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name is nameof(IBackgroundJobScheduler.EnqueueExclusiveAsync)
+                or nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
+            .GetArguments()[1]!;
+        Assert.Equal([Period], (int[])payload.GetType().GetProperty("AdminClosedPeriods")!.GetValue(payload)!);
+
+        // Відкритий період — без події й без винятку.
+        audit.ClearReceivedCalls();
+        var open = Arrange(null, null, PeriodState.Open, mayRecalculate: mayRecalculate, administrator: true, audit: audit);
+        await open.Handler.HandleAsync(Document, new PeriodKey(Period), null, CancellationToken.None);
+        await audit.DidNotReceiveWithAnyArgs().WriteSecurityEventAsync(default!, default);
+
+        var archived = Arrange(null, null, PeriodState.Closed, projectArchived: true, administrator: true, audit: audit);
+        refused = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => archived.Handler.HandleAsync(Document, new PeriodKey(Period), null, CancellationToken.None));
+        Assert.Equal("err.ECR-CALC-4221.projectArchived", refused.Details?["messageKey"]);
+    }
+
     private static Fixture Arrange(
         int? submittedSheet, int? hiddenSheet, PeriodState periodState = PeriodState.Open, int? alsoSubmittedSheet = null,
         bool approved = false, long? copyOfSheet3 = null, bool copyApproved = false,
         ITemplateLayoutRegistry? layouts = null, Action<IPeriodStore>? configurePeriods = null,
-        IProjectVersionTimeline? timeline = null, bool projectArchived = false, bool mayRecalculate = false)
+        IProjectVersionTimeline? timeline = null, bool projectArchived = false, bool mayRecalculate = false,
+        bool administrator = false, IAuditWriter? audit = null)
     {
         var builder = new AccessBuilder { UserId = 9 }
             .Permission(RecalculateDocumentHandler.Permission)
@@ -336,7 +380,13 @@ public sealed class RecalculateDocumentSheetScopeTests
             builder.Deny(ResourceKind.Sheet, hidden);
         }
 
-        var profile = builder.Build();
+        if (administrator)
+        {
+            builder.Permission(AccessProfile.AdministerAllPermission);
+        }
+
+        var journal = new AdminBypassJournal();
+        var profile = builder.Build().ForAdministrator(new HashSet<int> { AccessBuilder.ProjectId }, journal);
 
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
@@ -411,7 +461,10 @@ public sealed class RecalculateDocumentSheetScopeTests
             .Returns("job-1");
 
         return new Fixture(
-            new RecalculateDocumentHandler(jobs, access, user, documents, periods, workflow, copies, layouts, timeline), jobs, workflow);
+            new RecalculateDocumentHandler(jobs, access, user, documents, periods, workflow, copies, layouts, timeline,
+                bypass: audit is null
+                    ? null
+                    : new AdminBypassRecorder(journal, audit, new TestClock(DateTime.UnixEpoch), user)), jobs, workflow);
     }
 
     /// <summary>

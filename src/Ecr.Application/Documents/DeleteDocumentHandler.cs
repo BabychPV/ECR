@@ -144,7 +144,7 @@ public sealed class DeleteDocumentHandler(
 
             // ⛔ R9-F3 / F3-01: архів і закриті періоди — ДО станів аркушів (порядок блокувань
             // «період → стан аркуша», як у Recall/Reopen).
-            await EnsureNotFrozenAsync(documentId, ownerMode, innerCt).ConfigureAwait(false);
+            await EnsureNotFrozenAsync(documentId, ownerMode, profile, document.ProjectId, innerCt).ConfigureAwait(false);
 
             var facts = await deletion.LockWorkflowFactsAsync(documentId, innerCt).ConfigureAwait(false);
             // ⛔ Відмова не називає код і стан аркуша, якого читач не бачить: схований непорожній аркуш
@@ -245,9 +245,12 @@ public sealed class DeleteDocumentHandler(
 
     /// <summary>Відмовляє, якщо проєкт архівовано або документ має дані в закритому періоді.</summary>
     /// <param name="documentId">Документ.</param>
-    /// <param name="ct">Токен скасування (транзакції).</param>
     /// <param name="ownerMode">✎ 3c (AC-5): у режимі власника «дані» закритого періоду — лише людські.</param>
-    private async Task EnsureNotFrozenAsync(long documentId, bool ownerMode, CancellationToken ct)
+    /// <param name="profile">✎ AC-45: адміністратора всього закритий період не зупиняє (архів — так), зі слідом.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="ct">Токен скасування (транзакції).</param>
+    private async Task EnsureNotFrozenAsync(
+        long documentId, bool ownerMode, AccessProfile profile, int projectId, CancellationToken ct)
     {
         var freeze = await (ownerMode
             ? deletion.LockHumanFreezeFactsAsync(documentId, ct)
@@ -274,7 +277,9 @@ public sealed class DeleteDocumentHandler(
                 ? PeriodState.Closed
                 : await workflow.EffectivePeriodStateAsync(period, utcNow, ct).ConfigureAwait(false);
 
-            if (state == PeriodState.Closed)
+            if (state == PeriodState.Closed
+                && !profile.Bypasses(
+                    AdminBypassKind.ClosedPeriod, projectId, periodKey: new Domain.ValueObjects.PeriodKey(period.PeriodKeyValue)))
             {
                 // ⚠ Та сама родина відмов, що «не чернетка» (409 ECR-DOC-0409 з причиною): клієнт
                 // видалення вже розбирає саме її, і контракт маршруту інших статусів не обіцяє.

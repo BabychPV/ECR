@@ -187,6 +187,23 @@ public sealed class MonthDecisionRightsTests
         Assert.Empty(f.Documents.ReceivedCalls());
     }
 
+    /// <summary>✎ AC-45: адміністратор усього відкликає й повертає і в закритому місяці; архів — ні.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "P-1130-ADMIN-LITERAL")]
+    public async Task Адміністратор_повертає_закритий_місяць_архів_ні()
+    {
+        var f = Arrange(reopenPermission: true, administrator: true);
+
+        var by = (await Apply(f, Calendar(), Feb, Aug)).ToDictionary(c => c.PeriodKey);
+        Assert.True(by[Feb].CanReturn);
+        Assert.True(by[Aug].CanRecall);
+
+        by = (await Apply(f, Calendar(ProjectStatus.Archived), Feb, Aug)).ToDictionary(c => c.PeriodKey);
+        Assert.False(by[Feb].CanReturn);
+        Assert.False(by[Aug].CanRecall);
+    }
+
     private static int[] Keys(IReadOnlyCollection<PeriodKey> keys) => [.. keys.Select(k => k.Value).Order()];
 
     private static Task<IReadOnlyList<MonthColumnStatusDto>> Apply(Fixture f, SubmissionCalendar calendar, params int[] keys)
@@ -198,12 +215,17 @@ public sealed class MonthDecisionRightsTests
         IAccessDecisionService Access, IWorkflowStore Workflow, IDocumentStore Documents, AccessProfile Profile);
 
     /// <summary>Пакет рішень доступу: затвердити можна травень і серпень, грант подання — є, повернути — можна.</summary>
-    private static Fixture Arrange(bool reopenPermission, IReadOnlyCollection<int>? workflowNone = null)
+    private static Fixture Arrange(bool reopenPermission, IReadOnlyCollection<int>? workflowNone = null, bool administrator = false)
     {
         var builder = new AccessBuilder { UserId = Me }.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Approve);
         if (reopenPermission)
         {
             builder.Permission(ReopenDocumentHandler.Permission);
+        }
+
+        if (administrator)
+        {
+            builder.Permission(AccessProfile.AdministerAllPermission);
         }
 
         var profile = builder.Build();

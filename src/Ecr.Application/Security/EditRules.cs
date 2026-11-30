@@ -244,7 +244,8 @@ public static class EditRules
             // ⚠ Закритий період блокує ВСІХ, включно з Manage (02c A7). Це
             // головна перевірка моделі доступу: якщо вона пропускає, зламана
             // вся модель, і жоден інший тест цього не покаже.
-            case PeriodState.Closed:
+            // ✎ AC-45 (P-1130-ADMIN-LITERAL): крім адміністратора всього — без перевідкриття, зі слідом у журналі безпеки.
+            case PeriodState.Closed when !BypassesClosed(profile, context):
                 return EditDecision.Deny(EditDenyReason.PeriodClosed);
 
             default:
@@ -463,7 +464,7 @@ public static class EditRules
             case PeriodState.Scheduled:
                 return EditDecision.Deny(EditDenyReason.PeriodNotOpenYet);
 
-            case PeriodState.Closed:
+            case PeriodState.Closed when !BypassesClosed(profile, context):
                 return EditDecision.Deny(EditDenyReason.PeriodClosed);
 
             default:
@@ -681,8 +682,15 @@ public static class EditRules
         ArgumentNullException.ThrowIfNull(profile);
 
         var held = profile.RoleIdsAt(context.ProjectId, context.SheetCode, context.Period);
-        return held.Contains(roleId) || (alternativeRoleId is { } alternative && held.Contains(alternative));
+        // ✎ AC-45: адміністратор усього погоджує на будь-якому кроці — обхід ролі кроку, зі слідом.
+        return held.Contains(roleId)
+               || (alternativeRoleId is { } alternative && held.Contains(alternative))
+               || profile.Bypasses(AdminBypassKind.StepRole, context.ProjectId, context.SheetDefId, context.Period);
     }
+
+    /// <summary>✎ AC-45: закритий період цього рішення обходить адміністратор усього (зі слідом).</summary>
+    private static bool BypassesClosed(AccessProfile profile, CellAccessContext context)
+        => profile.Bypasses(AdminBypassKind.ClosedPeriod, context.ProjectId, context.SheetDefId, context.Period);
 
     /// <summary>
     /// ✎ P-1129-ACCESS (10-v2.3): погоджувач документа в режимі власника — проєкт <see cref="AccessProfile.IsOwnerScoped"/>,
@@ -711,8 +719,10 @@ public static class EditRules
         }
 
         // ⛔ AC-17: суперкористувач, який є виконавцем аркуша, свою роботу не погоджує (власник — погоджує й власні дані, QZ).
-        // ✎ AC-44: адміністратора документів це не обмежує («права на все»).
-        if (!isOwner && context.WorksOnSheetAsParticipant && !profile.AdministersAll(context.ProjectId))
+        // ✎ AC-44/AC-45: адміністратора всього це не обмежує («права на все») — обхід зі слідом.
+        if (!isOwner
+            && context.WorksOnSheetAsParticipant
+            && !profile.Bypasses(AdminBypassKind.OwnWork, context.ProjectId, context.SheetDefId, context.Period))
         {
             return false;
         }
@@ -895,10 +905,12 @@ public static class EditRules
             return GrantLevel.Write;
         }
 
-        // ✎ P-1130-ADMIN-ALL (AC-44): адміністратор документів у режимі власника — Manage скрізь, ПІСЛЯ заборон; дрібніші гранти
-        // його не знижують (знижує лише явна заборона).
-        if (profile.AdministersAll(context.ProjectId))
+        // ✎ P-1130-ADMIN-ALL/-LITERAL (AC-44, AC-45): адміністратор усього — Manage скрізь (Legacy і режим власника). Дрібніші
+        // гранти його не знижують; оголошені заборони вже порожні в `Denies`/`Scoped`, знята — лишає слід.
+        if (profile.AdministersAll)
         {
+            profile.NoteBypassedDeny(
+                context.ProjectId, scopes.Select(s => $"{s.Kind}:{s.Id}"), context.SheetDefId, context.SheetCode, context.Period);
             return GrantLevel.Manage;
         }
 

@@ -113,7 +113,7 @@ public sealed class ListProjectsHandler(
             .Where(id => profile.LevelFor(ResourceKind.Project, id) >= GrantLevel.Read)
 
             // ✎ P-1129-ACCESS (3c, B1): носій Document.ViewAll бачить проєкт режиму власника і без гранта. Legacy — порожньо.
-            .Union(profile.OwnerScopedProjectIds.Where(profile.SeesDocumentsOf))
+            .Union(profile.ProjectsSeenWithoutGrant())
 
             // ⛔ ФВ-6.14: і право перегляду — в самому проєкті (оператор
             // з областю «A» бачить у переліку лише A).
