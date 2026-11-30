@@ -51,11 +51,7 @@ public sealed class SystemHealthController(
             fileLog.Directory,
             SystemHostFacts.SignInModeOf(
                 names.Contains(NegotiateDefaults.AuthenticationScheme),
-                names.Contains(CookieAuthenticationDefaults.AuthenticationScheme)),
-            // B105 → P-0118-31/33: ключ Calculations:Hse400CompositionFromDocument виведено й НЕ читається — дієве значення
-            // й мітку Binding дає біт зв'язки ReadFromDocument (SystemFactsCalculationsDto.Of зі знімком).
-            Hse400CompositionFromDocument: false,
-            Hse400CompositionSource: SystemHostFacts.SourceDefault);
+                names.Contains(CookieAuthenticationDefaults.AuthenticationScheme)));
 
         return Ok(await facts.HandleAsync(host, ct).ConfigureAwait(false));
     }

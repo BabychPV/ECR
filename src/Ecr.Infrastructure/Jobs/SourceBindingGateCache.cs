@@ -6,9 +6,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Jobs;
 
-/// <summary>Активна зв'язка джерела (стан Any, біт RecalculateDependents); біт ReadFromDocument — сирий, без ключа.</summary>
-public sealed record SourceGateBinding(int Id, int SourceTemplateId, int RegistryDefId, bool ReadFromDocument);
-
 /// <summary>
 /// Ворота хука джерела: активні джерела (<see cref="SourceLink"/>, стан Any, біт RecalculateDependents; біт ReadFromDocument —
 /// сирий, без ключа), версії шаблонів-джерел (версія → шаблон) і найбільший Id версії на момент читання (новіша версія —
@@ -23,11 +20,6 @@ public sealed record SourceGateBinding(int Id, int SourceTemplateId, int Registr
 public sealed record SourceBindingGate(
     IReadOnlyList<SourceLink> Links, IReadOnlyDictionary<int, int> SourceTemplateOfVersion, int MaxVersionId)
 {
-    /// <summary>Зв'язки серед активних джерел.</summary>
-    public IReadOnlyList<SourceGateBinding> Bindings => [.. Links
-        .Where(l => l.BindingId is not null)
-        .Select(l => new SourceGateBinding(l.BindingId!.Value, l.SourceTemplateId, l.RegistryDefId!.Value, l.ReadFromDocument))];
-
     /// <summary>
     /// Ворота з бази: джерела (<see cref="SourceLinks"/>, один запит без графа), без
     /// активних — більше нічого, інакше версії джерел і найбільший Id версії.

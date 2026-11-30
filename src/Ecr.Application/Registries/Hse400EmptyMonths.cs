@@ -18,7 +18,7 @@ public readonly record struct Hse400EmptyMonth(int Year, int Month, string Strea
 /// <para>
 /// ⛔ Ознака — місяць потоку цілком, а не нуль окремого показника: окремий 0 законний (LPG_HMB без H2S; викид, округлений
 /// до 0 на 12 знаках). Порожній місяць (нічого не введено) сюди не входить: там <c>#N/A</c> → MissingInputs уже є.
-/// Те саме правило, що «нульовий місяць → F_ = 0» у <c>Hse400CompositionSnapshotLoader</c>; значень не змінює.
+/// Те саме правило, що «нульовий місяць → F_ = 0» у <c>Hse400CompositionReader</c>; значень не змінює.
 /// </para>
 /// </remarks>
 public static class Hse400EmptyMonths

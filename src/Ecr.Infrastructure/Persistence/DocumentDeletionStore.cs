@@ -290,7 +290,7 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
 
         // ✎ hse400-direct-ref P2: ключ — шаблон-джерело (зв'язка B80 до P4 і пряме посилання DOCVALUE).
         var sources = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
-            .Where(l => l.ReadFromDocument && templates.Contains(l.SourceTemplateId))
+            .Where(l => templates.Contains(l.SourceTemplateId))
             .Select(l => l.EdgeKey)
             .ToHashSet();
         if (sources.Count == 0)
