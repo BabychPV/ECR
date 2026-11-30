@@ -718,6 +718,13 @@ public static class DependencyInjection
             cache: sp.GetRequiredService<Hse400CompositionCache>(),
             logger: sp.GetService<Microsoft.Extensions.Logging.ILogger<Hse400CompositionSnapshotLoader>>()));
 
+        // ✎ hse400-direct-ref P1: DOCVALUE — документ HSE400 ПРОЄКТУ документа прогону (той самий кеш PERF-11, область з проєктом).
+        services.AddScoped<ISourceDocumentValues>(sp => new Hse400DocumentReader(
+            sp.GetRequiredService<EcrDbContext>(),
+            sp.GetRequiredService<ICalculationResultStore>(),
+            sp.GetRequiredService<Hse400CompositionCache>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<Hse400CompositionSnapshotLoader>>()));
+
         // PERMITS: types — типи дозволів над реєстрами (PM-03)
         services.AddScoped<IPermitTypeStore, PermitTypeStore>();
         services.AddScoped<IPermitListStore, PermitListStore>(); // PM-08e
