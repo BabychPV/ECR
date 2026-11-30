@@ -333,7 +333,39 @@ Step 'Тести .NET' {
     # закінчує за ~2 хв. Одне завдання тримало весь вердикт на цьому хвості.
     & dotnet test (Join-Path $root 'Ecr.sln') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
-        --filter 'FullyQualifiedName!~Ecr.Scenarios.Tests&FullyQualifiedName!~Ecr.Api.Tests.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.'
+        --filter 'FullyQualifiedName!~Ecr.Scenarios.Tests&FullyQualifiedName!~Ecr.Api.Tests.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Reporting.'
+}
+
+# ⛔ ✎ 2026-11-30 (ci-core-timeout, R2): `Ecr.Infrastructure.Tests.Jobs.*` і `…Reporting.*` — окремі
+# кроки. `server-part (core)` скасовувався за таймаутом раннера двічі за добу (run 46359348932,
+# 46366529721) і ішов 31–39 хв: у журналі run 46289690372 Infrastructure.Tests (без Persistence) —
+# 2143 тести, сума тривалостей ≈ 1560 с, один процес (колекція SqlServer), ≈ 32 хв стіни, тоді як
+# решта проєктів закінчила за ~14 хв. Суми за просторами імен: Jobs ≈ 810 с, Reporting ≈ 466 с,
+# Security ≈ 185 с (лишається в core). Jobs ділиться за першою літерою класу: `Jobs.S*` + `Jobs.A*`
+# (≈ 414 с) проти решти (≈ 396 с). Три кроки + «Тести .NET» — взаємні заперечення одних і тих самих
+# префіксів (`~X` / `!~X`), тож тест не випадає й не дублюється; сторож `CiCoreShardsTests`.
+Step 'Тести Infrastructure (Jobs 1)' {
+    if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
+
+    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+        --logger 'console;verbosity=normal' `
+        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.S&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.A'
+}
+
+Step 'Тести Infrastructure (Jobs 2)' {
+    if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
+
+    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+        --logger 'console;verbosity=normal' `
+        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.S|FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.A)'
+}
+
+Step 'Тести Infrastructure (Reporting)' {
+    if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
+
+    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+        --logger 'console;verbosity=normal' `
+        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Reporting.'
 }
 
 # ⛔ `Ecr.Infrastructure.Tests.Persistence.*` — окремий крок (✎ 2026-10-19, CI-борг:
