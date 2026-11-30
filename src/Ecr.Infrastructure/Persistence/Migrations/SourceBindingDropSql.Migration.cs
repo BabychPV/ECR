@@ -5,10 +5,10 @@ namespace Ecr.Infrastructure.Persistence;
 public static partial class SourceBindingDropSql
 {
     /// <summary>
-    /// Перевірка перед зняттям: живі посилання → <c>THROW</c> з переліком, нічого не змінено. Неживі (чернетки, замінені й
+    /// Перевірка перед зняттям (властивість: порядок ініціалізації полів у частинах класу не визначено): живі посилання → <c>THROW</c> з переліком, нічого не змінено. Неживі (чернетки, замінені й
     /// виведені версії) — лише рядок <c>PRINT</c>.
     /// </summary>
-    public static readonly string Preflight = """
+    public static string Preflight => """
         IF OBJECT_ID(N'cfg.DocumentSourceBinding', N'U') IS NOT NULL
         BEGIN
             CREATE TABLE #P4Codes (Code nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL);

@@ -255,6 +255,13 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
         var (jobs, _) = await StandbyAsync();
 
         await RunSourceEditAsync(w, jobs, runParents: false);
+
+        // Джерело в тому самому проєкті тримало рядок місяця 10 своєю правкою; без нього власника місяця немає.
+        await using (var db = Context())
+        {
+            await db.Periods.Where(p => p.ProjectId == w.Source.ProjectId && p.PeriodKeyValue == SourceKey).ExecuteDeleteAsync();
+        }
+
         var parents = await KeysAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{w.BindingId}-");
         Assert.Single(parents);
 
@@ -698,12 +705,6 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
         {
             // DOCVALUE місяць колонки не «промахує»; ширше читання (методологія) — обсяг «усе».
             SourceDependencyWorld.OverrideScope(consumer.TemplateId, string.Empty);
-        }
-
-        if (skipMonth is { } skip)
-        {
-            await using var db = Context();
-            await db.Periods.Where(p => p.ProjectId == source.ProjectId && p.PeriodKeyValue == SourceDependencyWorld.Period(skip)).ExecuteDeleteAsync();
         }
 
         return new World(source, consumer with { ProjectId = source.ProjectId }, registryId, bindingId);

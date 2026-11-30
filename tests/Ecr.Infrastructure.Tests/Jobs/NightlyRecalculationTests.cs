@@ -314,8 +314,8 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
                     run.MakeCurrent();
 
                     // Джерело того самого проєкту вже має актуальний базовий прогін — новий заступає його.
-                    await db.CalculationRuns.Where(r => r.DocumentId == source.DocumentId && r.PeriodKey == January.Value && r.IsCurrent)
-                        .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsCurrent, false));
+                    await db.CalculationRuns.Where(r => r.DocumentId == source.DocumentId && r.PeriodKey == January.Value && r.Status == CalculationRun.CurrentStatus)
+                        .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, CalculationRun.SupersededStatus));
                     db.CalculationRuns.Add(run);
                     await db.SaveChangesAsync();
                     break;

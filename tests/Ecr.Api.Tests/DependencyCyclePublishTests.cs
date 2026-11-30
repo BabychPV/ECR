@@ -138,6 +138,25 @@ public sealed class DependencyCyclePublishTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
         await db.Templates.Where(x => x.Id == template.Id).ExecuteUpdateAsync(x => x.SetProperty(y => y.SingleDocumentPerProject, true));
 
+        if (expression.Contains($"DOCVALUE('{templateCode}'", StringComparison.Ordinal))
+        {
+            // Чинна версія без формул, з таблицею-потоком: DOCVALUE на власний шаблон — відоме джерело, відмовляє саме цикл.
+            var current = new TemplateVersion(template.Id, "0.9.0.0", 1, Now);
+            db.TemplateVersions.Add(current);
+            await db.SaveChangesAsync();
+            var streams = new SheetDef(current.Id, EcrCode.Create("S0"), Name("Streams"), 1);
+            db.SheetDefs.Add(streams);
+            await db.SaveChangesAsync();
+            var stream = new TableDef(streams.Id, EcrCode.Create("FG_Internal"), Name("FG_Internal"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+            db.TableDefs.Add(stream);
+            await db.SaveChangesAsync();
+            db.ColumnDefs.Add(new ColumnDef(stream.Id, EcrCode.Create("M01"), Name("M01"), 1, CellDataType.Decimal));
+            db.RowDefs.Add(new RowDef(stream.Id, RowKey.Create("Density_20"), 1, Name("Density_20"), RowKind.Item));
+            await db.SaveChangesAsync();
+            current.Publish(1, Now);
+            await db.SaveChangesAsync();
+        }
+
         var version = new TemplateVersion(template.Id, "1.0.0.0", 1, Now);
         db.TemplateVersions.Add(version);
         await db.SaveChangesAsync();
