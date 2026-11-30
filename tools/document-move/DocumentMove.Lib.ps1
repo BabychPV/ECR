@@ -110,11 +110,15 @@ function New-ReverseScript {
         [Parameter(Mandatory = $true)][long]$DocumentId,
         [Parameter(Mandatory = $true)][string]$CorrelationId,
         [Parameter(Mandatory = $true)][int]$UserId,
-        [switch]$AllowLive
+        [switch]$AllowLive,
+        [switch]$AcceptLoss,
+        [string]$Reason
     )
 
     $header = @"
-DECLARE @RvMode          varchar(10)  = '$Mode';
+DECLARE @RvAcceptLoss    bit          = $(if ($AcceptLoss) { 1 } else { 0 });
+DECLARE @RvReason        nvarchar(1000) = $(ConvertTo-SqlLiteral $(if ([string]::IsNullOrWhiteSpace($Reason)) { $null } else { $Reason }));
+DECLARE @RvMode         varchar(10)  = '$Mode';
 DECLARE @RvDocumentId    bigint       = $DocumentId;
 DECLARE @RvPreImage      sysname      = $(ConvertTo-SqlLiteral (Get-PreImageDatabaseName $CorrelationId));
 DECLARE @RvCorrelationId nvarchar(64) = $(ConvertTo-SqlLiteral $CorrelationId);
