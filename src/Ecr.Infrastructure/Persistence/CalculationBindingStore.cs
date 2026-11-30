@@ -19,6 +19,12 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     private const int MaxBindings = 5_000;
 
     /// <summary>
+    /// ✎ calc-speedup-2 AC-2: стеля РІЗНИХ пар «вихід × масштаб» на методологію. Більше — відмова, а не мовчазне
+    /// обрізання. Задається лише тестом.
+    /// </summary>
+    internal int OutputScalePairsCap { get; init; } = MaxBindings;
+
+    /// <summary>
     /// ✎ D-571: стеля імен аргументів (колонки + псевдоніми місяців) живих таблиць прив'язок: шаблон Land — 83 таблиці, річні до
     /// ~600 колонок, тобто до ~50 тис. імен; запас удвічі.
     /// </summary>
@@ -274,6 +280,12 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ calc-speedup-2 AC-2: читаються РІЗНІ пари «вихід × масштаб», а не рядки прив'язок. Рядки обрізались на
+    /// <c>TOP(5000)</c> за <c>Id</c>, і масштаб виходу міг мовчки зникнути (на Land методологія 17 має 5 796 активних
+    /// рядків і лише 18 пар, тож відмова за рядками зупинила б її розрахунок).
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Різних пар більше за стелю.</exception>
     public async Task<IReadOnlyDictionary<string, byte?>> ListOutputScalesAsync(
         int methodologyId, CancellationToken ct)
     {
@@ -283,12 +295,18 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 join column in db.ColumnDefs.AsNoTracking()
                     on binding.ColumnDefId equals column.Id
                 where !column.IsDeleted
-                orderby binding.Id
                 select new { binding.OutputCode, column.Scale })
-            .Take(MaxBindings)
+            .Distinct()
+            .OrderBy(r => r.OutputCode).ThenBy(r => r.Scale)
+            .Take(OutputScalePairsCap + 1)
             .TagWith(OutputScalesTag)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        if (rows.Count > OutputScalePairsCap)
+        {
+            throw TooManyOutputScales(methodologyId);
+        }
 
         // ⚠ Порівняння кодів — без урахування регістру: `MethodologyOutput.Code`
         // і `CalculationBinding.OutputCode` — це той самий `EcrCode`, який
@@ -303,6 +321,10 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 g => g.Any(r => r.Scale is null) ? (byte?)null : g.Max(r => r.Scale),
                 StringComparer.OrdinalIgnoreCase);
     }
+
+    private InvalidOperationException TooManyOutputScales(int methodologyId)
+        => new($"Методологія {methodologyId}: різних пар «вихід × масштаб» більше за {OutputScalePairsCap} — "
+               + "масштаби виходів не обрізаються мовчки.");
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<int>> ListLookupRegistryIdsAsync(int methodologyId, CancellationToken ct)
@@ -366,11 +388,10 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Стеля <see cref="MaxBindings"/> — на КОЖНУ методологію (як <c>TOP(5000)</c> поодинокого виклику за <c>Id</c>
-    /// прив'язки): пакет бере до <c>MaxBindings × кількість</c> рядків, а в пам'яті лишає перші <see cref="MaxBindings"/>
-    /// кожної методології. Якщо пакет уперся в загальну стелю (одна методологія могла забрати чужу частку), — поодинокі
-    /// виклики, тобто рівно старий шлях.
+    /// ✎ calc-speedup-2 AC-2: ті самі РІЗНІ пари, що й поодинокий виклик, і та сама стеля на КОЖНУ методологію. Пакет бере
+    /// на рядок більше за <c>стеля × кількість</c>: якщо він повний, щонайменше одна методологія понад стелю.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">Різних пар якоїсь методології більше за стелю.</exception>
     public async Task<IReadOnlyDictionary<int, IReadOnlyDictionary<string, byte?>>> ListOutputScalesForMethodologiesAsync(
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
     {
@@ -382,39 +403,29 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             return result;
         }
 
-        var ceiling = MaxBindings * ids.Count;
+        var ceiling = (OutputScalePairsCap * ids.Count) + 1;
         var rows = await (
                 from binding in db.CalculationBindings.AsNoTracking()
                 where ids.Contains(binding.MethodologyId) && binding.IsActive
                 join column in db.ColumnDefs.AsNoTracking()
                     on binding.ColumnDefId equals column.Id
                 where !column.IsDeleted
-                orderby binding.MethodologyId, binding.Id
-                select new { binding.MethodologyId, binding.Id, binding.OutputCode, column.Scale })
+                select new { binding.MethodologyId, binding.OutputCode, column.Scale })
+            .Distinct()
+            .OrderBy(r => r.MethodologyId).ThenBy(r => r.OutputCode).ThenBy(r => r.Scale)
             .Take(ceiling)
             .TagWith(OutputScalesTag + " (batch)")
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        if (rows.Count >= ceiling)
-        {
-            foreach (var id in ids)
-            {
-                var single = await ListOutputScalesAsync(id, ct).ConfigureAwait(false);
-                if (single.Count > 0)
-                {
-                    result[id] = single;
-                }
-            }
-
-            return result;
-        }
-
         foreach (var methodology in rows.GroupBy(r => r.MethodologyId))
         {
+            if (methodology.Count() > OutputScalePairsCap)
+            {
+                throw TooManyOutputScales(methodology.Key);
+            }
+
             result[methodology.Key] = methodology
-                .OrderBy(r => r.Id)
-                .Take(MaxBindings)
                 .GroupBy(r => r.OutputCode, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(
                     g => g.Key,
