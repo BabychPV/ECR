@@ -122,6 +122,26 @@ public sealed class Hse400CompositionOwnerTests(SqlServerFixture sql)
         Assert.Contains(rows, r => r.Month == Month && (r.Value == 0.5m || r.Value == 0.6m));
     }
 
+    /// <summary>
+    /// land-gas-silent-zero: місяць, де копії показника суперечать (значення не обрано), не «порожній», хоч решта введеного —
+    /// нулі; ті самі копії без суперечності (обидві 0) — порожній. Мутація: не відкидати суперечливі місяці — червоне.
+    /// </summary>
+    [Theory]
+    [InlineData(0.6, 0)]
+    [InlineData(0.0, 1)]
+    public async Task Суперечливі_копії_показника_не_роблять_місяць_порожнім(double copy, int expected)
+    {
+        var s = await ArrangeAsync(PeriodKind.Monthly, Anchor, March, Owner);
+        await WriteAsync(s, Anchor, 0m);
+        await WriteAsync(s, March, (decimal)copy);
+        await AddInputAsync(s, Owner, "H2S", 0m);
+
+        await using var db = sql.CreateContext();
+        var composition = await Loader(s, db, EmptyResults()).ReadCompositionAsync(approvedOnly: false, CancellationToken.None);
+
+        Assert.Equal(expected, composition.EmptyMonths.Count(m => m.Month == Month && m.Year == Year));
+    }
+
     [Fact]
     public async Task Кількість_запитів_читання_не_зросла()
     {
@@ -199,6 +219,20 @@ public sealed class Hse400CompositionOwnerTests(SqlServerFixture sql)
 
         var code = await db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
         return new Scene(builder, source.DocumentId, code, table.Id, month.Id, instances, inputRows);
+    }
+
+    /// <summary>Ще один рядок вводу екземпляра зі значенням місяця.</summary>
+    private static async Task AddInputAsync(Scene s, int period, string rowKey, decimal value)
+    {
+        await using var db = s.Builder.CreateContext();
+        var rowId = await new BulkCellLoader(db.Database.GetConnectionString()!, 1000)
+            .ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
+        db.RowDefs.Add(new RowDef(s.TableDefId, RowKey.Create(rowKey), 3, Name(rowKey), RowKind.Item));
+        db.TableRows.Add(new TableRow(new PeriodKey(period), rowId, s.Instances[period], RowKey.Create(rowKey), 3, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+        db.CellValues.Add(new CellValue(
+            new CellAddress(new PeriodKey(period), rowId, s.MonthColumnId), s.TableDefId, new CellValueData { ValueNumeric = value }));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>Штатний запис комірки місяця в екземпляр періоду <paramref name="period"/> (<c>NormalizedCellStore</c>).</summary>

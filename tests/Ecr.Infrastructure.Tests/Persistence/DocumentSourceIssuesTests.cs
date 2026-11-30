@@ -314,7 +314,14 @@ internal static class SourceIssueWorld
     /// Документ-джерело (власний шаблон з таблицею потоку <c>FG_Internal</c>, екземпляр за березень 2099), власний
     /// довідник, зв'язка в заданому стані і документ Land, чий шаблон — споживач.
     /// </summary>
-    public static async Task<World> ArrangeAsync(SqlServerFixture fixture, DocumentSourceState state)
+    /// <param name="fixture">База.</param>
+    /// <param name="state">Стан зв'язки.</param>
+    /// <param name="makeConsumer">
+    /// Власна побудова споживача (до публікації його версії): контекст, документ, код довідника;
+    /// <c>null</c> — <see cref="DependencyGraphTestKit.MakeConsumerAsync"/>.
+    /// </param>
+    public static async Task<World> ArrangeAsync(
+        SqlServerFixture fixture, DocumentSourceState state, Func<EcrDbContext, TestDocument, string, Task>? makeConsumer = null)
     {
         var sql = fixture;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -343,7 +350,7 @@ internal static class SourceIssueWorld
         var binding = new DocumentSourceBinding($"B80N4_{registry.Code}", source.TemplateId, registry.Id);
         db.DocumentSourceBindings.Add(binding);
         await db.SaveChangesAsync();
-        await DependencyGraphTestKit.MakeConsumerAsync(db, land, registry.Code);
+        await (makeConsumer ?? DependencyGraphTestKit.MakeConsumerAsync)(db, land, registry.Code);
         await db.DocumentSourceBindings.Where(b => b.Id == binding.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourceState, state));
 

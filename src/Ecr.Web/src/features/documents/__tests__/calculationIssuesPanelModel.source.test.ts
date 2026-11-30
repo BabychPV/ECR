@@ -186,7 +186,7 @@ describe('calculationIssuesPanelModel: місяць без складу (SourceM
         empty({
           monthNumber: 12,
           sourcePeriodKey: 202612,
-          rows: [boiler, { tableCode: 'T3_00', sheetCopyId: 5, rowKey: 'SB-3' }, { tableCode: 'HIDDEN', sheetCopyId: null, rowKey: 'X' }],
+          rows: [boiler, { tableCode: 'T3_00', sheetCopyId: 5, rowKey: 'COPY-ROW' }, { tableCode: 'HIDDEN', sheetCopyId: null, rowKey: 'X' }],
         }),
       ]),
       [t3],

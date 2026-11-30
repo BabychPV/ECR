@@ -380,11 +380,18 @@ public sealed class Hse400CompositionSnapshotLoader(
         // перенесеного річного документа, F_ старого «всі місяці» прогону) — незалежно від порядку рядків SQL. Інший
         // екземпляр — лише коли власник не має значення; різні значення одного рівня — значення немає (як
         // MonthRowResultOverlay), а не «перше». Власник береться з уже обраних екземплярів — жодного зайвого запиту.
+        var entered = found;
         found = OwnerFirst(found, chosen.Where(i => i.Monthly && yearLayoutTables.Contains(i.TableDefId))
             .ToDictionary(i => (i.TableDefId, i.PeriodKeyValue), i => i.Id));
 
-        // ✎ land-gas-silent-zero: місяці потоків, де все введене - нулі (після вибору власника місяця); рядків складу не змінює.
-        var emptyMonths = Hse400EmptyMonths.Find(found.Select(f => f.Cell));
+        // ✎ land-gas-silent-zero: місяці потоків, де все введене — нулі (після вибору власника місяця); рядків складу не змінює.
+        // Місяць, де копії показника суперечать (OwnerFirst лишив його без значення), не «порожній»: хоч одна копія не нуль.
+        var kept = found.Select(InputKeyOf).ToHashSet();
+        var conflicted = entered
+            .Where(f => !Hse400CompositionMapping.IsCalculated(f.Cell.RowKey) && !kept.Contains(InputKeyOf(f)))
+            .Select(f => new Hse400EmptyMonth(f.Year, f.Cell.Month, f.Cell.Stream))
+            .ToHashSet();
+        var emptyMonths = Hse400EmptyMonths.Find(found.Select(f => f.Cell)).Where(m => !conflicted.Contains(m)).ToList();
 
         var rows = new List<Hse400CompositionRow>();
         foreach (var year in documentByYear.Keys.Order())
@@ -413,6 +420,11 @@ public sealed class Hse400CompositionSnapshotLoader(
 
         return new Hse400Composition(rows, years, emptyMonths);
     }
+
+    /// <summary>Показник місяця таблиці — ключ, за яким <see cref="OwnerFirst"/> обирає одне значення.</summary>
+    private static (int Year, int TableDefId, string RowKey, int Month) InputKeyOf(
+        (int Year, int TableDefId, int Ordinal, Hse400DocumentCell Cell, long InstanceId) found)
+        => (found.Year, found.TableDefId, found.Cell.RowKey.ToUpperInvariant(), found.Cell.Month);
 
     /// <summary>
     /// ✎ b14 P1: на кожен (рік, таблиця, рядок, місяць) лишає значення ВЛАСНИКА місяця, інакше — інших екземплярів;

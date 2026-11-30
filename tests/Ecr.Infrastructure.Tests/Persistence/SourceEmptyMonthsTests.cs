@@ -1,6 +1,9 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/SourceEmptyMonthsTests.cs
+using Ecr.Application.Common;
 using Ecr.Application.DocumentDependencies;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -9,10 +12,13 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Binding;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Xunit;
 
@@ -95,6 +101,69 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     [Fact]
     public async Task Паливо_Lookup_за_назвою_запису()
         => Assert.Single(await ListAsync(await ArrangeAsync(new Options { FuelAsLookup = true })));
+
+    /// <summary>
+    /// Текст, якого словник потоків не має: «Fuel gas» (ECW_C12_01 у скрипті веде його до FG_Internal) і сам префікс потоку.
+    /// </summary>
+    [Theory]
+    [InlineData("Fuel gas", 1)]
+    [InlineData("FG_Internal", 1)]
+    [InlineData("FG_HMB", 0)]
+    [InlineData("Fuel gas (Export)", 0)]
+    public async Task Текст_скрипта_C12_01_і_префікс_потоку(string text, int expected)
+        => Assert.Equal(
+            expected,
+            (await ListAsync(await ArrangeAsync(new Options { Fuel = text, Reader = Reader.DirectScript }))).Count);
+
+    /// <summary>
+    /// AC-8 (P-1129-ACCESS): проєкт HSE400 у режимі власника — виконавець Land, який не є власником HSE400, бачить проблему й
+    /// свій рядок, але не документ-джерело, проєкт і потоки; власник HSE400 — бачить. Рішення приймає справжня служба доступу.
+    /// </summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(7_777, false)]
+    public async Task Режим_власника_джерело_названо_лише_власнику(int userId, bool named)
+    {
+        var w = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var currentUser = Substitute.For<ICurrentUser>();
+        currentUser.UserId.Returns(userId);
+        currentUser.GroupSids.Returns([]);
+        var memory = new MemoryCache(new MemoryCacheOptions());
+        var real = new AccessDecisionService(
+            db, new MetadataCache(memory, db), new AccessProfileCache(memory), new TestClock(Stamp), currentUser,
+            Substitute.For<IWorkflowStore>());
+        var profile = new AccessBuilder { UserId = userId, OwnerScopedProjects = new HashSet<int> { w.World.Source.ProjectId } }
+            .Grant(ResourceKind.Project, w.World.Source.ProjectId, GrantLevel.Read)
+            .Grant(ResourceKind.Project, w.World.Land.ProjectId, GrantLevel.Read)
+            .Permission(GetCalculationIssuesHandler.Permission)
+            .Build();
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(userId, Arg.Any<CancellationToken>()).Returns(profile);
+        access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(c => real.CanReadDocumentAsync(c.Arg<AccessProfile>(), c.Arg<long>(), CancellationToken.None));
+        access.ReadScopeAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(c => real.ReadScopeAsync(c.Arg<AccessProfile>(), c.Arg<long>(), CancellationToken.None));
+        var issues = Substitute.For<ICalculationIssueStore>();
+        issues.ListAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<long?>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        var result = await new GetCalculationIssuesHandler(issues, access, currentUser, sourceIssues: Gate(db, w))
+            .HandleAsync(w.World.Land.DocumentId, March, null, CancellationToken.None);
+
+        var issue = Assert.Single(result.SourceIssues!);
+        Assert.Equal(ISourceIssueReader.SourceMonthEmpty, issue.Kind);
+        Assert.Equal(w.RowKey, Assert.Single(issue.Rows!).RowKey);
+        Assert.Equal(named ? w.World.Source.DocumentId : null, issue.SourceDocumentId);
+        Assert.Equal(named ? w.World.SourceProjectCode : null, issue.SourceProjectCode);
+        Assert.Equal(named ? w.World.SourceDocumentKey : null, issue.SourceDocumentKey);
+        Assert.Equal(named, issue.Streams is not null);
+        if (!named)
+        {
+            var text = System.Text.Json.JsonSerializer.Serialize(result);
+            Assert.DoesNotContain($"\"{w.World.SourceDocumentKey}\"", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("FG_", text, StringComparison.Ordinal);
+        }
+    }
 
     /// <summary>AC-4: колонка-міст на DOCVALUE дає те саме, що REGFIND довідника.</summary>
     [Fact]
@@ -338,8 +407,36 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     private async Task<EmptyWorld> ArrangeAsync(Options? options = null)
     {
         var o = options ?? new Options();
-        var world = await SourceIssueWorld.ArrangeAsync(sql, o.State);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        ColumnDef fuelColumn = null!, volume = null!, other = null!;
+
+        // Структура Land — до публікації версії (опублікована заморожена). Колонка-міст — формула на ColumnDefIds[1].
+        var world = await SourceIssueWorld.ArrangeAsync(sql, o.State, async (c, consumer, code) =>
+        {
+            fuelColumn = new ColumnDef(consumer.TableDefId, EcrCode.Create($"FUEL_{tag}"), Text("fuel"), 60, CellDataType.String);
+            volume = new ColumnDef(consumer.TableDefId, EcrCode.Create($"VOL_{tag}_M03"), Text("v3"), 61, CellDataType.Decimal);
+            volume.SetMonth(true, 3);
+            other = new ColumnDef(consumer.TableDefId, EcrCode.Create($"VOL_{tag}_M04"), Text("v4"), 62, CellDataType.Decimal);
+            other.SetMonth(true, 4);
+            c.ColumnDefs.AddRange(fuelColumn, volume, other);
+            await c.SaveChangesAsync();
+            if (o.Layout != TemplateLayout.PerMonthCopies)
+            {
+                await c.TemplateVersions.Where(v => v.Id == consumer.TemplateVersionId).ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, o.Layout));
+            }
+
+            if (!o.DocValueBridge)
+            {
+                await DependencyGraphTestKit.MakeConsumerAsync(c, consumer, code);
+                return;
+            }
+
+            var bridge = new FormulaDef(
+                consumer.TableDefId, FormulaScope.Column, "DOCVALUE('HSE400', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
+            bridge.AssignColumn(consumer.ColumnDefIds[1]);
+            c.FormulaDefs.Add(bridge);
+            await c.SaveChangesAsync();
+        });
         await using var db = sql.CreateContext();
         var registryId = await db.DocumentSourceBindings.Where(b => b.Id == world.BindingId).Select(b => b.RegistryDefId).SingleAsync();
         var compositionCode = await db.RegistryDefs.Where(r => r.Id == registryId).Select(r => r.Code).SingleAsync();
@@ -370,27 +467,9 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
         db.RegistryValues.AddRange(Value(entry.Id, text.Id, Gas), Value(entry.Id, prefix.Id, "FG_Internal"), Value(fuelEntry.Id, name.Id, Gas));
 
-        // Land: паливо, обсяг березня й квітня. Колонка-міст — формула світу (ColumnDefIds[1]).
+        // Land: паливо, обсяг березня й квітня.
         var land = world.Land;
-        var fuelColumn = new ColumnDef(land.TableDefId, EcrCode.Create($"FUEL_{tag}"), Text("fuel"), 60, CellDataType.String);
-        var volume = new ColumnDef(land.TableDefId, EcrCode.Create($"VOL_{tag}_M03"), Text("v3"), 61, CellDataType.Decimal);
-        volume.SetMonth(true, 3);
-        var other = new ColumnDef(land.TableDefId, EcrCode.Create($"VOL_{tag}_M04"), Text("v4"), 62, CellDataType.Decimal);
-        other.SetMonth(true, 4);
-        db.ColumnDefs.AddRange(fuelColumn, volume, other);
-        await db.SaveChangesAsync();
-        if (o.Layout != TemplateLayout.PerMonthCopies)
-        {
-            await db.TemplateVersions.Where(v => v.Id == land.TemplateVersionId).ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, o.Layout));
-        }
-
         var bridgeCode = await db.ColumnDefs.Where(c => c.Id == land.ColumnDefIds[1]).Select(c => c.Code).SingleAsync();
-        if (o.DocValueBridge)
-        {
-            await db.FormulaDefs.Where(f => f.TableDefId == land.TableDefId)
-                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Expression, "DOCVALUE('HSE400', 'FG_Internal', 'Density20')"));
-        }
-
         var rowKey = await db.TableRows.Where(r => r.Id == land.RowIds[0] && r.PeriodKeyValue == March).Select(r => r.RowKeyValue).SingleAsync();
         var instanceId = await db.TableInstances.Where(i => i.DocumentId == land.DocumentId && i.TableDefId == land.TableDefId).Select(i => i.Id).SingleAsync();
         var key = new PeriodKey(March);
