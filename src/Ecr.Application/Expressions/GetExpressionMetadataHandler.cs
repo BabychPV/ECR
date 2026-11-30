@@ -27,7 +27,8 @@ public sealed class GetExpressionMetadataHandler(
     IMethodologyStore methodologies,
     IUnitCatalog unitCatalog,
     Security.IAccessDecisionService access,
-    Common.ICurrentUser currentUser)
+    Common.ICurrentUser currentUser,
+    ISourceDocumentValues? sourceDocuments = null)
 {
     /// <summary>Право на перелік символів мови (<c>02-contracts.md</c> §9).</summary>
     /// <remarks>
@@ -77,12 +78,20 @@ public sealed class GetExpressionMetadataHandler(
             ? await methodologies.GetSymbolsAsync(methodologyId, ct).ConfigureAwait(false)
             : new MethodologySymbols([], [], []);
 
+        // ✎ hse400-direct-ref P1 (AC-5): вибір у редакторі для DOCVALUE — шаблон-джерело → таблиця поточної версії → рядок.
+        IReadOnlyList<ExpressionSourceTemplateDto> sources = sourceDocuments is not null
+            ? [.. (await sourceDocuments.ListSourceTemplatesAsync(ct).ConfigureAwait(false))
+                .Select(t => new ExpressionSourceTemplateDto(
+                    t.Code, [.. t.Tables.Select(table => new ExpressionSourceTableDto(table.Code, table.Rows))]))]
+            : [];
+
         return new ExpressionMetadataDto(
             functions,
             [.. symbols.Constants.Select(s => Symbol(s, unitById))],
             [.. symbols.Formulas.Select(s => Symbol(s, unitById))],
             [.. symbols.Arguments.Select(s => Symbol(s, unitById))],
-            headers);
+            headers,
+            sources);
     }
 
     /// <summary>Поля шапки документа — <c>HDR.</c> (<c>02b</c> §3.3 п. 4).</summary>
@@ -207,12 +216,27 @@ public sealed class GetExpressionMetadataHandler(
 /// <param name="Formulas">Формули тієї самої версії — префікс <c>!</c>.</param>
 /// <param name="Arguments">Поля рядка джерела — префікс <c>@</c>.</param>
 /// <param name="Headers">Поля шапки документа — префікс <c>HDR.</c>.</param>
+/// <param name="Sources">
+/// ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела <c>DOCVALUE</c> (один документ на проєкт) з таблицями й рядками
+/// поточної версії — вибір у редакторі; порожньо — джерел немає.
+/// </param>
 public sealed record ExpressionMetadataDto(
     IReadOnlyList<ExpressionFunctionDto> Functions,
     IReadOnlyList<ExpressionSymbolDto> Constants,
     IReadOnlyList<ExpressionSymbolDto> Formulas,
     IReadOnlyList<ExpressionSymbolDto> Arguments,
-    IReadOnlyList<ExpressionSymbolDto> Headers);
+    IReadOnlyList<ExpressionSymbolDto> Headers,
+    IReadOnlyList<ExpressionSourceTemplateDto> Sources);
+
+/// <summary>✎ hse400-direct-ref P1: шаблон-джерело <c>DOCVALUE</c>.</summary>
+/// <param name="Code">Код шаблону (перший аргумент).</param>
+/// <param name="Tables">Таблиці поточної версії (другий аргумент) з рядками (третій).</param>
+public sealed record ExpressionSourceTemplateDto(string Code, IReadOnlyList<ExpressionSourceTableDto> Tables);
+
+/// <summary>✎ hse400-direct-ref P1: таблиця шаблону-джерела.</summary>
+/// <param name="Code">Код таблиці.</param>
+/// <param name="Rows">Рядки (показники), які читає <c>DOCVALUE</c>.</param>
+public sealed record ExpressionSourceTableDto(string Code, IReadOnlyList<string> Rows);
 
 /// <summary>Функція діалекту та її сигнатура.</summary>
 /// <param name="Name">Ім'я.</param>

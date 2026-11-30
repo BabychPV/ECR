@@ -10515,6 +10515,13 @@
               "$ref": "#/components/schemas/ExpressionSymbolDto"
             },
             "type": "array"
+          },
+          "sources": {
+            "description": "✎ hse400-direct-ref P1 (AC-5): шаблони-джерела `DOCVALUE` (один документ на проєкт) з таблицями й рядками\nпоточної версії — вибір у редакторі; порожньо — джерел немає.",
+            "items": {
+              "$ref": "#/components/schemas/ExpressionSourceTemplateDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -10522,7 +10529,50 @@
           "constants",
           "formulas",
           "arguments",
-          "headers"
+          "headers",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "ExpressionSourceTableDto": {
+        "description": "✎ hse400-direct-ref P1: таблиця шаблону-джерела.",
+        "properties": {
+          "code": {
+            "description": "Код таблиці.",
+            "type": "string"
+          },
+          "rows": {
+            "description": "Рядки (показники), які читає `DOCVALUE`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "ExpressionSourceTemplateDto": {
+        "description": "✎ hse400-direct-ref P1: шаблон-джерело `DOCVALUE`.",
+        "properties": {
+          "code": {
+            "description": "Код шаблону (перший аргумент).",
+            "type": "string"
+          },
+          "tables": {
+            "description": "Таблиці поточної версії (другий аргумент) з рядками (третій).",
+            "items": {
+              "$ref": "#/components/schemas/ExpressionSourceTableDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "tables"
         ],
         "type": "object"
       },

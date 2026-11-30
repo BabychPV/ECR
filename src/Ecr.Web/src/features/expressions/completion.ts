@@ -12,6 +12,7 @@ import {
   type StructureIndex,
   type TableSymbol,
 } from './references';
+import { sourceArgumentAt, sourceArgumentOptions, type SourceArgument } from './sourceArguments';
 
 /**
  * Що саме доповнюється в цій позиції — і чим.
@@ -37,7 +38,7 @@ export type CompletionKind =
   | 'hint';
 
 /** Що розпізнано в позиції: символ за префіксом, функція або ланка `[…]`. */
-type ContextKind = 'constant' | 'formula' | 'argument' | 'header' | 'function' | 'cell';
+type ContextKind = 'constant' | 'formula' | 'argument' | 'header' | 'function' | 'cell' | 'source';
 
 /**
  * Пояснення замість порожнього переліку.
@@ -120,12 +121,13 @@ export interface EditorSymbols {
  * Символи, після яких перелік відкривається САМ — без Ctrl+Space.
  *
  * ⛔ Тут, а не в `monaco.ts`: той модуль у jsdom не завантажується, і перелік
- * тригерів, оголошений лише там, ніхто не перевірив би. `[` — посилання на
+ * тригерів, оголошений лише там, ніхто не перевірив би. `'` — літерал аргументу `DOCVALUE` (вибір джерела, AC-5; поза
+ * ним у рядку підказок немає). `[` — посилання на
  * структуру, `.` — `CST.`/`HDR.` і наступна частина імені аргументу, `@` —
  * аргумент, `!` — формула. Слова (`SU` → `SUM`) підказуються без тригера —
  * через `quickSuggestions` редактора.
  */
-export const TriggerCharacters: readonly string[] = ['[', '.', '!', '@'];
+export const TriggerCharacters: readonly string[] = ['[', '.', '!', '@', "'"];
 
 /** Що доповнюємо і який фрагмент тексту замінюємо. */
 interface CompletionContext {
@@ -137,6 +139,8 @@ interface CompletionContext {
   readonly typed: string;
   /** Для `cell` — ланцюжок попередніх ланок. */
   readonly bracket?: BracketContext;
+  /** ✎ hse400-direct-ref P1: для `source` — аргумент `DOCVALUE`, у літералі якого курсор. */
+  readonly source?: SourceArgument;
 }
 
 /**
@@ -173,6 +177,13 @@ export function completionAt(
   dialect?: ExpressionDialect,
 ): CompletionContext | null {
   const before = text.slice(0, Math.max(0, Math.min(offset, text.length)));
+
+  // ✎ hse400-direct-ref P1 (AC-5): літерал аргументу DOCVALUE — єдиний рядок, у якому є що підказати (шаблон → таблиця →
+  // рядок джерела). Перевіряється ДО «усередині рядка — нічого».
+  const source = sourceArgumentAt(before);
+  if (source !== null) {
+    return { kind: 'source', replaceFrom: before.length - source.typed.length, typed: source.typed, source };
+  }
 
   // ⛔ Перевірка рядка — ПЕРША, до розпізнавання префіксів. Зворотний порядок
   // здається рівноцінним і не є ним: у `'@Fuel` префікс `@` знаходиться раніше,
@@ -257,6 +268,10 @@ export function suggestionsAt(
     return { context, items: filtered(cellItems(context.bracket, symbols), context.typed) };
   }
 
+  if (context.kind === 'source' && context.source !== undefined) {
+    return { context, items: sourceItems(context.source, symbols.metadata) };
+  }
+
   const items = completionsFor(context, symbols.metadata);
 
   if (items.length === 0 && context.typed === '' && symbols.metadata !== undefined) {
@@ -280,6 +295,21 @@ function emptyHint(kind: ContextKind, symbols: EditorSymbols): HintKey | undefin
     default:
       return undefined;
   }
+}
+
+/**
+ * ✎ hse400-direct-ref P1 (AC-5): вибір аргументу `DOCVALUE` — шаблон-джерело, таблиця його поточної версії, рядок. Код
+ * підставляється всередину літерала, лапки вже стоять.
+ */
+function sourceItems(source: SourceArgument, metadata: ExpressionMetadataDto | undefined): CompletionItem[] {
+  const kind: CompletionKind = source.index === 0 ? 'sheet' : source.index === 1 ? 'table' : 'row';
+  return sourceArgumentOptions(source, metadata?.sources).map((code, i) => ({
+    insert: code,
+    label: code,
+    kind,
+    detail: source.index === 0 ? undefined : source.index === 1 ? source.template : source.table,
+    sort: `0${pad(i)}`,
+  }));
 }
 
 function hintItem(hint: HintKey): CompletionItem {
@@ -463,6 +493,9 @@ export function completionsFor(
 ): readonly CompletionItem[] {
   const kind = context.kind;
   if (metadata === undefined || kind === 'cell') return [];
+  if (kind === 'source') {
+    return context.source === undefined ? [] : sourceItems(context.source, metadata);
+  }
 
   const all =
     kind === 'function'

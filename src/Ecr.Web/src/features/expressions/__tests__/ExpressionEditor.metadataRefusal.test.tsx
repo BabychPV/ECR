@@ -71,6 +71,7 @@ function metadataWithRound(): ExpressionMetadataDto {
     formulas: [],
     arguments: [],
     headers: [],
+    sources: [],
   };
 }
 

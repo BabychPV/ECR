@@ -25,6 +25,7 @@ const metadata: ExpressionMetadataDto = {
   formulas: [],
   arguments: [],
   headers: [],
+  sources: [],
 };
 
 const expressionMetadataMock = vi.fn(() => Promise.resolve(metadata));
