@@ -47557,7 +47557,6 @@
             "in": "query",
             "name": "confirmLostData",
             "schema": {
-              "default": false,
               "type": "boolean"
             }
           }
