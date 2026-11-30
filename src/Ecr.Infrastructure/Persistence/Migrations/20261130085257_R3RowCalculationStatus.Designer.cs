@@ -2962,6 +2962,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(true, "DF_Template_Active");
 
+                    b.Property<int?>("MaxDocumentsPerProject")
+                        .HasColumnType("int");
+
                     b.Property<string>("NameL10n")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -2986,7 +2989,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UQ_Template_Code");
 
-                    b.ToTable("Template", "cfg");
+                    b.ToTable("Template", "cfg", t =>
+                        {
+                            t.HasCheckConstraint("CK_Template_MaxDocumentsPerProject", "MaxDocumentsPerProject IS NULL OR MaxDocumentsPerProject >= 1");
+                        });
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Configuration.TemplateVersion", b =>
@@ -4329,6 +4335,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(400)
                         .HasColumnType("nvarchar(400)");
 
+                    b.Property<byte>("DocumentAccessMode")
+                        .HasColumnType("tinyint")
+                        .HasDefaultValueSql("0", "DF_Project_DocAccessMode");
+
                     b.Property<string>("ExternalSettingsJson")
                         .HasColumnType("nvarchar(max)");
 
@@ -4596,6 +4606,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("PeriodKey")
                         .HasColumnType("int");
+
+                    b.Property<string>("SheetCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<long>("SheetCopyKey")
                         .ValueGeneratedOnAdd()
