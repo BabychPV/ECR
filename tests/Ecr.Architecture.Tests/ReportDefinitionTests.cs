@@ -95,6 +95,32 @@ public sealed partial class ReportDefinitionTests
         "rpt.v_RegistryEntry", "rpt.v_Unit", "rpt.v_TemplateColumn",
     };
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "ФВ-10.4")]
+    public void Кожна_вʼюха_rpt_має_поле_проєкту()
+    {
+        // ✎ P-1130-HSE400-PROJ (людина 30.11: «представлення в SSRS мають мати поле проект»). Стабільні вʼюхи таблиць
+        // генеруються (`_ProjectId`/`_ProjectCode`), статичні файла — `ProjectId`/`ProjectCode`; нова вʼюха без пари — червона.
+        var sql = File.ReadAllText(Path.Combine(
+            SolutionRoot(), "src", "Ecr.Infrastructure", "Persistence", "Sql", "05-rpt-views.sql"));
+        var all = ViewRegex.Matches(sql).ToList();
+        Assert.NotEmpty(all);
+
+        var missing = all
+            .Where(v => !Regex.IsMatch(v.Groups["body"].Value, @"\bAS\s+ProjectId\b|\bProjectId\b\s*,")
+                        || !Regex.IsMatch(v.Groups["body"].Value, @"\bAS\s+ProjectCode\b|\bProjectCode\b\s*,"))
+            .Select(v => v.Groups[1].Value)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        Assert.Empty(missing);
+
+        // Генератор стабільних вʼюх (динамічний SQL) також віддає пару — інакше 2722 вʼюхи втратили б поле.
+        Assert.Contains("AS _ProjectId", sql, StringComparison.Ordinal);
+        Assert.Contains("AS _ProjectCode", sql, StringComparison.Ordinal);
+    }
+
     private static bool IsReferenceView(Match view) => ReferenceViews.Contains(view.Groups[1].Value);
 
     /// <summary>

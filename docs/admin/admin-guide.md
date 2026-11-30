@@ -1135,6 +1135,14 @@ SELECT v._PeriodKey, re.Name_ru AS Substance, v.[VALUE]
 Логічно видалені записи довідника з `rpt.v_RegistryEntry` не зникають (на них посилаються старі комірки): колонка
 `IsDeleted`. `rpt.v_TemplateColumn` показує колонки лише опублікованих і застарілих версій.
 
+**Поле проєкту в КОЖНІЙ вʼюсі `rpt.*`** (людина 30.11: «представлення в SSRS мають мати поле проект»). Вʼюхи, повʼязані з
+проєктом (документи, періоди, комірки, результати розрахунків) — `ProjectId` (int) і `ProjectCode` (nvarchar(128));
+широкі вʼюхи таблиць шаблонів — `_ProjectId`/`_ProjectCode` (ті самі типи, NOT NULL). Довідкові вʼюхи (`v_Permit*`,
+`v_RegistryEntry`, `v_Unit`, `v_TemplateColumn`, `v_MethodologyVersion`, `v_MethodologyOutput`) — **спільні каталоги**:
+запис довідника, дозволу, шаблону чи методології один на всі проєкти, звʼязку з проєктом у схемі немає, тому `ProjectId` і
+`ProjectCode` там завжди `NULL` (колонки останні, типи ті самі). Звіт, що фільтрує за проєктом, пише
+`WHERE v.ProjectId = @p OR v.ProjectId IS NULL`. Сторож `ReportDefinitionTests.Кожна_вʼюха_rpt_має_поле_проєкту`.
+
 ### 13.3. Службові колонки
 
 | Колонка | Зміст |

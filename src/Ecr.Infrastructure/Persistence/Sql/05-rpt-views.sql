@@ -2613,6 +2613,12 @@ next_group:
 END;
 GO
 
+-- ✎ P-1130-HSE400-PROJ (людина 30.11: «представлення в SSRS мають мати поле проект»): КОЖНА вʼюха rpt.* має поле проєкту.
+-- Звʼязані з проєктом (документи, періоди, комірки, результати) — `ProjectId`/`ProjectCode` (стабільні вʼюхи таблиць — `_ProjectId`/
+-- `_ProjectCode`, int/nvarchar(128) NOT NULL). Довідкові вʼюхи (v_Permit*, v_RegistryEntry, v_Unit, v_TemplateColumn,
+-- v_MethodologyVersion, v_MethodologyOutput) — СПІЛЬНІ каталоги: у схемі немає звʼязку запису з проєктом (запис — один на всі
+-- проєкти), тож `ProjectId`/`ProjectCode` там завжди NULL (колонки в кінці, типи ті самі; звіт з фільтром за проєктом
+-- додає `OR ProjectId IS NULL`). Сторож: ReportDefinitionTests.Кожна_вʼюха_rpt_має_поле_проєкту.
 -- ══ PERMUSE: стабільні вʼюхи ДАНИХ ДОЗВОЛІВ для SSRS ═══════════════════════════
 -- Дозвіл звʼязується з даними документів ЗНАЧЕННЯМ (поле шапки чи колонка Lookup → довідник дозволів). SSRS поєднує
 -- «факт» (стабільна вʼюха таблиці документа, колонка `<Код>_Id`) з «лімітом» (вʼюхи нижче) за ідентифікатором дозволу,
@@ -2630,7 +2636,7 @@ AS
 SELECT e.Id AS PermitId, pt.Code AS TypeCode, e.Code AS EntryCode,
        COALESCE(h.PermitNumber, e.Code) AS PermitNumber, h.Location, h.IssueDate,
        e.ValidFrom, e.ValidTo, h.ActualEnd, e.IsActive,
-       h.Form300, h.Form301, h.Form302, h.Tox
+       h.Form300, h.Form301, h.Form302, h.Tox, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
   FROM cfg.PermitTypeDef AS pt
   JOIN dic.RegistryEntry AS e ON e.RegistryDefId = pt.HeaderRegistryDefId AND e.IsDeleted = 0
  OUTER APPLY (SELECT MAX(CASE WHEN f.Code = N'Permit_Number' THEN v.ValueString END) AS PermitNumber,
@@ -2654,7 +2660,7 @@ SELECT r.Id AS SourceId, a.PermitId, a.NaeId, nc.NaeCode,
        a.SiteLabel, a.ProductionCode, a.SourceName,
        a.Quantity, a.HoursPerYear, a.PointName, a.SourceType, a.Height, a.Diameter, a.Velocity, a.Volume, a.Temperature,
        a.X1, a.Y1, a.X2, a.Y2,
-       a.RegionId, a.AreaId
+       a.RegionId, a.AreaId, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
   FROM cfg.PermitTypeDef AS pt
   JOIN cfg.PermitTypeTable AS ptt ON ptt.PermitTypeDefId = pt.Id AND ptt.Code = N'AIR_SOURCES'
   JOIN dic.RegistryEntry AS r ON r.RegistryDefId = ptt.RegistryDefId AND r.IsDeleted = 0
@@ -2695,7 +2701,7 @@ GO
 CREATE OR ALTER VIEW rpt.v_PermitAirSourceSubstance
 AS
 SELECT r.Id AS SourceSubstanceId, a.PermitId, a.SourceId, s.NaeId, s.NaeCode, a.SubstanceId, sc.SubstanceCode,
-       a.GramsPerSecond, a.MgPerNm3, a.TonsPerYear
+       a.GramsPerSecond, a.MgPerNm3, a.TonsPerYear, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
   FROM cfg.PermitTypeDef AS pt
   JOIN cfg.PermitTypeTable AS ptt ON ptt.PermitTypeDefId = pt.Id AND ptt.Code = N'AIR_SOURCE_SUBSTANCES'
   JOIN dic.RegistryEntry AS r ON r.RegistryDefId = ptt.RegistryDefId AND r.IsDeleted = 0
@@ -2970,7 +2976,7 @@ SELECT e.Id AS EntryId, d.Code AS RegistryCode, e.Code AS EntryCode,
        JSON_VALUE(e.DisplayL10n, N'$.en') AS Name_en,
        JSON_VALUE(e.DisplayL10n, N'$.ru') AS Name_ru,
        JSON_VALUE(e.DisplayL10n, N'$.kz') AS Name_kz,
-       e.ParentEntryId, e.ValidFrom, e.ValidTo, e.IsActive, e.IsDeleted
+       e.ParentEntryId, e.ValidFrom, e.ValidTo, e.IsActive, e.IsDeleted, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
   FROM dic.RegistryEntry AS e
   JOIN cfg.RegistryDef   AS d ON d.Id = e.RegistryDefId;
 GO
@@ -2980,7 +2986,7 @@ SELECT u.Id AS UnitId, u.Code AS UnitCode,
        JSON_VALUE(u.SymbolL10n, N'$.en') AS Symbol_en, JSON_VALUE(u.SymbolL10n, N'$.ru') AS Symbol_ru,
        JSON_VALUE(u.SymbolL10n, N'$.kz') AS Symbol_kz,
        JSON_VALUE(u.NameL10n, N'$.en') AS Name_en, JSON_VALUE(u.NameL10n, N'$.ru') AS Name_ru,
-       JSON_VALUE(u.NameL10n, N'$.kz') AS Name_kz
+       JSON_VALUE(u.NameL10n, N'$.kz') AS Name_kz, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
   FROM uom.Unit AS u;
 GO
 CREATE OR ALTER VIEW rpt.v_TemplateColumn
@@ -2990,7 +2996,7 @@ SELECT t.Code AS TemplateCode, tv.[Version] AS TemplateVersion, sd.Code AS Sheet
        JSON_VALUE(sd.NameL10n, N'$.en') AS SheetName_en, JSON_VALUE(sd.NameL10n, N'$.ru') AS SheetName_ru,
        JSON_VALUE(sd.NameL10n, N'$.kz') AS SheetName_kz,
        JSON_VALUE(cd.HeaderL10n, N'$.en') AS Header_en, JSON_VALUE(cd.HeaderL10n, N'$.ru') AS Header_ru,
-       JSON_VALUE(cd.HeaderL10n, N'$.kz') AS Header_kz
+       JSON_VALUE(cd.HeaderL10n, N'$.kz') AS Header_kz, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
   FROM cfg.ColumnDef       AS cd
   JOIN cfg.TableDef        AS td ON td.Id = cd.TableDefId AND td.IsDeleted = 0
   JOIN cfg.SheetDef        AS sd ON sd.Id = td.SheetDefId AND sd.IsDeleted = 0
@@ -3056,14 +3062,14 @@ SELECT m.Id AS MethodologyId, m.Code AS MethodologyCode,
                                                    FROM calc.MethodologyVersion AS l
                                                   WHERE l.MethodologyId = mv.MethodologyId AND l.Status = 1
                                                   ORDER BY l.EffectiveFrom DESC, l.Id DESC)
-                 THEN 1 ELSE 0 END AS bit) AS IsLatestPublished
+                 THEN 1 ELSE 0 END AS bit) AS IsLatestPublished, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
   FROM calc.MethodologyVersion AS mv
   JOIN calc.Methodology        AS m ON m.Id = mv.MethodologyId;
 GO
 CREATE OR ALTER VIEW rpt.v_MethodologyOutput
 AS
 SELECT mv.MethodologyId, m.Code AS MethodologyCode, mo.MethodologyVersionId, mv.[Version] AS MethodologyVersion,
-       mo.Code AS OutputCode, mo.Ordinal, mo.IsPerSubstance, mo.UnitId, u.Code AS UnitCode
+       mo.Code AS OutputCode, mo.Ordinal, mo.IsPerSubstance, mo.UnitId, u.Code AS UnitCode, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
   FROM calc.MethodologyOutput  AS mo
   JOIN calc.MethodologyVersion AS mv ON mv.Id = mo.MethodologyVersionId
   JOIN calc.Methodology        AS m  ON m.Id = mv.MethodologyId
