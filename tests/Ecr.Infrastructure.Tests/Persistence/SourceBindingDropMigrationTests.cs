@@ -160,7 +160,7 @@ public sealed class SourceBindingDropMigrationTests(SqlServerFixture sql)
     }
 
     private static async Task PrepareAsync(string cs)
-        => await ExecuteAsync(cs, "DECLARE @s nvarchar(max) = N''; SELECT @s += N'ALTER TABLE ' + QUOTENAME(SCHEMA_NAME(schema_id)) + N'.' + QUOTENAME(name) + N' NOCHECK CONSTRAINT ALL;' FROM sys.tables WHERE schema_id IN (SCHEMA_ID(N'cfg'), SCHEMA_ID(N'calc'), SCHEMA_ID(N'doc')) AND temporal_type = 0; EXEC(@s);");
+        => await ExecuteAsync(cs, "DECLARE @s nvarchar(max) = N''; SELECT @s += N'ALTER TABLE ' + QUOTENAME(SCHEMA_NAME(schema_id)) + N'.' + QUOTENAME(name) + N' NOCHECK CONSTRAINT ALL;' FROM sys.tables WHERE schema_id IN (SCHEMA_ID(N'cfg'), SCHEMA_ID(N'calc'), SCHEMA_ID(N'doc')) AND temporal_type = 0; EXEC(@s); DROP INDEX UQ_MV_Effective ON calc.MethodologyVersion;");
 
     private static async Task CaseAsync(string cs, string name, bool refused, Func<Task> arrange)
     {
