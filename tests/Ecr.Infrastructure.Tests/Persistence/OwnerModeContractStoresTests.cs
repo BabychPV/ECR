@@ -46,6 +46,9 @@ public sealed class OwnerModeContractStoresTests(SqlServerFixture sql)
         // Те саме в шаблонах проєкту (майстер нового документа) — і ліміт шаблону.
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE cfg.Template SET MaxDocumentsPerProject = 3 WHERE Id = {doc.TemplateId}");
+        // Основний шаблон проєкту — рядок doc.ProjectTemplate (B74 P3): без нього перелік шаблонів проєкту порожній.
+        db.ProjectTemplates.Add(new Ecr.Domain.Entities.Documents.ProjectTemplate(doc.ProjectId, doc.TemplateId, doc.TemplateVersionId));
+        await db.SaveChangesAsync();
         var templates = new ProjectTemplateStore(db);
         var mine = Assert.Single(await templates.ListAsync(doc.ProjectId, Owner, CancellationToken.None));
         Assert.Equal(1, mine.DocumentCount);
