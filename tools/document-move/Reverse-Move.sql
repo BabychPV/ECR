@@ -116,6 +116,21 @@ BEGIN
 END;
 CLOSE lk; DEALLOCATE lk;
 
+-- AC-43: the same queue refusals as Move - a recalculation running or waiting would write into the document while (or right
+-- after) Reverse puts the pre-image back. Drain with the worker running, then stop the worker (README).
+DECLARE @RvJobs nvarchar(max), @RvJobsN int, @RvDelayed nvarchar(max), @RvDelayedN int = 0;
+SELECT @RvJobsN = COUNT(*), @RvJobs = STRING_AGG(CAST(CONCAT(JobId, N' [', State, N', heartbeat ', CONVERT(nvarchar(23), HeartbeatAt, 126), N']') AS nvarchar(max)), N'; ')
+FROM itg.JobProgress WHERE State IN (N'Queued', N'Running');
+IF OBJECT_ID(N'itg.PendingDelayedJob', N'U') IS NOT NULL
+    EXEC sp_executesql N'SELECT @n = COUNT(*), @ids = STRING_AGG(CAST(JobId AS nvarchar(max)), N''; '') FROM itg.PendingDelayedJob;',
+         N'@n int OUTPUT, @ids nvarchar(max) OUTPUT', @n = @RvDelayedN OUTPUT, @ids = @RvDelayed OUTPUT;
+IF @RvJobsN > 0 OR @RvDelayedN > 0
+BEGIN
+    SET @RvMsg = LEFT(CONCAT(N'Reverse refused:', CASE WHEN @RvJobsN > 0 THEN CONCAT(N' jobsRunning (', @RvJobsN, N' queued/running job(s): ', LEFT(@RvJobs, 900), N')') END,
+                             CASE WHEN @RvDelayedN > 0 THEN CONCAT(N' pendingDelayed (', @RvDelayedN, N' delayed job(s): ', LEFT(@RvDelayed, 900), N')') END), 2000);
+    THROW 51810, @RvMsg, 1;
+END;
+
 -- AC-27: only a document that IS moved now, by the Apply of this CorrelationId, with its recorded post-move state
 DECLARE @RvPost nvarchar(300) = CONCAT(@P, N'Post', @RvDocumentId, N'_'), @RvPostEvent bigint, @RvPostProject int, @RvPostTemplate int, @RvPostCellChange bigint;
 IF OBJECT_ID(@RvPost + N'Manifest', N'U') IS NULL

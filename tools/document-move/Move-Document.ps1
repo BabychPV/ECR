@@ -99,6 +99,8 @@ function Save-DataSet($ds, [string]$tag) {
         if ($name -in @('MoveReport', 'ReverseReport', 'ReverseLoss', 'PreImage', 'MoveBlocker', 'RightsDelta', 'MoveCopyDiffers')) {
             Write-Host "--- $tag : $name ---"
             $rows | Format-List | Out-String | Write-Host
+            # AC-43: who could not edit the document once the target is switched to owner mode
+            if ($name -eq 'MoveReport') { foreach ($w in @($rows | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_.OwnerWarning) })) { Write-Warning ([string]$w.OwnerWarning) } }
         }
     }
 }

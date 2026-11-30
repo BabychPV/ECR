@@ -132,6 +132,10 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     [InlineData("pendingDelayed")]
     [InlineData("unknownReference")]
     [InlineData("instanceBound")]
+    [InlineData("instanceBoundStyle")]
+    [InlineData("instanceBoundPermitPart")]
+    [InlineData("instanceBoundRowLock")]
+    [InlineData("instanceBoundDiscussion")]
     public async Task Відмова_нічого_не_змінює(string blocker)
     {
         var w = await ArrangeAsync();
@@ -144,7 +148,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             var error = await Assert.ThrowsAsync<SqlException>(() => MoveAsync(w, "Apply", target: blocker == "sameProject" ? w.SourceCode : null));
 
             Assert.Equal(51810, error.Number);
-            Assert.Contains(code.Replace("Status", string.Empty, StringComparison.Ordinal).Replace("Owner", string.Empty, StringComparison.Ordinal), error.Message, StringComparison.Ordinal);
+            Assert.Contains(code.StartsWith("instanceBound", StringComparison.Ordinal) ? "instanceBound" : code.Replace("Status", string.Empty, StringComparison.Ordinal).Replace("Owner", string.Empty, StringComparison.Ordinal), error.Message, StringComparison.Ordinal);
             Assert.Equal(before, await StateAsync(w));
         }
         finally
@@ -622,44 +626,25 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
 
     [Theory]
     [InlineData("grant", false)]
+    [InlineData("scopedToTarget", false)]
+    [InlineData("narrowedToTarget", false)]
+    [InlineData("validToToday", false)]
+    [InlineData("inactiveRoleDeny", false)]
     [InlineData("none", true)]
-    [InlineData("scoped", true)]
+    [InlineData("readOnly", true)]
+    [InlineData("scopedToOther", true)]
+    [InlineData("brokenScope", true)]
     [InlineData("expired", true)]
     [InlineData("deny", true)]
     [InlineData("inactive", true)]
     public async Task Ціль_у_режимі_власника_вимагає_ролі_власника_а_передачі_їдуть_за_документом(string access, bool refused)
     {
-        // AC-42 (AccessOwnerFoundation): рольові гранти діють лише у власних документах — власник без ролі лишив би документ нічиїм.
+        // AC-42/AC-43 (AccessOwnerFoundation): рольові гранти діють лише у власних документах — власник без рівня Write
+        // лишив би документ нічиїм. Область призначення — як AccessProfile.MayOwnDocumentsIn.
         var w = await ArrangeAsync();
         await BeforeMoveAsync(w, "assignment");
-        var owner = await PlainUserAsync();
-        var role = $"MV{w.Correlation}";
-        await ExecAsync($"""
-            UPDATE doc.Project SET DocumentAccessMode = 1 WHERE Id = {w.TargetProjectId};
-            UPDATE doc.Document SET CreatedByUserId = {owner} WHERE Id = {w.DocumentId};
-            INSERT sec.Role (Code, NameL10n) VALUES (N'{role}', N'{Json("en", role)}');
-            DECLARE @role int = SCOPE_IDENTITY();
-            INSERT sec.ResourceGrant (RoleId, ResourceKind, ResourceId, Level, IsDeny) VALUES (@role, 0, {w.TargetProjectId}, 2, 0);
-            """);
-        if (access != "none")
-        {
-            await ExecAsync($"INSERT sec.RoleAssignment (RoleId, UserId, ScopeJson, ValidTo) SELECT Id, {owner}, {(access == "scoped" ? "N'{}'" : "NULL")}, {(access == "expired" ? "'2020-01-01'" : "NULL")} FROM sec.Role WHERE Code = N'{role}';");
-        }
-
-        if (access == "deny")
-        {
-            await ExecAsync($"""
-                INSERT sec.Role (Code, NameL10n) VALUES (N'{role}D', N'{Json("en", role)}');
-                DECLARE @deny int = SCOPE_IDENTITY();
-                INSERT sec.ResourceGrant (RoleId, ResourceKind, ResourceId, Level, IsDeny) VALUES (@deny, 0, {w.TargetProjectId}, 0, 1);
-                INSERT sec.RoleAssignment (RoleId, UserId) VALUES (@deny, {owner});
-                """);
-        }
-
-        if (access == "inactive")
-        {
-            await ExecAsync($"UPDATE sec.[User] SET IsActive = 0 WHERE Id = {owner};");
-        }
+        var owner = await OwnerAsync(w, access);
+        await ExecAsync($"UPDATE doc.Project SET DocumentAccessMode = 1 WHERE Id = {w.TargetProjectId};");
 
         var before = await FingerprintAsync(w);
         if (refused)
@@ -674,8 +659,106 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         var report = Report(await MoveAsync(w, "Apply"));
 
         Assert.Equal(1, Int(report, "ToAccessMode"));
+        Assert.Equal(access == "inactiveRoleDeny", report["OwnerWarning"] is string s && s.Contains("INACTIVE role", StringComparison.Ordinal));
         Assert.Equal(owner, await ScalarAsync($"SELECT CreatedByUserId FROM doc.Document WHERE Id = {w.DocumentId}"));
         Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM doc.EditAssignment a JOIN doc.EditAssignmentRecipient r ON r.AssignmentId = a.Id WHERE a.DocumentId = {w.DocumentId}"));
+    }
+
+    [Theory]
+    [InlineData("grant", false)]
+    [InlineData("none", true)]
+    [InlineData("readOnly", true)]
+    public async Task Ціль_Legacy_не_відмовляє_але_попереджає_про_власника(string access, bool warned)
+    {
+        // AC-43: план — перенос, ПОТІМ режим власника; проблему видно вже в Preview.
+        var w = await ArrangeAsync();
+        var owner = await OwnerAsync(w, access);
+
+        foreach (var mode in new[] { "Preview", "Apply" })
+        {
+            var report = Report(await MoveAsync(w, mode));
+
+            Assert.Equal(0, Int(report, "ToAccessMode"));
+            Assert.Equal(owner, Int(report, "OwnerUserId"));
+            Assert.Equal(warned, report["OwnerWarning"] is string);
+        }
+    }
+
+    [Theory]
+    [InlineData("jobsRunning")]
+    [InlineData("pendingDelayed")]
+    public async Task Reverse_відмовляє_коли_черга_не_порожня(string blocker)
+    {
+        // AC-43: перерахунок, що йде чи чекає, дописав би в повернутий документ.
+        var w = await ArrangeAsync();
+        await PreImageAsync(w);
+        var before = await StateAsync(w);
+        await MoveAsync(w, "Apply");
+        var moved = await FingerprintAsync(w);
+        await BreakAsync(w, blocker);
+        try
+        {
+            foreach (var mode in new[] { "ReversePreview", "Reverse" })
+            {
+                var script = await ComposeAsync(mode, w);
+                var error = await Assert.ThrowsAsync<SqlException>(() => RunAsync(script));
+                Assert.Equal(51810, error.Number);
+                Assert.Contains(blocker, error.Message, StringComparison.Ordinal);
+                Assert.Contains($"b14move-{w.Correlation}", error.Message, StringComparison.Ordinal);
+            }
+
+            Assert.Equal(moved, await FingerprintAsync(w));
+        }
+        finally
+        {
+            await ExecAsync("DELETE FROM itg.JobProgress WHERE JobId LIKE N'b14move-%'; DELETE FROM itg.PendingDelayedJob WHERE JobId LIKE N'b14move-%';");
+        }
+
+        await RunAsync(await ComposeAsync("Reverse", w));   // черга порожня — Reverse іде
+        Assert.Equal(before, await StateAsync(w));
+    }
+
+    /// <summary>Новий власник документа з роллю в цілі за сценарієм <paramref name="access"/>.</summary>
+    private async Task<int> OwnerAsync(World w, string access)
+    {
+        var owner = await PlainUserAsync();
+        var role = $"MV{w.Correlation}";
+        var scope = access switch
+        {
+            "scopedToTarget" => $"N'{{\"projects\":[{w.TargetProjectId}]}}'",
+            "narrowedToTarget" => $"N'{{\"projects\":[{w.TargetProjectId}],\"sheets\":[\"F1\"]}}'",
+            "scopedToOther" => $"N'{{\"projects\":[{w.SourceProjectId}]}}'",
+            "brokenScope" => "N'{}'",
+            _ => "NULL",
+        };
+        var validTo = access switch { "expired" => "'2020-01-01'", "validToToday" => "CONVERT(date, SYSUTCDATETIME())", _ => "NULL" };
+        await ExecAsync($"""
+            UPDATE doc.Document SET CreatedByUserId = {owner} WHERE Id = {w.DocumentId};
+            INSERT sec.Role (Code, NameL10n) VALUES (N'{role}', N'{Json("en", role)}');
+            DECLARE @role int = SCOPE_IDENTITY();
+            INSERT sec.ResourceGrant (RoleId, ResourceKind, ResourceId, Level, IsDeny) VALUES (@role, 0, {w.TargetProjectId}, {(access == "readOnly" ? 1 : 2)}, 0);
+            """);
+        if (access != "none")
+        {
+            await ExecAsync($"INSERT sec.RoleAssignment (RoleId, UserId, ScopeJson, ValidTo) SELECT Id, {owner}, {scope}, {validTo} FROM sec.Role WHERE Code = N'{role}';");
+        }
+
+        if (access is "deny" or "inactiveRoleDeny")
+        {
+            await ExecAsync($"""
+                INSERT sec.Role (Code, NameL10n, IsActive) VALUES (N'{role}D', N'{Json("en", role)}', {(access == "deny" ? 1 : 0)});
+                DECLARE @deny int = SCOPE_IDENTITY();
+                INSERT sec.ResourceGrant (RoleId, ResourceKind, ResourceId, Level, IsDeny) VALUES (@deny, 0, {w.TargetProjectId}, 0, 1);
+                INSERT sec.RoleAssignment (RoleId, UserId) VALUES (@deny, {owner});
+                """);
+        }
+
+        if (access == "inactive")
+        {
+            await ExecAsync($"UPDATE sec.[User] SET IsActive = 0 WHERE Id = {owner};");
+        }
+
+        return owner;
     }
 
     [Theory]
@@ -1062,6 +1145,18 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
                 break;
             case "instanceBound":   // v2 AC-17: помилка формули на січневому екземплярі, який Q-17 розкладає по місяцях
                 await ExecAsync($"INSERT calc.FormulaError (DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, ColumnDefId, FormulaDefId, Kind, ErrorCode, Since) SELECT {w.DocumentId}, {Jan}, {w.Instance}, {w.TableDefId}, r.Id, r.RowKey, {w.MonthColumns[0]}, 1, N'Error', N'DIV0', '2026-11-26' FROM doc.TableRow r WHERE r.Id = {w.Rows[0]};");
+                break;
+            case "instanceBoundStyle":   // AC-43: стиль M02 на січневому рядку Q-17 не переносить
+                await ExecAsync($"INSERT doc.CellStyle (PeriodKey, TableRowId, ColumnDefId, BackgroundHex, IsBold, UpdatedAt, UpdatedByUserId) VALUES ({Jan}, {w.Rows[0]}, {w.MonthColumns[1]}, '#FFEE00', 0, SYSUTCDATETIME(), 1);");
+                break;
+            case "instanceBoundPermitPart":
+                await ExecAsync($"INSERT cfg.RegistryDef (Code, NameL10n) VALUES (N'MVR{w.Correlation}', N'{Json("en", "r")}'); DECLARE @entry int = SCOPE_IDENTITY(); INSERT dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId) VALUES (@entry, N'P1', N'{Json("en", "p")}', SYSUTCDATETIME(), 1); SET @entry = SCOPE_IDENTITY(); INSERT doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo) VALUES ({Jan}, {w.DocumentId}, {w.TableDefId}, N'R1', {w.MonthColumns[1]}, 1, @entry, '2026-02-01', '2026-02-10');");
+                break;
+            case "instanceBoundRowLock":
+                await ExecAsync($"INSERT doc.RowLock (DocumentId, PeriodKey, SheetCode, TableCode, RowKey, LockFrom, LockUntil, OwnerUserId, CreatedAt) SELECT {w.DocumentId}, {Jan}, sd.Code, td.Code, N'R1', '2026-01-01', '2099-01-01', 1, SYSUTCDATETIME() FROM cfg.TableDef td JOIN cfg.SheetDef sd ON sd.Id = td.SheetDefId WHERE td.Id = {w.TableDefId};");
+                break;
+            case "instanceBoundDiscussion":
+                await ExecAsync($"INSERT doc.TableDiscussionMessage (DocumentId, TableDefCode, PeriodKey, AuthorUserId, Body, CreatedAt) SELECT {w.DocumentId}, Code, {Jan}, 1, N'about February', SYSUTCDATETIME() FROM cfg.TableDef WHERE Id = {w.TableDefId};");
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(blocker), blocker, null);

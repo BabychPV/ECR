@@ -249,7 +249,24 @@ BEGIN
             JOIN cfg.TableDef td ON td.Id = i.TableDefId AND td.LayoutKind = 0 WHERE i.DocumentId = @MvDocumentId
           UNION ALL
           SELECT N'ext.SourceEventLink', COUNT(*) FROM ext.SourceEventLink l JOIN doc.TableInstance i ON i.Id = l.TableInstanceId
-            JOIN cfg.TableDef td ON td.Id = i.TableDefId AND td.LayoutKind = 0 WHERE i.DocumentId = @MvDocumentId) x
+            JOIN cfg.TableDef td ON td.Id = i.TableDefId AND td.LayoutKind = 0 WHERE i.DocumentId = @MvDocumentId
+          -- AC-43: what a user put on a month cell that does not live in its owner period yet - the relocation carries values only
+          UNION ALL
+          SELECT N'doc.CellStyle', COUNT(*) FROM doc.CellStyle s JOIN doc.TableRow r ON r.PeriodKey = s.PeriodKey AND r.Id = s.TableRowId
+            JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId JOIN cfg.TableDef td ON td.Id = i.TableDefId AND td.LayoutKind = 0
+            JOIN cfg.ColumnDef col ON col.Id = s.ColumnDefId AND col.IsMonthColumn = 1 AND col.MonthNumber <> s.PeriodKey % 100 WHERE i.DocumentId = @MvDocumentId
+          UNION ALL
+          SELECT N'doc.CellPermitPart', COUNT(*) FROM doc.CellPermitPart s JOIN cfg.TableDef td ON td.Id = s.TableDefId AND td.LayoutKind = 0
+            JOIN cfg.ColumnDef col ON col.Id = s.ColumnDefId AND col.IsMonthColumn = 1 AND col.MonthNumber <> s.PeriodKey % 100 WHERE s.DocumentId = @MvDocumentId
+          -- a row lock and a table discussion cover the whole table of their period, i.e. the month columns that move away
+          UNION ALL
+          SELECT N'doc.RowLock', COUNT(*) FROM doc.RowLock s WHERE s.DocumentId = @MvDocumentId AND s.ReleasedAt IS NULL AND s.LockUntil > SYSUTCDATETIME()
+            AND EXISTS (SELECT 1 FROM doc.TableInstance i JOIN cfg.TableDef td ON td.Id = i.TableDefId AND td.LayoutKind = 0 JOIN cfg.SheetDef sd ON sd.Id = td.SheetDefId
+                        WHERE i.DocumentId = s.DocumentId AND i.PeriodKey = s.PeriodKey AND td.Code = s.TableCode AND sd.Code = s.SheetCode)
+          UNION ALL
+          SELECT N'doc.TableDiscussionMessage', COUNT(*) FROM doc.TableDiscussionMessage s WHERE s.DocumentId = @MvDocumentId AND s.DeletedAt IS NULL
+            AND EXISTS (SELECT 1 FROM doc.TableInstance i JOIN cfg.TableDef td ON td.Id = i.TableDefId AND td.LayoutKind = 0
+                        WHERE i.DocumentId = s.DocumentId AND i.PeriodKey = s.PeriodKey AND td.Code = s.TableDefCode)) x
     WHERE x.N > 0;
 END;
 
@@ -315,27 +332,40 @@ IF @MvHasLimitCol = 0 AND EXISTS (SELECT 1 FROM cfg.Template t WHERE t.Id = @MvT
                WHERE d.ProjectId = @MvTgt AND d.Id <> @MvDocumentId AND COALESCE(d.TemplateId, v.TemplateId) = @MvTpl)
     INSERT #MvBlock VALUES ('singleDocument', CONCAT(N'target already has a document of template ', @MvTpl));
 
--- AC-42 (AccessOwnerFoundation): in an owner-scoped target (doc.Project.DocumentAccessMode = 1) role grants act only in own
--- documents, so the owner (CreatedByUserId, unchanged by the move) must hold a direct, unscoped, valid role with a grant on
--- the target and no deny there - otherwise the document would be left with no one to edit or approve it. A role through a
--- Windows group cannot be resolved here: assign it directly (fail closed). Edit assignments move with the document as they are.
-DECLARE @MvSrcMode tinyint = 0, @MvTgtMode tinyint = 0;
+-- AC-42/AC-43 (AccessOwnerFoundation): in an owner-scoped project (doc.Project.DocumentAccessMode = 1) role grants act only in
+-- own documents, so the owner (CreatedByUserId, unchanged by the move) must be able to edit in the target: Write (2) on the
+-- project through an assignment valid today (ValidTo inclusive) - unscoped, or scoped to the target (AccessProfile.
+-- MayOwnDocumentsIn; also narrowed by sheets / periods) - and no deny. Denies and grants of inactive roles are not counted;
+-- such a deny is named in the warning. A role through a Windows group cannot be resolved here: assign it directly.
+-- Legacy target: not a refusal, but OwnerWarning of the report (the plan is move -> owner mode). Assignments move unchanged.
+DECLARE @MvSrcMode tinyint = 0, @MvTgtMode tinyint = 0, @MvOwner int, @MvOwnerBad2 nvarchar(400) = NULL, @MvOwnerWarning nvarchar(600) = NULL, @MvToday date = CONVERT(date, SYSUTCDATETIME());
 IF COL_LENGTH(N'doc.Project', N'DocumentAccessMode') IS NOT NULL
     EXEC sp_executesql N'SELECT @s = DocumentAccessMode FROM doc.Project WHERE Id = @sp; SELECT @t = DocumentAccessMode FROM doc.Project WHERE Id = @tp;',
          N'@sp int, @tp int, @s tinyint OUTPUT, @t tinyint OUTPUT', @sp = @MvSrc, @tp = @MvTgt, @s = @MvSrcMode OUTPUT, @t = @MvTgtMode OUTPUT;
-IF @MvTgtMode = 1
-    INSERT #MvBlock (Code, Detail)
-    SELECT 'ownerAccess', CONCAT(N'target is owner-scoped; owner user ', d.CreatedByUserId, N' is inactive or holds no direct unscoped role with access to it')
-    FROM doc.Document d LEFT JOIN sec.[User] u ON u.Id = d.CreatedByUserId
-    WHERE d.Id = @MvDocumentId
-      AND (ISNULL(u.IsActive, 0) = 0
-           OR NOT EXISTS (SELECT 1 FROM sec.RoleAssignment ra JOIN sec.Role r ON r.Id = ra.RoleId AND r.IsActive = 1 JOIN sec.ResourceGrant rg ON rg.RoleId = ra.RoleId
-                          WHERE ra.UserId = d.CreatedByUserId AND ra.ScopeJson IS NULL AND (ra.ValidFrom IS NULL OR ra.ValidFrom <= SYSUTCDATETIME())
-                            AND (ra.ValidTo IS NULL OR ra.ValidTo > SYSUTCDATETIME()) AND rg.ResourceKind = 0 AND rg.ResourceId = @MvTgt AND rg.IsDeny = 0 AND rg.Level > 0)
-           OR EXISTS (SELECT 1 FROM sec.RoleAssignment ra JOIN sec.ResourceGrant rg ON rg.RoleId = ra.RoleId
-                      WHERE ra.UserId = d.CreatedByUserId AND (ra.ValidFrom IS NULL OR ra.ValidFrom <= SYSUTCDATETIME())
-                        AND (ra.ValidTo IS NULL OR ra.ValidTo > SYSUTCDATETIME()) AND rg.ResourceKind = 0 AND rg.ResourceId = @MvTgt AND rg.IsDeny = 1));
-
+SELECT @MvOwner = CreatedByUserId FROM doc.Document WHERE Id = @MvDocumentId;
+DECLARE @MvOwn TABLE (RoleId int NOT NULL, RoleActive bit NOT NULL, Narrowed bit NOT NULL, Level tinyint NOT NULL, IsDeny bit NOT NULL);
+INSERT @MvOwn
+SELECT ra.RoleId, r.IsActive, sc.Narrowed, rg.Level, rg.IsDeny
+FROM sec.RoleAssignment ra JOIN sec.Role r ON r.Id = ra.RoleId JOIN sec.ResourceGrant rg ON rg.RoleId = ra.RoleId AND rg.ResourceKind = 0 AND rg.ResourceId = @MvTgt
+CROSS APPLY (SELECT j = CASE WHEN ISJSON(ra.ScopeJson) = 1 THEN ra.ScopeJson END) js
+CROSS APPLY (SELECT Narrowed = CASE WHEN ra.ScopeJson IS NOT NULL AND (EXISTS (SELECT 1 FROM OPENJSON(js.j, '$.sheets')) OR EXISTS (SELECT 1 FROM OPENJSON(js.j, '$.periods') k WHERE k.[type] <> 0)) THEN 1 ELSE 0 END) sc
+WHERE ra.UserId = @MvOwner AND (ra.ValidFrom IS NULL OR ra.ValidFrom <= @MvToday) AND (ra.ValidTo IS NULL OR ra.ValidTo >= @MvToday)
+  AND (ra.ScopeJson IS NULL
+       OR (EXISTS (SELECT 1 FROM OPENJSON(js.j, '$.projects') x WHERE x.[value] = CONVERT(nvarchar(20), @MvTgt))
+           AND NOT EXISTS (SELECT 1 FROM OPENJSON(js.j) k WHERE k.[key] NOT IN (N'projects', N'sheets', N'periods'))));
+IF NOT EXISTS (SELECT 1 FROM sec.[User] WHERE Id = @MvOwner AND IsActive = 1)
+    SET @MvOwnerBad2 = CONCAT(N'owner user ', @MvOwner, N' is inactive');
+ELSE IF EXISTS (SELECT 1 FROM @MvOwn WHERE IsDeny = 1 AND Narrowed = 0 AND RoleActive = 1)
+    SET @MvOwnerBad2 = CONCAT(N'owner user ', @MvOwner, N' is denied on the target project');
+ELSE IF NOT EXISTS (SELECT 1 FROM @MvOwn o WHERE o.IsDeny = 0 AND o.Level >= 2 AND o.RoleActive = 1
+                    AND (o.Narrowed = 0 OR NOT EXISTS (SELECT 1 FROM @MvOwn d WHERE d.RoleId = o.RoleId AND d.IsDeny = 1)))
+    SET @MvOwnerBad2 = CONCAT(N'owner user ', @MvOwner, N' holds no direct role with Write (edit) on the target project');
+IF @MvOwnerBad2 IS NOT NULL AND @MvTgtMode = 1
+    INSERT #MvBlock VALUES ('ownerAccess', CONCAT(N'target is owner-scoped; ', @MvOwnerBad2));
+IF @MvOwnerBad2 IS NOT NULL
+    SET @MvOwnerWarning = CONCAT(N'before owner mode of the target: ', @MvOwnerBad2, N' - the owner would not edit the document');
+ELSE IF EXISTS (SELECT 1 FROM @MvOwn WHERE IsDeny = 1 AND RoleActive = 0)
+    SET @MvOwnerWarning = CONCAT(N'owner user ', @MvOwner, N' has a deny on the target through an INACTIVE role (the product reads grants of inactive roles too)');
 -- AC-42 (Hse400DirectReference): a direct reference (cfg.FormulaDependency.SourceTemplateId) is resolved to the document of
 -- that template in the reader's OWN project. Refuse when the move would silently change what a formula reads:
 -- another document of the source project reads this template and nothing else there provides it, or this document reads a
@@ -615,7 +645,7 @@ SELECT MoveReport = @MvMode, DatabaseName = DB_NAME(), DocumentId = @MvDocumentI
        NonOwnerCopiesRemoved = @MvRemoved, CalculatedCopiesKept = @MvCalcCopiesKept, NonOwnerCopiesLeft = @MvNonOwner,
        OwnerMismatch = @MvOwnerBad, ProjectMismatch = @MvProjectMismatch, ProjectMismatchAllDocuments = @MvProjectMismatchAll, MonthValuesBefore = (SELECT COUNT(*) FROM #MvBefore),
        CellsBefore = @MvCellsBefore, CellsAfter = @MvCellsAfter, ChecksumBefore = @MvSumBefore, ChecksumAfter = @MvSumAfter,
-       FromAccessMode = @MvSrcMode, ToAccessMode = @MvTgtMode, CorrelationId = @MvCorrelationId;
+       FromAccessMode = @MvSrcMode, ToAccessMode = @MvTgtMode, OwnerUserId = @MvOwner, OwnerWarning = @MvOwnerWarning, CorrelationId = @MvCorrelationId;
 
 -- rights delta (M1, review L-4): effective project access = an allow grant and no deny grant on the project, through an
 -- active assignment; scoped assignments (ScopeJson) are listed separately - they apply only inside their scope.
