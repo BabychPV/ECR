@@ -82,7 +82,20 @@ public sealed class GetRequiredInputsHandler(
                     Derived: m.Severity == Domain.Enums.ValidationSeverity.Error && !m.BlocksSave)),
             ],
             visible.Count,
-            Truncated: visible.Count > MaxCells);
+            Truncated: visible.Count > MaxCells)
+        {
+            ExclusionColumns = ExclusionColumnsOf(plan, table),
+        };
+    }
+
+    // ✎ R3 F2 (AC-5): колонки, від яких залежить «рядок рахується», — правила методологій і правило таблиці.
+    internal static IReadOnlyList<string> ExclusionColumnsOf(RequiredInputPlan plan, Domain.Entities.Configuration.TableDef table)
+    {
+        var ids = plan.Applicable
+            .SelectMany(a => a.Exclusion?.ColumnIds ?? [])
+            .Concat(plan.TableRule?.ColumnIds ?? [])
+            .ToHashSet();
+        return [.. table.Columns.Where(c => !c.IsDeleted && ids.Contains(c.Id)).Select(c => c.Code).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>
@@ -129,7 +142,15 @@ public sealed class GetRequiredInputsHandler(
 /// <param name="Cells">Комірки (рядки за порядком на екрані, до <see cref="GetRequiredInputsHandler.MaxCells"/>).</param>
 /// <param name="Total">Скільки всього.</param>
 /// <param name="Truncated">Перелік обрізано стелею.</param>
-public sealed record RequiredInputsDto(long TableInstanceId, IReadOnlyList<RequiredInputCellDto> Cells, int Total, bool Truncated);
+public sealed record RequiredInputsDto(long TableInstanceId, IReadOnlyList<RequiredInputCellDto> Cells, int Total, bool Truncated)
+{
+    // ✎ R3 row-active-condition F2 (AC-5): коди колонок, зміна яких змінює, ЧИ рядок рахується (статус правила таблиці,
+    // умови активності/відбору методологій); збереження такої комірки — клієнт перечитує перелік одразу. ⚠ Звичайний
+    // коментар, не XML: генерований кеш XML-коментарів OpenAPI вже на межі стеку (stack overflow у GenerateCacheEntries).
+#pragma warning disable CS1591
+    public IReadOnlyList<string> ExclusionColumns { get; init; } = [];
+#pragma warning restore CS1591
+}
 
 /// <summary>Порожній обов'язковий вхід.</summary>
 /// <param name="RowKey">Рядок.</param>

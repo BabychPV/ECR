@@ -189,6 +189,7 @@ public sealed class GetTemplateStructureHandler(
         {
             FormulaId = formula?.Id,
             AllowManualOverride = formula?.AllowManualOverride == true,
+            LookupRegistryDefId = column.LookupRegistryDefId,
         };
     }
 
