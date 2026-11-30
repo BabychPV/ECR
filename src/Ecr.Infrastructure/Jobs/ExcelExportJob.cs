@@ -127,7 +127,7 @@ public sealed class ExcelExportJob(
                         .ConfigureAwait(false);
                 var scopes = statusLines.Select(l => l.PeriodKey).Distinct()
                     .ToDictionary(p => p, p => scope.InPeriod(new Ecr.Domain.ValueObjects.PeriodKey(p)));
-                statusLines = [.. statusLines.Where(l => RowStatusVisibility.CanSee(required, scopes[l.PeriodKey], l.TableDefId))];
+                statusLines = RowStatusVisibility.Filter(statusLines, required, p => scopes[p]);
             }
         }
 

@@ -53,6 +53,18 @@ public sealed class RowStatusVisibility(IMethodologyStore methodologies, IRowExc
         return result;
     }
 
+    /// <summary>Keeps the status lines the reader may see — a table that is absent from <paramref name="required"/> is closed (fail closed).</summary>
+    /// <param name="lines">Status lines of the year.</param>
+    /// <param name="required">Result of <see cref="RequiredColumnsAsync"/>.</param>
+    /// <param name="scopeOf">Read scope by period key.</param>
+    public static IReadOnlyList<RowStatusYearLine> Filter(
+        IReadOnlyList<RowStatusYearLine> lines, IReadOnlyDictionary<int, IReadOnlyCollection<int>> required, Func<int, DocumentReadScope> scopeOf)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentNullException.ThrowIfNull(scopeOf);
+        return [.. lines.Where(l => CanSee(required, scopeOf(l.PeriodKey), l.TableDefId))];
+    }
+
     /// <summary>Whether the reader (scope of the period) sees the statuses of the table.</summary>
     /// <param name="required">Result of <see cref="RequiredColumnsAsync"/>.</param>
     /// <param name="scope">Read scope in the period.</param>

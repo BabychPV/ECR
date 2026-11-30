@@ -248,6 +248,78 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
         Assert.Equal(!includeTrace, await PurgeKit.RunExistsAsync(db, old));
     }
 
+    /// <summary>
+    /// MED-1: a methodology whose binding on the table is switched OFF (row still there, IsActive = 0) is not carried to the
+    /// new run; the active one is. Mutation: drop <c>b.IsActive = 1</c> from the carry-over statement — red.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R3-F2-AC9")]
+    public async Task Вимкнена_привʼязка_методології_не_переносить_її_статус()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202612);
+        await using var db = f.Builder.CreateContext();
+        var store = new CalculationRowStatusStore(db);
+        var table = f.Document.TableInstanceId;
+        var doc = f.Document.DocumentId;
+        var off = await SecondMethodologyAsync(db);
+        await BindAsync(db, f, f.MethodologyId);
+        db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(
+            f.Document.TableDefId, f.Document.ColumnDefIds[0], off, "OUT2", "{}"));
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE TableDefId = {f.Document.TableDefId} AND MethodologyId = {off}");
+
+        var first = await PurgeKit.AddRunAsync(db, f, "Current", T0);
+        await InTransactionAsync(db, () => store.WriteAsync(
+            first,
+            [
+                new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.ExcludedInactive),
+                new RowStatusInput(doc, table, "R1", off, RowCalculationReason.Counted),
+            ],
+            [table], [], CancellationToken.None));
+        var second = await PurgeKit.AddRunAsync(db, f, "Running", T0.AddMinutes(5));
+        await db.Database.ExecuteSqlAsync($"UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE Id = {first}");
+        await db.Database.ExecuteSqlAsync($"UPDATE calc.CalculationRun SET Status = N'Current' WHERE Id = {second}");
+        var (written, carried) = (-1, -1);
+        await InTransactionAsync(db, async () => (written, carried) = await store.WriteAsync(second, [], [], [first], CancellationToken.None));
+
+        Assert.Equal((0, 1), (written, carried));
+        var row = Assert.Single(await store.ReadCurrentAsync(doc, f.Period, table, "R1", CancellationToken.None));
+        Assert.Equal(f.MethodologyId, row.MethodologyId);
+    }
+
+    /// <summary>
+    /// The view shows the sheet copy ordinal of the instance (1 = original, 2… = copy) — the join key of the generated views.
+    /// Mutation: constant <c>SheetCopyOrdinal</c> in <c>rpt.v_CalculationRowStatus</c> — red.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R3-F2-AC9")]
+    public async Task Вʼюха_статусу_віддає_номер_копії_аркуша()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202609);
+        await using var db = f.Builder.CreateContext();
+        var table = f.Document.TableInstanceId;
+        var doc = f.Document.DocumentId;
+        var original = new Ecr.Domain.Entities.Documents.DocumentSheet(doc, f.Document.SheetDefId);
+        db.DocumentSheets.Add(original);
+        await db.SaveChangesAsync();
+        var copy = original.CreateCopy(2);
+        db.DocumentSheets.Add(copy);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.TableInstance SET SheetCopyId = {copy.Id} WHERE PeriodKey = {f.Period} AND Id = {table}");
+
+        var run = await PurgeKit.AddRunAsync(db, f, "Current", T0);
+        await InTransactionAsync(db, () => new CalculationRowStatusStore(db).WriteAsync(
+            run, [new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.Counted)], [table], [], CancellationToken.None));
+
+        var ordinals = await db.Database
+            .SqlQuery<int>($"SELECT CAST(SheetCopyOrdinal AS int) AS Value FROM rpt.v_CalculationRowStatus WHERE DocumentId = {doc} AND PeriodKey = {f.Period}")
+            .ToListAsync();
+        Assert.Equal([2], ordinals);
+    }
     private static async Task BindAsync(EcrDbContext db, PurgeStand f, int methodologyId)
     {
         db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(

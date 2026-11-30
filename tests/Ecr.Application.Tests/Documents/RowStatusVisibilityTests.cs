@@ -101,6 +101,29 @@ public sealed class RowStatusVisibilityTests
         Assert.False(RowStatusVisibility.CanSee(required, scope, table.Id));
     }
 
+    /// <summary>
+    /// Fail closed (export of the year): a status line of a table with no entry in the required columns (no bindings) is dropped
+    /// for a narrowed reader, one with a readable entry is kept. Mutation: keep the lines of tables absent from the map — red.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "R3-F2-AC9")]
+    public void Фільтр_експорту_закриває_таблицю_без_запису_і_лишає_читабельну()
+    {
+        var template = new TemplateBuilder { TemplateVersionId = Version };
+        var open = template.Table(template.Sheet("S03"), "T3_00");
+        var status = template.Column(open, "Land_Status", CellDataType.String);
+        var closed = template.Table(template.Sheet("S04"), "T4_00");
+        var scope = DocumentReadScope.For(
+            new AccessBuilder { UserId = 9 }.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build(),
+            AccessBuilder.ProjectId, template.Build());
+        var required = new Dictionary<int, IReadOnlyCollection<int>> { [open.Id] = new[] { status.Id } };
+        RowStatusYearLine Line(int table) => new(202601, table, null, "S", "T", "R1", "M", RowCalculationReason.Counted);
+
+        var kept = RowStatusVisibility.Filter([Line(open.Id), Line(closed.Id)], required, _ => scope);
+
+        Assert.Equal([open.Id], kept.Select(l => l.TableDefId));
+    }
     private sealed class StatusRule(int columnDefId) : RowExclusionRule
     {
         public override bool HasActivity => true;
