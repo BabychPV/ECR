@@ -21,7 +21,7 @@ public sealed class DependencyGraphInUseVersionsTests(SqlServerFixture sql)
 {
     /// <summary>Шкала з двох кроків (перший — і для періодів до нього), шаблон документа поза проєктом, закритий період.</summary>
     [Fact]
-    public async Task Набір_рівний_функціям_бази_і_без_функцій_у_запитах()
+    public async Task Набір_рівний_функціям_бази_і_без_функції_на_період()
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var a = await builder.BuildAsync(209403);
@@ -45,7 +45,7 @@ public sealed class DependencyGraphInUseVersionsTests(SqlServerFixture sql)
         await using var read = sql.CreateContext();
         var actual = await DependencyGraphProvider.InUseVersionsAsync(read, CancellationToken.None);
         Assert.Equal(5, texts.Count);
-        Assert.DoesNotContain(texts, t => t.Contains("fn_VersionOf", StringComparison.Ordinal) || t.Contains("fn_TemplateVersionOf", StringComparison.Ordinal));
+        Assert.DoesNotContain(texts, t => t.Contains("VersionOf", StringComparison.Ordinal) && t.Contains("[Period]", StringComparison.Ordinal)); // функція — не на період
 
         var ids = new[] { a.ProjectId, b.ProjectId, closed.ProjectId };
         var expected = await (

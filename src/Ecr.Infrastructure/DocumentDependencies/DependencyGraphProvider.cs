@@ -261,7 +261,7 @@ public sealed class DependencyGraphProvider(
     /// </summary>
     /// <remarks>
     /// ⛔ Доти запит обчислював функцію на КОЖНУ пару «документ × період» і брав DISTINCT: 1 540 документів × 13 211 періодів —
-    /// 2,2 с CPU (22,8 с під навантаженням). Тепер — п'ять вибірок без функцій; рівність наборів —
+    /// 2,2 с CPU (22,8 с під навантаженням). Тепер — п'ять вибірок, функція — щонайбільше раз на проєкт; рівність наборів —
     /// <c>DependencyGraphInUseVersionsTests</c>.
     /// </remarks>
     internal static async Task<List<int>> InUseVersionsAsync(EcrDbContext db, CancellationToken ct)
@@ -272,15 +272,23 @@ public sealed class DependencyGraphProvider(
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(p => p.ProjectId, p => p.PeriodKeyValue);
         var pairs = await db.Documents.AsNoTracking()
+            .Where(d => db.Periods.Any(p => p.ProjectId == d.ProjectId && p.State != PeriodState.Closed))
             .GroupBy(d => new { d.ProjectId, d.TemplateId })
             .Select(g => new { g.Key.ProjectId, g.Key.TemplateId })
             .ToListAsync(ct).ConfigureAwait(false);
+        // Основний шаблон проєкту (документи без власного) і запасна версія пари без кроку й чинної — функцією ОДИН раз на
+        // такий проєкт, без періодів (за періодом 0 діє найперший крок — того самого шаблону).
         var main = await (
-                from project in db.Projects.AsNoTracking()
-                join version in db.TemplateVersions.AsNoTracking() on project.TemplateVersionId equals version.Id
-                select new { project.Id, VersionId = version.Id, version.TemplateId })
+                from owner in (
+                    from d in db.Documents
+                    where d.TemplateId == null
+                          || !db.ProjectTemplates.Any(x => x.ProjectId == d.ProjectId && x.TemplateId == d.TemplateId)
+                    select d.ProjectId).Distinct()
+                join version in db.TemplateVersions.AsNoTracking() on EcrDbContext.VersionOf(owner, 0) equals version.Id
+                select new { Id = owner, VersionId = version.Id, version.TemplateId })
             .ToDictionaryAsync(x => x.Id, ct).ConfigureAwait(false);
         var steps = (await db.ProjectTemplateVersions.AsNoTracking()
+                .Where(s => db.Periods.Any(p => p.ProjectId == s.ProjectId && p.State != PeriodState.Closed))
                 .Select(s => new { s.ProjectId, s.TemplateId, s.FromPeriodKey, s.TemplateVersionId })
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(s => (s.ProjectId, s.TemplateId));
