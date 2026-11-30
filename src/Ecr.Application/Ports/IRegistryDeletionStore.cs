@@ -68,7 +68,7 @@ public interface IRegistryBindingLock
 
 /// <summary>Посилання на довідник, яке не дає архівувати чи видалити його.</summary>
 /// <param name="Kind">Вид (<c>templateColumn</c>, <c>headerField</c>, <c>registryField</c>, <c>registryUse</c>,
-/// <c>methodologyScript</c>, <c>expression</c>, <c>sourceBinding</c>, <c>externalSource</c>, <c>externalKey</c>,
+/// <c>methodologyScript</c>, <c>expression</c>, <c>externalSource</c>, <c>externalKey</c>,
 /// <c>permit</c>, <c>documentData</c>, <c>methodology</c>, <c>registryLink</c>, <c>system</c>, <c>foreignKey</c>).</param>
 /// <param name="Location">Де саме: <c>схема.таблиця.стовпець</c>, методологія з версією тощо.</param>
 /// <param name="Count">Скільки рядків (стеля — 1000, для переліку досить).</param>
@@ -110,13 +110,18 @@ public sealed record RegistryDeletionCounts(
 /// <param name="NumericMode">Числовий режим версії (для компіляції скрипта).</param>
 /// <param name="IsLibrary">Методологія — бібліотека.</param>
 /// <param name="IsModuleLevel">Версія рівня <c>Module</c>.</param>
+/// <param name="Blocks">
+/// ✎ P4: <c>false</c> — текст виведеного з ужитку довідника у НЕЖИВІЙ версії (чернетка, замінена, виведена без проєктів):
+/// показується, але не блокує (<c>RegistryDeletionHandler.Reported</c>).
+/// </param>
 public sealed record RegistryTextSource(
     string Location,
     string Text,
     bool IsScript,
     NumericMode NumericMode = NumericMode.Strict,
     bool IsLibrary = false,
-    bool IsModuleLevel = false);
+    bool IsModuleLevel = false,
+    bool Blocks = true);
 
 /// <summary>Факти про довідник для архівування й видалення.</summary>
 /// <param name="RegistryDefId">Довідник.</param>
@@ -127,6 +132,7 @@ public sealed record RegistryTextSource(
 /// <param name="Counts">Власні рядки.</param>
 /// <param name="References">Посилання з таблиць бази (зовнішні ключі й стовпці-посилання).</param>
 /// <param name="Texts">Тексти, у яких трапляється код довідника (перевіряє застосунок).</param>
+/// <param name="ReportedReferences">✎ P4: посилання неживих версій на виведений довідник (ребра використання) — не блокують.</param>
 public sealed record RegistryDeletionFacts(
     int RegistryDefId,
     string Code,
@@ -135,7 +141,8 @@ public sealed record RegistryDeletionFacts(
     RegistrySourceKind SourceKind,
     RegistryDeletionCounts Counts,
     IReadOnlyList<RegistryDeletionBlocker> References,
-    IReadOnlyList<RegistryTextSource> Texts);
+    IReadOnlyList<RegistryTextSource> Texts,
+    IReadOnlyList<RegistryDeletionBlocker>? ReportedReferences = null);
 
 /// <summary>Архівований довідник у переліку.</summary>
 /// <param name="Id">Довідник.</param>

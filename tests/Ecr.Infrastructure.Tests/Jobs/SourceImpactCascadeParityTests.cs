@@ -153,8 +153,8 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
         var bindingId = await world.BindingAsync(source.TemplateId, registryId, state);
         await using (var policyDb = Sql.CreateContext())
         {
-            await policyDb.DocumentSourceBindings.Where(b => b.Id == bindingId)
-                .ExecuteUpdateAsync(b => b.SetProperty(x => x.Policy, DocumentSourcePolicy.Warn));
+            await policyDb.Templates.Where(b => b.Id == bindingId)
+                .ExecuteUpdateAsync(b => b.SetProperty(x => x.SourcePolicy, DocumentSourcePolicy.Warn));
         }
 
         await using var db = Sql.CreateContext();

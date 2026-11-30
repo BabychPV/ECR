@@ -1,6 +1,7 @@
 using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries.Deletion;
 using Ecr.Domain.Enums;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -173,10 +174,13 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         }
 
         var counts = await CountsAsync(def.Id, ct).ConfigureAwait(false);
-        var references = await ReferencesAsync(def.Id, lockForChange, ct).ConfigureAwait(false);
-        var texts = await TextsAsync(def.Id, def.Code, ct).ConfigureAwait(false);
+        var live = RegistryDeletionHandler.RetiredCodes.Contains(def.Code) ? await LiveVersionsAsync(ct).ConfigureAwait(false) : null;
+        var references = await ReferencesAsync(def.Id, lockForChange, live is not null, ct).ConfigureAwait(false);
+        var texts = await TextsAsync(def.Id, def.Code, live, ct).ConfigureAwait(false);
+        var reported = live is null ? [] : await ReportedUsesAsync(def.Id, ct).ConfigureAwait(false);
 
-        return new RegistryDeletionFacts(def.Id, def.Code, def.NameL10n, !def.IsActive, def.SourceKind, counts, references, texts);
+        return new RegistryDeletionFacts(
+            def.Id, def.Code, def.NameL10n, !def.IsActive, def.SourceKind, counts, references, texts, reported);
     }
 
     /// <inheritdoc />
@@ -207,6 +211,17 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
     public async Task<RegistryDeletionCounts> PurgeAsync(int registryDefId, CancellationToken ct)
     {
         var counts = await CountsAsync(registryDefId, ct).ConfigureAwait(false);
+        var code = await db.RegistryDefs.AsNoTracking().Where(d => d.Id == registryDefId).Select(d => d.Code)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var deadUses = string.Empty;
+        if (code is not null && RegistryDeletionHandler.RetiredCodes.Contains(code))
+        {
+            // ✎ P4: ребра неживих версій (їх тримає FK) — з довідником; живе ребро лишається й валить DELETE на 547.
+            deadUses = $"DELETE r FROM cfg.RegistryUse AS r WHERE r.RegistryDefId = @id AND {DeadUse};";
+            var dead = (await ReportedUsesAsync(registryDefId, ct).ConfigureAwait(false)).Sum(u => u.Count);
+            counts = counts with { RegistryUses = counts.RegistryUses + dead };
+        }
+
         try
         {
             // ⚠ Порядок — від листків до кореня; рядок, якого немає у фактах (нове посилання), валить DELETE на FK 547,
@@ -216,6 +231,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
                 $"""
                 DELETE FROM cfg.RegistryUse
                  WHERE SourceKind = 2 AND SourceId IN (SELECT x.Id FROM cfg.RegistryRuleDef AS x WHERE x.RegistryDefId = @id);
+                {deadUses}
                 DELETE FROM dic.RegistryEntryKey WHERE RegistryEntryId IN {Entries};
                 DELETE FROM dic.RegistryExternalKey WHERE RegistryEntryId IN {Entries};
                 DELETE FROM dic.RegistryEntryLink WHERE LeftEntryId IN {Entries} OR RightEntryId IN {Entries};
@@ -252,6 +268,40 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         return counts;
     }
 
+    /// <summary>
+    /// ✎ P4: ребра використання НЕЖИВИХ версій (похідні дані публікації) — для виведеного довідника вони його власні: видаляються
+    /// з ним. Жива версія методології чи формула живої версії шаблону — блокер, як доти.
+    /// </summary>
+    private static readonly string DeadUse =
+        $"((r.SourceKind = 1 AND r.SourceId NOT IN ({SourceBindingDropSql.LiveMethodologyVersions}))"
+        + " OR (r.SourceKind = 0 AND NOT EXISTS (SELECT 1 FROM cfg.FormulaDef AS uf JOIN cfg.TableDef AS ut ON ut.Id = uf.TableDefId"
+        + " JOIN cfg.SheetDef AS us ON us.Id = ut.SheetDefId"
+        + $" WHERE uf.Id = r.SourceId AND us.TemplateVersionId IN ({SourceBindingDropSql.LiveTemplateVersions}))))";
+
+    private async Task<LiveVersions> LiveVersionsAsync(CancellationToken ct)
+    {
+#pragma warning disable EF1002 // ⚠ Лише константи.
+        var templates = await db.Database.SqlQueryRaw<int>($"SELECT q.Id AS Value FROM ({SourceBindingDropSql.LiveTemplateVersions}) AS q")
+            .ToListAsync(ct).ConfigureAwait(false);
+        var methodologies = await db.Database
+            .SqlQueryRaw<int>($"SELECT q.Id AS Value FROM ({SourceBindingDropSql.LiveMethodologyVersions}) AS q")
+            .ToListAsync(ct).ConfigureAwait(false);
+#pragma warning restore EF1002
+        return new LiveVersions([.. templates], [.. methodologies]);
+    }
+
+    private async Task<IReadOnlyList<RegistryDeletionBlocker>> ReportedUsesAsync(int id, CancellationToken ct)
+    {
+#pragma warning disable EF1002 // ⚠ Лише константи; значення — параметром.
+        var count = (await db.Database.SqlQueryRaw<long>(
+                $"SELECT COUNT_BIG(*) AS Value FROM cfg.RegistryUse AS r WHERE r.RegistryDefId = @id AND {DeadUse}", new SqlParameter("@id", id))
+            .ToListAsync(ct).ConfigureAwait(false)).Single();
+#pragma warning restore EF1002
+        return count == 0 ? [] : [new RegistryDeletionBlocker("registryUse", "cfg.RegistryUse.RegistryDefId", count)];
+    }
+
+    private sealed record LiveVersions(HashSet<int> Templates, HashSet<int> Methodologies);
+
     private async Task<RegistryDeletionCounts> CountsAsync(int id, CancellationToken ct)
     {
 #pragma warning disable EF1002 // ⚠ Інтерпольовано лише константу Entries; значення — параметром.
@@ -287,7 +337,8 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
     }
 
     /// <summary>Посилання з таблиць бази: кожен знайдений у каталозі стовпець мінус власні рядки довідника.</summary>
-    private async Task<IReadOnlyList<RegistryDeletionBlocker>> ReferencesAsync(int id, bool lockForChange, CancellationToken ct)
+    private async Task<IReadOnlyList<RegistryDeletionBlocker>> ReferencesAsync(
+        int id, bool lockForChange, bool retired, CancellationToken ct)
     {
         var columns = await db.Database.SqlQueryRaw<ReferenceColumn>(ReferenceColumnsSql).ToListAsync(ct).ConfigureAwait(false);
 
@@ -319,6 +370,10 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
             };
             var predicate = string.Format(CultureInfo.InvariantCulture, target, column.Column.Replace("]", "]]", StringComparison.Ordinal));
             var owned = Owned.TryGetValue(column.Key, out var condition) ? condition : "1 = 0";
+            if (retired && string.Equals(column.Key, "cfg.RegistryUse.RegistryDefId", StringComparison.OrdinalIgnoreCase))
+            {
+                owned = $"({owned}) OR {DeadUse}";
+            }
 
             // ⚠ Таблиці конфігурації — під HOLDLOCK у транзакції видалення: нове посилання (колонка шаблону, ребро,
             // правило) чекає кінця транзакції й бачить, що довідника вже немає. Дані документів і розрахунків
@@ -348,7 +403,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
     }
 
     /// <summary>Тексти, у яких трапляється код довідника (рішення «називає чи ні» — у застосунку).</summary>
-    private async Task<IReadOnlyList<RegistryTextSource>> TextsAsync(int id, string code, CancellationToken ct)
+    private async Task<IReadOnlyList<RegistryTextSource>> TextsAsync(int id, string code, LiveVersions? live, CancellationToken ct)
     {
         var like = "%" + code.Replace("[", "[[]", StringComparison.Ordinal).Replace("%", "[%]", StringComparison.Ordinal)
             .Replace("_", "[_]", StringComparison.Ordinal) + "%";
@@ -360,7 +415,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
                 where v.ScriptText != null && EF.Functions.Like(v.ScriptText, like)
                 join m in db.Methodologies.AsNoTracking() on v.MethodologyId equals m.Id
                 orderby m.Code, v.Version
-                select new { m.Code, v.Version, v.Status, v.ScriptText, v.NumericMode, m.Kind, v.Level })
+                select new { v.Id, m.Code, v.Version, v.Status, v.ScriptText, v.NumericMode, m.Kind, v.Level })
             .ToListAsync(ct).ConfigureAwait(false);
 
         var result = scripts
@@ -370,93 +425,106 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
                 IsScript: true,
                 s.NumericMode,
                 IsLibrary: s.Kind == MethodologyKind.Library,
-                IsModuleLevel: s.Level == CalculationLevel.Module))
+                IsModuleLevel: s.Level == CalculationLevel.Module,
+                Blocks: live is null || live.Methodologies.Contains(s.Id)))
             .ToList();
 
         var rows = await db.Database.SqlQuery<TextRow>($"""
-            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N'.' + f.Code AS Location, f.Expression AS Text
+            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N'.' + f.Code AS Location, f.Expression AS Text, N'M' AS OwnerKind, v.Id AS OwnerId
               FROM calc.MethodologyFormula AS f
               JOIN calc.MethodologyVersion AS v ON v.Id = f.MethodologyVersionId
               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId
              WHERE f.Expression LIKE {like}
             UNION ALL
-            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N' category rule', c.Expression
+            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N' category rule', c.Expression, N'M', v.Id
               FROM calc.CategoryRule AS c
               JOIN calc.MethodologyVersion AS v ON v.Id = c.MethodologyVersionId
               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId
              WHERE c.Expression LIKE {like}
             UNION ALL
-            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N' rule ' + r.Code, r.MatchJson
+            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N' rule ' + r.Code, r.MatchJson, N'M', v.Id
               FROM calc.MethodologyRule AS r
               JOIN calc.MethodologyVersion AS v ON v.Id = r.MethodologyVersionId
               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId
              WHERE r.MatchJson LIKE {like}
             UNION ALL
-            SELECT N'methodology ' + m.Code + N' row activity filter', m.RowActivityFilter
+            SELECT N'methodology ' + m.Code + N' row activity filter', m.RowActivityFilter, NULL, NULL
               FROM calc.Methodology AS m WHERE m.RowActivityFilter LIKE {like}
             UNION ALL
-            SELECT N'cfg.FormulaDef#' + CAST(f.Id AS nvarchar(20)), f.Expression FROM cfg.FormulaDef AS f WHERE f.Expression LIKE {like}
+            SELECT N'cfg.FormulaDef#' + CAST(f.Id AS nvarchar(20)), f.Expression, N'T', s.TemplateVersionId
+              FROM cfg.FormulaDef AS f JOIN cfg.TableDef AS t ON t.Id = f.TableDefId JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+             WHERE f.Expression LIKE {like}
             UNION ALL
-            SELECT N'cfg.ValidationRule#' + CAST(v.Id AS nvarchar(20)), v.Expression FROM cfg.ValidationRule AS v WHERE v.Expression LIKE {like}
+            SELECT N'cfg.ValidationRule#' + CAST(v.Id AS nvarchar(20)), v.Expression, NULL, NULL FROM cfg.ValidationRule AS v WHERE v.Expression LIKE {like}
             UNION ALL
-            SELECT N'cfg.PeriodAccessRuleDef#' + CAST(p.Id AS nvarchar(20)), p.ConditionExpr FROM cfg.PeriodAccessRuleDef AS p WHERE p.ConditionExpr LIKE {like}
+            SELECT N'cfg.PeriodAccessRuleDef#' + CAST(p.Id AS nvarchar(20)), p.ConditionExpr, NULL, NULL FROM cfg.PeriodAccessRuleDef AS p WHERE p.ConditionExpr LIKE {like}
             UNION ALL
-            SELECT N'cfg.ColumnDef#' + CAST(c.Id AS nvarchar(20)) + N' lookup filter', c.LookupFilter FROM cfg.ColumnDef AS c WHERE c.LookupFilter LIKE {like}
+            SELECT N'cfg.ColumnDef#' + CAST(c.Id AS nvarchar(20)) + N' lookup filter', c.LookupFilter, NULL, NULL FROM cfg.ColumnDef AS c WHERE c.LookupFilter LIKE {like}
             UNION ALL
-            SELECT N'cfg.CalculationBinding#' + CAST(b.Id AS nvarchar(20)), b.MatchJson FROM cfg.CalculationBinding AS b WHERE b.MatchJson LIKE {like}
+            SELECT N'cfg.CalculationBinding#' + CAST(b.Id AS nvarchar(20)), b.MatchJson, NULL, NULL FROM cfg.CalculationBinding AS b WHERE b.MatchJson LIKE {like}
             UNION ALL
-            SELECT N'cfg.TableRelationDef#' + CAST(t.Id AS nvarchar(20)), ISNULL(t.MatchJson, N'') + N' ' + ISNULL(t.MapJson, N'')
+            SELECT N'cfg.TableRelationDef#' + CAST(t.Id AS nvarchar(20)), ISNULL(t.MatchJson, N'') + N' ' + ISNULL(t.MapJson, N''), NULL, NULL
               FROM cfg.TableRelationDef AS t WHERE t.MatchJson LIKE {like} OR t.MapJson LIKE {like}
             UNION ALL
-            SELECT N'registry ' + d.Code + N' rule ' + r.Code, ISNULL(r.Expression, N'') + N' ' + ISNULL(r.ParametersJson, N'')
+            SELECT N'registry ' + d.Code + N' rule ' + r.Code, ISNULL(r.Expression, N'') + N' ' + ISNULL(r.ParametersJson, N''), NULL, NULL
               FROM cfg.RegistryRuleDef AS r JOIN cfg.RegistryDef AS d ON d.Id = r.RegistryDefId
              WHERE r.RegistryDefId <> {id} AND (r.Expression LIKE {like} OR r.ParametersJson LIKE {like} OR r.ParametersJson LIKE {likeId})
             UNION ALL
-            SELECT N'registry ' + d.Code + N' definition draft', x.ContentJson
+            SELECT N'registry ' + d.Code + N' definition draft', x.ContentJson, NULL, NULL
               FROM cfg.RegistryDefinitionDraft AS x JOIN cfg.RegistryDef AS d ON d.Id = x.RegistryDefId
              WHERE x.RegistryDefId <> {id} AND (x.ContentJson LIKE {like} OR x.ContentJson LIKE {likeId})
             UNION ALL
-            SELECT N'registry ' + d.Code + N' import profile ' + p.Code, p.SpecJson
+            SELECT N'registry ' + d.Code + N' import profile ' + p.Code, p.SpecJson, NULL, NULL
               FROM cfg.RegistryImportProfile AS p JOIN cfg.RegistryDef AS d ON d.Id = p.RegistryDefId
              WHERE p.RegistryDefId <> {id} AND (p.SpecJson LIKE {like} OR p.SpecJson LIKE {likeId})
             UNION ALL
-            SELECT N'permit type ' + t.Code + N' draft', t.DraftJson FROM cfg.PermitTypeDef AS t
+            SELECT N'permit type ' + t.Code + N' draft', t.DraftJson, NULL, NULL FROM cfg.PermitTypeDef AS t
              WHERE t.DraftJson LIKE {like} OR t.DraftJson LIKE {likeId}
             UNION ALL
-            SELECT N'sec.RoleAssignment#' + CAST(a.Id AS nvarchar(20)) + N' scope', a.ScopeJson FROM sec.RoleAssignment AS a
+            SELECT N'sec.RoleAssignment#' + CAST(a.Id AS nvarchar(20)) + N' scope', a.ScopeJson, NULL, NULL FROM sec.RoleAssignment AS a
              WHERE a.ScopeJson LIKE {like} OR a.ScopeJson LIKE {likeId}
             UNION ALL
             -- ✎ R3 №3: налаштування системи (напр. AirLimits `Default*Registry`), аргументи формул, тест-кейси методологій,
             -- значення рядків за замовчуванням, фільтри залежностей формул, зовнішні налаштування проєкту.
-            SELECT N'sys_ecr.SystemSetting ' + s.[Key], s.[Value] FROM sys_ecr.SystemSetting AS s
+            SELECT N'sys_ecr.SystemSetting ' + s.[Key], s.[Value], NULL, NULL FROM sys_ecr.SystemSetting AS s
              WHERE s.[Value] LIKE {like} OR s.[Value] LIKE {likeId}
             UNION ALL
-            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N'.' + f.Code + N' arguments', f.ArgumentsCsv
+            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N'.' + f.Code + N' arguments', f.ArgumentsCsv, N'M', v.Id
               FROM calc.MethodologyFormula AS f
               JOIN calc.MethodologyVersion AS v ON v.Id = f.MethodologyVersionId
               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId
              WHERE f.ArgumentsCsv LIKE {like}
             UNION ALL
             SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N' test case ' + c.Code,
-                   ISNULL(c.InputJson, N'') + N' ' + ISNULL(c.ExpectedJson, N'')
+                   ISNULL(c.InputJson, N'') + N' ' + ISNULL(c.ExpectedJson, N''), N'M', v.Id
               FROM calc.TestCase AS c
               JOIN calc.MethodologyVersion AS v ON v.Id = c.MethodologyVersionId
               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId
              WHERE c.InputJson LIKE {like} OR c.ExpectedJson LIKE {like} OR c.InputJson LIKE {likeId} OR c.ExpectedJson LIKE {likeId}
             UNION ALL
-            SELECT N'cfg.RowDef#' + CAST(r.Id AS nvarchar(20)) + N' cell defaults', r.CellDefaultsJson FROM cfg.RowDef AS r
+            SELECT N'cfg.RowDef#' + CAST(r.Id AS nvarchar(20)) + N' cell defaults', r.CellDefaultsJson, NULL, NULL FROM cfg.RowDef AS r
              WHERE r.CellDefaultsJson LIKE {like} OR r.CellDefaultsJson LIKE {likeId}
             UNION ALL
-            SELECT N'cfg.FormulaDependency#' + CAST(d.Id AS nvarchar(20)) + N' filter', d.FilterJson FROM cfg.FormulaDependency AS d
+            SELECT N'cfg.FormulaDependency#' + CAST(d.Id AS nvarchar(20)) + N' filter', d.FilterJson,
+                   CASE WHEN s.Id IS NULL THEN NULL ELSE N'T' END, s.TemplateVersionId
+              FROM cfg.FormulaDependency AS d
+              LEFT JOIN cfg.FormulaDef AS f ON f.Id = d.FormulaDefId
+              LEFT JOIN cfg.TableDef AS t ON t.Id = f.TableDefId
+              LEFT JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
              WHERE d.FilterJson LIKE {like} OR d.FilterJson LIKE {likeId}
             UNION ALL
-            SELECT N'project ' + p.Code + N' external settings', p.ExternalSettingsJson FROM doc.Project AS p
+            SELECT N'project ' + p.Code + N' external settings', p.ExternalSettingsJson, NULL, NULL FROM doc.Project AS p
              WHERE p.ExternalSettingsJson LIKE {like} OR p.ExternalSettingsJson LIKE {likeId}
             """).ToListAsync(ct).ConfigureAwait(false);
 
         result.AddRange(rows
             .Where(r => r.Text is not null)
-            .Select(r => new RegistryTextSource(r.Location, r.Text!, IsScript: false)));
+            .Select(r => new RegistryTextSource(
+                r.Location,
+                r.Text!,
+                IsScript: false,
+                Blocks: live is null || r.OwnerId is not { } owner
+                        || (r.OwnerKind == "T" ? live.Templates : live.Methodologies).Contains(owner))));
         return result;
     }
 
@@ -466,7 +534,6 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         "CFG.HEADERFIELDDEF" => "headerField",
         "CFG.REGISTRYFIELDDEF" => "registryField",
         "CFG.REGISTRYUSE" => "registryUse",
-        "CFG.DOCUMENTSOURCEBINDING" => "sourceBinding",
         "DIC.REGISTRYEXTERNALKEY" => "externalKey",
         "EXT.SOURCEENTITY" or "EXT.ENTITYFIELDMAP" or "EXT.SOURCEEVENTVALUEMAP" => "externalSource",
         "CFG.PERMITGROUP" or "CFG.PERMITTYPEDEF" or "CFG.PERMITTYPETABLE" or "CFG.PERMITFIELDMETA" => "permit",
@@ -492,6 +559,8 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
     {
         public string Location { get; set; } = null!;
         public string? Text { get; set; }
+        public string? OwnerKind { get; set; }
+        public int? OwnerId { get; set; }
     }
 
     private sealed class CountsRow

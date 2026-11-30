@@ -48,25 +48,25 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     {
         var registryId = await NewRegistryAsync();
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        await NewBindingAsync(source.TemplateId, registryId);
+        await SourceAsync(source);
 
-        var landRows = await ConsumerAsync($"REGFIELD(REGFIND('{Registry}', [Period].Year, [Period].Sequence, 'FG', 'Density'), 'VALUE')", extract: true);
-        var landAst = await ConsumerAsync($"REGFIELD(REGFIND('{Registry}', [Period].Year, 10, 'FG', 'Density'), 'VALUE')", extract: false);
+        var landRows = await ConsumerAsync($"DOCVALUE('{Source}', 'FG_Internal', 'Density20')", extract: true);
+        var landAst = await ConsumerAsync($"DOCVALUE('{Source}', 'FG_Internal', 'Density20')", extract: false);
         var landMethodology = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        await MethodologyAsync(registryId, landMethodology);
+        await MethodologyAsync(landMethodology);
 
         var graph = await NewProvider(new MemoryCache(new MemoryCacheOptions())).GetAsync(CancellationToken.None);
 
         var consumers = graph.ConsumersOf(source.TemplateId).ToDictionary(d => d.ConsumerTemplateId);
         Assert.Equal(PeriodScope.Month, consumers[landRows.TemplateId].Scope);
         Assert.True(consumers[landRows.TemplateId].ViaTemplateFormula);
-        Assert.Equal(PeriodScope.FixedMonth(10), consumers[landAst.TemplateId].Scope);
+        Assert.Equal(PeriodScope.Month, consumers[landAst.TemplateId].Scope);
         Assert.True(consumers[landMethodology.TemplateId].ViaMethodology);
         Assert.False(consumers[landMethodology.TemplateId].ViaTemplateFormula);
         Assert.Equal(PeriodScope.Month, consumers[landMethodology.TemplateId].Scope);
 
-        Assert.Equal("formulaDependency", Evidence(graph, registryId, landRows.TemplateId).Single().Source);
-        Assert.Equal("ast", Evidence(graph, registryId, landAst.TemplateId).Single().Source);
+        Assert.Equal("formulaDependency", Evidence(graph, source, landRows.TemplateId).Single().Source);
+        Assert.Equal("ast", Evidence(graph, source, landAst.TemplateId).Single().Source);
         Assert.Contains(graph.Diagnostics, d => d.Key == "astFallback" && d.Detail == $"template version {landAst.TemplateVersionId}");
         Assert.DoesNotContain(graph.Diagnostics, d => d.Key == "astFallback" && d.Detail == $"template version {landRows.TemplateVersionId}");
 
@@ -80,7 +80,7 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     {
         var registryId = await NewRegistryAsync();
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        await NewBindingAsync(source.TemplateId, registryId);
+        await SourceAsync(source);
         var expression = $"REGFIELD(REGFIND('{Registry}', [Period].Year, [Period].Sequence, 'FG', 'Density'), 'VALUE')";
         var land = await ConsumerAsync(expression, extract: true);
         var landAst = await ConsumerAsync($"REGFIELD(REGFIND('{Registry}', [Period].Year, 10, 'FG', 'Density'), 'VALUE')", extract: false);
@@ -122,7 +122,7 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     {
         var registryId = await NewRegistryAsync();
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        await NewBindingAsync(source.TemplateId, registryId);
+        await SourceAsync(source);
         var late = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
 
         var memory = new MemoryCache(new MemoryCacheOptions());
@@ -130,7 +130,7 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
         Assert.Same(first, await NewProvider(memory).GetAsync(CancellationToken.None));
         Assert.DoesNotContain(first.ConsumersOf(source.TemplateId), d => d.ConsumerTemplateId == late.TemplateId);
 
-        await AddFormulaAsync(late, $"REGFIND('{Registry}', [Period].Year, [Period].Sequence, 'FG', 'X')", extract: true, publish: true);
+        await AddFormulaAsync(late, $"DOCVALUE('{Source}', 'FG_Internal', 'X')", extract: true, publish: true);
 
         var second = await NewProvider(memory).GetAsync(CancellationToken.None);
         Assert.NotEqual(first.Revision, second.Revision);
@@ -150,9 +150,9 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     {
         var registryId = await NewRegistryAsync();
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        await NewBindingAsync(source.TemplateId, registryId);
+        await SourceAsync(source);
         var land = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        var landMethodology = await MethodologyAsync(registryId, land);
+        var landMethodology = await MethodologyAsync(land);
         var report = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
         var (reportMethodology, _) = await ResultReaderAsync(landMethodology, report, "A");
         var total = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
@@ -186,16 +186,16 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     {
         var registryId = await NewRegistryAsync();
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        await NewBindingAsync(source.TemplateId, registryId);
+        await SourceAsync(source);
         var land = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        var landMethodology = await MethodologyAsync(registryId, land);
+        var landMethodology = await MethodologyAsync(land);
         var report = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
         var (reportMethodology, reportVersion) = await ResultReaderAsync(null, report, "A");
 
         var memory = new MemoryCache(new MemoryCacheOptions());
         var before = await MethodologyRevisionAsync();
         var firstGraph = await NewProvider(memory).GetAsync(CancellationToken.None);
-        Assert.DoesNotContain(firstGraph.ConsumersOf(source.TemplateId), d => d.ConsumerTemplateId == report.TemplateId);
+        Assert.DoesNotContain(firstGraph.Edges, e => ReadsRegistry(e));
 
         // 1. Рушій версії - Script (як script-migration/switch): статус, PublishedAt і склад версій ті самі.
         await using (var db = sql.CreateContext())
@@ -216,9 +216,7 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
         var afterUses = await MethodologyRevisionAsync();
         Assert.NotEqual(afterEngine, afterUses);
         var secondGraph = await NewProvider(memory).GetAsync(CancellationToken.None);
-        var scriptConsumer = Assert.Single(secondGraph.ConsumersOf(source.TemplateId), d => d.ConsumerTemplateId == report.TemplateId);
-        Assert.Equal(PeriodScope.All, scriptConsumer.Scope);
-        Assert.True(scriptConsumer.ViaMethodology);
+        Assert.Equal(PeriodScope.All, Assert.Single(secondGraph.Edges, e => ReadsRegistry(e)).Scope);
 
         // 3. Залежність методологій (скрипт читає результати землі).
         await using (var db = sql.CreateContext())
@@ -233,6 +231,10 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
 
         // Контроль: нічого не змінилось - ревізія та сама.
         Assert.Equal(afterDependency, await MethodologyRevisionAsync());
+
+        bool ReadsRegistry(DependencyEdge e)
+            => e.Kind == DependencyEdgeKind.Methodology && e.From == new DependencyNodeRef(DependencyNodeKind.Registry, registryId)
+               && e.To == new DependencyNodeRef(DependencyNodeKind.Methodology, reportMethodology);
     }
 
     /// <summary>
@@ -245,7 +247,7 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     {
         var registryId = await NewRegistryAsync();
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        await NewBindingAsync(source.TemplateId, registryId);
+        await SourceAsync(source);
         var late = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
 
         var memory = new MemoryCache(new MemoryCacheOptions());
@@ -254,7 +256,7 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
         var first = await provider.GetAsync(CancellationToken.None);
         Assert.DoesNotContain(first.ConsumersOf(source.TemplateId), d => d.ConsumerTemplateId == late.TemplateId);
 
-        await AddFormulaAsync(late, $"REGFIND('{Registry}', [Period].Year, [Period].Sequence, 'FG', 'X')", extract: true, publish: true);
+        await AddFormulaAsync(late, $"DOCVALUE('{Source}', 'FG_Internal', 'X')", extract: true, publish: true);
 
         Assert.Same(first, await provider.GetAsync(CancellationToken.None));
         var fresh = await provider.GetFreshAsync(CancellationToken.None);
@@ -272,7 +274,8 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
         var registryId = await NewRegistryAsync();
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
         var late = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        await AddFormulaAsync(late, $"REGFIND('{Registry}', [Period].Year, [Period].Sequence, 'FG', 'X')", extract: true, publish: true);
+        await SourceAsync(source);
+        await AddFormulaAsync(late, "1", extract: false, publish: false);
 
         var memory = new MemoryCache(new MemoryCacheOptions());
         await using var db = sql.CreateContext();
@@ -282,8 +285,10 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
 
         await using (var tx = await db.Database.BeginTransactionAsync())
         {
-            db.DocumentSourceBindings.Add(new DocumentSourceBinding($"B179R_{_tag}", source.TemplateId, registryId));
-            await db.SaveChangesAsync();
+            await db.FormulaDefs.Where(f => f.TableDefId == late.TableDefId).ExecuteUpdateAsync(
+                x => x.SetProperty(f => f.Expression, $"DOCVALUE('{Source}', 'FG_Internal', 'X')"));
+            await db.TemplateVersions.Where(v => v.Id == late.TemplateVersionId).ExecuteUpdateAsync(x => x
+                .SetProperty(v => v.Status, TemplateVersionStatus.Published).SetProperty(v => v.PublishedAt, Now).SetProperty(v => v.PublishedByUserId, 1));
             var inside = await provider.GetFreshAsync(CancellationToken.None);
             Assert.Contains(inside.ConsumersOf(source.TemplateId), d => d.ConsumerTemplateId == late.TemplateId);
             await tx.RollbackAsync();
@@ -306,26 +311,27 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     {
         var registryId = await NewRegistryAsync();
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        await NewBindingAsync(source.TemplateId, registryId);
+        await SourceAsync(source);
 
         var month = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
         var fixedMonth = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
         var unknown = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
-        await ScriptMethodologyAsync(registryId, month, "M", "period.Year, period.Month");
-        await ScriptMethodologyAsync(registryId, fixedMonth, "F", "period.Year, 10");
-        await ScriptMethodologyAsync(registryId, unknown, "U", "\"x\"");
+        var monthId = await ScriptMethodologyAsync(registryId, month, "M", "period.Year, period.Month");
+        var fixedId = await ScriptMethodologyAsync(registryId, fixedMonth, "F", "period.Year, 10");
+        var unknownId = await ScriptMethodologyAsync(registryId, unknown, "U", "\"x\"");
 
         var graph = await NewProvider(new MemoryCache(new MemoryCacheOptions())).GetAsync(CancellationToken.None);
 
-        var consumers = graph.ConsumersOf(source.TemplateId).ToDictionary(d => d.ConsumerTemplateId);
-        Assert.True(consumers[month.TemplateId].ViaMethodology);
-        Assert.Equal(PeriodScope.Month, consumers[month.TemplateId].Scope);
-        Assert.Equal(PeriodScope.FixedMonth(10), consumers[fixedMonth.TemplateId].Scope);
-        Assert.Equal(PeriodScope.All, consumers[unknown.TemplateId].Scope);
+        PeriodScope Scope(int methodologyId) => Assert.Single(graph.Edges, e =>
+            e.Kind == DependencyEdgeKind.Methodology && e.From == new DependencyNodeRef(DependencyNodeKind.Registry, registryId)
+            && e.To == new DependencyNodeRef(DependencyNodeKind.Methodology, methodologyId)).Scope;
+        Assert.Equal(PeriodScope.Month, Scope(monthId));
+        Assert.Equal(PeriodScope.FixedMonth(10), Scope(fixedId));
+        Assert.Equal(PeriodScope.All, Scope(unknownId));
     }
 
     /// <summary>Опублікований скрипт читає довідник ключем <paramref name="keys"/> і пише в колонку шаблону документа.</summary>
-    private async Task ScriptMethodologyAsync(int registryId, TestDocument target, string suffix, string keys)
+    private async Task<int> ScriptMethodologyAsync(TestDocument target, string suffix, string keys)
     {
         await using var db = sql.CreateContext();
         var methodology = new Methodology(EcrCode.Create($"S{suffix}{_tag}"), Text("s"));
@@ -341,6 +347,7 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
         db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version.Id, "script", registryId, fieldPath: null));
         db.CalculationBindings.Add(new CalculationBinding(target.TableDefId, target.ColumnDefIds[2], methodology.Id, "OUT_A", "{}"));
         await db.SaveChangesAsync();
+        return methodology.Id;
     }
 
     private static DependencyGraphProvider WindowedProvider(EcrDbContext db, IMemoryCache memory)
@@ -351,6 +358,11 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     private static IReadOnlyList<DependencyEvidence> Evidence(DependencyGraphSnapshot graph, int registryId, int templateId)
         => graph.Edges.Single(e => e.Kind == DependencyEdgeKind.TemplateFormula
                                    && e.From == new DependencyNodeRef(DependencyNodeKind.Registry, registryId)
+                                   && e.To == new DependencyNodeRef(DependencyNodeKind.Template, templateId)).Evidence;
+
+    private static IReadOnlyList<DependencyEvidence> Evidence(DependencyGraphSnapshot graph, TestDocument source, int templateId)
+        => graph.Edges.Single(e => e.Kind == DependencyEdgeKind.DocumentReference
+                                   && e.From == new DependencyNodeRef(DependencyNodeKind.Template, source.TemplateId)
                                    && e.To == new DependencyNodeRef(DependencyNodeKind.Template, templateId)).Evidence;
 
     private DependencyGraphProvider NewProvider(IMemoryCache memory)
@@ -370,11 +382,15 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
         return registry.Id;
     }
 
-    private async Task NewBindingAsync(int sourceTemplateId, int registryId)
+    private string Source => _sourceCode;
+
+    private string _sourceCode = string.Empty;
+
+    private async Task SourceAsync(TestDocument source)
     {
+        await Jobs.SourceDependencyWorld.MakeSourceAsync(sql, source.TemplateId);
         await using var db = sql.CreateContext();
-        db.DocumentSourceBindings.Add(new DocumentSourceBinding($"B179_{_tag}", sourceTemplateId, registryId));
-        await db.SaveChangesAsync();
+        _sourceCode = await db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
     }
 
     private async Task<TestDocument> ConsumerAsync(string expression, bool extract)
@@ -411,7 +427,7 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>Опублікована методологія читає довідник за місяцем і пише в колонку шаблону документа.</summary>
-    private async Task<int> MethodologyAsync(int registryId, TestDocument target)
+    private async Task<int> MethodologyAsync(TestDocument target)
     {
         await using var db = sql.CreateContext();
         var methodology = new Methodology(EcrCode.Create($"M{_tag}"), Text("m"));
@@ -422,11 +438,10 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
         db.MethodologyFormulas.Add(version.AddFormula(
             EcrCode.Create("F1"),
-            $"REGFIELD(REGFIND('{Registry}', [Period].Year, [Period].Sequence, @Stream, 'Density'), 'VALUE')",
+            $"DOCVALUE('{Source}', 'FG_Internal', 'Density20')",
             FormulaResultType.Number,
             null));
         version.Publish(1, "B179", new DateOnly(2099, 1, 1), testsPassed: true, Now);
-        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version.Id, "F1", registryId, "VALUE"));
         db.CalculationBindings.Add(new CalculationBinding(target.TableDefId, target.ColumnDefIds[2], methodology.Id, "tons", "{}"));
         await db.SaveChangesAsync();
         return methodology.Id;

@@ -165,23 +165,6 @@ public sealed class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task Читання_з_документа_вимкнено_бітом_зв_язки_проблем_немає()
-    {
-        var w = await ArrangeAsync();
-        await ApproveLandAsync(w);
-        await ChangeAsync(w.World.Source.DocumentId, w.BoundColumnId, Approved.AddHours(1));
-        Assert.Single(await ListAsync(w.World.Land.DocumentId));
-
-        await using (var db = sql.CreateContext())
-        {
-            await db.DocumentSourceBindings.Where(b => b.Id == w.World.BindingId)
-                .ExecuteUpdateAsync(s => s.SetProperty(b => b.ReadFromDocument, false));
-        }
-
-        Assert.Empty(await ListAsync(w.World.Land.DocumentId));
-    }
-
-    [Fact]
     public async Task Перелік_документів_називає_затверджений_період_зі_зміненим_джерелом()
     {
         var w = await ArrangeAsync();
@@ -219,7 +202,6 @@ public sealed class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
         // Шаблон Land — ще й споживач зв'язки ApprovedOnly (опубліковану версію формулою не доповнити — ребро графа додано
         // до справжнього знімка): документ стає кандидатом нічної перевірки.
         var real = await DependencyGraphTestKit.Provider(db).GetAsync(CancellationToken.None);
-        var registryId = await db.DocumentSourceBindings.Where(b => b.Id == approvedOnly.BindingId).Select(b => b.RegistryDefId).SingleAsync();
         var graph = NSubstitute.Substitute.For<Ecr.Application.Ports.IDependencyGraphProvider>();
         graph.GetAsync(Arg.Any<CancellationToken>()).Returns(real with
         {
@@ -227,8 +209,8 @@ public sealed class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
             [
                 .. real.TemplateDependencies,
                 new Ecr.Application.DocumentDependencies.TemplateDependency(
-                    approvedOnly.Source.TemplateId, w.World.Land.TemplateId, approvedOnly.BindingId, registryId,
-                    new Ecr.Expressions.Binding.PeriodScope(Ecr.Expressions.Binding.PeriodScopeKind.Month, 0), true, false),
+                    approvedOnly.Source.TemplateId, w.World.Land.TemplateId,
+                    new Ecr.Expressions.Binding.PeriodScope(Ecr.Expressions.Binding.PeriodScopeKind.Month, 0), true, false, Direct: true),
             ],
         });
 

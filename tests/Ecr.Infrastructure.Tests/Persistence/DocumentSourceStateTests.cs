@@ -96,7 +96,7 @@ public sealed class DocumentSourceStateTests(SqlServerFixture sql)
             .Select(r => r.SourceStateJson)
             .SingleAsync();
         Assert.Equal(await StatesAsync(check, w), recorded);
-        Assert.Contains($"\"{w.World.BindingId}:{w.World.Source.DocumentId}:{March}\"", recorded!, StringComparison.Ordinal);
+        Assert.Contains($"\"t{w.World.SourceTemplateId}:{w.World.Source.DocumentId}:{March}\"", recorded!, StringComparison.Ordinal);
     }
 
     /// <summary>

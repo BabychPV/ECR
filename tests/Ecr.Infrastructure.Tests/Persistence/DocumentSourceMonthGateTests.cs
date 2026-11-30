@@ -133,21 +133,6 @@ public sealed class DocumentSourceMonthGateTests(SqlServerFixture sql)
 
     /// <summary>Читання з документа вимкнено (біт 0 без ключа, або явний ключ false) — перешкоди немає; ключ true перекриває біт 0.</summary>
     /// <remarks>Мутація: <c>readOverride ?? binding.ReadFromDocument</c> → <c>true</c> — червоний.</remarks>
-    [Fact]
-    public async Task Читання_з_документа_вимкнено_перешкоди_немає_а_ключ_true_перекриває_біт()
-    {
-        var world = await ArrangeAsync(DocumentSourceState.ApprovedOnly);
-        await using (var db = sql.CreateContext())
-        {
-            await db.DocumentSourceBindings.Where(b => b.Id == world.BindingId)
-                .ExecuteUpdateAsync(s => s.SetProperty(b => b.ReadFromDocument, false));
-        }
-
-        Assert.Null(await FindAsync(world.Land.DocumentId, March));
-        Assert.Null(await FindAsync(world.Land.DocumentId, March, readOverride: false));
-        Assert.NotNull(await FindAsync(world.Land.DocumentId, March, readOverride: true));
-    }
-
     /// <summary>
     /// Річний споживач: період-якір володіє 12 місяцями — затвердження року вимагає кожного місяця джерела; названо
     /// перший незатверджений.
@@ -223,19 +208,14 @@ public sealed class DocumentSourceMonthGateTests(SqlServerFixture sql)
             .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
         db.TableInstances.Add(new TableInstance(new PeriodKey(March), instanceId, source.DocumentId, stream.Id, Stamp));
 
-        var registry = new RegistryDef(
-            EcrCode.Create($"HM{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"),
-            new LocalizedText(new Dictionary<string, string> { ["en"] = "Composition" }),
-            isTemporal: false);
-        db.RegistryDefs.Add(registry);
         await db.SaveChangesAsync();
+        await Jobs.SourceDependencyWorld.MakeSourceAsync(sql, source.TemplateId, state);
+        var code = await db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
+        await DependencyGraphTestKit.MakeConsumerAsync(db, land, code);
 
-        var binding = new DocumentSourceBinding($"B80N2B_{registry.Code}", source.TemplateId, registry.Id);
-        db.DocumentSourceBindings.Add(binding);
-        await db.SaveChangesAsync();
-        await DependencyGraphTestKit.MakeConsumerAsync(db, land, registry.Code);
-        await db.DocumentSourceBindings.Where(b => b.Id == binding.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourceState, state));
+        // Кожен проєкт читає свій документ: споживач — у проєкті джерела.
+        await Jobs.SourceDependencyWorld.MoveAsync(sql, land.DocumentId, source.ProjectId);
+        land = land with { ProjectId = source.ProjectId };
 
         var facts = await (
                 from d in db.Documents.AsNoTracking()
@@ -244,9 +224,9 @@ public sealed class DocumentSourceMonthGateTests(SqlServerFixture sql)
                 select new { ProjectCode = p.Code, d.BusinessKey })
             .SingleAsync();
 
-        return new World(source, land, binding.Id, facts.ProjectCode, facts.BusinessKey);
+        return new World(source, land, source.TemplateId, facts.ProjectCode, facts.BusinessKey);
     }
 
     private sealed record World(
-        TestDocument Source, TestDocument Land, int BindingId, string SourceProjectCode, string SourceDocumentKey);
+        TestDocument Source, TestDocument Land, int SourceTemplateId, string SourceProjectCode, string SourceDocumentKey);
 }

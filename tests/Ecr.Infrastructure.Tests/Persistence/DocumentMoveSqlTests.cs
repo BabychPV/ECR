@@ -1372,9 +1372,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         try
         {
             await using var db = Db();
-            var loader = new Hse400CompositionSnapshotLoader(
-                Substitute.For<IRegistrySnapshotLoader>(), db, new CalculationResultStore(db, new TestClock(Now)), enabled: true,
-                registryCode: "T1_UNUSED", templateCode: w.TemplateCode, cache: null);
+            var loader = new Hse400CompositionReader(db, new CalculationResultStore(db, new TestClock(Now)), w.TemplateCode, cache: null);
             var (rows, _) = await loader.ReadDocumentsAsync(approvedOnly: false, CancellationToken.None);
             return [.. rows.Select(r => (r.Year, r.Month, r.Stream, r.Indicator, r.Value)).OrderBy(r => r.Month).ThenBy(r => r.Indicator, StringComparer.Ordinal)];
         }

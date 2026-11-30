@@ -340,19 +340,14 @@ internal static class SourceIssueWorld
             .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
         db.TableInstances.Add(new TableInstance(new PeriodKey(March), instanceId, source.DocumentId, stream.Id, Stamp));
 
-        var registry = new RegistryDef(
-            EcrCode.Create($"HN{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"),
-            new LocalizedText(new Dictionary<string, string> { ["en"] = "Composition" }),
-            isTemporal: false);
-        db.RegistryDefs.Add(registry);
         await db.SaveChangesAsync();
+        await Jobs.SourceDependencyWorld.MakeSourceAsync(sql, source.TemplateId, state);
+        var code = await db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
+        await (makeConsumer ?? DependencyGraphTestKit.MakeConsumerAsync)(db, land, code);
 
-        var binding = new DocumentSourceBinding($"B80N4_{registry.Code}", source.TemplateId, registry.Id);
-        db.DocumentSourceBindings.Add(binding);
-        await db.SaveChangesAsync();
-        await (makeConsumer ?? DependencyGraphTestKit.MakeConsumerAsync)(db, land, registry.Code);
-        await db.DocumentSourceBindings.Where(b => b.Id == binding.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourceState, state));
+        // Кожен проєкт читає свій документ: споживач — у проєкті джерела.
+        await Jobs.SourceDependencyWorld.MoveAsync(sql, land.DocumentId, source.ProjectId);
+        land = land with { ProjectId = source.ProjectId };
 
         var facts = await (
                 from d in db.Documents.AsNoTracking()
@@ -361,15 +356,15 @@ internal static class SourceIssueWorld
                 select new { ProjectCode = p.Code, d.BusinessKey })
             .SingleAsync();
 
-        return new World(source, land, binding.Id, facts.ProjectCode, facts.BusinessKey);
+        return new World(source, land, source.TemplateId, facts.ProjectCode, facts.BusinessKey);
     }
 
     /// <summary>Світ тесту.</summary>
     /// <param name="Source">Документ-джерело.</param>
     /// <param name="Land">Документ-споживач.</param>
-    /// <param name="BindingId">Зв'язка.</param>
+    /// <param name="SourceTemplateId">Шаблон-джерело.</param>
     /// <param name="SourceProjectCode">Код проєкту джерела.</param>
     /// <param name="SourceDocumentKey">Бізнес-ключ джерела.</param>
     public sealed record World(
-        TestDocument Source, TestDocument Land, int BindingId, string SourceProjectCode, string SourceDocumentKey);
+        TestDocument Source, TestDocument Land, int SourceTemplateId, string SourceProjectCode, string SourceDocumentKey);
 }

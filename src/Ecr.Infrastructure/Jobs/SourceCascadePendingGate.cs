@@ -714,11 +714,11 @@ public sealed class SourceCascadePendingGate(
 /// </summary>
 internal static partial class SourceChangeKey
 {
-    [System.Text.RegularExpressions.GeneratedRegex(@"^(?:source-change-b(\d+)|src-t(\d+))-y(\d{4})(?:-m(\d{1,2}))?(?:-p(\d+))?(-approved|-appr)?\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    [System.Text.RegularExpressions.GeneratedRegex(@"^src-t(\d+)-y(\d{4})(?:-m(\d{1,2}))?(?:-p(\d+))?(-appr)?\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex Pattern();
 
     /// <summary>Розібрана ціль.</summary>
-    /// <param name="EdgeKey">Ключ ребра: id зв'язки або від'ємний id шаблону-джерела.</param>
+    /// <param name="EdgeKey">Ключ ребра: від'ємний id шаблону-джерела.</param>
     /// <param name="Year">Рік.</param>
     /// <param name="Month">Місяць; <c>null</c> — увесь рік.</param>
     /// <param name="ProjectId">Проєкт документа-джерела; <c>null</c> — усі.</param>
@@ -737,11 +737,11 @@ internal static partial class SourceChangeKey
 
         int Number(int group) => int.Parse(match.Groups[group].ValueSpan, System.Globalization.CultureInfo.InvariantCulture);
         key = new Parsed(
-            match.Groups[1].Success ? Number(1) : -Number(2),
-            Number(3),
+            -Number(1),
+            Number(2),
+            match.Groups[3].Success ? Number(3) : null,
             match.Groups[4].Success ? Number(4) : null,
-            match.Groups[5].Success ? Number(5) : null,
-            match.Groups[6].Success);
+            match.Groups[5].Success);
         return true;
     }
 

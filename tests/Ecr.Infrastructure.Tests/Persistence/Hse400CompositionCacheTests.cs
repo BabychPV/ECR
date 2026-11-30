@@ -339,14 +339,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         bool approvedOnly = false)
     {
         await using var db = counter is null ? sql.CreateContext() : sql.CreateContext(counter);
-        var loader = new Hse400CompositionSnapshotLoader(
-            Substitute.For<IRegistrySnapshotLoader>(),
-            db,
-            results ?? EmptyResults(),
-            enabled: true,
-            registryCode: "PERF11_UNUSED",
-            templateCode: s.TemplateCode,
-            cache: cache);
+        var loader = new Hse400CompositionReader(db, results ?? EmptyResults(), s.TemplateCode, cache);
         return await loader.ReadDocumentsAsync(approvedOnly, CancellationToken.None);
     }
 
