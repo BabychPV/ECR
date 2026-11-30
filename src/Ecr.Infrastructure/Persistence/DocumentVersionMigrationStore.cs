@@ -2780,6 +2780,16 @@ public sealed partial class DocumentVersionMigrationStore(
         JOIN   @instances i ON i.PeriodKey = ti.PeriodKey AND i.Id = ti.Id
         JOIN   @tableMap m  ON m.o = ti.TableDefId
         WHERE  ti.PeriodKey IN (SELECT PeriodKey FROM @periods);
+
+        -- ✎ R3 F2 AC-16: current calculation issues (keyed by TableDefId) follow their instances to the target table.
+        -- Without this the next run of an approved (not recalculated, B79) sheet could not carry them over and they vanished.
+        UPDATE i
+        SET    i.TableDefId = m.n
+        FROM   calc.CalculationIssue i
+        JOIN   @docs d      ON d.Id = i.DocumentId
+        JOIN   @tableMap m  ON m.o = i.TableDefId
+        WHERE  i.PeriodKey IN (SELECT PeriodKey FROM @periods)
+          AND  m.o <> m.n;
         """;
 
     /// <summary>
