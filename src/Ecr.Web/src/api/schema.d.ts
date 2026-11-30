@@ -44610,6 +44610,7 @@ export interface components {
         RequiredInputsDto: {
             /** @description Комірки (рядки за порядком на екрані, до int GetRequiredInputsHandler.MaxCells). */
             cells: components["schemas"]["RequiredInputCellDto"][];
+            exclusionColumns?: string[];
             /**
              * Format: int64
              * @description Екземпляр.
@@ -48327,6 +48328,8 @@ export interface components {
             isReadOnly: boolean;
             /** @description Колонка обов'язкова. */
             isRequired: boolean;
+            /** Format: int32 */
+            lookupRegistryDefId?: null | number;
             /**
              * Format: uint8
              * @description ✎ D-474: місяць 1..12 місячної колонки; `null` — не місячна. Разом з IsMonthColumn

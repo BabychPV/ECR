@@ -25843,6 +25843,12 @@
             },
             "type": "array"
           },
+          "exclusionColumns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "tableInstanceId": {
             "description": "Екземпляр.",
             "format": "int64",
@@ -34066,6 +34072,13 @@
           "isRequired": {
             "description": "Колонка обов'язкова.",
             "type": "boolean"
+          },
+          "lookupRegistryDefId": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "monthNumber": {
             "description": "✎ D-474: місяць 1..12 місячної колонки; `null` — не місячна. Разом з IsMonthColumn\n            дає інструментам (tools/land/Add-LandMonthGroups.ps1) прив'язки всієї версії одним запитом замість запиту на колонку.",
