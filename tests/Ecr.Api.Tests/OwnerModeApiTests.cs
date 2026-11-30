@@ -171,10 +171,10 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         // Надіслати → відкликати → надіслати.
         var filled = await JsonAsync(await executor.PostAsync(Action(s, id, "fill"), null).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
         Assert.Equal("Filled", filled.GetProperty("status").GetString());
-        Assert.Equal(1, await AwaitingAsync(owner, app).ConfigureAwait(true));
-        Assert.Equal(1, await AwaitingAsync(supervisor, app).ConfigureAwait(true));
-        Assert.Equal(0, await AwaitingAsync(other, app).ConfigureAwait(true));
-        Assert.Equal(0, await AwaitingAsync(executor, app).ConfigureAwait(true));
+        Assert.Equal(1, await AwaitingAsync(owner, s, app).ConfigureAwait(true));
+        Assert.Equal(1, await AwaitingAsync(supervisor, s, app).ConfigureAwait(true));
+        Assert.Equal(0, await AwaitingAsync(other, s, app).ConfigureAwait(true));
+        Assert.Equal(0, await AwaitingAsync(executor, s, app).ConfigureAwait(true));
 
         Assert.Equal(HttpStatusCode.NotFound, (await owner.PostAsync(Action(s, id, "recall"), null).ConfigureAwait(true)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync(Action(s, id, "recall"), null).ConfigureAwait(true)).StatusCode);
@@ -182,7 +182,7 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         Assert.Equal("Assigned", recalled.GetProperty("status").GetString());
         Assert.Equal(HttpStatusCode.OK, (await executor.PostAsync(Action(s, id, "recall"), null).ConfigureAwait(true)).StatusCode);
         Assert.Single(await EventsAsync("EditAssignmentRecalled", s).ConfigureAwait(true));
-        Assert.Equal(0, await AwaitingAsync(owner, app).ConfigureAwait(true));
+        Assert.Equal(0, await AwaitingAsync(owner, s, app).ConfigureAwait(true));
 
         filled = await JsonAsync(await executor.PostAsync(Action(s, id, "fill"), null).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
         var version = filled.GetProperty("version").GetString();
@@ -224,8 +224,8 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         var id = created.GetProperty("id").GetInt64();
         Assert.Equal(HttpStatusCode.OK, (await supervisor.PostAsync(Action(s, id, "fill"), null).ConfigureAwait(true)).StatusCode);
 
-        Assert.Equal(0, await AwaitingAsync(supervisor, app).ConfigureAwait(true));
-        Assert.Equal(1, await AwaitingAsync(owner, app).ConfigureAwait(true));
+        Assert.Equal(0, await AwaitingAsync(supervisor, s, app).ConfigureAwait(true));
+        Assert.Equal(1, await AwaitingAsync(owner, s, app).ConfigureAwait(true));
     }
 
     [Fact]
@@ -307,12 +307,13 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         return [.. me.GetProperty("ownsDocumentsIn").EnumerateArray().Select(x => x.GetInt32())];
     }
 
-    private static async Task<int> AwaitingAsync(HttpClient client, EcrApiFactory app)
+    private static async Task<int> AwaitingAsync(HttpClient client, Scenario s, EcrApiFactory app)
     {
         var mine = await JsonAsync(
             await client.GetAsync(new Uri("/api/v1/me/edit-assignments", UriKind.Relative)).ConfigureAwait(false), HttpStatusCode.OK, app)
             .ConfigureAwait(false);
-        return mine.GetProperty("awaitingMyValidation").GetArrayLength();
+        // База спільна для класу: суперкористувач без гранта бачить чергу ВСІХ проєктів режиму власника, тож рахуємо свій документ.
+        return mine.GetProperty("awaitingMyValidation").EnumerateArray().Count(a => a.GetProperty("documentId").GetInt64() == s.DocumentId);
     }
 
     private static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode status, EcrApiFactory app)

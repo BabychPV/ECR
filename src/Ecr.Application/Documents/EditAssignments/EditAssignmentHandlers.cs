@@ -1294,7 +1294,7 @@ public sealed class ListMyEditAssignmentsHandler(
     IEditAssignmentManagementStore store,
     IAccessDecisionService access,
     Common.ICurrentUser currentUser,
-    IClock clock)
+    Domain.Abstractions.IClock clock)
 {
     /// <summary>Повертає мої передачі; <paramref name="role"/> — <c>assignee</c> | <c>owner</c> | порожньо (обидва).</summary>
     public async Task<MyEditAssignmentsDto> HandleAsync(string? role, long? documentId, CancellationToken ct)

@@ -252,7 +252,7 @@ public sealed class OwnerModeListsTests
         // Заборона проєкту сильніша; Legacy — як було (простроченої без доступу немає).
         _access.BuildProfileAsync(Me, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = Me, OwnerScopedProjects = OwnerScoped }
-                .Grant(ResourceKind.Project, Project, GrantLevel.Deny).Build());
+                .Deny(ResourceKind.Project, Project).Build());
         Assert.Empty((await handler.HandleAsync("assignee", null, default)).AssignedToMe);
         _access.BuildProfileAsync(Me, Arg.Any<CancellationToken>()).Returns(new AccessBuilder { UserId = Me }.Build());
         Assert.Empty((await handler.HandleAsync("assignee", null, default)).AssignedToMe);

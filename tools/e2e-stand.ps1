@@ -654,6 +654,8 @@ try {
             # ✎ P-1129-ACCESS: режим власника — e2e-admin бачить і погоджує всі документи проєкту з режимом власника
             # (у Legacy-проєкті права нічого не змінюють). Лише тестова роль стенда.
             'Document.ViewAll', 'Document.ApproveAny',
+            # ✎ P-1130-ADMIN-ALL (AC-44): e2e-admin — адміністратор документів (ownerScopedAccess.spec: видає й знімає передачі, погоджує).
+            'Document.AdministerAll',
             # ✎ D-NEW: сторінка «Склад газу» — e2e UI-lane (потік, версії, видалення). Лише тестова роль стенда.
             'GasComposition.View', 'GasComposition.Edit',
             # ✎ 25.11: видалення проєкту з даними — e2e projectPurge.spec (проєкт-жертва створюється тестом). Лише тестова роль.

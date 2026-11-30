@@ -1323,7 +1323,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         => await db.Projects.AsNoTracking()
             .Where(p => p.PeriodStart.Year != p.PeriodEnd.Year
                         && (db.ProjectTemplates.Any(t => t.ProjectId == p.Id && t.TemplateId == templateId)
-                            || db.TemplateVersions.Any(v => v.Id == p.TemplateVersionId && v.TemplateId == templateId)))
+                            || db.Documents.Any(d => d.ProjectId == p.Id && d.TemplateId == templateId)))
             .OrderBy(p => p.Id)
             .Select(p => p.Id)
             .Take(MaxDuplicateDocuments)
