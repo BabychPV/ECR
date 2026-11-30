@@ -29,8 +29,21 @@ namespace Ecr.Api.Tests;
 /// (<c>group.All(...)</c> → <c>true</c>) → червоніє «незатверджений Land не вимагає підтвердження».
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SourceImpactApiTests(SqlServerFixture sql)
+public sealed class SourceImpactApiTests(SqlServerFixture sql) : IAsyncLifetime
 {
+    private readonly List<int> ownerScoped = [];
+
+    /// <inheritdoc />
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>Режим власника — ознака всієї бази (перелік проєктів у кожному профілі): прибрати за собою.</summary>
+    public async Task DisposeAsync()
+    {
+        await using var db = sql.CreateContext();
+        await db.Projects.Where(x => ownerScoped.Contains(x.Id))
+            .ExecuteUpdateAsync(x => x.SetProperty(y => y.DocumentAccessMode, default(DocumentAccessMode))).ConfigureAwait(false);
+    }
+
     private const string Password = "Api-Source-Impact-2026!";
     private const int March = ImpactWorld.March;
     private static readonly DateTime T0 = new(2026, 11, 18, 8, 0, 0, DateTimeKind.Utc);
@@ -816,6 +829,7 @@ public sealed class SourceImpactApiTests(SqlServerFixture sql)
         if (landVisible != sourceVisible)
         {
             // Джерело й споживач — в одному проєкті: видно лише власний документ (режим власника), а не «свій проєкт».
+            ownerScoped.Add(world.Land.ProjectId);
             await ctx.Projects.Where(x => x.Id == world.Land.ProjectId)
                 .ExecuteUpdateAsync(x => x.SetProperty(y => y.DocumentAccessMode, DocumentAccessMode.OwnerScoped)).ConfigureAwait(false);
             await ctx.Documents.Where(x => x.Id == (landVisible ? world.Land.DocumentId : world.Source.DocumentId))
@@ -942,6 +956,10 @@ internal static class ImpactWorld
             .ConfigureAwait(false);
         var code = await db.Templates.Where(x => x.Id == source.TemplateId).Select(x => x.Code).SingleAsync().ConfigureAwait(false);
         await DependencyGraphTestKit.MakeConsumerAsync(db, land, code).ConfigureAwait(false);
+
+        // Склад документа (читач з обмеженнями — режим власника — перевіряє аркуш за ним).
+        db.DocumentSheets.Add(new DocumentSheet(source.DocumentId, source.SheetDefId));
+        await db.SaveChangesAsync().ConfigureAwait(false);
 
         // Кожен проєкт читає свій документ: споживач — у проєкті джерела.
         await DependencyGraphTestKit.MoveDocumentAsync(db, land.DocumentId, source.ProjectId).ConfigureAwait(false);
