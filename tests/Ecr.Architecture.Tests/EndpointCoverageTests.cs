@@ -1402,11 +1402,6 @@ public sealed partial class EndpointCoverageTests
         // Викликається клієнтом опосередковано, всередині форми входу.
         "POST /api/v1/login/windows",
 
-        // ✎ R3 row-active-condition F2 (AC-1): правило таблиці «Rows excluded when» — серверна порція (модель, міграція,
-        // контракт) окремим пушем за рішенням координатора; редактор у конструкторі шаблону — крок 2 F2 (AC-1 UI).
-        // ⚠ Звільнення тимчасове: прибрати в тому ж коміті, що додає виклик у `features/templates`.
-        "PUT /api/v1/template-versions/{p}/sheets/{p}/tables/{p}/row-exclusion",
-
         // ✎ 2026-11-07 Period clarity (п. c): старий маршрут закріплення поточного періоду — застарілий (`[Obsolete]`
         // на сервері, лишається для старого клієнта); інтерфейс кличе `…/settings/current-period` (налаштування проєкту,
         // `features/projects/CurrentPeriodSetting.tsx`). Прибрати разом із маршрутом.

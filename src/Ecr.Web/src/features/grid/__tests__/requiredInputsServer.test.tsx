@@ -96,6 +96,15 @@ describe('required-inputs сервера', () => {
     expect(client.getQueryState(requiredInputsKey(1, 7))?.isInvalidated).toBe(true);
   });
 
+  it('R3 F2 AC-5: збережено колонку статусу (Running ↔ Inactive) — перелік перечитується, навіть якщо рядка в ньому не було', () => {
+    const client = new QueryClient();
+    client.setQueryData(requiredInputsKey(1, 7), { tableInstanceId: 7, total: 0, truncated: false, cells: [], exclusionColumns: ['Land_Status'] });
+    refreshRequiredInputsAfterSave(client, 1, 7, ['r9'], ['Volume']);
+    expect(client.getQueryState(requiredInputsKey(1, 7))?.isInvalidated).toBe(false);
+    refreshRequiredInputsAfterSave(client, 1, 7, ['r9'], ['Land_Status']);
+    expect(client.getQueryState(requiredInputsKey(1, 7))?.isInvalidated).toBe(true);
+  });
+
   it('відмова подання через порожні входи — розпізнана (ECR-SUB-4221 validationBlocked, ECR-CALC-0437); інші — ні', () => {
     const refusal = (code: string, messageKey: string): EcrApiError =>
       new EcrApiError({ status: 422, title: 't', errorCode: code, extensions2: { messageKey } } as never);
