@@ -6955,7 +6955,9 @@ export interface paths {
          */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    confirmLostData?: boolean;
+                };
                 header?: never;
                 path: {
                     id: number;
@@ -35971,6 +35973,7 @@ export interface components {
              *     `ECR-PRD-4224`.
              */
             customPeriodCount?: null | number;
+            documentAccessMode?: null | components["schemas"]["DocumentAccessMode"];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -36578,6 +36581,7 @@ export interface components {
         };
         /**
          * @description ✎ P-1129-ACCESS: режим доступу до документів проєкту (`doc.Project.DocumentAccessMode`).
+         * @default Legacy
          * @enum {unknown}
          */
         DocumentAccessMode: "Legacy" | "OwnerScoped";
@@ -37049,6 +37053,9 @@ export interface components {
         DocumentStatus: "Draft" | "Submitted" | "Approved" | "Rejected";
         /** @description Документ у переліку. */
         DocumentSummary: {
+            /** @description ✎ P-1130-ADMIN-ALL (AC-44, AC-45): читач — адміністратор документів, якого тут не обмежують ні власник, ні закритий період,
+             *     ні заборона; клієнт показує йому всі дії. Симуляція — `false`. Лише картка. */
+            administersAll?: null | boolean;
             /** @description К6: «хто затвердив» — відображуване ім'я (`D-86`) того, хто останнім затвердив аркуш документа
              *     (остання подія `Approve`/`ApproveStep` журналу, інакше `ApprovalState.ApprovedByUserId`);
              *     `null` — затвердження ще не було. Це те саме розкриття, що й `GET /workflow/history`; складу
@@ -40805,10 +40812,20 @@ export interface components {
             /** @description Бізнес-ключ документа. */
             documentKey: string;
             /**
+             * Format: date-time
+             * @description ✎ P-1129-ACCESS (AC-12): строк дії (UTC); `null` — безстроково.
+             */
+            expiresAt?: null | string;
+            /**
              * Format: int32
              * @description Скільки заповнили.
              */
             filledCount: number;
+            /**
+             * @description ✎ Строк минув, а роботу не надіслано (режим власника): передача вже не відкриває документ.
+             * @default false
+             */
+            isOverdue: boolean;
             /** @description Інструкція власника. */
             note: null | string;
             /**
@@ -43273,11 +43290,14 @@ export interface components {
              * @description Поточний період — підказка UI, не правило доступу (D-77).
              */
             currentPeriodId: null | number;
+            /** @description ✎ P-1129-ACCESS: режим доступу до документів проєкту. */
+            documentAccessMode?: components["schemas"]["DocumentAccessMode"];
             /**
              * Format: int32
              * @description ✎ UAT 08.11 (P2 живого проходу): скільки документів у проєкті — діалог «Recalculate the whole project?» називає
              *     область числом («92 documents»), а не «Every document of every period». Перерахунок проєкту однаково йде по всіх
              *     документах проєкту, тож число — та сама область, яку запускає людина з цим проєктом у переліку.
+             *     ✎ P-1129-ACCESS: читачеві, що в режимі власника бачить лише власні документи, — кількість ВЛАСНИХ.
              * @default 0
              */
             documentCount: number;
@@ -43314,6 +43334,12 @@ export interface components {
             isPrimary: boolean;
             /** @description Розкладка чинної версії. */
             layout: string;
+            /**
+             * Format: int32
+             * @description ✎ P-1129-ACCESS (AC-7): ліміт документів шаблону в проєкті; `null` — без ліміту. `DocumentCount` читача, що
+             *     бачить лише власні документи, — кількість ВЛАСНИХ, тож «ліміт вичерпано» остаточно каже сервер (409).
+             */
+            maxDocumentsPerProject?: null | number;
             /**
              * Format: int32
              * @description Рядок `doc.ProjectTemplate`.

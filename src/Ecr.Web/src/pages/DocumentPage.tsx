@@ -808,6 +808,7 @@ export function DocumentPage(): JSX.Element {
     projectStatus: (summary.data ?? baseSummary.data)?.projectStatus,
     periodState: periodReopen.periodState,
     sheetState: state,
+    administersAll: summary.data?.administersAll,
   });
 
   /*

@@ -5,7 +5,7 @@ import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DocumentPage } from '@/pages/DocumentPage';
-import { documentLockOf } from '@/features/documents/documentLock';
+import { documentLockOf, locksDataActions } from '@/features/documents/documentLock';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { testTheme } from '@/test/render';
 
@@ -156,6 +156,16 @@ describe('documentLockOf — одна причина, від ширшої до �
     expect(documentLockOf({ projectStatus: 'Active', periodState: 'Open', sheetState: 'Submitted' })).toBe('sheetSubmitted');
     expect(documentLockOf({ projectStatus: 'Active', periodState: 'Grace', sheetState: 'Approved' })).toBe('sheetApproved');
     expect(documentLockOf({ projectStatus: 'Active', periodState: 'Grace', sheetState: 'Draft' })).toBeNull();
+
+    // ✎ P-1130-ADMIN-ALL: адміністратора документів закритий період не спиняє — лише довідка; архів і «ще не відкрито» — так.
+    const admin = { projectStatus: 'Active', periodState: 'Closed', administersAll: true } as const;
+    expect(documentLockOf({ ...admin, sheetState: 'Draft' })).toBe('periodClosedAdmin');
+    expect(documentLockOf({ ...admin, sheetState: 'Submitted' })).toBe('sheetSubmitted');
+    expect(documentLockOf({ ...admin, projectStatus: 'Archived', sheetState: 'Draft' })).toBe('projectArchived');
+    expect(documentLockOf({ ...admin, periodState: 'Scheduled', sheetState: 'Draft' })).toBe('periodNotOpen');
+    expect(documentLockOf({ ...admin, periodState: 'Open', sheetState: 'Draft' })).toBeNull();
+    expect(documentLockOf({ ...admin, administersAll: false, sheetState: 'Draft' })).toBe('periodClosed');
+    expect(locksDataActions('periodClosedAdmin')).toBe(false);
 
     // ⚠ Невідоме — не причина: закрити дії через невідомість означало б
     // ховати їх на кожному відкритті, доки не приїхав запит.

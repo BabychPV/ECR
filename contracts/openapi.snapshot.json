@@ -6659,6 +6659,17 @@
               "integer"
             ]
           },
+          "documentAccessMode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentAccessMode",
+                "description": "✎ AC-35: режим доступу до документів; типово режим власника. Явний `Legacy` потребує `Security.ManageRoles`."
+              }
+            ]
+          },
           "nameL10n": {
             "additionalProperties": {
               "type": "string"
@@ -8037,6 +8048,7 @@
         "type": "object"
       },
       "DocumentAccessMode": {
+        "default": "Legacy",
         "description": "✎ P-1129-ACCESS: режим доступу до документів проєкту (`doc.Project.DocumentAccessMode`).",
         "enum": [
           "Legacy",
@@ -8905,6 +8917,13 @@
       "DocumentSummary": {
         "description": "Документ у переліку.",
         "properties": {
+          "administersAll": {
+            "description": "✎ P-1130-ADMIN-ALL (AC-44, AC-45): читач — адміністратор документів, якого тут не обмежують ні власник, ні закритий період,\nні заборона; клієнт показує йому всі дії. Симуляція — `false`. Лише картка.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "approverDisplayName": {
             "description": "К6: «хто затвердив» — відображуване ім'я (`D-86`) того, хто останнім затвердив аркуш документа\n(остання подія `Approve`/`ApproveStep` журналу, інакше `ApprovalState.ApprovedByUserId`);\n`null` — затвердження ще не було. Це те саме розкриття, що й `GET /workflow/history`; складу\nролі кроку («хто може») не розкриває. ⛔ Для звуженого читача — `null` (`DocumentSheetVisibility.For`), як і автор.",
             "type": [
@@ -16716,10 +16735,23 @@
             "description": "Бізнес-ключ документа.",
             "type": "string"
           },
+          "expiresAt": {
+            "description": "✎ P-1129-ACCESS (AC-12): строк дії (UTC); `null` — безстроково.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "filledCount": {
             "description": "Скільки заповнили.",
             "format": "int32",
             "type": "integer"
+          },
+          "isOverdue": {
+            "default": false,
+            "description": "✎ Строк минув, а роботу не надіслано (режим власника): передача вже не відкриває документ.",
+            "type": "boolean"
           },
           "note": {
             "description": "Інструкція власника.",
@@ -22102,9 +22134,13 @@
               "integer"
             ]
           },
+          "documentAccessMode": {
+            "$ref": "#/components/schemas/DocumentAccessMode",
+            "description": "✎ P-1129-ACCESS: режим доступу до документів проєкту."
+          },
           "documentCount": {
             "default": 0,
-            "description": "✎ UAT 08.11 (P2 живого проходу): скільки документів у проєкті — діалог «Recalculate the whole project?» називає\nобласть числом («92 documents»), а не «Every document of every period». Перерахунок проєкту однаково йде по всіх\nдокументах проєкту, тож число — та сама область, яку запускає людина з цим проєктом у переліку.",
+            "description": "✎ UAT 08.11 (P2 живого проходу): скільки документів у проєкті — діалог «Recalculate the whole project?» називає\nобласть числом («92 documents»), а не «Every document of every period». Перерахунок проєкту однаково йде по всіх\nдокументах проєкту, тож число — та сама область, яку запускає людина з цим проєктом у переліку.\n✎ P-1129-ACCESS: читачеві, що в режимі власника бачить лише власні документи, — кількість ВЛАСНИХ.",
             "format": "int32",
             "type": "integer"
           },
@@ -22162,6 +22198,14 @@
           "layout": {
             "description": "Розкладка чинної версії.",
             "type": "string"
+          },
+          "maxDocumentsPerProject": {
+            "description": "✎ P-1129-ACCESS (AC-7): ліміт документів шаблону в проєкті; `null` — без ліміту. `DocumentCount` читача, що\nбачить лише власні документи, — кількість ВЛАСНИХ, тож «ліміт вичерпано» остаточно каже сервер (409).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "projectTemplateId": {
             "description": "Рядок `doc.ProjectTemplate`.",
@@ -47507,6 +47551,14 @@
               "format": "int64",
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirmLostData",
+            "schema": {
+              "default": false,
+              "type": "boolean"
             }
           }
         ],

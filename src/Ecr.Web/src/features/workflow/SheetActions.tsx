@@ -1322,8 +1322,13 @@ export function useSheetActions({
   ]);
 
   // ✎ P-1129-ACCESS: режим власника — роль у ЧУЖОМУ документі прав не дає (`myAccess` картки — рішення сервера).
+  // ✎ P-1130-ADMIN-ALL: адміністратор документів (рішення картки) — Manage скрізь; звуження на аркуш його не знижує.
   const grant =
-    summary !== undefined && !roleGrantsApply(summary) ? 'None' : effectiveGrant(me, summary?.projectId ?? null, sheetDefId);
+    summary?.administersAll === true
+      ? 'Manage'
+      : summary !== undefined && !roleGrantsApply(summary)
+        ? 'None'
+        : effectiveGrant(me, summary?.projectId ?? null, sheetDefId);
 
   /**
    * ✎ B139 (B75): версія шаблону «без подання й затвердження» (`DocumentSummary.workflowMode = 'None'`) — подання,
@@ -1355,7 +1360,7 @@ export function useSheetActions({
     !me.isSimulation &&
     // ✎ P-1129-ACCESS: режим власника — затверджує власник чи суперкористувач, без порога Approve й маршруту; заборона
     // аркуша (Deny) сильніша й тут.
-    (action !== 'submit' && summary?.documentAccessMode === 'OwnerScoped'
+    (action !== 'submit' && summary?.documentAccessMode === 'OwnerScoped' && summary.administersAll !== true
       ? summary.canApproveSheets === true &&
         ![`Project:${String(summary.projectId)}`, `Sheet:${String(sheetDefId)}`].some((scope) => (me.denies ?? []).includes(scope))
       : meetsGrant(grant, action === 'submit' ? 'Write' : RequiredGrant[action]));
@@ -1574,7 +1579,10 @@ export function useSheetActions({
     ? reopenMonthKey !== null && notSimulating
     : anchorMode &&
       isAllowed('reopen', state) &&
-      can(me, 'Document.Reopen') &&
+      // ✎ P-1129-ACCESS (AC-38): у режимі власника ВЛАСНИК повертає поданий аркуш і без права (затверджений — лише з правом).
+      (can(me, 'Document.Reopen') ||
+        summary?.administersAll === true ||
+        (summary?.documentAccessMode === 'OwnerScoped' && summary.myAccess === 'Owner' && state === 'Submitted')) &&
       (editsDeferToServer(state) ? mayDecide : mayWorkflow('approve'));
 
   /*

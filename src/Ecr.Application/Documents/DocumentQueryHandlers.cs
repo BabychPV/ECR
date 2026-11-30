@@ -863,6 +863,7 @@ public sealed class GetDocumentHandler(
                       || profile.ApprovesAnyIn(document.ProjectId)),
             CanDelete = !document.ProjectIsReadOnly
                 && MayDelete(profile, document.ProjectId, document.OwnerUserId),
+            AdministersAll = !profile.IsSimulation && profile.AdministersAll(document.ProjectId),
         };
 
         // ✎ B143 (D-538): «можна блокувати рядки» — лише картка з періодом (решта споживачів обробника не платять). Документ

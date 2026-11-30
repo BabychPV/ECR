@@ -188,6 +188,10 @@ namespace Ecr.Application.Ports;
 /// ✎ P-1129-ACCESS: чи показувати «Видалити» — рішення СЕРВЕРА за правом (власник з <c>Document.Create</c> чи носій
 /// <c>Document.Delete</c>); стан документа перевіряє сама дія. Лише картка.
 /// </param>
+/// <param name="AdministersAll">
+/// ✎ P-1130-ADMIN-ALL (AC-44, AC-45): читач — адміністратор документів, якого тут не обмежують ні власник, ні закритий період,
+/// ні заборона; клієнт показує йому всі дії. Симуляція — <c>false</c>. Лише картка.
+/// </param>
 public sealed record DocumentSummary(
     long Id,
     int ProjectId,
@@ -228,7 +232,8 @@ public sealed record DocumentSummary(
     string? MyAccess = null,
     bool? CanReviewEditAccess = null,
     bool? CanApproveSheets = null,
-    bool? CanDelete = null);
+    bool? CanDelete = null,
+    bool? AdministersAll = null);
 
 /// <summary>
 /// ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа
