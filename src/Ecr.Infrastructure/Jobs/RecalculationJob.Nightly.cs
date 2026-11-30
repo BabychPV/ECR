@@ -499,7 +499,7 @@ public sealed partial class RecalculationJob
         var bindings = (await Persistence.SourceLinks
                 .LoadAsync(db, ct, [.. dependencies.Where(d => d.Direct).Select(d => d.SourceTemplateId).Distinct()])
                 .ConfigureAwait(false))
-            .Where(l => l.ReadFromDocument && wanted.Contains(l.EdgeKey))
+            .Where(l => wanted.Contains(l.EdgeKey))
             .ToList();
 
         var fromKey = ((context.Year - 1) * 100) + 1;
@@ -508,7 +508,7 @@ public sealed partial class RecalculationJob
         foreach (var binding in bindings)
         {
             // Лише пряме посилання — документи-джерела лише ПРОЄКТУ споживача (P-1130-HSE400-PROJ).
-            int? project = binding.BindingId is null ? context.ProjectId : null;
+            int? project = context.ProjectId;
             var documents = await (
                     from i in db.TableInstances.AsNoTracking()
                     where i.PeriodKeyValue >= fromKey && i.PeriodKeyValue <= toKey

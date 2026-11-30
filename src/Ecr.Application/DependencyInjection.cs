@@ -163,9 +163,9 @@ public static class DependencyInjection
         services.AddScoped<Templates.RenameTemplateHandler>();
         services.AddScoped<Templates.SetTemplateArchivedHandler>();
         services.AddScoped<Templates.SetTemplateDocumentPolicyHandler>(); // B151
-        services.AddScoped<Calculations.SourceBindings.ListDocumentSourceBindingsHandler>(); // B80 N1
-        services.AddScoped<Calculations.SourceBindings.SwitchDocumentSourceStateHandler>(); // B80 N1
-        services.AddScoped<Calculations.SourceBindings.SwitchDocumentSourceFlagsHandler>(); // B179 L5
+        services.AddScoped<Calculations.Sources.ListDocumentSourcesHandler>(); // P4
+        services.AddScoped<Calculations.Sources.SwitchDocumentSourceStateHandler>(); // B80 N1 → P4
+        services.AddScoped<Calculations.Sources.SwitchDocumentSourceFlagsHandler>(); // B179 L5 → P4
         services.AddScoped<DocumentDependencies.GetDependencyGraphHandler>(); // B179 L4
 
         services.AddScoped<Projects.ListProjectsHandler>();

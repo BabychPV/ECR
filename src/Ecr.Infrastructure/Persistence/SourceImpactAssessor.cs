@@ -19,7 +19,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// <para>
 /// Зв'язка діє, коли шаблон документа — її джерело, стан <c>ApprovedOnly</c> (правка — <c>Any</c>), читання з документа ввімкнено,
-/// аркуш містить таблиці зв'язки, а документ — той, який завантажувач обрав би за рік (<see cref="DocumentSourceBindingStore"/>).
+/// аркуш містить таблиці зв'язки, а документ — той, який завантажувач обрав би за рік (<see cref="DocumentSourceStore"/>).
 /// </para>
 /// <para>
 /// ✎ Залежні періоди — ТЕ САМЕ, що порахує каскад (людина бачила «змінила січень — перерахується ще 2 місяці»: оцінка брала всі
@@ -94,7 +94,7 @@ internal sealed partial class SourceImpactAssessor(
         // Правка комірки: залежні бачать джерело одразу лише за `any`; Approve/Reopen — за `approvedOnly`.
         var wantedState = change == SourceApprovalChange.Edited ? DocumentSourceState.Any : DocumentSourceState.ApprovedOnly;
         var bindings = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
-            .Where(l => l.SourceTemplateId == source.TemplateId && l.State == wantedState && l.ReadFromDocument)
+            .Where(l => l.SourceTemplateId == source.TemplateId && l.State == wantedState)
             .ToList();
         if (bindings.Count == 0)
         {
@@ -110,7 +110,7 @@ internal sealed partial class SourceImpactAssessor(
         var templateCodes = snapshot.Nodes
             .Where(n => n.Ref.Kind == DependencyNodeKind.Template)
             .ToDictionary(n => n.Ref.Id, n => n.Code);
-        var store = new DocumentSourceBindingStore(db, graph);
+        var store = new DocumentSourceStore(db, graph);
         var impact = new RegistryImpactStore(db);
         var consumers = new List<SourceImpactConsumer>();
         var policies = new List<(DocumentSourcePolicy Policy, bool HasApproved)>();
@@ -126,7 +126,7 @@ internal sealed partial class SourceImpactAssessor(
             // Споживачі читають лише документ, який обрав би завантажувач; інший документ того ж шаблону їх не зачіпає.
             // ✎ hse400-direct-ref P2: пряме посилання — вибір у проєкті джерела (споживачі читають документ свого проєкту).
             var chosen = await store
-                .ChosenSourceDocumentAsync(tableIds, year, ct, binding.BindingId is null ? source.ProjectId : null)
+                .ChosenSourceDocumentAsync(tableIds, year, ct, source.ProjectId)
                 .ConfigureAwait(false);
             if (chosen?.DocumentId != documentId)
             {
@@ -158,7 +158,7 @@ internal sealed partial class SourceImpactAssessor(
 
             // ⚠ Контракт оцінки впливу — зв'язка (id, код): без зв'язки — 0 і код шаблону-джерела (пряме посилання).
             var found = await ConsumersAsync(
-                    binding.BindingId ?? 0, binding.Code, binding.RecalculateDependents, targets, templateCodes, withPlan, ct)
+                    binding.SourceTemplateId, binding.Code, binding.RecalculateDependents, targets, templateCodes, withPlan, ct)
                 .ConfigureAwait(false);
             consumers.AddRange(found);
             // D-554: політика захищає затверджені дані — вмикає її період, де затверджений ХОЧ ОДИН аркуш (він не перерахується й застаріє).

@@ -73,7 +73,7 @@ public sealed class ChangedPeriodsDictionary : Dictionary<long, int[]>
 /// лише <see cref="FormulaRecalculationJob"/>), без ключа; аварійний вимикач — лише біт зв'язки.
 /// </para>
 /// <para>
-/// ⛔ Злиття: ціль <see cref="RegistryImpactRecalculationTarget.ForSourceChange"/> — сплеск правок одного місяця, поки
+/// ⛔ Злиття: ціль <see cref="RegistryImpactRecalculationTarget.ForDirectSourceChange"/> — сплеск правок одного місяця, поки
 /// задача чекає, дає ОДНУ задачу; виконувана не переривається (нова — позаду неї).
 /// </para>
 /// <para>
@@ -87,7 +87,7 @@ public sealed class ChangedPeriodsDictionary : Dictionary<long, int[]>
 /// </para>
 /// <para>
 /// ✎ B179 L2b (рішення людини Q1: «тригер на кожну правку джерела»): правка комірки дає лише задачу формул, а споживачі
-/// (Land) читають і РЕЗУЛЬТАТИ МЕТОДОЛОГІЙ джерела (рядки складу <c>F_&lt;X&gt;</c>, <c>Hse400CompositionSnapshotLoader</c>).
+/// (Land) читають і РЕЗУЛЬТАТИ МЕТОДОЛОГІЙ джерела (рядки складу <c>F_&lt;X&gt;</c>, <c>Hse400CompositionReader</c>).
 /// Тому для правки (<see cref="OnCellsEditedAsync"/>) за тими самими воротами хук ставить ВЛАСНИЙ перерахунок
 /// документа-джерела за період (<see cref="ICalculationTrigger.RequestAsync(long, PeriodKey, CancellationToken)"/>: злита ціль <c>doc{id}-p{період}-auto</c>
 /// — 50 правок місяця дають одну задачу; затверджений/закритий період — відмова), а не батьківську задачу споживачів:
@@ -101,7 +101,6 @@ public sealed partial class SourceDocumentChangeHook(
     IBackgroundJobScheduler jobs,
     // B179 L2b: у DI завжди є; без нього (ручна збірка в тестах L2) правка поводиться як у L2 — одразу батьківська задача.
     ICalculationTrigger? sourceRecalculation = null,
-    IDocumentSourceFlagOverrides? overrides = null,
     ILogger<SourceDocumentChangeHook>? logger = null,
     // B179 L2 (perf): у DI завжди є (singleton); без нього (ручна збірка в тестах) ворота читаються з бази щоразу.
     SourceBindingGateCache? gateCache = null) : IRecalculationCompletionHook, IOwnRecalculationClaims
@@ -147,8 +146,8 @@ public sealed partial class SourceDocumentChangeHook(
                 gate = await gateCache.ReloadAsync(db, ct).ConfigureAwait(false);
             }
 
-            // ✎ hse400-direct-ref P2: джерело — шаблон (зв'язка B80 до P4 і пряме посилання DOCVALUE).
-            var links = gate.Links.Where(l => l.Reads(overrides?.ReadFromDocument)).ToList();
+            // ✎ hse400-direct-ref P2: джерело — шаблон (пряме посилання DOCVALUE).
+            var links = gate.Links;
             if (links.Count == 0)
             {
                 return;
@@ -246,7 +245,7 @@ public sealed partial class SourceDocumentChangeHook(
                 {
                     foreach (var month in months)
                     {
-                        targets.Add((link.EdgeKey, f.PeriodKeyValue / 100, month, link.BindingId is null ? f.ProjectId : 0));
+                        targets.Add((link.EdgeKey, f.PeriodKeyValue / 100, month, f.ProjectId));
                     }
                 }
             }
