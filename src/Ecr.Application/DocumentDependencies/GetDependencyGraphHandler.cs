@@ -16,7 +16,7 @@ public sealed record DependencyNodeDto(string Kind, int Id, string Code);
 /// <summary>Доказ ребра: звідки відомо.</summary>
 /// <param name="Source">
 /// <c>formulaDependency</c>, <c>ast</c>, <c>lookupColumn</c>, <c>registryUse</c>, <c>calculationBinding</c>,
-/// <c>sourceBinding</c>, <c>registryRule</c>, <c>methodologyDependency</c>.
+/// <c>registryRule</c>, <c>methodologyDependency</c>.
 /// </param>
 /// <param name="Id">Id формули / версії методології / прив'язки / правила.</param>
 /// <param name="VersionId">Версія шаблону (для формул шаблону); інакше <c>null</c>.</param>
@@ -189,7 +189,6 @@ public sealed class GetDependencyGraphHandler(
     private static string EdgeKind(DependencyEdgeKind kind)
         => kind switch
         {
-            DependencyEdgeKind.Fills => "fills",
             DependencyEdgeKind.TemplateFormula => "templateFormula",
             DependencyEdgeKind.Methodology => "methodology",
             DependencyEdgeKind.WritesInto => "writesInto",

@@ -15,8 +15,10 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
-/// B179 L2: світ «шаблон-джерело наповнює довідник → шаблон-споживач читає його формулою» на справжньому SQL, періоди
-/// 2099xx, власні коди на кожен тест (робоча зв'язка HSE400 і чужі дані не зачіпаються).
+/// B179 L2 → P4: світ «шаблон-джерело → шаблон-споживач читає його документ (<c>DOCVALUE</c>)» на справжньому SQL, періоди
+/// 2099xx, власні шаблони на кожен тест (робоче джерело HSE400 і чужі дані не зачіпаються).
+/// Ланка — назва джерела, яку споживач пише у формулу ДО того, як відомий шаблон; <see cref="BindingAsync"/> підставляє
+/// справжній код і переводить споживачів у проєкт документа-джерела (кожен проєкт читає свій документ).
 /// </summary>
 /// <param name="sql">Фікстура.</param>
 internal sealed class SourceDependencyWorld(SqlServerFixture sql)
@@ -33,25 +35,26 @@ internal sealed class SourceDependencyWorld(SqlServerFixture sql)
     /// <param name="month">Місяць.</param>
     public static int Period(int month) => (Year * 100) + month;
 
-    /// <summary>Новий довідник; повертає (Id, код).</summary>
-    public async Task<(int Id, string Code)> RegistryAsync()
+    private readonly Dictionary<int, (string Code, List<TestDocument> Consumers, int? SourceTemplateId)> _links = [];
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, int> Projects = new();
+
+    /// <summary>Проєкт документа-джерела зв'язаної ланки (частина ключа цілі).</summary>
+    public static int ProjectOf(int sourceTemplateId) => Projects[sourceTemplateId];
+
+    /// <summary>Нова ланка джерела; повертає (номер, назва для формули).</summary>
+    public (int Id, string Code) Link()
     {
-        await using var db = sql.CreateContext();
-        var registry = new RegistryDef(
-            EcrCode.Create($"SD{_tag}{++_counter}"), Text("Source dependency"), isTemporal: false);
-        db.RegistryDefs.Add(registry);
-        await db.SaveChangesAsync();
-        return (registry.Id, registry.Code);
+        var id = ++_counter;
+        var code = $"SD{_tag}{id}";
+        _links[id] = (code, [], null);
+        return (id, code);
     }
 
     /// <summary>Документ (свій шаблон) з екземплярами за місяці <paramref name="months"/>; періоди відкриті.</summary>
     /// <param name="months">Місяці (перший — період будівника).</param>
-    /// <param name="registryCode">Довідник, який читає формула колонки 2 (за <c>[Period].Year, [Period].Sequence</c>); <c>null</c> — без формули.</param>
-    /// <param name="keys">
-    /// ✎ PERF-06: ключі <c>REGFIND</c> після коду довідника (типово <c>[Period].Year, [Period].Sequence</c> — обсяг «місяць»);
-    /// напр. <c>[Period].Year</c> — «рік», <c>[Period].Year, 5</c> — літеральний місяць 5.
-    /// </param>
-    public async Task<TestDocument> DocumentAsync(int[] months, string? registryCode = null, string keys = "[Period].Year, [Period].Sequence")
+    /// <param name="linkCode">Ланка джерела, яку читає формула колонки 2 (місяць періоду); <c>null</c> — без формули.</param>
+    public async Task<TestDocument> DocumentAsync(int[] months, string? linkCode = null)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(periodKey: Period(months[0]));
@@ -67,38 +70,125 @@ internal sealed class SourceDependencyWorld(SqlServerFixture sql)
             period.AdvanceTo(PeriodState.Open, Now);
         }
 
-        if (registryCode is not null)
+        if (linkCode is not null)
         {
             var formula = new FormulaDef(
-                document.TableDefId, FormulaScope.Column,
-                $"REGFIELD(REGFIND('{registryCode}', {keys}, 'S', 'I'), 'VALUE')",
+                document.TableDefId, FormulaScope.Column, $"DOCVALUE('{linkCode}', 'FG_Internal', 'Density20')",
                 ExpressionDialect.Template);
             formula.AssignColumn(document.ColumnDefIds[1]);
             db.FormulaDefs.Add(formula);
         }
 
         await db.SaveChangesAsync();
+        if (linkCode is not null)
+        {
+            var (id, link) = _links.Single(l => l.Value.Code == linkCode);
+            link.Consumers.Add(document);
+            if (link.SourceTemplateId is { } source)
+            {
+                document = await AttachAsync(source, linkCode, document);
+            }
+        }
+
         return document;
     }
 
-    /// <summary>Зв'язка «шаблон-джерело → довідник» у стані <paramref name="state"/> (біти 1/1); повертає Id.</summary>
-    public async Task<int> BindingAsync(int sourceTemplateId, int registryId, DocumentSourceState state = DocumentSourceState.Any)
+    /// <summary>
+    /// Ланка → шаблон-джерело у стані <paramref name="state"/>, перерахунок залежних увімкнено; споживачі ланки — у проєкт
+    /// документа-джерела. Повертає шаблон-джерело (ключ).
+    /// </summary>
+    public async Task<int> BindingAsync(int sourceTemplateId, int linkId, DocumentSourceState state = DocumentSourceState.Any)
     {
-        await using var db = sql.CreateContext();
-        var binding = new DocumentSourceBinding($"B179L2_{_tag}_{++_counter}", sourceTemplateId, registryId);
-        db.DocumentSourceBindings.Add(binding);
-        await db.SaveChangesAsync();
-        await db.DocumentSourceBindings.Where(b => b.Id == binding.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourceState, state));
-        return binding.Id;
+        var link = _links[linkId];
+        _links[linkId] = link with { SourceTemplateId = sourceTemplateId };
+        await MakeSourceAsync(sql, sourceTemplateId, state);
+        if (await ProjectAsync(sourceTemplateId) is { } project)
+        {
+            Projects[sourceTemplateId] = project;
+        }
+
+        foreach (var consumer in link.Consumers)
+        {
+            await AttachAsync(sourceTemplateId, link.Code, consumer);
+        }
+
+        return sourceTemplateId;
     }
 
-    /// <summary>Біт «перераховувати залежних» зв'язки.</summary>
-    public async Task SetRecalculateDependentsAsync(int bindingId, bool value)
+    /// <summary>Шаблон, як його бачить <c>DOCVALUE</c>: один документ на проєкт, таблиця-потік і налаштування джерела.</summary>
+    public static async Task MakeSourceAsync(SqlServerFixture sql, int templateId, DocumentSourceState state = DocumentSourceState.Any)
     {
         await using var db = sql.CreateContext();
-        await db.DocumentSourceBindings.Where(b => b.Id == bindingId)
-            .ExecuteUpdateAsync(s => s.SetProperty(b => b.RecalculateDependents, value));
+        await db.Templates.Where(x => x.Id == templateId).ExecuteUpdateAsync(x => x
+            .SetProperty(y => y.SingleDocumentPerProject, true)
+            .SetProperty(y => y.SourceState, state)
+            .SetProperty(y => y.SourceRecalculateDependents, true));
+        var tables = await (
+                from v in db.TemplateVersions
+                where v.TemplateId == templateId
+                join s in db.SheetDefs on v.Id equals s.TemplateVersionId
+                join d in db.TableDefs on s.Id equals d.SheetDefId
+                orderby d.Id
+                select new { d.Id, d.Code })
+            .ToListAsync();
+        if (tables.Count > 0 && !tables.Exists(t => t.Code.StartsWith("FG_", StringComparison.Ordinal)))
+        {
+            var first = tables[0].Id;
+            await db.TableDefs.Where(d => d.Id == first).ExecuteUpdateAsync(x => x.SetProperty(y => y.Code, "FG_Internal"));
+        }
+    }
+
+    /// <summary>Документ — у проєкт <paramref name="projectId"/> разом із його періодами, яких у проєкті ще немає.</summary>
+    public static async Task MoveAsync(SqlServerFixture sql, long documentId, int projectId)
+    {
+        await using var db = sql.CreateContext();
+        var old = await db.Documents.Where(d => d.Id == documentId).Select(d => d.ProjectId).SingleAsync();
+        if (old == projectId)
+        {
+            return;
+        }
+
+        await db.Documents.Where(d => d.Id == documentId).ExecuteUpdateAsync(x => x.SetProperty(d => d.ProjectId, projectId));
+        await db.Periods.Where(p => p.ProjectId == old && !db.Periods.Any(o => o.ProjectId == projectId && o.PeriodKeyValue == p.PeriodKeyValue))
+            .ExecuteUpdateAsync(x => x.SetProperty(p => p.ProjectId, projectId));
+    }
+
+    private async Task<TestDocument> AttachAsync(int sourceTemplateId, string code, TestDocument consumer)
+    {
+        await using var db = sql.CreateContext();
+        var templateCode = await db.Templates.Where(x => x.Id == sourceTemplateId).Select(x => x.Code).SingleAsync();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.FormulaDef SET Expression = REPLACE(Expression, {code}, {templateCode}) WHERE TableDefId = {consumer.TableDefId}");
+        if (await ProjectAsync(sourceTemplateId) is not { } target)
+        {
+            return consumer;
+        }
+
+        await MoveAsync(sql, consumer.DocumentId, target);
+        return consumer with { ProjectId = target };
+    }
+
+    private async Task<int?> ProjectAsync(int sourceTemplateId)
+    {
+        await using var db = sql.CreateContext();
+        return await (
+                from v in db.TemplateVersions
+                where v.TemplateId == sourceTemplateId
+                join s in db.SheetDefs on v.Id equals s.TemplateVersionId
+                join d in db.TableDefs on s.Id equals d.SheetDefId
+                join i in db.TableInstances on d.Id equals i.TableDefId
+                join doc in db.Documents on i.DocumentId equals doc.Id
+                orderby doc.Id descending
+                select (int?)doc.ProjectId)
+            .FirstOrDefaultAsync();
+    }
+
+    /// <summary>Біт «перераховувати залежних» джерела.</summary>
+    public async Task SetRecalculateDependentsAsync(int sourceTemplateId, bool value)
+    {
+        await using var db = sql.CreateContext();
+        await db.Templates.Where(x => x.Id == sourceTemplateId)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.SourceRecalculateDependents, value));
     }
 
     /// <summary>Аркуш документа за період — у стан <paramref name="status"/> (подано/затверджено).</summary>
@@ -120,7 +210,8 @@ internal sealed class SourceDependencyWorld(SqlServerFixture sql)
     public async Task CloseAsync(TestDocument document, int month)
     {
         await using var db = sql.CreateContext();
-        var period = await db.Periods.SingleAsync(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == Period(month));
+        var projectId = await db.Documents.Where(d => d.Id == document.DocumentId).Select(d => d.ProjectId).SingleAsync();
+        var period = await db.Periods.SingleAsync(p => p.ProjectId == projectId && p.PeriodKeyValue == Period(month));
         period.TransitionTo(PeriodState.Closed, Now);
         await db.SaveChangesAsync();
     }
@@ -129,7 +220,8 @@ internal sealed class SourceDependencyWorld(SqlServerFixture sql)
     public async Task GraceAsync(TestDocument document, int month)
     {
         await using var db = sql.CreateContext();
-        var period = await db.Periods.SingleAsync(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == Period(month));
+        var projectId = await db.Documents.Where(d => d.Id == document.DocumentId).Select(d => d.ProjectId).SingleAsync();
+        var period = await db.Periods.SingleAsync(p => p.ProjectId == projectId && p.PeriodKeyValue == Period(month));
         period.TransitionTo(PeriodState.Grace, Now);
         await db.SaveChangesAsync();
     }

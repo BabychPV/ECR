@@ -177,7 +177,7 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
     private async Task<World> ArrangeAsync(string edge)
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([.. Enumerable.Range(1, 12)]);
         var first = await world.DocumentAsync(
             [.. Enumerable.Range(1, 12)], code, edge == "year" ? "[Period].Year" : "[Period].Year, [Period].Sequence");

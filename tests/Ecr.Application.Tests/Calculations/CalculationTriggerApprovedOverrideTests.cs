@@ -102,9 +102,9 @@ public sealed class CalculationTriggerApprovedOverrideTests
     [Trait("Directive", "B80")]
     public void Ціль_задачі_джерела_з_перекриттям_окрема_і_без_перекриття_лишається_як_була()
     {
-        Assert.Equal("source-change-b3-y2026-m3", RegistryImpactRecalculationTarget.ForSourceChange(3, 2026, 3));
-        Assert.Equal("source-change-b3-y2026-m3-approved", RegistryImpactRecalculationTarget.ForSourceChange(3, 2026, 3, includeApproved: true));
-        Assert.Equal("source-change-b3-y2026", RegistryImpactRecalculationTarget.ForSourceChange(3, 2026, null));
-        Assert.Equal("source-change-b3-y2026-approved", RegistryImpactRecalculationTarget.ForSourceChange(3, 2026, null, includeApproved: true));
+        Assert.Equal("src-t3-y2026-m3", RegistryImpactRecalculationTarget.ForDirectSourceChange(3, 2026, 3, null));
+        Assert.Equal("src-t3-y2026-m3-appr", RegistryImpactRecalculationTarget.ForDirectSourceChange(3, 2026, 3, null, includeApproved: true));
+        Assert.Equal("src-t3-y2026", RegistryImpactRecalculationTarget.ForDirectSourceChange(3, 2026, null, null));
+        Assert.Equal("src-t3-y2026-appr", RegistryImpactRecalculationTarget.ForDirectSourceChange(3, 2026, null, null, includeApproved: true));
     }
 }

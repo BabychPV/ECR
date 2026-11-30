@@ -147,28 +147,4 @@ public sealed class Hse400CompositionMappingTests
         Assert.Contains(new Hse400CompositionRow(2026, 2, "FG_Internal", "Density20", 0.75m), rows);
         Assert.Contains(new Hse400CompositionRow(2026, 1, "LPG_HMB", "Density20", 1.9m), rows);
     }
-
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage8)]
-    public void Без_довідника_складу_чи_без_документів_джерело_знімка_лишається_тим_самим()
-    {
-        var empty = new RegistrySnapshotSource([], [], [], []);
-        Hse400CompositionRow[] rows = [new(2026, 1, "FG_Internal", "Density20", 0.7m)];
-
-        Assert.Same(empty, Hse400CompositionMapping.Overlay(empty, Hse400CompositionMapping.RegistryCode, rows, [2026]));
-        Assert.Same(empty, Hse400CompositionMapping.Overlay(empty, Hse400CompositionMapping.RegistryCode, [], []));
-    }
-
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage8)]
-    public void Код_запису_як_в_імпорті_і_не_довший_за_64()
-    {
-        Assert.Equal(
-            "H202603_FG_Internal_Density20",
-            Hse400CompositionMapping.EntryCode(new Hse400CompositionRow(2026, 3, "FG_Internal", "Density20", 1m)));
-        Assert.Equal(
-            64,
-            Hse400CompositionMapping.EntryCode(
-                new Hse400CompositionRow(2026, 3, "LPG_Internal", new string('A', 80), 1m)).Length);
-    }
 }

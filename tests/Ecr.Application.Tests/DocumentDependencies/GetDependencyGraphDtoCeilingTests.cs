@@ -1,6 +1,6 @@
 // tests/Ecr.Application.Tests/DocumentDependencies/GetDependencyGraphDtoCeilingTests.cs
 using Ecr.Application.DocumentDependencies;
-using Ecr.Domain.Entities.Configuration;
+using Ecr.Expressions.Binding;
 using Ecr.TestKit;
 using Xunit;
 
@@ -19,33 +19,35 @@ namespace Ecr.Application.Tests.DocumentDependencies;
 [Trait("Directive", "B179")]
 public sealed class GetDependencyGraphDtoCeilingTests
 {
-    /// <summary>Одне джерело наповнює <paramref name="registries"/> довідників: рівно стільки ребер <c>fills</c>.</summary>
-    private static DependencyGraphSnapshot Fills(int registries, int bindingsPerRegistry = 1)
+    /// <summary>Одне джерело читають <paramref name="consumers"/> шаблонів: рівно стільки ребер <c>documentReference</c>.</summary>
+    private static DependencyGraphSnapshot Graph(int consumers, int readsPerConsumer = 1)
     {
-        var codes = Enumerable.Range(1, registries).ToDictionary(i => i, i => "R" + i);
-        var bindings = new List<SourceBindingRow>();
+        var codes = Enumerable.Range(1, consumers + 1).ToDictionary(i => i, i => "T" + i);
+        var reads = new List<TemplateDocumentRead>();
         var id = 1;
-        for (var r = 1; r <= registries; r++)
+        for (var consumer = 2; consumer <= consumers + 1; consumer++)
         {
-            for (var b = 0; b < bindingsPerRegistry; b++)
+            for (var r = 0; r < readsPerConsumer; r++)
             {
-                bindings.Add(new SourceBindingRow(id++, 1, r, DocumentSourceState.Any));
+                reads.Add(new TemplateDocumentRead(consumer, consumer * 10, 1, PeriodScope.Month, id++, "ast", "t"));
             }
         }
 
         return DependencyGraphAssembler.Assemble(new DependencyGraphInputs(
-            "r", new Dictionary<int, string> { [1] = "SRC" }, codes, new Dictionary<int, string>(),
-            bindings, [], [], [], [], []));
+            "r", codes, new Dictionary<int, string>(), new Dictionary<int, string>(), [], [], [], [], [])
+        {
+            TemplateDocumentReads = reads,
+        });
     }
 
     [Fact]
     public void Рівно_стеля_ребер_не_урізано_а_на_одне_більше_урізано()
     {
-        var exact = GetDependencyGraphHandler.ToDto(Fills(GetDependencyGraphHandler.MaxEdges));
+        var exact = GetDependencyGraphHandler.ToDto(Graph(GetDependencyGraphHandler.MaxEdges));
         Assert.Equal(GetDependencyGraphHandler.MaxEdges, exact.Edges.Count);
         Assert.False(exact.Truncated);
 
-        var over = GetDependencyGraphHandler.ToDto(Fills(GetDependencyGraphHandler.MaxEdges + 1));
+        var over = GetDependencyGraphHandler.ToDto(Graph(GetDependencyGraphHandler.MaxEdges + 1));
         Assert.Equal(GetDependencyGraphHandler.MaxEdges, over.Edges.Count);
         Assert.True(over.Truncated);
     }
@@ -54,7 +56,7 @@ public sealed class GetDependencyGraphDtoCeilingTests
     public void Докази_на_ребро_урізано_до_стелі_а_evidenceTotal_каже_скільки_всього()
     {
         var total = GetDependencyGraphHandler.MaxEvidencePerEdge + 5;
-        var dto = GetDependencyGraphHandler.ToDto(Fills(registries: 1, bindingsPerRegistry: total));
+        var dto = GetDependencyGraphHandler.ToDto(Graph(consumers: 1, readsPerConsumer: total));
 
         var edge = Assert.Single(dto.Edges);
         Assert.Equal(GetDependencyGraphHandler.MaxEvidencePerEdge, edge.Evidence.Count);

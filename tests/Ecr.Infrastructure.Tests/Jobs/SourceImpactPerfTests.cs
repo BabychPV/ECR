@@ -49,7 +49,7 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
     public async Task Оцінка_впливу_на_200_споживачів_GET_і_перевірка_в_транзакції()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([.. Enumerable.Range(1, 12)]);
         var first = await world.DocumentAsync([.. Enumerable.Range(1, 12)], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId, DocumentSourceState.ApprovedOnly);

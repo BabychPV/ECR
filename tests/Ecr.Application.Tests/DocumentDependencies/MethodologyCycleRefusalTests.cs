@@ -27,22 +27,22 @@ public sealed class MethodologyCycleRefusalTests
     private static readonly int[] Reader = [8];
 
     /// <summary>
-    /// HSE400 (10) наповнює склад (100); методологія C (7) читає склад і пише в Land (20); скрипт S (8) читає РЕЗУЛЬТАТИ C
-    /// й пише в шаблон-джерело (10 або 30). Якщо S пише в 10 - цикл 10 - склад - C - S - 10.
+    /// методологія C (7) читає документ HSE400 (10, DOCVALUE) і пише в Land (20); скрипт S (8) читає РЕЗУЛЬТАТИ C
+    /// й пише в шаблон-джерело (10 або 30). Якщо S пише в 10 - цикл 10 - C - S - 10.
     /// </summary>
     private static DependencyGraphSnapshot Graph(int readerWritesInto)
         => DependencyGraphAssembler.Assemble(new DependencyGraphInputs(
             "r",
             new Dictionary<int, string> { [10] = "HSE400", [20] = "LAND", [30] = "REPORT" },
-            new Dictionary<int, string> { [100] = "COMPOSITION" },
+            new Dictionary<int, string>(),
             new Dictionary<int, string> { [7] = "C", [8] = "S" },
-            [new SourceBindingRow(1, 10, 100, DocumentSourceState.Any)],
             [],
-            [new MethodologyScopedRead(7, 70, 100, "F1", PeriodScope.Year)],
+            [],
             [new MethodologyTemplateWrite(7, 20, 900, "t"), new MethodologyTemplateWrite(8, readerWritesInto, 901, "t")],
             [],
             [])
         {
+            MethodologyDocumentReads = [new MethodologyDocumentRead(7, 70, 10, "F1", PeriodScope.Year)],
             MethodologyResultReads = [new MethodologyResultRead(8, 7)],
         });
 

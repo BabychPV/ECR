@@ -192,29 +192,13 @@ public static partial class Hse400CompositionMapping
         return result;
     }
 
-    /// <summary>Код запису — як у імпорті: <c>H{рік}{місяць}_{потік}_{показник}</c>, не довший за 64.</summary>
-    internal static string EntryCode(Hse400CompositionRow row)
-    {
-        var code = string.Create(
-            CultureInfo.InvariantCulture,
-            $"H{row.Year:D4}{row.Month:D2}_{row.Stream}_{NonCode().Replace(row.Indicator, "_")}");
-        code = NonCode().Replace(code, "_");
-        return code.Length > 64 ? code[..64] : code;
-    }
-
     /// <summary>Канонічне ім'я показника: <c>Density_20</c> → <c>Density20</c>, <c>X_0</c> → <c>X0</c>.</summary>
     internal static string Canonical(string name)
         => Zero().Replace(Twenty().Replace(name, "20"), "0");
-
-    private static RegistryFieldDef? Field(RegistryDef registry, string code)
-        => registry.Fields.FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase));
 
     [GeneratedRegex("_20(?=$|_)")]
     private static partial Regex Twenty();
 
     [GeneratedRegex("_0(?=$|_)")]
     private static partial Regex Zero();
-
-    [GeneratedRegex("[^A-Za-z0-9_]")]
-    private static partial Regex NonCode();
 }

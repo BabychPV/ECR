@@ -91,14 +91,6 @@ public sealed class DependencyGraphProvider(
             .ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
-    /// <remarks>
-    /// ✎ hse400-direct-ref P2: і шаблон, документ якого формули інших шаблонів читають напряму (<c>DOCVALUE</c>, ребро виду 6
-    /// за фільтрованим індексом) — у нього теж є вихідні ребра.
-    /// </remarks>
-    public async Task<bool> FillsRegistryAsync(int templateId, CancellationToken ct)
-        => await db.FormulaDependencies.AsNoTracking().AnyAsync(d => d.SourceTemplateId == templateId, ct).ConfigureAwait(false);
-
     /// <summary>Ревізія графа: повна (ключ графа) і структурна — без документів і періодів (<see cref="ReadAsync"/>).</summary>
     private sealed record GraphRevision(string Full, string Structure);
 

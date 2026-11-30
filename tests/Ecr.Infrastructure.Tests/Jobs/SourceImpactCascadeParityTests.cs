@@ -147,7 +147,7 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
         DocumentSourceState state = DocumentSourceState.Any, bool closeApprovedJanuary = false)
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await YearlySourceAsync();
         var consumer = await world.DocumentAsync([1, 2, 3], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId, state);
@@ -270,7 +270,7 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
         }
 
         // (3) Задачі зв'язки → задача каскаду споживача.
-        foreach (var parent in await RowsAsync($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-"))
+        foreach (var parent in await RowsAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-"))
         {
             await using var host = NewHost();
             await new RegistryImpactRecalculationJob(

@@ -6,9 +6,9 @@ namespace Ecr.Application.DocumentDependencies;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Перевірка йде по сирих ребрах графа (шаблон → довідник → [правило] → шаблон / методологія → шаблон), а не по
-/// згорнутих: шлях відмови тоді несе й коди довідників. Цикл рівня шаблонів через T існує тоді й лише тоді, коли в сирому
-/// графі є шлях T → … → T (єдине вихідне ребро шаблону — <see cref="DependencyEdgeKind.Fills"/>).
+/// Перевірка йде по сирих ребрах графа (шаблон → шаблон / методологія → шаблон), а не по згорнутих. Єдине вихідне ребро
+/// шаблону — <see cref="DependencyEdgeKind.DocumentReference"/>: довідник шаблон не наповнює, тож читання довідників
+/// циклу не замикають.
 /// </para>
 /// <para>
 /// ⚠ Відмова — лише на НОВИЙ цикл через вузол: якщо вузол уже лежав на циклі до зміни, зміна його не створює (виправлення
@@ -19,22 +19,20 @@ namespace Ecr.Application.DocumentDependencies;
 public static class DependencyCycleCheck
 {
     /// <summary>
-    /// Публікація версії шаблону: ребра «довідник → шаблон» за формулами шаблону замінюються ребрами нової версії
-    /// (ребра методологій, що пишуть у шаблон, і зв'язки шаблону лишаються).
+    /// Публікація версії шаблону: ребра «джерело → шаблон» за формулами шаблону замінюються ребрами нової версії
+    /// (ребра методологій, що пишуть у шаблон, лишаються).
     /// </summary>
     /// <param name="graph">Поточний граф.</param>
     /// <param name="templateId">Шаблон, версія якого публікується.</param>
-    /// <param name="registryReads">Довідники, які читають формули нової версії.</param>
     /// <param name="sourceTemplateReads">
-    /// ✎ hse400-direct-ref P2: шаблони-джерела, документ яких формули нової версії читають напряму (<c>DOCVALUE</c>); <c>null</c> —
-    /// жодного. Ребра <see cref="DependencyEdgeKind.DocumentReference"/> до шаблону замінюються так само, як ребра формул.
+    /// ✎ hse400-direct-ref P2: шаблони-джерела, документ яких формули нової версії читають напряму (<c>DOCVALUE</c>).
     /// </param>
     /// <returns>Шлях нового циклу (від шаблону назад до нього) або <c>null</c>.</returns>
     public static IReadOnlyList<DependencyNodeRef>? ForTemplatePublish(
-        DependencyGraphSnapshot graph, int templateId, IEnumerable<int> registryReads, IEnumerable<int>? sourceTemplateReads = null)
+        DependencyGraphSnapshot graph, int templateId, IEnumerable<int> sourceTemplateReads)
     {
         ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(registryReads);
+        ArgumentNullException.ThrowIfNull(sourceTemplateReads);
 
         var template = new DependencyNodeRef(DependencyNodeKind.Template, templateId);
         var before = graph.Edges.Select(e => (e.From, e.To)).ToList();
@@ -44,10 +42,9 @@ public static class DependencyCycleCheck
         }
 
         var after = graph.Edges
-            .Where(e => !(e.To == template && e.Kind is DependencyEdgeKind.TemplateFormula or DependencyEdgeKind.DocumentReference))
+            .Where(e => !(e.To == template && e.Kind == DependencyEdgeKind.DocumentReference))
             .Select(e => (e.From, e.To))
-            .Concat(registryReads.Distinct().Select(r => (new DependencyNodeRef(DependencyNodeKind.Registry, r), template)))
-            .Concat((sourceTemplateReads ?? []).Distinct().Select(s => (new DependencyNodeRef(DependencyNodeKind.Template, s), template)))
+            .Concat(sourceTemplateReads.Distinct().Select(s => (new DependencyNodeRef(DependencyNodeKind.Template, s), template)))
             .ToList();
         return CycleThrough(after, template);
     }

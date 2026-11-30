@@ -1,7 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/DocumentSourceStateSwitchTests.cs
 using System.Text.Json;
 using Ecr.Application.Calculations;
-using Ecr.Application.Calculations.SourceBindings;
+using Ecr.Application.Calculations.Sources;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -25,13 +25,13 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
-/// B80 (N1): явне перемикання стану-воріт зв'язки (<see cref="SwitchDocumentSourceStateHandler"/>) на справжній базі,
+/// B80 (N1): явне перемикання стану-воріт джерела (<see cref="SwitchDocumentSourceStateHandler"/>) на справжній базі,
 /// справжній черзі задач і справжньому журналі безпеки: перевірка «проєкт джерела місячний», подія
-/// <c>DocumentSourceBindingChanged</c>, злита задача перерахунку залежних і те, що вона НЕ чіпає затверджений місяць Land.
+/// <c>DocumentSourceChanged</c>, злита задача перерахунку залежних і те, що вона НЕ чіпає затверджений місяць Land.
 /// </summary>
 /// <remarks>
 /// ⚠ Рік — поточний за годинником обробника (<see cref="Now"/>); документи-джерела будуються в ньому ж.
-/// ⚠ Правило 394: власний шаблон, довідник і код зв'язки на тест — робоча зв'язка HSE400 не зачіпається.
+/// ⚠ Правило 394: власний шаблон-джерело на тест — робоче джерело HSE400 не зачіпається.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -52,8 +52,8 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
 
         Assert.Equal("ECR-CALC-0409", refusal.ErrorCode);
         Assert.Equal("err.ECR-CALC-0409.sourceBindingNotMonthly", refusal.Details!["messageKey"]);
-        Assert.Equal(DocumentSourceState.Any, await StateAsync(a.BindingId));
-        Assert.Equal(0, await EventsAsync(a.BindingId));
+        Assert.Equal(DocumentSourceState.Any, await StateAsync(a.TemplateId));
+        Assert.Equal(0, await EventsAsync(a.TemplateId));
         Assert.Equal(0, await QueuedAsync(a));
     }
 
@@ -82,18 +82,17 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         var on = await SwitchAsync(a, "approvedOnly");
 
         Assert.True(on.Changed);
-        Assert.Equal("approvedOnly", on.Binding.SourceState);
+        Assert.Equal("approvedOnly", on.Source.SourceState);
         Assert.Equal([Year], on.QueuedYears);
-        Assert.Equal(DocumentSourceState.ApprovedOnly, await StateAsync(a.BindingId));
+        Assert.Equal(DocumentSourceState.ApprovedOnly, await StateAsync(a.TemplateId));
 
         await using (var db = Sql.CreateContext())
         {
-            var evt = Assert.Single(await EventRowsAsync(db, a.BindingId));
+            var evt = Assert.Single(await EventRowsAsync(db, a.TemplateId));
             Assert.Equal(a.UserId, evt.ChangedByUserId);
             Assert.Contains("\"oldState\":\"any\"", evt.DetailsJson, StringComparison.Ordinal);
             Assert.Contains("\"newState\":\"approvedOnly\"", evt.DetailsJson, StringComparison.Ordinal);
-            var binding = await db.DocumentSourceBindings.AsNoTracking().SingleAsync(b => b.Id == a.BindingId);
-            Assert.Equal(a.UserId, binding.UpdatedByUserId);
+            Assert.Equal(Now, (await db.Templates.AsNoTracking().SingleAsync(x => x.Id == a.TemplateId)).SourceStateChangedAt);
         }
 
         Assert.Equal(1, await QueuedAsync(a));
@@ -102,13 +101,13 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         var again = await SwitchAsync(a, "approvedOnly");
         Assert.False(again.Changed);
         Assert.Empty(again.QueuedYears);
-        Assert.Equal(1, await EventsAsync(a.BindingId));
+        Assert.Equal(1, await EventsAsync(a.TemplateId));
 
         // Назад на Any — завжди дозволено (R4.6), друга подія; задача року та сама (злиття).
         var off = await SwitchAsync(a, "any");
         Assert.True(off.Changed);
-        Assert.Equal(DocumentSourceState.Any, await StateAsync(a.BindingId));
-        Assert.Equal(2, await EventsAsync(a.BindingId));
+        Assert.Equal(DocumentSourceState.Any, await StateAsync(a.TemplateId));
+        Assert.Equal(2, await EventsAsync(a.TemplateId));
         Assert.Equal(1, await QueuedAsync(a));
     }
 
@@ -120,22 +119,8 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         var invalid = await Assert.ThrowsAsync<BusinessRuleException>(() => SwitchAsync(a, "ApprovedOnly"));
         Assert.Equal("err.ECR-REQ-0422.sourceStateInvalid", invalid.Details!["messageKey"]);
 
-        var missing = await Assert.ThrowsAsync<NotFoundException>(() => SwitchAsync(a with { BindingId = int.MaxValue }, "any"));
+        var missing = await Assert.ThrowsAsync<NotFoundException>(() => SwitchAsync(a with { TemplateId = int.MaxValue }, "any"));
         Assert.Equal("err.ECR-CALC-0404.sourceBinding", missing.Details!["messageKey"]);
-    }
-
-    [Fact]
-    public async Task Читання_з_документа_вимкнене_явним_ключем_перемикання_не_ставить_перерахунку()
-    {
-        var a = await ArrangeAsync();
-
-        var on = await SwitchAsync(a, "approvedOnly", readOverride: false);
-
-        Assert.True(on.Changed);
-        Assert.Empty(on.QueuedYears);
-        Assert.False(on.Binding.ReadFromDocumentEffective);
-        Assert.Equal("configuration", on.Binding.ReadFromDocumentSource);
-        Assert.Equal(0, await QueuedAsync(a));
     }
 
     /// <summary>
@@ -146,14 +131,14 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
     public async Task Задача_перемикання_не_чіпає_затверджений_місяць_Land()
     {
         var a = await ArrangeAsync();
-        var draft = await ArrangeDependentAsync(a.RegistryId, status: null);
-        var approved = await ArrangeDependentAsync(a.RegistryId, DocumentStatus.Approved);
+        var draft = await ArrangeDependentAsync(a.TemplateCode, status: null);
+        var approved = await ArrangeDependentAsync(a.TemplateCode, DocumentStatus.Approved);
 
         await SwitchAsync(a, "approvedOnly");
         string payload;
         await using (var db = Sql.CreateContext())
         {
-            var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(a.BindingId, Year, null)}";
+            var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(a.TemplateId, Year, null, PROJ)}";
             payload = (await db.JobProgresses.AsNoTracking().SingleAsync(p => p.TargetKey == target)).Payload!;
         }
 
@@ -192,105 +177,58 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
     }
 
     /// <summary>
-    /// F13 (B179 L5): перемикання біта «читати з документа» при ввімкненому перерахунку ставить злиту задачу року,
-    /// пише подію з <c>queuedYears</c> і скидає кеш воріт; те саме значення удруге - нічого.
-    /// </summary>
-    /// <remarks>
-    /// Мутації в <c>SwitchDocumentSourceFlagsHandler</c>: прибрати <c>EnqueueCoalescedAsync</c> - червоний (задача); прибрати
-    /// <c>gate?.Invalidate()</c> - червоний (кеш воріт); прибрати <c>queuedYears</c> з події - червоний.
-    /// </remarks>
-    [Fact]
-    public async Task Біт_читання_з_документа_ставить_злиту_задачу_року_пише_подію_і_скидає_кеш_воріт()
-    {
-        var a = await ArrangeAsync();
-        var cache = new SourceBindingGateCache();
-        Assert.Contains(await GateBindingsAsync(cache), b => b.Id == a.BindingId && b.ReadFromDocument);
-        var loads = cache.Loads;
-
-        var off = await SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(ReadFromDocument: false, RecalculateDependents: null), cache);
-
-        Assert.True(off.Changed);
-        Assert.Equal([Year], off.QueuedYears);
-        Assert.Equal(1, await QueuedAsync(a));
-        await using (var db = Sql.CreateContext())
-        {
-            var evt = Assert.Single(await EventRowsAsync(db, a.BindingId));
-            Assert.Equal(a.UserId, evt.ChangedByUserId);
-            Assert.Contains("\"kind\":\"flags\"", evt.DetailsJson, StringComparison.Ordinal);
-            Assert.Contains("\"oldReadFromDocument\":true", evt.DetailsJson, StringComparison.Ordinal);
-            Assert.Contains("\"newReadFromDocument\":false", evt.DetailsJson, StringComparison.Ordinal);
-            Assert.Contains($"\"queuedYears\":[{Year}]", evt.DetailsJson, StringComparison.Ordinal);
-        }
-
-        // Кеш воріт скинуто: знімок перечитано й бачить новий біт.
-        Assert.Contains(await GateBindingsAsync(cache), b => b.Id == a.BindingId && !b.ReadFromDocument);
-        Assert.Equal(loads + 1, cache.Loads);
-
-        // Повтор: нічого не змінилося - ні події, ні нового скидання кешу.
-        var again = await SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(false, null), cache);
-        Assert.False(again.Changed);
-        Assert.Empty(again.QueuedYears);
-        Assert.Equal(1, await EventsAsync(a.BindingId));
-        await GateBindingsAsync(cache);
-        Assert.Equal(loads + 1, cache.Loads);
-    }
-
-    /// <summary>
     /// F13: аварійний вимикач «перераховувати залежних» перерахунку не ставить (ні вимкнення, ні повторне ввімкнення), але
-    /// подію пише й кеш воріт скидає - зв'язка з вимкненим бітом зникає з воріт одразу; а зміна «читати з документа» за
-    /// вимкненого перерахунку теж нічого не ставить.
+    /// подію пише й кеш воріт скидає - джерело з вимкненим бітом зникає з воріт одразу; повтор того самого - нічого.
     /// </summary>
     /// <remarks>
-    /// Мутації: у <c>SwitchDocumentSourceFlagsHandler</c> прибрати умову <c>binding.ReadFromDocument != oldRead</c> - перша
-    /// частина червона; прибрати умову <c>binding.RecalculateDependents</c> - друга частина червона.
+    /// Мутації в <c>SwitchDocumentSourceFlagsHandler</c>: прибрати <c>gate?.Invalidate()</c> - червоний; прибрати запис події -
+    /// червоний; прибрати <c>if (!changed) return</c> - червоний (подія повтору).
     /// </remarks>
     [Fact]
     public async Task Вимикач_перерахунку_залежних_не_ставить_задачі_але_скидає_кеш_воріт_і_пише_подію()
     {
         var a = await ArrangeAsync();
         var cache = new SourceBindingGateCache();
-        Assert.Contains(await GateBindingsAsync(cache), b => b.Id == a.BindingId);
+        Assert.True(await InGateAsync(cache, a.TemplateId));
+        var loads = cache.Loads;
 
-        var off = await SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(null, RecalculateDependents: false), cache);
+        var off = await SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(RecalculateDependents: false), cache);
         Assert.True(off.Changed);
-        Assert.Empty(off.QueuedYears);
+        Assert.False(off.Source.RecalculateDependents);
         Assert.Equal(0, await QueuedAsync(a));
-        Assert.DoesNotContain(await GateBindingsAsync(cache), b => b.Id == a.BindingId);
-        Assert.Equal(1, await EventsAsync(a.BindingId));
+        Assert.False(await InGateAsync(cache, a.TemplateId));
+        Assert.Equal(loads + 1, cache.Loads);
+        await using (var db = Sql.CreateContext())
+        {
+            var evt = Assert.Single(await EventRowsAsync(db, a.TemplateId));
+            Assert.Equal(a.UserId, evt.ChangedByUserId);
+            Assert.Contains("\"kind\":\"flags\"", evt.DetailsJson, StringComparison.Ordinal);
+            Assert.Contains("\"oldRecalculateDependents\":true", evt.DetailsJson, StringComparison.Ordinal);
+            Assert.Contains("\"newRecalculateDependents\":false", evt.DetailsJson, StringComparison.Ordinal);
+        }
 
-        // Перерахунок вимкнено: зміна біта читання задачі не ставить (залежні тепер не перераховуються автоматично).
-        var read = await SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(ReadFromDocument: false, null), cache);
-        Assert.True(read.Changed);
-        Assert.Empty(read.QueuedYears);
-        Assert.Equal(0, await QueuedAsync(a));
+        var again = await SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(false), cache);
+        Assert.False(again.Changed);
+        Assert.Equal(1, await EventsAsync(a.TemplateId));
+        Assert.False(await InGateAsync(cache, a.TemplateId));
+        Assert.Equal(loads + 1, cache.Loads);
 
-        // Повторне ввімкнення перерахунку само по собі нічого не ставить: застарілі залежні перераховує адміністратор.
-        var on = await SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(null, RecalculateDependents: true), cache);
+        // Повторне ввімкнення само по собі нічого не ставить: застарілі залежні перераховує адміністратор.
+        var on = await SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(true), cache);
         Assert.True(on.Changed);
-        Assert.Empty(on.QueuedYears);
         Assert.Equal(0, await QueuedAsync(a));
-        Assert.Contains(await GateBindingsAsync(cache), b => b.Id == a.BindingId && !b.ReadFromDocument);
-        Assert.Equal(3, await EventsAsync(a.BindingId));
+        Assert.True(await InGateAsync(cache, a.TemplateId));
+        Assert.Equal(2, await EventsAsync(a.TemplateId));
     }
 
-    /// <summary>F13: обидва біти одним запитом (читання змінюється, перерахунок лишається) - одна подія, одна задача.</summary>
     [Fact]
-    public async Task Обидва_біти_одним_запитом_дають_одну_подію_і_одну_задачу()
+    public async Task Вимикач_без_значення_422()
     {
         var a = await ArrangeAsync();
 
-        var both = await SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(ReadFromDocument: false, RecalculateDependents: true), null);
-
-        Assert.True(both.Changed);
-        Assert.Equal([Year], both.QueuedYears);
-        Assert.Equal(1, await EventsAsync(a.BindingId));
-        Assert.Equal(1, await QueuedAsync(a));
-    }
-
-    private async Task<IReadOnlyList<SourceGateBinding>> GateBindingsAsync(SourceBindingGateCache cache)
-    {
-        await using var db = Sql.CreateContext();
-        return (await cache.GetAsync(db, CancellationToken.None)).Bindings;
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => SwitchFlagsAsync(a, new SwitchDocumentSourceFlagsRequest(null), null));
+        Assert.Equal("err.ECR-REQ-0422.sourceFlagsInvalid", refusal.Details!["messageKey"]);
     }
 
     private async Task<SwitchDocumentSourceFlagsResponse> SwitchFlagsAsync(
@@ -299,30 +237,23 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         await using var host = NewHost();
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(a.UserId, Arg.Any<CancellationToken>())
-            .Returns(new AccessBuilder { UserId = a.UserId }.Permission(DocumentSourceBindings.Permission).Build());
+            .Returns(new AccessBuilder { UserId = a.UserId }.Permission(SwitchDocumentSourceStateHandler.Permission).Build());
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(a.UserId);
-        var overrides = Substitute.For<IDocumentSourceFlagOverrides>();
-        overrides.ReadFromDocument.Returns((bool?)null);
 
         var handler = new SwitchDocumentSourceFlagsHandler(
-            new DocumentSourceBindingStore(host.Db, DependencyGraphTestKit.Provider(host.Db)),
-            overrides,
+            new DocumentSourceStore(host.Db, DependencyGraphTestKit.Provider(host.Db)),
             access,
             user,
             new UnitOfWork(host.Db),
             new AuditWriter(host.Db),
-            new DbBackgroundJobScheduler(
-                host.Queue,
-                new QuartzJobScheduler(null, new JobProgressStore(host.Db), new SystemClock()),
-                new JobQueueSignal()),
             new TestClock(Now),
             gate);
 
-        return await handler.HandleAsync(a.BindingId, request, CancellationToken.None);
+        return await handler.HandleAsync(a.TemplateId, request, CancellationToken.None);
     }
 
-    private sealed record Arranged(int BindingId, int RegistryId, int UserId);
+    private sealed record Arranged(int TemplateId, string TemplateCode, int UserId);
 
     /// <summary>
     /// B179 L2 perf: перемикач скидає процесний кеш воріт хука джерела — ApprovedOnly діє одразу (зв'язка зникає з
@@ -335,20 +266,20 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         var a = await ArrangeAsync();
         var cache = new SourceBindingGateCache();
 
-        Assert.True(await InGateAsync(cache, a.BindingId));
+        Assert.True(await InGateAsync(cache, a.TemplateId));
         var loads = cache.Loads;
 
         await SwitchAsync(a, "approvedOnly", gate: cache);
-        Assert.False(await InGateAsync(cache, a.BindingId));
+        Assert.False(await InGateAsync(cache, a.TemplateId));
         Assert.Equal(loads + 1, cache.Loads);
 
         // Той самий стан — нічого не змінилось, кеш не скидається.
         await SwitchAsync(a, "approvedOnly", gate: cache);
-        Assert.False(await InGateAsync(cache, a.BindingId));
+        Assert.False(await InGateAsync(cache, a.TemplateId));
         Assert.Equal(loads + 1, cache.Loads);
 
         await SwitchAsync(a, "any", gate: cache);
-        Assert.True(await InGateAsync(cache, a.BindingId));
+        Assert.True(await InGateAsync(cache, a.TemplateId));
         Assert.Equal(loads + 2, cache.Loads);
     }
 
@@ -361,20 +292,16 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
     /// ⛔ МУТАЦІЙНИЙ ДОКАЗ: у обробниках повернути постановку всередину транзакції (умова <c>enlist</c> завжди
     /// істинна) — «у транзакції» замість «після коміту», червоний обидва.
     /// </remarks>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Черга_поза_базою_ставить_задачу_після_коміту_а_не_в_транзакції(bool flags)
+    [Fact]
+    public async Task Черга_поза_базою_ставить_задачу_після_коміту_а_не_в_транзакції()
     {
         var a = await ArrangeAsync();
         await using var host = NewHost();
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(a.UserId, Arg.Any<CancellationToken>())
-            .Returns(new AccessBuilder { UserId = a.UserId }.Permission(DocumentSourceBindings.Permission).Build());
+            .Returns(new AccessBuilder { UserId = a.UserId }.Permission(SwitchDocumentSourceStateHandler.Permission).Build());
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(a.UserId);
-        var overrides = Substitute.For<IDocumentSourceFlagOverrides>();
-        overrides.ReadFromDocument.Returns((bool?)true);
 
         var inTransaction = new List<bool>();
         var jobs = Substitute.For<IBackgroundJobScheduler>();
@@ -387,17 +314,10 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
                 return Task.FromResult("job");
             });
 
-        var store = new DocumentSourceBindingStore(host.Db, DependencyGraphTestKit.Provider(host.Db));
-        var queued = flags
-            ? (await new SwitchDocumentSourceFlagsHandler(
-                    store, overrides, access, user, new UnitOfWork(host.Db), new AuditWriter(host.Db), jobs, new TestClock(Now))
-                .HandleAsync(
-                    a.BindingId,
-                    new SwitchDocumentSourceFlagsRequest(ReadFromDocument: false, RecalculateDependents: true),
-                    CancellationToken.None)).QueuedYears
-            : (await new SwitchDocumentSourceStateHandler(
-                    store, overrides, access, user, new UnitOfWork(host.Db), new AuditWriter(host.Db), jobs, new TestClock(Now))
-                .HandleAsync(a.BindingId, new SwitchDocumentSourceStateRequest("approvedOnly"), CancellationToken.None)).QueuedYears;
+        var store = new DocumentSourceStore(host.Db, DependencyGraphTestKit.Provider(host.Db));
+        var queued = (await new SwitchDocumentSourceStateHandler(
+                    store, access, user, new UnitOfWork(host.Db), new AuditWriter(host.Db), jobs, new TestClock(Now))
+                .HandleAsync(a.TemplateId, new SwitchDocumentSourceStateRequest("approvedOnly"), CancellationToken.None)).QueuedYears;
 
         Assert.Equal([Year], queued);
         Assert.Equal([false], inTransaction);
@@ -411,20 +331,16 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
     /// ⛔ МУТАЦІЙНИЙ ДОКАЗ: прибрати <c>try/catch</c> у <c>EnqueueAfterCommitAsync</c> — виняток першого року летить
     /// клієнтові (500), другий рік не ставиться, <c>Invalidate</c> не викликається: червоний.
     /// </remarks>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Збій_постановки_після_коміту_не_губить_решту_років_і_скидання_кешу(bool flags)
+    [Fact]
+    public async Task Збій_постановки_після_коміту_не_губить_решту_років_і_скидання_кешу()
     {
         var a = await ArrangeAsync(extraYear: true);
         await using var host = NewHost();
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(a.UserId, Arg.Any<CancellationToken>())
-            .Returns(new AccessBuilder { UserId = a.UserId }.Permission(DocumentSourceBindings.Permission).Build());
+            .Returns(new AccessBuilder { UserId = a.UserId }.Permission(SwitchDocumentSourceStateHandler.Permission).Build());
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(a.UserId);
-        var overrides = Substitute.For<IDocumentSourceFlagOverrides>();
-        overrides.ReadFromDocument.Returns((bool?)true);
 
         var calls = 0;
         var jobs = Substitute.For<IBackgroundJobScheduler>();
@@ -442,56 +358,38 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
             });
         var gate = Substitute.For<ISourceBindingGateInvalidation>();
 
-        var store = new DocumentSourceBindingStore(host.Db, DependencyGraphTestKit.Provider(host.Db));
-        IReadOnlyList<int> queued;
-        IReadOnlyList<int> failed;
-        if (flags)
-        {
-            var response = await new SwitchDocumentSourceFlagsHandler(
-                    store, overrides, access, user, new UnitOfWork(host.Db), new AuditWriter(host.Db), jobs, new TestClock(Now), gate)
-                .HandleAsync(
-                    a.BindingId,
-                    new SwitchDocumentSourceFlagsRequest(ReadFromDocument: false, RecalculateDependents: true),
-                    CancellationToken.None);
-            (queued, failed) = (response.QueuedYears, response.FailedYears);
-        }
-        else
-        {
-            var response = await new SwitchDocumentSourceStateHandler(
-                    store, overrides, access, user, new UnitOfWork(host.Db), new AuditWriter(host.Db), jobs, new TestClock(Now), gate)
-                .HandleAsync(a.BindingId, new SwitchDocumentSourceStateRequest("approvedOnly"), CancellationToken.None);
-            (queued, failed) = (response.QueuedYears, response.FailedYears);
-            Assert.Equal(DocumentSourceState.ApprovedOnly, await StateAsync(a.BindingId));
-        }
+        var store = new DocumentSourceStore(host.Db, DependencyGraphTestKit.Provider(host.Db));
+        var response = await new SwitchDocumentSourceStateHandler(
+                store, access, user, new UnitOfWork(host.Db), new AuditWriter(host.Db), jobs, new TestClock(Now), gate)
+            .HandleAsync(a.TemplateId, new SwitchDocumentSourceStateRequest("approvedOnly"), CancellationToken.None);
+        var (queued, failed) = (response.QueuedYears, response.FailedYears);
+        Assert.Equal(DocumentSourceState.ApprovedOnly, await StateAsync(a.TemplateId));
 
         Assert.Equal([Year + 1], queued);
         Assert.Equal([Year], failed);
         Assert.Equal(2, calls);
         gate.Received(1).Invalidate();
-        Assert.Equal(1, await EventsAsync(a.BindingId));
+        Assert.Equal(1, await EventsAsync(a.TemplateId));
     }
 
     private async Task<bool> InGateAsync(SourceBindingGateCache cache, int bindingId)
     {
         await using var db = Sql.CreateContext();
-        return (await cache.GetAsync(db, CancellationToken.None)).Bindings.Any(b => b.Id == bindingId);
+        return (await cache.GetAsync(db, CancellationToken.None)).Links.Any(b => b.SourceTemplateId == bindingId);
     }
 
     private async Task<SwitchDocumentSourceStateResponse> SwitchAsync(
-        Arranged a, string state, bool? readOverride = true, ISourceBindingGateInvalidation? gate = null)
+        Arranged a, string state, ISourceBindingGateInvalidation? gate = null)
     {
         await using var host = NewHost();
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(a.UserId, Arg.Any<CancellationToken>())
-            .Returns(new AccessBuilder { UserId = a.UserId }.Permission(DocumentSourceBindings.Permission).Build());
+            .Returns(new AccessBuilder { UserId = a.UserId }.Permission(SwitchDocumentSourceStateHandler.Permission).Build());
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(a.UserId);
-        var overrides = Substitute.For<IDocumentSourceFlagOverrides>();
-        overrides.ReadFromDocument.Returns(readOverride);
 
         var handler = new SwitchDocumentSourceStateHandler(
-            new DocumentSourceBindingStore(host.Db, DependencyGraphTestKit.Provider(host.Db)),
-            overrides,
+            new DocumentSourceStore(host.Db, DependencyGraphTestKit.Provider(host.Db)),
             access,
             user,
             new UnitOfWork(host.Db),
@@ -503,10 +401,10 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
             new TestClock(Now),
             gate);
 
-        return await handler.HandleAsync(a.BindingId, new SwitchDocumentSourceStateRequest(state), CancellationToken.None);
+        return await handler.HandleAsync(a.TemplateId, new SwitchDocumentSourceStateRequest(state), CancellationToken.None);
     }
 
-    /// <summary>Джерело: документ шаблону з таблицею-потоком <c>FG_Internal</c> за рік; зв'язка на Any; користувач.</summary>
+    /// <summary>Джерело: документ шаблону з таблицею-потоком <c>FG_Internal</c> за рік; джерело на Any; користувач.</summary>
     private async Task<Arranged> ArrangeAsync(
         PeriodKind kind = PeriodKind.Monthly, WorkflowMode workflow = WorkflowMode.SubmitApprove, int documentYear = Year,
         bool extraYear = false)
@@ -532,27 +430,23 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
             db.TableInstances.Add(new TableInstance(new PeriodKey(periodKey + 100), extraId, doc.DocumentId, table.Id, Now));
         }
 
-        var registry = new RegistryDef(EcrCode.Create($"HC{tag}"), Text("Composition"), isTemporal: false);
-        db.RegistryDefs.Add(registry);
-
         var user = new User($"test_b80_{tag}", $"test_b80_{tag}", AuthProvider.Local);
         user.SetPassword("not-a-real-hash-b80-test");
         db.Users.Add(user);
         await db.SaveChangesAsync();
 
-        var binding = new DocumentSourceBinding($"B80S_{tag}", doc.TemplateId, registry.Id);
-        db.DocumentSourceBindings.Add(binding);
-        await db.SaveChangesAsync();
+        await SourceDependencyWorld.MakeSourceAsync(Sql, doc.TemplateId);
+        var code = await db.Templates.Where(x => x.Id == doc.TemplateId).Select(x => x.Code).SingleAsync();
 
         await db.Projects.Where(p => p.Id == doc.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.PeriodKind, kind));
         await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId)
             .ExecuteUpdateAsync(s => s.SetProperty(v => v.WorkflowMode, workflow));
 
-        return new Arranged(binding.Id, registry.Id, user.Id);
+        return new Arranged(doc.TemplateId, code, user.Id);
     }
 
     /// <summary>Залежний документ Land: відкритий період поточного року, прогін, методологія читає довідник.</summary>
-    private async Task<(long DocumentId, PeriodKey PeriodKey)> ArrangeDependentAsync(int registryId, DocumentStatus? status)
+    private async Task<(long DocumentId, PeriodKey PeriodKey)> ArrangeDependentAsync(string sourceCode, DocumentStatus? status)
     {
         var builder = new TestDocumentBuilder(Sql.ConnectionString);
         var document = await builder.BuildAsync(periodKey: (Year * 100) + 3);
@@ -573,11 +467,9 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
             db.ApprovalStates.Add(approval);
         }
 
-        // ✎ B179 L2: залежність — формула шаблону, що читає довідник зв'язки (граф), а не «є актуальний результат».
-        var registryCode = await db.RegistryDefs.Where(r => r.Id == registryId).Select(r => r.Code).SingleAsync();
+        // Залежність — формула шаблону, що читає документ джерела (граф), а не «є актуальний результат».
         var formula = new FormulaDef(
-            document.TableDefId, FormulaScope.Column,
-            $"REGFIELD(REGFIND('{registryCode}', [Period].Year, [Period].Sequence, 'S', 'I'), 'VALUE')",
+            document.TableDefId, FormulaScope.Column, $"DOCVALUE('{sourceCode}', 'FG_Internal', 'Density20')",
             ExpressionDialect.Template);
         formula.AssignColumn(document.ColumnDefIds[1]);
         db.FormulaDefs.Add(formula);
@@ -585,10 +477,10 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         return (document.DocumentId, document.PeriodKey);
     }
 
-    private async Task<DocumentSourceState> StateAsync(int bindingId)
+    private async Task<DocumentSourceState> StateAsync(int templateId)
     {
         await using var db = Sql.CreateContext();
-        return await db.DocumentSourceBindings.AsNoTracking().Where(b => b.Id == bindingId).Select(b => b.SourceState).SingleAsync();
+        return await db.Templates.AsNoTracking().Where(b => b.Id == templateId).Select(b => b.SourceState).SingleAsync();
     }
 
     private async Task<int> EventsAsync(int bindingId)
@@ -599,9 +491,9 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
 
     private static Task<List<EventRow>> EventRowsAsync(EcrDbContext db, int bindingId)
     {
-        var marker = $"%\"bindingId\":{bindingId},%";
+        var marker = $"%\"templateId\":{bindingId},%";
         return db.Database.SqlQuery<EventRow>(
-                $"SELECT ChangedByUserId, DetailsJson FROM aud.SecurityEvent WHERE EventType = {DocumentSourceBindings.ChangedEventType} AND DetailsJson LIKE {marker}")
+                $"SELECT ChangedByUserId, DetailsJson FROM aud.SecurityEvent WHERE EventType = {DocumentSources.ChangedEventType} AND DetailsJson LIKE {marker}")
             .ToListAsync();
     }
 
@@ -614,8 +506,8 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
 
     private async Task<int> QueuedAsync(Arranged a)
     {
-        // ✎ B179 L2: ціль «зв'язка × рік» (споживачі — з графа), а не «довідник × рік».
-        var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(a.BindingId, Year, null)}";
+        // ✎ B179 L2: ціль «шаблон-джерело × рік», усі проєкти.
+        var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(a.TemplateId, Year, null, PROJ)}";
         await using var db = Sql.CreateContext();
         return await db.JobProgresses.AsNoTracking().CountAsync(p => p.TargetKey == target);
     }

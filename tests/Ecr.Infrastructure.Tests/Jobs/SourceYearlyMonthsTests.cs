@@ -52,7 +52,7 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
     public async Task Правка_місячних_колонок_річного_джерела_несе_місяці_крізь_власний_перерахунок()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await YearlySourceAsync();
         await world.BindingAsync(source.TemplateId, registryId);
 
@@ -93,7 +93,7 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
     public async Task Черга_без_обєднання_правка_з_колонками_не_дорожча_за_правку_без_них()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await YearlySourceAsync();
         await world.BindingAsync(source.TemplateId, registryId);
 
@@ -246,7 +246,7 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
     public async Task Доведені_місяці_річного_джерела_будять_лише_ці_місяці_споживача(bool proven)
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await YearlySourceAsync();
         int[] months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
         var consumer = await world.DocumentAsync(months, code);
@@ -265,9 +265,9 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
         var parents = await ParentRowsAsync(bindingId);
         Assert.Equal(
             proven
-                ? [$"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-y{SourceDependencyWorld.Year}-m3",
-                   $"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-y{SourceDependencyWorld.Year}-m5"]
-                : new[] { $"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-y{SourceDependencyWorld.Year}" },
+                ? [$"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-y{SourceDependencyWorld.Year}-m3",
+                   $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-y{SourceDependencyWorld.Year}-m5"]
+                : new[] { $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-y{SourceDependencyWorld.Year}" },
             parents.Select(p => p.TargetKey!).Order(StringComparer.Ordinal));
 
         foreach (var parent in parents)
@@ -374,7 +374,7 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
 
     private async Task<List<JobProgress>> ParentRowsAsync(int bindingId)
     {
-        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-";
+        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-";
         await using var db = Sql.CreateContext();
         return await db.JobProgresses.AsNoTracking().Where(p => p.TargetKey!.StartsWith(prefix)).ToListAsync();
     }
