@@ -5425,7 +5425,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/health/partitions/script` | `System.ViewHealth` | 5 |
 | `GET` | `/api/v1/document-sources` | `Calculation.ManageSourceBinding` (✎ P4: замінює `/document-source-bindings`) | 5 |
 | `PUT` | `/api/v1/document-sources/{templateId}/source-state` | `Calculation.ManageSourceBinding` | 5 |
-| `PUT` | `/api/v1/document-sources/{templateId}/flags` | `Calculation.ManageSourceBinding` (тіло: лише `recalculateDependents`; біта `readFromDocument` немає) | 5 |
+| `PUT` | `/api/v1/document-sources/{templateId}/flags` | `Calculation.ManageSourceBinding` (тіло: лише `recalculateDependents`; біта `readFromDocument` немає; порт `IDocumentSourceStore` замінює `IDocumentSourceBindingStore`) | 5 |
 | `GET` | `/api/v1/dependency-graph` | `Calculation.ManageSourceBinding` | 5 |
 | `GET` | `/api/v1/jobs` | `System.ViewHealth` | 5 |
 | `GET` | `/api/v1/jobs?mine=true` | — (власні задачі) | 5 |
