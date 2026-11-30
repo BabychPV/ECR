@@ -19,7 +19,8 @@ namespace Ecr.Api.Tests;
 /// </summary>
 /// <remarks>
 /// ⛔ МУТАЦІЇ (кожна — окремий прогін, «build OK», червоно): P1 <c>ChangeDocumentAccessModeHandler</c> без
-/// <c>Security.ManageRoles</c>; P2 без перевірки <c>ListBusyAsync</c>; P4 <c>RecallRecipient</c> без перевірки Validated і
+/// <c>Security.ManageRoles</c>; P2 без перевірки <c>ListBusyAsync</c>; A1 <c>CreateProjectHandler</c>
+/// типово Legacy; A2 без <c>Security.ManageRoles</c> для явного Legacy; A3 клон без режиму власника; P4 <c>RecallRecipient</c> без перевірки Validated і
 /// обробник без неї; P5 <c>ListMyEditAssignmentsHandler</c> без проєктів суперкористувача; P6 <c>OwnsDocumentsIn</c> —
 /// усі проєкти режиму; P7 <c>ListMine</c> без відсікання власної роботи.
 /// </remarks>
@@ -130,6 +131,8 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
 
         // Сторонній автор із тією самою роллю: документа немає, проєкт є (може створити свій).
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await other.GetAsync(Project(s, "periods")).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await other.GetAsync(Project(s, "templates")).ConfigureAwait(true)).StatusCode);
 
         // Власник: картка, календар, шаблони; рішення сервера на картці.
         var card = await JsonAsync(await owner.GetAsync(Card(s)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
@@ -139,6 +142,7 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         Assert.True(card.GetProperty("canReviewEditAccess").GetBoolean());
         Assert.True(card.GetProperty("canApproveSheets").GetBoolean());
         Assert.True(card.GetProperty("canDelete").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync(Project(s, "periods")).ConfigureAwait(true)).StatusCode);
 
         // /me: власник — «лише свої»; адмін (ViewAll) і виконавець без ролі — ні.
         Assert.Equal([s.ProjectId], await OwnsAsync(owner, app).ConfigureAwait(true));
@@ -162,6 +166,7 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         Assert.False(mine.GetProperty("canReviewEditAccess").GetBoolean());
         Assert.False(mine.GetProperty("canApproveSheets").GetBoolean());
         Assert.False(mine.GetProperty("canDelete").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await executor.GetAsync(Project(s, "periods")).ConfigureAwait(true)).StatusCode);
 
         // Надіслати → відкликати → надіслати.
         var filled = await JsonAsync(await executor.PostAsync(Action(s, id, "fill"), null).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
@@ -195,6 +200,11 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         // Погоджене виконавець не відкликає.
         var late = await JsonAsync(await executor.PostAsync(Action(s, id, "recall"), null).ConfigureAwait(true), HttpStatusCode.Conflict, app).ConfigureAwait(true);
         Assert.Equal("err.ECR-DOC-0409.editAssignmentState", late.GetProperty("messageKey").GetString());
+
+        // Суперкористувач без гранта бачить проєкт у переліку; перегляд «чому такий доступ» називає режим.
+        var projects = await JsonAsync(await supervisor.GetAsync(new Uri("/api/v1/projects?limit=200", UriKind.Relative)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        var row = Assert.Single(projects.GetProperty("items").EnumerateArray(), p => p.GetProperty("id").GetInt32() == s.ProjectId);
+        Assert.Equal("OwnerScoped", row.GetProperty("documentAccessMode").GetString());
     }
 
     [Fact]
@@ -218,7 +228,40 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         Assert.Equal(1, await AwaitingAsync(owner, app).ConfigureAwait(true));
     }
 
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-A")]
+    public async Task Новий_проєкт_у_режимі_власника_Legacy_явно_лише_з_правом_керувати_ролями_AC35()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
+        using var manager = await SignedInAsync(app, s.Manager).ConfigureAwait(true);
+
+        var byDefault = await CreateProjectAsync(manager, s, mode: null).ConfigureAwait(true);
+        var id = (await JsonAsync(byDefault, HttpStatusCode.Created, app).ConfigureAwait(true)).GetProperty("projectId").GetInt32();
+        Assert.Equal(1, await ModeAsync(id).ConfigureAwait(true));
+
+        // Число поза переліком — 422, а не «якось збережеться».
+        Assert.Equal(
+            "err.ECR-REQ-0422.documentAccessModeInvalid",
+            (await UndefinedModeAsync(admin, s, app).ConfigureAwait(true)).GetProperty("messageKey").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await CreateProjectAsync(manager, s, "Legacy").ConfigureAwait(true)).StatusCode);
+
+        var legacy = await CreateProjectAsync(admin, s, "Legacy").ConfigureAwait(true);
+        id = (await JsonAsync(legacy, HttpStatusCode.Created, app).ConfigureAwait(true)).GetProperty("projectId").GetInt32();
+        Assert.Equal(0, await ModeAsync(id).ConfigureAwait(true));
+
+        var clone = await admin.PostAsJsonAsync(
+            new Uri($"/api/v1/projects/{Num(id)}/clone", UriKind.Relative), new { code = $"OMC{Guid.NewGuid():N}"[..16].ToUpperInvariant() }).ConfigureAwait(true);
+        id = (await JsonAsync(clone, HttpStatusCode.Created, app).ConfigureAwait(true)).GetProperty("projectId").GetInt32();
+        Assert.Equal(1, await ModeAsync(id).ConfigureAwait(true));
+    }
+
     // ── спільне ─────────────────────────────────────────────────────────────────────
+
+    private static async Task<JsonElement> UndefinedModeAsync(HttpClient client, Scenario s, EcrApiFactory app)
+        => await JsonAsync(await CreateProjectAsync(client, s, 7).ConfigureAwait(false), HttpStatusCode.UnprocessableEntity, app).ConfigureAwait(false);
 
     private static string Num(long value) => value.ToString(CultureInfo.InvariantCulture);
 
@@ -236,6 +279,26 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
 
     private static Task<HttpResponseMessage> SetModeAsync(HttpClient client, Scenario s, object mode)
         => client.PutAsJsonAsync(Project(s, "document-access-mode"), new { mode });
+
+    private static Task<HttpResponseMessage> CreateProjectAsync(HttpClient client, Scenario s, object? mode)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["code"] = $"OM{Guid.NewGuid():N}"[..16].ToUpperInvariant(),
+            ["nameL10n"] = new Dictionary<string, string> { ["en"] = "Owner mode" },
+            ["timeZoneId"] = "Asia/Atyrau",
+            ["periodKind"] = "Monthly",
+            ["year"] = 2026,
+            ["templateVersionId"] = s.TemplateVersionId,
+            ["periodPolicyId"] = s.PolicyId,
+        };
+        if (mode is not null)
+        {
+            body["documentAccessMode"] = mode;
+        }
+
+        return client.PostAsJsonAsync(new Uri("/api/v1/projects", UriKind.Relative), body);
+    }
 
     private static async Task<List<int>> OwnsAsync(HttpClient client, EcrApiFactory app)
     {

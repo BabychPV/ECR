@@ -272,6 +272,11 @@ public sealed class ProjectsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (request.DocumentAccessMode is { } accessMode && !Enum.IsDefined(accessMode))
+        {
+            throw InvalidAccessMode();
+        }
+
         var kind = Enum.TryParse<Ecr.Domain.Enums.PeriodKind>(request.PeriodKind, out var parsed)
             ? parsed
             : Ecr.Domain.Enums.PeriodKind.Monthly;
@@ -288,7 +293,8 @@ public sealed class ProjectsController(
                 request.PeriodPolicyId ?? 0,
                 ct,
                 request.CustomPeriodCount,
-                request.TemplateVersionIds)
+                request.TemplateVersionIds,
+                request.DocumentAccessMode)
             .ConfigureAwait(false);
 
         return Created($"/api/v1/projects/{projectId}", new Contracts.ProjectIdResponse(projectId));
@@ -520,13 +526,16 @@ public sealed class ProjectsController(
         // ⛔ Число поза переліком JSON пропускає: невідомий режим — 422, а не «якось збережеться».
         if (request.Mode is not { } mode || !Enum.IsDefined(mode))
         {
-            throw new Ecr.Application.Errors.BusinessRuleException(
-                Ecr.Domain.Errors.ErrorCodes.RequestInvalid, "Невідомий режим доступу до документів.",
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.documentAccessModeInvalid" });
+            throw InvalidAccessMode();
         }
 
         return Ok(await changeAccessMode.HandleAsync(id, mode, ct).ConfigureAwait(false));
     }
+
+    private static Ecr.Application.Errors.BusinessRuleException InvalidAccessMode()
+        => new(
+            Ecr.Domain.Errors.ErrorCodes.RequestInvalid, "Невідомий режим доступу до документів.",
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.documentAccessModeInvalid" });
 
     /// <summary>
     /// Перерахунок УСЬОГО проєкту. Право <c>Calculation.Recalculate</c>.
@@ -619,6 +628,9 @@ public sealed record ChangeDocumentAccessModeRequest(Ecr.Domain.Enums.DocumentAc
 /// ✎ B74 P3 (D-576): версії кількох шаблонів проєкту «рік · об'єкт»; перша (або <c>TemplateVersionId</c>) — основний
 /// шаблон, решта приєднуються тим самим комітом. Кожен шаблон — один раз (<c>422 ECR-TMPL-0422 duplicateTemplate</c>).
 /// </param>
+/// <param name="DocumentAccessMode">
+/// ✎ AC-35: режим доступу до документів; типово режим власника. Явний <c>Legacy</c> потребує <c>Security.ManageRoles</c>.
+/// </param>
 /// <remarks>
 /// ⚠ Чотири останні поля додані понад форму <c>05h</c>: без версії шаблону
 /// проєкт не має структури, без політики — меж періодів, без року календар
@@ -635,7 +647,8 @@ public sealed record CreateProjectRequest(
     int? TemplateVersionId = null,
     int? PeriodPolicyId = null,
     int? CustomPeriodCount = null,
-    IReadOnlyList<int>? TemplateVersionIds = null);
+    IReadOnlyList<int>? TemplateVersionIds = null,
+    Ecr.Domain.Enums.DocumentAccessMode? DocumentAccessMode = null);
 
 /// <summary>B74 P3 (D-576): приєднання шаблону до проєкту.</summary>
 /// <param name="TemplateVersionId">Версія шаблону — з нею шаблон стає в проєкт (за нею заводяться нові документи).</param>

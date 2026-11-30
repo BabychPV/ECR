@@ -9,11 +9,17 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed class ProjectStore(EcrDbContext db) : IProjectStore
 {
     /// <inheritdoc />
-    public async Task<PagedResult<ProjectSummary>> ListAsync(
+    public Task<PagedResult<ProjectSummary>> ListAsync(
         CursorRequest page, IReadOnlyCollection<int> visibleIds, CancellationToken ct)
+        => ListAsync(page, visibleIds, [], userId: 0, ct);
+
+    /// <inheritdoc />
+    public async Task<PagedResult<ProjectSummary>> ListAsync(
+        CursorRequest page, IReadOnlyCollection<int> visibleIds, IReadOnlyCollection<int> ownOnlyIds, int userId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(visibleIds);
+        ArgumentNullException.ThrowIfNull(ownOnlyIds);
 
         if (visibleIds.Count == 0)
         {
@@ -38,7 +44,9 @@ public sealed class ProjectStore(EcrDbContext db) : IProjectStore
                 p.PeriodKind,
                 p.CurrentPeriodId,
                 db.Periods.Count(period => period.ProjectId == p.Id),
-                db.Documents.Count(document => document.ProjectId == p.Id)))
+                db.Documents.Count(document => document.ProjectId == p.Id
+                                               && (!ownOnlyIds.Contains(p.Id) || document.CreatedByUserId == userId)),
+                p.DocumentAccessMode))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

@@ -150,4 +150,7 @@ public sealed record MyEditAssignmentRow(
     /// <c>null</c> — невідомий (у режимі власника — закрито).
     /// </summary>
     public int? DocumentOwnerUserId { get; init; }
+
+    /// <summary>✎ P-1129-ACCESS (AC-12): строк дії передачі (UTC); <c>null</c> — безстроково.</summary>
+    public DateTime? ExpiresAt { get; init; }
 }

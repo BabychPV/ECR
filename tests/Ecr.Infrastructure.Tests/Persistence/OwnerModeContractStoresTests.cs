@@ -5,6 +5,7 @@ using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Ecr.Application.Common;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -21,6 +22,36 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed class OwnerModeContractStoresTests(SqlServerFixture sql)
 {
     private const int Owner = 1;
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-A")]
+    public async Task Лічильник_документів_проєкту_читачеві_лише_свого_рахує_власні()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync();
+        await using var db = builder.CreateContext();
+        db.Documents.Add(new Document(doc.ProjectId, $"CNT{Guid.NewGuid():N}"[..14], 2, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Document SET CreatedByUserId = {Owner} WHERE Id = {doc.DocumentId}");
+        var store = new ProjectStore(db);
+
+        var page = new CursorRequest(Limit: 10);
+        Assert.Equal(2, Assert.Single((await store.ListAsync(page, [doc.ProjectId], CancellationToken.None)).Items).DocumentCount);
+        Assert.Equal(1, Assert.Single((await store.ListAsync(
+            page, [doc.ProjectId], [doc.ProjectId], Owner, CancellationToken.None)).Items).DocumentCount);
+
+        // Те саме в шаблонах проєкту (майстер нового документа) — і ліміт шаблону.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE cfg.Template SET MaxDocumentsPerProject = 3 WHERE Id = {doc.TemplateId}");
+        var templates = new ProjectTemplateStore(db);
+        var mine = Assert.Single(await templates.ListAsync(doc.ProjectId, Owner, CancellationToken.None));
+        Assert.Equal(1, mine.DocumentCount);
+        Assert.Equal(3, mine.MaxDocumentsPerProject);
+        Assert.Equal(2, Assert.Single(await templates.ListAsync(doc.ProjectId, CancellationToken.None)).DocumentCount);
+    }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -69,6 +100,9 @@ public sealed class OwnerModeContractStoresTests(SqlServerFixture sql)
         var row = Assert.Single(await store.ListMineAsync(888_001, null, [doc.ProjectId], CancellationToken.None));
         Assert.Equal(foreign.Id, row.AssignmentId);
         Assert.False(row.IsOwnerOf);
+        // Строк передачі доходить до «Моїх задач» виконавця (AC-12, прострочено).
+        Assert.Equal(
+            now.AddDays(1), Assert.Single(await store.ListMineAsync(performer, null, CancellationToken.None), r => r.AssignmentId == foreign.Id).ExpiresAt);
         Assert.Empty(await store.ListMineAsync(888_001, null, [doc.ProjectId + 100_000], CancellationToken.None));
         Assert.Empty(await store.ListMineAsync(888_001, null, CancellationToken.None));
     }

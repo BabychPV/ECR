@@ -21,6 +21,16 @@ public interface IProjectStore
     public Task<PagedResult<ProjectSummary>> ListAsync(
         CursorRequest page, IReadOnlyCollection<int> visibleIds, CancellationToken ct);
 
+    /// <summary>✎ P-1129-ACCESS: те саме; у проєктах <paramref name="ownOnlyIds"/> рахуються лише документи власника.</summary>
+    /// <param name="page">Сторінка.</param>
+    /// <param name="visibleIds">Видимі проєкти.</param>
+    /// <param name="ownOnlyIds">Проєкти режиму власника, де читач бачить лише власні документи.</param>
+    /// <param name="userId">Читач.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<PagedResult<ProjectSummary>> ListAsync(
+        CursorRequest page, IReadOnlyCollection<int> visibleIds, IReadOnlyCollection<int> ownOnlyIds, int userId, CancellationToken ct)
+        => ListAsync(page, visibleIds, ct);
+
     /// <summary>
     /// Факти для рішення «чи можна видалити проєкт» (UAT 08.11, сценарій c); <c>null</c> — проєкту немає.
     /// </summary>

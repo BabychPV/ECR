@@ -26,6 +26,10 @@ namespace Ecr.Application.Projects;
 /// ✎ B74 (24.11): шаблон дозволяє щонайбільше один документ у проєкті (B151); з <c>DocumentCount</c> &gt; 0 майстер
 /// нового документа замість Next пропонує відкрити наявний — створення однаково дало б <c>409 ECR-DOC-4092</c>.
 /// </param>
+/// <param name="MaxDocumentsPerProject">
+/// ✎ P-1129-ACCESS (AC-7): ліміт документів шаблону в проєкті; <c>null</c> — без ліміту. <c>DocumentCount</c> читача, що
+/// бачить лише власні документи, — кількість ВЛАСНИХ, тож «ліміт вичерпано» остаточно каже сервер (409).
+/// </param>
 public sealed record ProjectTemplateDto(
     int ProjectTemplateId,
     int TemplateId,
@@ -36,11 +40,13 @@ public sealed record ProjectTemplateDto(
     string Layout,
     bool IsPrimary,
     int DocumentCount,
-    bool SingleDocumentPerProject)
+    bool SingleDocumentPerProject,
+    int? MaxDocumentsPerProject = null)
 {
     internal static ProjectTemplateDto From(ProjectTemplateRow row) => new(
         row.ProjectTemplateId, row.TemplateId, row.TemplateCode, row.TemplateNameL10n, row.CurrentTemplateVersionId,
-        row.Version, row.Layout.ToString(), row.IsPrimary, row.DocumentCount, row.SingleDocumentPerProject);
+        row.Version, row.Layout.ToString(), row.IsPrimary, row.DocumentCount, row.SingleDocumentPerProject,
+        row.MaxDocumentsPerProject);
 }
 
 /// <summary>
@@ -67,7 +73,10 @@ public sealed class ListProjectTemplatesHandler(
             PermissionCheck.RequireIn(profile, Permission, projectId);
         }
 
-        var rows = await store.ListAsync(projectId, ct).ConfigureAwait(false);
+        // ✎ P-1129-ACCESS (дизайн §2): лічильник усіх документів проєкту — лише тому, хто бачить усі; решті — власні.
+        var rows = profile.SeesDocumentsOf(projectId)
+            ? await store.ListAsync(projectId, ct).ConfigureAwait(false)
+            : await store.ListAsync(projectId, profile.UserId, ct).ConfigureAwait(false);
         return [.. rows.Select(ProjectTemplateDto.From)];
     }
 }

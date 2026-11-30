@@ -141,6 +141,9 @@ public sealed class CloneProjectHandler(
                     clone.AttachTemplate(template.TemplateId, template.CurrentTemplateVersionId);
                 }
 
+                // ✎ AC-35: новий проєкт — у режимі власника; режим джерела (Legacy) не копіюється.
+                clone.ChangeDocumentAccessMode(DocumentAccessMode.OwnerScoped);
+
                 // ⚠ Періоди НЕ копіюються: їх будує PeriodCalendar за датами нового
                 // проєкту. Скопійовані, вони принесли б із собою стани і межі старого
                 // року — включно з Closed, який зробив би новий проєкт мертвим.

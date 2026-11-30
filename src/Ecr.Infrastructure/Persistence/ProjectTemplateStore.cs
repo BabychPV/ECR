@@ -16,10 +16,14 @@ public sealed class ProjectTemplateStore(EcrDbContext db) : IProjectTemplateStor
         => await Rows(projectId, templateId: null).ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ProjectTemplateRow>> ListAsync(int projectId, int ownerUserId, CancellationToken ct)
+        => await Rows(projectId, templateId: null, ownerUserId).ToListAsync(ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task<ProjectTemplateRow?> FindAsync(int projectId, int templateId, CancellationToken ct)
         => await Rows(projectId, templateId).FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
-    private IQueryable<ProjectTemplateRow> Rows(int projectId, int? templateId)
+    private IQueryable<ProjectTemplateRow> Rows(int projectId, int? templateId, int? ownerUserId = null)
     {
         var primary = db.TemplateVersions
             .Where(v => v.Id == EcrDbContext.VersionOf(projectId, 0))
@@ -42,8 +46,10 @@ public sealed class ProjectTemplateStore(EcrDbContext db) : IProjectTemplateStor
                 v.Layout,
                 isPrimary,
                 db.Documents.Count(d => d.ProjectId == projectId
+                                        && (ownerUserId == null || d.CreatedByUserId == ownerUserId)
                                         && (d.TemplateId == pt.TemplateId || (d.TemplateId == null && isPrimary))),
-                t.SingleDocumentPerProject);
+                t.SingleDocumentPerProject,
+                t.MaxDocumentsPerProject ?? (t.SingleDocumentPerProject ? (int?)1 : null));
     }
 
     /// <inheritdoc />

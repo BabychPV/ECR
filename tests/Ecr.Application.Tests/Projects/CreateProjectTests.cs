@@ -435,6 +435,31 @@ public sealed class CreateProjectTests
         await _periods.Received(1).AddProjectAsync(Arg.Any<Project>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Requirement", "P-1130-ACCESS-ON")]
+    public async Task Новий_проєкт_типово_в_режимі_власника_явний_Legacy_лише_з_правом_керувати_ролями()
+    {
+        Task<int> With(DocumentAccessMode? mode) => new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
+            .HandleAsync(
+                "KASH_2026", new Dictionary<string, string> { ["en"] = "Kashagan" }, "Asia/Atyrau", PeriodKind.Monthly,
+                year: 2026, templateVersionId: 42, periodPolicyId: PolicyId, CancellationToken.None, documentAccessMode: mode);
+        Project Last() => (Project)_periods.ReceivedCalls()
+            .Last(c => c.GetMethodInfo().Name == nameof(IPeriodStore.AddProjectAsync)).GetArguments()[0]!;
+
+        await With(null);
+        Assert.Equal(DocumentAccessMode.OwnerScoped, Last().DocumentAccessMode);
+
+        _periods.ClearReceivedCalls();
+        await Assert.ThrowsAsync<Ecr.Application.Errors.AccessDeniedException>(() => With(DocumentAccessMode.Legacy));
+        await _periods.DidNotReceiveWithAnyArgs().AddProjectAsync(null!, default);
+
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(
+            new AccessBuilder { UserId = 9 }.Permission("Project.Manage").Permission("Security.ManageRoles").Role(ManagerRoleId).Build());
+        await With(DocumentAccessMode.Legacy);
+        Assert.Equal(DocumentAccessMode.Legacy, Last().DocumentAccessMode);
+    }
+
     private Task<int> CreateOn(PeriodKind kind, TemplateLayout layout)
     {
         var version = new Domain.Entities.Configuration.TemplateVersion(

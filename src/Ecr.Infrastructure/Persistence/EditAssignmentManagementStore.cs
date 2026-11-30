@@ -168,6 +168,7 @@ public sealed class EditAssignmentManagementStore(EcrDbContext db) : IEditAssign
                 a.ValidationStatus,
                 a.RowVersion,
                 a.Level,
+                a.ExpiresAt,
                 Recipients = a.Recipients
                     .Select(r => new { r.UserId, r.Status, r.ReturnReason, r.StatusChangedAt })
                     .ToList(),
@@ -201,6 +202,7 @@ public sealed class EditAssignmentManagementStore(EcrDbContext db) : IEditAssign
                     r.Level)
                 {
                     DocumentOwnerUserId = r.CreatedByUserId,
+                    ExpiresAt = r.ExpiresAt,
                 };
             })
             .OrderBy(r => r.DocumentId).ThenBy(r => r.AssignmentId)];

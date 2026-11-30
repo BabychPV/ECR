@@ -32,12 +32,14 @@ public sealed class OwnerModeListsTests
     private const long Own = 1;
     private const long Foreign = 2;
     private const int Period = 202601;
+    private static readonly DateTime Now = new(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
 
     private static readonly IReadOnlySet<int> OwnerScoped = new HashSet<int> { Project };
 
     private readonly IDocumentStore _documents = Substitute.For<IDocumentStore>();
     private readonly IAccessDecisionService _access = Substitute.For<IAccessDecisionService>();
     private readonly ICurrentUser _user = Substitute.For<ICurrentUser>();
+    private readonly Domain.Abstractions.IClock _clock = Substitute.For<Domain.Abstractions.IClock>();
     private readonly IDocumentListSummaryStore _samples = Substitute.For<IDocumentListSummaryStore>();
     private readonly TemplateVersionSnapshot _snapshot;
     private readonly SheetDef _sheet;
@@ -50,6 +52,7 @@ public sealed class OwnerModeListsTests
         _snapshot = template.Build();
 
         _user.UserId.Returns(Me);
+        _clock.UtcNow.Returns(Now);
         _samples.SampleDocumentPerProjectAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => (IReadOnlyDictionary<int, long>)call.Arg<IReadOnlyCollection<int>>().ToDictionary(p => p, _ => Foreign));
         _samples.SampleOwnDocumentPerProjectAsync(Arg.Any<IReadOnlyCollection<int>>(), Me, Arg.Any<CancellationToken>())
@@ -196,7 +199,7 @@ public sealed class OwnerModeListsTests
             Mine(Own, owner: Me),
             Mine(Foreign, owner: Other),
         ]);
-        var handler = new Ecr.Application.Documents.EditAssignments.ListMyEditAssignmentsHandler(store, _access, _user);
+        var handler = new Ecr.Application.Documents.EditAssignments.ListMyEditAssignmentsHandler(store, _access, _user, _clock);
 
         _access.BuildProfileAsync(Me, Arg.Any<CancellationToken>()).Returns(Author(true).Build());
         var owner = await handler.HandleAsync(null, null, default);
@@ -205,6 +208,54 @@ public sealed class OwnerModeListsTests
         _access.BuildProfileAsync(Me, Arg.Any<CancellationToken>()).Returns(Author(false).Build());
         var legacy = await handler.HandleAsync(null, null, default);
         Assert.Equal([Own, Foreign], legacy.AwaitingMyValidation.Select(a => a.DocumentId));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1129-ACCESS-IMPACT")]
+    public async Task Прострочена_передача_виконавцеві_в_режимі_власника_видна_з_позначкою_без_кодів_закритого_аркуша()
+    {
+        // Виконавець без ролі: діючих надань немає (строк минув), межі читання документа закриті.
+        MyEditAssignmentRow Row(long id, DateTime? until, EditAssignmentRecipientStatus status, string? sheet = "S1")
+            => Mine(Foreign, owner: Other) with
+            {
+                AssignmentId = id,
+                SheetCode = sheet,
+                TableCode = sheet is null ? null : "T1",
+                DelegatedByUserId = Other,
+                IsOwnerOf = false,
+                MyStatus = status,
+                FilledCount = 0,
+                ExpiresAt = until,
+            };
+        var store = Substitute.For<IEditAssignmentManagementStore>();
+        store.ListMineAsync(Me, null, Arg.Any<CancellationToken>()).Returns(
+        [
+            Row(1, Now, EditAssignmentRecipientStatus.Assigned),
+            Row(2, Now.AddDays(-1), EditAssignmentRecipientStatus.Returned, sheet: null),
+            Row(3, Now.AddSeconds(1), EditAssignmentRecipientStatus.Assigned),
+            Row(4, null, EditAssignmentRecipientStatus.Assigned),
+            Row(5, Now.AddDays(-1), EditAssignmentRecipientStatus.Filled),
+        ]);
+        var handler = new Ecr.Application.Documents.EditAssignments.ListMyEditAssignmentsHandler(store, _access, _user, _clock);
+
+        _access.BuildProfileAsync(Me, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = Me, OwnerScopedProjects = OwnerScoped }.Build());
+        var mine = await handler.HandleAsync("assignee", null, default);
+        Assert.Equal([1L, 2L], mine.AssignedToMe.Select(a => a.AssignmentId));
+        Assert.All(mine.AssignedToMe, a => Assert.True(a.IsOverdue));
+        Assert.Equal(Now, mine.AssignedToMe[0].ExpiresAt);
+        Assert.Null(mine.AssignedToMe[0].Slice.SheetCode);
+        Assert.Null(mine.AssignedToMe[0].Slice.TableCode);
+        Assert.Empty(mine.AwaitingMyValidation);
+
+        // Заборона проєкту сильніша; Legacy — як було (простроченої без доступу немає).
+        _access.BuildProfileAsync(Me, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = Me, OwnerScopedProjects = OwnerScoped }
+                .Grant(ResourceKind.Project, Project, GrantLevel.Deny).Build());
+        Assert.Empty((await handler.HandleAsync("assignee", null, default)).AssignedToMe);
+        _access.BuildProfileAsync(Me, Arg.Any<CancellationToken>()).Returns(new AccessBuilder { UserId = Me }.Build());
+        Assert.Empty((await handler.HandleAsync("assignee", null, default)).AssignedToMe);
     }
 
     private static MyEditAssignmentRow Mine(long documentId, int owner)

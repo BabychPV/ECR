@@ -269,6 +269,16 @@ public sealed class SingleDocumentPerProjectTests(SqlServerFixture sql)
 
         await SetAsync(null);
         Assert.Null(await MaxAsync(builder, doc.TemplateId));
+
+        // B4: проєкт двох років — ліміт числом теж не вмикається.
+        await using (var db = builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE doc.Project SET PeriodEnd = DATEADD(YEAR, 1, PeriodEnd) WHERE Id = {doc.ProjectId}");
+        }
+
+        var years = await Assert.ThrowsAsync<DomainException>(() => SetAsync(5));
+        Assert.Equal("err.ECR-TMPL-0409.templateLimitNeedsSingleYearProject", years.Details!["messageKey"]);
+        Assert.Null(await MaxAsync(builder, doc.TemplateId));
     }
 
     private static async Task<int?> MaxAsync(TestDocumentBuilder builder, int templateId)

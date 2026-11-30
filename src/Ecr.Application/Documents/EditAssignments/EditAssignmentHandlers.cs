@@ -1293,7 +1293,8 @@ public sealed class ListEditAssignmentCandidatesHandler(
 public sealed class ListMyEditAssignmentsHandler(
     IEditAssignmentManagementStore store,
     IAccessDecisionService access,
-    Common.ICurrentUser currentUser)
+    Common.ICurrentUser currentUser,
+    IClock clock)
 {
     /// <summary>Повертає мої передачі; <paramref name="role"/> — <c>assignee</c> | <c>owner</c> | порожньо (обидва).</summary>
     public async Task<MyEditAssignmentsDto> HandleAsync(string? role, long? documentId, CancellationToken ct)
@@ -1308,6 +1309,7 @@ public sealed class ListMyEditAssignmentsHandler(
         }
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        var now = clock.UtcNow;
 
         // ✎ P-1129-ACCESS (AC-12, порція 4): суперкористувач погодження бачить у черзі подане в БУДЬ-ЯКОМУ документі своїх
         // проєктів режиму власника; у решти (і в Legacy) — рівно попередній запит.
@@ -1321,7 +1323,8 @@ public sealed class ListMyEditAssignmentsHandler(
         // ✎ D-443: власні рядки виконавця видно й без ролі на проєкт (надання дає видимість), крім заборони проєкту.
         var projectVisible = rows
             .Where(r => profile.SeesDocument(r.ProjectId, r.DocumentOwnerUserId)
-                        || (r.MyStatus is not null && profile.HasDocumentParticipations && !profile.DeniesProject(r.ProjectId)))
+                        || (r.MyStatus is not null && profile.HasDocumentParticipations && !profile.DeniesProject(r.ProjectId))
+                        || (Overdue(profile, r, now) && !profile.DeniesProject(r.ProjectId)))
             .ToList();
 
         // ⛔ Аудит S4: код аркуша/таблиці не віддається, якщо користувач не читає аркуш зрізу (Deny/звуження):
@@ -1342,6 +1345,12 @@ public sealed class ListMyEditAssignmentsHandler(
 
                 if (!scope.CanReadSheetCode(row.SheetCode))
                 {
+                    // ✎ AC-12: прострочене надання аркуша вже не відкриває — виконавець бачить, що строк минув, без кодів.
+                    if (Overdue(profile, row, now))
+                    {
+                        visible.Add(row with { SheetCode = null, TableCode = null });
+                    }
+
                     continue;
                 }
             }
@@ -1355,7 +1364,7 @@ public sealed class ListMyEditAssignmentsHandler(
             ? visible
                 .Where(r => r.Level == GrantLevel.Write
                             && r.MyStatus is EditAssignmentRecipientStatus.Assigned or EditAssignmentRecipientStatus.Returned)
-                .Select(r => ToDto(r, r.MyStatus!.Value.ToString()))
+                .Select(r => ToDto(r, r.MyStatus!.Value.ToString(), Overdue(profile, r, now)))
                 .ToList()
             : [];
 
@@ -1389,7 +1398,16 @@ public sealed class ListMyEditAssignmentsHandler(
         return new MyEditAssignmentsDto(assigned, awaiting, sent);
     }
 
-    private static MyEditAssignmentDto ToDto(MyEditAssignmentRow r, string status)
+    /// <summary>
+    /// ✎ P-1129-ACCESS (AC-12): моя незавершена передача, строк якої минув, — лише в режимі власника (Legacy — як було). Доступу
+    /// не дає: документ відкриває служба доступу, тут лише рядок «строк минув».
+    /// </summary>
+    private static bool Overdue(AccessProfile profile, MyEditAssignmentRow r, DateTime utcNow)
+        => profile.IsOwnerScoped(r.ProjectId)
+           && r.MyStatus is EditAssignmentRecipientStatus.Assigned or EditAssignmentRecipientStatus.Returned
+           && r.ExpiresAt is { } until && until <= utcNow;
+
+    private static MyEditAssignmentDto ToDto(MyEditAssignmentRow r, string status, bool overdue = false)
         => new(
             r.AssignmentId, r.DocumentId, r.DocumentKey,
             new EditAssignmentSliceDto(r.SheetCode, r.TableCode, r.MonthNumber, r.PeriodKey),
@@ -1400,5 +1418,7 @@ public sealed class ListMyEditAssignmentsHandler(
             r.RecipientCount,
             r.FilledCount,
             r.MyStatusChangedAt,
-            EditAssignmentVersion.OfBytes(r.Version));
+            EditAssignmentVersion.OfBytes(r.Version),
+            r.ExpiresAt,
+            overdue);
 }

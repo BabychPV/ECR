@@ -210,6 +210,8 @@ public sealed record EditAssignmentCandidateDto(int UserId, string DisplayName);
 /// <param name="FilledCount">Скільки заповнили.</param>
 /// <param name="StatusChangedAt">Коли змінився стан.</param>
 /// <param name="Version">Версія для <c>baseVersion</c>.</param>
+/// <param name="ExpiresAt">✎ P-1129-ACCESS (AC-12): строк дії (UTC); <c>null</c> — безстроково.</param>
+/// <param name="IsOverdue">✎ Строк минув, а роботу не надіслано (режим власника): передача вже не відкриває документ.</param>
 public sealed record MyEditAssignmentDto(
     long AssignmentId,
     long DocumentId,
@@ -222,7 +224,9 @@ public sealed record MyEditAssignmentDto(
     int RecipientCount,
     int FilledCount,
     DateTime? StatusChangedAt,
-    string Version);
+    string Version,
+    DateTime? ExpiresAt = null,
+    bool IsOverdue = false);
 
 /// <summary>Відповідь «Мої задачі» за передачами.</summary>
 /// <param name="AssignedToMe">Виконати: <c>Assigned</c> і <c>Returned</c>.</param>

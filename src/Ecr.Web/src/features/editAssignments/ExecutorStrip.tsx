@@ -43,7 +43,10 @@ export function ExecutorStrip({ documentId, periodKey }: ExecutorStripProps): JS
   const [confirming, setConfirming] = useState<number | null>(null);
 
   // Одна форма відповіді на всіх (шухляда «My tasks» читає той самий запит): документ вибирається тут, на клієнті.
-  const items = [...(mine.data?.assignedToMe ?? []), ...(mine.data?.sentByMe ?? [])].filter((item) => item.documentId === documentId);
+  // ✎ AC-12: прострочене - лише в «My tasks» (надіслати вже не можна: сервер відмовить).
+  const items = [...(mine.data?.assignedToMe ?? []), ...(mine.data?.sentByMe ?? [])].filter(
+    (item) => item.documentId === documentId && item.isOverdue !== true,
+  );
   if (items.length === 0) return null;
 
   const markFilled = (assignment: MyEditAssignment): void => {
