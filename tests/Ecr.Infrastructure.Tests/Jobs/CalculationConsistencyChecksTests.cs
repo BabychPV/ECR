@@ -10,6 +10,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -270,6 +271,35 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
         Assert.Contains(world.MethodologyCode, finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ✎ R3 F2 (AC-13): річна розкладка — статус рядка живе в екземплярі-ВЛАСНИКУ (якір року), а не в періоді прогону. R4
+    /// читає його звідти (логічний зріз, як сітка й розрахунок): власник Running — рядок рахується (тиха знахідка є),
+    /// власник Stopped — рядок не рахується (знахідки немає). До AC-13 R4 бачив «порожньо» у фізичному періоді й мовчав завжди.
+    /// </summary>
+    /// <remarks>Мутація («build OK»): у <c>OwnerStatusCellsAsync</c> повернути порожньо — червоніє «Running».</remarks>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task R4_AC13_статус_з_якоря_року_а_не_з_фізичного_періоду(bool ownerRunning, bool found)
+    {
+        var world = await World.ArrangeAsync(sql);
+        await world.BindAsync("OUT_A");
+        await world.RequireInputsAsync();
+        var run = await world.CurrentRunAsync();
+        await world.FillInputsAsync(0, both: true);
+        var owner = await world.StatusInOwnerPeriodAsync(row: 0, running: ownerRunning);
+
+        var (router, metadata) = world.RouterTo(owner);
+        using var checks = new CalculationConsistencyChecks(Context(), Now, router: router, metadata: metadata);
+        var (findings, complete) = await checks.RowInputsCompleteNoResultAsync(1000, CancellationToken.None);
+
+        Assert.True(complete);
+        Assert.Equal(
+            found,
+            findings.Any(f => f.EntityType == CalculationConsistencyChecks.RowEntity && f.EntityId == world.Doc.RowIds[0]));
+        _ = run;
+    }
+
     /// <summary>R4: понад 50 рядків документа × періоду — 50 знахідок рядків і одна знахідка-підсумок «ще N» на прогін.</summary>
     [Fact]
     public async Task R4_понад_стелю_рядків_підсумок_на_прогін()
@@ -469,6 +499,73 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
             var statusCode = (string)(await ScalarAsync($"SELECT Code FROM cfg.ColumnDef WHERE Id = {Doc.ColumnDefIds[0]};"))!;
             var script = $"rows from {tableCode} active when row.{statusCode} == entry(\"{registry}\", \"Running\");\noutput OUT_A: kg = 1;\n";
             await ExecuteAsync($"UPDATE calc.MethodologyVersion SET ScriptText = N'{script.Replace("'", "''", StringComparison.Ordinal)}' WHERE Id = {ScriptVersionId};");
+        }
+
+        /// <summary>
+        /// ✎ R3 F2 (AC-13): скрипт з <c>active when</c> на статус (C1), а запис статусу рядка — лише в екземплярі ІНШОГО періоду
+        /// (власник за роутером), у фізичному періоді прогону комірки статусу немає.
+        /// </summary>
+        public async Task<TestPeriodInstance> StatusInOwnerPeriodAsync(int row, bool running)
+        {
+            var registry = $"CCKOW_{Guid.NewGuid():N}"[..14].ToUpperInvariant();
+            long on, off;
+            int registryId;
+            await using (var db = _builder.CreateContext())
+            {
+                var def = new RegistryDef(EcrCode.Create(registry), Text("Status"), isTemporal: false);
+                db.RegistryDefs.Add(def);
+                await db.SaveChangesAsync(CancellationToken.None);
+                var runningEntry = new RegistryEntry(def.Id, EcrCode.Create("Running"), Text("Running"));
+                var stoppedEntry = new RegistryEntry(def.Id, EcrCode.Create("Stopped"), Text("Stopped"));
+                db.RegistryEntries.AddRange(runningEntry, stoppedEntry);
+                await db.SaveChangesAsync(CancellationToken.None);
+                (registryId, on, off) = (def.Id, runningEntry.Id, stoppedEntry.Id);
+            }
+
+            var ownerPeriod = PeriodKey.Parse(Doc.PeriodKey.Value + 1);
+            var owner = await _builder.AddPeriodInstanceAsync(Doc, ownerPeriod, CancellationToken.None);
+            await ExecuteAsync($"""
+                UPDATE cfg.ColumnDef SET LookupRegistryDefId = {registryId} WHERE Id = {Doc.ColumnDefIds[0]};
+                INSERT doc.CellValue (PeriodKey, TableRowId, TableDefId, ColumnDefId, ValueRegistryEntryId, IsCalculated, IsEmpty)
+                VALUES ({ownerPeriod.Value}, {owner.RowIds[row]}, {Doc.TableDefId}, {Doc.ColumnDefIds[0]}, {(running ? on : off)}, 0, 0);
+                """);
+
+            var tableCode = (string)(await ScalarAsync($"SELECT Code FROM cfg.TableDef WHERE Id = {Doc.TableDefId};"))!;
+            var statusCode = (string)(await ScalarAsync($"SELECT Code FROM cfg.ColumnDef WHERE Id = {Doc.ColumnDefIds[0]};"))!;
+            var script = $"rows from {tableCode} active when row.{statusCode} == entry(\"{registry}\", \"Running\");\noutput OUT_A: kg = 1;\n";
+            await ExecuteAsync($"UPDATE calc.MethodologyVersion SET ScriptText = N'{script.Replace("'", "''", StringComparison.Ordinal)}' WHERE Id = {ScriptVersionId};");
+            return owner;
+        }
+
+        /// <summary>Роутер «колонка статусу (C1) належить періоду <paramref name="owner"/>» і знімок версії з цією таблицею.</summary>
+        public (Application.Ports.IMonthColumnRouter Router, Application.Ports.IMetadataCache Metadata) RouterTo(TestPeriodInstance owner)
+        {
+            var status = new ColumnDef(Doc.TableDefId, EcrCode.Create("STATUS"), Text("Status"), 1, CellDataType.Lookup);
+            typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(status, Doc.ColumnDefIds[0]);
+            var table = new TableDef(Doc.SheetDefId, EcrCode.Create("T"), Text("T"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Dynamic);
+            typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(table, Doc.TableDefId);
+            table.AddColumn(status);
+            var sheet = new SheetDef(Doc.TemplateVersionId, EcrCode.Create("S"), Text("S"), 1);
+            sheet.AddTable(table);
+
+            var metadata = NSubstitute.Substitute.For<Application.Ports.IMetadataCache>();
+            metadata.GetAsync(Doc.TemplateVersionId, NSubstitute.Arg.Any<CancellationToken>())
+                .Returns(new TemplateVersionSnapshot(
+                    Doc.TemplateVersionId, 0, [sheet], new Dictionary<int, ColumnDef> { [status.Id] = status },
+                    new Dictionary<(int, string), RowDef>()));
+
+            var document = new Application.Ports.MonthRoutingDocument(Doc.DocumentId, Doc.ProjectId, Doc.TemplateVersionId);
+            var router = NSubstitute.Substitute.For<Application.Ports.IMonthColumnRouter>();
+            router.Enabled.Returns(true);
+            router.AppliesToTable(NSubstitute.Arg.Any<TableDef>()).Returns(true);
+            router.ResolveInstancesAsync(NSubstitute.Arg.Any<IReadOnlyCollection<long>>(), NSubstitute.Arg.Any<PeriodKey?>(), NSubstitute.Arg.Any<CancellationToken>())
+                .Returns(new Dictionary<long, Application.Ports.MonthRoutingInstance>
+                {
+                    [Doc.TableInstanceId] = new(Doc.TableInstanceId, document, Doc.TableDefId, Doc.PeriodKey),
+                });
+            router.ForeignColumnsAsync(document, NSubstitute.Arg.Any<TableDef>(), Doc.PeriodKey, NSubstitute.Arg.Any<CancellationToken>())
+                .Returns([new Application.Ports.ForeignColumn(status, owner.PeriodKey)]);
+            return (router, metadata);
         }
 
         public async Task<long> CurrentRunAsync()
