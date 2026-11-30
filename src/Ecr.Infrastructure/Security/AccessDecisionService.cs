@@ -63,6 +63,14 @@ public sealed class AccessDecisionService(
                     .Take(MaxRoleAssignments)
                     .Select(x => new AssignmentRow(x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))
                     .ToList(),
+
+                // ✎ P-1129-ACCESS: проєкти режиму власника — у тому самому зверненні, що й штамп (одиниці рядків); набір іде
+                // в ключ кешу, тож перемикання режиму діє з наступного запиту на будь-якому вузлі без скидання сесій.
+                OwnerScoped = db.Projects
+                    .Where(p => p.DocumentAccessMode == DocumentAccessMode.OwnerScoped)
+                    .OrderBy(p => p.Id)
+                    .Select(p => p.Id)
+                    .ToList(),
             })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -92,12 +100,14 @@ public sealed class AccessDecisionService(
         // ⛔ AN-138: відбиток вмісту рядків призначень (ScopeJson, межі дії) — у той самий третій компонент ключа.
         // Лічильники/Id вище не бачать прямої SQL-правки наявного рядка; без цього застарілі межі жили до TTL.
         var assignmentsFingerprint = AssignmentRowsFingerprint(account.Rows);
-        var cacheVariant = ParticipationKeyed(groupsFingerprint + assignmentsFingerprint, participates);
+        var ownerScoped = account.OwnerScoped.ToHashSet();
+        var cacheVariant = OwnerScopedKeyed(
+            ParticipationKeyed(groupsFingerprint + assignmentsFingerprint, participates), ownerScoped);
 
         var profile = await profileCache
             .GetOrCreateAsync(
                 userId, account.SecurityStamp, cacheVariant,
-                token => LoadAsync(userId, account.SecurityStamp, groupSids, cacheVariant, participates, token), ct)
+                token => LoadAsync(userId, account.SecurityStamp, groupSids, cacheVariant, participates, ownerScoped, token), ct)
             .ConfigureAwait(false);
 
         // ⛔ Право запису інтеграції — ПОВЕРХ кешованого профілю, на кожен
@@ -285,6 +295,25 @@ public sealed class AccessDecisionService(
     private static string ParticipationKeyed(string groupsFingerprint, bool participates)
         => participates ? groupsFingerprint + "|participant" : groupsFingerprint;
 
+    /// <summary>
+    /// ✎ P-1129-ACCESS: набір проєктів режиму власника — у той самий третій компонент ключа кешу (порожній — ключ без
+    /// змін, тож наявні записи не зсуваються).
+    /// </summary>
+    private static string OwnerScopedKeyed(string variant, IReadOnlySet<int> ownerScoped)
+        => ownerScoped.Count == 0
+            ? variant
+            : variant + "|o" + string.Join(',', ownerScoped.Order().Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    /// <summary>✎ P-1129-ACCESS: проєкти режиму власника одним запитом (пакетний шлях профілів).</summary>
+    private async Task<IReadOnlySet<int>> OwnerScopedProjectsAsync(CancellationToken ct)
+        => (await db.Projects
+                .AsNoTracking()
+                .Where(p => p.DocumentAccessMode == DocumentAccessMode.OwnerScoped)
+                .Select(p => p.Id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToHashSet();
+
     /// <inheritdoc />
     public Task InvalidateProfileAsync(int userId, CancellationToken ct)
     {
@@ -352,10 +381,11 @@ public sealed class AccessDecisionService(
     /// <param name="participates">
     /// Ознака учасника, прочитана разом зі штампом (<see cref="BuildProfileAsync"/>) — та сама, що в ключі кешу.
     /// </param>
+    /// <param name="ownerScoped">✎ P-1129-ACCESS: проєкти режиму власника — той самий набір, що в ключі кешу.</param>
     /// <param name="ct">Токен скасування.</param>
     private async Task<AccessProfile> LoadAsync(
         int userId, string securityStamp, IReadOnlyList<string> groupSids, string groupsFingerprint,
-        bool participates, CancellationToken ct)
+        bool participates, IReadOnlySet<int> ownerScoped, CancellationToken ct)
     {
         // ⚠ «Сьогодні» тут — у UTC, і це СВІДОМО, а не забутий переклад у пояс
         // майданчика (`H-13`, `D2-78`). Строкове призначення ролі належить
@@ -394,7 +424,7 @@ public sealed class AccessDecisionService(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return await AssembleProfileAsync(userId, securityStamp, groupsFingerprint, participates, assignments, null, null, ct)
+        return await AssembleProfileAsync(userId, securityStamp, groupsFingerprint, participates, ownerScoped, assignments, null, null, ct)
             .ConfigureAwait(false);
     }
 
@@ -412,12 +442,13 @@ public sealed class AccessDecisionService(
     /// <param name="securityStamp">Штамп безпеки.</param>
     /// <param name="groupsFingerprint">Третій компонент ключа кешу.</param>
     /// <param name="participates">Ознака учасника документа.</param>
+    /// <param name="ownerScoped">✎ P-1129-ACCESS: проєкти режиму власника.</param>
     /// <param name="assignments">Призначення (до 200, найновіші першими).</param>
     /// <param name="preloadedPermissions">Права ролей (надмножина; відбирається за ролями користувача) або <c>null</c> — з бази.</param>
     /// <param name="preloadedGrants">Гранти ролей (надмножина) або <c>null</c> — з бази.</param>
     /// <param name="ct">Токен скасування.</param>
     private async Task<AccessProfile> AssembleProfileAsync(
-        int userId, string securityStamp, string groupsFingerprint, bool participates,
+        int userId, string securityStamp, string groupsFingerprint, bool participates, IReadOnlySet<int> ownerScoped,
         List<RoleAssignment> assignments, IReadOnlyList<PermissionRow>? preloadedPermissions,
         IReadOnlyList<GrantRow>? preloadedGrants, CancellationToken ct)
     {
@@ -653,16 +684,9 @@ public sealed class AccessDecisionService(
             UnscopedRoleIds = scopedProjects.Count == 0 && narrowedScopes.Count == 0 ? null : unscopedRoleIds,
             Scoped = scoped,
             HasDocumentParticipations = participates,
-            OwnerScopedProjectIds = NoOwnerScopedProjects,
+            OwnerScopedProjectIds = ownerScoped,
         };
     }
-
-    /// <summary>
-    /// ✎ P-1129-ACCESS: проєкти режиму власника. ⚠ До міграції <c>AccessOwnerFoundation</c> (колонка
-    /// <c>doc.Project.DocumentAccessMode</c>, токен міграції — у черзі) усі проєкти — Legacy: множина порожня, поведінка
-    /// без змін. Міграційний коміт читає колонку разом зі штампом (відбиток — у ключі кешу профілю, як ознака учасника).
-    /// </summary>
-    private static readonly IReadOnlySet<int> NoOwnerScopedProjects = new HashSet<int>();
 
     /// <summary>
     /// Шари ролей, звужених аркушами чи періодами (D-214): проєкт → шари.
@@ -3344,6 +3368,7 @@ public sealed class AccessDecisionService(
         }
 
         var byUser = accounts.ToDictionary(a => a.Id, a => a.Assignments);
+        var ownerScoped = await OwnerScopedProjectsAsync(ct).ConfigureAwait(false);
         var today = DateOnly.FromDateTime(clock.UtcNow);
         var roleIds = byUser.Values.SelectMany(l => l).Where(a => a.IsEffectiveOn(today)).Select(a => a.RoleId).Distinct().ToList();
         IReadOnlyList<PermissionRow> permissions = [];
@@ -3368,15 +3393,15 @@ public sealed class AccessDecisionService(
             var assignments = byUser.GetValueOrDefault(userId) ?? [];
 
             // Той самий ключ кешу, що й у BuildProfileAsync (без груп: відбиток груп порожній).
-            var variant = ParticipationKeyed(
+            var variant = OwnerScopedKeyed(ParticipationKeyed(
                 AssignmentRowsFingerprint([.. assignments.Select(x => new AssignmentRow(
                     x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))]),
-                participates);
+                participates), ownerScoped);
 
             var profile = await profileCache
                 .GetOrCreateAsync(
                     userId, stamp, variant,
-                    token => AssembleProfileAsync(userId, stamp, variant, participates, assignments, permissions, grants, token),
+                    token => AssembleProfileAsync(userId, stamp, variant, participates, ownerScoped, assignments, permissions, grants, token),
                     ct)
                 .ConfigureAwait(false);
 

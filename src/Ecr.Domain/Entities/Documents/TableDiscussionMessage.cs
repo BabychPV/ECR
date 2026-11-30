@@ -54,6 +54,13 @@ public sealed class TableDiscussionMessage : Entity<long>
     /// <summary>Код таблиці в шаблоні (стабільний між версіями).</summary>
     public string TableDefCode { get; private set; } = null!;
 
+    /// <summary>
+    /// ✎ P-1129-ACCESS (AC-2, коміт 2 дизайну §2): код аркуша таблиці — роз'єднує чати таблиць з однаковим кодом у різних
+    /// аркушах (<c>T7_00</c>). <c>null</c> — повідомлення до міграції без бекфілу; ключ чату й API переходять на нього в
+    /// порції 6 (доти AC-2 тримає fail-closed P0).
+    /// </summary>
+    public string? SheetCode { get; private set; }
+
     /// <summary>Період, у якому написано (рік*100+номер).</summary>
     public int PeriodKey { get; private set; }
 

@@ -69,6 +69,26 @@ public sealed class Template : Entity<int>
     /// <param name="single"><c>true</c> — один на проєкт; <c>false</c> — скільки завгодно.</param>
     public void SetSingleDocumentPerProject(bool single) => SingleDocumentPerProject = single;
 
+    /// <summary>
+    /// ✎ P-1129-ACCESS-QZ (AC-7): ліміт документів шаблону на проєкт (= на рік: один проєкт — один рік, R2); <c>null</c> —
+    /// без ліміту. Булеве <see cref="SingleDocumentPerProject"/> живе ще один реліз як похідне (<c>= 1</c>); правило
+    /// створення переходить на ліміт у порції 3b.
+    /// </summary>
+    public int? MaxDocumentsPerProject { get; private set; }
+
+    /// <summary>Задає ліміт документів на проєкт (≥ 1) або знімає його (<c>null</c>); булеве — похідне.</summary>
+    /// <param name="max">Ліміт; <c>null</c> — без ліміту.</param>
+    public void SetMaxDocumentsPerProject(int? max)
+    {
+        if (max is < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(max), max, "Ліміт документів на проєкт — щонайменше 1.");
+        }
+
+        MaxDocumentsPerProject = max;
+        SingleDocumentPerProject = max == 1;
+    }
+
     /// <summary>Задає «вікно редагування = рік проєкту + зміщення» для річних даних (D-579).</summary>
     /// <param name="enabled"><c>true</c> — вікно року; <c>false</c> — стан періоду, як доти.</param>
     public void SetYearEditWindow(bool enabled) => YearEditWindow = enabled;

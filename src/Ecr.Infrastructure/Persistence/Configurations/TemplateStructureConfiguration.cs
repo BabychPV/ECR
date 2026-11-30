@@ -12,7 +12,9 @@ public sealed class TemplateConfiguration : IEntityTypeConfiguration<Template>
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("Template", "cfg");
+        // ✎ P-1129-ACCESS-QZ (AC-7): ліміт документів на проєкт — щонайменше 1; NULL — без ліміту.
+        builder.ToTable("Template", "cfg", t => t.HasCheckConstraint(
+            "CK_Template_MaxDocumentsPerProject", "MaxDocumentsPerProject IS NULL OR MaxDocumentsPerProject >= 1"));
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(64).IsRequired();
         builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("UQ_Template_Code");

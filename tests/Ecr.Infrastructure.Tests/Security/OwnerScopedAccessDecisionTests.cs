@@ -103,6 +103,44 @@ public sealed class OwnerScopedAccessDecisionTests(SqlServerFixture sql)
             supervisor, submitted.DocumentId, submitted.SheetDefId, submitted.PeriodKey, default)).IsAllowed);
     }
 
+    /// <summary>
+    /// Режим проєкту читається з бази разом зі штампом і входить у ключ кешу профілю: перемикання діє з наступного запиту
+    /// тим самим кешем (мутація: прибрати набір із ключа кешу — другий профіль лишається старим, червоне).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-A")]
+    public async Task Перемикання_режиму_проєкту_діє_з_наступного_профілю()
+    {
+        var document = await ArrangeAsync(submitted: false);
+        await using var db = sql.CreateContext();
+        var service = Service(db, Owner);
+
+        var before = await service.BuildProfileAsync(Owner, default);
+        Assert.DoesNotContain(document.ProjectId, before.OwnerScopedProjectIds);
+
+        await SetModeAsync(document.ProjectId, Domain.Enums.DocumentAccessMode.OwnerScoped);
+        try
+        {
+            var after = await service.BuildProfileAsync(Owner, default);
+            Assert.Contains(document.ProjectId, after.OwnerScopedProjectIds);
+            Assert.NotEqual(before.CacheKey, after.CacheKey);
+        }
+        finally
+        {
+            await SetModeAsync(document.ProjectId, Domain.Enums.DocumentAccessMode.Legacy);
+        }
+    }
+
+    private async Task SetModeAsync(int projectId, Domain.Enums.DocumentAccessMode mode)
+    {
+        await using var db = sql.CreateContext();
+        var project = await db.Projects.FindAsync(projectId);
+        project!.ChangeDocumentAccessMode(mode);
+        await db.SaveChangesAsync();
+    }
+
     private static void Allowed(EditDecision decision)
         => Assert.True(decision.IsAllowed, $"{decision.Reason}: {decision.Detail}");
 

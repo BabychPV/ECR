@@ -36,6 +36,9 @@ public sealed class TableDiscussionMessageConfiguration : IEntityTypeConfigurati
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).UseIdentityColumn();
         builder.Property(x => x.TableDefCode).HasMaxLength(64).IsRequired();
+
+        // ✎ P-1129-ACCESS (AC-2): код аркуша таблиці (бекфіл міграцією за поточною версією документа); ключ — порція 6.
+        builder.Property(x => x.SheetCode).HasMaxLength(64);
         builder.Property(x => x.SheetCopyKey).HasDefaultValue(0L);
         builder.Property(x => x.Body).HasMaxLength(TableDiscussionMessage.MaxBodyLength).IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnType("datetime2(3)");
