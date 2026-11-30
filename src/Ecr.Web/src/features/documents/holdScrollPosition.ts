@@ -15,6 +15,8 @@ const UserScroll = ['wheel', 'touchstart', 'keydown', 'mousedown'] as const;
 export interface HoldScrollEnvironment {
   readonly scrollY: () => number;
   readonly scrollTo: (y: number) => void;
+  /** Висота сторінки: зміна висоти - розкладка (скелет, зрізи), а не чийсь рух прокрутки. */
+  readonly pageHeight: () => number;
   readonly requestFrame: (callback: () => void) => number;
   readonly cancelFrame: (handle: number) => void;
   readonly now: () => number;
@@ -25,6 +27,7 @@ export interface HoldScrollEnvironment {
 const browser: HoldScrollEnvironment = {
   scrollY: () => window.scrollY,
   scrollTo: (y) => window.scrollTo({ top: y }),
+  pageHeight: () => document.documentElement.scrollHeight,
   requestFrame: (callback) => window.requestAnimationFrame(callback),
   cancelFrame: (handle) => window.cancelAnimationFrame(handle),
   now: () => performance.now(),
@@ -49,13 +52,27 @@ export function holdScrollPosition(
   };
   for (const type of UserScroll) env.addEventListener(type, stop);
 
+  // ✎ periodnav-scroll (30.11, e2e periodNavBounds:93; на main 14 із 20 повторів): утримання попереднього перемикання
+  // (5 с) тягло прокрутку назад і тоді, коли її рушила не розкладка: scrollTo(120) (скролбар, скрипт) за незмінної висоти
+  // сторінки відкочувався до збереженої позиції, а наступне перемикання запам'ятовувало вже 0. Позиція змінилась, а висота
+  // ні - це чужий рух: утримання знімається, як і від колеса/клавіші.
+  let seenY = env.scrollY();
+  let seenHeight = env.pageHeight();
   const retry = (): void => {
     if (stopped) return;
+    const height = env.pageHeight();
+    if (env.scrollY() !== seenY && height === seenHeight) {
+      stop();
+      return;
+    }
     if (Math.abs(env.scrollY() - y) > 1) env.scrollTo(y);
+    seenY = env.scrollY();
+    seenHeight = height;
     if (env.now() - started < budgetMs) frame = env.requestFrame(retry);
     else stop();
   };
   env.scrollTo(y);
+  seenY = env.scrollY();
   frame = env.requestFrame(retry);
 
   return stop;
