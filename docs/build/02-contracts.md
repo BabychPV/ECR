@@ -3768,6 +3768,8 @@ public interface ICalculationRowStatusStore
         long calculationRunId, IReadOnlyCollection<RowStatusInput> rows, IReadOnlyCollection<long> evaluatedTableInstanceIds,
         IReadOnlyCollection<long> supersededRunIds, CancellationToken ct);
 
+    public Task<int> DeleteUnboundAsync(int tableDefId, int methodologyId, CancellationToken ct);
+
     public Task<IReadOnlyList<RowStatusRow>> ReadCurrentAsync(
         long documentId, int periodKey, long? tableInstanceId, string? rowKey, CancellationToken ct);
 

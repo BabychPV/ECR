@@ -1163,7 +1163,8 @@ public sealed class SaveCalculationBindingHandler(
     ITemplateVersionStore templateVersions,
     IRepository<TableDef, int> tables,
     IRepository<SheetDef, int> sheets,
-    ICalculationIssueStore? issues = null)
+    ICalculationIssueStore? issues = null,
+    ICalculationRowStatusStore? rowStatuses = null)
 {
     /// <summary>Право на редагування правил прив'язки (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -1363,6 +1364,12 @@ public sealed class SaveCalculationBindingHandler(
         if (issues is not null && existing is not null && before!.IsActive && !binding.IsActive)
         {
             _ = await issues.DeleteForUnboundTablesAsync(null, null, [tableDefId], ct).ConfigureAwait(false);
+        }
+
+        // ✎ R3 F2: row statuses of this methodology on this table — only if it has no other active binding here.
+        if (rowStatuses is not null && existing is not null && before!.IsActive && !binding.IsActive)
+        {
+            _ = await rowStatuses.DeleteUnboundAsync(tableDefId, binding.MethodologyId, ct).ConfigureAwait(false);
         }
 
         // ⛔ HSE301 C5b (D-215): відв'язка останнього джерела `Formula`-колонки

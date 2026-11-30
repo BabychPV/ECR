@@ -2790,6 +2790,46 @@ public sealed partial class DocumentVersionMigrationStore(
         JOIN   @tableMap m  ON m.o = i.TableDefId
         WHERE  i.PeriodKey IN (SELECT PeriodKey FROM @periods)
           AND  m.o <> m.n;
+
+        -- ✎ R3 F2 AC-18: current formula errors (calc.FormulaError) follow their cells too. Left on the source version they were
+        -- invisible to the slice, Issues and the approval refusal, and the next full run closed them with a false «resolved».
+        -- A cell that has no column, row or formula in the target version is not calculated any more — its error goes.
+        DECLARE @formulaMap TABLE (o int NOT NULL, m int NOT NULL, n int NOT NULL, PRIMARY KEY (o, m, n));
+        INSERT @formulaMap (o, m, n)
+        SELECT fo.Id, ISNULL(mm.m, 0), MIN(fn.Id)
+        FROM   cfg.FormulaDef fo
+        JOIN   @tableMap tm       ON tm.o = fo.TableDefId
+        LEFT JOIN @monthColumnMap mm ON mm.o = fo.ColumnDefId
+        LEFT JOIN @columnMap cm   ON cm.o = fo.ColumnDefId
+        LEFT JOIN @rowMap rm      ON rm.o = fo.RowDefId
+        JOIN   cfg.FormulaDef fn  ON fn.TableDefId = COALESCE(mm.t, cm.t, tm.n) AND fn.Scope = fo.Scope AND fn.IsDeleted = 0
+                                 AND (fn.ColumnDefId = COALESCE(mm.n, cm.n) OR (fo.ColumnDefId IS NULL AND fn.ColumnDefId IS NULL))
+                                 AND (fn.RowDefId = rm.n OR (fo.RowDefId IS NULL AND fn.RowDefId IS NULL))
+        GROUP BY fo.Id, ISNULL(mm.m, 0);
+
+        DELETE e
+        FROM   calc.FormulaError e
+        JOIN   @instances i          ON i.PeriodKey = e.PeriodKey AND i.Id = e.TableInstanceId
+        LEFT JOIN @monthColumnMap mm ON mm.o = e.ColumnDefId AND mm.m = e.PeriodKey % 100
+        LEFT JOIN @columnMap cm      ON cm.o = e.ColumnDefId
+        WHERE  COALESCE(mm.n, cm.n) IS NULL
+           OR  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
+           OR  NOT EXISTS (SELECT 1 FROM @formulaMap f WHERE f.o = e.FormulaDefId AND f.m IN (0, e.PeriodKey % 100))
+           OR  NOT EXISTS (SELECT 1 FROM doc.TableRow r WHERE r.PeriodKey = e.PeriodKey AND r.Id = e.TableRowId AND r.IsDeleted = 0);
+
+        UPDATE e
+        SET    e.TableDefId = COALESCE(mm.t, cm.t), e.ColumnDefId = COALESCE(mm.n, cm.n),
+               e.FormulaDefId = (SELECT MIN(f.n) FROM @formulaMap f WHERE f.o = e.FormulaDefId AND f.m IN (0, e.PeriodKey % 100)),
+               e.SourceTableDefId = COALESCE(smm.t, scm.t, st.n, e.SourceTableDefId),
+               e.SourceColumnDefId = COALESCE(smm.n, scm.n, e.SourceColumnDefId)
+        FROM   calc.FormulaError e
+        JOIN   @instances i           ON i.PeriodKey = e.PeriodKey AND i.Id = e.TableInstanceId
+        LEFT JOIN @monthColumnMap mm  ON mm.o = e.ColumnDefId AND mm.m = e.PeriodKey % 100
+        LEFT JOIN @columnMap cm       ON cm.o = e.ColumnDefId
+        LEFT JOIN @tableMap st        ON st.o = e.SourceTableDefId
+        LEFT JOIN @monthColumnMap smm ON smm.o = e.SourceColumnDefId AND smm.m = e.SourcePeriodKey % 100
+        LEFT JOIN @columnMap scm      ON scm.o = e.SourceColumnDefId
+        WHERE  COALESCE(mm.n, cm.n) IS NOT NULL;
         """;
 
     /// <summary>

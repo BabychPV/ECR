@@ -806,7 +806,8 @@ Server Agent немає — завдання обслуговування НЕ �
 Рішення людини 20.11 (`D-560`, аудит PSS-01): для кожного «документ × період» лишається лише ОСТАННІЙ ланцюг —
 актуальний (`Current`) прогін з його результатами, кроками й входами; прогони, що ще рахуються (`Running`), не
 чіпаються. Витіснені (`Superseded`) і невдалі (`Failed`) прогони видаляються **повністю**: рядки
-`calc.CalculationResult`, `calc.CalculationStep`, `calc.CalculationInput` і сам рядок `calc.CalculationRun`. Зміна
+`calc.CalculationResult`, `calc.CalculationStep`, `calc.CalculationInput` і сам рядок `calc.CalculationRun` (✎ R3 F2: статуси
+рядків `calc.CalculationRowStatus` — разом із результатами, незалежно від `IncludeTrace`; читає їх `rpt.v_CalculationRowStatus`). Зміна
 **незворотна**: старі числа показати знову не можна (лишаються зрізи подання з комірками, `aud.CellChange` і поточний
 результат). Увімкнено за замовчуванням (ключ, якого немає, — увімкнено; так само в `EcrWorker`).
 

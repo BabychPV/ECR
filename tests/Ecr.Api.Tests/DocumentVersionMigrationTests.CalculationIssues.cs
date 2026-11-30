@@ -2,6 +2,7 @@
 using System.Net;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -68,5 +69,25 @@ public sealed partial class DocumentVersionMigrationTests
             .Select(t => t.TableDefId).SingleAsync().ConfigureAwait(true);
         Assert.Equal(instanceTable, issue.TableDefId);
         Assert.Equal("b02ed", issue.RowKey);
+
+        // ⛔ Review LOW-e: what AC-16 is about — the NEXT run does not recalculate the approved sheet (no evaluated tables); its
+        // switch carries the issue over, and the old run is purged. The issue must still be there, on the new run.
+        var old = issue.CalculationRunId;
+        var next = (await db.Database
+            .SqlQuery<long>($"""
+                INSERT calc.CalculationRun (ProjectId, PeriodKey, Status, StartedAt, DocumentId)
+                OUTPUT INSERTED.Id AS Value
+                VALUES ({s.Doc.ProjectId}, {period}, N'Running', SYSUTCDATETIME(), {s.Doc.DocumentId});
+                """)
+            .ToListAsync().ConfigureAwait(true))[0];
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Ecr.Application.Calculations.RunCalculationHandler>()
+                .CompleteAsync(next, new Ecr.Application.Calculations.ModuleProfile(), CancellationToken.None).ConfigureAwait(true);
+        }
+
+        Assert.False(await db.CalculationRuns.AsNoTracking().AnyAsync(r => r.Id == old).ConfigureAwait(true), "old run must be purged");
+        var survived = await db.CalculationIssues.AsNoTracking().SingleAsync(i => i.Id == issueId).ConfigureAwait(true);
+        Assert.Equal((next, s.TargetTableDefId), (survived.CalculationRunId, survived.TableDefId));
     }
 }

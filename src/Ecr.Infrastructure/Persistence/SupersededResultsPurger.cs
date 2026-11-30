@@ -49,6 +49,9 @@ internal sealed partial class SupersededResultsPurger(
 
     internal const string InputTable = "calc.CalculationInput";
 
+    /// <summary>✎ R3 F2: row statuses of the run — purged with its results whatever <c>IncludeTrace</c> says (no PK by Id: run form only).</summary>
+    internal const string RowStatusTable = "calc.CalculationRowStatus";
+
     /// <summary>Рядки самих прогонів (ключ підсумку видалень).</summary>
     internal const string RunTable = "calc.CalculationRun";
 
@@ -208,7 +211,7 @@ internal sealed partial class SupersededResultsPurger(
         var purge = new RunPurge();
         await using var scope = await ConnectionScope.OpenAsync(db, ct).ConfigureAwait(false);
 
-        foreach (var table in Tables)
+        foreach (var table in Tables.Append(RowStatusTable))
         {
             var sql = $"""
                 SET DEADLOCK_PRIORITY LOW;

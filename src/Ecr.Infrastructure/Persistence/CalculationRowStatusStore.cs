@@ -1,4 +1,4 @@
-﻿// src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs
+// src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs
 using System.Data;
 using System.Text.Json;
 using Ecr.Application.Ports;
@@ -83,36 +83,54 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
             written = distinct.Count;
         }
 
+        // ⛔ Carried: only tables this run did not evaluate, that are still in the document, and only (table, methodology) pairs
+        // that are still bound — a status of a methodology nobody counts any more must not live on (cf. CalculationIssueStore).
+        // One statement for all superseded runs; the newest one wins a key (PK).
         var carried = 0;
-        var superseded = supersededRunIds.Where(id => id != calculationRunId).Distinct().OrderDescending().ToList();
+        var superseded = supersededRunIds.Where(id => id != calculationRunId).Distinct().ToList();
         if (superseded.Count > 0)
         {
             var evaluated = JsonSerializer.Serialize(evaluatedTableInstanceIds.Distinct());
-
-            // Newest superseded run first: a key already carried (or written) is not moved twice (PK).
-            foreach (var old in superseded)
-            {
-                carried += await db.Database.ExecuteSqlAsync(
-                        $"""
-                        DECLARE @e TABLE (Id bigint PRIMARY KEY);
-                        INSERT @e (Id) SELECT DISTINCT CAST([value] AS bigint) FROM OPENJSON({evaluated});
-                        UPDATE s
-                        SET    s.CalculationRunId = {calculationRunId}
+            var old = JsonSerializer.Serialize(superseded);
+            carried = await db.Database.ExecuteSqlAsync(
+                    $"""
+                    WITH c AS
+                    (
+                        SELECT s.CalculationRunId,
+                               ROW_NUMBER() OVER (PARTITION BY s.TableInstanceId, s.RowKey, s.MethodologyId
+                                                  ORDER BY s.CalculationRunId DESC) AS n
                         FROM   calc.CalculationRowStatus AS s
-                        WHERE  s.CalculationRunId = {old}
-                          AND  NOT EXISTS (SELECT 1 FROM @e AS e WHERE e.Id = s.TableInstanceId)
-                          AND  EXISTS (SELECT 1 FROM doc.TableInstance AS t WHERE t.PeriodKey = s.PeriodKey AND t.Id = s.TableInstanceId)
+                        JOIN   doc.TableInstance AS t ON t.PeriodKey = s.PeriodKey AND t.Id = s.TableInstanceId
+                        WHERE  s.CalculationRunId IN (SELECT CAST(o.[value] AS bigint) FROM OPENJSON({old}) AS o)
+                          AND  s.TableInstanceId NOT IN (SELECT CAST(v.[value] AS bigint) FROM OPENJSON({evaluated}) AS v)
+                          AND  EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b
+                                       WHERE b.TableDefId = t.TableDefId AND b.MethodologyId = s.MethodologyId AND b.IsActive = 1)
                           AND  NOT EXISTS (SELECT 1 FROM calc.CalculationRowStatus AS x
                                            WHERE x.CalculationRunId = {calculationRunId} AND x.TableInstanceId = s.TableInstanceId
-                                             AND x.RowKey = s.RowKey AND x.MethodologyId = s.MethodologyId);
-                        """,
-                        ct)
-                    .ConfigureAwait(false);
-            }
+                                             AND x.RowKey = s.RowKey AND x.MethodologyId = s.MethodologyId)
+                    )
+                    UPDATE c SET CalculationRunId = {calculationRunId} WHERE n = 1;
+                    """,
+                    ct)
+                .ConfigureAwait(false);
         }
 
         return (written, carried);
     }
+
+    /// <inheritdoc />
+    public Task<int> DeleteUnboundAsync(int tableDefId, int methodologyId, CancellationToken ct)
+        => db.Database.ExecuteSqlAsync(
+            $"""
+            DELETE s
+            FROM   calc.CalculationRun AS run
+            JOIN   calc.CalculationRowStatus AS s ON s.CalculationRunId = run.Id
+            JOIN   doc.TableInstance AS t ON t.PeriodKey = s.PeriodKey AND t.Id = s.TableInstanceId
+            WHERE  run.Status = N'Current' AND s.MethodologyId = {methodologyId} AND t.TableDefId = {tableDefId}
+              AND  NOT EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b
+                               WHERE b.TableDefId = {tableDefId} AND b.MethodologyId = {methodologyId} AND b.IsActive = 1);
+            """,
+            ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<RowStatusRow>> ReadCurrentAsync(
@@ -199,7 +217,7 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
         var ids = JsonSerializer.Serialize(runIds);
         var raw = await db.Database
             .SqlQuery<YearRaw>($"""
-                SELECT s.PeriodKey, ti.TableDefId, ti.SheetCopyId, sd.Code AS SheetCode, td.Code AS TableCode, s.RowKey,
+                SELECT s.PeriodKey, ti.TableDefId, ti.SheetCopyId, sd.TemplateVersionId, sd.Id AS SheetDefId, sd.Code AS SheetCode, td.Code AS TableCode, s.RowKey,
                        m.Code AS MethodologyCode, s.Reason
                 FROM   calc.CalculationRowStatus AS s
                 JOIN   doc.TableInstance AS ti ON ti.PeriodKey = s.PeriodKey AND ti.Id = s.TableInstanceId
@@ -218,7 +236,7 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
             .ThenBy(r => r.MethodologyCode, StringComparer.Ordinal)
             .Select(r => new RowStatusYearLine(
                 r.PeriodKey, r.TableDefId, r.SheetCopyId, r.SheetCode, r.TableCode, r.RowKey, r.MethodologyCode,
-                (RowCalculationReason)r.Reason))];
+                (RowCalculationReason)r.Reason, r.TemplateVersionId, r.SheetDefId))];
     }
 
     /// <summary>Raw row of <see cref="ReadYearAsync"/>.</summary>
@@ -227,6 +245,8 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
         public int PeriodKey { get; set; }
         public int TableDefId { get; set; }
         public long? SheetCopyId { get; set; }
+        public int TemplateVersionId { get; set; }
+        public int SheetDefId { get; set; }
         public string SheetCode { get; set; } = "";
         public string TableCode { get; set; } = "";
         public string RowKey { get; set; } = "";

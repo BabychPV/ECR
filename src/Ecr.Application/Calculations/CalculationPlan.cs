@@ -1,4 +1,4 @@
-﻿// src/Ecr.Application/Calculations/CalculationPlan.cs
+// src/Ecr.Application/Calculations/CalculationPlan.cs
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Ports;

@@ -13,7 +13,7 @@ public interface ICalculationRowStatusStore
     /// <summary>
     /// Writes the rows of a run in one bulk operation (in the caller's transaction, the one that switches the run current),
     /// and re-points the rows of the superseded runs for table instances this run did not evaluate (approved sheets, B79;
-    /// carried-over sheets), like <c>ICalculationIssueStore.CarryOverAsync</c>.
+    /// carried-over sheets), like <c>ICalculationIssueStore.CarryOverAsync</c> — only methodologies still bound to the table.
     /// </summary>
     /// <param name="calculationRunId">Run (already current in this transaction).</param>
     /// <param name="rows">Rows of the run.</param>
@@ -27,6 +27,16 @@ public interface ICalculationRowStatusStore
         IReadOnlyCollection<long> evaluatedTableInstanceIds,
         IReadOnlyCollection<long> supersededRunIds,
         CancellationToken ct);
+
+    /// <summary>
+    /// Removes the stored outcomes of a methodology for a table that has no active binding of it left (current runs); called
+    /// when a binding is switched off, like <c>ICalculationIssueStore.DeleteForUnboundTablesAsync</c>.
+    /// </summary>
+    /// <param name="tableDefId">Table.</param>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Rows removed.</returns>
+    public Task<int> DeleteUnboundAsync(int tableDefId, int methodologyId, CancellationToken ct);
 
     /// <summary>
     /// Rows of the current run(s) of a document period (the document's own current run wins over the project run, as for
@@ -59,9 +69,11 @@ public interface ICalculationRowStatusStore
 /// <param name="RowKey">Row key.</param>
 /// <param name="MethodologyCode">Methodology code.</param>
 /// <param name="Reason">Counted / excluded and why.</param>
+/// <param name="TemplateVersionId">Template version of the table (reader narrowing).</param>
+/// <param name="SheetDefId">Sheet (export filter).</param>
 public sealed record RowStatusYearLine(
     int PeriodKey, int TableDefId, long? SheetCopyId, string SheetCode, string TableCode, string RowKey, string MethodologyCode,
-    RowCalculationReason Reason);
+    RowCalculationReason Reason, int TemplateVersionId = 0, int SheetDefId = 0);
 
 /// <summary>Row outcome of a run for one methodology (written by the run).</summary>
 /// <param name="DocumentId">Document.</param>

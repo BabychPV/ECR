@@ -1,4 +1,4 @@
-﻿// src/Ecr.Application/Calculations/RunCalculationHandler.cs
+// src/Ecr.Application/Calculations/RunCalculationHandler.cs
 using System.Globalization;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;

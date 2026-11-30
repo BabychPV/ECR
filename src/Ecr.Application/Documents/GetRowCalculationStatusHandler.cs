@@ -21,6 +21,7 @@ namespace Ecr.Application.Documents;
 public sealed class GetRowCalculationStatusHandler(
     ICalculationRowStatusStore statuses,
     IRowStore rows,
+    RowStatusVisibility visibility,
     IAccessDecisionService access,
     ICurrentUser currentUser)
 {
@@ -52,9 +53,19 @@ public sealed class GetRowCalculationStatusHandler(
         {
             var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
             var key = new PeriodKey(periodKey);
-            if (!(key.IsValid ? scope.InPeriod(key) : scope).CanReadTable(instance.TableDefId))
+            var readable = key.IsValid ? scope.InPeriod(key) : scope;
+            if (!readable.CanReadTable(instance.TableDefId))
             {
                 throw TableNotFound(documentId, tableInstanceId);
+            }
+
+            // ⛔ Review MED-3: the status column (or a result column) is hidden from this reader — nothing to say (as «no status»).
+            var required = await visibility
+                .RequiredColumnsAsync([(instance.TemplateVersionId, instance.TableDefId)], ct)
+                .ConfigureAwait(false);
+            if (!RowStatusVisibility.CanSee(required, readable, instance.TableDefId))
+            {
+                return From([]);
             }
         }
 

@@ -165,6 +165,24 @@ public sealed record CalculationYearFilter(
         return !ProblemsOnly || IsProblem(view.Months, row);
     }
 
+    /// <summary>✎ R3 F2: the row part of the filter (sheet, methodology, search) for a row status line — no output needed.</summary>
+    /// <param name="sheetDefId">Sheet of the row.</param>
+    /// <param name="methodologyCodes">Methodologies that looked at the row.</param>
+    /// <param name="equipment">The row in the view; <c>null</c> — it has no outputs.</param>
+    /// <param name="rowKey">Row key.</param>
+    public bool MatchesRow(
+        int sheetDefId, IReadOnlyCollection<string> methodologyCodes, CalculationYearEquipmentDto? equipment, string rowKey)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyCodes);
+        ArgumentNullException.ThrowIfNull(rowKey);
+        return (Sheet is not { } sheet || sheet == sheetDefId)
+               && (string.IsNullOrEmpty(Methodology) || methodologyCodes.Contains(Methodology, StringComparer.Ordinal))
+               && (!NeedsLabels
+                   || (equipment is null
+                       ? rowKey.Contains(Query!.Trim(), StringComparison.OrdinalIgnoreCase)
+                       : Found(equipment, Query!.Trim())));
+    }
+
     private static bool Found(CalculationYearEquipmentDto equipment, string query)
     {
         bool Has(string? text) => text is not null && text.Contains(query, StringComparison.OrdinalIgnoreCase);

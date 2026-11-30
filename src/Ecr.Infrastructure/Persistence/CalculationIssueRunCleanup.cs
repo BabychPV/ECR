@@ -1,4 +1,4 @@
-﻿// src/Ecr.Infrastructure/Persistence/CalculationIssueRunCleanup.cs
+// src/Ecr.Infrastructure/Persistence/CalculationIssueRunCleanup.cs
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;

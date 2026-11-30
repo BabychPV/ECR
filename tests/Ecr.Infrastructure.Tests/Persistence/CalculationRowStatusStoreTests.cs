@@ -1,4 +1,4 @@
-﻿// tests/Ecr.Infrastructure.Tests/Persistence/CalculationRowStatusStoreTests.cs
+// tests/Ecr.Infrastructure.Tests/Persistence/CalculationRowStatusStoreTests.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Infrastructure.Persistence;
@@ -98,22 +98,41 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
         var table = f.Document.TableInstanceId;
         var doc = f.Document.DocumentId;
 
+        var unbound = await SecondMethodologyAsync(db);
+        await BindAsync(db, f, f.MethodologyId);
+
         var first = await PurgeKit.AddRunAsync(db, f, "Current", T0);
-        await store.WriteAsync(
-            first, [new RowStatusInput(doc, table, "R2", f.MethodologyId, RowCalculationReason.ExcludedInactive)],
-            [table], [], CancellationToken.None);
+        await InTransactionAsync(db, () => store.WriteAsync(
+            first,
+            [
+                new RowStatusInput(doc, table, "R2", f.MethodologyId, RowCalculationReason.ExcludedInactive),
+
+                // MED-1: no active binding of this methodology on the table — its outcome must not be carried.
+                new RowStatusInput(doc, table, "R2", unbound, RowCalculationReason.Counted),
+            ],
+            [table], [], CancellationToken.None));
 
         // Second run of the same document period: the approved sheet was not recalculated (evaluated: none).
         var second = await PurgeKit.AddRunAsync(db, f, "Running", T0.AddMinutes(5));
         await db.Database.ExecuteSqlAsync($"UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE Id = {first}");
         await db.Database.ExecuteSqlAsync($"UPDATE calc.CalculationRun SET Status = N'Current' WHERE Id = {second}");
-        var (written, carried) = await store.WriteAsync(second, [], [], [first], CancellationToken.None);
+        var (written, carried) = (-1, -1);
+        await InTransactionAsync(db, async () => (written, carried) = await store.WriteAsync(second, [], [], [first], CancellationToken.None));
         Assert.Equal((0, 1), (written, carried));
 
         var rows = await store.ReadCurrentAsync(doc, f.Period, table, "R2", CancellationToken.None);
         var row = Assert.Single(rows);
         Assert.Equal(second, row.CalculationRunId);
         Assert.Equal(RowCalculationReason.ExcludedInactive, row.Reason);
+
+        // The binding is switched off: the outcome goes at once (not at the next run), other bindings of the table stay out of it.
+        Assert.Equal(0, await store.DeleteUnboundAsync(f.Document.TableDefId, f.MethodologyId, CancellationToken.None));
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE TableDefId = {f.Document.TableDefId}");
+        Assert.Equal(1, await store.DeleteUnboundAsync(f.Document.TableDefId, f.MethodologyId, CancellationToken.None));
+        Assert.Empty(await store.ReadCurrentAsync(doc, f.Period, table, "R2", CancellationToken.None));
+        await InTransactionAsync(db, () => store.WriteAsync(
+            second, [new RowStatusInput(doc, table, "R2", f.MethodologyId, RowCalculationReason.ExcludedInactive)],
+            [table], [], CancellationToken.None));
 
         // Same lifecycle as calc.CalculationIssue: the run's rows go first, then the run (FK NO ACTION).
         await CalculationIssueRunCleanup.DeleteForRunsAsync(db, [second], CancellationToken.None);
@@ -172,6 +191,76 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
         var row = Assert.Single(await store.ReadCurrentAsync(doc, 202608, anchor, "R1", CancellationToken.None));
         Assert.Equal(f.Document.TableInstanceId, row.TableInstanceId);
         Assert.Empty(await store.ReadCurrentAsync(doc, 202601, anchor, "R1", CancellationToken.None));
+    }
+
+    /// <remarks>Mutation (build OK): <c>ORDER BY s.CalculationRunId ASC</c> in the carry-over — red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R3-F2-AC9")]
+    public async Task Кілька_витіснених_прогонів_ключ_дає_найновіший()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202607);
+        await using var db = f.Builder.CreateContext();
+        var store = new CalculationRowStatusStore(db);
+        var (doc, table) = (f.Document.DocumentId, f.Document.TableInstanceId);
+        await BindAsync(db, f, f.MethodologyId);
+        var older = await PurgeKit.AddRunAsync(db, f, "Superseded", T0);
+        var newer = await PurgeKit.AddRunAsync(db, f, "Superseded", T0.AddMinutes(1));
+        foreach (var (run, reason) in new[] { (older, RowCalculationReason.Counted), (newer, RowCalculationReason.ExcludedInactive) })
+        {
+            await InTransactionAsync(db, () => store.WriteAsync(
+                run, [new RowStatusInput(doc, table, "R1", f.MethodologyId, reason)], [table], [], CancellationToken.None));
+        }
+
+        var current = await PurgeKit.AddRunAsync(db, f, "Current", T0.AddMinutes(2));
+        await InTransactionAsync(db, () => store.WriteAsync(current, [], [], [older, newer], CancellationToken.None));
+
+        var row = Assert.Single(await store.ReadCurrentAsync(doc, f.Period, table, "R1", CancellationToken.None));
+        Assert.Equal(RowCalculationReason.ExcludedInactive, row.Reason);
+    }
+
+    /// <summary>Review LOW-c: with trace kept (<c>IncludeTrace = false</c>) the run row stays — its statuses must not.</summary>
+    /// <remarks>Mutation (build OK): drop <c>.Append(RowStatusTable)</c> in <c>SupersededResultsPurger.PurgeRunAsync</c> — red.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R3-F2-AC9")]
+    public async Task Прибирання_витісненого_прогону_забирає_статуси_разом_з_результатами(bool includeTrace)
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, includeTrace ? 202606 : 202605);
+        await using var db = f.Builder.CreateContext();
+        var (doc, table) = (f.Document.DocumentId, f.Document.TableInstanceId);
+        var old = await PurgeKit.AddRunAsync(db, f, "Superseded", T0);
+        await PurgeKit.AddRunAsync(db, f, "Current", T0.AddMinutes(1));
+        await PurgeKit.InsertRowsAsync(db, f, old, 1, 0, 0, "A");
+        await InTransactionAsync(db, () => new CalculationRowStatusStore(db).WriteAsync(
+            old, [new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.Counted)], [table], [], CancellationToken.None));
+
+        var results = new CalculationResultStore(
+            db, new TestClock(T0.AddHours(1)), purgeOptions: PurgeKit.On() with { IncludeTrace = includeTrace });
+        await results.PurgeSupersededRunsAsync([new SupersededRun(old, f.Period, doc)], CancellationToken.None);
+
+        Assert.Equal(0, await db.CalculationResults.AsNoTracking().CountAsync(r => r.CalculationRunId == old));
+        Assert.False(await db.CalculationRowStatuses.AsNoTracking().AnyAsync(s => s.CalculationRunId == old));
+        Assert.Equal(!includeTrace, await PurgeKit.RunExistsAsync(db, old));
+    }
+
+    private static async Task BindAsync(EcrDbContext db, PurgeStand f, int methodologyId)
+    {
+        db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(
+            f.Document.TableDefId, f.Document.ColumnDefIds[0], methodologyId, "OUT1", "{}"));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>The bulk path (<c>SqlBulkCopy</c>) works only inside a transaction — as in the real switch.</summary>
+    private static async Task InTransactionAsync(EcrDbContext db, Func<Task> action)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await action();
+        await tx.CommitAsync();
     }
 
     private static async Task<int> SecondMethodologyAsync(EcrDbContext db)

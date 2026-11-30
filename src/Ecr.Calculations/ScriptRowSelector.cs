@@ -1,4 +1,4 @@
-﻿using Ecr.Application.Calculations.RowExclusion;
+using Ecr.Application.Calculations.RowExclusion;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Scripting;

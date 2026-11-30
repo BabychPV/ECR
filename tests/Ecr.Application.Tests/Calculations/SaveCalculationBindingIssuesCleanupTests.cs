@@ -33,6 +33,7 @@ public sealed class SaveCalculationBindingIssuesCleanupTests
     private readonly ICurrentUser _user = Substitute.For<ICurrentUser>();
     private readonly IClock _clock = Substitute.For<IClock>();
     private readonly ICalculationIssueStore _issues = Substitute.For<ICalculationIssueStore>();
+    private readonly ICalculationRowStatusStore _rowStatuses = Substitute.For<ICalculationRowStatusStore>();
 
     public SaveCalculationBindingIssuesCleanupTests()
     {
@@ -62,7 +63,8 @@ public sealed class SaveCalculationBindingIssuesCleanupTests
         Substitute.For<ITemplateVersionStore>(),
         Substitute.For<IRepository<TableDef, int>>(),
         Substitute.For<IRepository<SheetDef, int>>(),
-        _issues);
+        _issues,
+        _rowStatuses);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
@@ -76,6 +78,9 @@ public sealed class SaveCalculationBindingIssuesCleanupTests
         await _issues.Received(1).DeleteForUnboundTablesAsync(
             null, null, Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { TableDefId })),
             Arg.Any<CancellationToken>());
+
+        // R3 F2 (review MED-1): the row statuses of the same methodology on the table. Mutation: drop the call — red.
+        await _rowStatuses.Received(1).DeleteUnboundAsync(TableDefId, MethodologyId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -88,5 +93,6 @@ public sealed class SaveCalculationBindingIssuesCleanupTests
         await Handler().HandleAsync(MethodologyId, ColumnDefId, "OUT1", "{}", isActive: true, CancellationToken.None);
 
         await _issues.DidNotReceiveWithAnyArgs().DeleteForUnboundTablesAsync(default, default, default, default);
+        await _rowStatuses.DidNotReceiveWithAnyArgs().DeleteUnboundAsync(default, default, default);
     }
 }

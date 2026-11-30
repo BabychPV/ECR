@@ -1,4 +1,4 @@
-﻿// src/Ecr.Application/Documents/CalculationYear/CalculationYearExport.cs
+// src/Ecr.Application/Documents/CalculationYear/CalculationYearExport.cs
 using System.Globalization;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
@@ -216,7 +216,13 @@ public static class CalculationYearWorkbook
                 $"{view.Year}-{m.Month:00}", m.PeriodState, m.RunState,
                 m.CalculatedAt?.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)])]);
 
-        return statusLines is null ? [values, months] : [values, months, StatusSheet(view, statusLines, language)];
+        return statusLines is null ? [values, months] : [values, months, StatusSheet(view, statusLines, language, spec.Filter, Narrow())];
+
+        // «As filtered»: substance / problems / an explicit list are properties of OUTPUTS — such a book keeps only rows with one.
+        IReadOnlySet<int>? Narrow()
+            => keep is null && string.IsNullOrEmpty(spec.Filter?.Substance) && spec.Filter?.ProblemsOnly != true
+                ? null
+                : rows.Select(r => r.Equipment).ToHashSet();
     }
 
     /// <summary>
@@ -227,7 +233,11 @@ public static class CalculationYearWorkbook
     /// <param name="view">Year view (names of tables and rows the reader sees).</param>
     /// <param name="lines">Stored outcomes, row × methodology × month.</param>
     /// <param name="language">Label language.</param>
-    public static RegistryWorkbook StatusSheet(CalculationYearViewDto view, IReadOnlyList<RowStatusYearLine> lines, string language)
+    /// <param name="filter">The same filter as the results sheet; <c>null</c> — whole document.</param>
+    /// <param name="onlyEquipment">Keep only these rows (<see cref="CalculationYearViewDto.Equipment"/> indexes); <c>null</c> — all.</param>
+    public static RegistryWorkbook StatusSheet(
+        CalculationYearViewDto view, IReadOnlyList<RowStatusYearLine> lines, string language,
+        CalculationYearFilter? filter = null, IReadOnlySet<int>? onlyEquipment = null)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(lines);
@@ -237,8 +247,9 @@ public static class CalculationYearWorkbook
             .GroupBy(x => (x.table.TableDefId, x.table.SheetCopyId))
             .ToDictionary(g => g.Key, g => g.First());
         var equipment = view.Equipment
-            .Where(e => e.RowKey is not null)
-            .GroupBy(e => (e.Table, e.RowKey!))
+            .Select((e, index) => (e, index))
+            .Where(x => x.e.RowKey is not null)
+            .GroupBy(x => (x.e.Table, x.e.RowKey!))
             .ToDictionary(g => g.Key, g => g.First());
 
         var rows = new List<IReadOnlyList<string?>>();
@@ -247,9 +258,16 @@ public static class CalculationYearWorkbook
             var first = row.First();
             var known = tables.TryGetValue((first.TableDefId, first.SheetCopyId), out var table);
             CalculationYearEquipmentDto? eq = null;
-            if (known)
+            int? eqIndex = null;
+            if (known && equipment.TryGetValue((table.index, first.RowKey), out var found))
             {
-                equipment.TryGetValue((table.index, first.RowKey), out eq);
+                (eq, eqIndex) = (found.e, found.index);
+            }
+
+            if ((onlyEquipment is not null && (eqIndex is not { } at || !onlyEquipment.Contains(at)))
+                || (filter is not null && !filter.MatchesRow(first.SheetDefId, [.. row.Select(l => l.MethodologyCode)], eq, first.RowKey)))
+            {
+                continue;
             }
 
             var status = Ecr.Domain.Entities.Calculations.RowCalculationStatusRule.Of(row.Select(l => l.Reason));

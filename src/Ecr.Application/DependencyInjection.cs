@@ -538,6 +538,7 @@ public static class DependencyInjection
         services.AddScoped<Documents.GetCalculationRunStatusHandler>();
         services.AddScoped<Documents.GetCalculationIssuesHandler>();
         services.AddScoped<Documents.GetCalculationStepsHandler>();
+        services.AddScoped<Documents.RowStatusVisibility>(); // ✎ R3 F2: narrowed readers of row statuses
         services.AddScoped<Documents.GetRowCalculationStatusHandler>(); // ✎ R3 F2 (AC-8)
         services.AddScoped<Calculations.RunCalculationHandler>();
         services.AddScoped<Localization.SetUiStringHandler>();

@@ -82,5 +82,32 @@ public sealed class RowCalculationStatusReadersTests
         Assert.Equal(2, CalculationYearWorkbook.Sheets(view, new CalculationYearExportSpec(2026, "pivot", null), "en").Count);
     }
 
+    /// <remarks>Mutation (build OK): do not pass <c>spec.Filter</c> / the narrowed rows to <c>StatusSheet</c> — red.</remarks>
+    [Theory]
+    [InlineData(null, null, null, null, "R1,R2")]
+    [InlineData(1, null, null, null, "R1")]
+    [InlineData(null, "FLARING", null, null, "R2")]
+    [InlineData(null, null, "boiler", null, "R1")]
+    [InlineData(null, null, null, "CO2", "")]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "R3-F2-AC9")]
+    public void Аркуш_статусів_тримається_фільтра_експорту(int? sheet, string? methodology, string? query, string? substance, string expected)
+    {
+        var view = new CalculationYearViewDto(
+            96, 2026,
+            [.. Enumerable.Range(1, 12).Select(m => new CalculationYearMonthDto(m, 202600 + m, "open", "current", null))],
+            [new CalculationYearTableDto(1, "S03", Text("Stationary"), null, 7, "T3_00", Text("Equipment"))],
+            [new CalculationYearEquipmentDto(0, "R1", null, "Boiler 1", "B-1")], [], [], [], [], [], FreshnessHidden: false);
+
+        var status = CalculationYearWorkbook.Sheets(
+            view, new CalculationYearExportSpec(2026, "pivot", null, new CalculationYearFilter(query, sheet, methodology, substance)), "en",
+            [
+                new RowStatusYearLine(202601, 7, null, "S03", "T3_00", "R1", "FUEL_COMB", RowCalculationReason.Counted, 24, 1),
+                new RowStatusYearLine(202601, 8, null, "S04", "T4_01", "R2", "FLARING", RowCalculationReason.ExcludedInactive, 24, 2),
+            ])[2];
+
+        Assert.Equal(expected, string.Join(',', status.Rows.Select(r => r[4])));
+    }
+
     private static LocalizedText Text(string en) => new(new Dictionary<string, string> { ["en"] = en });
 }

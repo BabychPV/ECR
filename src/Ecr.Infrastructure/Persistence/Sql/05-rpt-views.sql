@@ -3146,13 +3146,19 @@ GO
 -- ✎ R3 row-active-condition F2 (AC-9, human 29.11 Q2): «Calculation status» of each row of the current run, from what the
 -- run stored (calc.CalculationRowStatus) — the same source as the row inspector and the results export. Inactive rows are
 -- kept (status «Not calculated — …»); a row no methodology selects (no rule) is not here (rpt.v_CalculationIssue).
--- Join to a generated table view: _DocumentId = DocumentId AND _PeriodKey = PeriodKey AND _RowId = RowId.
+-- ⛔ Join to a generated view of table <TableCode> (rows of one month; _RowId is NOT a key — a year sheet shows the anchor row
+-- in every month, the run stores the month's own row):
+--   month copy / wide:  s.DocumentId = v._DocumentId AND s.TableCode = N'<TableCode>' AND s.RowKey = v._RowKey
+--                       AND s.SheetCopyOrdinal = v._SheetCopyOrdinal AND s.PeriodKey = v._PeriodKey
+--   <view>_m (D-573):   the same, but instead of PeriodKey  s.[Year] = v._PeriodKey / 100
+--                       AND s.[Month] = CASE WHEN v._Month BETWEEN 1 AND 12 THEN v._Month ELSE v._PeriodKey % 100 END
 -- The document's own current run wins over the project run (as in the results readers). No XML method (.value): it would
 -- fail with Msg 1934 for a reader with QUOTED_IDENTIFIER OFF; methodology codes (EcrCode) hold nothing XML escapes.
 CREATE OR ALTER VIEW rpt.v_CalculationRowStatus
 AS
 SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS DocumentKey, g.PeriodKey,
-       sd.Code AS SheetCode, td.Code AS TableCode, ti.SheetCopyId, g.TableInstanceId, g.RowKey, r.Id AS RowId,
+       g.PeriodKey / 100 AS [Year], CAST(g.PeriodKey % 100 AS tinyint) AS [Month],
+       sd.Code AS SheetCode, td.Code AS TableCode, ti.SheetCopyId, CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal, g.TableInstanceId, g.RowKey, r.Id AS RowId,
        CASE WHEN g.Counted = g.Total THEN N'Calculated'
             WHEN g.Counted > 0 THEN N'Partly'
             WHEN g.Inactive = 0 THEN N'Not calculated — empty status'
@@ -3184,6 +3190,7 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
   JOIN doc.TableInstance         AS ti  ON ti.PeriodKey = g.PeriodKey AND ti.Id = g.TableInstanceId
   JOIN cfg.TableDef              AS td  ON td.Id = ti.TableDefId
   JOIN cfg.SheetDef              AS sd  ON sd.Id = td.SheetDefId
+  LEFT JOIN doc.DocumentSheet    AS dsh ON dsh.Id = ti.SheetCopyId
   LEFT JOIN doc.TableRow         AS r   ON r.PeriodKey = g.PeriodKey AND r.TableInstanceId = g.TableInstanceId
                                        AND r.RowKey = g.RowKey AND r.IsDeleted = 0
  WHERE NOT (g.RunDocumentId IS NULL

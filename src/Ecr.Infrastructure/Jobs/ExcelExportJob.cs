@@ -1,4 +1,4 @@
-﻿using Ecr.Application.Documents;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 
@@ -28,7 +28,8 @@ public sealed class ExcelExportJob(
     IAccessDecisionService access,
     Ecr.Application.Documents.CalculationYear.CalculationYearViewBuilder? calculationYear = null,
     IRegistryWorkbookWriter? sheetWriter = null,
-    ICalculationRowStatusStore? rowStatuses = null)
+    ICalculationRowStatusStore? rowStatuses = null,
+    RowStatusVisibility? rowStatusVisibility = null)
     : IExcelExportJob
 {
     /// <summary>Код задачі в черзі.</summary>
@@ -119,7 +120,14 @@ public sealed class ExcelExportJob(
             if (DocumentSheetVisibility.HasRestrictions(profile))
             {
                 var scope = await access.ReadScopeAsync(profile, task.DocumentId, ct).ConfigureAwait(false);
-                statusLines = [.. statusLines.Where(l => scope.InPeriod(new Ecr.Domain.ValueObjects.PeriodKey(l.PeriodKey)).CanReadTable(l.TableDefId))];
+                var required = rowStatusVisibility is null
+                    ? new Dictionary<int, IReadOnlyCollection<int>>()
+                    : await rowStatusVisibility
+                        .RequiredColumnsAsync([.. statusLines.Select(l => (l.TemplateVersionId, l.TableDefId)).Distinct()], ct)
+                        .ConfigureAwait(false);
+                var scopes = statusLines.Select(l => l.PeriodKey).Distinct()
+                    .ToDictionary(p => p, p => scope.InPeriod(new Ecr.Domain.ValueObjects.PeriodKey(p)));
+                statusLines = [.. statusLines.Where(l => RowStatusVisibility.CanSee(required, scopes[l.PeriodKey], l.TableDefId))];
             }
         }
 
