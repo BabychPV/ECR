@@ -1,4 +1,4 @@
-﻿import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
 /**
  * Прогони в справжньому браузері (`D-140`, `D-141`, `D-142`).
@@ -57,6 +57,7 @@ export default defineConfig({
   workers: 1,
   forbidOnly: true,
   retries: 0,
+  repeatEach: 20,
   reporter: [['list']],
 
   use: {
