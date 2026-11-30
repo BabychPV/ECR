@@ -273,7 +273,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
         />
         <DocumentAccessModeRow
           projectId={projectId}
-          mode={project.documentAccessMode}
+          mode={project.documentAccessMode ?? 'Legacy'}
           canChange={manages && project.status !== 'Archived' && can(session.data, 'Security.ManageRoles')}
         />
         {purges && (

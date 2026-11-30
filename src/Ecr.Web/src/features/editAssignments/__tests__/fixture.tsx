@@ -170,6 +170,7 @@ export function myAssignment(
     status: 'Assigned',
     statusChangedAt: null,
     version: 'v1',
+    isOverdue: false,
     ...rest,
     slice: makeSlice({ monthNumber: month ?? 1 }),
   };

@@ -100,7 +100,7 @@ function AssignmentGroup({
               </div>
               {/* ✎ P-1129-ACCESS (AC-12): строк минув - передача вже не відкриває документ; позначка текстом, не лише кольором. */}
               {item.isOverdue === true ? (
-                <Badge variant="filled" color="red" data-testid="edit-assignment-overdue">
+                <Badge variant="light" color="statusError" data-testid="edit-assignment-overdue">
                   {t('myTasks.edit.status.Overdue')}
                 </Badge>
               ) : (
