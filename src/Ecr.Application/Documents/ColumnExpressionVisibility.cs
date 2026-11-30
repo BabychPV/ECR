@@ -113,6 +113,10 @@ public static class ColumnExpressionVisibility
             case DependencyExtractor.KindHeader:
                 return true;
 
+            // ✎ hse400-direct-ref P2: DOCVALUE названо кодом шаблону-джерела (як довідник кодом) — комірки аркуша немає.
+            case DependencyExtractor.KindSourceDocument:
+                return true;
+
             // Ребро довідника без таблиці — довідник названо кодом, не коміркою аркуша. ⚠ Ребро з
             // TableDefId (форма REGFIELD) називає комірку аркуша: тоді як Cell. Сьогодні таке ребро
             // доповнює Cell-ребро генеричного обходу; перевірка тут — захист на майбутнє.

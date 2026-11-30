@@ -343,12 +343,14 @@ public sealed partial class PublishTemplateVersionHandler(
         // без жодної помилки на екрані (`A7-63`).
         var dependencies = PublishChecks.Dependencies(version, formulaEngine);
 
-        // ✎ B179 L3 (дизайн §4): версія, що замкнула б цикл «шаблон → довідник → … → той самий шаблон», не публікується.
-        await DependencyCyclePublishCheck.RefuseAsync(dependencyGraph, version, dependencies, ct).ConfigureAwait(false);
-
+        // ✎ hse400-direct-ref P2: збереження ставить шаблон-джерело ребрам DOCVALUE (код → id), тож — ДО перевірки циклу
+        // (вона бачить ребро «джерело → шаблон»). Відмова нижче відкочує транзакцію публікації разом із ним.
         await versionStore
             .ReplaceFormulaDependenciesAsync(templateVersionId, dependencies, ct)
             .ConfigureAwait(false);
+
+        // ✎ B179 L3 (дизайн §4): версія, що замкнула б цикл «шаблон → довідник → … → той самий шаблон», не публікується.
+        await DependencyCyclePublishCheck.RefuseAsync(dependencyGraph, version, dependencies, ct).ConfigureAwait(false);
 
         // Перехід стану. Кидає ECR-TMPL-0409, якщо версія вже опублікована;
         // виняток виходить назовні до SaveChanges, тому часткових змін немає.

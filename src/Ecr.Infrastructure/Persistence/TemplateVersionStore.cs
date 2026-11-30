@@ -1360,10 +1360,35 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        db.FormulaDependencies.RemoveRange(stale);
-        await db.FormulaDependencies.AddRangeAsync(dependencies, ct).ConfigureAwait(false);
+        // ✎ hse400-direct-ref P2: ребро DOCVALUE несе код шаблону-джерела (видобувач бази не бачить) — id ставиться тут, одним
+        // запитом на версію. Невідомий код (публікацію такого виразу вже відхиляє перевірка DOCVALUE) — ребра немає: CHECK
+        // CK_FDep_SourceDocument не пустив би його без шаблону.
+        var kept = dependencies.ToList();
+        var sourceCodes = kept
+            .Where(d => d.DependsOnKind == FormulaDependency.SourceDocumentKind && d.RowKey is not null)
+            .Select(d => d.RowKey!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (sourceCodes.Count > 0)
+        {
+            var templateIds = (await db.Templates.AsNoTracking()
+                    .Where(t => sourceCodes.Contains(t.Code))
+                    .Select(t => new { t.Id, t.Code })
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .ToDictionary(t => t.Code, t => t.Id, StringComparer.OrdinalIgnoreCase);
+            kept.RemoveAll(d => d.DependsOnKind == FormulaDependency.SourceDocumentKind
+                                && (d.RowKey is null || !templateIds.ContainsKey(d.RowKey)));
+            foreach (var dependency in kept.Where(d => d.DependsOnKind == FormulaDependency.SourceDocumentKind))
+            {
+                dependency.BindSourceTemplate(templateIds[dependency.RowKey!]);
+            }
+        }
 
-        return dependencies.Count;
+        db.FormulaDependencies.RemoveRange(stale);
+        await db.FormulaDependencies.AddRangeAsync(kept, ct).ConfigureAwait(false);
+
+        return kept.Count;
     }
 
     /// <inheritdoc />

@@ -101,6 +101,42 @@ public sealed class MethodologyRegistryEdges(EcrDbContext db) : IMethodologyRegi
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+    /// <summary>Колація без регістру для текстової ознаки <c>DOCVALUE</c> (колація бази може бути регістрозалежною).</summary>
+    internal const string CaseInsensitiveCollation = "Latin1_General_100_CI_AS";
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MethodologyRegistryReadRow>> ListSourceDocumentCandidatesAsync(CancellationToken ct)
+    {
+        var formulas = await (
+                from formula in db.MethodologyFormulas.AsNoTracking()
+                where EF.Functions.Like(EF.Functions.Collate(formula.Expression, CaseInsensitiveCollation), "%DOCVALUE%")
+                join version in db.MethodologyVersions.AsNoTracking() on formula.MethodologyVersionId equals version.Id
+                where version.Status == TemplateVersionStatus.Published && version.Engine != MethodologyEngine.Script
+                join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
+                orderby methodology.Id, version.Id, formula.Code
+                select new MethodologyRegistryReadRow(
+                    methodology.Id, methodology.Code, version.Id, 0, formula.Code, formula.Expression))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var scripts = await (
+                from version in db.MethodologyVersions.AsNoTracking()
+                where version.Status == TemplateVersionStatus.Published && version.Engine == MethodologyEngine.Script
+                      && version.ScriptText != null
+                      && EF.Functions.Like(EF.Functions.Collate(version.ScriptText, CaseInsensitiveCollation), "%DOCVALUE%")
+                join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
+                orderby methodology.Id, version.Id
+                select new MethodologyRegistryReadRow(methodology.Id, methodology.Code, version.Id, 0, string.Empty, null)
+                {
+                    ScriptText = version.ScriptText,
+                    NumericMode = version.NumericMode,
+                    IsLibrary = methodology.Kind == MethodologyKind.Library,
+                    IsModuleLevel = version.Level == CalculationLevel.Module,
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. formulas, .. scripts];
+    }
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<MethodologyBindingRow>> ListBindingsAsync(CancellationToken ct)
         => await (

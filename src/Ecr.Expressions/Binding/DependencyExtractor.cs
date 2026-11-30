@@ -38,6 +38,14 @@ public sealed class DependencyExtractor(ReferenceResolver resolver, RangeExpande
     /// </remarks>
     public const byte KindRegistry = 2;
 
+    /// <summary>
+    /// ✎ hse400-direct-ref P2 (DESIGN §3, людина 18.11 «система сама визначає залежності з формул»): <c>DOCVALUE</c> —
+    /// ребро «документ шаблону-джерела того самого проєкту» (<c>cfg.FormulaDependency.DependsOnKind</c> = 6) без таблиці:
+    /// <c>RowKey</c> — код шаблону-літерал першого аргументу (id ставить збереження публікації). Обчислений код ребра не
+    /// дає — публікація його відхиляє (<c>expr.sourceTemplateMustBeLiteral</c>).
+    /// </summary>
+    public const byte KindSourceDocument = 6;
+
     /// <summary>Обходить AST і збирає всі залежності.</summary>
     /// <param name="root">Корінь виразу.</param>
     /// <param name="currentTableDefId">Таблиця, в якій живе формула.</param>
@@ -167,6 +175,17 @@ public sealed class DependencyExtractor(ReferenceResolver resolver, RangeExpande
                 if (registryCode is not null)
                 {
                     AddRegistryUse(found, registryCode, null);
+                }
+
+                // ✎ hse400-direct-ref P2: DOCVALUE('<шаблон>', …) — ребро документа-джерела (один раз на шаблон у виразі).
+                if (string.Equals(function.Name, SourceDocumentForms.Name, StringComparison.OrdinalIgnoreCase)
+                    && function.Arguments.Count > 0
+                    && function.Arguments[0] is LiteralNode { Value: string sourceTemplate }
+                    && !string.IsNullOrWhiteSpace(sourceTemplate)
+                    && !found.Exists(d => d.DependsOnKind == KindSourceDocument
+                                          && string.Equals(d.RowKey, sourceTemplate, StringComparison.OrdinalIgnoreCase)))
+                {
+                    found.Add(new ExtractedDependency(KindSourceDocument, null, sourceTemplate, null, null, null, found.Count));
                 }
 
                 var opensRow = RegistryForms.RowScopeNames.Contains(function.Name);
@@ -398,7 +417,7 @@ public sealed class DependencyExtractor(ReferenceResolver resolver, RangeExpande
 }
 
 /// <summary>Витягнута залежність.</summary>
-/// <param name="DependsOnKind">0 Cell, 1 Header, 2 Registry, 3 CrossPeriod, 4 CrossProject, 5 CrossPeriodAbsolute (WW-03).</param>
+/// <param name="DependsOnKind">0 Cell, 1 Header, 2 Registry, 3 CrossPeriod, 4 CrossProject, 5 CrossPeriodAbsolute (WW-03), 6 SourceDocument (DOCVALUE).</param>
 /// <param name="TableDefId">Таблиця; <c>null</c> для шапки.</param>
 /// <param name="RowKey">Конкретний рядок; <c>null</c> для предиката.</param>
 /// <param name="ColumnDefId">Колонка.</param>

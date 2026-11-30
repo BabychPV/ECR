@@ -27,4 +27,19 @@ public static class ScriptRegistryScopeReader
             ? ScriptRegistryScopes.Collect(script)
             : new Dictionary<string, PeriodScope>();
     }
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P2: коди шаблонів-джерел, які скрипт читає напряму (<c>DOCVALUE("…", …)</c>, літерал першого
+    /// аргументу — <c>CompiledScript.SourceTemplates</c>); не компілюється → порожньо.
+    /// </summary>
+    /// <param name="scriptText">Текст скрипта версії.</param>
+    /// <param name="numericMode">Числовий режим версії.</param>
+    /// <param name="isLibrary">Методологія — бібліотека.</param>
+    /// <param name="isModuleLevel">Версія рівня <c>Module</c>.</param>
+    public static IReadOnlyList<string> SourceTemplates(string scriptText, NumericMode numericMode, bool isLibrary, bool isModuleLevel)
+    {
+        ArgumentNullException.ThrowIfNull(scriptText);
+        var compilation = ScriptCompiler.Compile(scriptText, new ScriptCompileOptions(numericMode, isLibrary, IsModuleLevel: isModuleLevel));
+        return compilation.Script is { } script ? script.SourceTemplates : [];
+    }
 }
