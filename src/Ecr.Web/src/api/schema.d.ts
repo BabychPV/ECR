@@ -37408,6 +37408,23 @@ export interface components {
             functions: components["schemas"]["ExpressionFunctionDto"][];
             /** @description Поля шапки документа — префікс `HDR.`. */
             headers: components["schemas"]["ExpressionSymbolDto"][];
+            /** @description ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела `DOCVALUE` (один документ на проєкт) з таблицями й рядками
+             *     поточної версії — вибір у редакторі; порожньо — джерел немає. */
+            sources: components["schemas"]["ExpressionSourceTemplateDto"][];
+        };
+        /** @description ✎ hse400-direct-ref P1: таблиця шаблону-джерела. */
+        ExpressionSourceTableDto: {
+            /** @description Код таблиці. */
+            code: string;
+            /** @description Рядки (показники), які читає `DOCVALUE`. */
+            rows: string[];
+        };
+        /** @description ✎ hse400-direct-ref P1: шаблон-джерело `DOCVALUE`. */
+        ExpressionSourceTemplateDto: {
+            /** @description Код шаблону (перший аргумент). */
+            code: string;
+            /** @description Таблиці поточної версії (другий аргумент) з рядками (третій). */
+            tables: components["schemas"]["ExpressionSourceTableDto"][];
         };
         /** @description Символ, на який може посилатися вираз. */
         ExpressionSymbolDto: {

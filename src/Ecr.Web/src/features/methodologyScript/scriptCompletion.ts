@@ -1,5 +1,10 @@
 import { ScriptAggregates, ScriptKeywords } from './scriptLanguage';
 import type { ScriptOutlineDto } from './types';
+import {
+  sourceArgumentAt,
+  sourceArgumentOptions,
+  type SourceTemplateOption,
+} from '../expressions/sourceArguments';
 
 /**
  * Підказки редактора скрипта — чиста функція без Monaco (план MS, розд. 6).
@@ -57,6 +62,8 @@ export interface ScriptCompletionContext {
   /** Вбудовані функції діалекту методологій. */
   readonly functions: readonly ScriptFunctionInfo[];
   readonly headerFields: readonly string[];
+  /** ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела `DOCVALUE` (шаблон → таблиця → рядок); `undefined` — немає. */
+  readonly sourceTemplates?: readonly SourceTemplateOption[] | undefined;
 }
 
 /** Члени `period.` (3.5). */
@@ -65,7 +72,7 @@ export const PeriodMembers: readonly string[] = [
 ];
 
 /** Символи, після яких Monaco відкриває підказки. */
-export const ScriptTriggerCharacters: readonly string[] = ['.', '['];
+export const ScriptTriggerCharacters: readonly string[] = ['.', '[', '"'];
 
 const MonthSuffix = /_M(?:0[1-9]|1[0-2])$/;
 
@@ -352,6 +359,20 @@ function qualifiedItems(
 
 /** Підказки в позиції курсора. */
 export function scriptCompletions(context: ScriptCompletionContext): ScriptCompletionItem[] {
+  // ✎ hse400-direct-ref P1 (AC-5): у літералі аргументу DOCVALUE — вибір джерела (шаблон → таблиця → рядок).
+  const source = sourceArgumentAt(context.text.slice(0, Math.max(0, context.offset)));
+  if (source !== null) {
+    return sourceArgumentOptions(source, context.sourceTemplates).map((code, i) => ({
+      label: code,
+      kind: source.index === 2 ? 'property' : 'module',
+      insertText: code,
+      isSnippet: false,
+      ...(source.index === 1 && source.template !== undefined ? { detail: source.template } : {}),
+      ...(source.index === 2 && source.table !== undefined ? { detail: source.table } : {}),
+      sortText: `0_${String(i).padStart(4, '0')}`,
+    }));
+  }
+
   if (isInsideStringOrComment(context.text, context.offset)) return [];
 
   const qualified = qualifierAt(context.text, context.offset);

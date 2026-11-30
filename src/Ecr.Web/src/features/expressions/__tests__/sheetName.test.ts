@@ -36,6 +36,7 @@ const metadata: ExpressionMetadataDto = {
   formulas: [],
   arguments: [],
   headers: [],
+  sources: [],
 };
 
 describe('SHEETNAME: редактор виразів', () => {

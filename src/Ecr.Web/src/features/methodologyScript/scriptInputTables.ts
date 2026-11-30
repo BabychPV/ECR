@@ -3,6 +3,7 @@ import { localized } from '@/shared/i18n/localized';
 import type { ScriptCompletionBase } from './ScriptEditor';
 import type { ScriptFunctionInfo, ScriptInputColumn, ScriptInputTable } from './scriptCompletion';
 import type { ScriptOutlineDto, ScriptTableDto } from './types';
+import type { SourceTemplateOption } from '../expressions/sourceArguments';
 
 /**
  * Збірка контексту підказок редактора з відповідей наявних API (структура
@@ -178,6 +179,8 @@ export function assembleCompletionBase(parts: {
   readonly headerFields: readonly string[];
   /** Таблиці з `script/tables`; порожньо чи `undefined` — запасний шлях зі структур шаблонів. */
   readonly liveTables?: readonly ScriptInputTable[];
+  /** ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела `DOCVALUE` з метаданих виразів. */
+  readonly sourceTemplates?: readonly SourceTemplateOption[];
 }): ScriptCompletionBase {
   return {
     outline: parts.outline,
@@ -187,5 +190,6 @@ export function assembleCompletionBase(parts: {
         : inputTablesFor(parts.outline, parts.sources),
     functions: parts.functions.map(functionInfo),
     headerFields: parts.headerFields,
+    sourceTemplates: parts.sourceTemplates ?? [],
   };
 }

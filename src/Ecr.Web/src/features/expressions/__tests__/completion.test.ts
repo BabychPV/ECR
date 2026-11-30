@@ -28,6 +28,7 @@ const metadata: ExpressionMetadataDto = {
   formulas: [{ name: 'BaseEmission', unit: 'kg', note: null }],
   arguments: [{ name: 'FuelConsumption', unit: 't', note: 'Decimal' }],
   headers: [{ name: 'Train', unit: null, note: null }],
+  sources: [],
 };
 
 describe('що доповнюється в позиції', () => {

@@ -6960,6 +6960,15 @@ public sealed record RowDto(
   видимість, що 404 читань документа), не називається: `sourceDocumentId`, `sourceProjectCode`, `sourceDocumentKey` і
   `sourceApprovedAt` — `null`; вид і місяці лишаються (D-6). Порт `ISourceIssueReader` (реалізація — та сама
   `DocumentSourceMonthGate`).
+- ✎ hse400-direct-ref P1 (P-1130-HSE400-DIRECT/-PROJ/-NOSRC) — функція `DOCVALUE('HSE400', таблиця, рядок)` формул шаблону
+  й методологій (рік — з періоду, місяць — `MonthNumber` колонки, інакше місяць періоду; проєкт — документа прогону).
+  Порт `ISourceDocumentValues` (реалізація `Hse400DocumentReader`): `ProjectOfDocumentAsync`, `GetAsync(projectId,
+  templateCode, year)` — документ шаблону ПРОЄКТУ за рік (`null` — немає), `ListSourceTemplatesAsync` — шаблони з одним
+  документом на проєкт з таблицями й показниками поточної версії. `GET /expressions/metadata` віддає їх полем **`sources`**
+  (`code`, `tables[].code`, `tables[].rows`). Перевірка виразу/публікації — `expr.sourceTemplateMustBeLiteral`,
+  `expr.sourceTemplateUnknown`, `expr.sourceTableUnknown`, `expr.sourceRowUnknown` (код `ECR-TMPL-4222`). Документ із
+  `DOCVALUE` у проєкті без документа-джерела за рік: подання/затвердження — `ECR-SUB-4221` з
+  `err.ECR-SUB-4221.sourceProjectMissing` (`projectCode`, `template`, `year`), у `sourceIssues` — вид `SourceProjectMissing`.
 - ✎ B80 N4 — правило нічної перевірки узгодженості **`STALE_APPROVED_DEPENDENT`** (вага 2, сутність
   `wf.ApprovalState`, `EntityId` — найменший id стану оригіналу аркуша документа × періоду, `PeriodKey` — період
   споживача): одна знахідка на документ-споживач × затверджений період у випадку `SourceChangedAfterApproval`; конверт

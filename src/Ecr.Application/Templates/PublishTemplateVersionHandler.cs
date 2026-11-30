@@ -35,7 +35,9 @@ public sealed partial class PublishTemplateVersionHandler(
     // тоді вʼюхи будуються синхронно після коміту, як до D-479.
     IBackgroundJobScheduler? jobs = null,
     // ✎ B179 L3: відмова на новий цикл залежностей документів; `null` — збирання без графа (тести, інструменти).
-    IDependencyGraphProvider? dependencyGraph = null)
+    IDependencyGraphProvider? dependencyGraph = null,
+    // ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела для перевірки DOCVALUE; `null` — перевірки структури джерела немає.
+    ISourceDocumentValues? sourceDocuments = null)
 {
     /// <summary>Право на публікацію версії шаблону (`02-contracts.md` §9).</summary>
     public const string Permission = "Template.Publish";
@@ -178,10 +180,18 @@ public sealed partial class PublishTemplateVersionHandler(
         var structure = PublishChecks.Snapshot(version);
         var catalogue = await unitCatalog.GetAsync(ct).ConfigureAwait(false);
 
+        // ✎ hse400-direct-ref P1 (AC-5): невідомий шаблон-джерело, таблиця чи рядок DOCVALUE — відмова публікації.
+        var sources = sourceDocuments is not null
+                      && version.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Formulas)
+                          .Any(f => !f.IsDeleted && Ecr.Expressions.Evaluation.SourceDocumentForms.MayUse(f.Expression))
+            ? new Ecr.Expressions.Binding.SourceTemplateCatalog(
+                await sourceDocuments.ListSourceTemplatesAsync(ct).ConfigureAwait(false))
+            : null;
+
         var diagnostics = PublishChecks.Run(
             version,
             formulaEngine,
-            new SnapshotTypeContext(structure),
+            new SnapshotTypeContext(structure) { SourceTemplates = sources },
             new SnapshotUnitContext(structure, catalogue));
 
         // ⛔ Плюс дві перевірки ПРАВИЛ: суперечливі рівні на одній області

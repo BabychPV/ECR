@@ -184,6 +184,7 @@ vi.mock('@/features/expressions/api', async (importOriginal) => {
       formulas: [],
       arguments: [],
       headers: [],
+      sources: [],
     }),
     validateExpression: vi.fn().mockResolvedValue({ diagnostics: [], resultType: 'Number', skippedChecks: [] }),
   };

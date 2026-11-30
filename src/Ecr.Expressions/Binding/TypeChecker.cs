@@ -372,6 +372,9 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
             case RegistryForms.Maximum:
             case RegistryForms.Count:
                 return CheckRegistryScan(node, upper, walk, row);
+
+            case SourceDocumentForms.Name:
+                return CheckSourceValue(node, walk, row);
         }
 
         var diagnostics = walk.Diagnostics;
@@ -420,6 +423,70 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
 
                 return Typed.Of((signatures ?? Functions.GetSignature)(node.Name)?.ResultType ?? ExpressionValueType.Null);
         }
+    }
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P1 (AC-5/AC-6): <c>DOCVALUE(template, table, row)</c> — шаблон-джерело літералом (з нього
+    /// виводиться залежність); з відомою структурою джерела — шаблон з одним документом на проєкт, таблиця й рядок
+    /// його поточної версії, коли вони літерали (обчислені — лише рантайм, як ключі <c>REGFIND</c>).
+    /// </summary>
+    private Typed CheckSourceValue(FunctionNode node, Walk walk, RegistryShape? row)
+    {
+        foreach (var argument in node.Arguments)
+        {
+            var type = Infer(argument, walk, row);
+            Require(type.Type, ExpressionValueType.Text, argument, walk.Diagnostics,
+                "expr.sourceValueArgumentText", DiagnosticParams.Of(("function", node.Name)),
+                $"The arguments of {node.Name} are text: template, table and row codes.");
+        }
+
+        if (node.Arguments.Count == 0)
+        {
+            return Typed.Of(ExpressionValueType.Number);
+        }
+
+        if (node.Arguments[0] is not LiteralNode { Value: string template })
+        {
+            Report(walk.Diagnostics, node.Arguments[0], "expr.sourceTemplateMustBeLiteral",
+                DiagnosticParams.Of(("function", node.Name)),
+                $"The source template of {node.Name} must be a string literal such as 'HSE400'.");
+            return Typed.Of(ExpressionValueType.Number);
+        }
+
+        if (walk.Context.SourceTemplates is not { } sources)
+        {
+            return Typed.Of(ExpressionValueType.Number);
+        }
+
+        if (sources.Find(template) is not { } shape)
+        {
+            Report(walk.Diagnostics, node.Arguments[0], "expr.sourceTemplateUnknown",
+                DiagnosticParams.Of(("function", node.Name), ("template", template)),
+                $"\"{template}\" is not a source template: {node.Name} reads a template with one document per project (HSE400).");
+            return Typed.Of(ExpressionValueType.Number);
+        }
+
+        if (node.Arguments.Count < 2 || node.Arguments[1] is not LiteralNode { Value: string tableCode })
+        {
+            return Typed.Of(ExpressionValueType.Number);
+        }
+
+        if (shape.FindTable(tableCode) is not { } table)
+        {
+            Report(walk.Diagnostics, node.Arguments[1], "expr.sourceTableUnknown",
+                DiagnosticParams.Of(("template", shape.Code), ("table", tableCode)),
+                $"Template \"{shape.Code}\" has no table \"{tableCode}\" in its current version.");
+            return Typed.Of(ExpressionValueType.Number);
+        }
+
+        if (node.Arguments.Count > 2 && node.Arguments[2] is LiteralNode { Value: string rowCode } && !table.HasRow(rowCode))
+        {
+            Report(walk.Diagnostics, node.Arguments[2], "expr.sourceRowUnknown",
+                DiagnosticParams.Of(("template", shape.Code), ("table", table.Code), ("row", rowCode)),
+                $"Table \"{table.Code}\" of template \"{shape.Code}\" has no row \"{rowCode}\".");
+        }
+
+        return Typed.Of(ExpressionValueType.Number);
     }
 
     /// <summary>
@@ -968,6 +1035,12 @@ public interface IRegistryBindingContext
     /// </summary>
     /// <param name="code">Код формули без <c>!</c>.</param>
     public string? GetFormulaRegistry(string code) => null;
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P1: шаблони-джерела для <c>DOCVALUE</c>; <c>null</c> — перевірки, яким потрібна структура
+    /// джерела (невідомий шаблон, таблиця, рядок), пропускаються; літерал шаблону перевіряється завжди.
+    /// </summary>
+    public ISourceTemplateShapes? SourceTemplates => null;
 }
 
 /// <summary>Джерело типів для посилань.</summary>

@@ -80,6 +80,7 @@ const templateMetadata: ExpressionMetadataDto = {
   formulas: [],
   arguments: [],
   headers: [{ name: 'HDAT', unit: null, note: 'Date' }],
+  sources: [],
 };
 
 const methodologyMetadata: ExpressionMetadataDto = {
@@ -93,6 +94,7 @@ const methodologyMetadata: ExpressionMetadataDto = {
     { name: 'GCV.HSE400', unit: null, note: null },
   ],
   headers: [],
+  sources: [],
 };
 
 /** Формула колонки таблиці `FT1` версії з обраною структурою. */
@@ -121,7 +123,8 @@ describe('тригери відкривають перелік самі', () => 
   it('перелік тригерів — квадратна дужка, крапка, собака, знак оклику', () => {
     // ⛔ Без `[` у цьому переліку посилання на колонку підказувалося лише по
     // Ctrl+Space — саме це контролер і виміряв: `[` → нічого.
-    expect([...TriggerCharacters].sort()).toEqual(['!', '.', '@', '['].sort());
+    // ✎ hse400-direct-ref P1 (AC-5): `'` — літерал аргументу DOCVALUE (вибір шаблону-джерела, таблиці, рядка).
+    expect([...TriggerCharacters].sort()).toEqual(['!', '.', '@', '[', "'"].sort());
   });
 });
 
