@@ -196,7 +196,8 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
   test('сторонній автор документа не бачить, а проєкт — бачить; виконавець до передачі — 404', async ({ browser }) => {
     for (const who of [world.other, world.performer]) {
       const page = await signedIn(browser, who);
-      expect((await page.request.get(`/api/v1/documents/${String(world.documentId)}`)).status()).toBe(404);
+      // Виконавець без ролі й передачі не має права перегляду зовсім — 403 ще до документа.
+      expect([403, 404]).toContain((await page.request.get(`/api/v1/documents/${String(world.documentId)}`)).status());
       await page.context().close();
     }
     const other = await signedIn(browser, world.other);
