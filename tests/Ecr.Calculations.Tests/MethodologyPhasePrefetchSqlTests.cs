@@ -43,22 +43,24 @@ public sealed class MethodologyPhasePrefetchSqlTests(SqlServerFixture sql) : IDi
     public void Dispose() => _memory.Dispose();
 
     /// <summary>
-    /// Стеля: 3 і 8 таблиць «місяці в колонках» — РІВНО ОДИН SQL-запит комірок власників на виклик оркестратора, і
+    /// Стеля: 3 і 8 таблиць «місяці в колонках» — ОДНАКОВО 2 SQL-запити комірок власників (порції 4 + решта) на виклик, і
     /// числа з власника справді дійшли до методологій.
     /// </summary>
     /// <remarks>
-    /// ⛔ Мутація, що валить тест: прибрати виклик <c>resolver.PrefetchSlicesAsync</c> у
-    /// <c>CalculationOrchestrator.RunAsync</c> — кожна прив'язка читає свій зріз сама, і запитів власників стає 3 і 8.
+    /// ⛔ Мутація, що валить тест: прибрати виклик <c>PrefetchSlicesAsync</c> у
+    /// <c>CalculationOrchestrator.RunAsync</c> — кожна прив'язка читає свій зріз сама, і запитів власників стає 5 і 10.
+    /// ✎ AC-5: до кожного набору — ще 2 прив'язані таблиці БЕЗ жодної комірки (у doc 96 таких 24 на період); пакет їх
+    /// не повертає, і без їхнього порожнього зрізу в кеші кожна читалась поодинці — +2 запити власників.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "calc-speedup-2")]
-    public async Task Запит_комірок_власників_один_на_виклик_незалежно_від_числа_таблиць()
+    public async Task Запитів_комірок_власників_два_на_виклик_незалежно_від_числа_таблиць()
     {
         foreach (var tables in (int[])[3, 8])
         {
-            var world = await ArrangeAsync(tables);
+            var world = await ArrangeAsync(tables, emptyTables: 2);
             await using var stand = NewStand(world);
 
             var values = await stand.RunAsync(calculationRunId: 1);
@@ -66,8 +68,8 @@ public sealed class MethodologyPhasePrefetchSqlTests(SqlServerFixture sql) : IDi
             Assert.Equal(tables, values.Count);
             Assert.All(values, v => Assert.Equal(22m, v));
             Assert.True(
-                stand.OwnerQueries == 1,
-                $"{tables} таблиць: запитів комірок власників {stand.OwnerQueries}, стеля 1 на виклик (N+1 по екземплярах).");
+                stand.OwnerQueries == 2,
+                $"{tables} + 2 порожні: запитів комірок власників {stand.OwnerQueries}, стеля 2 (порції 4 + решта), а не за екземплярами.");
         }
     }
 
@@ -105,6 +107,42 @@ public sealed class MethodologyPhasePrefetchSqlTests(SqlServerFixture sql) : IDi
         var second = await stand.RunAsync(calculationRunId: 7);
         Assert.Equal([100m, 100m], second);
         Assert.Equal(2, stand.OwnerQueries);   // по одному на кожен виклик — і не більше
+    }
+
+    /// <summary>
+    /// ✎ AC-7: у сховищі scope ЗАДАЧІ відкрита сесія власників (<c>RecalculationSharedLoad</c>), і її кеш наповнено ДО
+    /// запису. Фаза методологій бачить значення ПІСЛЯ запису: пакет читає у власному scope, без цієї сесії.
+    /// </summary>
+    /// <remarks>⛔ Мутація: пакет через резолвер scope задачі — 22 із кешу сесії замість 100.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "calc-speedup-2")]
+    public async Task Відкрита_сесія_власників_задачі_не_віддає_прочитане_до_запису()
+    {
+        var world = await ArrangeAsync(3);
+        await using var stand = NewStand(world);
+        using var session = ((IOwnerReadSession)stand.JobCells).BeginOwnerReadSession();
+
+        // Сесія задачі прочитала власників до запису — і тримає саме це значення.
+        IReadOnlyList<long> ids = [.. world.Tables.Select(t => t.TableInstanceId)];
+        var cached = await stand.JobCells.ReadSlicesAsync(ids, world.Doc.PeriodKey, CancellationToken.None);
+        Assert.Equal(3, cached.Values.Count(s => s.Any(c => c.Value.ValueNumeric == 11m)));
+
+        await using (var db = _builder.CreateContext())
+        {
+            foreach (var table in world.Tables)
+            {
+                Assert.Equal(1, await db.CellValues
+                    .Where(c => c.PeriodKeyValue == (Year * 100) + 11 && c.ColumnDefId == table.MonthColumnDefIds[10])
+                    .ExecuteUpdateAsync(s => s.SetProperty(c => c.ValueNumeric, 50m)));
+            }
+        }
+
+        var stale = await stand.JobCells.ReadSlicesAsync(ids, world.Doc.PeriodKey, CancellationToken.None);
+        Assert.Equal(3, stale.Values.Count(s => s.Any(c => c.Value.ValueNumeric == 11m)));   // інакше тест нічого не доводить
+
+        Assert.Equal([100m, 100m, 100m], await stand.RunAsync(calculationRunId: 12));
     }
 
     // ── стенд ────────────────────────────────────────────────────────────
@@ -185,6 +223,9 @@ public sealed class MethodologyPhasePrefetchSqlTests(SqlServerFixture sql) : IDi
     {
         public int OwnerQueries => counter.Count;
 
+        /// <summary>Сховище комірок scope ЗАДАЧІ — через нього оркестратор читає пакет (AC-7).</summary>
+        public ICellStore JobCells => scope.ServiceProvider.GetRequiredService<ICellStore>();
+
         /// <summary>Один виклик оркестратора на період перегляду; значення <c>tons</c> рядка R1 кожної таблиці за Id екземпляра.</summary>
         public async Task<List<decimal>> RunAsync(long calculationRunId)
         {
@@ -197,7 +238,7 @@ public sealed class MethodologyPhasePrefetchSqlTests(SqlServerFixture sql) : IDi
                 calculationRunId,
                 world.Doc.DocumentId,
                 world.Doc.PeriodKey,
-                [.. world.Tables.Select((t, i) => new CalculationBindingRef(t.TableInstanceId, world.MethodologyIds[i]))],
+                [.. world.Tables.Concat(world.Empty).Select((t, i) => new CalculationBindingRef(t.TableInstanceId, world.MethodologyIds[i]))],
                 NoOpProgress.Instance,
                 CancellationToken.None);
 
@@ -219,13 +260,15 @@ public sealed class MethodologyPhasePrefetchSqlTests(SqlServerFixture sql) : IDi
 
     // ── світ ─────────────────────────────────────────────────────────────
 
-    private sealed record World(TestDocument Doc, IReadOnlyList<TestDocument> Tables, IReadOnlyList<int> MethodologyIds, int UnitId);
+    private sealed record World(
+        TestDocument Doc, IReadOnlyList<TestDocument> Tables, IReadOnlyList<TestDocument> Empty, IReadOnlyList<int> MethodologyIds, int UnitId);
 
     /// <summary>
     /// Документ із <paramref name="tables"/> таблицями «місяці в колонках» (перегляд 202610, якір 202601, власник M11 —
     /// 202611, M11 рядка R1 = 11) і на кожну — опублікована методологія <c>tons = @M11 * 2</c>, правило «усі рядки».
+    /// ✎ AC-5: плюс <paramref name="emptyTables"/> таких самих прив'язаних таблиць без жодної комірки.
     /// </summary>
-    private async Task<World> ArrangeAsync(int tables)
+    private async Task<World> ArrangeAsync(int tables, int emptyTables = 0)
     {
         var first = await _builder.BuildAsync(
             periodKey: (Year * 100) + ViewMonth, columnCount: 2, rowCount: 3,
@@ -235,6 +278,12 @@ public sealed class MethodologyPhasePrefetchSqlTests(SqlServerFixture sql) : IDi
         for (var i = 1; i < tables; i++)
         {
             all.Add(await _builder.AddTableAsync(first, TableLayoutKind.MonthsInColumns, monthColumns: 12));
+        }
+
+        var empty = new List<TestDocument>();
+        for (var i = 0; i < emptyTables; i++)
+        {
+            empty.Add(await _builder.AddTableAsync(first, TableLayoutKind.MonthsInColumns, monthColumns: 12));
         }
 
         for (var month = 1; month <= 12; month++)
@@ -257,8 +306,16 @@ public sealed class MethodologyPhasePrefetchSqlTests(SqlServerFixture sql) : IDi
             methodologies.Add(await SeedMethodologyAsync(db, unit, $"@{m11} * 2"));
         }
 
+        foreach (var table in empty)
+        {
+            await _builder.AddPeriodInstanceAsync(table, new PeriodKey((Year * 100) + 1));
+            await _builder.AddPeriodInstanceAsync(table, new PeriodKey((Year * 100) + 11));
+            var m11 = await db.ColumnDefs.Where(c => c.Id == table.MonthColumnDefIds[10]).Select(c => c.Code).SingleAsync();
+            methodologies.Add(await SeedMethodologyAsync(db, unit, $"@{m11} * 2"));
+        }
+
         await db.SaveChangesAsync();
-        return new World(first, all, methodologies, unit);
+        return new World(first, all, empty, methodologies, unit);
     }
 
     private static async Task<int> SeedMethodologyAsync(EcrDbContext db, int unit, string expression)

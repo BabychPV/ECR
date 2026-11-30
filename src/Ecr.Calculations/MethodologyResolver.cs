@@ -252,13 +252,21 @@ public sealed class MethodologyResolver(
     /// <para>
     /// ⛔ Той самий зміст, що й поодинокі <c>ReadSliceAsync(id, period)</c>: пакет <c>ReadSlicesAsync(ids, period)</c> —
     /// та сама маршрутизація й той самий відбір за період (екземпляр іншого періоду в результат не потрапляє, як і з
-    /// поодиноким читанням з чужим ключем). Кладеться лише те, що пакет ПОВЕРНУВ: екземпляр без жодної комірки
-    /// прочитає прив'язка сама — як до пакета.
+    /// поодиноким читанням з чужим ключем). ✎ AC-5: екземпляр, якого в результаті немає, — це за контрактом
+    /// <see cref="ICellStore.ReadSlicesAsync(IReadOnlyList{long}, PeriodKey, CancellationToken)"/> «жодної непорожньої
+    /// комірки», тобто той самий порожній зріз, що дало б поодиноке читання; він теж кладеться в кеш (doc 96: 24
+    /// прив'язані порожні екземпляри × 2 запити власників на період — поодинці, повз пакет).
+    /// </para>
+    /// <para>
+    /// ⛔ AC-6, пам'ять: порції ростуть 4 → 16 → 64 і не більші, ніж вміщує решта бюджету за найбільшим зрізом, що вже
+    /// трапився; бюджету не лишилось — решту прив'язки читають самі. Розмір зрізу до читання невідомий, тож межа — оцінка:
+    /// раптово більший зріз може її перевищити в межах ОДНІЄЇ порції. Такий зріз кеш не утримує, а віддає першому читачеві.
     /// </para>
     /// <para>
     /// ⛔ Свіжість: кеш виклику живе один виклик <c>RunAsync</c>, у якому <c>doc.CellValue</c> ніхто не пише
     /// (<see cref="MethodologyPhaseReadCache"/>); наступний виклик (після формул наступного періоду) читає знову.
-    /// Читання — до паралельних гілок, у контексті викликача: його <c>DbContext</c> у цей момент вільний.
+    /// ✎ AC-7: оркестратор кличе це у ВЛАСНОМУ scope, а не в scope задачі: там може бути відкрита сесія власників
+    /// (<see cref="IOwnerReadSession"/>), і пакет отримав би прочитане до запису.
     /// </para>
     /// </remarks>
     internal async Task<int> PrefetchSlicesAsync(
@@ -273,18 +281,43 @@ public sealed class MethodologyResolver(
             return 0;
         }
 
-        var slices = await cells.ReadSlicesAsync(tableInstanceIds, period, ct).ConfigureAwait(false);
         var seeded = 0;
-        foreach (var id in tableInstanceIds)
+        var next = 0;
+        var step = FirstPrefetchChunk;
+        var largest = 0;
+        while (next < tableInstanceIds.Count)
         {
-            if (slices.TryGetValue(id, out var slice) && slice is not null && reads.TrySeedSlice(id, period, slice))
+            var fits = largest == 0 ? step : (int)Math.Min(step, reads.RemainingCells / largest);
+            if (fits == 0 || reads.RemainingCells == 0)
             {
-                seeded++;
+                break;
+            }
+
+            var chunk = tableInstanceIds.Skip(next).Take(fits).ToList();
+            next += chunk.Count;
+            step = Math.Min(step * 4, PrefetchChunk);
+
+            var slices = await cells.ReadSlicesAsync(chunk, period, ct).ConfigureAwait(false);
+            reads.NoteBatch(slices.Values.Sum(s => (long)s.Count));
+            largest = Math.Max(largest, slices.Values.Select(s => s.Count).DefaultIfEmpty(0).Max());
+            foreach (var id in chunk)
+            {
+                var slice = slices.TryGetValue(id, out var found) && found is not null ? found : [];
+                if (reads.TrySeedSlice(id, period, slice))
+                {
+                    seeded++;
+                }
             }
         }
 
         return seeded;
     }
+
+    /// <summary>✎ calc-speedup-2 AC-6: перша порція пакета — за нею оцінюється розмір зрізів.</summary>
+    internal const int FirstPrefetchChunk = 4;
+
+    /// <summary>✎ calc-speedup-2 AC-6: найбільша порція пакетного читання фази методологій.</summary>
+    internal const int PrefetchChunk = 64;
 
     private async Task<TableRead> ReadTableCoreAsync(long tableInstanceId, MethodologyPhaseReadCache? reads, CancellationToken ct)
     {

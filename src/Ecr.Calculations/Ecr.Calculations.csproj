@@ -11,6 +11,11 @@
     <ProjectReference Include="..\Ecr.Scripting\Ecr.Scripting.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- calc-speedup-2 AC-6: бюджет кешу фази методологій (MethodologyPhaseReadCache) перевіряється напряму. -->
+    <InternalsVisibleTo Include="Ecr.Calculations.Tests" />
+  </ItemGroup>
+
   <!--
     Microsoft.CodeAnalysis.CSharp.Scripting свідомо НЕ підключений:
     рівень 2 драбини вмикається лише після дозволу ІБ (K-1). Пакет

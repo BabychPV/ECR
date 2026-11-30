@@ -229,9 +229,17 @@ public sealed class CalculationOrchestrator(
 
         // ✎ calc-speedup-2 (P3a, DESIGN B3): зрізи всіх екземплярів прив'язок — одним пакетом до паралельних гілок
         // (комірки власників «місяців у колонках» — раз на документ, а не на кожен екземпляр).
-        await resolver
-            .PrefetchSlicesAsync([.. resolved.Select(r => r.TableInstanceId).Distinct()], periodKey, phaseReads, ct)
-            .ConfigureAwait(false);
+        // ⛔ AC-7: у ВЛАСНОМУ scope, як і гілки: сховище scope задачі може тримати відкриту сесію власників
+        // (`RecalculationSharedLoad`), чий кеш не бачить запису, зробленого після його наповнення.
+        IReadOnlyList<long> boundInstances = [.. resolved.Select(r => r.TableInstanceId).Distinct()];
+        if (boundInstances.Count > 1)
+        {
+            using var prefetchScope = scopeFactory.CreateScope();
+            prefetchScope.ServiceProvider.GetService<IRecalcCommandTimeout>()?.Apply();
+            await prefetchScope.ServiceProvider.GetRequiredService<MethodologyResolver>()
+                .PrefetchSlicesAsync(boundInstances, periodKey, phaseReads, ct)
+                .ConfigureAwait(false);
+        }
 
         foreach (var batch in batches)
         {

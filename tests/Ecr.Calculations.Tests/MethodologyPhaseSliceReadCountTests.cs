@@ -71,6 +71,7 @@ public sealed class MethodologyPhaseSliceReadCountTests
 
         cells.ReadSliceAsync(TableA, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(SliceOf(TableA, value: 2m));
         cells.ReadSliceAsync(TableB, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(SliceOf(TableB, value: 3m));
+        BatchOf(cells);
 
         var writer = provider.GetRequiredService<ICalculationResultStore>();
         await Run(provider, periods, runId: 1,
@@ -81,8 +82,10 @@ public sealed class MethodologyPhaseSliceReadCountTests
             new CalculationBindingRef(TableB, 44),
         ]);
 
-        await cells.Received(1).ReadSliceAsync(TableA, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
-        await cells.Received(1).ReadSliceAsync(TableB, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        // ✎ calc-speedup-2 (P3a): обидва зрізи — одним пакетом до гілок, поодиноких читань немає.
+        await cells.Received(1).ReadSlicesAsync(
+            Arg.Is<IReadOnlyList<long>>(ids => ids.Order().SequenceEqual(new[] { TableA, TableB })), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await cells.DidNotReceive().ReadSliceAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
 
         // Числа: таблиця A — 2 × 10, таблиця B — 3 × 10 (формула `@Qty * 10`), без змішування.
         var written = WrittenOutputs(writer);
@@ -129,6 +132,8 @@ public sealed class MethodologyPhaseSliceReadCountTests
     {
         // ⚠ Кеш тримає не більше MaxParallelism × MaxInputCellsPerBinding комірок (тут 1 × 20). Зріз A (20) вміщається,
         // зріз B — уже ні: його друга прив'язка читає сама, як до PSS-08, і числа від цього не змінюються.
+        // ✎ calc-speedup-2 AC-6: обидва зрізи приходять пакетом; B понад бюджет кеш не утримує, а віддає ПЕРШІЙ прив'язці
+        // (без другого читання), друга читає сама — разом B читається двічі, як і до пакета, але не тричі.
         var cells = Substitute.For<ICellStore>();
         var rows = Substitute.For<IRowStore>();
         var periods = Substitute.For<IPeriodStore>();
@@ -137,6 +142,7 @@ public sealed class MethodologyPhaseSliceReadCountTests
 
         cells.ReadSliceAsync(TableA, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(SliceOf(TableA, value: 2m));
         cells.ReadSliceAsync(TableB, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(SliceOf(TableB, value: 3m));
+        BatchOf(cells);
 
         var orchestrator = new CalculationOrchestrator(
             provider.GetRequiredService<MethodologyResolver>(),
@@ -152,8 +158,9 @@ public sealed class MethodologyPhaseSliceReadCountTests
             NoOpProgress.Instance,
             CancellationToken.None);
 
-        await cells.Received(1).ReadSliceAsync(TableA, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
-        await cells.Received(2).ReadSliceAsync(TableB, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await cells.Received(1).ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await cells.DidNotReceive().ReadSliceAsync(TableA, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await cells.Received(1).ReadSliceAsync(TableB, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
 
         var written = WrittenOutputs(writer);
         Assert.Equal(4 * Rows, written.Count);
@@ -192,6 +199,12 @@ public sealed class MethodologyPhaseSliceReadCountTests
             runId, DocumentId, new PeriodKey(Period), bindings, NoOpProgress.Instance, CancellationToken.None);
 
     /// <summary>Стенд: справжні резолвер, збирач входів, модуль і писар — підмінені лише сховища.</summary>
+    /// <summary>Пакетне читання (calc-speedup-2) — ті самі зрізи, що й поодинокі <c>ReadSliceAsync</c> підставки.</summary>
+    private static void BatchOf(ICellStore cells)
+        => cells.ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>)call.ArgAt<IReadOnlyList<long>>(0)
+                .ToDictionary(id => id, id => (IReadOnlyList<CellRecord>)SliceOf(id, value: id == TableA ? 2m : 3m)));
+
     private static ServiceProvider Arrange(IPeriodStore periods, ICellStore cells, IRowStore rows)
     {
         var store = Substitute.For<IMethodologyStore>();
