@@ -49,13 +49,13 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         public int TableDefId => Document.TableDefId;
     }
 
-    private sealed record World(Doc Source, Doc Other, string RegistryCode, string SourceTemplateCode);
+    private sealed record World(Doc Source, Doc Other, string SourceTemplateCode);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Directive", "B179")]
-    public async Task Публікація_скрипта_що_читає_довідник_і_пише_в_шаблон_цього_довідника_відмовляє_422_з_циклом()
+    public async Task Публікація_скрипта_що_читає_документ_і_пише_в_шаблон_цього_документа_відмовляє_422_з_циклом()
     {
         var world = await ArrangeAsync().ConfigureAwait(true);
         using var baseApp = new EcrApiFactory(sql);
@@ -72,7 +72,7 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         Assert.Equal("ECR-TMPL-0422", problem.GetProperty("errorCode").GetString());
         Assert.Equal(DependencyCyclePublishCheck.MessageKey, problem.GetProperty("messageKey").GetString());
         Assert.Equal(
-            $"{created.Code} → {world.SourceTemplateCode} → {world.RegistryCode} → {created.Code}",
+            $"{created.Code} → {world.SourceTemplateCode} → {created.Code}",
             problem.GetProperty("cycle").GetString());
 
         // Транзакція відкочена: чернетка, прив'язки виходу немає.
@@ -87,7 +87,7 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Directive", "B179")]
-    public async Task Публікація_скрипта_що_читає_довідник_і_пише_в_інший_шаблон_проходить()
+    public async Task Публікація_скрипта_що_читає_документ_і_пише_в_інший_шаблон_проходить()
     {
         var world = await ArrangeAsync().ConfigureAwait(true);
         using var baseApp = new EcrApiFactory(sql);
@@ -162,7 +162,7 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Directive", "B179")]
-    public async Task Публікація_формульної_версії_що_читає_довідник_і_пише_в_шаблон_цього_довідника_відмовляє_422_з_циклом()
+    public async Task Публікація_формульної_версії_що_читає_документ_і_пише_в_шаблон_цього_документа_відмовляє_422_з_циклом()
     {
         var world = await ArrangeAsync().ConfigureAwait(true);
         using var baseApp = new EcrApiFactory(sql);
@@ -179,7 +179,7 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         Assert.Equal("ECR-TMPL-0422", problem.GetProperty("errorCode").GetString());
         Assert.Equal(DependencyCyclePublishCheck.MessageKey, problem.GetProperty("messageKey").GetString());
         Assert.Equal(
-            $"{created.Code} → {world.SourceTemplateCode} → {world.RegistryCode} → {created.Code}",
+            $"{created.Code} → {world.SourceTemplateCode} → {created.Code}",
             problem.GetProperty("cycle").GetString());
 
         await using var db = Context();
@@ -193,7 +193,7 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Directive", "B179")]
-    public async Task Публікація_формульної_версії_що_читає_довідник_і_пише_в_інший_шаблон_проходить()
+    public async Task Публікація_формульної_версії_що_читає_документ_і_пише_в_інший_шаблон_проходить()
     {
         var world = await ArrangeAsync().ConfigureAwait(true);
         using var baseApp = new EcrApiFactory(sql);
@@ -235,34 +235,7 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
     private async Task<World> ArrangeAsync()
     {
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        var registryCode = $"B179CYC_{tag}";
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-
-        int registryId;
-        await using (var db = builder.CreateContext())
-        {
-            var registry = new RegistryDef(EcrCode.Create(registryCode), Name(registryCode), isTemporal: false);
-            db.RegistryDefs.Add(registry);
-            await db.SaveChangesAsync().ConfigureAwait(false);
-            var fields = new List<RegistryFieldDef>();
-            foreach (var (code, type, ordinal) in new[]
-                     {
-                         ("YEAR", CellDataType.Int, 1), ("MONTH", CellDataType.Int, 2), ("STREAM", CellDataType.String, 3),
-                         ("INDICATOR", CellDataType.String, 4), ("VALUE", CellDataType.Decimal, 5),
-                     })
-            {
-                var field = new RegistryFieldDef(registry.Id, EcrCode.Create(code), Name(code), type, ordinal);
-                field.Update(Name(code), ordinal, ordinal < 5);
-                db.RegistryFieldDefs.Add(field);
-                fields.Add(field);
-                await db.SaveChangesAsync().ConfigureAwait(false);
-            }
-
-            db.RegistryKeyDefs.Add(new RegistryKeyDef(
-                registry.Id, EcrCode.Create("PK"), Name("PK"), [.. fields.Take(4)], isPrimary: true, ignoreCase: true, 1, Now));
-            await db.SaveChangesAsync().ConfigureAwait(false);
-            registryId = registry.Id;
-        }
 
         var source = await NewDocAsync(builder).ConfigureAwait(false);
         var other = await NewDocAsync(builder).ConfigureAwait(false);
@@ -279,7 +252,7 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
             sourceTemplateCode = await db.Templates.Where(t => t.Id == source.Document.TemplateId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
         }
 
-        return new World(source, other, registryCode, sourceTemplateCode);
+        return new World(source, other, sourceTemplateCode);
     }
 
     private static async Task<Doc> NewDocAsync(TestDocumentBuilder builder)
@@ -289,6 +262,14 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         var table = await db.TableDefs.AsNoTracking().SingleAsync(t => t.Id == doc.TableDefId).ConfigureAwait(false);
         var calculated = new ColumnDef(table.Id, EcrCode.Create("OUT_A"), Name("Out A"), 20, CellDataType.Calculated);
         db.ColumnDefs.Add(calculated);
+
+        // Таблиця-потік: шаблон — джерело прямого посилання (DOCVALUE).
+        var stream = new TableDef(table.SheetDefId, EcrCode.Create("FG_Internal"), Name("FG_Internal"), 50, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(stream);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.ColumnDefs.Add(new ColumnDef(stream.Id, EcrCode.Create("M01"), Name("M01"), 1, CellDataType.Decimal));
+        db.RowDefs.Add(new RowDef(stream.Id, RowKey.Create("Density_20"), 1, Name("Density_20"), RowKind.Item));
+        await db.SaveChangesAsync().ConfigureAwait(false);
         var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId).ConfigureAwait(false);
         version.Publish(1, Now);
         await db.SaveChangesAsync().ConfigureAwait(false);
@@ -321,7 +302,7 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         var versionId = version.RootElement.GetProperty("id").GetInt32();
 
         var text = $"rows from {target.TableCode};\n"
-            + $"output OUT_A : kg = REGFIELD(REGFIND(\"{world.RegistryCode}\", period.Year, period.Month, \"a\", \"b\"), \"VALUE\");";
+            + $"output OUT_A : kg = DOCVALUE(\"{world.SourceTemplateCode}\", \"FG_Internal\", \"Density20\");";
         using var saved = await JsonAsync(
             await author.PutAsJsonAsync(
                 new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/script", UriKind.Relative), new { text }).ConfigureAwait(false))
@@ -374,7 +355,7 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
             entity.SetModes(NumericMode.Strict, CalendarMode.Actual, TraceLevel.ErrorsOnly);
             var formula = entity.AddFormula(
                 EcrCode.Create("F1"),
-                $"REGFIELD(REGFIND('{world.RegistryCode}', [Period].Year, [Period].Sequence, 'a', 'b'), 'VALUE')",
+                $"DOCVALUE('{world.SourceTemplateCode}', 'FG_Internal', 'Density20')",
                 FormulaResultType.Number,
                 null);
             formula.SetScope(MethodologyFormulaScope.Row);

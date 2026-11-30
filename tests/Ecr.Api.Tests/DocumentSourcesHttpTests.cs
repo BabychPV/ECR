@@ -91,7 +91,7 @@ public sealed class DocumentSourcesHttpTests(SqlServerFixture sql)
     /// <summary>Власне джерело: шаблон тестового документа з таблицею-потоком, документа поточного року немає.</summary>
     private async Task<(int Id, string Code)> ArrangeBindingAsync()
     {
-        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 209901);
         await using var db = sql.CreateContext();
         await db.Templates.Where(x => x.Id == doc.TemplateId).ExecuteUpdateAsync(x => x.SetProperty(y => y.SingleDocumentPerProject, true));
         await db.TableDefs.Where(x => x.Id == doc.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(y => y.Code, "FG_Internal"));
