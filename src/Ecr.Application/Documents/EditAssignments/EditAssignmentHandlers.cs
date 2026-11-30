@@ -1372,7 +1372,7 @@ public sealed class ListMyEditAssignmentsHandler(
             ? visible
                 .Where(r => (r.IsOwnerOf || profile.ApprovesAnyIn(r.ProjectId))
                     // ✎ P-1129-ACCESS (порція 4): власну роботу виконавець не валідує (RequireReviewer), тож і в черзі її немає.
-                    && !(r.MyStatus is not null && profile.IsOwnerScoped(r.ProjectId) && !profile.AdministersAll(r.ProjectId))
+                    && !(r.MyStatus is not null && profile.IsOwnerScoped(r.ProjectId) && !profile.AdministersAll)
                     // ✎ P-1129-ACCESS (3a, AC-12): у режимі власника валідує лише власник документа або суперкористувач
                     // (CanReview); делегатор-не-власник (B3) — ні. Legacy — як було.
                     && (!profile.IsOwnerScoped(r.ProjectId)
