@@ -80,6 +80,7 @@ import { t } from '@/shared/i18n';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { ColumnsTable } from '@/features/templates/ctor/ColumnsTable';
 import { RowsTable } from '@/features/templates/ctor/RowsTable';
+import { RowExclusionEditor } from '@/features/templates/ctor/RowExclusionEditor';
 import { HeaderFieldsSection } from '@/features/templates/ctor/HeaderFieldsSection';
 import {
   columnFormulaDraft,
@@ -1284,6 +1285,13 @@ function TemplateVersionEditor(): JSX.Element {
                       onAddRule={() => setValidationRuleTable(table.id)}
                       onDeleteRule={(code) => setPendingDelete({ kind: 'rule', tableId: table.id, code })}
                       columns={
+                        <>
+                        <RowExclusionEditor
+                          templateVersionId={id}
+                          sheetCode={sheet.code}
+                          table={table}
+                          canEdit={canEditSheets}
+                        />
                         <ColumnsTable
                           table={table}
                           templateVersionId={id}
@@ -1313,6 +1321,7 @@ function TemplateVersionEditor(): JSX.Element {
                           }
                           onFormula={(column) => setFormulaDraft(columnFormulaDraft(table.id, column))}
                         />
+                        </>
                       }
                       rows={
                         table.rowMode === 'Dynamic' ? null : (

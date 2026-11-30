@@ -367,7 +367,7 @@ export function useCellPatch(documentId: number): {
 
         applyPatchLocally(queryClient, request, response);
         refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request);
-      refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey));
+      refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey), request.rows.flatMap((row) => row.cells.map((cell) => cell.columnCode)));
 
         // ⚠ `BE-05`: `null` у відповіді означає «перерахунку не поставлено»
         // (гілка відкладання `DAT-05`) — і тоді стеження ЗНІМАЄТЬСЯ, а не
