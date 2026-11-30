@@ -81,10 +81,10 @@ export function versionModes(version: { readonly numericMode: string; readonly t
   return { label: parts.join(' · '), hint: hints.join(' ') };
 }
 
-/** Назва методології в переліку: «Назва (CODE)», а коли назва — сам код (чи порожня), код один раз. */
+/** Назва методології в переліку: «Назва (CODE)», а коли назва — сам код (чи порожня; регістр не важить: «Common» = «COMMON»), код один раз. */
 export function methodologyTitle(name: string, code: string): { readonly name: string; readonly code: string | null } {
   const trimmed = name.trim();
-  return trimmed.length === 0 || trimmed === code ? { name: code, code: null } : { name: trimmed, code };
+  return trimmed.length === 0 || trimmed.toLocaleLowerCase() === code.toLocaleLowerCase() ? { name: code, code: null } : { name: trimmed, code };
 }
 
 /** Чи підходить методологія під пошук (код або назва, без огляду на регістр). */

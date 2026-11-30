@@ -264,6 +264,12 @@ export function MethodologiesPage(): JSX.Element {
                       return (
                         <>
                           {current !== undefined && versionRow(methodology, current)}
+                          {/* ✎ b12-ui-polish AC-2: бібліотека без версій (перенесена/порожня) — пояснення, а не порожній рядок. */}
+                          {current === undefined && (
+                            <Text size="sm" c="dimmed" data-methodology-no-versions="">
+                              {t('methodologies.noVersions')}
+                            </Text>
+                          )}
                           {earlier.length > 0 && (
                             <Button
                               size="xs"
