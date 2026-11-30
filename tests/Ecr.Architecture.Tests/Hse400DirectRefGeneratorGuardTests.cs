@@ -18,7 +18,7 @@ public sealed class Hse400DirectRefGeneratorGuardTests
     private const string Registry = "LAND_HSE400_COMPOSITION";
 
     private static readonly string[] Roots =
-        ["tools", "src/Ecr.Infrastructure/Persistence/Sql", "docs/delivery/reference-data", "tests/Ecr.Api.Tests/Fixtures", "src/Ecr.Web/e2e"];
+        ["tools", "src/Ecr.Infrastructure/Persistence/Sql", "docs/delivery/reference-data", "src/Ecr.Web/e2e"];
 
     private static readonly string[] Extensions = [".ps1", ".psd1", ".py", ".sql", ".json", ".csv", ".ecrs", ".ts", ".cs", ".mjs"];
 
@@ -71,7 +71,7 @@ public sealed class Hse400DirectRefGeneratorGuardTests
     private static IEnumerable<string> Files()
         => Roots
             .Select(r => Path.Combine(SourceTree.Root, r.Replace('/', Path.DirectorySeparatorChar)))
-            .Where(Directory.Exists)
+            .Select(d => Directory.Exists(d) ? d : throw new DirectoryNotFoundException($"Корінь пошуку не існує: {d}. Сторож не мовчить про зниклий корінь."))
             .SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
             .Select(f => Path.GetRelativePath(SourceTree.Root, f).Replace('\\', '/'))
             .Where(f => Extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)

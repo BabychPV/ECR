@@ -37,10 +37,17 @@ $writes = $Mode -in 'Apply', 'Rollback'
 Assert-LocalBaseUrl $BaseUrl
 if ($writes) {
     Assert-DirectRefDatabase $Database -AllowLive:$AllowLive
+    Assert-DirectRefStandPort $BaseUrl $Database -AllowLive:$AllowLive
     Set-EcrStandConfirmation -Stand $ConfirmStand -Url $BaseUrl -Database $Database
 }
+$standStamp = ''
+if (-not [string]::IsNullOrWhiteSpace($Database)) { $standStamp = (([uri]$BaseUrl).Authority + '/' + $Database).ToLowerInvariant() }
 if ($Mode -in 'Preview', 'Apply' -and [string]::IsNullOrWhiteSpace($ExpectFromVersion)) { throw '-ExpectFromVersion is needed: the published Land version the conversion starts from (v24 = 1.0.21.0).' }
 if ($Mode -like 'Rollback*' -and -not (Test-Path -LiteralPath $StateFile -PathType Leaf)) { throw '-StateFile (apply-state.json of the Apply run) is needed.' }
+if ($Mode -like 'Rollback*') {
+    if ([string]::IsNullOrWhiteSpace($Database)) { throw '-Database is needed: the state file carries the stamp server/database and is checked against it.' }
+    Assert-DirectRefDatabase $Database -AllowLive:$AllowLive
+}
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $utf8 = New-Object Text.UTF8Encoding($false)
 function Save-Json([string]$Name, $Value) { [IO.File]::WriteAllText((Join-Path $OutDir $Name), (ConvertTo-Json -InputObject $Value -Depth 8), $utf8) }
@@ -58,7 +65,7 @@ Connect-Author
 
 if ($Mode -like 'Rollback*') {
     $state = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $StateFile).Path) | ConvertFrom-Json
-    $null = Invoke-DirectRefRollback -State $state -PreviewOnly:($Mode -eq 'RollbackPreview') -AsPublisher { Connect-Publisher } -AsAuthor { Connect-Author }
+    $null = Invoke-DirectRefRollback -State $state -Stand $standStamp -PreviewOnly:($Mode -eq 'RollbackPreview') -AsPublisher { Connect-Publisher } -AsAuthor { Connect-Author }
     Write-Host "$Mode done."
     exit 0
 }
@@ -85,7 +92,7 @@ if (-not $NewVersion) { $NewVersion = Get-LandNextVersionNumber -FromVersion ([s
 $isWork = @($plan.Formulas).Count + @($plan.Scripts).Count + @($plan.Behind).Count -gt 0
 $stateFile = Join-Path $OutDir 'apply-state.json'
 $prior = if (Test-Path -LiteralPath $stateFile -PathType Leaf) { [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json } else { $null }
-$state = Invoke-DirectRefApply -Plan $plan -NewVersion $NewVersion -AsPublisher { Connect-Publisher } -AsAuthor { Connect-Author } -PriorState $prior -OnState { param($s) Save-Json 'apply-state.json' $s }
+$state = Invoke-DirectRefApply -Plan $plan -NewVersion $NewVersion -Stand $standStamp -AsPublisher { Connect-Publisher } -AsAuthor { Connect-Author } -PriorState $prior -OnState { param($s) Save-Json 'apply-state.json' $s }
 if ($isWork) { Save-Json 'apply-state.json' $state }   # an empty second Apply must not overwrite the way back
 if ($isWork) { Write-Host "Apply done. State for the rollback: $stateFile" } else { Write-Host 'Apply done: nothing was written; the state of the earlier Apply stays the way back.' }
 exit 0

@@ -293,9 +293,31 @@ function Get-DirectRefVersionOn {
             Sort-Object @{ e = { ([string]$_.effectiveFrom).Substring(0, 10) }; Descending = $true }, @{ e = { [int]$_.id }; Descending = $true } | Select-Object -First 1)
 }
 
+function Get-DirectRefDraftAdvice {
+    # A draft left by an interrupted run (or a lost reply of "create version"): the tool never publishes a draft it did not just write and check.
+    param([string]$Code, [object[]]$Drafts)
+    $list = @($Drafts | ForEach-Object { "$($_.versionNumber) (id $($_.id))" }) -join ', '
+    return "draft version(s) $list exist. Do: open Methodologies > $Code > versions in the product, check that nobody works in the draft, delete each draft, then run the same command again with the same -OutDir (the published steps are kept and not repeated)."
+}
+
+function Get-DirectRefPeriodSpan {
+    # First and last day of all periods of the projects that have a document of the template; $null without periods.
+    param([string]$TemplateCode)
+    $first = $null; $last = $null
+    foreach ($p in @((Get-DirectRefList '/api/v1/documents?limit=200') | Where-Object { [string]$_.templateCode -eq $TemplateCode } | ForEach-Object { [int]$_.projectId } | Sort-Object -Unique)) {
+        foreach ($x in @((Invoke-DirectRefApi GET "/api/v1/projects/$p/periods").Json.periods)) {
+            $end = ([string]$x.periodEnd).Substring(0, 10); $start = $end.Substring(0, 8) + '01'
+            if ($null -eq $first -or [string]::CompareOrdinal($start, $first) -lt 0) { $first = $start }
+            if ($null -eq $last -or [string]::CompareOrdinal($end, $last) -gt 0) { $last = $end }
+        }
+    }
+    if ($null -eq $first) { return $null }
+    return [pscustomobject]@{ First = $first; Last = $last }
+}
+
 function Get-DirectRefMethodologies {
     # Methodologies whose version in force in the given periods (or a later one) still reads the composition, with refusals.
-    param([string]$FirstDay, [string]$LastDay, [string]$SourceTemplate, $Refusals, [switch]$IncludeFormulaRows)
+    param([string]$FirstDay, [string]$LastDay, [string]$SourceTemplate, $Refusals, [switch]$IncludeFormulaRows, $Converted = $null)
     $out = New-Object 'System.Collections.Generic.List[object]'
     foreach ($m in (Get-DirectRefList '/api/v1/methodologies')) {
         $where = "methodology $($m.code)"
@@ -315,13 +337,21 @@ function Get-DirectRefMethodologies {
             }
             if ((Test-DirectRefUse -Text $texts[[int]$v.id] -SourceTemplate $SourceTemplate).Old) { $hits += $v }
         }
-        if ($hits.Count -eq 0) { continue }
+        if ($hits.Count -eq 0) {
+            # an interrupted Apply: this methodology is already converted (the text in force reads DOCVALUE of the source, no composition)
+            if ($null -ne $Converted -and [string]$inUse.engine -eq 'Script' -and (Test-DirectRefUse -Text $texts[[int]$inUse.id] -SourceTemplate $SourceTemplate).Direct -gt 0) {
+                $Converted.Add([pscustomobject]@{ Id = [int]$m.id; Code = [string]$m.code; Version = $inUse; Versions = $versions })
+                $strayDrafts = @($versions | Where-Object { $_.status -eq 'Draft' })
+                if ($strayDrafts.Count -gt 0) { $Refusals.Add((New-DirectRefRefusal 'wrongStart' (Get-DirectRefDraftAdvice -Code ([string]$m.code) -Drafts $strayDrafts) $where)) }
+            }
+            continue
+        }
         if ($hits.Count -gt 1 -or $hits[0].id -ne $inUse.id -or $use.Count -gt 1) {
             $Refusals.Add((New-DirectRefRefusal 'wrongStart' "more than one version is in force between $FirstDay and $LastDay or later: $(@($use | ForEach-Object { "$($_.versionNumber) from $($_.effectiveFrom)" }) -join ', '); one new version would not replace them" $where))
         }
         if ([string]$inUse.engine -ne 'Script') { $Refusals.Add((New-DirectRefRefusal 'unknownShape' "version $($inUse.versionNumber) in force is of the formula engine: the product does not publish new formula versions" $where)); continue }
         $drafts = @($versions | Where-Object { $_.status -eq 'Draft' })
-        if ($drafts.Count -gt 0) { $Refusals.Add((New-DirectRefRefusal 'wrongStart' "draft version(s) $(@($drafts | ForEach-Object { $_.versionNumber }) -join ', ') exist: resolve them first" $where)) }
+        if ($drafts.Count -gt 0) { $Refusals.Add((New-DirectRefRefusal 'wrongStart' (Get-DirectRefDraftAdvice -Code ([string]$m.code) -Drafts $drafts) $where)) }
         $dead = @()
         if ($IncludeFormulaRows) {
             $dead = @((Get-DirectRefList "/api/v1/methodologies/$($m.id)/versions/$($inUse.id)/formulas") | Where-Object { (Test-DirectRefUse -Text ([string]$_.expression) -SourceTemplate $SourceTemplate).Old } |
@@ -385,8 +415,8 @@ function New-DirectRefPlan {
     }
     if ($land.Count -eq 0) { $bad.Add((New-DirectRefRefusal 'wrongStart' "no document of $TemplateCode is visible to this account")) }
 
-    $methodologies = @()
-    if ($null -ne $first) { $methodologies = Get-DirectRefMethodologies -FirstDay $first -LastDay $last -SourceTemplate $SourceTemplate -Refusals $bad -IncludeFormulaRows }
+    $methodologies = @(); $convertedM = New-Object 'System.Collections.Generic.List[object]'
+    if ($null -ne $first) { $methodologies = Get-DirectRefMethodologies -FirstDay $first -LastDay $last -SourceTemplate $SourceTemplate -Refusals $bad -IncludeFormulaRows -Converted $convertedM }
 
     # Formulas: expected starting version, or the conversion is already done (then every text that remains must be DOCVALUE)
     $behind = @()
@@ -400,7 +430,8 @@ function New-DirectRefPlan {
         if ($converted.Count -ne $ExpectFormulas) { $bad.Add((New-DirectRefRefusal 'countMismatch' "version $($tpl.Current.version) reads the composition in 0 formulas and $SourceTemplate directly in $($converted.Count), expected $ExpectFormulas" $TemplateCode)) }
         $behind = @($land | Where-Object { [string]$_.templateVersion -ne [string]$tpl.Current.version })
     }
-    if ($methodologies.Count -gt 0 -and $methodologies.Count -ne $ExpectMethodologies) { $bad.Add((New-DirectRefRefusal 'countMismatch' "$($methodologies.Count) methodologies read the composition in the version in force, expected $ExpectMethodologies")) }
+    # an interrupted Apply (k of N published): the ones already converted count toward the expected number, they are not a mismatch
+    if ($methodologies.Count -gt 0 -and $methodologies.Count + $convertedM.Count -ne $ExpectMethodologies) { $bad.Add((New-DirectRefRefusal 'countMismatch' "$($methodologies.Count) methodologies read the composition in the version in force and $($convertedM.Count) are already converted (DOCVALUE), expected $ExpectMethodologies in all")) }
 
     $formulas = @(); $scripts = @(); $gaps = @(); $dead = @()
     if ($old.Count -gt 0 -or $methodologies.Count -gt 0) {
@@ -436,7 +467,7 @@ function New-DirectRefPlan {
     }
     return [pscustomobject]@{
         TemplateCode = $TemplateCode; SourceTemplate = $SourceTemplate; TemplateId = $tpl.Id; Versions = $tpl.Versions; Current = $tpl.Current; AllFormulas = $all
-        Formulas = $formulas; Scripts = $scripts; Behind = $behind; LandDocuments = $land; Gaps = $gaps; DeadFormulas = $dead; Refusals = $bad.ToArray()
+        Formulas = $formulas; Scripts = $scripts; ConvertedMethodologies = $convertedM.ToArray(); Behind = $behind; LandDocuments = $land; Gaps = $gaps; DeadFormulas = $dead; Refusals = $bad.ToArray()
     }
 }
 
@@ -459,17 +490,10 @@ function Get-DirectRefLeftovers {
     param([string]$TemplateCode = 'LAND_UI', [string]$SourceTemplate = 'HSE400', [Parameter(Mandatory)][int]$VersionId)
     $left = New-Object 'System.Collections.Generic.List[string]'
     foreach ($f in (Get-DirectRefFormulas -VersionId $VersionId)) { if ((Test-DirectRefUse -Text $f.Old -SourceTemplate $SourceTemplate).Old) { $left.Add("formula $($f.Key)") } }
-    $first = $null; $last = $null
-    foreach ($p in @((Get-DirectRefList '/api/v1/documents?limit=200') | Where-Object { [string]$_.templateCode -eq $TemplateCode } | ForEach-Object { [int]$_.projectId } | Sort-Object -Unique)) {
-        foreach ($x in @((Invoke-DirectRefApi GET "/api/v1/projects/$p/periods").Json.periods)) {
-            $end = ([string]$x.periodEnd).Substring(0, 10); $start = $end.Substring(0, 8) + '01'
-            if ($null -eq $first -or [string]::CompareOrdinal($start, $first) -lt 0) { $first = $start }
-            if ($null -eq $last -or [string]::CompareOrdinal($end, $last) -gt 0) { $last = $end }
-        }
-    }
-    if ($null -ne $first) {
+    $span = Get-DirectRefPeriodSpan -TemplateCode $TemplateCode
+    if ($null -ne $span) {
         $ignore = New-Object 'System.Collections.Generic.List[object]'
-        foreach ($m in (Get-DirectRefMethodologies -FirstDay $first -LastDay $last -SourceTemplate $SourceTemplate -Refusals $ignore)) { $left.Add("script $($m.Code) $($m.Version.versionNumber)") }
+        foreach ($m in (Get-DirectRefMethodologies -FirstDay $span.First -LastDay $span.Last -SourceTemplate $SourceTemplate -Refusals $ignore)) { $left.Add("script $($m.Code) $($m.Version.versionNumber)") }
     }
     return $left.ToArray()
 }
@@ -525,10 +549,11 @@ function Invoke-DirectRefApply {
     .PARAMETER PriorState  apply-state.json of an interrupted run in the same folder.
     .PARAMETER OnState  receives the state after every published step, so a stopped run still knows what it did.
     #>
-    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$NewVersion, [string]$Reason = 'hse400-direct-ref (P-1130-HSE400-DIRECT): HSE400 is read directly (DOCVALUE); values unchanged',
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$NewVersion, [Parameter(Mandatory)][string]$Stand, [string]$Reason = 'hse400-direct-ref (P-1130-HSE400-DIRECT): HSE400 is read directly (DOCVALUE); values unchanged',
         [scriptblock]$AsPublisher, [scriptblock]$AsAuthor, [scriptblock]$OnState, $PriorState = $null)
     Assert-DirectRefNoRefusals $Plan
-    $state = [pscustomobject]@{ TemplateCode = $Plan.TemplateCode; SourceTemplate = $Plan.SourceTemplate; FromVersionId = [int]$Plan.Current.id; FromVersion = [string]$Plan.Current.version; ToVersionId = $null; ToVersion = $null
+    if ($null -ne $PriorState -and [string]$PriorState.Stand -ine $Stand) { throw "the state file of the earlier run belongs to stand '$($PriorState.Stand)', this run is on '$Stand'. Use the folder of this stand. Nothing is written." }
+    $state = [pscustomobject]@{ Stand = $Stand; Recovered = 0; TemplateCode = $Plan.TemplateCode; SourceTemplate = $Plan.SourceTemplate; FromVersionId = [int]$Plan.Current.id; FromVersion = [string]$Plan.Current.version; ToVersionId = $null; ToVersion = $null
         Documents = @($Plan.LandDocuments | ForEach-Object { [pscustomobject]@{ id = [int]$_.id; projectId = [int]$_.projectId } }); Methodologies = @() }
     $formulas = @($Plan.Formulas); $scripts = @($Plan.Scripts)
     if ($formulas.Count -eq 0 -and @($Plan.Behind).Count -gt 0) {
@@ -544,7 +569,19 @@ function Invoke-DirectRefApply {
         $state.Methodologies = @($PriorState.Methodologies | Where-Object { $null -ne $_ })
         if ($formulas.Count -eq 0 -and $null -ne $PriorState.ToVersionId) { foreach ($n in 'FromVersionId', 'FromVersion', 'ToVersionId', 'ToVersion') { $state.$n = $PriorState.$n } }
     }
-    if ($formulas.Count -eq 0 -and $scripts.Count -eq 0 -and @($Plan.Behind).Count -eq 0) { Write-Host 'Nothing to convert: 0 writes.'; return $state }
+    # Methodologies already converted by an earlier run whose state was lost (a reply lost after the publish, no state file): rebuild their way back from the stand
+    foreach ($c in @($Plan.ConvertedMethodologies)) {
+        if ($null -eq $c -or @($state.Methodologies | Where-Object { [int]$_.MethodologyId -eq [int]$c.Id }).Count -gt 0) { continue }
+        $inDate = ([string]$c.Version.effectiveFrom).Substring(0, 10)
+        $prev = Get-DirectRefVersionOn -Versions @($c.Versions | Where-Object { [int]$_.id -ne [int]$c.Version.id }) -Date $inDate
+        $prevText = if ($null -ne $prev -and [string]$prev.engine -eq 'Script') { [string](Invoke-DirectRefApi GET "/api/v1/methodologies/$($c.Id)/versions/$($prev.id)/script").Json.text } else { '' }
+        if (-not (Test-DirectRefUse -Text $prevText -SourceTemplate $Plan.SourceTemplate).Old) { Write-Host "  $($c.Code) $($c.Version.versionNumber) reads DOCVALUE but no earlier version with the composition is found: no way back is recorded for it"; continue }
+        $state.Methodologies = @($state.Methodologies) + [pscustomobject]@{ MethodologyId = $c.Id; Code = $c.Code; Level = [string]$c.Version.level; FromVersionId = [int]$prev.id; FromVersion = [string]$prev.versionNumber
+            ToVersionId = [int]$c.Version.id; ToVersion = [string]$c.Version.versionNumber; EffectiveFrom = $inDate }
+        $state.Recovered++
+        Write-Host "  $($c.Code): already converted ($($c.Version.versionNumber) in force), its way back ($($prev.versionNumber)) is added to the state"
+    }
+    if ($formulas.Count -eq 0 -and $scripts.Count -eq 0 -and @($Plan.Behind).Count -eq 0) { Write-Host 'Nothing to convert: 0 writes.'; return $state }   # the state of an empty run is never saved over the earlier one
     if ($formulas.Count -gt 0) {
         $taken = @($Plan.Versions | Where-Object { [string]$_.version -eq $NewVersion })
         if ($taken.Count -gt 0) { throw "version $NewVersion of $($Plan.TemplateCode) already exists (id $($taken[0].id), $($taken[0].status)): an interrupted run? Delete that draft or name another -NewVersion. Nothing is written." }
@@ -572,7 +609,9 @@ function Invoke-DirectRefApply {
         $drafts += [pscustomobject]@{ MethodologyId = $s.MethodologyId; Code = $s.Code; Level = $s.Level; FromVersionId = $s.FromVersionId; FromVersion = $s.FromVersion; ToVersionId = $id; ToVersion = $s.NewVersion; EffectiveFrom = $s.EffectiveFrom }
     }
 
-    # 2. publish (methodologies first: their golden cases prove DOCVALUE on the stand before the template moves)
+    # 2. publish (methodologies first, so that the scripts in force read DOCVALUE by the time the documents move; the golden cases of a publish do NOT
+    #    prove DOCVALUE - they hold the values stored in them, and documents still on the old template version read the same numbers either way;
+    #    the proof is the parity compare of the window)
     if ($AsPublisher) { & $AsPublisher }
     foreach ($d in $drafts) {
         Publish-DirectRefMethodology -MethodologyId $d.MethodologyId -Code $d.Code -DraftId $d.ToVersionId -EffectiveFrom $d.EffectiveFrom -Reason $Reason
@@ -595,6 +634,9 @@ function Invoke-DirectRefApply {
     # 4. leftovers
     $left = @(Get-DirectRefLeftovers -TemplateCode $Plan.TemplateCode -SourceTemplate $Plan.SourceTemplate -VersionId $target)
     if ($left.Count -gt 0) { throw "leftovers after Apply: $($left -join '; '). See README, rollback." }
+    $targetName = if ($null -ne $draft) { $NewVersion } else { [string]$Plan.Current.version }
+    $off = @((Get-DirectRefList '/api/v1/documents?limit=200') | Where-Object { [string]$_.templateCode -eq $Plan.TemplateCode -and [string]$_.templateVersion -ne $targetName })
+    if ($off.Count -gt 0) { throw "after Apply $($off.Count) document(s) of $($Plan.TemplateCode) are not on version ${targetName}: $(@($off | ForEach-Object { "$($_.id) ($($_.templateVersion))" }) -join ', '). The migration did not finish for them: check the job, run Apply again with the same -OutDir." }
     return $state
 }
 
@@ -604,7 +646,11 @@ function Invoke-DirectRefRollback {
         Way back after Apply, from its state file: old scripts in force again as NEW versions, documents back to the old version.
         Needs: the old template version Published, the binding row with readFromDocument and the composition registry (all kept until P4).
     #>
-    param([Parameter(Mandatory)]$State, [switch]$PreviewOnly, [string]$Reason = 'hse400-direct-ref rollback: the text before the conversion', [scriptblock]$AsPublisher, [scriptblock]$AsAuthor)
+    param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][string]$Stand, [switch]$PreviewOnly, [string]$Reason = 'hse400-direct-ref rollback: the text before the conversion', [scriptblock]$AsPublisher, [scriptblock]$AsAuthor)
+    if ([string]::IsNullOrEmpty([string]$State.Stand)) { throw 'the state file has no stand stamp (server/database): written by an older tool or by hand. Nothing is written.' }
+    if ([string]$State.Stand -ine $Stand) { throw "the state file belongs to stand '$($State.Stand)', this run is on '$Stand'. Nothing is written." }
+    $span = Get-DirectRefPeriodSpan -TemplateCode $State.TemplateCode
+    if ($null -eq $span) { throw "no periods found for the documents of $($State.TemplateCode): the date guard cannot be checked. Nothing is written." }
     $tpl = Get-DirectRefTemplate -TemplateCode $State.TemplateCode
     $old = @($tpl.Versions | Where-Object { [int]$_.id -eq [int]$State.FromVersionId })
     if ($old.Count -ne 1 -or $old[0].status -ne 'Published') { throw "rollback needs version id $($State.FromVersionId) ($($State.FromVersion)) Published; it is $(@($old | ForEach-Object { $_.status }) -join ',')" }
@@ -615,14 +661,27 @@ function Invoke-DirectRefRollback {
     foreach ($m in @($State.Methodologies)) {
         $versions = Get-DirectRefList "/api/v1/methodologies/$($m.MethodologyId)/versions"
         $now = Get-DirectRefVersionOn -Versions $versions -Date '9999-12-31'
-        if ([int]$now.id -ne [int]$m.ToVersionId) { throw "rollback of $($m.Code): version $($now.versionNumber) (id $($now.id)) is in force, not the converted $($m.ToVersion) (id $($m.ToVersionId)): resolve by hand" }
-        $number = Get-DirectRefNextMethodologyNumber $versions; $from = Get-DirectRefNextDay ([string]$now.effectiveFrom)
         $src = @($versions | Where-Object { [int]$_.id -eq [int]$m.FromVersionId })
         $text = [string](Invoke-DirectRefApi GET "/api/v1/methodologies/$($m.MethodologyId)/versions/$($m.FromVersionId)/script").Json.text
+        if ([int]$now.id -ne [int]$m.ToVersionId) {
+            # an interrupted Rollback is resumed: the version in force may already be the old text under a later number
+            $nowText = if ([string]$now.engine -eq 'Script') { [string](Invoke-DirectRefApi GET "/api/v1/methodologies/$($m.MethodologyId)/versions/$($now.id)/script").Json.text } else { $null }
+            $already = Set-DirectRefScriptHeader -Text $text -OldNumber ([string]$m.FromVersion) -NewNumber ([string]$now.versionNumber) -OldDate ([string]$src[0].effectiveFrom).Substring(0, 10) -NewDate ([string]$now.effectiveFrom).Substring(0, 10)
+            if ($null -ne $nowText -and $nowText -ceq $already) { Write-Host "  $($m.Code): version $($now.versionNumber) in force already has the old text: skipped"; continue }
+            throw "rollback of $($m.Code): version $($now.versionNumber) (id $($now.id)) is in force, not the converted $($m.ToVersion) (id $($m.ToVersionId)) and not the old text: resolve by hand"
+        }
+        $drafts = @($versions | Where-Object { $_.status -eq 'Draft' })
+        if ($drafts.Count -gt 0) { throw "rollback of $($m.Code): $(Get-DirectRefDraftAdvice -Code ([string]$m.Code) -Drafts $drafts)" }
+        $number = Get-DirectRefNextMethodologyNumber $versions; $from = Get-DirectRefNextDay ([string]$now.effectiveFrom)
+        if ([string]::CompareOrdinal($from, $span.First) -gt 0) { throw "rollback of $($m.Code): the old text would start $from, after the first period day $($span.First). Nothing is written." }
         $text = Set-DirectRefScriptHeader -Text $text -OldNumber ([string]$m.FromVersion) -NewNumber $number -OldDate ([string]$src[0].effectiveFrom).Substring(0, 10) -NewDate $from
         $plan += [pscustomobject]@{ Methodology = $m; Number = $number; From = $from; Text = $text }
     }
-    $docs = @((Get-DirectRefList '/api/v1/documents?limit=200') | Where-Object { [string]$_.templateCode -eq [string]$State.TemplateCode -and [string]$_.templateVersion -ne [string]$State.FromVersion })
+    $land = @((Get-DirectRefList '/api/v1/documents?limit=200') | Where-Object { [string]$_.templateCode -eq [string]$State.TemplateCode })
+    # only the converted version is moved back; a document on any other version is foreign (the one already on the old version is a resumed run)
+    $foreign = @($land | Where-Object { [string]$_.templateVersion -ne [string]$State.FromVersion -and [string]$_.templateVersion -ne [string]$State.ToVersion })
+    if ($foreign.Count -gt 0) { throw "rollback: document(s) $(@($foreign | ForEach-Object { "$($_.id) ($($_.templateVersion))" }) -join ', ') are neither on the converted version $($State.ToVersion) nor on $($State.FromVersion): resolve by hand. Nothing is written." }
+    $docs = @($land | Where-Object { [string]$_.templateVersion -ne [string]$State.FromVersion })
     foreach ($p in $plan) { Write-Host "  $($p.Methodology.Code): $($p.Number) = text of $($p.Methodology.FromVersion), from $($p.From)" }
     Write-Host "  documents back to $($State.FromVersion): $(@($docs | ForEach-Object { $_.id }) -join ', ')"
     if ($PreviewOnly) { return $plan }
@@ -641,6 +700,51 @@ function Assert-DirectRefDatabase {
     param([string]$Database, [switch]$AllowLive)
     if ($Database -notmatch '^EcrLand[A-Za-z0-9_]*$') { throw "database '$Database': only EcrLand* (never ECR, FLERT, EcrLegacyProd)" }
     if ($Database -eq 'EcrLandUi' -and -not $AllowLive) { throw "database EcrLandUi is the live stand: -AllowLive is needed" }
+}
+
+$script:DirectRefLivePort = 5094   # the live Land stand (EcrLandUi), see tools/land: the rehearsal copies run on other ports
+
+function Assert-DirectRefStandPort {
+    <#
+    .SYNOPSIS
+        The API does not name its database and the repo has no helper that asks the process behind a port, so -Database is only a declaration.
+        The live port therefore needs -AllowLive and the live database name whatever -Database says: a copy name cannot be declared against live.
+    #>
+    param([Parameter(Mandatory)][string]$BaseUrl, [string]$Database, [switch]$AllowLive)
+    $port = ([uri]$BaseUrl).Port
+    if ($port -ne $script:DirectRefLivePort) { return }
+    if (-not $AllowLive) { throw "port $port is the live stand (EcrLandUi): -AllowLive is needed whatever -Database says. Nothing is written." }
+    if ($Database -cne 'EcrLandUi') { throw "port $port is the live stand: -Database must be EcrLandUi, got '$Database'. Nothing is written." }
+}
+
+function Assert-DirectRefCaptureComplete {
+    param([Parameter(Mandatory)][hashtable]$Capture, [Parameter(Mandatory)][string]$Side, [Parameter(Mandatory)][string[]]$Names)
+    $missing = @($Names | Where-Object { -not $Capture.ContainsKey($_) })
+    if ($missing.Count -gt 0) { throw "capture '$Side': dataset(s) $($missing -join ', ') missing (older capture or damaged folder): capture again, nothing is compared." }
+}
+
+function Get-DirectRefRecalcVerdict {
+    <#
+    .SYNOPSIS
+        Did the recalculation after the conversion happen? Runs (K = document|period, V = run id|finished at) before and after.
+        An open period (not approved, not closed) whose current run is the same before and after was NOT recalculated: that is a failure,
+        not parity. Approved and closed periods are not recomputed by design.
+    #>
+    param([Parameter(Mandatory)][object[]]$BeforeRuns, [Parameter(Mandatory)][object[]]$AfterRuns, [object[]]$BeforeApproval = @(), [object[]]$BeforeStates = @())
+    if (@($BeforeRuns | Where-Object { $_ }).Count -eq 0) { throw 'no runs before: there is nothing to say about the recalculation' }
+    $after = @{}; foreach ($r in $AfterRuns) { if ($null -ne $r) { $after[[string]$r.K] = [string]$r.V } }
+    $approved = @{}
+    foreach ($a in $BeforeApproval) { if ($null -ne $a -and ([string]$a.V) -like '2|*') { $approved[(([string]$a.K) -split '\|')[0..1] -join '|'] = $true } }
+    $closed = @{}
+    foreach ($s in $BeforeStates) { if ($null -ne $s -and ([string]$s.V) -notin '1', '2') { $closed[[string]$s.K] = $true } }
+    $recomputed = @(); $notRecomputed = @(); $byDesign = @()
+    foreach ($r in $BeforeRuns) {
+        if ($null -eq $r) { continue }
+        $k = [string]$r.K
+        if ($approved.ContainsKey($k) -or $closed.ContainsKey($k)) { $byDesign += $k; continue }
+        if ($after.ContainsKey($k) -and $after[$k] -cne [string]$r.V) { $recomputed += $k } else { $notRecomputed += $k }
+    }
+    return [pscustomobject]@{ Open = $recomputed.Count + $notRecomputed.Count; Recomputed = $recomputed; NotRecomputed = $notRecomputed; ByDesign = $byDesign; Ok = ($notRecomputed.Count -eq 0) }
 }
 
 function Compare-DirectRefCapture {

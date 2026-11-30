@@ -127,10 +127,11 @@ Describe 'hse400-direct-ref: Preview / Apply / Rollback over the product API' {
 
         # In-memory product API: one Land template (published v 1.0.21.0, id 24), HSE400 with one document in project 1,
         # document 96 on 24, one methodology M (V6 in use since 2024-01-06) and the kept binding.
-        function New-Server {
+        function Get-Mid($v) { if ($v.PSObject.Properties['mid']) { return [int]$v.mid }; return 7 }
+        function New-Server([switch]$Two) {
             $periods = @(1..12 | ForEach-Object { [pscustomobject]@{ id = $_; periodKey = 202600 + $_; year = 2026; sequence = $_; periodEnd = ('2026-{0:00}-28' -f $_) } })
             $cols = @((New-Col 101 'Stream' $null ''), (New-Col 102 'Vddg_M01' 1 (New-F 1)), (New-Col 103 'Vddg_M02' 2 (New-F 2)), (New-Col 104 'Sum' $null '[Vddg_M01] + [Vddg_M02]'))
-            return @{
+            $srv = @{
                 Writes = New-Object System.Collections.ArrayList
                 Versions = @([pscustomobject]@{ id = 23; version = '1.0.20.0'; status = 'Published' }, [pscustomobject]@{ id = 24; version = '1.0.21.0'; status = 'Published' })
                 Structures = @{ 23 = @{ sheets = @(@{ code = 'S1'; tables = @(@{ id = 9; code = 'T9'; columns = @((New-Col 90 'Vddg_M01' 1 (New-F 1))); rows = @(); cellFormulas = @() }) }) }
@@ -138,12 +139,14 @@ Describe 'hse400-direct-ref: Preview / Apply / Rollback over the product API' {
                 Docs = @([pscustomobject]@{ id = 96; projectId = 1; templateCode = 'LAND_UI'; templateVersion = '1.0.21.0' }, [pscustomobject]@{ id = 98; projectId = 1; templateCode = 'HSE400'; templateVersion = '1.0.2.0' })
                 Kind = 'Monthly'; Periods = $periods
                 MVersions = @([pscustomobject]@{ id = 94; versionNumber = 'V6'; status = 'Published'; engine = 'Script'; level = 'Configuration'; effectiveFrom = '2024-01-06' })
-                Scripts = @{ 94 = "// Methodology M, version V6`n// Effective from 2024-01-06`noutput A : t = $($script:S);" }
+                Scripts = @{ 84 = "// Methodology N, version V3`n// Effective from 2024-01-03`noutput B : t = $($script:S);"; 94 = "// Methodology M, version V6`n// Effective from 2024-01-06`noutput A : t = $($script:S);" }
                 MFormulas = @([pscustomobject]@{ code = 'A'; expression = "REGFIELD(REGFIND('LAND_HSE400_COMPOSITION', [Period].Year, [Period].Sequence, 'FG_HMB', 'Vddg'), 'VALUE')" })
                 Bindings = @([pscustomobject]@{ code = 'HSE400_LAND_COMPOSITION'; readFromDocument = $true; recalculateDependents = $true })
                 DryRun = @{ canApply = $true; lostValues = 0; guardedValues = 0; lockedSheetsAffected = 0; lockedSheetsCarried = 2; refusals = @() }
-                Prefixes = @('FG_HMB'); Indicators = @('H2S_mass'); Next = 25; Diagnostics = @(); DropPut = $false
+                Prefixes = @('FG_HMB'); Indicators = @('H2S_mass'); Next = 25; Diagnostics = @(); DropPut = $false; NoMigrate = $false; FailPublishMid = 0; FailTemplatePublish = $false; Two = [bool]$Two
             }
+            if ($Two) { $srv.MVersions += [pscustomobject]@{ id = 84; versionNumber = 'V3'; status = 'Published'; engine = 'Script'; level = 'Configuration'; effectiveFrom = '2024-01-03'; mid = 8 } }
+            return $srv
         }
         function Reply($Status, $Json) { [pscustomobject]@{ Status = $Status; Json = (New-Json $Json); Text = [string](ConvertTo-Json -InputObject $Json -Depth 20 -Compress); Headers = @{} } }
         function Invoke-Ecr {
@@ -166,12 +169,12 @@ Describe 'hse400-direct-ref: Preview / Apply / Rollback over the product API' {
                     foreach ($t in $s.Structures[[int]$Matches[1]].sheets[0].tables) { foreach ($k in $t.columns) { if ($k.id -eq [int]$Matches[3]) { $k.formulaExpression = $Body.expression } } }
                     return Reply 200 @{ id = 1 }
                 }
-                '^POST /api/v1/template-versions/(\d+)/publish' { foreach ($v in $s.Versions) { if ($v.id -eq [int]$Matches[1]) { $v.status = 'Published' } }; return Reply 204 $null }
+                '^POST /api/v1/template-versions/(\d+)/publish' { if ($s.FailTemplatePublish) { return Reply 500 @{} }; foreach ($v in $s.Versions) { if ($v.id -eq [int]$Matches[1]) { $v.status = 'Published' } }; return Reply 204 $null }
                 '^GET /api/v1/documents\?' { return Reply 200 @{ items = @($s.Docs); nextCursor = $null } }
                 '^GET /api/v1/projects/(\d+)/periods' { return Reply 200 @{ projectId = 1; periodKind = $s.Kind; periods = @($s.Periods) } }
                 '^POST /api/v1/documents/96/migrate-version' {
                     if ($Body.dryRun) { return Reply 200 $s.DryRun }
-                    $to = $s.Versions | Where-Object { $_.id -eq $Body.targetVersionId }; foreach ($d in $s.Docs) { if ($d.id -eq 96) { $d.templateVersion = $to.version } }
+                    $to = $s.Versions | Where-Object { $_.id -eq $Body.targetVersionId }; foreach ($d in $s.Docs) { if ($d.id -eq 96 -and -not $s.NoMigrate) { $d.templateVersion = $to.version } }
                     return Reply 200 @{ applied = $true }
                 }
                 '^GET /api/v1/expressions/metadata' { return Reply 200 @{ sources = @(@{ code = 'HSE400'; tables = @(@{ code = 'FG_HMB'; rows = @('Vddg', 'H2S_mass') }) }) } }
@@ -179,26 +182,27 @@ Describe 'hse400-direct-ref: Preview / Apply / Rollback over the product API' {
                 '^GET /api/v1/registries/LAND_HSE400_SUBSTANCE/rows' { return Reply 200 @{ items = @($s.Indicators | ForEach-Object { @{ code = $_; values = @{ INDICATOR = @{ value = $_ } } } }); nextCursor = $null } }
                 '^GET /api/v1/registries/LAND_HSE400_COMPOSITION/rows' { return Reply 200 @{ items = @(); nextCursor = $null } }
                 '^GET /api/v1/document-source-bindings' { return Reply 200 @($s.Bindings) }
-                '^GET /api/v1/methodologies$' { return Reply 200 @(@{ id = 7; code = 'M' }) }
-                '^GET /api/v1/methodologies/7/versions$' { return Reply 200 @($s.MVersions) }
-                '^GET /api/v1/methodologies/7/versions/(\d+)/formulas' { return Reply 200 @($s.MFormulas) }
-                '^GET /api/v1/methodologies/7/versions/(\d+)/script' { return Reply 200 @{ text = $s.Scripts[[int]$Matches[1]]; hash = 'h' + $Matches[1]; diagnostics = @() } }
-                '^POST /api/v1/methodologies/7/versions$' {
-                    $id = 100 + $s.Next; $s.Next++; $s.Scripts[$id] = $s.Scripts[[int]$Body.copyFromVersionId]
-                    $s.MVersions += [pscustomobject]@{ id = $id; versionNumber = $Body.versionNumber; status = 'Draft'; engine = 'Script'; level = 'Configuration'; effectiveFrom = $null }
+                '^GET /api/v1/methodologies$' { if ($s.Two) { return Reply 200 @(@{ id = 7; code = 'M' }, @{ id = 8; code = 'N' }) }; return Reply 200 @(@{ id = 7; code = 'M' }) }
+                '^GET /api/v1/methodologies/(7|8)/versions$' { $mid = [int]$Matches[1]; return Reply 200 @($s.MVersions | Where-Object { (Get-Mid $_) -eq $mid }) }
+                '^GET /api/v1/methodologies/(7|8)/versions/(\d+)/formulas' { return Reply 200 @($s.MFormulas) }
+                '^GET /api/v1/methodologies/(7|8)/versions/(\d+)/script' { return Reply 200 @{ text = $s.Scripts[[int]$Matches[2]]; hash = 'h' + $Matches[2]; diagnostics = @() } }
+                '^POST /api/v1/methodologies/(7|8)/versions$' {
+                    $mid = [int]$Matches[1]; $id = 100 + $s.Next; $s.Next++; $s.Scripts[$id] = $s.Scripts[[int]$Body.copyFromVersionId]
+                    $s.MVersions += [pscustomobject]@{ id = $id; versionNumber = $Body.versionNumber; status = 'Draft'; engine = 'Script'; level = 'Configuration'; effectiveFrom = $null; mid = $mid }
                     return Reply 200 @{ id = $id }
                 }
-                '^PUT /api/v1/methodologies/7/versions/(\d+)/script' { $s.Scripts[[int]$Matches[1]] = $Body.text; return Reply 200 @{ text = $Body.text; hash = 'x'; diagnostics = @($s.Diagnostics) } }
-                '^POST /api/v1/methodologies/7/versions/(\d+)/publish' { foreach ($v in $s.MVersions) { if ($v.id -eq [int]$Matches[1]) { $v.status = 'Published'; $v.effectiveFrom = $Body.effectiveFrom } }; return Reply 200 @{ changes = @() } }
+                '^PUT /api/v1/methodologies/(7|8)/versions/(\d+)/script' { $s.Scripts[[int]$Matches[2]] = $Body.text; return Reply 200 @{ text = $Body.text; hash = 'x'; diagnostics = @($s.Diagnostics) } }
+                '^POST /api/v1/methodologies/(7|8)/versions/(\d+)/publish' { if ($s.FailPublishMid -eq [int]$Matches[1]) { return Reply 500 @{} }; foreach ($v in $s.MVersions) { if ($v.id -eq [int]$Matches[2]) { $v.status = 'Published'; $v.effectiveFrom = $Body.effectiveFrom } }; return Reply 200 @{ changes = @() } }
             }
             throw "fake server: no route $Method $Path"
         }
+        $script:Stand = 'localhost:5195/ecrlandx'
         $script:P = @{ TemplateCode = 'LAND_UI'; SourceTemplate = 'HSE400'; ExpectFromVersion = '1.0.21.0'; ExpectFormulas = 2; ExpectMethodologies = 1 }
         function Get-Codes($Plan) { @($Plan.Refusals | ForEach-Object { $_.Code } | Sort-Object -Unique) -join ',' }
         function Assert-Stop([string]$Code) {
             $plan = New-DirectRefPlan @P
             if ((Get-Codes $plan) -notmatch "(^|,)$Code(,|$)") { throw "expected $Code, got '$(Get-Codes $plan)'" }
-            $msg = $null; try { $null = Invoke-DirectRefApply -Plan $plan -NewVersion '1.0.22.0' } catch { $msg = $_.Exception.Message }
+            $msg = $null; try { $null = Invoke-DirectRefApply -Stand $script:Stand -Plan $plan -NewVersion '1.0.22.0' } catch { $msg = $_.Exception.Message }
             if ($null -eq $msg) { throw 'Apply went on after a refusal' }
             if ($script:Srv.Writes.Count -ne 0) { throw "a refused Apply wrote: $($script:Srv.Writes -join '; ')" }
         }
@@ -223,7 +227,7 @@ Describe 'hse400-direct-ref: Preview / Apply / Rollback over the product API' {
 
     It 'Apply: clone, convert, publish, new methodology version, migrate; the second Apply changes nothing' {
         $script:Srv = New-Server
-        $state = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0'
+        $state = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0'
         $v25 = $Srv.Versions | Where-Object { $_.version -eq '1.0.22.0' }
         if ($v25.status -ne 'Published') { throw 'the new template version is not published' }
         $texts = @($Srv.Structures[$v25.id].sheets[0].tables[0].columns | ForEach-Object { $_.formulaExpression })
@@ -241,7 +245,7 @@ Describe 'hse400-direct-ref: Preview / Apply / Rollback over the product API' {
         $Srv.Writes.Clear()
         $again = New-DirectRefPlan @P
         if ((Get-Codes $again) -ne '') { throw "second run refused: $(Get-Codes $again)" }
-        $null = Invoke-DirectRefApply -Plan $again -NewVersion '1.0.23.0'
+        $null = Invoke-DirectRefApply -Stand $script:Stand -Plan $again -NewVersion '1.0.23.0'
         if ($Srv.Writes.Count -ne 0) { throw "second Apply wrote: $($Srv.Writes -join '; ')" }
     }
 
@@ -277,37 +281,37 @@ Describe 'hse400-direct-ref: Preview / Apply / Rollback over the product API' {
     }
     It 'STOP: a draft with the new number already exists' {
         $script:Srv = New-Server; $Srv.Versions += [pscustomobject]@{ id = 30; version = '1.0.22.0'; status = 'Draft' }
-        $msg = $null; try { $null = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' } catch { $msg = $_.Exception.Message }
+        $msg = $null; try { $null = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' } catch { $msg = $_.Exception.Message }
         if ($msg -notmatch '1\.0\.22\.0' -or $Srv.Writes.Count -ne 0) { throw "msg '$msg' writes $($Srv.Writes.Count)" }
     }
     It 'STOP before publish: the draft did not take the formulas, or the script has diagnostics' {
         $script:Srv = New-Server; $Srv.DropPut = $true
-        $msg = $null; try { $null = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' } catch { $msg = $_.Exception.Message }
+        $msg = $null; try { $null = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' } catch { $msg = $_.Exception.Message }
         if ($msg -notmatch 'leftover' -or ($Srv.Writes -match 'publish|migrate')) { throw "msg '$msg': $($Srv.Writes -join '; ')" }
         $script:Srv = New-Server; $Srv.Diagnostics = @(@{ code = 'x'; line = 1; message = 'bad' })
-        $msg = $null; try { $null = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' } catch { $msg = $_.Exception.Message }
+        $msg = $null; try { $null = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' } catch { $msg = $_.Exception.Message }
         if ($msg -notmatch 'diagnostic' -or ($Srv.Writes -match 'publish|migrate')) { throw "msg '$msg': $($Srv.Writes -join '; ')" }
     }
     It 'STOP: the migration dry run would lose, guard or touch a locked sheet - nothing is migrated, nothing is reopened' {
         foreach ($k in 'lostValues', 'guardedValues', 'lockedSheetsAffected') {
             $script:Srv = New-Server; $Srv.DryRun[$k] = 1
-            $msg = $null; try { $null = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' } catch { $msg = $_.Exception.Message }
+            $msg = $null; try { $null = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' } catch { $msg = $_.Exception.Message }
             if ($msg -notmatch 'dry run' -or ($Srv.Writes -match 'migrate|reopen')) { throw "${k}: '$msg': $($Srv.Writes -join '; ')" }
         }
     }
     It 'a run stopped by the migration dry run is continued by the next Apply, and the rollback state keeps what was published' {
         $script:Srv = New-Server; $Srv.DryRun.lostValues = 1; $script:Saved = $null
-        try { $null = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' -OnState { param($s) $script:Saved = New-Json $s } } catch { }
+        try { $null = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' -OnState { param($s) $script:Saved = New-Json $s } } catch { }
         if ($null -eq $Saved -or $Saved.ToVersion -ne '1.0.22.0' -or @($Saved.Methodologies).Count -ne 1) { throw "state after the stop: $(ConvertTo-Json $Saved -Depth 5 -Compress)" }
         $Srv.DryRun.lostValues = 0; $Srv.Writes.Clear()
-        $state = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.23.0' -PriorState $Saved
+        $state = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.23.0' -PriorState $Saved
         if (@($Srv.Writes).Count -ne 1 -or $Srv.Writes[0] -notmatch 'migrate-version') { throw ($Srv.Writes -join '; ') }
         if (($Srv.Docs | Where-Object { $_.id -eq 96 }).templateVersion -ne '1.0.22.0') { throw 'document not moved' }
         if ($state.FromVersionId -ne 24 -or $state.ToVersion -ne '1.0.22.0' -or @($state.Methodologies).Count -ne 1) { throw (ConvertTo-Json $state -Depth 5 -Compress) }
     }
     It 'STOP: leftovers after Apply are named (a methodology published with the old text meanwhile)' {
         $script:Srv = New-Server
-        $null = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0'
+        $null = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0'
         $left = @(Get-DirectRefLeftovers -TemplateCode 'LAND_UI' -SourceTemplate 'HSE400' -VersionId ($Srv.Versions | Where-Object { $_.version -eq '1.0.22.0' }).id)
         if ($left.Count -ne 0) { throw "leftovers: $($left -join '; ')" }
         $Srv.MVersions += [pscustomobject]@{ id = 99; versionNumber = 'V8'; status = 'Published'; engine = 'Script'; level = 'Configuration'; effectiveFrom = '2024-02-01' }; $Srv.Scripts[99] = $Srv.Scripts[94]
@@ -316,11 +320,11 @@ Describe 'hse400-direct-ref: Preview / Apply / Rollback over the product API' {
 
     It 'Rollback: the document back on v24, the old script as a new version; preview writes nothing' {
         $script:Srv = New-Server
-        $state = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0'
+        $state = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0'
         $Srv.Writes.Clear()
-        $null = Invoke-DirectRefRollback -State (New-Json $state) -PreviewOnly
+        $null = Invoke-DirectRefRollback -Stand $script:Stand -State (New-Json $state) -PreviewOnly
         if ($Srv.Writes.Count -ne 0) { throw 'rollback preview wrote' }
-        $null = Invoke-DirectRefRollback -State (New-Json $state)
+        $null = Invoke-DirectRefRollback -Stand $script:Stand -State (New-Json $state)
         if (($Srv.Docs | Where-Object { $_.id -eq 96 }).templateVersion -ne '1.0.21.0') { throw 'document not back' }
         $v8 = $Srv.MVersions | Where-Object { $_.versionNumber -eq 'V8' }
         if ($v8.status -ne 'Published' -or $v8.effectiveFrom -ne '2024-01-08' -or $Srv.Scripts[$v8.id] -notmatch 'COMPOSITION') { throw 'old script is not in force' }
@@ -328,34 +332,113 @@ Describe 'hse400-direct-ref: Preview / Apply / Rollback over the product API' {
     It 'Apply after Rollback: the published v25 is taken again, its state is a way back to v24 - without and with the state of the first Apply' {
         foreach ($withPrior in $false, $true) {
             $script:Srv = New-Server
-            $first = New-Json (Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0')
-            $null = Invoke-DirectRefRollback -State $first
+            $first = New-Json (Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0')
+            $null = Invoke-DirectRefRollback -Stand $script:Stand -State $first
             $prior = $null; if ($withPrior) { $prior = $first }
-            $again = New-Json (Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.23.0' -PriorState $prior)
+            $again = New-Json (Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.23.0' -PriorState $prior)
             if (@($Srv.Versions | Where-Object { $_.version -eq '1.0.23.0' }).Count -ne 0) { throw 'a second template version was made' }
             if (($Srv.Docs | Where-Object { $_.id -eq 96 }).templateVersion -ne '1.0.22.0') { throw 'document not on v25' }
             if ([int]$again.FromVersionId -ne 24 -or [int]$again.ToVersionId -ne 25 -or @($again.Methodologies).Count -ne 1) { throw "state: $($again | ConvertTo-Json -Compress -Depth 4)" }
-            $null = Invoke-DirectRefRollback -State $again
+            $null = Invoke-DirectRefRollback -Stand $script:Stand -State $again
             if (($Srv.Docs | Where-Object { $_.id -eq 96 }).templateVersion -ne '1.0.21.0') { throw 'document not back' }
         }
     }
     It 'STOP: documents behind the converted version on two versions have no single way back - nothing is written' {
         $script:Srv = New-Server
-        $null = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0'
+        $null = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0'
         $plan = New-DirectRefPlan @P
         $plan.Behind = @([pscustomobject]@{ id = 96; projectId = 1; templateVersion = '1.0.21.0' }, [pscustomobject]@{ id = 97; projectId = 2; templateVersion = '1.0.20.0' })
         $Srv.Writes.Clear()
-        $msg = $null; try { $null = Invoke-DirectRefApply -Plan $plan -NewVersion '1.0.23.0' } catch { $msg = $_.Exception.Message }
+        $msg = $null; try { $null = Invoke-DirectRefApply -Stand $script:Stand -Plan $plan -NewVersion '1.0.23.0' } catch { $msg = $_.Exception.Message }
         if ($null -eq $msg -or $msg -notmatch 'way back' -or $Srv.Writes.Count -ne 0) { throw "went on: '$msg'" }
     }
     It 'Rollback STOP: v24 is not published any more, or the binding row is gone' {
         foreach ($break in { ($Srv.Versions | Where-Object { $_.id -eq 24 }).status = 'Deprecated' }, { $Srv.Bindings = @() }) {
             $script:Srv = New-Server
-            $state = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0'
+            $state = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0'
             . $break; $Srv.Writes.Clear()
-            $msg = $null; try { $null = Invoke-DirectRefRollback -State (New-Json $state) } catch { $msg = $_.Exception.Message }
+            $msg = $null; try { $null = Invoke-DirectRefRollback -Stand $script:Stand -State (New-Json $state) } catch { $msg = $_.Exception.Message }
             if ($null -eq $msg -or $Srv.Writes.Count -ne 0) { throw "rollback went on: '$msg'" }
         }
+    }
+
+    It 'Rollback: the state of another stand, or one without a stamp, is refused before any call; Apply refuses a prior state of another stand' {
+        $script:Srv = New-Server
+        $state = New-Json (Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0')
+        $Srv.Writes.Clear()
+        $m = $null; try { $null = Invoke-DirectRefRollback -Stand 'localhost:5195/ecrlandother' -State $state } catch { $m = $_.Exception.Message }
+        if ($m -notmatch 'belongs to stand' -or $Srv.Writes.Count -ne 0) { throw "other stand: '$m' writes $($Srv.Writes.Count)" }
+        $state.Stand = ''
+        $m = $null; try { $null = Invoke-DirectRefRollback -Stand $script:Stand -State $state } catch { $m = $_.Exception.Message }
+        if ($m -notmatch 'no stand stamp' -or $Srv.Writes.Count -ne 0) { throw "no stamp: '$m' writes $($Srv.Writes.Count)" }
+        $state.Stand = 'localhost:5195/ecrlandother'
+        $m = $null; try { $null = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.23.0' -PriorState $state } catch { $m = $_.Exception.Message }
+        if ($m -notmatch 'belongs to stand' -or $Srv.Writes.Count -ne 0) { throw "prior state: '$m' writes $($Srv.Writes.Count)" }
+    }
+    It 'Rollback: a document on a version that is neither the converted one nor the old one stops it - nothing is written' {
+        $script:Srv = New-Server
+        $state = New-Json (Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0')
+        ($Srv.Docs | Where-Object { $_.id -eq 96 }).templateVersion = '1.0.20.0'; $Srv.Writes.Clear()
+        $m = $null; try { $null = Invoke-DirectRefRollback -Stand $script:Stand -State $state } catch { $m = $_.Exception.Message }
+        if ($m -notmatch 'neither on the converted version' -or $Srv.Writes.Count -ne 0) { throw "went on: '$m' writes $($Srv.Writes -join '; ')" }
+    }
+    It 'Rollback: the old text would start after the first period day - refused, also in the preview, nothing is written' {
+        $script:Srv = New-Server
+        $state = New-Json (Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0')
+        ($Srv.MVersions | Where-Object { $_.versionNumber -eq 'V7' }).effectiveFrom = '2026-03-05'; $Srv.Writes.Clear()
+        foreach ($preview in $true, $false) {
+            $m = $null; try { $null = Invoke-DirectRefRollback -Stand $script:Stand -State $state -PreviewOnly:$preview } catch { $m = $_.Exception.Message }
+            if ($m -notmatch 'first period day' -or $Srv.Writes.Count -ne 0) { throw "preview ${preview}: '$m' writes $($Srv.Writes -join '; ')" }
+        }
+    }
+    It 'an interrupted Rollback is resumed: the methodology already on the old text is skipped, the rest and the documents are done' {
+        $script:Srv = New-Server -Two; $P.ExpectMethodologies = 2
+        try {
+            $state = New-Json (Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0')
+            $Srv.FailPublishMid = 8
+            $m = $null; try { $null = Invoke-DirectRefRollback -Stand $script:Stand -State $state } catch { $m = $_.Exception.Message }
+            if ($null -eq $m) { throw 'the stop was not made' }
+            if (($Srv.Docs | Where-Object { $_.id -eq 96 }).templateVersion -ne '1.0.22.0') { throw 'documents moved before the publish' }
+            $Srv.MVersions = @($Srv.MVersions | Where-Object { -not ((Get-Mid $_) -eq 8 -and $_.status -eq 'Draft') }); $Srv.FailPublishMid = 0; $Srv.Writes.Clear()
+            $null = Invoke-DirectRefRollback -Stand $script:Stand -State $state
+            if (@($Srv.Writes | Where-Object { $_ -match 'methodologies/7/' }).Count -ne 0) { throw "M was written again: $($Srv.Writes -join '; ')" }
+            if (@($Srv.Writes | Where-Object { $_ -match 'methodologies/8/.*publish' }).Count -ne 1) { throw "N was not published: $($Srv.Writes -join '; ')" }
+            if (($Srv.Docs | Where-Object { $_.id -eq 96 }).templateVersion -ne '1.0.21.0') { throw 'document not back' }
+            $n = @($Srv.MVersions | Where-Object { (Get-Mid $_) -eq 8 -and $_.status -eq 'Published' } | Sort-Object { [string]$_.effectiveFrom })[-1]
+            if ($Srv.Scripts[[int]$n.id] -notmatch 'COMPOSITION') { throw 'N: the old text is not in force' }
+        }
+        finally { $P.ExpectMethodologies = 1 }
+    }
+    It 'Apply resumed after 1 of 2 methodologies was published: the converted one is no mismatch, the leftover draft is named with the instruction, the state keeps both - with and without the state file' {
+        foreach ($withPrior in $true, $false) {
+            $script:Srv = New-Server -Two; $P.ExpectMethodologies = 2
+            try {
+                $script:Saved = $null; $Srv.FailPublishMid = 8
+                $m = $null; try { $null = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' -OnState { param($s) $script:Saved = New-Json $s } } catch { $m = $_.Exception.Message }
+                if ($null -eq $m) { throw 'the stop was not made' }
+                $plan = New-DirectRefPlan @P
+                if ((Get-Codes $plan) -match 'countMismatch') { throw "the converted methodology is a mismatch: $(@($plan.Refusals | ForEach-Object { $_.Detail }) -join '; ')" }
+                if (@($plan.Refusals | Where-Object { $_.Detail -match 'delete each draft' -and $_.Detail -match 'V4' }).Count -ne 1) { throw "no instruction for the draft: $(@($plan.Refusals | ForEach-Object { $_.Detail }) -join '; ')" }
+                $Srv.MVersions = @($Srv.MVersions | Where-Object { -not ((Get-Mid $_) -eq 8 -and $_.status -eq 'Draft') }); $Srv.FailPublishMid = 0; $Srv.Writes.Clear()
+                $plan = New-DirectRefPlan @P
+                if ((Get-Codes $plan) -ne '' -or @($plan.Scripts).Count -ne 1 -or @($plan.ConvertedMethodologies).Count -ne 1) { throw "plan: '$(Get-Codes $plan)' scripts $(@($plan.Scripts).Count) converted $(@($plan.ConvertedMethodologies).Count)" }
+                $prior = $null; if ($withPrior) { $prior = $script:Saved }
+                $state = New-Json (Invoke-DirectRefApply -Stand $script:Stand -Plan $plan -NewVersion '1.0.23.0' -PriorState $prior)
+                if (@($Srv.Writes | Where-Object { $_ -match 'methodologies/7/.*publish' }).Count -ne 0) { throw "M was published again: $($Srv.Writes -join '; ')" }
+                if (@($state.Methodologies).Count -ne 2 -or [int]$state.FromVersionId -ne 24 -or $state.ToVersion -ne '1.0.23.0') { throw "state (prior $withPrior): $(ConvertTo-Json $state -Depth 5 -Compress)" }
+                $mm = @($state.Methodologies | Where-Object { $_.Code -eq 'M' })
+                if ($mm.Count -ne 1 -or [int]$mm[0].FromVersionId -ne 94) { throw "M has no way back: $(ConvertTo-Json $state -Depth 5 -Compress)" }
+                if (($Srv.Docs | Where-Object { $_.id -eq 96 }).templateVersion -ne '1.0.23.0') { throw 'document not moved' }
+                $null = Invoke-DirectRefRollback -Stand $script:Stand -State $state
+                if (($Srv.Docs | Where-Object { $_.id -eq 96 }).templateVersion -ne '1.0.21.0') { throw 'rollback of the resumed state: document not back' }
+            }
+            finally { $P.ExpectMethodologies = 1 }
+        }
+    }
+    It 'Apply ends with a check that every Land document is on the target version' {
+        $script:Srv = New-Server; $Srv.NoMigrate = $true
+        $m = $null; try { $null = Invoke-DirectRefApply -Stand $script:Stand -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0' } catch { $m = $_.Exception.Message }
+        if ($m -notmatch 'not on version 1\.0\.22\.0') { throw "went on: '$m'" }
     }
 }
 
@@ -408,6 +491,81 @@ Describe 'hse400-direct-ref: parity compare and safety of the wrapper' {
         $cls = Get-LandYearMonthsTableClasses $table
         if ($cls['Dens'] -ne 'Varying' -or $cls['Twice'] -ne 'Varying' -or $cls.Contains('Const')) { throw (@($cls.Keys | ForEach-Object { "$_=$($cls[$_])" }) -join ';') }
         foreach ($mo in 1, 12) { if ((Convert-LandYearMonthFormula -Expression "DOCVALUE('HSE400', [Fuel], 'Density20')" -Month $mo -Varying @('Dens')) -cne "DOCVALUE('HSE400', [Fuel], 'Density20')") { throw "month $mo" } }
+    }
+    It 'recalculation verdict: an open period with the same run before and after is a failure; approved and closed ones are not recomputed by design' {
+        $runs0 = @([pscustomobject]@{ K = '96|202601'; V = '10|2026-11-30T10:00:00' }, [pscustomobject]@{ K = '96|202602'; V = '11|2026-11-30T10:01:00' }, [pscustomobject]@{ K = '96|202603'; V = '12|2026-11-30T10:02:00' }, [pscustomobject]@{ K = '96|202604'; V = '13|2026-11-30T10:03:00' })
+        $appr = @([pscustomobject]@{ K = '96|202601|S1|'; V = '2|2026-10-01||' })
+        $states = @([pscustomobject]@{ K = '96|202601'; V = '2' }, [pscustomobject]@{ K = '96|202602'; V = '1' }, [pscustomobject]@{ K = '96|202603'; V = '1' }, [pscustomobject]@{ K = '96|202604'; V = '3' })
+        $same = $runs0
+        $v = Get-DirectRefRecalcVerdict -BeforeRuns $runs0 -AfterRuns $same -BeforeApproval $appr -BeforeStates $states
+        if ($v.Ok -or @($v.NotRecomputed).Count -ne 2 -or @($v.ByDesign).Count -ne 2 -or $v.Open -ne 2) { throw (ConvertTo-Json $v -Compress) }
+        $new = @([pscustomobject]@{ K = '96|202601'; V = '10|2026-11-30T10:00:00' }, [pscustomobject]@{ K = '96|202602'; V = '21|2026-12-01T10:01:00' }, [pscustomobject]@{ K = '96|202603'; V = '12|2026-12-01T10:02:00' }, [pscustomobject]@{ K = '96|202604'; V = '13|2026-11-30T10:03:00' })
+        $v = Get-DirectRefRecalcVerdict -BeforeRuns $runs0 -AfterRuns $new -BeforeApproval $appr -BeforeStates $states
+        if (-not $v.Ok -or @($v.Recomputed).Count -ne 2) { throw "recalculated: $(ConvertTo-Json $v -Compress)" }
+        $gone = @([pscustomobject]@{ K = '96|202602'; V = '21|2026-12-01T10:01:00' })
+        if ((Get-DirectRefRecalcVerdict -BeforeRuns $runs0 -AfterRuns $gone -BeforeApproval $appr -BeforeStates $states).Ok) { throw 'an open period without a run after is not recalculated' }
+        $m = $null; try { $null = Get-DirectRefRecalcVerdict -BeforeRuns @() -AfterRuns $new } catch { $m = $_.Exception.Message }
+        if ($null -eq $m) { throw 'no runs before accepted' }
+    }
+    It 'a dataset missing on BOTH sides is an error (the pairwise compare never sees it)' {
+        $c = @{ results = @(1); approval = @(1) }
+        $m = $null; try { Assert-DirectRefCaptureComplete -Capture $c -Side 'before' -Names @('results', 'cells', 'approval') } catch { $m = $_.Exception.Message }
+        if ($m -notmatch 'cells') { throw "accepted: $m" }
+        Assert-DirectRefCaptureComplete -Capture $c -Side 'before' -Names @('results', 'approval')
+    }
+    It 'Parity Compare as a program: same folder refused; recalculated = exit 0 PARITY; not recalculated = exit 3 with an explicit verdict, never PARITY; a capture without runs refused' {
+        $script = Join-Path $root 'tools/hse400-direct-ref/Parity-DirectRef.ps1'
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ('dref-par-' + [guid]::NewGuid().ToString('N'))
+        try {
+            $write = { param($Dir, $RunV, $Runs = $true) New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+                foreach ($n in 'results', 'cells') { @([pscustomobject]@{ K = 'k1'; V = '1' }) | Export-Csv -LiteralPath (Join-Path $Dir "$n.csv") -NoTypeInformation -Encoding UTF8 }
+                foreach ($n in 'issues', 'formulaErrors', 'reopens') { [IO.File]::WriteAllText((Join-Path $Dir "$n.csv"), "`"K`",`"V`"`r`n") }
+                @([pscustomobject]@{ K = '96|202602|S1|'; V = '0|||' }) | Export-Csv -LiteralPath (Join-Path $Dir 'approval.csv') -NoTypeInformation -Encoding UTF8
+                if ($Runs) {
+                    @([pscustomobject]@{ K = '96|202602'; V = $RunV }) | Export-Csv -LiteralPath (Join-Path $Dir 'runs.csv') -NoTypeInformation -Encoding UTF8
+                    @([pscustomobject]@{ K = '96|202602'; V = '1' }) | Export-Csv -LiteralPath (Join-Path $Dir 'periodStates.csv') -NoTypeInformation -Encoding UTF8
+                } }
+            & $write (Join-Path $tmp 'b') '10|2026-11-30T10:00:00'
+            & $write (Join-Path $tmp 'a-new') '20|2026-12-01T10:00:00'
+            & $write (Join-Path $tmp 'a-same') '10|2026-11-30T10:00:00'
+            & $write (Join-Path $tmp 'a-noruns') '20|x' $false
+            $run = { param($After) $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Mode Compare -Before (Join-Path $tmp 'b') -After (Join-Path $tmp $After) -OutDir (Join-Path $tmp 'out') 2>&1 | Out-String; [pscustomobject]@{ Code = $LASTEXITCODE; Out = $o } }
+            $r = & $run 'b'
+            if ($r.Code -eq 0 -or $r.Out -notmatch 'same folder' -or $r.Out -cmatch 'PARITY:') { throw "same folder: $($r.Code) $($r.Out)" }
+            $r = & $run 'a-new'
+            if ($r.Code -ne 0 -or $r.Out -cnotmatch 'PARITY: 0 differences, 1 open period') { throw "recalculated: $($r.Code) $($r.Out)" }
+            $r = & $run 'a-same'
+            if ($r.Code -ne 3 -or $r.Out -notmatch 'FAIL: NOT RECALCULATED' -or $r.Out -cmatch 'PARITY:') { throw "not recalculated: $($r.Code) $($r.Out)" }
+            $r = & $run 'a-noruns'
+            if ($r.Code -eq 0 -or $r.Out -notmatch 'runs') { throw "no runs: $($r.Code) $($r.Out)" }
+        }
+        finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force } }
+    }
+    It 'Parity Capture: no -Documents means every document of the template found by SELECT, not a fixed list' {
+        $t = [IO.File]::ReadAllText((Join-Path $root 'tools/hse400-direct-ref/Parity-DirectRef.ps1'))
+        if ($t -notmatch '\[string\[\]\]\$Documents = @\(\)' -or $t -notmatch "x\.Code = N'\`$TemplateCode'" -or $t -match "@\('96'") { throw 'the default of -Documents is not the discovery by template' }
+    }
+    It 'the live port needs -AllowLive and the live database name whatever -Database says (the API does not name its database)' {
+        $try = { param($Block) try { & $Block; return '' } catch { return $_.Exception.Message } }
+        if ((& $try { Assert-DirectRefStandPort 'http://localhost:5094' 'EcrLandB22Reh' }) -notmatch 'live') { throw 'live port with a copy name and no -AllowLive' }
+        if ((& $try { Assert-DirectRefStandPort 'http://localhost:5094' 'EcrLandB22Reh' -AllowLive }) -notmatch 'EcrLandUi') { throw 'live port with -AllowLive and a copy name' }
+        if ((& $try { Assert-DirectRefStandPort 'http://localhost:5094' 'EcrLandUi' -AllowLive }) -ne '') { throw 'live port with -AllowLive and EcrLandUi refused' }
+        if ((& $try { Assert-DirectRefStandPort 'http://localhost:5195' 'EcrLandB22Reh' }) -ne '') { throw 'a rehearsal port refused' }
+        $cli = Join-Path $root 'tools/hse400-direct-ref/Convert-Hse400Refs.ps1'
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ('dref-' + [guid]::NewGuid().ToString('N'))
+        $m = & $try { & $cli -Mode Apply -BaseUrl 'http://localhost:5094' -Database 'EcrLandX' -ConfirmStand 'localhost:5094/EcrLandX' -OutDir $tmp -ExpectFromVersion '1.0.21.0' }
+        if ($m -notmatch 'live stand' -or (Test-Path -LiteralPath $tmp)) { throw "the wrapper went on: '$m'" }
+    }
+    It 'the wrapper: a rollback needs -Database (the stamp of the state file is checked against it)' {
+        $cli = Join-Path $root 'tools/hse400-direct-ref/Convert-Hse400Refs.ps1'
+        $state = Join-Path ([IO.Path]::GetTempPath()) ('dref-state-' + [guid]::NewGuid().ToString('N') + '.json')
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ('dref-' + [guid]::NewGuid().ToString('N'))
+        try {
+            [IO.File]::WriteAllText($state, '{}')
+            $m = $null; try { & $cli -Mode RollbackPreview -BaseUrl 'http://localhost:1' -OutDir $tmp -StateFile $state } catch { $m = $_.Exception.Message }
+            if ($m -notmatch 'Database' -or (Test-Path -LiteralPath $tmp)) { throw "went on: '$m'" }
+        }
+        finally { Remove-Item -LiteralPath $state -Force -ErrorAction SilentlyContinue }
     }
     It 'the tool has no raw SQL write and no password text' {
         foreach ($f in Get-ChildItem (Join-Path $root 'tools/hse400-direct-ref') -Filter *.ps1) {
