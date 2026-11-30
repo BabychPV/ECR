@@ -36,6 +36,7 @@ public sealed partial class E2eStandPermissionsCoverageTests
     private static readonly Dictionary<string, string> NotGrantedToE2e = new(StringComparer.Ordinal)
     {
         // ✎ audit-rows-polish: `Document.Delete` перенесено в E2EAdmin — специфікації прибирають власні чернетки.
+        ["Document.AdministerAll"] = "небезпечне; обходить закриті періоди й заборони (AC-45), а спеки e2e перевіряють саме відмови — з ним вони нічого б не доводили",
         ["Document.ChangeKey"] = "небезпечне (IsDangerous); зміна бізнес-ключа e2e не перевіряє",
         ["Document.Submit"] = "e2e подає аркуш рівнем Write через наявні гранти; окремий e2e на право не існує",
         // ✎ P44: `Calculation.EditFormula` перенесено в E2EAdmin — `resizableModal.spec.ts` заводить методологію
