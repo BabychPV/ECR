@@ -376,6 +376,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     [InlineData("rowAdded", 51840)]
     [InlineData("rowSoftDeleted", 51840)]
     [InlineData("rowRemoved", 51840)]
+    [InlineData("emptyRowRemoved", 51840)]
     [InlineData("instanceRemoved", 51840)]
     [InlineData("styleAdded", 51840)]
     [InlineData("styleChanged", 51840)]
@@ -1131,6 +1132,9 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
                     SELECT Id, 1, 0, SYSUTCDATETIME(), 1, SYSUTCDATETIME() FROM doc.EditAssignment WHERE DocumentId = {w.DocumentId};
                     """);
                 break;
+            case "emptyRowRemoved":   // рядок без комірок: його зникнення видно лише за самим рядком
+                await ExecAsync($"INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, IsOrphaned, ModifiedAt) VALUES ({Jan}, NEXT VALUE FOR doc.TableRowSeq, {w.Instance}, N'EMPTY', 98, 0, 0, SYSUTCDATETIME());");
+                break;
             case "discussion":
             case "discussionSheetCode":
                 await ExecAsync($"INSERT doc.TableDiscussionMessage (DocumentId, TableDefCode, PeriodKey, AuthorUserId, Body, CreatedAt) VALUES ({w.DocumentId}, N'T', {Jan}, 1, N'before', SYSUTCDATETIME());");
@@ -1172,6 +1176,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             "rowAdded" => $"INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, IsOrphaned, ModifiedAt) VALUES ({period}, NEXT VALUE FOR doc.TableRowSeq, {instance}, N'USER_NEW', 99, 0, 0, SYSUTCDATETIME());",
             "rowSoftDeleted" => $"UPDATE doc.TableRow SET IsDeleted = 1 WHERE PeriodKey = {period} AND Id = {row};",
             "rowRemoved" => $"DELETE FROM doc.CellValue WHERE PeriodKey = {period} AND TableRowId = {row}; DELETE FROM doc.TableRow WHERE PeriodKey = {period} AND Id = {row};",
+            "emptyRowRemoved" => $"DELETE FROM doc.TableRow WHERE PeriodKey = {Jan} AND TableInstanceId = {w.Instance} AND RowKey = N'EMPTY';",
             "instanceRemoved" => $"DELETE cv FROM doc.CellValue cv JOIN doc.TableRow r ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId WHERE r.PeriodKey = {period} AND r.TableInstanceId = {instance}; DELETE FROM doc.TableRow WHERE PeriodKey = {period} AND TableInstanceId = {instance}; DELETE FROM doc.TableInstance WHERE PeriodKey = {period} AND Id = {instance};",
             "styleAdded" => $"INSERT doc.CellStyle (PeriodKey, TableRowId, ColumnDefId, BackgroundHex, IsBold, UpdatedAt, UpdatedByUserId) VALUES ({period}, {row}, {column}, '#00FF00', 1, SYSUTCDATETIME(), 1);",
             "styleChanged" => $"UPDATE doc.CellStyle SET BackgroundHex = '#00FF00' WHERE {janCell};",
