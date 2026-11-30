@@ -105,6 +105,11 @@ public sealed class OwnerModeContractStoresTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
         Assert.Single(await Busy());
         Assert.Empty(await new DocumentAccessModeStore(db).ListBusyAsync(doc.ProjectId, now.AddDays(2), CancellationToken.None));
+        // ✎ access-med AC-6: повні кількості за видами (діюча чужа передача — одна; прострочена — жодної).
+        var counts = (await new DocumentAccessModeStore(db).CountBusyAsync(doc.ProjectId, now, CancellationToken.None))!;
+        Assert.Equal((0, 0, 1), (counts[AccessModeBusyItem.Submitted], counts[AccessModeBusyItem.Filled], counts[AccessModeBusyItem.Foreign]));
+        counts = (await new DocumentAccessModeStore(db).CountBusyAsync(doc.ProjectId, now.AddDays(2), CancellationToken.None))!;
+        Assert.Equal(0, counts[AccessModeBusyItem.Foreign]);
 
         // Черга суперкористувача: лише надіслане й не погоджене, лише в його проєктах.
         var store = new EditAssignmentManagementStore(db);

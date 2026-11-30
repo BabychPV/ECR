@@ -25,6 +25,40 @@ public sealed class DocumentAccessModeStore(EcrDbContext db) : IDocumentAccessMo
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, int>?> CountBusyAsync(int projectId, DateTime utcNow, CancellationToken ct)
+    {
+        var noneVersionIds = await db.NoneVersionIdsAsync(ct).ConfigureAwait(false);
+        var submitted = await (
+                from a in db.ApprovalStates.AsNoTracking().ExceptWorkflowNone(db, noneVersionIds)
+                join d in db.Documents.AsNoTracking() on a.DocumentId equals d.Id
+                where d.ProjectId == projectId && a.Status == DocumentStatus.Submitted
+                select a.Id)
+            .CountAsync(ct).ConfigureAwait(false);
+        var filled = await (
+                from a in db.EditAssignments.AsNoTracking()
+                join d in db.Documents.AsNoTracking() on a.DocumentId equals d.Id
+                where d.ProjectId == projectId
+                      && a.Level == GrantLevel.Write
+                      && a.ValidationStatus == EditAssignmentValidationStatus.NotValidated
+                      && a.Recipients.Any(r => r.Status == EditAssignmentRecipientStatus.Filled)
+                select a.Id)
+            .CountAsync(ct).ConfigureAwait(false);
+        var foreign = await (
+                from a in db.EditAssignments.AsNoTracking()
+                join d in db.Documents.AsNoTracking() on a.DocumentId equals d.Id
+                where d.ProjectId == projectId
+                      && a.DelegatedByUserId != d.CreatedByUserId && (a.ExpiresAt == null || a.ExpiresAt > utcNow)
+                select a.Id)
+            .CountAsync(ct).ConfigureAwait(false);
+        return new Dictionary<string, int>
+        {
+            [AccessModeBusyItem.Submitted] = submitted,
+            [AccessModeBusyItem.Filled] = filled,
+            [AccessModeBusyItem.Foreign] = foreign,
+        };
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<AccessModeBusyItem>> ListBusyAsync(int projectId, DateTime utcNow, CancellationToken ct)
     {
         // ✎ B138: стан версії без погодження (старий Submitted після переносу версії) перемиканню не заважає.

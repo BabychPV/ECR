@@ -20,6 +20,17 @@ public interface IDocumentAccessModeStore
     /// <param name="utcNow">Момент: передачі, чий строк минув, не рахуються.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<AccessModeBusyItem>> ListBusyAsync(int projectId, DateTime utcNow, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ access-med AC-6: ПОВНІ кількості причин за видами (<see cref="AccessModeBusyItem.Submitted"/> тощо) — перелік
+    /// <see cref="ListBusyAsync"/> обрізаний, кількості у відмові не мають бути обрізані.
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="utcNow">Момент.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Вид → кількість; <c>null</c> — сховище не вміє (кількості тоді з переліку).</returns>
+    public Task<IReadOnlyDictionary<string, int>?> CountBusyAsync(int projectId, DateTime utcNow, CancellationToken ct)
+        => Task.FromResult<IReadOnlyDictionary<string, int>?>(null);
 }
 
 /// <summary>Одна причина <c>409 accessModeBusy</c>.</summary>

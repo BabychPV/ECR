@@ -152,12 +152,16 @@ public sealed class ChangeDocumentAccessModeHandler(
             }
         }
 
-        string Count(string kind)
-            => busy.Count(b => b.Kind == kind).ToString(CultureInfo.InvariantCulture);
+        // ✎ access-med AC-6: кількості — повні (перелік обрізаний стелею сховища), не «не більше 200».
+        var totals = await store.CountBusyAsync(projectId, clock.UtcNow, ct).ConfigureAwait(false);
+
+        int Number(string kind) => totals is not null && totals.TryGetValue(kind, out var full) ? full : busy.Count(b => b.Kind == kind);
+        string Count(string kind) => Number(kind).ToString(CultureInfo.InvariantCulture);
+        var all = Number(AccessModeBusyItem.Submitted) + Number(AccessModeBusyItem.Filled) + Number(AccessModeBusyItem.Foreign);
 
         return new DomainException(
             ErrorCodes.ProjectAccessModeBusy,
-            $"Проєкт {projectId}: режим власника зараз не вмикається — є подане чи передане ({busy.Count}).",
+            $"Проєкт {projectId}: режим власника зараз не вмикається — є подане чи передане ({all}).",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = BusyKey,
