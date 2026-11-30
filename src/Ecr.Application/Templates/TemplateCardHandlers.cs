@@ -215,6 +215,13 @@ public sealed class SetTemplateDocumentPolicyHandler(
                 // рівно колишня відмова B151 (той самий ключ і деталі).
                 if (limitAfter is { } max && (limitBefore is null || max < limitBefore))
                 {
+                    // ✎ P-1129-ACCESS (3c, B4): ліміт «на рік» — лише коли всі проєкти шаблону охоплюють один рік.
+                    var multiYear = await templates.FindMultiYearProjectsAsync(templateId, innerCt).ConfigureAwait(false);
+                    if (multiYear.Count > 0)
+                    {
+                        throw MultiYearConflict(profile, templateId, multiYear);
+                    }
+
                     var over = await templates.FindDocumentsOverLimitAsync(templateId, max, innerCt).ConfigureAwait(false);
                     if (over.Count > 0)
                     {
@@ -288,6 +295,19 @@ public sealed class SetTemplateDocumentPolicyHandler(
                 ["limit"] = max.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["count"] = over.GroupBy(d => d.ProjectId).Max(g => g.Count()).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["documentIds"] = await VisibleAsync(profile, over, ct).ConfigureAwait(false),
+            });
+
+    /// <summary>B4: 409 — ліміт потребує проєктів одного року; називаються лише проєкти, відомі викликачеві.</summary>
+    private static DomainException MultiYearConflict(AccessProfile profile, int templateId, IReadOnlyList<int> projects)
+        => new(
+            "ECR-TMPL-0409",
+            $"Шаблон {templateId}: ліміт документів на рік не вмикається — проєктів, що охоплюють більше одного року: {projects.Count}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-TMPL-0409.templateLimitNeedsSingleYearProject",
+                ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["projectCount"] = projects.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["projectIds"] = projects.Where(p => profile.SeesDocumentsOf(p) || profile.MayOwnDocumentsIn(p)).ToList(),
             });
 
     /// <summary>Відмова з переліком видимих дублікатів і загальною кількістю.</summary>

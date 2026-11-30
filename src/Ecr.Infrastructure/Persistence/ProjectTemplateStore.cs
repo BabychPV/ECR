@@ -81,7 +81,10 @@ public sealed class ProjectTemplateStore(EcrDbContext db) : IProjectTemplateStor
                 db.TemplateVersions
                     .Where(v => v.Id == EcrDbContext.VersionOf(projectId, 0))
                     .Select(v => (int?)v.TemplateId)
-                    .FirstOrDefault()))
+                    .FirstOrDefault())
+            {
+                SpansMultipleYears = p.PeriodStart.Year != p.PeriodEnd.Year,
+            })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
     }

@@ -60,6 +60,30 @@ public sealed class ReopenDocumentHandler(
                    && PermissionCheck.IsGrantedIn(profile, Permission, documentProject));
     }
 
+    private static AccessDeniedException PermissionDenied()
+        => new(
+            "ECR-ACCS-0403", $"Потрібне право {Permission}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-ACCS-0403.permission",
+                ["permission"] = Permission,
+            });
+
+    /// <summary>Документ проєкту режиму власника, і викликач — його власник (Legacy — <c>false</c> без запиту).</summary>
+    private async Task<bool> OwnsInOwnerModeAsync(AccessProfile profile, long documentId, CancellationToken ct)
+    {
+        if (profile.OwnerScopedProjectIds.Count == 0)
+        {
+            return false;
+        }
+
+        var document = await documents.FindAsync(documentId, new PeriodKeyFilter(null), ct).ConfigureAwait(false);
+        return document?.OwnerUserId is { } owner
+               && owner == profile.UserId
+               && profile.IsOwnerScoped(document.ProjectId)
+               && !profile.IsSimulation;
+    }
+
     /// <summary>Повертає аркуш у <c>Draft</c>.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="sheetDefId">Аркуш.</param>
@@ -126,15 +150,12 @@ public sealed class ReopenDocumentHandler(
 
         // Право небезпечне і тому перевіряється окремо від грантів: воно дає
         // змогу змінити вже подані числа (ФВ-6.12).
-        if (!await HasPermissionAsync(access, profile, documentId, ct).ConfigureAwait(false))
+        // ✎ P-1129-ACCESS (3c, людина: «погоджує або відхиляє власник»): у режимі власника ВЛАСНИК повертає ПОДАНИЙ аркуш
+        // свого документа і без права; затверджений — лише з правом (стан звіряється під блокуванням нижче). Legacy — як було.
+        var hasPermission = await HasPermissionAsync(access, profile, documentId, ct).ConfigureAwait(false);
+        if (!hasPermission && !await OwnsInOwnerModeAsync(profile, documentId, ct).ConfigureAwait(false))
         {
-            throw new AccessDeniedException(
-                "ECR-ACCS-0403", $"Потрібне право {Permission}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-ACCS-0403.permission",
-                    ["permission"] = Permission,
-                });
+            throw PermissionDenied();
         }
 
         // ⛔ Q-173 (аудит фази 2, авторизація). Глобальне право вище каже «ця
@@ -191,6 +212,12 @@ public sealed class ReopenDocumentHandler(
 
             var fromStatus = state.Status;
             var now = clock.UtcNow;
+
+            // ⛔ Без права — лише ПОДАНИЙ: затвердження, закомічене між рішенням і блокуванням, власник без права не скасовує.
+            if (!hasPermission && fromStatus != DocumentStatus.Submitted)
+            {
+                throw PermissionDenied();
+            }
 
             // ✎ B80 (N5, D-554): повернення ІЗ затвердженого оригіналу — місяць джерела перестає бути затвердженим, затверджені
             // залежні застарівають; за політикою зв'язки потрібне підтвердження впливу. До зміни стану: відмова відкочує.

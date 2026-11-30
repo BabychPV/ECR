@@ -374,8 +374,16 @@ public sealed class GetRegistryEntriesHandler(
         var document = documents is not null && profile is not null
             ? await documents.FindAsync(documentId, new PeriodKeyFilter(null), ct).ConfigureAwait(false)
             : null;
-        var project = document is not null && periods is not null && profile!.SeesDocumentsOf(document.ProjectId)
-            ? await periods.FindProjectAsync(document.ProjectId, ct).ConfigureAwait(false)
+
+        // ✎ P-1129-ACCESS (3c): у режимі власника — власний документ, ViewAll або діюче надання саме в ньому; Legacy — як було.
+        var visible = document is not null
+                      && (profile!.SeesDocument(document.ProjectId, document.OwnerUserId)
+                          || (profile.IsOwnerScoped(document.ProjectId)
+                              && profile.HasDocumentParticipations
+                              && !profile.DeniesProject(document.ProjectId)
+                              && await access.ParticipatesAsync(profile, documentId, ct).ConfigureAwait(false)));
+        var project = visible && periods is not null
+            ? await periods.FindProjectAsync(document!.ProjectId, ct).ConfigureAwait(false)
             : null;
 
         return project is null

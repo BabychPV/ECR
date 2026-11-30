@@ -1,3 +1,4 @@
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Errors;
@@ -37,7 +38,67 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
     }
 
     /// <inheritdoc />
-    public async Task<DocumentFreezeFacts> LockFreezeFactsAsync(long documentId, CancellationToken ct)
+    public Task<DocumentFreezeFacts> LockFreezeFactsAsync(long documentId, CancellationToken ct)
+        => LockFreezeFactsCoreAsync(documentId, humanOnly: false, ct);
+
+    /// <inheritdoc />
+    public Task<DocumentFreezeFacts> LockHumanFreezeFactsAsync(long documentId, CancellationToken ct)
+        => LockFreezeFactsCoreAsync(documentId, humanOnly: true, ct);
+
+    /// <summary>
+    /// Походження «людських» правок (той самий перелік, що <see cref="CellChangeOrigins.HumanOriginsSql"/>) і перенесене міграцією
+    /// року: теж дані людей. Параметр запиту (JSON), не текст SQL.
+    /// </summary>
+    private static readonly string HumanDataOriginsJson = System.Text.Json.JsonSerializer.Serialize(
+        CellChangeOrigins.HumanOriginsSql
+            .Replace("N'", string.Empty, StringComparison.Ordinal)
+            .Replace("'", string.Empty, StringComparison.Ordinal)
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Append("Migration"));
+
+    /// <inheritdoc />
+    /// <remarks>Журнал правок документа: чинний ∪ обидва архіви (архівна правка — теж дані).</remarks>
+    public async Task<DocumentLostData> FindLostDataAsync(long documentId, int exceptUserId, CancellationToken ct)
+    {
+        var rows = await db.Database
+            .SqlQuery<LostRow>($"""
+                SELECT x.ChangedByUserId AS UserId, MAX(u.DisplayName) AS DisplayName, sd.Code AS SheetCode, td.Code AS TableCode,
+                       x.PeriodKey, COUNT_BIG(*) AS Edits
+                FROM (SELECT c.PeriodKey, c.TableRowId, c.ChangedByUserId, c.Origin FROM aud.CellChange c WHERE c.DocumentId = {documentId}
+                      UNION ALL
+                      SELECT c.PeriodKey, c.TableRowId, c.ChangedByUserId, c.Origin FROM arc.CellChange c WHERE c.DocumentId = {documentId}
+                      UNION ALL
+                      SELECT c.PeriodKey, c.TableRowId, c.ChangedByUserId, c.Origin FROM arc.AuditCellChange c WHERE c.DocumentId = {documentId}) x
+                LEFT JOIN sec.[User] u ON u.Id = x.ChangedByUserId
+                LEFT JOIN doc.TableRow r ON r.PeriodKey = x.PeriodKey AND r.Id = x.TableRowId
+                LEFT JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                LEFT JOIN cfg.TableDef td ON td.Id = i.TableDefId
+                LEFT JOIN cfg.SheetDef sd ON sd.Id = td.SheetDefId
+                WHERE x.ChangedByUserId <> {exceptUserId}
+                  AND x.Origin IN (SELECT o.value COLLATE DATABASE_DEFAULT FROM OPENJSON({HumanDataOriginsJson}) o)
+                GROUP BY x.ChangedByUserId, sd.Code, td.Code, x.PeriodKey
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        if (rows.Count == 0)
+        {
+            return DocumentLostData.None;
+        }
+
+        var ordered = rows
+            .OrderBy(r => r.UserId).ThenBy(r => r.PeriodKey)
+            .ThenBy(r => r.SheetCode, StringComparer.Ordinal).ThenBy(r => r.TableCode, StringComparer.Ordinal)
+            .Take(DocumentLostData.MaxRows)
+            .Select(r => new DocumentLostDataRow(r.UserId, r.DisplayName, r.SheetCode, r.TableCode, r.PeriodKey, r.Edits))
+            .ToList();
+        return new DocumentLostData(rows.Sum(r => r.Edits), ordered, rows.Count > DocumentLostData.MaxRows);
+    }
+
+    private sealed record LostRow(
+        int UserId, string? DisplayName, string? SheetCode, string? TableCode, int PeriodKey, long Edits);
+
+    private async Task<DocumentFreezeFacts> LockFreezeFactsCoreAsync(long documentId, bool humanOnly, CancellationToken ct)
     {
         var project = await db.Documents.AsNoTracking()
             .Where(d => d.Id == documentId)
@@ -55,14 +116,32 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         // із фіксованими рядками з'являється вже від перегляду періоду (`RowStore`), і порожня
         // структура закритого періоду видалення не блокує. По одному ключу — рівність за
         // `PeriodKey` дає відсічку партицій (той самий прийом, що в `DeleteAsync`).
-        var instanceKeys = await db.TableInstances.AsNoTracking()
+        // ✎ P-1129-ACCESS (3c, AC-5): режим власника — лише людські дані; Legacy — рівно попередні запити.
+        var keysWithData = new HashSet<int>();
+        if (humanOnly)
+        {
+            keysWithData.UnionWith(await db.Database
+                .SqlQuery<int>($"""
+                    SELECT x.PeriodKey AS Value FROM aud.CellChange x WHERE x.DocumentId = {documentId}
+                       AND x.Origin IN (SELECT o.value COLLATE DATABASE_DEFAULT FROM OPENJSON({HumanDataOriginsJson}) o)
+                    UNION
+                    SELECT x.PeriodKey FROM arc.CellChange x WHERE x.DocumentId = {documentId}
+                       AND x.Origin IN (SELECT o.value COLLATE DATABASE_DEFAULT FROM OPENJSON({HumanDataOriginsJson}) o)
+                    UNION
+                    SELECT x.PeriodKey FROM arc.AuditCellChange x WHERE x.DocumentId = {documentId}
+                       AND x.Origin IN (SELECT o.value COLLATE DATABASE_DEFAULT FROM OPENJSON({HumanDataOriginsJson}) o)
+                    """)
+                .ToListAsync(ct)
+                .ConfigureAwait(false));
+        }
+
+        var instanceKeys = humanOnly ? [] : await db.TableInstances.AsNoTracking()
             .Where(i => i.DocumentId == documentId)
             .Select(i => i.PeriodKeyValue)
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var keysWithData = new HashSet<int>();
         foreach (var key in instanceKeys.Order())
         {
             var instances = db.TableInstances.Where(i => i.PeriodKeyValue == key && i.DocumentId == documentId);

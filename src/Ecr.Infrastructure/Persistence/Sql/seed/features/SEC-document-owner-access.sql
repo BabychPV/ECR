@@ -13,7 +13,11 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.documentAccessModeInvalid', N'en', N'Unknown document access mode.', 1),
     (N'err.ECR-TMPL-0422.documentLimitInvalid', N'en', N'The document limit must be a whole number from 1 to {max}, or empty for no limit.', 1),
     (N'err.ECR-TMPL-0409.documentLimitBelowExisting', N'en', N'A project already has {count} documents of this template, so the limit cannot be {limit}.', 1),
-    (N'err.ECR-REQ-0422.discussionSheetRequired', N'en', N'This table code is on several sheets: choose the sheet to open its discussion.', 1)
+    (N'err.ECR-REQ-0422.discussionSheetRequired', N'en', N'This table code is on several sheets: choose the sheet to open its discussion.', 1),
+    -- ✎ 30.11 (3c): R1 — видалення з даними інших людей; B4 — ліміт на рік потребує проєкту одного року.
+    (N'err.ECR-DOC-0409.deleteHasAssigneeData', N'en', N'The document contains data entered by other people ({totalEdits} edits). Confirm that this data may be lost.', 1),
+    (N'err.ECR-TMPL-0422.templateLimitNeedsSingleYearProject', N'en', N'Template {templateCode} limits documents per year: it can be added only to a project that covers one year.', 1),
+    (N'err.ECR-TMPL-0409.templateLimitNeedsSingleYearProject', N'en', N'The limit of documents per year cannot be turned on: {projectCount} project(s) of this template cover more than one year.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -42,7 +46,13 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-TMPL-0409.documentLimitBelowExisting', N'ru', N'В проекте уже {count} документа(ов) этого шаблона, поэтому предел не может быть {limit}.'),
     (N'err.ECR-TMPL-0409.documentLimitBelowExisting', N'kz', N'Жобада осы үлгінің {count} құжаты бар, сондықтан шек {limit} бола алмайды.'),
     (N'err.ECR-REQ-0422.discussionSheetRequired', N'ru', N'Таблица с этим кодом есть на нескольких листах: выберите лист, чтобы открыть её обсуждение.'),
-    (N'err.ECR-REQ-0422.discussionSheetRequired', N'kz', N'Бұл кодты кесте бірнеше парақта бар: талқылауын ашу үшін парақты таңдаңыз.')
+    (N'err.ECR-REQ-0422.discussionSheetRequired', N'kz', N'Бұл кодты кесте бірнеше парақта бар: талқылауын ашу үшін парақты таңдаңыз.'),
+    (N'err.ECR-DOC-0409.deleteHasAssigneeData', N'ru', N'В документе есть данные, внесённые другими людьми (правок: {totalEdits}). Подтвердите, что эти данные можно потерять.'),
+    (N'err.ECR-DOC-0409.deleteHasAssigneeData', N'kz', N'Құжатта басқа адамдар енгізген деректер бар (түзетулер: {totalEdits}). Бұл деректердің жоғалуын растаңыз.'),
+    (N'err.ECR-TMPL-0422.templateLimitNeedsSingleYearProject', N'ru', N'Шаблон {templateCode} ограничивает число документов в год: его можно добавить только в проект одного года.'),
+    (N'err.ECR-TMPL-0422.templateLimitNeedsSingleYearProject', N'kz', N'{templateCode} үлгісі жылдағы құжаттар санын шектейді: оны тек бір жылды қамтитын жобаға қосуға болады.'),
+    (N'err.ECR-TMPL-0409.templateLimitNeedsSingleYearProject', N'ru', N'Предел документов в год не включается: проектов этого шаблона, охватывающих больше года: {projectCount}.'),
+    (N'err.ECR-TMPL-0409.templateLimitNeedsSingleYearProject', N'kz', N'Жылдағы құжаттар шегі қосылмайды: бір жылдан асатын жобалар саны: {projectCount}.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

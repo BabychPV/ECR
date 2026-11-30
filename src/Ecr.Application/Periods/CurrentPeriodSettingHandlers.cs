@@ -55,8 +55,11 @@ public sealed class CurrentPeriodSettingHandlers(
             .ConfigureAwait(false);
 
         // ⛔ S17: невидимий проєкт — та сама відповідь, що й неіснуючий.
-        Projects.ProjectVisibility.RequireVisible(profile, projectId);
-        Security.PermissionCheck.RequireIn(profile, ViewPermission, projectId);
+        // ✎ P-1129-ACCESS (3c): читання — і власникові без ViewAll, і виконавцеві (режим власника); Legacy — як було.
+        if (!await Projects.ProjectVisibility.RequireKnownAsync(access, profile, projectId, ct).ConfigureAwait(false))
+        {
+            Security.PermissionCheck.RequireIn(profile, ViewPermission, projectId);
+        }
 
         return await ReadAsync(projectId, ct).ConfigureAwait(false);
     }

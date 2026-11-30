@@ -56,7 +56,8 @@ public sealed class GetPeriodCalendarHandler(
                               && await access.ParticipatesInProjectAsync(profile, projectId, ct).ConfigureAwait(false);
         if (!byParticipation)
         {
-            ProjectVisibility.RequireVisible(profile, projectId);
+            // ✎ P-1129-ACCESS (3c): у режимі власника — і власник без ViewAll (Legacy — рівно RequireVisible).
+            byParticipation = await ProjectVisibility.RequireKnownAsync(access, profile, projectId, ct).ConfigureAwait(false);
         }
 
         var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)

@@ -124,6 +124,17 @@ public sealed class ListMyApprovalQueueHandler(
                         new OwnedDocumentsScope(profile.UserId, owned), ct))
                 .ConfigureAwait(false);
 
+            // ✎ P-1129-ACCESS (3c, AC-17): власна робота — зі СИРИХ передач (рішення затвердження рахує так само, прострочена теж),
+            // один запит на порцію і лише суперкористувачеві режиму власника; Legacy — без запиту.
+            var foreign = batch
+                .Where(r => profile.ApprovesAnyIn(r.ProjectId) && r.DocumentOwnerUserId != profile.UserId)
+                .Select(r => r.DocumentId)
+                .Distinct()
+                .ToList();
+            var ownWork = foreign.Count == 0
+                ? NoParticipations
+                : await store.ListOwnWorkAsync(profile.UserId, foreign, ct).ConfigureAwait(false);
+
             foreach (var row in batch)
             {
                 scanned++;
@@ -167,7 +178,8 @@ public sealed class ListMyApprovalQueueHandler(
                     snapshots[versionId] = snapshot;
                 }
 
-                var item = Evaluate(row, project, versionId, snapshot, profile, restricted, routes, scopes, resolved, grants);
+                var item = Evaluate(row, project, versionId, snapshot, profile, restricted, routes, scopes, resolved, grants,
+                    ownWork.TryGetValue(row.DocumentId, out var work) ? work : []);
                 if (item is null)
                 {
                     continue;
@@ -234,7 +246,8 @@ public sealed class ListMyApprovalQueueHandler(
         ApprovalQueueRoutes routes,
         Dictionary<(int ProjectId, int VersionId, long DocumentKey), DocumentReadScope> scopes,
         Dictionary<(int ProjectId, int VersionId), ApprovalRoute?> resolved,
-        IReadOnlyList<ParticipationGrant>? grants)
+        IReadOnlyList<ParticipationGrant>? grants,
+        IReadOnlyList<ParticipationGrant> ownWork)
     {
         var sheet = snapshot.Sheets.FirstOrDefault(s => s.Id == row.SheetDefId);
         if (sheet is null)
@@ -313,8 +326,8 @@ public sealed class ListMyApprovalQueueHandler(
                 ? GrantLevel.None
                 : DocumentParticipation.LevelAt(grants, sheet.Code, null, period),
 
-            // ✎ P-1129-ACCESS (3b, AC-17): та сама ознака виконавця, що в службі (`ApplyParticipationAsync`).
-            WorksOnSheetAsParticipant = grants is not null && DocumentParticipation.WorksOnSheet(grants, sheet.Code, period),
+            // ✎ P-1129-ACCESS (3c, AC-17): та сама ознака виконавця, що в службі (`WithOwnWorkAsync`, сирі передачі).
+            WorksOnSheetAsParticipant = DocumentParticipation.WorksOnSheet(ownWork, sheet.Code, period),
         };
 
         if (!EditRules.CanApprove(profile, context, step?.RoleId, alternativeRoleId).IsAllowed)

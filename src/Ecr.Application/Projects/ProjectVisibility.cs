@@ -53,6 +53,46 @@ public static class ProjectVisibility
         }
     }
 
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3c): проєкт ВІДОМИЙ користувачеві — для ЧИТАНЬ без чужих документів (календар, шкала версій, поточний
+    /// період, шаблони проєкту, винятки з фільтром по документу): видимий (<see cref="IsVisible"/>) або, у режимі власника, роль
+    /// на проєкт (<see cref="AccessProfile.MayOwnDocumentsIn"/>) чи діюче надання учасника в документі проєкту.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ <see cref="IsVisible"/> НЕ розширено: його питають видалення, очищення, клонування проєкту й відкриття періоду — дії
+    /// над документами ВСІХ власників (у режимі власника — лише <c>Document.ViewAll</c>). Legacy: рівно
+    /// <see cref="RequireVisible"/> (роль на проєкт ⇔ видимий; надання тут не питається, без запиту).
+    /// </remarks>
+    /// <param name="access">Служба доступу (надання учасника).</param>
+    /// <param name="profile">Профіль користувача.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns><c>true</c> — лише наданням учасника (права ролі в проєкті не вимагати); <c>false</c> — за ролями.</returns>
+    /// <exception cref="NotFoundException"><c>ECR-PRJ-0404</c> — проєкт невідомий.</exception>
+    public static async Task<bool> RequireKnownAsync(
+        IAccessDecisionService access, AccessProfile profile, int projectId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(profile);
+
+        if (IsVisible(profile, projectId))
+        {
+            return false;
+        }
+
+        // ⚠ Учасник — ПЕРЕД роллю: роль на проєкт без Document.View у ньому інакше забрала б у виконавця його надання (403).
+        if (profile.IsOwnerScoped(projectId)
+            && profile.HasDocumentParticipations
+            && await access.ParticipatesInProjectAsync(profile, projectId, ct).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        return profile.IsOwnerScoped(projectId) && !profile.DeniesProject(projectId) && profile.MayOwnDocumentsIn(projectId)
+            ? false
+            : throw NotFound(projectId);
+    }
+
     /// <summary>Відповідь «проєкту немає» — однакова для відсутнього й невидимого.</summary>
     /// <param name="projectId">Проєкт.</param>
     public static NotFoundException NotFound(int projectId)

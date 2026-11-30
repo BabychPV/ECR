@@ -224,9 +224,10 @@ public sealed class DocumentsController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Delete(long id, CancellationToken ct)
+    public async Task<IActionResult> Delete(long id, CancellationToken ct, [FromQuery] bool confirmLostData = false)
     {
-        await delete.HandleAsync(id, ct).ConfigureAwait(false);
+        // ✎ P-1129-ACCESS (R1): у режимі власника правки інших людей — 409 deleteHasAssigneeData без підтвердження.
+        await delete.HandleAsync(id, confirmLostData, ct).ConfigureAwait(false);
         return NoContent();
     }
 

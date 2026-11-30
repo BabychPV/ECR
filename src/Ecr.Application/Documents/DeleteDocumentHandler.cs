@@ -52,7 +52,16 @@ public sealed class DeleteDocumentHandler(
     /// <exception cref="DomainException">
     /// <c>ECR-DOC-0409</c> — документ не чернетка, проєкт архівовано або документ має дані в закритому періоді.
     /// </exception>
-    public async Task HandleAsync(long documentId, CancellationToken ct)
+    public Task HandleAsync(long documentId, CancellationToken ct)
+        => HandleAsync(documentId, confirmLostData: false, ct);
+
+    /// <summary>Видаляє документ-чернетку; у режимі власника — з підтвердженням утрати чужих даних (R1).</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="confirmLostData">
+    /// ✎ P-1129-ACCESS (3c, R1): людина підтвердила втрату правок інших людей. Legacy — не діє.
+    /// </param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task HandleAsync(long documentId, bool confirmLostData, CancellationToken ct)
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
@@ -110,6 +119,8 @@ public sealed class DeleteDocumentHandler(
             : await sourceTrigger.PrepareDocumentDeletionAsync(documentId, ct).ConfigureAwait(false);
 
         var cells = 0;
+        var lost = DocumentLostData.None;
+        var ownerMode = profile.IsOwnerScoped(document.ProjectId);
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // ⛔ X8-05 (R6): структура документа — ВИНЯТКОВО й першою дією, як у переносу версії
@@ -133,7 +144,7 @@ public sealed class DeleteDocumentHandler(
 
             // ⛔ R9-F3 / F3-01: архів і закриті періоди — ДО станів аркушів (порядок блокувань
             // «період → стан аркуша», як у Recall/Reopen).
-            await EnsureNotFrozenAsync(documentId, innerCt).ConfigureAwait(false);
+            await EnsureNotFrozenAsync(documentId, ownerMode, innerCt).ConfigureAwait(false);
 
             var facts = await deletion.LockWorkflowFactsAsync(documentId, innerCt).ConfigureAwait(false);
             // ⛔ Відмова не називає код і стан аркуша, якого читач не бачить: схований непорожній аркуш
@@ -143,6 +154,17 @@ public sealed class DeleteDocumentHandler(
             DraftDocumentDeletion.EnsureDraft(
                 [.. facts.SheetStates.Except(hidden)],
                 facts.HasWorkflowHistory || hidden.Any(s => s.Status != DocumentStatus.Draft));
+            // ⛔ R1 (3c, людина: «так, з попередженням»): у режимі власника правки ІНШИХ людей не зникають без явного
+            // підтвердження. Під винятковим блоком структури: запис, що встиг раніше, тут уже видно.
+            if (ownerMode)
+            {
+                lost = await deletion.FindLostDataAsync(documentId, userId, innerCt).ConfigureAwait(false);
+                if (lost.TotalEdits > 0 && !confirmLostData)
+                {
+                    throw LostDataConflict(documentId, lost);
+                }
+            }
+
             // ✎ PSS-15 (огляд L-new-1, D-562): споживачі документа-джерела B179 — дотик (вхід нічного перерахунку) ДО
             // видалення (шаблон джерела — за його екземплярами), у тій самій транзакції.
             await deletion.TouchSourceConsumersAsync(documentId, userId, clock.UtcNow, innerCt).ConfigureAwait(false);
@@ -158,13 +180,23 @@ public sealed class DeleteDocumentHandler(
                     DeletedEventType,
                     TargetUserId: null,
                     TargetRoleId: null,
-                    JsonSerializer.Serialize(new
-                    {
-                        documentId,
-                        projectId = document.ProjectId,
-                        businessKey = document.BusinessKey,
-                        cells,
-                    }),
+                    lost.TotalEdits == 0
+                        ? JsonSerializer.Serialize(new
+                        {
+                            documentId,
+                            projectId = document.ProjectId,
+                            businessKey = document.BusinessKey,
+                            cells,
+                        })
+                        : JsonSerializer.Serialize(new
+                        {
+                            documentId,
+                            projectId = document.ProjectId,
+                            businessKey = document.BusinessKey,
+                            cells,
+                            lostEdits = lost.TotalEdits,
+                            lostUsers = lost.Rows.Select(r => r.UserId).Distinct().Order().ToList(),
+                        }),
                     userId,
                     currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
@@ -179,6 +211,30 @@ public sealed class DeleteDocumentHandler(
     /// <summary>Право створення документів — у режимі власника дає власникові видалити ВЛАСНУ чернетку (AC-6).</summary>
     public const string CreatePermission = "Document.Create";
 
+    /// <summary>R1: 409 з переліком «чиї дані втратяться» (межа — документ, який викликач уже має право видалити).</summary>
+    private static DomainException LostDataConflict(long documentId, DocumentLostData lost)
+        => new(
+            Domain.Errors.ErrorCodes.DocumentSubmitted,
+            $"Документ {documentId} містить дані інших людей ({lost.TotalEdits}): потрібне підтвердження.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-DOC-0409.deleteHasAssigneeData",
+                ["reason"] = "HasAssigneeData",
+                ["totalEdits"] = lost.TotalEdits.ToString(CultureInfo.InvariantCulture),
+                ["truncated"] = lost.Truncated,
+                ["lostData"] = lost.Rows
+                    .Select(r => new
+                    {
+                        userId = r.UserId,
+                        displayName = r.DisplayName,
+                        sheetCode = r.SheetCode,
+                        tableCode = r.TableCode,
+                        periodKey = r.PeriodKey,
+                        edits = r.Edits,
+                    })
+                    .ToList(),
+            });
+
     /// <summary>Режим власника, і видаляє сам власник документа.</summary>
     private static bool OwnerDeletesOwn(AccessProfile profile, int projectId, int? ownerUserId)
         => profile.IsOwnerScoped(projectId) && ownerUserId is { } owner && owner == profile.UserId;
@@ -190,9 +246,12 @@ public sealed class DeleteDocumentHandler(
     /// <summary>Відмовляє, якщо проєкт архівовано або документ має дані в закритому періоді.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування (транзакції).</param>
-    private async Task EnsureNotFrozenAsync(long documentId, CancellationToken ct)
+    /// <param name="ownerMode">✎ 3c (AC-5): у режимі власника «дані» закритого періоду — лише людські.</param>
+    private async Task EnsureNotFrozenAsync(long documentId, bool ownerMode, CancellationToken ct)
     {
-        var freeze = await deletion.LockFreezeFactsAsync(documentId, ct).ConfigureAwait(false);
+        var freeze = await (ownerMode
+            ? deletion.LockHumanFreezeFactsAsync(documentId, ct)
+            : deletion.LockFreezeFactsAsync(documentId, ct)).ConfigureAwait(false);
 
         if (freeze.ProjectStatus == ProjectStatus.Archived || freeze.IsArchiving)
         {

@@ -1318,6 +1318,18 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         return [.. rows.Select(r => new TemplateDuplicateDocument(r.ProjectId, r.DocumentId))];
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> FindMultiYearProjectsAsync(int templateId, CancellationToken ct)
+        => await db.Projects.AsNoTracking()
+            .Where(p => p.PeriodStart.Year != p.PeriodEnd.Year
+                        && (db.ProjectTemplates.Any(t => t.ProjectId == p.Id && t.TemplateId == templateId)
+                            || db.TemplateVersions.Any(v => v.Id == p.TemplateVersionId && v.TemplateId == templateId)))
+            .OrderBy(p => p.Id)
+            .Select(p => p.Id)
+            .Take(MaxDuplicateDocuments)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
     /// <summary>Скільки дублікатів найбільше повертає <see cref="FindDuplicateDocumentsAsync"/> (B151).</summary>
     internal const int MaxDuplicateDocuments = 500;
 

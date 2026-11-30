@@ -60,8 +60,12 @@ public sealed class ListProjectTemplatesHandler(
     {
         var profile = await PermissionCheck.RequireInAnyProjectAsync(access, currentUser, Permission, ct)
             .ConfigureAwait(false);
-        ProjectVisibility.RequireVisible(profile, projectId);
-        PermissionCheck.RequireIn(profile, Permission, projectId);
+
+        // ✎ P-1129-ACCESS (3c): власникові без ViewAll («Створити документ») і виконавцеві — у режимі власника; Legacy — як було.
+        if (!await ProjectVisibility.RequireKnownAsync(access, profile, projectId, ct).ConfigureAwait(false))
+        {
+            PermissionCheck.RequireIn(profile, Permission, projectId);
+        }
 
         var rows = await store.ListAsync(projectId, ct).ConfigureAwait(false);
         return [.. rows.Select(ProjectTemplateDto.From)];
@@ -128,6 +132,21 @@ public sealed class AttachProjectTemplateHandler(
                     {
                         ["messageKey"] = "err.ECR-TMPL-0422.yearlyProjectNeedsYearLayout",
                         ["versionId"] = templateVersionId.ToString(CultureInfo.InvariantCulture),
+                    });
+            }
+
+            // ✎ P-1129-ACCESS (3c, AC-7, B4): ліміт «на рік» рахується на ПРОЄКТ (R2), тож шаблон з лімітом — лише в проєкті
+            // одного року.
+            if (facts.SpansMultipleYears && (template.MaxDocumentsPerProject is not null || template.SingleDocumentPerProject))
+            {
+                throw new BusinessRuleException(
+                    ErrorCodes.TemplateInvalid,
+                    $"Шаблон {template.Code} має ліміт документів на рік: проєкт {projectId} охоплює більше одного року.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-TMPL-0422.templateLimitNeedsSingleYearProject",
+                        ["templateCode"] = template.Code,
+                        ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
                     });
             }
 

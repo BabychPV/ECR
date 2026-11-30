@@ -35,7 +35,11 @@ public sealed record ProjectTemplateRow(
 /// <param name="PeriodKind">Періодичність (одна на проєкт — ADR B74, Q1).</param>
 /// <param name="PrimaryTemplateId">Основний шаблон проєкту.</param>
 public sealed record ProjectTemplateLockFacts(
-    ProjectStatus Status, bool IsArchiving, PeriodKind PeriodKind, int? PrimaryTemplateId);
+    ProjectStatus Status, bool IsArchiving, PeriodKind PeriodKind, int? PrimaryTemplateId)
+{
+    /// <summary>✎ P-1129-ACCESS (3c, B4): проєкт охоплює більше одного року (<c>YEAR(PeriodStart) ≠ YEAR(PeriodEnd)</c>).</summary>
+    public bool SpansMultipleYears { get; init; }
+}
 
 /// <summary>
 /// B74 P3 (D-576): шаблони проєкту — перелік, приєднання, від'єднання. Окреме сховище, а не розширення

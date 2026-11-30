@@ -271,6 +271,9 @@ public sealed class OwnerModeDocumentActionsTests
             _documents.FindAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>()).Returns(Summary(owner));
             Deletion.LockFreezeFactsAsync(DocumentId, Arg.Any<CancellationToken>())
                 .Returns(new DocumentFreezeFacts(ProjectStatus.Active, IsArchiving: false, []));
+            Deletion.LockHumanFreezeFactsAsync(DocumentId, Arg.Any<CancellationToken>())
+                .Returns(new DocumentFreezeFacts(ProjectStatus.Active, IsArchiving: false, []));
+            Deletion.FindLostDataAsync(DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(DocumentLostData.None);
             Deletion.LockWorkflowFactsAsync(DocumentId, Arg.Any<CancellationToken>())
                 .Returns(new DocumentWorkflowFacts([], HasWorkflowHistory: false));
             _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())

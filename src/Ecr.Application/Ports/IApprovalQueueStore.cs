@@ -58,6 +58,16 @@ public interface IApprovalQueueStore
         IReadOnlyCollection<long> participatedDocumentIds, OwnedDocumentsScope owned, CancellationToken ct);
 
     /// <summary>
+    /// ✎ P-1129-ACCESS (3c, AC-17): передачі, у яких <paramref name="userId"/> — виконавець (рівень ≥ <c>Write</c>; і прострочені
+    /// чи з недійсним делегатором), у документах сторінки: його власну роботу черга йому не пропонує.
+    /// </summary>
+    /// <param name="userId">Користувач.</param>
+    /// <param name="documentIds">Документи кандидатів.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyDictionary<long, IReadOnlyList<Security.ParticipationGrant>>> ListOwnWorkAsync(
+        int userId, IReadOnlyCollection<long> documentIds, CancellationToken ct);
+
+    /// <summary>
     /// ✎ B79 (Q13): які з поданих рядків стану сторінки черги мають позначку «перераховано після подання» — те саме
     /// правило, що <c>sheets[].recalculatedAfterSubmission</c> картки документа (запис журналу
     /// <c>SheetRecalc / RecalculatedAfterSubmission</c>, пізніший за останнє подання). ОДИН запит на сторінку.

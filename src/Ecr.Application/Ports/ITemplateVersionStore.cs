@@ -220,6 +220,14 @@ public interface ITemplateVersionStore
         int templateId, int limit, CancellationToken ct);
 
     /// <summary>
+    /// ✎ P-1129-ACCESS (3c, B4): проєкти, до яких приєднано шаблон і які охоплюють більше одного року, — ліміт документів
+    /// «на рік» для них не визначений. Діє й для зміни ліміту числом.
+    /// </summary>
+    /// <param name="templateId">Шаблон.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<int>> FindMultiYearProjectsAsync(int templateId, CancellationToken ct);
+
+    /// <summary>
     /// ВІДСТЕЖУВАНИЙ шаблон для правки; <c>null</c> — такого немає.
     /// </summary>
     /// <remarks>

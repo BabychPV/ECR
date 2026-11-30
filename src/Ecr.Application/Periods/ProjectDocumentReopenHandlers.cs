@@ -35,7 +35,9 @@ public sealed class ListProjectDocumentReopensHandler(
     public async Task<ProjectDocumentReopens> HandleAsync(int projectId, CancellationToken ct)
     {
         var profile = await OpenDocumentPeriodReopenHandler.ProfileAsync(access, currentUser, ct).ConfigureAwait(false);
-        ProjectVisibility.RequireVisible(profile, projectId);
+
+        // ✎ P-1129-ACCESS (3c): рядки нижче фільтруються по документу; у режимі власника проєкт відомий і власникові, і виконавцеві.
+        await ProjectVisibility.RequireKnownAsync(access, profile, projectId, ct).ConfigureAwait(false);
 
         var rows = await store.ListActiveForProjectAsync(projectId, clock.UtcNow, ct).ConfigureAwait(false);
 
