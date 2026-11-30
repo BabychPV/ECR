@@ -29,7 +29,8 @@ public sealed class CloneProjectHandler(
     ICurrentUser currentUser,
     IClock clock,
     Security.IAccessDecisionService access,
-    IUserStore users)
+    IUserStore users,
+    ITemplateVersionStore? templateStore = null)
 {
     /// <summary>Створює проєкт-копію з новим кодом.</summary>
     /// <param name="sourceProjectId">Проєкт-джерело.</param>
@@ -105,6 +106,19 @@ public sealed class CloneProjectHandler(
             // клон отримує те, що мав сам проєкт-джерело, а не нове значення.
             source.YearGraceOffsetDays,
             source.CustomPeriodCount);
+
+        // ✎ access-med AC-4: клон бере ті самі шаблони й той самий (зсунутий) період — шаблон з лімітом на рік у багаторічному
+        // проєкті відхиляється так само, як у приєднанні (AttachProjectTemplateHandler).
+        if (templateStore is not null && source.PeriodStart.Year != source.PeriodEnd.Year)
+        {
+            foreach (var attached in source.Templates)
+            {
+                if (await templateStore.FindTemplateOfVersionAsync(attached.CurrentTemplateVersionId, ct).ConfigureAwait(false) is { } found)
+                {
+                    AttachProjectTemplateHandler.EnsureLimitFitsYears(spansMultipleYears: true, found, sourceProjectId);
+                }
+            }
+        }
 
         // ⚠ Помилка введення (код) — до транзакції, а не всередині неї.
         _ = Build();

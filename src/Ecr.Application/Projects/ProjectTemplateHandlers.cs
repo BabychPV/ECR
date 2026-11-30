@@ -146,18 +146,7 @@ public sealed class AttachProjectTemplateHandler(
 
             // ✎ P-1129-ACCESS (3c, AC-7, B4): ліміт «на рік» рахується на ПРОЄКТ (R2), тож шаблон з лімітом — лише в проєкті
             // одного року.
-            if (facts.SpansMultipleYears && (template.MaxDocumentsPerProject is not null || template.SingleDocumentPerProject))
-            {
-                throw new BusinessRuleException(
-                    ErrorCodes.TemplateInvalid,
-                    $"Шаблон {template.Code} має ліміт документів на рік: проєкт {projectId} охоплює більше одного року.",
-                    new Dictionary<string, object?>
-                    {
-                        ["messageKey"] = "err.ECR-TMPL-0422.templateLimitNeedsSingleYearProject",
-                        ["templateCode"] = template.Code,
-                        ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
-                    });
-            }
+            EnsureLimitFitsYears(facts.SpansMultipleYears, template, projectId);
 
             if (await store.FindAsync(projectId, template.Id, innerCt).ConfigureAwait(false) is not null)
             {
@@ -187,6 +176,29 @@ public sealed class AttachProjectTemplateHandler(
         var row = await store.FindAsync(projectId, template.Id, ct).ConfigureAwait(false)
                   ?? throw ProjectVisibility.NotFound(projectId);
         return ProjectTemplateDto.From(row);
+    }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3c, AC-7, B4) + access-med AC-4: шаблон з лімітом документів на рік — лише в проєкті одного року; спільне
+    /// правило приєднання й клонування проєкту.
+    /// </summary>
+    /// <param name="spansMultipleYears">Період проєкту охоплює більше одного календарного року.</param>
+    /// <param name="template">Шаблон.</param>
+    /// <param name="projectId">Проєкт (для відповіді).</param>
+    internal static void EnsureLimitFitsYears(bool spansMultipleYears, Template template, int projectId)
+    {
+        if (spansMultipleYears && (template.MaxDocumentsPerProject is not null || template.SingleDocumentPerProject))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.TemplateInvalid,
+                $"Шаблон {template.Code} має ліміт документів на рік: проєкт {projectId} охоплює більше одного року.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-TMPL-0422.templateLimitNeedsSingleYearProject",
+                    ["templateCode"] = template.Code,
+                    ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                });
+        }
     }
 
     internal static void EnsureProjectOpen(ProjectTemplateLockFacts facts, int projectId)
