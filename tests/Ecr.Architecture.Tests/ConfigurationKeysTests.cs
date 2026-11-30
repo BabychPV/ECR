@@ -285,34 +285,8 @@ public sealed partial class ConfigurationKeysTests
                 $"Читач дефолтів не бачить зразка «{sample}» → ({key}, {fallback}); знайдено [{string.Join(", ", found)}].");
         }
 
-        var file = LeafValues();
-        var sources = SourceText();
-        var constants = Constants(sources);
         var compared = new SortedSet<string>(StringComparer.Ordinal);
-        var problems = new List<string>();
-
-        foreach (Match match in FallbackRead().Matches(sources))
-        {
-            var key = match.Groups["key"].Value;
-            if (!file.TryGetValue(key, out var declared)
-                || FallbackDiffersByDesign.Contains(key, StringComparer.Ordinal))
-            {
-                continue;
-            }
-
-            var fallback = Resolve(match.Groups["def"].Value.Trim(), constants);
-            if (fallback is null)
-            {
-                problems.Add($"  {key}: дефолт «{match.Groups["def"].Value.Trim()}» не зводиться до літерала — винеси його в const із літералом.");
-                continue;
-            }
-
-            compared.Add(key);
-            if (!string.Equals(fallback, declared, StringComparison.OrdinalIgnoreCase))
-            {
-                problems.Add($"  {key}: у файлі «{declared}», у коді «{fallback}»");
-            }
-        }
+        var problems = FallbackProblems(SourceFiles(), LeafValues(), compared);
 
         // ⛔ Самоперевірка охоплення: регулярка, що осліпла, дала б порожнє
         // зелене. 12 — нижня межа наявних читачів з дефолтом на момент заведення.
@@ -330,8 +304,89 @@ public sealed partial class ConfigurationKeysTests
             + "в FallbackDiffersByDesign із причиною.");
     }
 
-    /// <summary>Дефолт як текст: літерал, добуток цілих або ім'я константи.</summary>
-    private static string? Resolve(string expression, IReadOnlyDictionary<string, string> constants)
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait(TestCategories.Check, TestCategories.Static)]
+    [Trait("Requirement", "D14-06")]
+    public void Однойменні_константи_різних_класів_резолвляться_у_класі_читача_за_будь_якого_порядку_файлів()
+    {
+        const string Search =
+            "public static class SearchPolicy { public const int DefaultPermit = 30; "
+            + "public static int P(IConfiguration configuration) => configuration.GetValue(\"Security:RateLimit:SearchPermit\", DefaultPermit); }\n";
+        const string Post =
+            "public static class PostPolicy { public const int DefaultPermit = 20; "
+            + "public static int P(IConfiguration configuration) => configuration.GetValue(\"Security:RateLimit:PostPermit\", DefaultPermit); }\n";
+        const string Qualified =
+            "public static class Other { public static int P(IConfiguration configuration) => configuration.GetValue(\"Security:RateLimit:OtherPermit\", SearchPolicy.DefaultPermit); }\n";
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Security:RateLimit:SearchPermit"] = "30",
+            ["Security:RateLimit:PostPermit"] = "20",
+            ["Security:RateLimit:OtherPermit"] = "30",
+        };
+
+        foreach (var order in new[] { new[] { Search, Post, Qualified }, new[] { Post, Qualified, Search }, new[] { Qualified, Post, Search } })
+        {
+            var compared = new SortedSet<string>(StringComparer.Ordinal);
+            var problems = FallbackProblems(order, values, compared);
+            Assert.True(problems.Count == 0, "Порядок файлів не має впливати: " + string.Join(" | ", problems));
+            Assert.Equal(3, compared.Count);
+        }
+
+        // Розбіжність усе ще ловиться — саме для ключа свого класу.
+        var wrong = new Dictionary<string, string>(values, StringComparer.Ordinal) { ["Security:RateLimit:PostPermit"] = "30" };
+        var broken = FallbackProblems([Search, Post], wrong, []);
+        Assert.Single(broken);
+        Assert.Contains("PostPermit", broken[0], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ✎ config-fallback-guard: звіряє запасні дефолти коду зі значеннями файла. Константа дефолту береться з КЛАСУ, де
+    /// стоїть читач (або з кваліфікатора <c>Type.Name</c>), а не за коротким іменем з першого файла: у коді є однойменні
+    /// <c>DefaultPermit</c> у різних політиках, і порядок файлів давав нестабільний результат.
+    /// </summary>
+    /// <param name="files">Тексти файлів джерел (без коментарів).</param>
+    /// <param name="file">Значення з appsettings.</param>
+    /// <param name="compared">Ключі, що дійсно звірені.</param>
+    internal static List<string> FallbackProblems(
+        IReadOnlyList<string> files, IReadOnlyDictionary<string, string> file, SortedSet<string> compared)
+    {
+        var table = new ConstTable(files);
+        var problems = new List<string>();
+
+        for (var index = 0; index < files.Count; index++)
+        {
+            foreach (Match match in FallbackRead().Matches(files[index]))
+            {
+                var key = match.Groups["key"].Value;
+                if (!file.TryGetValue(key, out var declared)
+                    || FallbackDiffersByDesign.Contains(key, StringComparer.Ordinal))
+                {
+                    continue;
+                }
+
+                var expression = match.Groups["def"].Value.Trim();
+                var fallback = Resolve(expression, table, index, match.Index, 0);
+                if (fallback is null)
+                {
+                    problems.Add($"  {key}: дефолт «{expression}» не зводиться до літерала (або ім'я неоднозначне між класами) — винеси його в const із літералом у тому ж класі.");
+                    continue;
+                }
+
+                compared.Add(key);
+                if (!string.Equals(fallback, declared, StringComparison.OrdinalIgnoreCase))
+                {
+                    problems.Add($"  {key}: у файлі «{declared}», у коді «{fallback}»");
+                }
+            }
+        }
+
+        return problems;
+    }
+
+    /// <summary>Дефолт як текст: літерал, добуток цілих або ім'я константи (у класі місця читання).</summary>
+    private static string? Resolve(string expression, ConstTable constants, int file, int pos, int depth)
     {
         var text = expression.Replace("_", string.Empty, StringComparison.Ordinal);
         if (text.Length >= 2 && text[0] == '"' && text[^1] == '"')
@@ -356,22 +411,81 @@ public sealed partial class ConfigurationKeysTests
             return text;
         }
 
-        var name = expression[(expression.LastIndexOf('.') + 1)..];
-        return constants.TryGetValue(name, out var value) && value != expression
-            ? Resolve(value, constants)
-            : null;
-    }
-
-    /// <summary>Константи <c>const T Name = вираз;</c> з усіх джерел, за коротким ім'ям.</summary>
-    private static Dictionary<string, string> Constants(string sources)
-    {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (Match m in ConstDeclaration().Matches(sources))
+        if (depth > 8 || constants.Find(expression, file, pos) is not { } found || found.Value == expression)
         {
-            result.TryAdd(m.Groups["name"].Value, m.Groups["value"].Value.Trim());
+            return null;
         }
 
-        return result;
+        return Resolve(found.Value, constants, found.File, found.Pos, depth + 1);
+    }
+
+    /// <summary>Константи <c>const T Name = вираз;</c> за (клас, ім'я) з позицією у файлі.</summary>
+    private sealed class ConstTable
+    {
+        private readonly IReadOnlyList<string> files;
+        private readonly List<(int File, int Pos, string Type, string Name, string Value)> items = [];
+
+        public ConstTable(IReadOnlyList<string> files)
+        {
+            this.files = files;
+            for (var i = 0; i < files.Count; i++)
+            {
+                foreach (Match m in ConstDeclaration().Matches(files[i]))
+                {
+                    items.Add((i, m.Index, TypeAt(i, m.Index), m.Groups["name"].Value, m.Groups["value"].Value.Trim()));
+                }
+            }
+        }
+
+        /// <summary>Найближчий попередній оголошений тип у файлі.</summary>
+        public string TypeAt(int file, int pos)
+        {
+            var type = string.Empty;
+            foreach (Match m in TypeDeclaration().Matches(files[file]))
+            {
+                if (m.Index >= pos)
+                {
+                    break;
+                }
+
+                type = m.Groups["n"].Value;
+            }
+
+            return type;
+        }
+
+        /// <summary>Значення константи: кваліфікатор, потім клас місця читання, потім файл; решта — лише якщо однозначно.</summary>
+        public (string Value, int File, int Pos)? Find(string expression, int file, int pos)
+        {
+            var dot = expression.LastIndexOf('.');
+            var name = expression[(dot + 1)..];
+            var qualifier = dot > 0 ? expression[..dot][(expression[..dot].LastIndexOf('.') + 1)..] : string.Empty;
+            var candidates = items.Where(c => c.Name == name).ToList();
+
+            List<(int File, int Pos, string Type, string Name, string Value)> pick;
+            if (qualifier.Length > 0 && candidates.Any(c => c.Type == qualifier))
+            {
+                pick = candidates.Where(c => c.Type == qualifier).ToList();
+            }
+            else
+            {
+                var here = TypeAt(file, pos);
+                pick = candidates.Where(c => c.File == file && c.Type == here).ToList();
+                if (pick.Count == 0)
+                {
+                    pick = candidates.Where(c => c.File == file).ToList();
+                }
+
+                if (pick.Count == 0)
+                {
+                    pick = candidates;
+                }
+            }
+
+            return pick.Select(c => c.Value).Distinct(StringComparer.Ordinal).Count() == 1
+                ? (pick[0].Value, pick[0].File, pick[0].Pos)
+                : null;
+        }
     }
 
     /// <summary>Листові значення <c>appsettings.json</c>: рядок як є, решта — сирим JSON.</summary>
@@ -421,6 +535,9 @@ public sealed partial class ConfigurationKeysTests
     [GeneratedRegex(@"\bconst\s+(?:int|long|string|bool)\s+(?<name>\w+)\s*=\s*(?<value>[^;]+);")]
     private static partial Regex ConstDeclaration();
 
+    [GeneratedRegex(@"\b(?:class|record|struct|interface)\s+(?<n>\w+)")]
+    private static partial Regex TypeDeclaration();
+
     /// <summary>Листові ключі <c>appsettings.json</c>, шляхом через двокрапку.</summary>
     private static HashSet<string> LeafKeys()
     {
@@ -460,6 +577,10 @@ public sealed partial class ConfigurationKeysTests
     private static bool IsHostOwned(string key)
         => HostOwnedKeys.Contains(key, StringComparer.Ordinal)
            || HostOwnedPrefixes.Any(p => key.StartsWith(p, StringComparison.Ordinal));
+
+    /// <summary>Джерела <c>src/**/*.cs</c> по файлах, без коментарів.</summary>
+    private static List<string> SourceFiles()
+        => [.. SourceTree.Production().Select(file => string.Join('\n', CodeKeepingLiterals(file)) + '\n')];
 
     /// <summary>Усі джерела <c>src/**/*.cs</c> одним текстом, без коментарів.</summary>
     private static string SourceText()
