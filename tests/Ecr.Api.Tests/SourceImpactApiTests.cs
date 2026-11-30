@@ -724,19 +724,14 @@ public sealed class SourceImpactApiTests(SqlServerFixture sql)
         var land = await builder.BuildAsync(periodKey: March).ConfigureAwait(false);
         await using (var db = sql.CreateContext())
         {
-            var registry = new RegistryDef(
-                EcrCode.Create($"HN{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"),
-                new LocalizedText(new Dictionary<string, string> { ["en"] = "Composition B" }),
-                isTemporal: false);
-            db.RegistryDefs.Add(registry);
-            await db.SaveChangesAsync().ConfigureAwait(false);
-            var binding = new DocumentSourceBinding($"B80N5_{registry.Code}", s.World.Source.TemplateId, registry.Id);
-            db.DocumentSourceBindings.Add(binding);
-            await db.SaveChangesAsync().ConfigureAwait(false);
-            await DependencyGraphTestKit.MakeConsumerAsync(db, land, registry.Code).ConfigureAwait(false);
-            await db.DocumentSourceBindings.Where(b => b.Id == binding.Id)
-                .ExecuteUpdateAsync(x => x.SetProperty(b => b.Policy, policy).SetProperty(b => b.SourceState, DocumentSourceState.ApprovedOnly))
+            var code = await db.Templates.Where(x => x.Id == s.World.Source.TemplateId).Select(x => x.Code).SingleAsync().ConfigureAwait(false);
+            await DependencyGraphTestKit.MakeConsumerAsync(db, land, code).ConfigureAwait(false);
+            await db.Templates.Where(x => x.Id == s.World.Source.TemplateId)
+                .ExecuteUpdateAsync(x => x.SetProperty(y => y.SourcePolicy, policy).SetProperty(y => y.SourceState, DocumentSourceState.ApprovedOnly))
                 .ConfigureAwait(false);
+            await db.Documents.Where(d => d.Id == land.DocumentId)
+                .ExecuteUpdateAsync(x => x.SetProperty(d => d.ProjectId, s.World.Source.ProjectId)).ConfigureAwait(false);
+            land = land with { ProjectId = s.World.Source.ProjectId };
         }
 
         await builder.OpenPeriodAsync(land).ConfigureAwait(false);
@@ -777,8 +772,8 @@ public sealed class SourceImpactApiTests(SqlServerFixture sql)
         var world = await ImpactWorld.ArrangeAsync(sql, state).ConfigureAwait(false);
         await using (var db = sql.CreateContext())
         {
-            await db.DocumentSourceBindings.Where(b => b.Id == world.BindingId)
-                .ExecuteUpdateAsync(b => b.SetProperty(x => x.Policy, policy)).ConfigureAwait(false);
+            await db.Templates.Where(b => b.Id == world.Source.TemplateId)
+                .ExecuteUpdateAsync(b => b.SetProperty(x => x.SourcePolicy, policy)).ConfigureAwait(false);
         }
 
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -932,26 +927,23 @@ internal static class ImpactWorld
             .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None).ConfigureAwait(false);
         db.TableInstances.Add(new TableInstance(new PeriodKey(March), instanceId, source.DocumentId, stream.Id, Stamp));
 
-        var registry = new RegistryDef(
-            EcrCode.Create($"HN{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"),
-            new LocalizedText(new Dictionary<string, string> { ["en"] = "Composition" }),
-            isTemporal: false);
-        db.RegistryDefs.Add(registry);
         await db.SaveChangesAsync().ConfigureAwait(false);
+        await db.Templates.Where(x => x.Id == source.TemplateId).ExecuteUpdateAsync(x => x
+                .SetProperty(y => y.SingleDocumentPerProject, true).SetProperty(y => y.SourceState, state)
+                .SetProperty(y => y.SourceRecalculateDependents, true))
+            .ConfigureAwait(false);
+        var code = await db.Templates.Where(x => x.Id == source.TemplateId).Select(x => x.Code).SingleAsync().ConfigureAwait(false);
+        await DependencyGraphTestKit.MakeConsumerAsync(db, land, code).ConfigureAwait(false);
 
-        var binding = new DocumentSourceBinding($"B80N5_{registry.Code}", source.TemplateId, registry.Id);
-        db.DocumentSourceBindings.Add(binding);
-        await db.SaveChangesAsync().ConfigureAwait(false);
-        await DependencyGraphTestKit.MakeConsumerAsync(db, land, registry.Code).ConfigureAwait(false);
-        await db.DocumentSourceBindings.Where(b => b.Id == binding.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourceState, state)).ConfigureAwait(false);
-        return new World(source, land, binding.Id, stream.Id);
+        // Кожен проєкт читає свій документ: споживач — у проєкті джерела.
+        await db.Documents.Where(d => d.Id == land.DocumentId)
+            .ExecuteUpdateAsync(x => x.SetProperty(d => d.ProjectId, source.ProjectId)).ConfigureAwait(false);
+        return new World(source, land with { ProjectId = source.ProjectId }, stream.Id);
     }
 
     /// <summary>Світ тесту.</summary>
     /// <param name="Source">Документ-джерело.</param>
     /// <param name="Land">Документ-споживач.</param>
-    /// <param name="BindingId">Зв'язка.</param>
     /// <param name="StreamTableId">Таблиця потоку джерела.</param>
-    public sealed record World(TestDocument Source, TestDocument Land, int BindingId, int StreamTableId);
+    public sealed record World(TestDocument Source, TestDocument Land, int StreamTableId);
 }

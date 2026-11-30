@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Ecr.Application.Calculations.SourceBindings;
+using Ecr.Application.Calculations.Sources;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -21,9 +21,9 @@ namespace Ecr.Api.Tests;
 /// (409/200 замість 403).
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class DocumentSourceBindingsHttpTests(SqlServerFixture sql)
+public sealed class DocumentSourcesHttpTests(SqlServerFixture sql)
 {
-    private static readonly Uri List = new("/api/v1/document-source-bindings", UriKind.Relative);
+    private static readonly Uri List = new("/api/v1/document-sources", UriKind.Relative);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -33,7 +33,7 @@ public sealed class DocumentSourceBindingsHttpTests(SqlServerFixture sql)
     {
         var binding = await ArrangeBindingAsync();
         using var app = new EcrApiFactory(sql);
-        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, DocumentSourceBindings.Permission);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, SwitchDocumentSourceStateHandler.Permission);
 
         var list = await admin.GetAsync(List);
         var listBody = await list.Content.ReadAsStringAsync();
@@ -41,9 +41,9 @@ public sealed class DocumentSourceBindingsHttpTests(SqlServerFixture sql)
         using (var document = JsonDocument.Parse(listBody))
         {
             var mine = Assert.Single(
-                document.RootElement.EnumerateArray(), e => e.GetProperty("id").GetInt32() == binding.Id);
+                document.RootElement.EnumerateArray(), e => e.GetProperty("templateId").GetInt32() == binding.Id);
             Assert.Equal("any", mine.GetProperty("sourceState").GetString());
-            Assert.Equal(binding.Code, mine.GetProperty("code").GetString());
+            Assert.Equal(binding.Code, mine.GetProperty("templateCode").GetString());
         }
 
         // Право є — доходимо до правила: документа-джерела поточного року немає → 409, стан не змінено.
@@ -73,42 +73,34 @@ public sealed class DocumentSourceBindingsHttpTests(SqlServerFixture sql)
         var list = await viewer.GetAsync(List);
         Assert.Equal(HttpStatusCode.Forbidden, list.StatusCode);
         var listBody = await list.Content.ReadAsStringAsync();
-        Assert.Contains(DocumentSourceBindings.Permission, listBody, StringComparison.Ordinal);
+        Assert.Contains(SwitchDocumentSourceStateHandler.Permission, listBody, StringComparison.Ordinal);
         Assert.DoesNotContain(binding.Code, listBody, StringComparison.Ordinal);
 
         foreach (var state in new[] { "approvedOnly", "any" })
         {
             var put = await viewer.PutAsJsonAsync(SwitchUri(binding.Id), new { sourceState = state });
             Assert.Equal(HttpStatusCode.Forbidden, put.StatusCode);
-            Assert.Contains(DocumentSourceBindings.Permission, await put.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            Assert.Contains(SwitchDocumentSourceStateHandler.Permission, await put.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         }
 
         Assert.Equal(DocumentSourceState.Any, await StateAsync(binding.Id));
     }
 
-    private static Uri SwitchUri(int id) => new($"/api/v1/document-source-bindings/{id}/source-state", UriKind.Relative);
+    private static Uri SwitchUri(int id) => new($"/api/v1/document-sources/{id}/source-state", UriKind.Relative);
 
-    /// <summary>Власна зв'язка: шаблон тестового документа (без таблиць-потоків) і власний довідник.</summary>
+    /// <summary>Власне джерело: шаблон тестового документа з таблицею-потоком, документа поточного року немає.</summary>
     private async Task<(int Id, string Code)> ArrangeBindingAsync()
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
-        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         await using var db = sql.CreateContext();
-        var registry = new RegistryDef(
-            EcrCode.Create($"HB{tag}"),
-            new LocalizedText(new Dictionary<string, string> { ["en"] = "B80 test" }),
-            isTemporal: false);
-        db.RegistryDefs.Add(registry);
-        await db.SaveChangesAsync();
-        var binding = new DocumentSourceBinding($"B80H_{tag}", doc.TemplateId, registry.Id);
-        db.DocumentSourceBindings.Add(binding);
-        await db.SaveChangesAsync();
-        return (binding.Id, binding.Code);
+        await db.Templates.Where(x => x.Id == doc.TemplateId).ExecuteUpdateAsync(x => x.SetProperty(y => y.SingleDocumentPerProject, true));
+        await db.TableDefs.Where(x => x.Id == doc.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(y => y.Code, "FG_Internal"));
+        return (doc.TemplateId, await db.Templates.Where(x => x.Id == doc.TemplateId).Select(x => x.Code).SingleAsync());
     }
 
     private async Task<DocumentSourceState> StateAsync(int id)
     {
         await using var db = sql.CreateContext();
-        return await db.DocumentSourceBindings.AsNoTracking().Where(b => b.Id == id).Select(b => b.SourceState).SingleAsync();
+        return await db.Templates.AsNoTracking().Where(b => b.Id == id).Select(b => b.SourceState).SingleAsync();
     }
 }
