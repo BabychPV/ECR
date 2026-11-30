@@ -18,6 +18,7 @@ function world(overrides: Partial<DependencyGraph> = {}): DependencyGraph {
     monthMask: 0,
     viaTemplateFormula: viaFormula,
     viaMethodology,
+    direct: true,
   });
 
   return {
