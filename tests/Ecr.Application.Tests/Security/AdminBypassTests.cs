@@ -3,6 +3,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Documents.EditAssignments;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
 using Ecr.Application.Security;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Documents;
@@ -360,6 +361,33 @@ public sealed class AdminBypassTests
         journal.Disarm();
         journal.Note(Note(AdminBypassKind.ClosedPeriod));
         Assert.False(recorder.HasPending);
+    }
+
+    /// <summary>✎ access-med AC-1 (M1): заборона довідника не діє на адміністратора й лишає слід; решті діє; чужий довідник — без сліду.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1130-ADMIN-LITERAL")]
+    public void Заборона_довідника_на_адміністратора_не_діє_і_лишає_слід(bool viaProject)
+    {
+        var (admin, journal) = Armed(Admin(false).Deny(ResourceKind.Registry, 5));
+        Assert.False(viaProject ? RegistryAccess.IsDeniedIn(admin, 5, Project) : RegistryAccess.IsDenied(admin, 5));
+        Assert.Contains(new AdminBypassNote(AdminBypassKind.Deny, viaProject ? Project : 0), journal.Pending);
+
+        // Довідник без заборони — обходу не було.
+        journal.Clear();
+        Assert.False(RegistryAccess.IsDenied(admin, 6));
+        Assert.Empty(journal.Pending);
+
+        // Перелік заборонених: адміністратор — порожній, слід є.
+        Assert.Empty(RegistryAccess.DeniedIds(admin));
+        Assert.Equal(new AdminBypassNote(AdminBypassKind.Deny, 0), Assert.Single(journal.Pending));
+
+        // Решта: заборона діє.
+        var denied = Who(false).Permission("Registry.View").Deny(ResourceKind.Registry, 5).Build();
+        Assert.True(RegistryAccess.IsDenied(denied, 5));
+        Assert.Equal([5], RegistryAccess.DeniedIds(denied));
     }
 
     private static class TestPeriods

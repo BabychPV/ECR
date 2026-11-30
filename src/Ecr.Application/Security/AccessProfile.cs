@@ -331,6 +331,7 @@ public sealed class AccessProfile
         }
 
         if (keys.Any(key => DeclaredDenies.Contains(key)
+                            || (scoped is not null && IsScopedRegistryDeny(scoped, key))
                             || (scoped is not null
                                 && (scoped.Denies.Contains(key)
                                     || scoped.Narrowed.Any(l => l.AppliesTo(sheetCode, periodKey) && l.Denies.Contains(key))))))
@@ -338,6 +339,11 @@ public sealed class AccessProfile
             Bypasses(AdminBypassKind.Deny, projectId, sheetDefId, periodKey);
         }
     }
+
+    private static bool IsScopedRegistryDeny(ScopedProjectAccess scoped, string key)
+        => key.StartsWith("Registry:", StringComparison.Ordinal)
+           && int.TryParse(key.AsSpan("Registry:".Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id)
+           && scoped.RegistryDenies.Contains(id);
 
     /// <summary>Журнал обходів запиту; <c>null</c> — профіль не автора дії (кеш, чужий профіль, фонова задача): слід не пишеться.</summary>
     public AdminBypassJournal? BypassJournal { get; private init; }
