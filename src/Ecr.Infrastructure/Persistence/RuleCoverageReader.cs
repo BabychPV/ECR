@@ -18,7 +18,7 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed class RuleCoverageReader(EcrDbContext db) : IRuleCoverageReader
 {
     /// <inheritdoc />
-    public async Task<IReadOnlyList<RuleCoverageCombination>> ReadAsync(
+    public Task<IReadOnlyList<RuleCoverageCombination>> ReadAsync(
         IReadOnlyList<int> tableDefIds,
         IReadOnlyList<int> columnDefIds,
         IReadOnlyCollection<int> projectIds,
@@ -26,7 +26,21 @@ public sealed class RuleCoverageReader(EcrDbContext db) : IRuleCoverageReader
         int periodTo,
         int limit,
         CancellationToken ct)
+        => ReadAsync(tableDefIds, columnDefIds, projectIds, periodFrom, periodTo, limit, int.MaxValue, [], ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RuleCoverageCombination>> ReadAsync(
+        IReadOnlyList<int> tableDefIds,
+        IReadOnlyList<int> columnDefIds,
+        IReadOnlyCollection<int> projectIds,
+        int periodFrom,
+        int periodTo,
+        int limit,
+        int storedFrom,
+        IReadOnlyCollection<string> rowKeys,
+        CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(rowKeys);
         ArgumentNullException.ThrowIfNull(tableDefIds);
         ArgumentNullException.ThrowIfNull(columnDefIds);
         ArgumentNullException.ThrowIfNull(projectIds);
@@ -50,6 +64,29 @@ public sealed class RuleCoverageReader(EcrDbContext db) : IRuleCoverageReader
 
                 """);
             group.Add($"{c}.ValueString, {c}.ValueNumeric, {c}.ValueRegistryEntryId, {c}.ValueBool");
+        }
+
+        // ✎ R3 F2 (AC-10): ознака «запис є» колонок статусу і ключ рядка з власними дефолтами — у кінці вибірки.
+        var storedCount = Math.Max(0, columnDefIds.Count - Math.Min(storedFrom, columnDefIds.Count));
+        for (var i = columnDefIds.Count - storedCount; i < columnDefIds.Count; i++)
+        {
+            var c = $"c{i.ToString(CultureInfo.InvariantCulture)}";
+            var expression = $"CASE WHEN {c}.TableRowId IS NULL THEN 0 ELSE 1 END";
+            select.Append(CultureInfo.InvariantCulture, $"{expression}, ");
+            group.Add(expression);
+        }
+
+        var keyed = rowKeys.Count > 0;
+        if (keyed)
+        {
+            // ⚠ Підзапит у GROUP BY заборонено — ключі приєднуються LEFT JOIN-ом (типізовано, як RowKey nvarchar(100)).
+            select.Append("dk.k, ");
+            group.Add("dk.k");
+            joins.Append("""
+                LEFT JOIN OPENJSON(@keys) WITH (k nvarchar(100) '$') dk
+                  ON dk.k = r.RowKey
+
+                """);
         }
 
         await using var connection = new SqlConnection(db.Database.GetConnectionString());
@@ -81,6 +118,10 @@ public sealed class RuleCoverageReader(EcrDbContext db) : IRuleCoverageReader
         command.Parameters.AddWithValue("@to", periodTo);
         command.Parameters.AddWithValue("@tables", JsonSerializer.Serialize(tableDefIds));
         command.Parameters.AddWithValue("@projects", JsonSerializer.Serialize(projectIds));
+        if (keyed)
+        {
+            command.Parameters.AddWithValue("@keys", JsonSerializer.Serialize(rowKeys));
+        }
         for (var i = 0; i < columnDefIds.Count; i++)
         {
             command.Parameters.AddWithValue($"@col{i.ToString(CultureInfo.InvariantCulture)}", columnDefIds[i]);
@@ -90,7 +131,9 @@ public sealed class RuleCoverageReader(EcrDbContext db) : IRuleCoverageReader
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            var rows = reader.GetInt64(columnDefIds.Count * 4);
+            var tail = columnDefIds.Count * 4;
+            var extra = storedCount + (keyed ? 1 : 0);
+            var rows = reader.GetInt64(tail + extra);
             if (rows == 0)
             {
                 // Агрегат без GROUP BY над порожньою вибіркою дає один нульовий рядок.
@@ -113,7 +156,18 @@ public sealed class RuleCoverageReader(EcrDbContext db) : IRuleCoverageReader
                     : value;
             }
 
-            result.Add(new RuleCoverageCombination(values, rows, reader.GetInt32(columnDefIds.Count * 4 + 1)));
+            bool[]? stored = null;
+            if (storedCount > 0)
+            {
+                stored = new bool[storedCount];
+                for (var s = 0; s < storedCount; s++)
+                {
+                    stored[s] = reader.GetInt32(tail + s) == 1;
+                }
+            }
+
+            var rowKey = keyed && !reader.IsDBNull(tail + storedCount) ? reader.GetString(tail + storedCount) : null;
+            result.Add(new RuleCoverageCombination(values, rows, reader.GetInt32(tail + extra + 1), stored, rowKey));
         }
 
         return result;

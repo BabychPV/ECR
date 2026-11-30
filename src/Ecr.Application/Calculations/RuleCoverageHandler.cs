@@ -112,10 +112,17 @@ public sealed class RuleCoverageHandler(
         if (rowExclusion is not null)
         {
             activity = [];
+
+            // ✎ R3 F2 (AC-10): версія шаблону таблиці — щоб правило несло дефолти статусу (B175), як у зрізі розрахунку.
+            IReadOnlyDictionary<int, int> templateVersions = columnMapper is null || tables.Count == 0
+                ? new Dictionary<int, int>()
+                : await columnMapper.GetTemplateVersionsOfTablesAsync(tables, ct).ConfigureAwait(false);
             foreach (var table in tables)
             {
                 var resolved = await rowExclusion
-                    .ForVersionsAsync(0, table, [new RowExclusionVersion(methodologyVersionId, Engine: Domain.Enums.MethodologyEngine.Formulas)], ct)
+                    .ForVersionsAsync(
+                        templateVersions.GetValueOrDefault(table), table,
+                        [new RowExclusionVersion(methodologyVersionId, Engine: Domain.Enums.MethodologyEngine.Formulas)], ct)
                     .ConfigureAwait(false);
                 activity[table] = resolved[methodologyVersionId];
             }
@@ -207,9 +214,15 @@ public sealed class RuleCoverageHandler(
                 }
             }
 
-            var part = await reader
-                .ReadAsync([table], [.. local, .. statusColumns], projects, from, to, MaxCombinations, ct)
-                .ConfigureAwait(false);
+            // ✎ R3 F2 (AC-10): правило з дефолтами — комбінації несуть «запис є» статусу і ключ рядка з власним дефолтом.
+            var withDefaults = rule.HasDefaults;
+            var part = withDefaults
+                ? await reader
+                    .ReadAsync([table], [.. local, .. statusColumns], projects, from, to, MaxCombinations, local.Count, rule.DefaultedRowKeys, ct)
+                    .ConfigureAwait(false)
+                : await reader
+                    .ReadAsync([table], [.. local, .. statusColumns], projects, from, to, MaxCombinations, ct)
+                    .ConfigureAwait(false);
 
             foreach (var combination in part)
             {
@@ -219,7 +232,12 @@ public sealed class RuleCoverageHandler(
                     .ToList();
 
                 var statusOf = statusColumns.Select((column, index) => (column, index)).ToDictionary(p => p.column, p => statuses[p.index]);
-                if (RowExclusionRule.IsExcluded(rule.Classify(column => statusOf.GetValueOrDefault(column))))
+                var storedOf = statusColumns.Select((column, index) => (column, index))
+                    .ToDictionary(p => p.column, p => combination.Stored is { } s && p.index < s.Count && s[p.index]);
+                var outcome = withDefaults && combination.Stored is not null
+                    ? rule.Classify(column => statusOf.GetValueOrDefault(column), combination.RowKey ?? string.Empty, column => storedOf.GetValueOrDefault(column))
+                    : rule.Classify(column => statusOf.GetValueOrDefault(column));
+                if (RowExclusionRule.IsExcluded(outcome))
                 {
                     excluded += combination.Rows;
                     continue;

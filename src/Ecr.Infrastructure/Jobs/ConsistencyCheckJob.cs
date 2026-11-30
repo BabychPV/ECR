@@ -35,7 +35,10 @@ namespace Ecr.Infrastructure.Jobs;
 public sealed class ConsistencyCheckJob(
     EcrDbContext db, IOrphanScanner scanner, IClock clock, IConsistencyMetrics metrics,
     Microsoft.Extensions.Configuration.IConfiguration? configuration = null,
-    IDependencyGraphProvider? dependencyGraph = null)
+    IDependencyGraphProvider? dependencyGraph = null,
+    IRowExclusion? rowExclusion = null,
+    IMonthColumnRouter? router = null,
+    IMetadataCache? metadata = null)
     : IBackgroundJob, IConsistencyCheckJob
 {
     /// <summary>Код правила: рядки результатів/кроків/входів прогонів, що не <c>Current</c>/<c>Running</c> (Q-17).</summary>
@@ -262,7 +265,9 @@ public sealed class ConsistencyCheckJob(
         Collect(await StaleApprovedDependentsAsync(ct).ConfigureAwait(false), StaleApprovedDependentRule, StaleApprovedDependentCheck.EntityType, true);
 
         // ✎ 24.11 (аудит «Consistency issues»): результати розрахунку й методології — R1–R5, R7, R8.
-        var calculations = await new CalculationConsistencyChecks(db, clock.UtcNow)
+        // ✎ R3 F2 (AC-13/AC-14): провайдер і роутер — з контейнера (без власного кешу); без них — фабрика, звільняється тут.
+        using var calculationChecks = new CalculationConsistencyChecks(db, clock.UtcNow, rowExclusion, router, metadata);
+        var calculations = await calculationChecks
             .RunAllAsync(MaxIssues, ct)
             .ConfigureAwait(false);
         foreach (var outcome in calculations)

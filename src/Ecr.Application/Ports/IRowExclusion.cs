@@ -24,6 +24,63 @@ public interface IRowExclusion
     /// <returns>Версія методології → правило; кожна запитана версія є в словнику (без умови — <see cref="RowExclusionRule.None"/>).</returns>
     public Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
         int templateVersionId, int tableDefId, IReadOnlyCollection<RowExclusionVersion> versions, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ R3 F2 (AC-1/AC-6/AC-8): правило ТАБЛИЦІ версії шаблону («Rows excluded when», <c>cfg.TableDef.RowExclusionJson</c>) —
+    /// дефолт для legacy-методологій без власного прапорця і джерело обов'язковості статусу; <c>null</c> — правила немає або
+    /// його колонки статусу в таблиці немає.
+    /// </summary>
+    /// <param name="templateVersionId">Версія шаблону.</param>
+    /// <param name="tableDefId">Таблиця цієї версії.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<TableRowExclusionRule?> TableRuleAsync(int templateVersionId, int tableDefId, CancellationToken ct)
+        => Task.FromResult<TableRowExclusionRule?>(null);
+}
+
+/// <summary>
+/// ✎ R3 F2: розв'язане правило таблиці (<see cref="Domain.ValueObjects.TableRowExclusion"/>) над Id колонки статусу версії.
+/// </summary>
+public sealed class TableRowExclusionRule : RowExclusionRule
+{
+    private readonly int[] _columns;
+
+    /// <summary>Правило над колонкою статусу.</summary>
+    /// <param name="rule">Збережене правило.</param>
+    /// <param name="statusColumnDefId">Колонка статусу цієї версії.</param>
+    public TableRowExclusionRule(Domain.ValueObjects.TableRowExclusion rule, int statusColumnDefId)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        Rule = rule;
+        StatusColumnDefId = statusColumnDefId;
+        _columns = [statusColumnDefId];
+    }
+
+    /// <summary>Збережене правило.</summary>
+    public Domain.ValueObjects.TableRowExclusion Rule { get; }
+
+    /// <summary>Колонка статусу.</summary>
+    public int StatusColumnDefId { get; }
+
+    /// <summary>AC-6: статус обов'язковий у рядку з даними.</summary>
+    public bool StatusRequired => Rule.StatusRequired;
+
+    /// <inheritdoc />
+    public override bool HasActivity => true;
+
+    /// <inheritdoc />
+    public override IReadOnlyList<int> ColumnIds => _columns;
+
+    /// <inheritdoc />
+    public override RowExclusionOutcome Classify(Func<int, string?> valueOf)
+    {
+        ArgumentNullException.ThrowIfNull(valueOf);
+        return Rule.ExcludedBecauseEmpty(valueOf(StatusColumnDefId)) switch
+        {
+            null => RowExclusionOutcome.Included,
+            true => RowExclusionOutcome.ExcludedEmpty,
+            false => RowExclusionOutcome.ExcludedInactive,
+        };
+    }
 }
 
 /// <summary>Версія методології для <see cref="IRowExclusion"/>.</summary>
@@ -93,6 +150,16 @@ public abstract class RowExclusionRule
 
     private Recalculation.ColumnDefaultSet? _defaults;
     private int _tableDefId;
+
+    /// <summary>
+    /// ✎ R3 F2 (AC-10): чи може дефолт (C-5/B175) підставитися в незаписану комірку колонок правила — тоді споживачам, що
+    /// читають зведені комбінації (матриця покриття), потрібні ознака «записано» і ключі рядків з власними дефолтами.
+    /// </summary>
+    public bool HasDefaults => _defaults is { IsEmpty: false } d
+                               && (d.Of(_tableDefId).Any(x => ColumnIds.Contains(x.ColumnDefId)) || d.RowKeysOf(_tableDefId).Count > 0);
+
+    /// <summary>✎ R3 F2 (AC-10): ключі фіксованих рядків таблиці з власними дефолтами (B175); решта рядків — дефолти колонок.</summary>
+    public IReadOnlyCollection<string> DefaultedRowKeys => _defaults?.RowKeysOf(_tableDefId) ?? [];
 
     /// <summary>Провайдер прикріплює дефолти версії шаблону до правила таблиці (до кешування правила).</summary>
     internal RowExclusionRule WithDefaults(Recalculation.ColumnDefaultSet defaults, int tableDefId)

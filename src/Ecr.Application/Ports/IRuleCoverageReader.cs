@@ -28,10 +28,31 @@ public interface IRuleCoverageReader
         int periodTo,
         int limit,
         CancellationToken ct);
+
+    /// <summary>
+    /// ✎ R3 F2 (AC-10): те саме, але колонки з індексу <paramref name="storedFrom"/> (колонки статусу) несуть ознаку «запис
+    /// комірки є» (<see cref="RuleCoverageCombination.Stored"/>), а рядки з ключами <paramref name="rowKeys"/> (власні дефолти
+    /// B175) групуються ще й за ключем (<see cref="RuleCoverageCombination.RowKey"/>) — щоб дефолт статусу підставлявся так
+    /// само, як у зрізі розрахунку.
+    /// </summary>
+    public Task<IReadOnlyList<RuleCoverageCombination>> ReadAsync(
+        IReadOnlyList<int> tableDefIds,
+        IReadOnlyList<int> columnDefIds,
+        IReadOnlyCollection<int> projectIds,
+        int periodFrom,
+        int periodTo,
+        int limit,
+        int storedFrom,
+        IReadOnlyCollection<string> rowKeys,
+        CancellationToken ct)
+        => ReadAsync(tableDefIds, columnDefIds, projectIds, periodFrom, periodTo, limit, ct);
 }
 
 /// <summary>Одна комбінація значень і скільки рядків/документів її мають.</summary>
 /// <param name="Values">Значення в порядку <c>columnDefIds</c>; <c>null</c> — комірки немає.</param>
 /// <param name="Rows">Кількість рядків.</param>
 /// <param name="Documents">Кількість різних документів.</param>
-public sealed record RuleCoverageCombination(IReadOnlyList<CellValueData?> Values, long Rows, int Documents);
+/// <param name="Stored">✎ R3 F2 (AC-10): для колонок від <c>storedFrom</c> — чи є запис комірки; <c>null</c> — не читалось.</param>
+/// <param name="RowKey">✎ R3 F2 (AC-10): ключ рядка з власними дефолтами; <c>null</c> — решта рядків.</param>
+public sealed record RuleCoverageCombination(
+    IReadOnlyList<CellValueData?> Values, long Rows, int Documents, IReadOnlyList<bool>? Stored = null, string? RowKey = null);

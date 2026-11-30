@@ -454,7 +454,7 @@ public sealed partial class PatchCellsHandler
         }
 
         var gated = touched.Where(x => x.Applicable.Count > 0).ToList();
-        var addresses = gated.SelectMany(x => RequiredInputAddresses(x.Context, x.Planned, x.Applicable)).ToList();
+        var addresses = gated.SelectMany(x => RequiredInputAddresses(x.Context, x.Planned, RequiredInputColumnIds(x.Applicable))).ToList();
 
         // ✎ Q-17: логічний базовий стан для таблиць «місяці в колонках» (див. PlanOwnerBaselineAsync).
         var ownerPlan = await PlanOwnerBaselineAsync(

@@ -173,10 +173,14 @@ public sealed class MethodologyRequiredInputs(
             // версії-скрипта це `active when` скрипта (як у розрахунку), а не прапорець контейнера.
             // ✎ Q1: незаписана комірка статусу отримує дефолт (B175, RUNNING) так само, як у зрізі розрахунку.
             string? StatusOf(int c) => matchValues.GetValueOrDefault(c.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            if (applied.Exclusion is { HasActivity: true } exclusion
-                && RowExclusionRule.IsExcluded(rowKey is not null && isStored is not null
+
+            // ✎ R3 F2 (AC-12): рядок, який скрипт НЕ вибирає (`where` не збігся — NotMatched), прогін не рахує — вимог цієї
+            // методології він теж не має (доти перевірялися лише неактивні).
+            if (applied.Exclusion is { } exclusion && !ReferenceEquals(exclusion, RowExclusionRule.None)
+                && (rowKey is not null && isStored is not null
                     ? exclusion.Classify(StatusOf, rowKey, isStored)
-                    : exclusion.Classify(StatusOf)))
+                    : exclusion.Classify(StatusOf)) is var outcome
+                && (RowExclusionRule.IsExcluded(outcome) || outcome == RowExclusionOutcome.NotMatched))
             {
                 continue;
             }
@@ -646,6 +650,11 @@ internal sealed class RequiredInputCollector
     /// <summary>Вимога з колонкою поза версією шаблону (C1) — одне попередження на рядок.</summary>
     public bool Unmapped { get; set; }
 
+    /// <summary>
+    /// ✎ R3 F2 (AC-6): колонка статусу правила таблиці порожня в рядку з даними — Error подання (людині), без блоку збереження.
+    /// </summary>
+    public (int ColumnDefId, bool Error)? StatusMissing { get; set; }
+
     public void Add(ApplicableMethodology applied, LocalizedRequiredInput required, bool humanBatch)
     {
         // ✎ D-578: Block (і заведений, і виведений) — помилка (блокує подання); збереження комірки блокує лише ЗАВЕДЕНИЙ Block.
@@ -694,6 +703,26 @@ internal sealed class RequiredInputCollector
                 BlocksSave: false,
                 MessageKey: Validation.ValidationMessageTemplates.RequiredInputUnmapped,
                 Params: EmptyParams);
+        }
+
+        if (StatusMissing is { } status && !columns.Any(c => c.Required.ColumnDefId == status.ColumnDefId))
+        {
+            var column = columnsById.GetValueOrDefault(status.ColumnDefId);
+            var columnCode = column?.Code ?? status.ColumnDefId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["column"] = column?.HeaderL10n?.Get(language ?? "en") ?? columnCode,
+            };
+            yield return new Validation.ValidationMessage(
+                status.Error ? ValidationSeverity.Error : ValidationSeverity.Warning,
+                "ECR-CALC-0437",
+                Validation.ValidationMessageTemplates.Render(Validation.ValidationMessageTemplates.RowStatusRequired, language, parameters),
+                tableDefId,
+                rowKey,
+                columnCode,
+                BlocksSave: false,
+                MessageKey: Validation.ValidationMessageTemplates.RowStatusRequired,
+                Params: parameters);
         }
 
         foreach (var (required, codes, error, blocks) in columns)

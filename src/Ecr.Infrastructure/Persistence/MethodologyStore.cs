@@ -407,6 +407,32 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, MethodologyScript>> GetScriptsAsync(
+        IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyVersionIds);
+        if (methodologyVersionIds.Count == 0)
+        {
+            return new Dictionary<int, MethodologyScript>();
+        }
+
+        var ids = methodologyVersionIds.Distinct().ToList();
+        var rows = await (
+                from v in db.MethodologyVersions.AsNoTracking()
+                join m in db.Methodologies.AsNoTracking() on v.MethodologyId equals m.Id
+                where ids.Contains(v.Id)
+                select new { v.Id, v.ScriptText, v.ScriptHash, v.Engine, v.NumericMode, m.Kind })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows
+            .Where(r => r.ScriptText is { Length: > 0 })
+            .ToDictionary(
+                r => r.Id,
+                r => new MethodologyScript(r.ScriptText!, r.ScriptHash, r.Engine, r.Kind == MethodologyKind.Library, r.NumericMode));
+    }
+
+    /// <inheritdoc />
     public async Task ReplaceScriptReadTablesAsync(
         int versionId, IReadOnlyList<string> tableCodes, CancellationToken ct)
     {

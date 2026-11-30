@@ -3703,6 +3703,12 @@ public interface IRuleCoverageReader
     public Task<IReadOnlyList<RuleCoverageCombination>> ReadAsync(
         IReadOnlyList<int> tableDefIds, IReadOnlyList<int> columnDefIds,
         int periodFrom, int periodTo, int limit, CancellationToken ct);
+
+    // ✎ R3 F2 (AC-10): колонки від storedFrom несуть «запис є», рядки з ключами rowKeys (власні дефолти B175) —
+    // ще й ключ рядка: дефолт статусу в матриці покриття підставляється так само, як у зрізі розрахунку.
+    public Task<IReadOnlyList<RuleCoverageCombination>> ReadAsync(
+        IReadOnlyList<int> tableDefIds, IReadOnlyList<int> columnDefIds, IReadOnlyCollection<int> projectIds,
+        int periodFrom, int periodTo, int limit, int storedFrom, IReadOnlyCollection<string> rowKeys, CancellationToken ct);
 }
 ```
 
@@ -3730,9 +3736,11 @@ public interface ICalculationTraceReader
 Фільтр активності рядків методології (D-425, «лише Running» для Land): прапорець
 `calc.Methodology.RowActivityFilter` (`КОД_ДОВІДНИКА:КОД_ЗАПИСУ`), розв'язаний до Id запису й
 колонок статусу таблиць. Колонки знаходяться за довідником (`LookupRegistryDefId`), а не за
-кодом колонки; нуль колонок або невідомий запис — фільтр не діє. ✎ R3 F1: єдиний споживач —
-провайдер `IRowExclusion` (legacy-версії); інші компоненти порт напряму не читають (сторож
-`RowExclusionSingleSourceGuardTests`). Поставити прапорець — `PUT /api/v1/methodologies/{id}/row-activity-filter`.
+кодом колонки; нуль колонок або невідомий запис — фільтр не діє. ✎ R3 F1/F2: РІШЕННЯ про рядок
+через порт приймає лише провайдер `IRowExclusion` (legacy-версії); поза ним порт реєструє DI і читають
+лише шляхи без рішення про рядок — міграція скриптів (`VersionSourceReader`) і перевірка видалення
+довідника (`RegistryDeletionStore`) — явним переліком сторожа `RowExclusionSingleSourceGuardTests`.
+Поставити прапорець — `PUT /api/v1/methodologies/{id}/row-activity-filter`.
 
 ```csharp
 public interface IRowActivityFilterSource
@@ -3760,8 +3768,16 @@ public interface IRowExclusion
 {
     public Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
         int templateVersionId, int tableDefId, IReadOnlyCollection<RowExclusionVersion> versions, CancellationToken ct);
+
+    public Task<TableRowExclusionRule?> TableRuleAsync(int templateVersionId, int tableDefId, CancellationToken ct);
 }
 ```
+
+✎ R3 F2: `TableRuleAsync` — правило ТАБЛИЦІ версії шаблону «Rows excluded when» (`cfg.TableDef.RowExclusionJson`:
+колонка статусу за кодом, записи довідника, при яких рядок рахується, «порожньо = не рахується», «статус обов'язковий»).
+Дефолт для legacy-версій без власного прапорця (перевизначення методології — прапорець/`active when`); версія-скрипт
+його не успадковує (N1). Обов'язковий статус (AC-6) читають ворота PATCH (позначка без блоку збереження) і перелік /
+«Перевірити» / подання (Error, 422). Змінюється лише в чернетці: `PUT …/tables/{code}/row-exclusion`.
 
 #### `ISecretProvider`
 
@@ -5091,6 +5107,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `DELETE` | `/api/v1/template-versions/{id}/sheets/{code}` | `Template.Edit` | 7 |
 | `PUT` | `/api/v1/template-versions/{id}/sheets/{sheetCode}/tables/{code}` | `Template.Edit` | 7 |
 | `DELETE` | `/api/v1/template-versions/{id}/sheets/{sheetCode}/tables/{code}` | `Template.Edit` | 7 |
+| `PUT` | `/api/v1/template-versions/{id}/sheets/{sheetCode}/tables/{code}/row-exclusion` | `Template.Edit` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}` | `Template.View` | 7 |
 | `PUT` | `/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}` | `Template.Edit` | 7 |
 | `PUT` | `/api/v1/template-versions/{id}/tables/{tableId}/columns` | `Template.Edit` | 7 |

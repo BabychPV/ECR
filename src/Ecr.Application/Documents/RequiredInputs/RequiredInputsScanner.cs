@@ -56,8 +56,18 @@ public sealed class RequiredInputsScanner(
         var applicable = await new MethodologyRequiredInputs(methodologies, columnMapper, rowExclusion)
             .ResolveAsync(methodologyIds, bounds.PeriodEnd, templateVersionId, table.Id, ct, derivedFor: table, derivedMonth: MonthOf(periodKey), snapshot: snapshot)
             .ConfigureAwait(false);
-        return applicable.Count == 0 ? null : new RequiredInputPlan(applicable, MethodologyRequiredInputs.ColumnIds(applicable));
+        var plan = new RequiredInputPlan(
+            applicable, MethodologyRequiredInputs.ColumnIds(applicable), await StatusRuleAsync(templateVersionId, table.Id, ct).ConfigureAwait(false));
+        return plan.IsEmpty ? null : plan;
     }
+
+    /// <summary>✎ R3 F2 (AC-6): правило таблиці, лише якщо статус обов'язковий (інакше плану воно не потрібне).</summary>
+    private async Task<TableRowExclusionRule?> StatusRuleAsync(int templateVersionId, int tableDefId, CancellationToken ct)
+        => rowExclusion is null
+            ? null
+            : await rowExclusion.TableRuleAsync(templateVersionId, tableDefId, ct).ConfigureAwait(false) is { StatusRequired: true } rule
+                ? rule
+                : null;
 
     /// <summary>
     /// ✎ Огляд M1: плани для КІЛЬКОХ таблиць (аркуш на поданні, документ на «Перевірити») — прив'язки одним зверненням, межі
@@ -108,9 +118,11 @@ public sealed class RequiredInputsScanner(
             var applicable = await resolver
                 .ResolveAsync(methodologyIds, bounds.PeriodEnd, templateVersionId, table.Id, ct, derivedFor: table, derivedMonth: MonthOf(periodKey), snapshot: snapshot)
                 .ConfigureAwait(false);
-            if (applicable.Count > 0)
+            var plan = new RequiredInputPlan(
+                applicable, MethodologyRequiredInputs.ColumnIds(applicable), await StatusRuleAsync(templateVersionId, table.Id, ct).ConfigureAwait(false));
+            if (!plan.IsEmpty)
             {
-                result[table.Id] = new RequiredInputPlan(applicable, MethodologyRequiredInputs.ColumnIds(applicable));
+                result[table.Id] = plan;
             }
         }
 
@@ -201,6 +213,8 @@ public sealed class RequiredInputsScanner(
             .ToHashSet(StringComparer.Ordinal);
         var rendered = new Dictionary<(int Column, string Codes, bool Error, bool Blocks, LocalizedText? Hint), Validation.ValidationMessage>();
         var messages = new List<Validation.ValidationMessage>();
+        var statusRule = plan.TableRule is { StatusRequired: true } r ? r : null;
+        var dataColumns = statusRule is null ? [] : RowStatusRequirement.DataColumns(table, statusRule.StatusColumnDefId);
         foreach (var (rowKey, rowId) in rowIds.OrderBy(kv => kv.Value))
         {
             if (!started.Contains(rowId) && !predefined.Contains(rowKey))
@@ -224,6 +238,19 @@ public sealed class RequiredInputsScanner(
                 plan.Applicable, plan.ColumnIds, ValueOf, IsFilled, humanBatch: true,
                 ruleKeyInput: started.Contains(rowId) && !serviceRows.Contains(rowKey) ? ruleKeyInput : null,
                 rowKey: rowKey, isStored: columnId => row is not null && row.ContainsKey(columnId));
+
+            // ✎ R3 F2 (AC-6): статус правила таблиці обов'язковий у рядку з ВВЕДЕНИМИ даними (обчислене не рахується).
+            if (statusRule is not null
+                && started.Contains(rowId)
+                && RowStatusRequirement.IsMissing(
+                    statusRule, table, rowKey, dataColumns,
+                    c => row is not null && row.TryGetValue(c, out var v) && !v.IsEmpty && !v.IsCalculated,
+                    ValueOf(statusRule.StatusColumnDefId),
+                    row is not null && row.ContainsKey(statusRule.StatusColumnDefId)))
+            {
+                missing.StatusMissing = (statusRule.StatusColumnDefId, true);
+            }
+
             foreach (var message in missing.Messages(table.Id, columnsById, rowKey, language, rendered))
             {
                 if (message.ColumnCode is null || !include(message))
@@ -246,4 +273,10 @@ public sealed class RequiredInputsScanner(
 /// <summary>Чинні методології таблиці з вимогами і колонки, які треба прочитати.</summary>
 /// <param name="Applicable">Методології.</param>
 /// <param name="ColumnIds">Колонки зіставлення правил і вимог.</param>
-public sealed record RequiredInputPlan(IReadOnlyList<ApplicableMethodology> Applicable, IReadOnlyList<int> ColumnIds);
+/// <param name="TableRule">✎ R3 F2 (AC-6): правило таблиці «Rows excluded when» з обов'язковим статусом; <c>null</c> — немає.</param>
+public sealed record RequiredInputPlan(
+    IReadOnlyList<ApplicableMethodology> Applicable, IReadOnlyList<int> ColumnIds, TableRowExclusionRule? TableRule = null)
+{
+    /// <summary>✎ R3 F2: чи план узагалі має що перевіряти.</summary>
+    public bool IsEmpty => Applicable.Count == 0 && TableRule is not { StatusRequired: true };
+}

@@ -73,6 +73,25 @@ public sealed class RowExclusionProvider(
         var result = new Dictionary<int, RowExclusionRule>();
         var legacyVersions = new List<RowExclusionVersion>();
         Recalculation.ColumnDefaultSet? defaults = null;
+
+        // ✎ R3 F2 (AC-14): тексти скриптів невідомих версій — ОДНИМ зверненням (доти — по одному на версію на кожен PATCH).
+        var unknown = versions
+            .Where(v => v.Engine != MethodologyEngine.Formulas
+                        && !_rules.ContainsKey((templateVersionId, tableDefId, v.MethodologyVersionId))
+                        && !_scripts.ContainsKey(v.MethodologyVersionId))
+            .Select(v => v.MethodologyVersionId)
+            .Distinct()
+            .ToList();
+        if (unknown.Count > 1)
+        {
+            // Знайдені — у пам'ять; версії без тексту в пакетній відповіді дочитуються поштучно (як доти) — пакет лише прискорює.
+            var loaded = await methodologies.GetScriptsAsync(unknown, ct).ConfigureAwait(false);
+            foreach (var (id, script) in loaded ?? new Dictionary<int, MethodologyScript>())
+            {
+                _scripts[id] = script;
+            }
+        }
+
         foreach (var version in versions.DistinctBy(v => v.MethodologyVersionId))
         {
             var key = (templateVersionId, tableDefId, version.MethodologyVersionId);
@@ -112,20 +131,55 @@ public sealed class RowExclusionProvider(
         if (legacyVersions.Count > 0)
         {
             defaults ??= await DefaultsAsync(templateVersionId, ct).ConfigureAwait(false);
-            await ContainerFilterRulesAsync(templateVersionId, tableDefId, legacyVersions, result, defaults, ct).ConfigureAwait(false);
+            var tableRule = await TableRuleAsync(templateVersionId, tableDefId, ct).ConfigureAwait(false);
+            await ContainerFilterRulesAsync(templateVersionId, tableDefId, legacyVersions, result, defaults, tableRule, ct).ConfigureAwait(false);
         }
 
         return result;
     }
 
+    private readonly ConcurrentDictionary<(int TemplateVersionId, int TableDefId), TableRowExclusionRule?> _tableRules = new();
+
+    /// <inheritdoc />
+    public async Task<TableRowExclusionRule?> TableRuleAsync(int templateVersionId, int tableDefId, CancellationToken ct)
+    {
+        if (templateVersionId <= 0 || metadata is null)
+        {
+            return null;
+        }
+
+        if (_tableRules.TryGetValue((templateVersionId, tableDefId), out var known))
+        {
+            return known;
+        }
+
+        var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
+        var table = snapshot?.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == tableDefId);
+        TableRowExclusionRule? rule = null;
+        if (table?.RowExclusion is { } stored
+            && table.Columns.FirstOrDefault(c => !c.IsDeleted
+                                                 && string.Equals(c.Code, stored.StatusColumnCode, StringComparison.OrdinalIgnoreCase)) is { } column)
+        {
+            rule = new TableRowExclusionRule(stored, column.Id);
+            rule.WithDefaults(await DefaultsAsync(templateVersionId, ct).ConfigureAwait(false), tableDefId);
+        }
+
+        return _tableRules.GetOrAdd((templateVersionId, tableDefId), rule);
+    }
+
     private async Task ContainerFilterRulesAsync(
         int templateVersionId, int tableDefId, List<RowExclusionVersion> versions, Dictionary<int, RowExclusionRule> result,
-        Recalculation.ColumnDefaultSet defaults, CancellationToken ct)
+        Recalculation.ColumnDefaultSet defaults, TableRowExclusionRule? tableRule, CancellationToken ct)
     {
+        // ✎ R3 F2 (AC-8): legacy-версія БЕЗ власного прапорця D-425 успадковує правило таблиці шаблону (дефолт); власний
+        // прапорець — перевизначення методології. Версія-скрипт правила таблиці не успадковує (N1: відсутній `active when` =
+        // «усі рядки», опубліковані версії не перетлумачуються).
         void Put(RowExclusionVersion version, RowActivityFilterResolution? resolution)
             => result[version.MethodologyVersionId] = _rules.GetOrAdd(
                 (templateVersionId, tableDefId, version.MethodologyVersionId),
-                resolution is null ? RowExclusionRule.None : new ContainerFilterRule(resolution, tableDefId).WithDefaults(defaults, tableDefId));
+                resolution is null
+                    ? (RowExclusionRule?)tableRule ?? RowExclusionRule.None
+                    : new ContainerFilterRule(resolution, tableDefId).WithDefaults(defaults, tableDefId));
 
         if (legacy is null)
         {
@@ -202,14 +256,13 @@ public sealed class RowExclusionProvider(
             return RowExclusionRule.None;
         }
 
+        // ✎ R3 F2 (AC-14): записи entry() — пакетом на довідник (одне звернення за кодами), а не по два на кожен запис.
         var entries = new Dictionary<string, string?>(StringComparer.Ordinal);
+        await ResolveEntriesAsync(ScriptRowActivity.EntriesOf(clauses), ct).ConfigureAwait(false);
         foreach (var entry in ScriptRowActivity.EntriesOf(clauses))
         {
             var key = EntryKey(entry.RegistryCode, entry.EntryCode);
-            if (!entries.ContainsKey(key))
-            {
-                entries[key] = await EntryIdTextAsync(entry.RegistryCode, entry.EntryCode, ct).ConfigureAwait(false);
-            }
+            entries.TryAdd(key, _entries.GetValueOrDefault(key));
         }
 
         var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -221,24 +274,40 @@ public sealed class RowExclusionProvider(
         return new ScriptRowActivityRule(clauses, columns, entries);
     }
 
-    private async Task<string?> EntryIdTextAsync(string registryCode, string entryCode, CancellationToken ct)
+    private async Task ResolveEntriesAsync(IEnumerable<MatchValue.Entry> wanted, CancellationToken ct)
     {
-        var key = EntryKey(registryCode, entryCode);
-        if (_entries.TryGetValue(key, out var known))
+        var missing = wanted
+            .Where(e => !_entries.ContainsKey(EntryKey(e.RegistryCode, e.EntryCode)))
+            .GroupBy(e => e.RegistryCode, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        foreach (var registry in missing)
         {
-            return known;
-        }
+            var codes = registry.Select(e => e.EntryCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (registries is not null
+                && await registries.FindDefinitionAsync(registry.Key, ct).ConfigureAwait(false) is { } definition)
+            {
+                // Коди без урахування регістру (ScriptRuntime.EntryKey): точний збіг першим, інакше — без регістру.
+                var exact = await registries.FindEntriesByCodesAsync(definition.Id, codes, ct).ConfigureAwait(false) ?? [];
+                foreach (var entry in exact)
+                {
+                    found.TryAdd(entry.Code.ToString(), entry.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
 
-        string? text = null;
-        if (registries is not null
-            && await registries.FindDefinitionAsync(registryCode, ct).ConfigureAwait(false) is { } definition
-            && await registries.FindEntryByCodeAsync(definition.Id, entryCode, ct).ConfigureAwait(false) is { } found)
-        {
-            text = found.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        }
+                foreach (var code in codes.Where(c => !found.ContainsKey(c)))
+                {
+                    if (await registries.FindEntryByCodeAsync(definition.Id, code, ct).ConfigureAwait(false) is { } one)
+                    {
+                        found[code] = one.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                }
+            }
 
-        _entries[key] = text;
-        return text;
+            foreach (var code in codes)
+            {
+                _entries[EntryKey(registry.Key, code)] = found.GetValueOrDefault(code);
+            }
+        }
     }
 
     /// <summary>Ключ запису без регістру — той самий, що <c>ScriptRuntime.EntryKey</c> (статуси «Running»/«RUNNING» — одне).</summary>

@@ -110,6 +110,7 @@ public static class DependencyInjection
         // Другий вертикальний зріз — таблиця на аркуші (W5.1), той самий патерн.
         services.AddScoped<SaveTableDefHandler>();
         services.AddScoped<DeleteTableDefHandler>();
+        services.AddScoped<SaveTableRowExclusionHandler>(); // ✎ R3 F2: «Rows excluded when»
 
         // Третій і четвертий зрізи — колонка й рядок таблиці (ФВ-2.1..ФВ-2.5,
         // W5.2), за зразком аркуша й таблиці вище.
