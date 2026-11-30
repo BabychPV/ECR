@@ -81,6 +81,25 @@ test.describe('Період документа: межі проєкту (PERIODN
     await page.evaluate((y) => window.scrollTo(0, y), Math.min(startY, 120));
     const y0 = await page.evaluate(() => window.scrollY);
     // DOM-клік: locator.click() сам докручує кнопку в поле зору і міняв би scrollY ДО перемикання.
+    // ПРОБА (periodnav-scroll): хронологія прокрутки - хто і коли її скидає (журнал у повідомленні помилки).
+    await page.evaluate(() => {
+      const w = window as unknown as { __sl: string[] };
+      w.__sl = [];
+      const t0 = performance.now();
+      const log = (kind: string, extra = ''): void => {
+        const stack = (new Error().stack ?? '').split('\n').slice(2, 6).map((l) => l.trim().replace(/\(.*\/(src|node_modules)\//, '($1/')).join(' < ');
+        w.__sl.push(`${(performance.now() - t0).toFixed(0)} ${kind} y=${String(window.scrollY)} h=${String(document.documentElement.scrollHeight)} ${extra} ${stack}`);
+      };
+      const st = window.scrollTo.bind(window) as (...a: unknown[]) => void;
+      (window as unknown as { scrollTo: (...a: unknown[]) => void }).scrollTo = (...a: unknown[]) => { log('scrollTo', JSON.stringify(a)); st(...a); };
+      const si = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (this: Element, ...a: unknown[]) { log('scrollIntoView', this.tagName); (si as (...x: unknown[]) => void).apply(this, a); };
+      const fo = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function (this: HTMLElement, ...a: unknown[]) { log('focus', this.tagName + '.' + this.className.toString().slice(0, 30)); (fo as (...x: unknown[]) => void).apply(this, a); };
+      window.addEventListener('scroll', () => log('scroll'), { passive: true });
+      let last = 0;
+      new ResizeObserver(() => { const h = document.documentElement.scrollHeight; if (h !== last) { last = h; log('resize'); } }).observe(document.documentElement);
+    });
     await page.getByRole('button', { name: 'Previous period' }).evaluate((button) => (button as HTMLButtonElement).click());
     await page.waitForURL((url) => url.searchParams.get('periodKey') === String(before), { timeout: 30_000 });
     await expect(page.locator('[data-doc-sheet-strip]').first()).toBeVisible({ timeout: 30_000 });
@@ -90,6 +109,8 @@ test.describe('Період документа: межі проєкту (PERIODN
     await expect(page.locator('revo-grid').first(), 'сітка періоду не намалювалась').toBeVisible({ timeout: 30_000 });
     // ✎ 27.11 (b21): у іншому періоді сторінка може бути НИЖЧОЮ (менше рядків) — тоді браузер законно притискає прокрутку
     // до максимуму, якого вже менше за y0 (аж до 0, якщо сторінка влазить у вікно). Очікування — min(y0, доступна прокрутка).
+    const dump = async (): Promise<string> => (await page.evaluate(() => (window as unknown as { __sl: string[] }).__sl.join('\n'))).slice(0, 6000);
+    try {
     await expect
       .poll(
         async () =>
@@ -100,6 +121,9 @@ test.describe('Період документа: межі проєкту (PERIODN
         { message: `scrollY після перемикання далі ніж на 60 px від min(${String(y0)}, доступна прокрутка)`, timeout: 10_000 },
       )
       .toBeLessThanOrEqual(60);
+    } catch (error) {
+      throw new Error(`${(error as Error).message.slice(0, 200)}\n--- SCROLLLOG ---\n${await dump()}`);
+    }
   });
 });
 
