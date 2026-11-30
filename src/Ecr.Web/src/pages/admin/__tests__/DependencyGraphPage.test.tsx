@@ -20,21 +20,16 @@ const graph = {
   nodes: [
     { kind: 'template', id: 1, code: 'HSE400' },
     { kind: 'template', id: 2, code: 'LAND' },
-    { kind: 'registry', id: 10, code: 'COMP' },
   ],
   edges: [
     {
-      kind: 'fills', fromKind: 'template', fromId: 1, toKind: 'registry', toId: 10, scope: 'all', monthMask: 0, evidenceTotal: 1,
-      evidence: [{ source: 'sourceBinding', id: 5, versionId: null, detail: 'Any' }],
-    },
-    {
-      kind: 'templateFormula', fromKind: 'registry', fromId: 10, toKind: 'template', toId: 2, scope: 'month', monthMask: 0, evidenceTotal: 1,
-      evidence: [{ source: 'ast', id: 7, versionId: 70, detail: 'LAND_T1/CNT: REGFIELD(REGFIND(HC, 1), "VALUE")' }],
+      kind: 'documentReference', fromKind: 'template', fromId: 1, toKind: 'template', toId: 2, scope: 'month', monthMask: 0, evidenceTotal: 1,
+      evidence: [{ source: 'ast', id: 7, versionId: 70, detail: 'LAND_T1/CNT: DOCVALUE(HSE400, FG_Internal, Density20)' }],
     },
   ],
   templateDependencies: [
     {
-      sourceTemplateId: 1, consumerTemplateId: 2, bindingId: 5, registryDefId: 10, scope: 'month', monthMask: 0,
+      sourceTemplateId: 1, consumerTemplateId: 2, direct: true, scope: 'month', monthMask: 0,
       viaTemplateFormula: true, viaMethodology: false,
     },
   ],
@@ -46,27 +41,21 @@ const graph = {
   diagnostics: [],
 };
 
-const binding = {
-  id: 5,
-  code: 'HSE400_LAND',
-  sourceTemplateCode: 'HSE400',
-  registryCode: 'COMP',
+const source = {
+  templateId: 1,
+  templateCode: 'HSE400',
   sourceState: 'any',
   policy: 'ConfirmWithReason',
-  readFromDocument: true,
   recalculateDependents: true,
-  readFromDocumentEffective: true,
-  readFromDocumentSource: 'binding',
   consumerTemplateCodes: ['LAND'],
-  updatedAt: null,
-  updatedByUserId: null,
+  stateChangedAt: null,
 };
 
 interface Served {
   readonly puts: { url: string; body: unknown }[];
 }
 
-function serve(options: { graph?: unknown; graphStatus?: number; bindings?: unknown[] } = {}): Served {
+function serve(options: { graph?: unknown; graphStatus?: number; sources?: unknown[] } = {}): Served {
   const served: Served = { puts: [] };
 
   vi.stubGlobal(
@@ -82,7 +71,7 @@ function serve(options: { graph?: unknown; graphStatus?: number; bindings?: unkn
       if (init?.method === 'PUT') {
         served.puts.push({ url, body: JSON.parse(String(init.body)) });
 
-        return Promise.resolve(json({ binding, changed: true, queuedYears: [] }));
+        return Promise.resolve(json({ source, changed: true, queuedYears: [], failedYears: [] }));
       }
 
       if (url.includes('/api/v1/dependency-graph')) {
@@ -95,7 +84,7 @@ function serve(options: { graph?: unknown; graphStatus?: number; bindings?: unkn
         );
       }
 
-      return Promise.resolve(json(options.bindings ?? [binding]));
+      return Promise.resolve(json(options.sources ?? [source]));
     }),
   );
 
@@ -127,10 +116,9 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     expect(await screen.findByRole('heading', { level: 2, name: '⟦dependencyGraph.level (level=1)⟧' })).toBeDefined();
     expect(screen.getByRole('heading', { level: 2, name: '⟦dependencyGraph.level (level=2)⟧' })).toBeDefined();
 
-    const source = screen.getByTestId('template-HSE400');
-    expect(within(source).getByRole('heading', { level: 3, name: 'HSE400' })).toBeDefined();
-    expect(within(source).getByText(/HSE400_LAND/)).toBeDefined();
-    expect(within(source).getByText(/⟦dependencyGraph.fills.consumers/)).toBeDefined();
+    const sourceCard = screen.getByTestId('template-HSE400');
+    expect(within(sourceCard).getByRole('heading', { level: 3, name: 'HSE400' })).toBeDefined();
+    expect(within(sourceCard).getByText(/⟦dependencyGraph.source.consumers/)).toBeDefined();
 
     const consumer = screen.getByTestId('template-LAND');
     expect(within(consumer).getByText(/⟦dependencyGraph.reads.from/)).toBeDefined();
@@ -158,7 +146,7 @@ describe('B179 L5: екран «Граф залежностей»', () => {
 
     await waitFor(() => expect(served.puts).toHaveLength(1));
     expect(served.puts[0]).toEqual({
-      url: '/api/v1/document-source-bindings/5/flags',
+      url: '/api/v1/document-sources/1/flags',
       body: { recalculateDependents: false },
     });
     await waitFor(() => expect(notify.showDone).toHaveBeenCalledWith('⟦dependencyGraph.saved⟧'));
@@ -169,40 +157,28 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     show();
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole('switch', { name: /dependencyGraph.flag.readFromDocument/ }));
-    expect(await screen.findByText('⟦dependencyGraph.confirm.readOff⟧')).toBeDefined();
+    await user.click(await screen.findByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ }));
+    expect(await screen.findByText('⟦dependencyGraph.confirm.recalcOff⟧')).toBeDefined();
 
     await user.click(screen.getByRole('button', { name: '⟦common.cancel⟧' }));
 
-    await waitFor(() => expect(screen.queryByText('⟦dependencyGraph.confirm.readOff⟧')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('⟦dependencyGraph.confirm.recalcOff⟧')).toBeNull());
     expect(served.puts).toHaveLength(0);
   });
 
-  it('F13: вимкнення «читати з документа» — PUT /flags лише з readFromDocument=false', async () => {
-    const served = serve();
+  it('F13: перемикач «перераховувати залежних» вимкнено — вмикає, PUT /flags із true', async () => {
+    const served = serve({ sources: [{ ...source, recalculateDependents: false }] });
     show();
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole('switch', { name: /dependencyGraph.flag.readFromDocument/ }));
-    await user.click(await screen.findByRole('button', { name: '⟦dependencyGraph.confirm.verb⟧' }));
-    await waitFor(() => expect(served.puts).toHaveLength(1));
-    expect(served.puts[0]).toEqual({ url: '/api/v1/document-source-bindings/5/flags', body: { readFromDocument: false } });
-  });
-
-  it('F13: біт «читати з документа» вимкнено — перемикач вмикає, PUT з true', async () => {
-    const served = serve({ bindings: [{ ...binding, readFromDocument: false }] });
-    show();
-    const user = userEvent.setup();
-
-    const sw = await screen.findByRole('switch', { name: /dependencyGraph.flag.readFromDocument/ });
+    const sw = await screen.findByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ });
     expect((sw as HTMLInputElement).checked).toBe(false);
     await user.click(sw);
-    expect(await screen.findByText('⟦dependencyGraph.confirm.readOn⟧')).toBeDefined();
+    expect(await screen.findByText('⟦dependencyGraph.confirm.recalcOn⟧')).toBeDefined();
     await user.click(screen.getByRole('button', { name: '⟦dependencyGraph.confirm.verb⟧' }));
     await waitFor(() => expect(served.puts).toHaveLength(1));
-    expect(served.puts[0]?.body).toEqual({ readFromDocument: true });
+    expect(served.puts[0]).toEqual({ url: '/api/v1/document-sources/1/flags', body: { recalculateDependents: true } });
   });
-
   it('стан-ворота «лише затверджені» — PUT /source-state з approvedOnly', async () => {
     const served = serve();
     show();
@@ -214,7 +190,7 @@ describe('B179 L5: екран «Граф залежностей»', () => {
 
     await waitFor(() => expect(served.puts).toHaveLength(1));
     expect(served.puts[0]).toEqual({
-      url: '/api/v1/document-source-bindings/5/source-state',
+      url: '/api/v1/document-sources/1/source-state',
       body: { sourceState: 'approvedOnly' },
     });
   });

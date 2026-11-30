@@ -22,21 +22,16 @@ const graph = {
   nodes: [
     { kind: 'template', id: 1, code: 'HSE400' },
     { kind: 'template', id: 2, code: 'LAND_UI' },
-    { kind: 'registry', id: 10, code: 'COMP' },
   ],
   edges: [
     {
-      kind: 'fills', fromKind: 'template', fromId: 1, toKind: 'registry', toId: 10, scope: 'all', monthMask: 0, evidenceTotal: 1,
-      evidence: [{ source: 'sourceBinding', id: 5, versionId: null, detail: 'Any' }],
-    },
-    {
-      kind: 'templateFormula', fromKind: 'registry', fromId: 10, toKind: 'template', toId: 2, scope: 'month', monthMask: 0, evidenceTotal: 30,
+      kind: 'documentReference', fromKind: 'template', fromId: 1, toKind: 'template', toId: 2, scope: 'month', monthMask: 0, evidenceTotal: 30,
       evidence: [{ source: 'ast', id: 7, versionId: 70, detail: 'T1.CNT' }],
     },
   ],
   templateDependencies: [
     {
-      sourceTemplateId: 1, consumerTemplateId: 2, bindingId: 5, registryDefId: 10, scope: 'month', monthMask: 0,
+      sourceTemplateId: 1, consumerTemplateId: 2, direct: true, scope: 'month', monthMask: 0,
       viaTemplateFormula: true, viaMethodology: false,
     },
   ],
@@ -48,20 +43,14 @@ const graph = {
   diagnostics: [{ key: 'astFallback', detail: 'template version 70' }],
 };
 
-const binding = {
-  id: 5,
-  code: 'HSE400_LAND_COMPOSITION',
-  sourceTemplateCode: 'HSE400',
-  registryCode: 'COMP',
+const source = {
+  templateId: 1,
+  templateCode: 'HSE400',
   sourceState: 'any',
   policy: 'ConfirmWithReason',
-  readFromDocument: true,
   recalculateDependents: true,
-  readFromDocumentEffective: true,
-  readFromDocumentSource: 'binding',
   consumerTemplateCodes: ['LAND_UI'],
-  updatedAt: null,
-  updatedByUserId: null,
+  stateChangedAt: null,
 };
 
 function mockServer(): void {
@@ -87,7 +76,7 @@ function mockServer(): void {
         });
       }
       if (url.includes('/api/v1/dependency-graph')) return json(graph);
-      if (url.includes('/api/v1/document-source-bindings')) return json([binding]);
+      if (url.includes('/api/v1/document-sources')) return json([source]);
 
       return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } });
     }),

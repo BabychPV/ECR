@@ -22,9 +22,6 @@ function facts(source: { state: string | null; months: number | null; warning: b
   return {
     ...Facts,
     calculations: {
-      hse400CompositionFromDocument: true,
-      hse400CompositionSource: 'ProgramData',
-      hse400CompositionWarning: false,
       hse400SourceState: source.state,
       hse400ApprovedMonths: source.months,
       hse400SourceWarning: source.warning,
@@ -109,7 +106,7 @@ describe('B80 N6: ворота джерела HSE400 → Land на сторін�
     serve(facts({ state: null, months: null, warning: false }));
     show();
 
-    expect(await screen.findByText('⟦health.facts.hse400Composition⟧')).toBeDefined();
+    await screen.findByText('1.4.2');
     expect(screen.queryByText('⟦health.facts.hse400Source⟧')).toBeNull();
     expect(banner()).toBeNull();
   });

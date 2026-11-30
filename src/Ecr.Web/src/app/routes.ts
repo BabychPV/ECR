@@ -615,7 +615,7 @@ export const routes = {
   /**
    * «Граф залежностей» (`B179 L5`): які документи читають дані яких документів-джерел, рівні порядку обчислення,
    * докази ребер, цикли й перемикачі зв'язок джерел. ⚠ Право — `Calculation.ManageSourceBinding`, те саме, що вимагають
-   * `GET /api/v1/dependency-graph` і `/document-source-bindings` на сервері (з вбудованих ролей — лише SystemAdministrator).
+   * `GET /api/v1/dependency-graph` і `/document-sources` на сервері (з вбудованих ролей — лише SystemAdministrator).
    */
   adminDependencyGraph: {
     id: 'admin-dependency-graph',
