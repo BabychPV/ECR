@@ -126,7 +126,7 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     expect(within(consumer).getByText('⟦dependencyGraph.via.formula⟧')).toBeDefined();
     expect(within(consumer).queryByText('⟦dependencyGraph.via.methodology⟧')).toBeNull();
     // T-25: у доказі — коди таблиці/колонки й формула, а не службові id.
-    expect(within(consumer).getByText(/· LAND_T1\/CNT: REGFIELD\(REGFIND\(HC, 1\), "VALUE"\)$/)).toBeDefined();
+    expect(within(consumer).getByText(/· LAND_T1\/CNT: DOCVALUE\(HSE400, FG_Internal, Density20\)$/)).toBeDefined();
     expect(within(consumer).queryByText(/table \d+ column \d+/)).toBeNull();
   });
 
