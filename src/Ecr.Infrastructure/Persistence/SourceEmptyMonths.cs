@@ -19,7 +19,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// <para>
 /// Порожній місяць — <see cref="Hse400EmptyMonths"/> із того самого читання, що й склад для Land
-/// (<see cref="Hse400CompositionSnapshotLoader"/>, його кеш); стан-ворота й проєкт — джерела (<see cref="SourceLink"/>), тож за
+/// (<see cref="Hse400CompositionReader"/>, його кеш); стан-ворота й проєкт — джерела (<see cref="SourceLink"/>), тож за
 /// <c>ApprovedOnly</c> незатверджений місяць сюди не потрапляє (його називає <c>SourceMonthNotApproved</c>). Від тексту формул
 /// (<c>REGFIND</c> довідника складу чи <c>DOCVALUE</c>) ознака не залежить.
 /// </para>
@@ -122,14 +122,12 @@ public sealed partial class SourceEmptyMonths(
         var months = new List<EmptyMonth>();
         foreach (var (periodKey, links) in bindings.OrderBy(b => b.Key))
         {
-            foreach (var binding in links.Where(b => b.Link.Reads(readOverride)))
+            foreach (var binding in links)
             {
                 var key = (binding.Id, binding.SourceProjectId);
                 if (!compositions.TryGetValue(key, out var empty))
                 {
-                    compositions[key] = empty = (await new Hse400CompositionSnapshotLoader(
-                            NoRegistries.Instance, db, results, enabled: true, Hse400CompositionMapping.RegistryCode,
-                            binding.Link.TemplateCode, cache)
+                    compositions[key] = empty = (await new Hse400CompositionReader(db, results, binding.Link.TemplateCode, cache)
                         .ReadCompositionAsync(binding.State == DocumentSourceState.ApprovedOnly, ct, binding.SourceProjectId)
                         .ConfigureAwait(false)).EmptyMonths;
                 }
@@ -413,7 +411,7 @@ public sealed partial class SourceEmptyMonths(
         List<(EmptyMonth Month, List<SourceEmptyMonthConsumerRow> Rows)> found, CancellationToken ct)
     {
         var chosen = new Dictionary<(int SourceTemplateId, int? ProjectId, int Year), long?>();
-        var store = new DocumentSourceBindingStore(db, graph);
+        var store = new DocumentSourceStore(db, graph);
         foreach (var (month, _) in found)
         {
             var key = (month.Binding.Id, month.Binding.SourceProjectId, month.Year);

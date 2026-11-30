@@ -11,7 +11,7 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
 /// ✎ hse400-direct-ref P1 (людина 30.11, P-1130-HSE400-DIRECT / -PROJ): <see cref="ISourceDocumentValues"/> над
-/// документом HSE400 ПРОЄКТУ — ті самі правила складу, що в <see cref="Hse400CompositionSnapshotLoader"/> (власник місяця,
+/// документом HSE400 ПРОЄКТУ — ті самі правила складу, що в <see cref="Hse400CompositionReader"/> (власник місяця,
 /// F_ з актуальних прогонів, «нульовий місяць → F_ = 0», кеш PERF-11), але без довідника й без підміни.
 /// </summary>
 /// <remarks>
@@ -41,7 +41,7 @@ public sealed class Hse400DocumentReader(
     EcrDbContext db,
     ICalculationResultStore results,
     Hse400CompositionCache? cache = null,
-    ILogger<Hse400CompositionSnapshotLoader>? logger = null) : ISourceDocumentValues
+    ILogger<Hse400CompositionReader>? logger = null) : ISourceDocumentValues
 {
     /// <inheritdoc />
     public async Task<int?> ProjectOfDocumentAsync(long documentId, CancellationToken ct)
@@ -56,22 +56,14 @@ public sealed class Hse400DocumentReader(
     {
         ArgumentNullException.ThrowIfNull(templateCode);
 
-        // ✎ hse400-direct-ref P2 (DESIGN §3): стан-ворота шаблону-джерела — зв'язки B80, поки вона є (до P4), інакше
-        // cfg.Template.SourceState; «лише затверджене» — споживач бачить лише затверджені місяці (як знімок довідника B80).
-        var state = await (
-                from t in db.Templates.AsNoTracking()
-                where t.Code == templateCode
-                select new
-                {
-                    t.SourceState,
-                    Binding = db.DocumentSourceBindings.Where(b => b.SourceTemplateId == t.Id).OrderBy(b => b.Id)
-                        .Select(b => (DocumentSourceState?)b.SourceState).FirstOrDefault(),
-                })
+        // Стан-ворота шаблону-джерела (cfg.Template.SourceState); «лише затверджене» — споживач бачить лише затверджені місяці.
+        var state = await db.Templates.AsNoTracking()
+            .Where(t => t.Code == templateCode)
+            .Select(t => (DocumentSourceState?)t.SourceState)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        var approvedOnly = (state?.Binding ?? state?.SourceState) == DocumentSourceState.ApprovedOnly;
+        var approvedOnly = state == DocumentSourceState.ApprovedOnly;
 
-        var loader = new Hse400CompositionSnapshotLoader(
-            NoRegistries.Instance, db, results, enabled: true, Hse400CompositionMapping.RegistryCode, templateCode, cache, logger);
+        var loader = new Hse400CompositionReader(db, results, templateCode, cache, logger);
         var (rows, years) = await loader.ReadDocumentsAsync(approvedOnly, ct, projectId).ConfigureAwait(false);
         if (!years.Contains(year))
         {
@@ -166,18 +158,4 @@ public sealed class Hse400DocumentReader(
                 })
             .Select(r => r.Indicator)
             .Distinct(StringComparer.OrdinalIgnoreCase)];
-
-    /// <summary>Завантажувач довідників, якого читач не кличе ніколи (читання складу його не потребує).</summary>
-    private sealed class NoRegistries : IRegistrySnapshotLoader
-    {
-        public static readonly NoRegistries Instance = new();
-
-        public Task<Ecr.Expressions.Evaluation.IRegistrySnapshot> LoadAsync(
-            IReadOnlyCollection<int> registryDefIds, DateOnly businessDate, DateTime? registryAsOfUtc, CancellationToken ct)
-            => throw new NotSupportedException("Hse400DocumentReader не читає довідників.");
-
-        public Task<IRegistrySnapshotSource> LoadSourceAsync(
-            IReadOnlyCollection<int> registryDefIds, DateTime? registryAsOfUtc, CancellationToken ct)
-            => throw new NotSupportedException("Hse400DocumentReader не читає довідників.");
-    }
 }

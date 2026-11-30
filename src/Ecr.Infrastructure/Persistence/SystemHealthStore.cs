@@ -22,8 +22,7 @@ public sealed partial class SystemHealthStore(
     ILogger<SystemHealthStore> logger,
     HealthProbeSql? probes = null,
     HealthCountCache? failedCache = null,
-    string hse400TemplateCode = Hse400CompositionMapping.TemplateCode,
-    string hse400RegistryCode = Hse400CompositionMapping.RegistryCode) : ISystemHealthStore
+    string hse400TemplateCode = Hse400CompositionMapping.TemplateCode) : ISystemHealthStore
 {
     /// <summary>Вікно «прогалин покриття».</summary>
     private static readonly TimeSpan GapWindow = TimeSpan.FromDays(7);
@@ -123,7 +122,6 @@ public sealed partial class SystemHealthStore(
 
         var freeGb = await ProbeAsync<long?>(_probes.FreeSpaceGb, ct).ConfigureAwait(false);
         var backup = await ProbeAsync<DateTime?>(_probes.LastBackupUtc, ct).ConfigureAwait(false);
-        var hse400 = await Hse400DocumentInYearAsync(utcNow.Year, ct).ConfigureAwait(false);
         var hse400Source = await Hse400SourceAsync(utcNow.Year, ct).ConfigureAwait(false);
 
         return new SystemHealthSnapshot(
@@ -132,34 +130,25 @@ public sealed partial class SystemHealthStore(
             freeGb is { } gb ? Math.Max(0, gb) : null,
             backup is { } b ? DateTime.SpecifyKind(b, DateTimeKind.Utc) : null,
             Latest(lastJobError, lastRunError, lastScheduleError),
-            hse400,
             hse400Source);
     }
 
     /// <summary>
     /// B80 (N1, RW.5): зв'язка HSE400 → склад Land за рік <paramref name="year"/>: стан-ворота, скільки місяців обраного
     /// документа затверджено і чи є місяць із введеними даними без затвердження. Той самий вибір документа і ті самі
-    /// ворота, що в <see cref="Hse400CompositionSnapshotLoader"/>.
+    /// ворота, що в <see cref="Hse400CompositionReader"/>.
     /// </summary>
     private async Task<HealthHse400SourceFacts?> Hse400SourceAsync(int year, CancellationToken ct)
     {
-        // ✎ hse400-direct-ref P2 (AC-8): джерело — шаблон HSE400: зв'язка B80 (до P4), інакше налаштування шаблону, коли його
-        // документ читають напряму (DOCVALUE, ребра виду 6). Ні того, ні іншого — фактів джерела немає, як доти без зв'язки.
-        var binding = await DocumentSourceGate.FindBindingAsync(db, hse400TemplateCode, hse400RegistryCode, ct)
-            .ConfigureAwait(false);
-        if (binding is null)
+        // ✎ P4: джерело — шаблон HSE400 (DOCVALUE); документ ніхто не читає напряму — фактів джерела немає.
+        var link = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
+            .Find(l => string.Equals(l.TemplateCode, hse400TemplateCode, StringComparison.OrdinalIgnoreCase));
+        if (link is null)
         {
-            var link = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
-                .Find(l => l.BindingId is null && string.Equals(l.TemplateCode, hse400TemplateCode, StringComparison.OrdinalIgnoreCase));
-            if (link is null)
-            {
-                return null;
-            }
-
-            binding = new DocumentSourceBindingRow(0, 0, link.State, link.ReadFromDocument, link.RecalculateDependents);
+            return null;
         }
 
-        var approvedOnly = binding.SourceState == Domain.Entities.Configuration.DocumentSourceState.ApprovedOnly;
+        var approvedOnly = link.State == Domain.Entities.Configuration.DocumentSourceState.ApprovedOnly;
         var tables = await (
                 from t in db.Templates.AsNoTracking()
                 where t.Code == hse400TemplateCode
@@ -190,7 +179,7 @@ public sealed partial class SystemHealthStore(
                 .MaxAsync(ct).ConfigureAwait(false);
         if (documentId is not { } chosen)
         {
-            return new HealthHse400SourceFacts(approvedOnly, binding.ReadFromDocument, null, false);
+            return new HealthHse400SourceFacts(approvedOnly, null, false);
         }
 
         var approved = (await DocumentSourceGate.ApprovedMonthsAsync(db, [chosen], tableIds, ct).ConfigureAwait(false))
@@ -215,47 +204,10 @@ public sealed partial class SystemHealthStore(
 
         return new HealthHse400SourceFacts(
             approvedOnly,
-            binding.ReadFromDocument,
             approved.Count,
             monthsWithData.Exists(m => !approved.Contains(m)));
     }
 
-    /// <summary>
-    /// B105: чи є опублікована версія шаблону HSE400 і документ HSE400 (екземпляр таблиці будь-якої його версії)
-    /// з періодом року <paramref name="year"/> — те, що <see cref="Hse400CompositionSnapshotLoader"/> підставив би
-    /// замість довідника. Документ проєкту золотих тестів не рахується, як і там.
-    /// </summary>
-    private async Task<bool> Hse400DocumentInYearAsync(int year, CancellationToken ct)
-    {
-        var published = await (
-                from t in db.Templates.AsNoTracking()
-                where t.Code == hse400TemplateCode
-                join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
-                where v.Status == TemplateVersionStatus.Published
-                select v.Id)
-            .AnyAsync(ct).ConfigureAwait(false);
-        if (!published)
-        {
-            return false;
-        }
-
-        // Період HSE400 — yyyyMM (як у завантажувачі: рік = PeriodKeyValue / 100); межі року — діапазон ключа.
-        var yearStart = year * 100;
-        var yearEnd = (year + 1) * 100;
-        return await (
-                from t in db.Templates.AsNoTracking()
-                where t.Code == hse400TemplateCode
-                join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
-                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                join i in db.TableInstances.AsNoTracking() on d.Id equals i.TableDefId
-                where i.PeriodKeyValue >= yearStart && i.PeriodKeyValue < yearEnd && i.SheetCopyId == null
-                join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
-                join project in db.Projects.AsNoTracking() on doc.ProjectId equals project.Id
-                where project.Code != Hse400CompositionMapping.GoldProjectCode
-                select i.Id)
-            .AnyAsync(ct).ConfigureAwait(false);
-    }
 
     private static DateTime? Latest(params DateTime?[] values)
     {

@@ -50,22 +50,14 @@ public sealed record DependencyEdgeDto(
 /// <summary>Згорнуте ребро «документ шаблону-джерела → документи шаблону-споживача».</summary>
 /// <param name="SourceTemplateId">Шаблон-джерело.</param>
 /// <param name="ConsumerTemplateId">Шаблон-споживач.</param>
-/// <param name="BindingId">Зв'язка джерела (<c>/document-source-bindings</c>).</param>
-/// <param name="RegistryDefId">Довідник зв'язки.</param>
 /// <param name="Scope">Обсяг за періодом: <c>month</c>, <c>year</c> або <c>all</c>.</param>
 /// <param name="MonthMask">Для <c>year</c>: біти літеральних місяців; 0 — увесь рік.</param>
 /// <param name="ViaTemplateFormula">Споживача знайдено за формулою шаблону.</param>
 /// <param name="ViaMethodology">Споживача знайдено за методологією.</param>
 /// <param name="Direct">✎ hse400-direct-ref P2: споживач читає документ-джерело напряму (<c>DOCVALUE</c>).</param>
-/// <remarks>
-/// ✎ hse400-direct-ref P2: <paramref name="BindingId"/> і <paramref name="RegistryDefId"/> — <c>null</c>, коли ребро лише
-/// пряме (зв'язки B80 немає).
-/// </remarks>
 public sealed record DependencyTemplateLinkDto(
     int SourceTemplateId,
     int ConsumerTemplateId,
-    int? BindingId,
-    int? RegistryDefId,
     string Scope,
     int MonthMask,
     bool ViaTemplateFormula,
@@ -171,12 +163,9 @@ public sealed class GetDependencyGraphHandler(
             [.. snapshot.TemplateDependencies
                 .OrderBy(d => d.SourceTemplateId)
                 .ThenBy(d => d.ConsumerTemplateId)
-                .ThenBy(d => d.BindingId)
                 .Select(d => new DependencyTemplateLinkDto(
                     d.SourceTemplateId,
                     d.ConsumerTemplateId,
-                    d.BindingId,
-                    d.RegistryDefId,
                     ScopeName(d.Scope),
                     d.Scope.MonthMask,
                     d.ViaTemplateFormula,

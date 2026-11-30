@@ -29,8 +29,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// </remarks>
 /// <param name="db">Контекст.</param>
 /// <param name="readOverride">
-/// Перекриття біта зв'язки <c>ReadFromDocument</c> (<see cref="Ecr.Application.Ports.IDocumentSourceFlagOverrides"/>;
-/// у DI завжди <c>null</c> — ключ конфігурації виведено, P-0118-31/33); <c>null</c> — біт зв'язки.
+/// Перекриття біта зв'язки <c>ReadFromDocument</c>; <c>null</c> — біт зв'язки.
 /// </param>
 /// <param name="graph">Граф залежностей документів: споживачі зв'язки (B179 L6; ручний перелік не читається).</param>
 internal sealed class StaleApprovedDependentCheck(EcrDbContext db, bool? readOverride, IDependencyGraphProvider graph)

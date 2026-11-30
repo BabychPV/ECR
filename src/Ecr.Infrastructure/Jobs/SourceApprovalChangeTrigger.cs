@@ -31,7 +31,6 @@ namespace Ecr.Infrastructure.Jobs;
 public sealed partial class SourceApprovalChangeTrigger(
     EcrDbContext db,
     IBackgroundJobScheduler jobs,
-    IDocumentSourceFlagOverrides? overrides = null,
     ILogger<SourceApprovalChangeTrigger>? logger = null) : ISourceApprovalChangeTrigger
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
@@ -163,10 +162,9 @@ public sealed partial class SourceApprovalChangeTrigger(
             var (_, projectId) = await DocumentFactsAsync(documentId, ct).ConfigureAwait(false);
             return new SourceDocumentDeletion(
                 documentId,
-                [.. sources.Where(s => s.BindingId is not null).Select(s => s.BindingId!.Value).Order()],
                 years,
                 projectId,
-                [.. sources.Where(s => s.BindingId is null).Select(s => s.SourceTemplateId).Order()]);
+                [.. sources.Select(s => s.SourceTemplateId).Order()]);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -182,9 +180,7 @@ public sealed partial class SourceApprovalChangeTrigger(
         try
         {
             var bindings = (await ActiveBindingsAsync(ct).ConfigureAwait(false))
-                .Where(b => b.BindingId is { } id
-                    ? deletion.BindingIds.Contains(id)
-                    : deletion.DirectTemplateIds?.Contains(b.SourceTemplateId) == true)
+                .Where(b => deletion.SourceTemplateIds.Contains(b.SourceTemplateId))
                 .ToList();
             foreach (var binding in bindings)
             {
@@ -210,8 +206,7 @@ public sealed partial class SourceApprovalChangeTrigger(
     /// </summary>
     private async Task<List<SourceLink>> ActiveBindingsAsync(CancellationToken ct, bool anyState = false)
         => [.. (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
-            .Where(l => (anyState || l.State == DocumentSourceState.ApprovedOnly) && l.RecalculateDependents
-                        && l.Reads(overrides?.ReadFromDocument))];
+            .Where(l => (anyState || l.State == DocumentSourceState.ApprovedOnly) && l.RecalculateDependents)];
 
     /// <summary>Чи проєкт документа місячний і сам проєкт (споживачі прямого посилання — лише його).</summary>
     private async Task<(bool Monthly, int? ProjectId)> DocumentFactsAsync(long documentId, CancellationToken ct)

@@ -17,7 +17,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <para>
 /// Перший запит — зв'язки споживача, і лише в стані <c>ApprovedOnly</c>: за <c>Any</c> і без зв'язки це єдиний запит
 /// (порожній результат). Далі — ті самі правила, що в завантажувачі: таблиці й обраний документ
-/// (<see cref="DocumentSourceBindingStore"/>, найбільший id за рік, без проєкту золотих тестів), затверджені місяці
+/// (<see cref="DocumentSourceStore"/>, найбільший id за рік, без проєкту золотих тестів), затверджені місяці
 /// (<see cref="DocumentSourceGate.ApprovedMonthsAsync"/>, лише оригінал аркуша, період-власник місяця).
 /// </para>
 /// <para>
@@ -86,14 +86,9 @@ public sealed class DocumentSourceMonthGate(
             .GetValueOrDefault(periodKey) ?? [];
 
         var year = periodKey / 100;
-        var store = new DocumentSourceBindingStore(db, graph);
+        var store = new DocumentSourceStore(db, graph);
         foreach (var binding in bindings)
         {
-            if (!binding.Link.Reads(readOverride))
-            {
-                continue;
-            }
-
             // ✎ hse400-direct-ref P2: ключ — шаблон-джерело; лише пряме посилання — документ ПРОЄКТУ споживача.
             var tableIds = await SourceLinks.TableIdsAsync(db, binding.Link.SourceTemplateId, ct).ConfigureAwait(false);
             var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct, binding.SourceProjectId).ConfigureAwait(false);
@@ -259,7 +254,7 @@ public sealed class DocumentSourceMonthGate(
             var edges = templateSources.GetValueOrDefault(o.TemplateId) ?? [];
             var found = links
                 .Where(l => edges.Exists(e => e.EdgeKey == l.EdgeKey))
-                .Select(l => new ConsumerBinding(l, o.PeriodKind, l.BindingId is null ? o.ProjectId : null))
+                .Select(l => new ConsumerBinding(l, o.PeriodKind, o.ProjectId))
                 .ToList();
             if (found.Count > 0)
             {
@@ -337,9 +332,6 @@ internal sealed record ConsumerBinding(SourceLink Link, PeriodKind PeriodKind, i
 {
     /// <summary>Ключ ребра джерела.</summary>
     public int Id => Link.EdgeKey;
-
-    /// <summary>Біт «читати з документа».</summary>
-    public bool ReadFromDocument => Link.ReadFromDocument;
 
     /// <summary>Стан-ворота джерела.</summary>
     public DocumentSourceState State => Link.State;

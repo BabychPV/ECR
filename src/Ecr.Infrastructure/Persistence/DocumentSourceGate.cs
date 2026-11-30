@@ -5,15 +5,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Рядок зв'язки, потрібний завантажувачу й фактам здоров'я.</summary>
-/// <param name="Id">Зв'язка.</param>
-/// <param name="RegistryDefId">Довідник зв'язки.</param>
-/// <param name="SourceState">Стан-ворота.</param>
-/// <param name="ReadFromDocument">Біт «читати з документа».</param>
-/// <param name="RecalculateDependents">Біт «ставити перерахунок залежних».</param>
-public sealed record DocumentSourceBindingRow(
-    int Id, int RegistryDefId, DocumentSourceState SourceState, bool ReadFromDocument, bool RecalculateDependents);
-
 /// <summary>
 /// B80 (N1, A2): ворота «лише з затвердженого місяця джерела» — спільне для завантажувача складу і фактів здоров'я.
 /// </summary>
@@ -31,25 +22,6 @@ public sealed record DocumentSourceBindingRow(
 /// </remarks>
 public static class DocumentSourceGate
 {
-    /// <summary>Зв'язка за кодом шаблону-джерела і кодом довідника; <c>null</c> — зв'язки немає.</summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="templateCode">Код шаблону-джерела.</param>
-    /// <param name="registryCode">Код довідника.</param>
-    /// <param name="ct">Токен скасування.</param>
-    public static Task<DocumentSourceBindingRow?> FindBindingAsync(
-        EcrDbContext db, string templateCode, string registryCode, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(db);
-        return (
-                from b in db.DocumentSourceBindings.AsNoTracking()
-                join t in db.Templates.AsNoTracking() on b.SourceTemplateId equals t.Id
-                join r in db.RegistryDefs.AsNoTracking() on b.RegistryDefId equals r.Id
-                where t.Code == templateCode && r.Code == registryCode
-                select new DocumentSourceBindingRow(
-                    b.Id, b.RegistryDefId, b.SourceState, b.ReadFromDocument, b.RecalculateDependents))
-            .FirstOrDefaultAsync(ct);
-    }
-
     /// <summary>
     /// Затверджені місяці документів-джерел: (документ, таблиця, рік, місяць), де аркуш таблиці затверджено в
     /// періоді-власнику місяця. ОДИН запит до <c>wf.ApprovalState</c>.

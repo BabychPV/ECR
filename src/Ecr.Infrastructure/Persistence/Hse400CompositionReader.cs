@@ -2,28 +2,18 @@ using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
-using Ecr.Expressions.Evaluation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// Знімок довідників, у якому склад газу <c>LAND_HSE400_COMPOSITION</c> береться з документа HSE400, а не з
-/// імпортованих рядків <c>dic.*</c> (рішення людини 11.11: довідник не дублює документ).
+/// Склад газу документів шаблону-джерела (HSE400): комірки вводу — з <c>doc.CellValue</c>, розрахункові рядки
+/// <c>F_&lt;X&gt;</c> — з актуального прогону (<see cref="ICalculationResultStore.ReadCurrentAsync"/>).
 /// </summary>
 /// <remarks>
-/// Обгортка над <see cref="RegistrySnapshotLoader"/>: усі довідники читає він, а тут рядки складу за роки, що мають
-/// документ HSE400, підмінюються значеннями документа (<see cref="Hse400CompositionMapping.Overlay"/>).
-///
-/// ⛔ Вимкнено (біт зв'язки <c>ReadFromDocument</c> = 0 або зв'язки немає) — той самий знімок довідників.
-/// Запит до документів іде лише тоді, коли серед завантажених довідників справді є склад газу.
-///
-/// ⚠ Документ читається ПОТОЧНИМ, а не «станом на» момент прогону: комірки вводу — з <c>doc.CellValue</c>,
-/// розрахункові рядки <c>F_&lt;X&gt;</c> — з актуального прогону (<see cref="ICalculationResultStore.ReadCurrentAsync"/>).
-/// Перерахунок залежних документів Land після зміни HSE400 — окремий крок (3b).
-///
-/// ⚠ Якщо за рік є кілька документів шаблону, береться документ із найбільшим ідентифікатором (останній створений).
+/// ✎ P4: доти — завантажувач знімка довідників, що підміняв рядки <c>LAND_HSE400_COMPOSITION</c>; шар підміни знято, читання
+/// те саме. Кілька документів шаблону за рік — документ із найбільшим ідентифікатором у межах проєкту.
 ///
 /// ✎ PERF-11 (аудит 21.11): склад документів (читання комірок усіх періодів + результати актуальних прогонів) не
 /// перечитується кожним прогоном doc×місяць Land. <c>cache</c> (один на процес; <c>null</c> — без кешу) тримає
@@ -33,65 +23,21 @@ namespace Ecr.Infrastructure.Persistence;
 /// виклику дешевими запитами (без читання комірок), тож правка джерела дає інший відбиток і склад читається наново —
 /// застарілого значення кеш не віддає за побудовою.
 ///
-/// ✎ B80 (N1), P-0118-31/33: вирішує лише біт зв'язки <c>cfg.DocumentSourceBinding.ReadFromDocument</c> (немає
-/// зв'язки — вимкнено); ключ <see cref="RetiredKey"/> виведено. Параметр <c>enabled</c> — лише для тестів (у DI — <c>null</c>). Стан-ворота зв'язки
-/// <see cref="DocumentSourceState.ApprovedOnly"/> лишає з документа лише затверджені місяці (A2, варіант (a): місяць
-/// без затвердження — без рядків, і довідник за рік документа однаково відкинуто). За <see cref="DocumentSourceState.Any"/>
-/// запиту станів немає і рядки — ті самі, що до B80.
+/// Стан-ворота <see cref="DocumentSourceState.ApprovedOnly"/> лишає з документа лише затверджені місяці (A2, варіант (a):
+/// місяць без затвердження — без рядків). За <see cref="DocumentSourceState.Any"/> запиту станів немає.
 /// </remarks>
-public sealed class Hse400CompositionSnapshotLoader(
-    IRegistrySnapshotLoader inner,
+/// <param name="db">Контекст.</param>
+/// <param name="results">Актуальні результати розрахунку.</param>
+/// <param name="templateCode">Код шаблону-джерела.</param>
+/// <param name="cache">Кеш складу (один на процес); <c>null</c> — без кешу.</param>
+/// <param name="logger">Журнал.</param>
+public sealed class Hse400CompositionReader(
     EcrDbContext db,
     ICalculationResultStore results,
-    bool? enabled,
-    string registryCode = Hse400CompositionMapping.RegistryCode,
     string templateCode = Hse400CompositionMapping.TemplateCode,
     Hse400CompositionCache? cache = null,
-    ILogger<Hse400CompositionSnapshotLoader>? logger = null) : IRegistrySnapshotLoader
+    ILogger<Hse400CompositionReader>? logger = null)
 {
-    /// <summary>
-    /// ✎ P-0118-31/33 («один вимикач»): ВИВЕДЕНИЙ ключ. Застосунок його НЕ читає — читання складу з документа вирішує
-    /// лише біт зв'язки <c>cfg.DocumentSourceBinding.ReadFromDocument</c>. Залишкова змінна середовища
-    /// <c>ECR_Calculations__Hse400CompositionFromDocument</c> на майданчику — без дії; ім'я лишається для тестів-сторожів.
-    /// </summary>
-    public const string RetiredKey = "Calculations:Hse400CompositionFromDocument";
-
-    /// <inheritdoc />
-    public async Task<IRegistrySnapshot> LoadAsync(
-        IReadOnlyCollection<int> registryDefIds,
-        DateOnly businessDate,
-        DateTime? registryAsOfUtc,
-        CancellationToken ct)
-    {
-        var source = await LoadSourceAsync(registryDefIds, registryAsOfUtc, ct).ConfigureAwait(false);
-        return source.Build(businessDate);
-    }
-
-    /// <inheritdoc />
-    public async Task<IRegistrySnapshotSource> LoadSourceAsync(
-        IReadOnlyCollection<int> registryDefIds,
-        DateTime? registryAsOfUtc,
-        CancellationToken ct)
-    {
-        var source = await inner.LoadSourceAsync(registryDefIds, registryAsOfUtc, ct).ConfigureAwait(false);
-        if (enabled == false
-            || source is not RegistrySnapshotSource loaded
-            || !loaded.Registries.Any(r => string.Equals(r.Code, registryCode, StringComparison.OrdinalIgnoreCase)))
-        {
-            return source;
-        }
-
-        var binding = await DocumentSourceGate.FindBindingAsync(db, templateCode, registryCode, ct).ConfigureAwait(false);
-        if (!(enabled ?? binding?.ReadFromDocument ?? false))
-        {
-            return source;
-        }
-
-        var approvedOnly = binding?.SourceState == DocumentSourceState.ApprovedOnly;
-        var (rows, years) = await ReadDocumentsAsync(approvedOnly, ct).ConfigureAwait(false);
-        return Hse400CompositionMapping.Overlay(loaded, registryCode, rows, years);
-    }
-
     /// <summary>Склад із документів HSE400 (через кеш, якщо він заданий).</summary>
     /// <param name="approvedOnly">Стан-ворота зв'язки: лише затверджені місяці.</param>
     /// <param name="ct">Скасування.</param>
@@ -494,6 +440,6 @@ public sealed class Hse400CompositionSnapshotLoader(
     {
         var connection = db.Database.GetDbConnection();
         var who = projectId is { } project ? $"p{project}" : "all";
-        return $"{connection.DataSource}|{connection.Database}|{templateCode}|{registryCode}|{who}";
+        return $"{connection.DataSource}|{connection.Database}|{templateCode}|{who}";
     }
 }
