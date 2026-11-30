@@ -353,7 +353,7 @@ public sealed partial class SourceEmptyMonths(
             var key = (month.Binding.Id, month.Binding.SourceProjectId, month.Year);
             if (!chosen.ContainsKey(key))
             {
-                var tableIds = await SourceLinks.TableIdsAsync(db, month.Binding.Id, ct).ConfigureAwait(false);
+                var tableIds = await SourceLinks.TableIdsAsync(db, month.Binding.Link.SourceTemplateId, ct).ConfigureAwait(false);
                 chosen[key] = (await store.ChosenSourceDocumentAsync(tableIds, month.Year, ct, month.Binding.SourceProjectId).ConfigureAwait(false))?.DocumentId;
             }
         }
