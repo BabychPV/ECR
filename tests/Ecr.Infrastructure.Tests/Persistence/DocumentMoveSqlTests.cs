@@ -129,6 +129,9 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     [InlineData("otherYear")]
     [InlineData("templateNotInTarget")]
     [InlineData("columnRenames")]
+    [InlineData("pendingDelayed")]
+    [InlineData("unknownReference")]
+    [InlineData("instanceBound")]
     public async Task Відмова_нічого_не_змінює(string blocker)
     {
         var w = await ArrangeAsync();
@@ -146,6 +149,9 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         {
             await ExecAsync("DELETE FROM itg.JobProgress WHERE JobId LIKE N'b14move-%';");
             await ExecAsync($"DELETE FROM calc.CalculationRun WHERE ProjectId = {w.SourceProjectId} AND DocumentId IS NULL;");
+            await ExecAsync("DELETE FROM itg.PendingDelayedJob WHERE JobId LIKE N'b14move-%';");
+            await ExecAsync($"DELETE FROM calc.FormulaError WHERE DocumentId = {w.DocumentId};");
+            await ExecAsync($"DROP TABLE IF EXISTS dbo.MvUnknown_{w.DocumentId};");
         }
     }
 
@@ -499,6 +505,15 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
                 break;
             }
 
+            case "pendingDelayed":   // v2 AC-10: відкладена постановка (D582) спрацює після старту воркера
+                await ExecAsync($"INSERT itg.PendingDelayedJob (JobId, JobCode, Payload, DueAt, CreatedByUserId, Revision, CreatedAt) VALUES (N'b14move-{w.Correlation}', N'Recalc', N'{{\"documentId\":{w.DocumentId}}}', '2026-11-27', NULL, 0, '2026-11-26');");
+                break;
+            case "unknownReference":   // v2 AC-10/AC-17: нова таблиця з DocumentId, якої перенесення не знає
+                await ExecAsync($"CREATE TABLE dbo.MvUnknown_{w.DocumentId} (Id int IDENTITY PRIMARY KEY, DocumentId bigint NOT NULL); INSERT dbo.MvUnknown_{w.DocumentId} (DocumentId) VALUES ({w.DocumentId});");
+                break;
+            case "instanceBound":   // v2 AC-17: помилка формули на січневому екземплярі, який Q-17 розкладає по місяцях
+                await ExecAsync($"INSERT calc.FormulaError (DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, ColumnDefId, FormulaDefId, Kind, ErrorCode, Since) SELECT {w.DocumentId}, {Jan}, {w.Instance}, {w.TableDefId}, r.Id, r.RowKey, {w.MonthColumns[0]}, 1, N'Error', N'DIV0', '2026-11-26' FROM doc.TableRow r WHERE r.Id = {w.Rows[0]};");
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(blocker), blocker, null);
         }

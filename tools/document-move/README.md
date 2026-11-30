@@ -16,7 +16,7 @@ B80 (Land читає склад HSE400) — ті самі числа; потім
 
 Відмови перенесення (`51810`, перелік кодів у повідомленні й результаті `MoveBlocker`): `jobsRunning`, `archived`,
 `sameProject`, `otherYear`, `templateNotInTarget`, `versionMismatch`, `singleDocument`, `keyClash`, `periodMissing`,
-`workflowKindMismatch`, `columnRenames`, `projectRuns`; після Q-17: `51811` конфлікти Q-17, `51812` невласна копія
+`workflowKindMismatch`, `columnRenames`, `projectRuns`; ✎ v2 (30.11): `pendingDelayed` (будь-який рядок `itg.PendingDelayedJob`), `unknownReference` (таблиця з `DocumentId`/`TableInstanceId`/`TableRowId`/`CalculationRunId` документа чи `ProjectId` джерела поза переліками в SQL — переглянути й додати), `instanceBound` (переозначення формул, помилки формул, вікна рядків, посилання подій на екземплярі, який Q-17 розкладає), `documentLimit` (замість `singleDocument`, коли є `cfg.Template.MaxDocumentsPerProject`); `archived` — також будь-який рядок `arc.*` документа; після Q-17: `51811` конфлікти Q-17, `51812` невласна копія
 ≠ власника, `51813` значення місяця не у власнику, `51814` `projectMismatch`.
 
 ## Вікно (одне вікно стенда; продуктовий код b14 P1+P2 розгорнуто першим)
@@ -30,7 +30,7 @@ B80 (Land читає склад HSE400) — ті самі числа; потім
 | Крок | Дія | Доказ / стоп |
 |---|---|---|
 | W-0 | RC з P1+P2 (зелений повний CI) → розгортання; міграція `B14TemplateYearEditWindow` вмикає вікно року для HSE401 | `/health` зелений; `SELECT YearEditWindow FROM cfg.Template WHERE Code='HSE401'` = 1 |
-| W-1 ⚠ | HSE401 v14 у **HSE401_2026** (до перенесення): `tools/hse401/Update-Hse401Template.ps1 -Target Live -ProjectCode HSE401_2026` (diff `Formula` з `ColumnDto.expression`: 9 формул `[Period].Days` → довжина року; `WorkflowMode = None` уже з B75) → migrate doc 93 → тиша перерахунку → Compare REAL = 0. **Потім (огляд M-6, DESIGN R2-3)**: пару LANDUI2026 × HSE401 (`doc.ProjectTemplate`, зараз v13) перевести на v14 — «Projects → LANDUI2026 → Templates → HSE401 → migrate» (B74 P3/P4; документів шаблону там ще немає), інакше W-3 відмовить `versionMismatch` | `Parity-Baseline`: `hse401.formulas.withPeriodDays = 0`, `withYearLength = 9`, `hse401.version` = v14; `hse401.cells.*` до/після W-1 рівні (у річному проєкті 365 = 365) |
+| W-1 ⚠ | HSE401 v14 у **HSE401_2026** (до перенесення): `tools/hse401/Update-Hse401Template.ps1 -Target Live -ProjectCode HSE401_2026` (diff `Formula` з `ColumnDto.expression`: 9 формул `[Period].Days` → довжина року; ✎ v2 AC-8: «уже з B75» хибно — на live v13 = `SubmitApprove`; оновлювач сам ставить чернетці `workflow-mode None` до publish, пункт різниці `WorkflowMode`) → migrate doc 93 → тиша перерахунку → Compare REAL = 0. **Потім (огляд M-6, DESIGN R2-3)**: пару LANDUI2026 × HSE401 (`doc.ProjectTemplate`, зараз v13) перевести на v14 — «Projects → LANDUI2026 → Templates → HSE401 → migrate» (B74 P3/P4; документів шаблону там ще немає), інакше W-3 відмовить `versionMismatch` | `Parity-Baseline`: `hse401.formulas.withPeriodDays = 0`, `withYearLength = 9`, `hse401.version` = v14; `hse401.cells.*` до/після W-1 рівні (у річному проєкті 365 = 365) |
 | W-2 | зупинити `EcrWorker` (як `deploy-ecr.ps1`), оголосити тех. вікно; `jobs.queuedOrRunning = 0`; повний бекап; `sqlcmd … -i Parity-Baseline.sql -v Land=96 Land2=100 Hse400=98 Hse401=93 Year=2026 -o before.txt`; `.\Move-Document.ps1 -Database EcrLandUi -Mode PreImage -Documents 98,93 -CorrelationId $cid -UserId <id>` | `before.txt`, `EcrMovePre_$cid.dbo.Manifest` (комірки, контрольна сума, Id прогонів, `SideRows`) |
 | W-3 | `.\Move-Document.ps1 -Database EcrLandUi -Mode Preview -Documents 98,93 -TargetProject LANDUI2026 -CorrelationId $cid -UserId <id>` | звіт `MoveReport` за ПРАВИЛАМИ (огляд B4): doc 98 — `Q17Conflicts 0`, `Q17CopiesWritten = NonOwnerCopiesRemoved` **= кількості непорожніх січневих копій M02..M11 у `before.txt` (огляд L-3; на копії 25.11 — 1750 = 175 × 10)**, `NonOwnerCopiesLeft 0`, `OwnerMismatch 0`, `ProjectMismatch 0`, `RunsRekeyed ≥ 1`; doc 93 — `Q17CopiesWritten 0`, `ChecksumBefore = ChecksumAfter`; `RightsDelta` без `lose` (огляд M1, L-4: deny і `ScopedAssignment` враховано) |
 | W-4 ⚠ | `.\Move-Document.ps1 -Database EcrLandUi -Mode Apply -Documents 98,93 -TargetProject LANDUI2026 -CorrelationId $cid -UserId <id> -Reason 'b14: one project LANDUI2026 (human 25.11)' -ConfirmBackup <bak W-2> -AllowLive` (бере замки продукту `ecr:doc-structure`/`ecr:sheet-edit`; відмовляє `51816`, якщо документ змінився після pre-image) | звіт Apply = звіт Preview |
@@ -43,6 +43,15 @@ B80 (Land читає склад HSE400) — ті самі числа; потім
 
 **Стоп (R2-5):** будь-яке число Preview поза правилами W-3 → стоп до Apply. Після Apply будь-яка розбіжність
 паритету, `projectMismatch > 0` чи збій W-6 → `Reverse` (лише до W-9), повторна звірка з `before.txt`.
+
+### ✎ v2 (30.11, DESIGN §v2 + огляд AC-8…AC-19) — що змінено в порядку вікна
+
+- **W-0 уже зроблено**: P1/P2/`YearEditWindow` у `main` (b23). **W-8 не потрібен**: TEST_COORD_2026 і HSE400_GOLD видалено 29.11.
+- **W-2 (AC-11)**: спершу ДРЕНАЖ при запущеному воркері — `itg.JobProgress` Queued/Running = 0 і `itg.PendingDelayedJob` = 0 — і лише тоді зупинка воркера. Завислий `Running` не вбивати: SQL відмовить `jobsRunning` з переліком; на live — стоп і питання.
+- **AC-13 (порядок коду «джерело Land = HSE400 свого проєкту»)**: код integ-hse400-per-project AC-2 розгортається в ТОМУ САМОМУ вікні, але воркер зупинено від розгортання до кінця W-4; до коміту переносу Land 96 під новим кодом не читає HSE400 (doc 98 ще в HSE400_2026) — тому жодного перерахунку Land між розгортанням і W-4.
+- **W-4½ (AC-16)**: після Apply і до W-5 — перезапуск `Ecr.Api` і воркера (кеш графа залежностей не бачить зміни `ProjectId`).
+- **AC-19**: після W-5 стани місяців doc 98 = стани doc 96 (календар LANDUI2026 «як у Land»: 01–09 Closed, 10 Grace, …; жодного окремого вікна правки для HSE400).
+- **Reverse (AC-14)**: Reverse-Move — лише разом із відкатом коду per-project (або до його розгортання): під новим кодом після Reverse Land 96 не знайде HSE400 у LANDUI2026.
 
 ## Reverse (лише до W-9)
 
