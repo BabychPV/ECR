@@ -84,6 +84,10 @@ public sealed class TableDefConfiguration : IEntityTypeConfiguration<TableDef>
         builder.Property(x => x.RowMode).HasConversion<byte>();
         builder.Property(x => x.StorageMode).HasConversion<byte>();
 
+        // ✎ R3 row-active-condition F2 (AC-1): правило «рядок не рахується» — JSON у версії шаблону.
+        builder.Property(x => x.RowExclusionJson).HasColumnName("RowExclusionJson");
+        builder.Ignore(x => x.RowExclusion);
+
         // DEFAULT-и з іменами за 02a-db-schema.md: безіменне обмеження
         // неможливо прибрати скриптом, не з'ясувавши спершу його
         // випадкове ім'я на конкретній базі.

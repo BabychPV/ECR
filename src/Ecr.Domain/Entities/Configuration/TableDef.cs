@@ -48,6 +48,45 @@ public sealed class TableDef : Entity<int>
     public IReadOnlyList<ColumnDef> Columns => _columns;
     public IReadOnlyList<RowDef> Rows => _rows;
 
+    /// <summary>
+    /// ✎ R3 row-active-condition F2 (AC-1): правило «рядок не рахується» таблиці (<see cref="TableRowExclusion"/>) як JSON
+    /// (<c>cfg.TableDef.RowExclusionJson</c>); <c>null</c> — правила немає.
+    /// </summary>
+    public string? RowExclusionJson
+    {
+        get => _rowExclusionJson;
+        private set
+        {
+            _rowExclusionJson = value;
+            _rowExclusionParsed = false;
+        }
+    }
+
+    private string? _rowExclusionJson;
+    private TableRowExclusion? _rowExclusion;
+    private bool _rowExclusionParsed;
+
+    /// <summary>Типізоване правило таблиці; непридатний JSON — <c>null</c>.</summary>
+    public TableRowExclusion? RowExclusion
+    {
+        get
+        {
+            if (!_rowExclusionParsed)
+            {
+                _rowExclusion = TableRowExclusion.Parse(_rowExclusionJson);
+                _rowExclusionParsed = true;
+            }
+
+            return _rowExclusion;
+        }
+    }
+
+    /// <summary>
+    /// ✎ R3 F2: задає правило (<c>null</c> — прибрати). Колонку й значення перевіряє обробник (колонка Lookup цієї таблиці,
+    /// записи її довідника); незмінність опублікованих версій — <c>TemplateVersion.EnsureStructurallyMutable</c> обробника.
+    /// </summary>
+    public void SetRowExclusion(TableRowExclusion? rule) => RowExclusionJson = rule?.ToJson();
+
     private readonly List<ColumnHeaderGroupDef> _headerGroups = [];
 
     /// <summary>Групи заголовків колонок (плоский список; дерево — через <c>ParentGroupId</c>).</summary>
