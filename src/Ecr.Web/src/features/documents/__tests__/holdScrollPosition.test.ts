@@ -25,6 +25,7 @@ function stand(): HoldScrollEnvironment & {
     scrollTo: (target: number) => {
       env.y = Math.max(0, Math.min(target, env.maxY));
     },
+    pageHeight: () => env.maxY,
     requestFrame: (callback: () => void) => {
       queue.push(callback);
       return queue.length;
@@ -70,6 +71,15 @@ describe('holdScrollPosition', () => {
     // Зрізи прийшли — сторінка знову висока: утримання ще живе й повертає 120.
     env.maxY = 1_000;
     env.tick(100);
+    expect(env.y).toBe(120);
+  });
+
+  it('чужий рух за незмінної висоти (скролбар, скрипт) знімає утримання - прокрутку не тягне назад', () => {
+    const env = stand();
+    holdScrollPosition(0, 5_000, env);
+    env.tick(100);
+    env.y = 120; // хтось прокрутив; висота сторінки та сама
+    env.tick(500);
     expect(env.y).toBe(120);
   });
 
