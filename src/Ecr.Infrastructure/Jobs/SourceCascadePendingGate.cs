@@ -553,7 +553,7 @@ public sealed class SourceCascadePendingGate(
 
         IReadOnlyCollection<int> auto = AutoBindingsProbe is not null
             ? await AutoBindingsProbe(ct).ConfigureAwait(false)
-            : [.. (await gateCache!.GetAsync(db, ct, graph).ConfigureAwait(false)).Links.Where(b => b.ReadFromDocument).Select(b => b.SourceTemplateId)];
+            : [.. (await gateCache!.GetAsync(db, ct).ConfigureAwait(false)).Links.Where(b => b.ReadFromDocument).Select(b => b.SourceTemplateId)];
         return new Upstream(snapshot.TemplateDependencies, [.. auto]);
     }
 

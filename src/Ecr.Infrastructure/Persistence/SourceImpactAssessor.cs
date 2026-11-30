@@ -93,7 +93,7 @@ internal sealed partial class SourceImpactAssessor(
         // ✎ hse400-direct-ref P2 (DESIGN §3): джерело — шаблон документа (зв'язка B80 до P4 і пряме посилання DOCVALUE).
         // Правка комірки: залежні бачать джерело одразу лише за `any`; Approve/Reopen — за `approvedOnly`.
         var wantedState = change == SourceApprovalChange.Edited ? DocumentSourceState.Any : DocumentSourceState.ApprovedOnly;
-        var bindings = (await SourceLinks.LoadAsync(db, graph, ct).ConfigureAwait(false))
+        var bindings = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
             .Where(l => l.SourceTemplateId == source.TemplateId && l.State == wantedState && l.ReadFromDocument)
             .ToList();
         if (bindings.Count == 0)

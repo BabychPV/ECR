@@ -149,8 +149,7 @@ public sealed partial class SystemHealthStore(
             .ConfigureAwait(false);
         if (binding is null)
         {
-            var direct = await SourceLinks.DirectSourcesAsync(db, null, ct).ConfigureAwait(false);
-            var link = (await SourceLinks.LoadAsync(db, direct, ct).ConfigureAwait(false))
+            var link = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
                 .Find(l => l.BindingId is null && string.Equals(l.TemplateCode, hse400TemplateCode, StringComparison.OrdinalIgnoreCase));
             if (link is null)
             {

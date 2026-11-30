@@ -531,7 +531,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
             return cached;
         }
 
-        var found = (await SourceLinks.LoadAsync(db, graph, ct).ConfigureAwait(false))
+        var found = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
             .Where(l => l.State == DocumentSourceState.ApprovedOnly || readOverride == true || l.ReadFromDocument)
             .Select(l => l.State)
             .ToHashSet();

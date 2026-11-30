@@ -104,9 +104,7 @@ public sealed partial class SourceDocumentChangeHook(
     IDocumentSourceFlagOverrides? overrides = null,
     ILogger<SourceDocumentChangeHook>? logger = null,
     // B179 L2 (perf): у DI завжди є (singleton); без нього (ручна збірка в тестах) ворота читаються з бази щоразу.
-    SourceBindingGateCache? gateCache = null,
-    // ✎ hse400-direct-ref P2: прямі джерела (DOCVALUE у формулах і методологіях) — з графа; без нього — ребра виду 6.
-    IDependencyGraphProvider? graph = null) : IRecalculationCompletionHook, IOwnRecalculationClaims
+    SourceBindingGateCache? gateCache = null) : IRecalculationCompletionHook, IOwnRecalculationClaims
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -140,13 +138,13 @@ public sealed partial class SourceDocumentChangeHook(
             // НЕ-джерела далі не звертається до бази взагалі, джерела — одне звернення (екземпляри оригіналу нижче).
             var versions = (periodsByDocument as ChangedPeriodsDictionary)?.TemplateVersionIds;
             var gate = gateCache is null
-                ? await SourceBindingGate.LoadAsync(db, ct, graph).ConfigureAwait(false)
-                : await gateCache.GetAsync(db, ct, graph).ConfigureAwait(false);
+                ? await SourceBindingGate.LoadAsync(db, ct).ConfigureAwait(false)
+                : await gateCache.GetAsync(db, ct).ConfigureAwait(false);
             if (gateCache is not null && gate.Links.Count > 0 && versions is not null
                 && versions.Any(v => v > gate.MaxVersionId))
             {
                 // Нова версія шаблону після знімка (могла бути версією джерела) — перечитати один раз.
-                gate = await gateCache.ReloadAsync(db, ct, graph).ConfigureAwait(false);
+                gate = await gateCache.ReloadAsync(db, ct).ConfigureAwait(false);
             }
 
             // ✎ hse400-direct-ref P2: джерело — шаблон (зв'язка B80 до P4 і пряме посилання DOCVALUE).

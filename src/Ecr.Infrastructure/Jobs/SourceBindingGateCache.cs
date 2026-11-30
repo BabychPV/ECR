@@ -21,16 +21,15 @@ public sealed record SourceBindingGate(
     IReadOnlyList<SourceLink> Links, IReadOnlyDictionary<int, int> SourceTemplateOfVersion, int MaxVersionId)
 {
     /// <summary>
-    /// Ворота з бази: джерела (<see cref="SourceLinks"/>; граф — для прямого посилання, без нього — ребра виду 6), без
+    /// Ворота з бази: джерела (<see cref="SourceLinks"/>, один запит без графа), без
     /// активних — більше нічого, інакше версії джерел і найбільший Id версії.
     /// </summary>
     /// <param name="db">Контекст.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <param name="graph">Граф залежностей; <c>null</c> — прямі джерела з ребер <c>cfg.FormulaDependency</c> виду 6.</param>
-    public static async Task<SourceBindingGate> LoadAsync(EcrDbContext db, CancellationToken ct, IDependencyGraphProvider? graph = null)
+    public static async Task<SourceBindingGate> LoadAsync(EcrDbContext db, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var links = (await SourceLinks.LoadAsync(db, graph, ct).ConfigureAwait(false))
+        var links = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
             .Where(l => l.State == DocumentSourceState.Any && l.RecalculateDependents)
             .ToList();
         if (links.Count == 0)
@@ -82,8 +81,7 @@ public sealed class SourceBindingGateCache : ISourceBindingGateInvalidation
     /// <summary>Знімок воріт: з кешу, або з бази, якщо кеш порожній, скинутий чи старший за <see cref="Lifetime"/>.</summary>
     /// <param name="db">Контекст.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <param name="graph">Граф залежностей (прямі джерела); <c>null</c> — ребра виду 6.</param>
-    public async Task<SourceBindingGate> GetAsync(EcrDbContext db, CancellationToken ct, IDependencyGraphProvider? graph = null)
+    public async Task<SourceBindingGate> GetAsync(EcrDbContext db, CancellationToken ct)
     {
         var entry = _entry;
         if (entry is not null && Environment.TickCount64 - entry.LoadedAtTicks < (long)Lifetime.TotalMilliseconds)
@@ -91,18 +89,17 @@ public sealed class SourceBindingGateCache : ISourceBindingGateInvalidation
             return entry.Gate;
         }
 
-        return await ReloadAsync(db, ct, graph).ConfigureAwait(false);
+        return await ReloadAsync(db, ct).ConfigureAwait(false);
     }
 
     /// <summary>Перечитує знімок примусово (новіша версія шаблону, ніж відома знімку).</summary>
     /// <param name="db">Контекст.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <param name="graph">Граф залежностей (прямі джерела); <c>null</c> — ребра виду 6.</param>
-    public async Task<SourceBindingGate> ReloadAsync(EcrDbContext db, CancellationToken ct, IDependencyGraphProvider? graph = null)
+    public async Task<SourceBindingGate> ReloadAsync(EcrDbContext db, CancellationToken ct)
     {
         var started = Environment.TickCount64;
         var generation = Volatile.Read(ref _generation);
-        var gate = await SourceBindingGate.LoadAsync(db, ct, graph).ConfigureAwait(false);
+        var gate = await SourceBindingGate.LoadAsync(db, ct).ConfigureAwait(false);
         Interlocked.Increment(ref _loads);
 
         // ⚠ Скидання під час читання: прочитане могло бути ДО коміту перемикача — не кешуємо (наступний виклик перечитає).

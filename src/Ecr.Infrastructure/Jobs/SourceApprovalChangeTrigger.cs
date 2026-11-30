@@ -32,9 +32,7 @@ public sealed partial class SourceApprovalChangeTrigger(
     EcrDbContext db,
     IBackgroundJobScheduler jobs,
     IDocumentSourceFlagOverrides? overrides = null,
-    ILogger<SourceApprovalChangeTrigger>? logger = null,
-    // ✎ hse400-direct-ref P2: прямі джерела (DOCVALUE у формулах і методологіях) — з графа; без нього — ребра виду 6.
-    IDependencyGraphProvider? graph = null) : ISourceApprovalChangeTrigger
+    ILogger<SourceApprovalChangeTrigger>? logger = null) : ISourceApprovalChangeTrigger
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -205,7 +203,7 @@ public sealed partial class SourceApprovalChangeTrigger(
     /// шаблон (зв'язка B80 до P4 і пряме посилання <c>DOCVALUE</c>, <see cref="SourceLinks"/>).
     /// </summary>
     private async Task<List<SourceLink>> ActiveBindingsAsync(CancellationToken ct, bool anyState = false)
-        => [.. (await SourceLinks.LoadAsync(db, graph, ct).ConfigureAwait(false))
+        => [.. (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
             .Where(l => (anyState || l.State == DocumentSourceState.ApprovedOnly) && l.RecalculateDependents
                         && l.Reads(overrides?.ReadFromDocument))];
 

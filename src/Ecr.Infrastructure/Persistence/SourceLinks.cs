@@ -112,7 +112,7 @@ public static class SourceLinks
     /// (<paramref name="directSourceTemplateIds"/>; налаштування — <c>cfg.Template</c>). Без прямих — один запит.
     /// </summary>
     /// <param name="db">Контекст.</param>
-    /// <param name="directSourceTemplateIds">Шаблони прямого посилання (<see cref="DirectSourcesAsync"/>).</param>
+    /// <param name="directSourceTemplateIds">Шаблони прямого посилання (ребра графа з ознакою Direct).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>За зростанням id шаблону.</returns>
     public static async Task<List<SourceLink>> LoadAsync(
@@ -157,37 +157,56 @@ public static class SourceLinks
     }
 
     /// <summary>
-    /// Шаблони, документ яких читають напряму (<c>DOCVALUE</c>): з графа (формули шаблонів і методології), без графа — ребра
-    /// <c>cfg.FormulaDependency</c> виду 6 (фільтрований індекс).
+    /// Усі джерела ОДНИМ запитом і без графа: шаблони зі зв'язкою B80, шаблони ребер виду 6 і шаблони, які <c>DOCVALUE</c>
+    /// взагалі може читати (один документ на проєкт і таблиця-потік — те саме правило, що перевірка публікації, AC-20).
     /// </summary>
+    /// <remarks>
+    /// ⛔ Гарячі шляхи (хук правки, затвердження, проблеми, оцінка впливу) питають джерела раніше за будь-який вихід: граф тут
+    /// будувався б для кожного документа, зокрема не-джерела. Споживачів однаково називає граф — шаблон без споживачів нікого
+    /// не будить.
+    /// </remarks>
     /// <param name="db">Контекст.</param>
-    /// <param name="graph">Граф залежностей; <c>null</c> — ребра виду 6.</param>
     /// <param name="ct">Токен скасування.</param>
-    public static async Task<IReadOnlyCollection<int>> DirectSourcesAsync(
-        EcrDbContext db, IDependencyGraphProvider? graph, CancellationToken ct)
+    /// <returns>За зростанням id шаблону.</returns>
+    public static async Task<List<SourceLink>> LoadAsync(EcrDbContext db, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        if (graph is not null)
-        {
-            return [.. (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies
-                .Where(d => d.Direct)
-                .Select(d => d.SourceTemplateId)
-                .Distinct()];
-        }
-
-        return await db.FormulaDependencies.AsNoTracking()
-            .Where(d => d.SourceTemplateId != null)
-            .Select(d => d.SourceTemplateId!.Value)
-            .Distinct()
+        var streams = Hse400CompositionMapping.Streams.ToList();
+        var rows = await (
+                from t in db.Templates.AsNoTracking()
+                where db.DocumentSourceBindings.Any(b => b.SourceTemplateId == t.Id)
+                      || db.FormulaDependencies.Any(d => d.SourceTemplateId == t.Id)
+                      || (t.SingleDocumentPerProject
+                          && (from v in db.TemplateVersions
+                              where v.TemplateId == t.Id
+                              join s in db.SheetDefs on v.Id equals s.TemplateVersionId
+                              where !s.IsDeleted
+                              join d in db.TableDefs on s.Id equals d.SheetDefId
+                              where !d.IsDeleted && streams.Contains(d.Code)
+                              select d.Id).Any())
+                join b in db.DocumentSourceBindings.AsNoTracking() on t.Id equals b.SourceTemplateId into bs
+                from b in bs.DefaultIfEmpty()
+                orderby t.Id, b.Id
+                select new
+                {
+                    t.Id, t.Code, t.SourceState, t.SourcePolicy, t.SourceRecalculateDependents,
+                    Binding = b == null ? null : new
+                    {
+                        b.Id, b.Code, b.RegistryDefId, b.SourceState, b.Policy, b.RecalculateDependents, b.ReadFromDocument, b.UpdatedAt,
+                    },
+                })
             .ToListAsync(ct).ConfigureAwait(false);
-    }
 
-    /// <summary>Джерела зі зв'язкою і з прямим посиланням за графом (<see cref="DirectSourcesAsync"/>).</summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="graph">Граф залежностей; <c>null</c> — ребра виду 6.</param>
-    /// <param name="ct">Токен скасування.</param>
-    public static async Task<List<SourceLink>> LoadAsync(EcrDbContext db, IDependencyGraphProvider? graph, CancellationToken ct)
-        => await LoadAsync(db, await DirectSourcesAsync(db, graph, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        return [.. rows
+            .GroupBy(r => r.Id)
+            .Select(g => g.First())
+            .OrderBy(r => r.Id)
+            .Select(r => r.Binding is { } b
+                ? new SourceLink(
+                    r.Id, r.Code, b.SourceState, b.Policy, b.RecalculateDependents, b.ReadFromDocument, b.Id, b.RegistryDefId, b.Code,
+                    b.UpdatedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null)
+                : new SourceLink(r.Id, r.Code, r.SourceState, r.SourcePolicy, r.SourceRecalculateDependents, ReadFromDocument: true))];
+    }
 
     /// <summary>
     /// Таблиці джерела: таблиці шаблону-джерела (усі версії), чий код — потік складу HSE400 (те саме відображення, що в

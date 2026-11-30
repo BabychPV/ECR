@@ -143,15 +143,7 @@ public sealed class DependencyGraphProvider(
     {
         var diagnostics = new List<DependencyGraphDiagnostic>();
 
-        var inUse = await (
-                from document in db.Documents.AsNoTracking()
-                join period in db.Periods.AsNoTracking() on document.ProjectId equals period.ProjectId
-                where period.State != PeriodState.Closed
-                select document.TemplateId == null
-                    ? EcrDbContext.VersionOf(document.ProjectId, period.PeriodKeyValue)
-                    : EcrDbContext.TemplateVersionOf(document.ProjectId, document.TemplateId.Value, period.PeriodKeyValue))
-            .Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
+        var inUse = await InUseVersionsAsync(db, ct).ConfigureAwait(false);
         var versions = await db.TemplateVersions.AsNoTracking()
             .Where(v => v.Status == TemplateVersionStatus.Published || inUse.Contains(v.Id))
             .Select(v => new { v.Id, v.TemplateId })
@@ -261,6 +253,71 @@ public sealed class DependencyGraphProvider(
             TemplateDocumentReads = templateDocumentReads,
             MethodologyDocumentReads = methodologyDocumentReads,
         };
+    }
+
+    /// <summary>
+    /// Версії шаблонів, що діють хоч за одним незакритим періодом проєктів із документами (правило <c>doc.fn_VersionOf</c> /
+    /// <c>doc.fn_TemplateVersionOf</c>), — множинами: кроки шкали проєкту перетинаються з незакритими періодами в пам'яті.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Доти запит обчислював функцію на КОЖНУ пару «документ × період» і брав DISTINCT: 1 540 документів × 13 211 періодів —
+    /// 2,2 с CPU (22,8 с під навантаженням). Тепер — п'ять вибірок без функцій; рівність наборів —
+    /// <c>DependencyGraphInUseVersionsTests</c>.
+    /// </remarks>
+    internal static async Task<List<int>> InUseVersionsAsync(EcrDbContext db, CancellationToken ct)
+    {
+        var open = (await db.Periods.AsNoTracking()
+                .Where(p => p.State != PeriodState.Closed)
+                .Select(p => new { p.ProjectId, p.PeriodKeyValue })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(p => p.ProjectId, p => p.PeriodKeyValue);
+        var pairs = await db.Documents.AsNoTracking()
+            .GroupBy(d => new { d.ProjectId, d.TemplateId })
+            .Select(g => new { g.Key.ProjectId, g.Key.TemplateId })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var main = await (
+                from project in db.Projects.AsNoTracking()
+                join version in db.TemplateVersions.AsNoTracking() on project.TemplateVersionId equals version.Id
+                select new { project.Id, VersionId = version.Id, version.TemplateId })
+            .ToDictionaryAsync(x => x.Id, ct).ConfigureAwait(false);
+        var steps = (await db.ProjectTemplateVersions.AsNoTracking()
+                .Select(s => new { s.ProjectId, s.TemplateId, s.FromPeriodKey, s.TemplateVersionId })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(s => (s.ProjectId, s.TemplateId));
+        var current = await db.ProjectTemplates.AsNoTracking()
+            .Select(t => new { t.ProjectId, t.TemplateId, t.CurrentTemplateVersionId })
+            .ToDictionaryAsync(t => (t.ProjectId, t.TemplateId), t => t.CurrentTemplateVersionId, ct).ConfigureAwait(false);
+
+        var result = new HashSet<int>();
+        foreach (var pair in pairs.Where(p => open.Contains(p.ProjectId)))
+        {
+            var own = main.GetValueOrDefault(pair.ProjectId);
+            if ((pair.TemplateId ?? own?.TemplateId) is not { } template)
+            {
+                continue;
+            }
+
+            var key = (pair.ProjectId, template);
+            var timeline = steps[key].OrderBy(s => s.FromPeriodKey).ToList();
+            if (timeline.Count > 0)
+            {
+                // Крок діє від свого першого періоду до наступного кроку; найперший — і для періодів до нього.
+                foreach (var period in open[pair.ProjectId])
+                {
+                    result.Add((timeline.FindLast(s => s.FromPeriodKey <= period) ?? timeline[0]).TemplateVersionId);
+                }
+            }
+            else if (current.TryGetValue(key, out var version))
+            {
+                result.Add(version);
+            }
+            else if (own is not null && own.TemplateId == template)
+            {
+                result.Add(own.VersionId);
+            }
+        }
+
+        return [.. result];
     }
 
     /// <summary>

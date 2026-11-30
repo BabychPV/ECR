@@ -22,7 +22,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <remarks>
 /// <para>
 /// Світ: документ-джерело (шаблон S) і два споживачі з <c>DOCVALUE('S', …)</c> у різних проєктах; документ-джерело
-/// переноситься в проєкт першого споживача (той самий проєкт). Графу джерел — справжній (AST-запасний шлях).
+/// переноситься в проєкт першого споживача (той самий проєкт). Граф — справжній (AST-запасний шлях).
 /// </para>
 /// <para>
 /// Мутації (локально, build OK): у хуку не брати прямі джерела (<c>SourceLinks.LoadAsync</c> лише зі зв'язками) →
@@ -121,6 +121,10 @@ public sealed class SourceDirectReferenceCascadeTests(SqlServerFixture sql) : Db
 
             await db.SaveChangesAsync();
 
+            // Шаблон-джерело, як його бачить DOCVALUE: один документ на проєкт і таблиця-потік.
+            await db.Templates.Where(x => x.Id == source.TemplateId).ExecuteUpdateAsync(x => x.SetProperty(y => y.SingleDocumentPerProject, true));
+            await db.TableDefs.Where(x => x.Id == source.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(y => y.Code, "FG_Internal"));
+
             // Документ-джерело — у проєкті першого споживача (той самий проєкт).
             await db.Documents.Where(d => d.Id == source.DocumentId)
                 .ExecuteUpdateAsync(x => x.SetProperty(d => d.ProjectId, own.ProjectId));
@@ -132,7 +136,7 @@ public sealed class SourceDirectReferenceCascadeTests(SqlServerFixture sql) : Db
     private async Task RunHookAsync(TestDocument document, int[] months)
     {
         await using var host = NewHost();
-        await new SourceDocumentChangeHook(host.Db, Scheduler(host), graph: SourceDependencyWorld.Graph(host.Db))
+        await new SourceDocumentChangeHook(host.Db, Scheduler(host))
             .OnSucceededAsync(
                 new Dictionary<long, int[]> { [document.DocumentId] = [.. months.Select(SourceDependencyWorld.Period)] },
                 0,

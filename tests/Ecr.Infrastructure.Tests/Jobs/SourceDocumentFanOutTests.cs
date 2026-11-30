@@ -262,9 +262,10 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
 
     private async Task RunQueuedParentAsync(int bindingId)
     {
-        var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(bindingId, SourceDependencyWorld.Year, Month)}";
+        // ✎ hse400-direct-ref P2: ціль несе проєкт документа-джерела (-p{id}).
+        var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(bindingId, SourceDependencyWorld.Year, Month)}-p";
         await using var host = NewHost();
-        var row = await host.Db.JobProgresses.AsNoTracking().SingleAsync(p => p.TargetKey == target && p.State == "Queued");
+        var row = await host.Db.JobProgresses.AsNoTracking().SingleAsync(p => p.TargetKey!.StartsWith(target) && p.State == "Queued");
         await Job(host.Db, Scheduler(host)).ExecuteAsync(row.Payload, Substitute.For<IJobProgress>(), CancellationToken.None);
     }
 
