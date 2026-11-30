@@ -16,5 +16,6 @@
 }
 
 .ecr-grid-statusline {
-  min-height: 22px;
+  /* Висота кнопки статусу («N required cells empty») = шкала контролів: інакше поява кнопки штовхає сітку (6 px). */
+  min-height: var(--ecr-ctl-height, 28px);
 }

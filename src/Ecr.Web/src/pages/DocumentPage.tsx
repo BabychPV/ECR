@@ -1541,7 +1541,7 @@ export function DocumentPage(): JSX.Element {
                     <Stack
                       key={table.tableInstanceId}
                       gap="xs"
-                      style={{ minHeight: 'calc(70vh + 96px)' }}
+                      style={{ minHeight: 'calc(70vh + 128px)' }}
                     >
                       <Text fw={600}>{localized(table.tableNameL10n)}</Text>
                       <Skeleton height="60vh" radius="sm" />
