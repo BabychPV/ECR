@@ -83,6 +83,9 @@ public static class DependencyGraphTestKit
                 join v in db.TemplateVersions on s.TemplateVersionId equals v.Id
                 select new { v.TemplateId, VersionId = v.Id })
             .FirstAsync().ConfigureAwait(false);
+        // Проєкт із парами шаблонів: кожен його документ — документ свого шаблону (і той, що жив на версії проєкту).
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId) SELECT p.Id, v.TemplateId, v.Id FROM doc.Project AS p JOIN cfg.TemplateVersion AS v ON v.Id = p.TemplateVersionId WHERE p.Id = {projectId} AND NOT EXISTS (SELECT 1 FROM doc.ProjectTemplate AS x WHERE x.ProjectId = p.Id AND x.TemplateId = v.TemplateId); UPDATE d SET TemplateId = v.TemplateId FROM doc.Document AS d JOIN doc.Project AS p ON p.Id = d.ProjectId JOIN cfg.TemplateVersion AS v ON v.Id = p.TemplateVersionId WHERE d.ProjectId = {projectId} AND d.TemplateId IS NULL;").ConfigureAwait(false);
         await db.Database.ExecuteSqlAsync(
             $"INSERT doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId) SELECT {projectId}, {own.TemplateId}, {own.VersionId} WHERE NOT EXISTS (SELECT 1 FROM doc.ProjectTemplate WHERE ProjectId = {projectId} AND TemplateId = {own.TemplateId})").ConfigureAwait(false);
         await db.Documents.Where(d => d.Id == documentId).ExecuteUpdateAsync(x => x
