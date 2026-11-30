@@ -39,6 +39,8 @@ param(
     [Parameter(Mandatory = $true)][int]$UserId,
     [switch]$AllowLive,
     [switch]$ReversePreview,
+    # AC-24: Reverse refuses (51840) when cells were edited after the move; this knowingly accepts erasing them (needs -Reason)
+    [switch]$AcceptLoss,
     [string]$ConfirmBackup,
     [int]$BackupMaxAgeHours = 12,
     [string]$PreImageDataPath,
@@ -106,6 +108,9 @@ if ($writes) {
     if ([string]$hdr['DatabaseName'] -ine $Database) { throw "Move: the backup belongs to '$($hdr['DatabaseName'])', not '$Database'." }
     if (((Get-Date) - [datetime]$hdr['BackupFinishDate']).TotalHours -gt $BackupMaxAgeHours) { throw 'Move: the backup is older than -BackupMaxAgeHours.' }
 }
+if ($AcceptLoss -and ($Mode -ne 'Reverse' -or [string]::IsNullOrWhiteSpace($Reason) -or $Reason.Trim().Length -lt 10)) {
+    throw 'Move: -AcceptLoss is for -Mode Reverse and needs -Reason (at least 10 characters).'
+}
 if ($Mode -eq 'Apply') {
     if ([string]::IsNullOrWhiteSpace($Reason) -or $Reason.Trim().Length -lt 10) { throw 'Move: Apply needs -Reason (at least 10 characters).' }
     if ($null -eq (Invoke-MoveScalar "SELECT DB_ID(N'$preImage')") -or (Invoke-MoveScalar "SELECT DB_ID(N'$preImage')") -is [DBNull]) {
@@ -134,7 +139,8 @@ $reverseSql = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Reverse-Move.sql'
 foreach ($document in $Documents) {
     if ($Mode -eq 'Reverse') {
         $sqlMode = if ($ReversePreview) { 'Preview' } else { 'Apply' }
-        $sql = New-ReverseScript -ReverseSql $reverseSql -Mode $sqlMode -DocumentId $document -CorrelationId $CorrelationId -UserId $UserId -AllowLive:$AllowLive
+        $sql = New-ReverseScript -ReverseSql $reverseSql -Mode $sqlMode -DocumentId $document -CorrelationId $CorrelationId -UserId $UserId -AllowLive:$AllowLive `
+            -AcceptLoss:$AcceptLoss -Reason $Reason
         Save-DataSet (Invoke-MoveSql $sql) "reverse-$sqlMode-$document"
     }
     else {

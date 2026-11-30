@@ -28,6 +28,8 @@ DECLARE @RvCorrelationId nvarchar(64) = NULL;
 DECLARE @RvUserId        int          = NULL;
 DECLARE @RvAllowLive     bit          = 0;
 DECLARE @RvApplyToken    varchar(40)  = NULL;
+DECLARE @RvAcceptLoss    bit          = 0;           -- AC-24: knowingly overwrite cell changes made after the move
+DECLARE @RvReason        nvarchar(1000) = NULL;      -- AC-24: mandatory (>= 10 chars) with @RvAcceptLoss
 -- END PARAMS
 
 SET NOCOUNT ON;
@@ -41,6 +43,8 @@ IF @RvMode = 'Apply' AND DB_NAME() = N'EcrLandUi' AND @RvAllowLive = 0
     THROW 51833, 'Reverse: refusing to write into the live EcrLandUi without -AllowLive.', 1;
 IF @RvDocumentId IS NULL OR @RvUserId IS NULL OR @RvCorrelationId IS NULL
     THROW 51834, 'Reverse: @RvDocumentId, @RvUserId and @RvCorrelationId are required.', 1;
+IF @RvAcceptLoss = 1 AND LEN(LTRIM(RTRIM(ISNULL(@RvReason, N'')))) < 10
+    THROW 51841, 'Reverse: -AcceptLoss needs a reason (at least 10 characters).', 1;
 IF @RvPreImage IS NULL OR @RvPreImage NOT LIKE N'EcrMovePre[_]%' OR @RvPreImage LIKE N'%[^A-Za-z0-9_-]%' OR DB_ID(@RvPreImage) IS NULL
     THROW 51835, 'Reverse: pre-image database not found.', 1;
 
@@ -113,6 +117,27 @@ BEGIN
     SET @RvMsg = CONCAT(N'Reverse refused: approvals, locks, assignments, permit parts, discussions, source links or row windows of the document changed since the pre-image (',
                         @SidePre, N' -> ', @SideNow, N'). Decide by hand or RESTORE (separate human word).');
     THROW 51839, @RvMsg, 1;
+END;
+
+-- AC-24 (review R3 MED 3): cell edits made AFTER the move (W-5..W-7 run with the API up) are not in the pre-image and
+-- Reverse would silently wipe them. Refuse unless the caller knowingly accepts the loss. Not counted: the move's own
+-- rows (its CorrelationId) and recalculation output (Origin = Recalculation, incl. the W-5 recalculation).
+DECLARE @RvMovedAt datetime2(3) = (SELECT MAX(e.ChangedAt) FROM aud.SecurityEvent e
+    WHERE e.EventType = N'DocumentMovedToProject' AND e.CorrelationId = @RvCorrelationId
+      AND TRY_CONVERT(bigint, JSON_VALUE(e.DetailsJson, '$.documentId')) = @RvDocumentId);
+DECLARE @RvLostChanges int = 0, @RvLostCells int = 0, @RvLostFrom datetime2(3), @RvLostTo datetime2(3);
+IF @RvMovedAt IS NOT NULL
+    SELECT @RvLostChanges = COUNT(*), @RvLostCells = COUNT(DISTINCT CONCAT(c.PeriodKey, N'/', c.TableRowId, N'/', c.ColumnDefId)),
+           @RvLostFrom = MIN(c.ChangedAt), @RvLostTo = MAX(c.ChangedAt)
+    FROM aud.CellChange c
+    WHERE c.DocumentId = @RvDocumentId AND c.ChangedAt >= @RvMovedAt
+      AND ISNULL(c.CorrelationId, N'') <> @RvCorrelationId AND c.Origin <> N'Recalculation';
+IF @RvLostChanges > 0 AND @RvAcceptLoss = 0
+BEGIN
+    SET @RvMsg = CONCAT(N'Reverse refused: ', @RvLostChanges, N' cell change(s) in ', @RvLostCells, N' cell(s) were made after the move (',
+                        CONVERT(nvarchar(30), @RvLostFrom, 121), N' .. ', CONVERT(nvarchar(30), @RvLostTo, 121),
+                        N' UTC) outside the move and the recalculation; Reverse would erase them. Review aud.CellChange or pass -AcceptLoss -Reason.');
+    THROW 51840, @RvMsg, 1;
 END;
 
 -- 1. formula errors of the document (re-inserted from the pre-image in step 5)
@@ -233,7 +258,10 @@ INSERT aud.SecurityEvent (ChangedAt, EventType, TargetUserId, TargetRoleId, Deta
 SELECT CONVERT(datetime2(3), SYSUTCDATETIME()), N'DocumentMoveReversed', NULL, NULL,
        (SELECT documentId = @RvDocumentId, toProjectId = @RvProject, preImage = @RvPreImage, deletedRuns = @RvDeletedRuns,
                restoredRuns = @RvRestoredRuns, deletedInstances = @RvDeletedInstances, deletedRows = @RvDeletedRows,
-               deletedReopens = @RvDeletedReopens, correlationId = @RvCorrelationId FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+               deletedReopens = @RvDeletedReopens, correlationId = @RvCorrelationId,
+               acceptLoss = @RvAcceptLoss, acceptLossReason = CASE WHEN @RvAcceptLoss = 1 THEN @RvReason END,
+               lostCellChanges = @RvLostChanges, lostCells = @RvLostCells, lostFrom = @RvLostFrom, lostTo = @RvLostTo
+               FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
        @RvUserId, @RvCorrelationId;
 
 SELECT ReverseReport = @RvMode, DocumentId = @RvDocumentId, ProjectId = @RvProject, TemplateId = @RvTemplate,

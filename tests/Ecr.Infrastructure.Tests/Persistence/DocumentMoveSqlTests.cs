@@ -285,6 +285,122 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Reverse_відмовляє_коли_після_перенесення_є_правки_комірок_поза_перенесенням_і_дозволяє_з_AcceptLoss()
+    {
+        // AC-24 (огляд R3 MED 3): W-5 відкриває січень–вересень при піднятому API — правка людини після Apply не в pre-image.
+        var w = await ArrangeAsync();
+        var preImage = $"EcrMovePre_{w.Correlation}";
+        try
+        {
+            await PreImageAsync(w);
+            await MoveAsync(w, "Apply");
+
+            // Правка людини (UserEdit) і запис перерахунку (Recalculation, W-5): рахується лише перша.
+            await ExecAsync($"""
+                INSERT aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit, CorrelationId, IsOutOfWindow, IsOverwrite)
+                VALUES (SYSUTCDATETIME(), 202603, {w.DocumentId}, {w.Rows[0]}, N'R1', {w.MonthColumns[2]}, N'1', N'2', 1, N'UserEdit', 0, N'edit-after-move', 0, 0),
+                       (SYSUTCDATETIME(), 202603, {w.DocumentId}, {w.Rows[0]}, N'R1', {w.MonthColumns[2]}, N'2', N'3', 1, N'Recalculation', 0, N'w5-recalc', 0, 0);
+                """);
+
+            var refused = await Assert.ThrowsAsync<SqlException>(async () => await RunAsync(await ComposeAsync("Reverse", w)));
+            Assert.Equal(51840, refused.Number);
+            Assert.Contains("1 cell change(s) in 1 cell(s)", refused.Message, StringComparison.Ordinal);
+            Assert.Contains(" UTC", refused.Message, StringComparison.Ordinal);
+            Assert.Equal(w.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+
+            // Свідома згода без причини — відмова; з причиною — Reverse іде й лишає слід в аудиті.
+            Assert.Equal(51841, (await Assert.ThrowsAsync<SqlException>(async () =>
+                await RunAsync(await ComposeAsync("Reverse", w, reverseReason: "short")))).Number);
+            Assert.Equal(w.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+
+            var reverse = (await RunAsync(await ComposeAsync("Reverse", w, reverseReason: "b14 test: accept loss of one edit"))).Tables[^1].Rows[0];
+            Assert.Equal("Apply", reverse["ReverseReport"]);
+            Assert.Equal(w.SourceProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+            Assert.Equal(1, await ScalarAsync(
+                $"SELECT COUNT(*) FROM aud.SecurityEvent WHERE EventType = N'DocumentMoveReversed' AND CorrelationId = N'{w.Correlation}' "
+                + "AND JSON_VALUE(DetailsJson, '$.acceptLoss') = N'true' AND JSON_VALUE(DetailsJson, '$.lostCellChanges') = N'1' "
+                + "AND JSON_VALUE(DetailsJson, '$.acceptLossReason') = N'b14 test: accept loss of one edit'"));
+        }
+        finally
+        {
+            await ExecAsync($"IF DB_ID(N'{preImage}') IS NOT NULL BEGIN ALTER DATABASE [{preImage}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{preImage}]; END", master: true);
+        }
+    }
+
+    [Fact]
+    public async Task Ліміт_документів_шаблону_NULL_вимикає_і_документ_на_проєкт_а_значення_діє()
+    {
+        // AC-25 (огляд LOW 4, Move-Document.sql T3-4): коли колонка cfg.Template.MaxDocumentsPerProject уже є, вона заміняє
+        // булевий SingleDocumentPerProject. NULL = «без ліміту» (AC-5: ліміт вмикає access-owner 3b ПІСЛЯ перенесення) —
+        // перенесення в проєкт, де вже є документ цього шаблону, дозволене; значення 1 — відмова documentLimit.
+        var addedColumn = await ScalarAsync("SELECT CASE WHEN COL_LENGTH(N'cfg.Template', N'MaxDocumentsPerProject') IS NULL THEN 1 ELSE 0 END") == 1;
+        if (addedColumn)
+        {
+            await ExecAsync("ALTER TABLE cfg.Template ADD MaxDocumentsPerProject int NULL;");
+        }
+
+        try
+        {
+            var open = await ArrangeAsync();
+            await BreakAsync(open, "singleDocument");   // у цілі вже є документ шаблону, SingleDocumentPerProject = 1
+            await ExecAsync($"UPDATE cfg.Template SET MaxDocumentsPerProject = NULL WHERE Id = {open.TemplateId};");
+
+            var report = Report(await MoveAsync(open, "Apply"));
+
+            Assert.Equal(1, Int(report, "RunsRekeyed"));
+            Assert.Equal(open.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {open.DocumentId}"));
+
+            var limited = await ArrangeAsync();
+            await BreakAsync(limited, "singleDocument");
+            await ExecAsync($"UPDATE cfg.Template SET MaxDocumentsPerProject = 1 WHERE Id = {limited.TemplateId};");
+
+            var error = await Assert.ThrowsAsync<SqlException>(() => MoveAsync(limited, "Apply"));
+            Assert.Equal(51810, error.Number);
+            Assert.Contains("documentLimit", error.Message, StringComparison.Ordinal);
+            Assert.Equal(limited.SourceProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {limited.DocumentId}"));
+        }
+        finally
+        {
+            if (addedColumn)
+            {
+                await ExecAsync("ALTER TABLE cfg.Template DROP COLUMN MaxDocumentsPerProject;");
+            }
+            else
+            {
+                await ExecAsync("UPDATE cfg.Template SET MaxDocumentsPerProject = NULL;");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Не_SysAdmin_отримує_51817_і_нічого_не_змінюється()
+    {
+        // AC-26 (огляд LOW 5, огляд M-5): SQL перевіряє роль SystemAdministrator сам, а не лише обгортка.
+        var w = await ArrangeAsync();
+        await PreImageAsync(w);
+        int plainUser;
+        await using (var db = Db())
+        {
+            var name = $"mv_{Guid.NewGuid():N}"[..20];
+            var user = new Ecr.Domain.Entities.Security.User(name, name, AuthProvider.Local);
+            user.SetPassword("not-a-real-hash");   // CK_User_Provider: локальному — хеш
+            db.Users.Add(user);
+            await db.SaveChangesAsync();
+            plainUser = user.Id;
+        }
+
+        var before = await StateAsync(w);
+        foreach (var mode in new[] { "Preview", "Apply" })
+        {
+            var error = await Assert.ThrowsAsync<SqlException>(() => MoveAsync(w, mode, userId: plainUser));
+            Assert.Equal(51817, error.Number);
+        }
+
+        Assert.Equal(before, await StateAsync(w));
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM aud.SecurityEvent WHERE CorrelationId = N'{w.Correlation}'"));
+    }
+
+    [Fact]
     public async Task Документ_екземпляр_на_період_переноситься_без_зміни_комірок()
     {
         // HSE401 93: таблиця «екземпляр на період», усі дані в 202601 — переноситься лише ключ проєкту і прогони.
@@ -625,7 +741,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
 
     // ─────────────────────────────── запуск ───────────────────────────────
 
-    private async Task<DataSet> MoveAsync(World w, string mode, string? target = null, string reason = "b14 test: one project (human 25.11)", int lockTimeoutMs = 60000)
+    private async Task<DataSet> MoveAsync(World w, string mode, string? target = null, string reason = "b14 test: one project (human 25.11)", int lockTimeoutMs = 60000, int userId = 1)
     {
         // Apply переносить лише стан pre-image (огляд M-1): бокова база — раз на світ тесту.
         if (mode == "Apply" && !_preImages.Contains($"EcrMovePre_{w.Correlation}"))
@@ -633,7 +749,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             await PreImageAsync(w);
         }
 
-        return await RunAsync(await ComposeAsync(mode, w, target, reason, lockTimeoutMs));
+        return await RunAsync(await ComposeAsync(mode, w, target, reason, lockTimeoutMs, userId));
     }
 
     private async Task<DataSet> PreImageAsync(World w)
@@ -643,17 +759,18 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     }
 
     /// <summary>Текст скрипта — з <c>DocumentMove.Lib.ps1</c> (те саме складання, що й у <c>Move-Document.ps1</c>).</summary>
-    private static async Task<string> ComposeAsync(string mode, World w, string? target = null, string reason = "b14 test: one project (human 25.11)", int lockTimeoutMs = 60000)
+    private static async Task<string> ComposeAsync(string mode, World w, string? target = null, string reason = "b14 test: one project (human 25.11)", int lockTimeoutMs = 60000, int userId = 1, string? reverseReason = null)
     {
-        var dir = Directory.CreateTempSubdirectory("ecr-move-");
+        var dir =Directory.CreateTempSubdirectory("ecr-move-");
         try
         {
             var output = Path.Combine(dir.FullName, "script.sql");
             var call = mode switch
             {
                 "PreImage" => $"New-PreImageScript ([IO.File]::ReadAllText('{ToolPath("Export-PreImage.sql")}')) '{w.Correlation}' @({w.DocumentId}) $null",
-                "Reverse" or "ReversePreview" => $"New-ReverseScript -ReverseSql ([IO.File]::ReadAllText('{ToolPath("Reverse-Move.sql")}')) -Mode {(mode == "Reverse" ? "Apply" : "Preview")} -DocumentId {w.DocumentId} -CorrelationId '{w.Correlation}' -UserId 1",
-                _ => $"New-MoveScript -MoveSql ([IO.File]::ReadAllText('{ToolPath("Move-Document.sql")}')) -Q17Sql ([IO.File]::ReadAllText('{Q17Path()}')) -Mode {mode} -DocumentId {w.DocumentId} -TargetProjectCode '{target ?? w.TargetCode}' -CorrelationId '{w.Correlation}' -Reason '{reason}' -UserId 1 -LockTimeoutMs {lockTimeoutMs}{(mode == "Apply" ? $" -PreImage 'EcrMovePre_{w.Correlation}'" : string.Empty)}",
+                "Reverse" or "ReversePreview" => $"New-ReverseScript -ReverseSql ([IO.File]::ReadAllText('{ToolPath("Reverse-Move.sql")}')) -Mode {(mode == "Reverse" ? "Apply" : "Preview")} -DocumentId {w.DocumentId} -CorrelationId '{w.Correlation}' -UserId {userId}"
+                    + (reverseReason is null ? string.Empty : $" -AcceptLoss -Reason '{reverseReason}'"),
+                _ => $"New-MoveScript -MoveSql ([IO.File]::ReadAllText('{ToolPath("Move-Document.sql")}')) -Q17Sql ([IO.File]::ReadAllText('{Q17Path()}')) -Mode {mode} -DocumentId {w.DocumentId} -TargetProjectCode '{target ?? w.TargetCode}' -CorrelationId '{w.Correlation}' -Reason '{reason}' -UserId {userId} -LockTimeoutMs {lockTimeoutMs}{(mode == "Apply" ? $" -PreImage 'EcrMovePre_{w.Correlation}'" : string.Empty)}",
             };
             var script = Path.Combine(dir.FullName, "compose.ps1");
             await File.WriteAllTextAsync(script, $". '{ToolPath("DocumentMove.Lib.ps1")}'\n[IO.File]::WriteAllText('{output}', ({call}))\n");
