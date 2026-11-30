@@ -862,7 +862,8 @@ export function DocumentPage(): JSX.Element {
     documentId,
     document: summary.data,
     sheetCodes: sheets.map((s) => s.code),
-    allowed: can(session.data, DeleteDocumentPermission),
+    // ✎ P-1129-ACCESS (AC-6): право — рішення сервера на картці (власник видаляє власну чернетку без `Document.Delete`).
+    allowed: summary.data?.canDelete ?? can(session.data, DeleteDocumentPermission),
   });
   // ✎ 29.11 (document-purge): «Delete document with data…» — адміністратор, документ будь-якого стану.
   const purgeAction = usePurgeDocumentAction({

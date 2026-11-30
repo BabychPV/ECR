@@ -111,7 +111,7 @@ export function deleteEditorSet(id: number): Promise<void> {
 }
 
 /** Порожня відповідь: немає передач або сервер ще не вміє їх віддавати. */
-const NoAssignments: MyEditAssignmentsView = { assignedToMe: [], awaitingMyValidation: [] };
+const NoAssignments: MyEditAssignmentsView = { assignedToMe: [], awaitingMyValidation: [], sentByMe: [] };
 
 /**
  * «Мої» передачі всіх документів: `{assignedToMe, awaitingMyValidation}` - єдина форма для «My tasks» (5c) і смуги
@@ -126,7 +126,11 @@ export async function getMyEditAssignments(): Promise<MyEditAssignmentsView> {
     // 204/пусте тіло дає `null`: звертання `dto.assignedToMe` кидало б TypeError замість порожнього стану.
     const dto = await apiFetch<MyEditAssignmentsView | null>('/api/v1/me/edit-assignments');
 
-    return { assignedToMe: dto?.assignedToMe ?? [], awaitingMyValidation: dto?.awaitingMyValidation ?? [] };
+    return {
+      assignedToMe: dto?.assignedToMe ?? [],
+      awaitingMyValidation: dto?.awaitingMyValidation ?? [],
+      sentByMe: dto?.sentByMe ?? [],
+    };
   } catch (error) {
     if (error instanceof EcrApiError && (error.problem.status === 404 || error.problem.status === 403)) return NoAssignments;
 
@@ -155,6 +159,27 @@ export function useMyEditAssignments(opened = false): UseQueryResult<MyEditAssig
 export function fillEditAssignment(documentId: number, id: number): Promise<EditAssignment> {
   return apiFetch<EditAssignment>(`/api/v1/documents/${String(documentId)}/edit-assignments/${String(id)}/fill`, {
     method: 'POST',
+  });
+}
+
+/** ✎ P-1129-ACCESS (AC-9) `POST …/{id}/recall`: відкликати надіслане власникові — лише сам виконавець, до погодження. */
+export function recallEditAssignment(documentId: number, id: number): Promise<EditAssignment> {
+  return apiFetch<EditAssignment>(`/api/v1/documents/${String(documentId)}/edit-assignments/${String(id)}/recall`, {
+    method: 'POST',
+  });
+}
+
+/** «Відкликати»: ті самі перечитування, що й після «Заповнено» (комірки знову відкриті). */
+export function useRecallEditAssignment(documentId: number, periodKey: number) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    meta: { handled: true },
+    mutationFn: (assignmentId: number) => recallEditAssignment(documentId, assignmentId),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.editAssignments.mine() });
+      await invalidateSlices(queryClient, { documentId, periodKey });
+    },
   });
 }
 

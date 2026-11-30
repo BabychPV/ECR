@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { Checkbox, Select, Stack, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { apiFetch } from '@/api/client';
+import { apiFetch, EcrApiError } from '@/api/client';
 import type { components } from '@/api/schema';
 import type { CreateDocumentRequest, DocumentIdResponse } from '@/api/types';
 import { projectsQuery } from '@/features/projects/allProjects';
@@ -270,7 +270,8 @@ export function CreateDocumentModal({
    * Рахунок — `documentCount` шаблону проєкту (рахує й невидимі людині документи, як і сервер); невидимий документ —
    * окремий текст без ключа (номер чужого документа не розкривається, як і в деталях 4092).
    */
-  const singleBlocked = templateRow !== null && templateRow.singleDocumentPerProject && templateRow.documentCount > 0;
+  const limit = templateRow === null ? null : (templateRow.maxDocumentsPerProject ?? (templateRow.singleDocumentPerProject ? 1 : null));
+  const singleBlocked = templateRow !== null && limit !== null && templateRow.documentCount >= limit;
 
   const hiddenSingleBanner =
     singleBlocked && firstExisting === null && existing.isSuccess ? (
@@ -290,7 +291,9 @@ export function CreateDocumentModal({
         title={t('documents.createExistsTitle')}
         text={
           singleBlocked
-            ? t('documents.createExistsSingleText', { key: firstExisting.businessKey })
+            ? limit === 1
+              ? t('documents.createExistsSingleText', { key: firstExisting.businessKey })
+              : t('documents.createLimitText', { limit: limit ?? 0, key: firstExisting.businessKey })
             : t('documents.createExistsText', { key: firstExisting.businessKey })
         }
         actions={[
@@ -459,6 +462,10 @@ export function CreateDocumentModal({
 
   const included = available.filter((sheet) => sheets.includes(sheet.id));
 
+  // ✎ P-1129-ACCESS (AC-7): сервер відмовив за лімітом — наявні документи, які людина бачить, відкриваються звідси. Читач
+  // режиму власника чужих не бачить і не рахує, тож `singleBlocked` його не спиняє: остаточне слово — сервера.
+  const limitLinks = limitRefusalDocuments(create.error);
+
   return (
     <>
     <Wizard<NoData>
@@ -470,6 +477,19 @@ export function CreateDocumentModal({
       applyLabel={t('documents.createApply')}
       isApplying={create.isPending || created}
       summary={() => (
+        <Stack gap="xs">
+        {limitLinks !== null && (
+          <Banner
+            tone="warning"
+            testId="create-limit-refused"
+            title={t('documents.createLimitTitle')}
+            text={limitLinks.length === 0 ? t('documents.createLimitHidden') : t('documents.createLimitOpen')}
+            actions={limitLinks.map((id) => ({
+              label: t('documents.createLimitOpenOne', { id }),
+              onClick: () => void openExisting(id),
+            }))}
+          />
+        )}
         <KeyValue
           items={[
             { label: t('documents.project'), value: projectCode },
@@ -494,6 +514,7 @@ export function CreateDocumentModal({
             { label: t('documents.name'), value: hasAnyText(name) ? localized({ values: name }) : null },
           ]}
         />
+        </Stack>
       )}
       // ✎ Pass2 п. 4 / ✎ B74: підсумок перед створенням теж каже, що документ ОБРАНОГО шаблону в проєкті вже є.
       reviewText={
@@ -557,4 +578,17 @@ export function CreateDocumentModal({
     />
     </>
   );
+}
+
+/**
+ * Документи з відмови за лімітом шаблону (`409 ECR-DOC-4092`): `existingDocumentIds` (ліміт > 1) або `existingDocumentId`
+ * (один на проєкт, B151) — сервер називає лише видимі людині. `null` — це не відмова за лімітом.
+ */
+export function limitRefusalDocuments(error: unknown): readonly number[] | null {
+  if (!(error instanceof EcrApiError) || error.problem.errorCode !== 'ECR-DOC-4092') return null;
+  const details = error.problem.extensions2 ?? {};
+  const many = details['existingDocumentIds'];
+  const ids = Array.isArray(many) ? many : [details['existingDocumentId']];
+
+  return ids.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0);
 }

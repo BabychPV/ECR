@@ -85,7 +85,7 @@ export function jsonResponse(body: unknown, status = 200): Response {
 export function mockServer(sent: Sent[], options: ServerOptions = {}): void {
   const list: EditAssignmentsList = options.list ?? {
     ownerDisplayName: 'Owner Olena',
-    canManage: true,
+    canManage: true, canReview: true, canTransferOwner: true,
     assignments: [January, February],
   };
 

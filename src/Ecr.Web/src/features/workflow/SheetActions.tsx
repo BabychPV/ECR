@@ -53,6 +53,7 @@ import { isAllowed, type WorkflowAction } from './transitions';
 import { clearDecisionTarget, pickDecisionMonth, publishDecisionView, useDecisionPicks, type DecisionKind } from './decisionTarget';
 import { editsDeferToServer, isEditable } from './sheetEditability';
 import { GrantOrder, meetsGrant, type GrantLevelName } from './grantLevels';
+import { roleGrantsApply } from '@/features/documents/projectGrant';
 import { t } from '@/shared/i18n';
 import { formatPeriodKey } from '@/shared/format';
 import { DisabledReason } from '@/features/common/DisabledReason';
@@ -1320,7 +1321,9 @@ export function useSheetActions({
     periodKey,
   ]);
 
-  const grant = effectiveGrant(me, summary?.projectId ?? null, sheetDefId);
+  // ✎ P-1129-ACCESS: режим власника — роль у ЧУЖОМУ документі прав не дає (`myAccess` картки — рішення сервера).
+  const grant =
+    summary !== undefined && !roleGrantsApply(summary) ? 'None' : effectiveGrant(me, summary?.projectId ?? null, sheetDefId);
 
   /**
    * ✎ B139 (B75): версія шаблону «без подання й затвердження» (`DocumentSummary.workflowMode = 'None'`) — подання,
@@ -1350,7 +1353,12 @@ export function useSheetActions({
   const mayWorkflow = (action: 'submit' | 'approve' | 'reject'): boolean =>
     me !== undefined &&
     !me.isSimulation &&
-    meetsGrant(grant, action === 'submit' ? 'Write' : RequiredGrant[action]);
+    // ✎ P-1129-ACCESS: режим власника — затверджує власник чи суперкористувач, без порога Approve й маршруту; заборона
+    // аркуша (Deny) сильніша й тут.
+    (action !== 'submit' && summary?.documentAccessMode === 'OwnerScoped'
+      ? summary.canApproveSheets === true &&
+        ![`Project:${String(summary.projectId)}`, `Sheet:${String(sheetDefId)}`].some((scope) => (me.denies ?? []).includes(scope))
+      : meetsGrant(grant, action === 'submit' ? 'Write' : RequiredGrant[action]));
 
   // ⛔ `F-18`: архівний проєкт, закритий чи ще не відкритий період — подання й
   // перерахунок сервер однаково відхилить. Кнопка, яка гарантовано дасть

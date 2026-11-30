@@ -3,7 +3,7 @@ import { Menu, Stack, Text } from '@mantine/core';
 import type { DocumentSummary } from '@/api/types';
 import { can, useSession, type MeDto } from '@/shared/session/useSession';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
-import { hasProjectGrant } from './projectGrant';
+import { hasProjectGrant, roleGrantsApply } from './projectGrant';
 import { t } from '@/shared/i18n';
 import { ChangeDocumentKeyPermission } from './api';
 
@@ -125,6 +125,8 @@ export function useBusinessKeyChangeAction({
   const allowed =
     can(me, ChangeDocumentKeyPermission)
     && document !== undefined
+    // P-1129-ACCESS: у режимі власника роль діє лише у власному документі чи з ViewAll (рішення сервера на картці).
+    && roleGrantsApply(document)
     && hasProjectWriteGrant(me, document.projectId);
 
   const locked = document !== undefined && hasLockedSheet(document.sheetStates);

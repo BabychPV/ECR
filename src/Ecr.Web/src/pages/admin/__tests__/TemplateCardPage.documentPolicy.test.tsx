@@ -9,13 +9,11 @@ import { TemplateCardPage } from '@/pages/admin/TemplateCardPage';
 import { testTheme } from '@/test/render';
 
 /**
- * B151: картка шаблону показує правило «документів на проєкт» і перемикає його дією з «More»
- * (`PUT …/document-policy`). Відмова `409 ECR-TMPL-0409` (дублікати) — тост, картка лишається з «кілька».
- * Тест 409 — мутація `onError: showApiError` → `onError: () => {}` дає червоний (тосту немає).
+ * B151 / P-1129-ACCESS (AC-7): картка шаблону показує ліміт документів на проєкт і задає його числом з «More»
+ * (`PUT …/document-policy`). Відмова `409 ECR-TMPL-0409` — тост, картка лишається як була.
  *
- * ⛔ Мутації: прибрати рядок `templates.documentsPerProject` з `KeyValue` → червоний перший тест; поміняти
- * місцями `mutate(true)` / `mutate(false)` → червоний другий (тіло запиту); `onSuccess` без `applyCard` → картка не
- * оновлюється, червоний другий (рядок лишається «Many»).
+ * ⛔ Мутації: слати `singleDocumentPerProject` замість числа → червоний другий (тіло запиту); `'' → 0` замість `null` →
+ * червоний другий; `onError: () => {}` → червоний третій.
  *
  * ⚠ Підписи звіряються з КЛЮЧАМИ каталогу (`⟦templates.…⟧`): каталог у цьому наборі не завантажується.
  */
@@ -27,6 +25,7 @@ const Card = {
   isActive: true,
   nameL10n: { values: { en: 'HSE400' } },
   singleDocumentPerProject: false,
+  maxDocumentsPerProject: null,
 };
 
 interface Stub {
@@ -43,7 +42,7 @@ function json(body: unknown, status = 200): Response {
 
 function respond(conflict = false): Stub {
   const state: Stub = { policyBodies: [], conflict };
-  let single = false;
+  let max: number | null = null;
 
   vi.stubGlobal(
     'fetch',
@@ -81,11 +80,11 @@ function respond(conflict = false): Stub {
           );
         }
 
-        single = (JSON.parse(String(init?.body ?? '{}')) as { singleDocumentPerProject: boolean }).singleDocumentPerProject;
-        return json({ ...Card, singleDocumentPerProject: single });
+        max = (JSON.parse(String(init?.body ?? '{}')) as { maxDocumentsPerProject: number | null }).maxDocumentsPerProject;
+        return json({ ...Card, maxDocumentsPerProject: max });
       }
 
-      if (/\/api\/v1\/templates\/\d+$/.test(url)) return json({ ...Card, singleDocumentPerProject: single });
+      if (/\/api\/v1\/templates\/\d+$/.test(url)) return json({ ...Card, maxDocumentsPerProject: max });
       if (url.includes('/api/v1/languages')) return json([{ code: 'en', nameNative: 'English', isDefault: true }]);
 
       return json(null);
@@ -121,6 +120,14 @@ async function findMoreItem(name: RegExp): Promise<HTMLElement> {
   return screen.findByRole('menuitem', { name }, { timeout: SlowEnvTimeout });
 }
 
+async function setLimit(user: ReturnType<typeof userEvent.setup>, value: string): Promise<void> {
+  await user.click(await findMoreItem(/templates\.documentLimit⟧/i));
+  const field = await screen.findByLabelText(/templates\.documentLimitLabel/, {}, { timeout: SlowEnvTimeout });
+  await user.clear(field);
+  if (value !== '') await user.type(field, value);
+  await user.click(screen.getByRole('button', { name: /common\.save/ }));
+}
+
 beforeEach(() => {
   notifications.cleanQueue();
   notifications.clean();
@@ -144,34 +151,32 @@ describe('TemplateCardPage: правило «один документ на пр
   );
 
   it(
-    'дія «дозволити один документ» шле PUT з true і оновлює картку; зворотна дія шле false',
+    'ліміт числом: діалог шле PUT з maxDocumentsPerProject і картка показує число; порожнє поле — без ліміту',
     async () => {
       const state = respond();
       const user = userEvent.setup();
       show();
 
-      await user.click(await findMoreItem(/templates\.allowOneDocument/i));
-
+      await setLimit(user, '3');
       await waitFor(() => expect(state.policyBodies).toHaveLength(1), { timeout: SlowEnvTimeout });
-      expect(JSON.parse(state.policyBodies[0] ?? '{}')).toEqual({ singleDocumentPerProject: true });
-      expect(await screen.findByText(/templates\.documentsPerProjectOne/, {}, { timeout: SlowEnvTimeout })).toBeDefined();
+      expect(JSON.parse(state.policyBodies[0] ?? '{}')).toEqual({ maxDocumentsPerProject: 3 });
+      expect(await screen.findByText(/templates\.documentsPerProjectLimit/, {}, { timeout: SlowEnvTimeout })).toBeDefined();
 
-      await user.click(await findMoreItem(/templates\.allowManyDocuments/i));
-
+      await setLimit(user, '');
       await waitFor(() => expect(state.policyBodies).toHaveLength(2), { timeout: SlowEnvTimeout });
-      expect(JSON.parse(state.policyBodies[1] ?? '{}')).toEqual({ singleDocumentPerProject: false });
+      expect(JSON.parse(state.policyBodies[1] ?? '{}')).toEqual({ maxDocumentsPerProject: null });
     },
     SlowEnvTimeout,
   );
 
   it(
-    '409 ECR-TMPL-0409 (дублікати) — тост із кодом, картка лишається «кілька»',
+    '409 ECR-TMPL-0409 (документів уже більше) — тост із кодом, картка лишається «кілька»',
     async () => {
       const state = respond(true);
       const user = userEvent.setup();
       show();
 
-      await user.click(await findMoreItem(/templates\.allowOneDocument/i));
+      await setLimit(user, '1');
 
       await waitFor(() => expect(state.policyBodies).toHaveLength(1), { timeout: SlowEnvTimeout });
       // Тост несе відмову сервера (`showApiError`: подробиця, коли її можна показати, інакше назва з кодом).

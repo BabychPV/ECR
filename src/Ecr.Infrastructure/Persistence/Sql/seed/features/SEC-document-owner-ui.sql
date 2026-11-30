@@ -1,0 +1,162 @@
+-- SEC:document-owner-ui ── P-1129-ACCESS порція 5 (клієнт) ── en; ru/kz — порцією нижче ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'templates.documentLimit', N'en', N'Document limit…', 1),
+    (N'templates.documentLimitLabel', N'en', N'Documents of this template per project', 1),
+    (N'templates.documentLimitHint', N'en', N'Leave empty for no limit. The limit cannot be lower than the number of documents a project already has.', 1),
+    (N'templates.documentsPerProjectLimit', N'en', N'Up to {limit}', 1),
+    (N'documents.createLimitText', N'en', N'This project already has the maximum number of documents of this template ({limit}). Open {key} or another existing document.', 1),
+    (N'documents.createLimitTitle', N'en', N'The template limit is reached', 1),
+    (N'documents.createLimitOpen', N'en', N'Open an existing document instead:', 1),
+    (N'documents.createLimitHidden', N'en', N'The existing documents belong to other people and are not visible to you.', 1),
+    (N'documents.createLimitOpenOne', N'en', N'Open document {id}', 1),
+    (N'documents.deleteLostData', N'en', N'Other people entered data in this document. Deleting it loses their data:', 1),
+    (N'documents.deleteLostRow', N'en', N'{name}: {place} — changes: {edits}', 1),
+    (N'documents.deleteLostConfirm', N'en', N'Delete with their data', 1),
+    (N'editAssign.bar.recall', N'en', N'Recall', 1),
+    (N'myTasks.sentToOwner', N'en', N'Sent to the owner', 1),
+    (N'effectiveAccess.modeLegacy', N'en', N'Access mode of the project: by role — the level applies to every document of the project.', 1),
+    (N'effectiveAccess.modeOwnerOwnOnly', N'en', N'Access mode of the project: document owner — the level applies only to documents this person owns; other documents only through assignments.', 1),
+    (N'effectiveAccess.modeOwnerSeesAll', N'en', N'Access mode of the project: document owner — this person sees all documents (Document.ViewAll), the level applies to every document.', 1),
+    (N'effectiveAccess.modeApprovesAny', N'en', N'Approves the data of any document.', 1),
+    (N'projects.accessMode.owner', N'en', N'Document access: owner mode', 1),
+    (N'projects.accessMode.legacy', N'en', N'Document access: by role', 1),
+    (N'projects.accessMode.ownerHint', N'en', N'People see only documents they own or parts assigned to them. The owner or a document supervisor approves the data.', 1),
+    (N'projects.accessMode.legacyHint', N'en', N'A role on the project opens every document of the project.', 1),
+    (N'projects.accessMode.turnOn', N'en', N'Turn on owner mode…', 1),
+    (N'projects.accessMode.turnOff', N'en', N'Return to access by role…', 1),
+    (N'projects.accessMode.turnOnTitle', N'en', N'Turn on owner mode?', 1),
+    (N'projects.accessMode.turnOffTitle', N'en', N'Return to access by role?', 1),
+    (N'projects.accessMode.turnOnText', N'en', N'From the next request everyone sees only documents they own, parts assigned to them, or everything with the right to see all documents. The approval route stops applying: the owner or a document supervisor approves.', 1),
+    (N'projects.accessMode.turnOffText', N'en', N'From the next request every role on the project opens all its documents again, and the approval route applies again.', 1),
+    (N'projects.accessMode.turnedOn', N'en', N'Owner mode is on', 1),
+    (N'projects.accessMode.turnedOff', N'en', N'Access by role is on', 1),
+    (N'projects.accessMode.busySubmitted', N'en', N'— submitted: {place}', 1),
+    (N'projects.accessMode.busyFilled', N'en', N'— sent to the owner, not approved yet: {place}', 1),
+    (N'projects.accessMode.busyForeign', N'en', N'— assigned by someone other than the owner: {place}', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- ⚠ kz — робочий переклад, на звірку термінологу.
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'templates.documentLimit', N'ru', N'Предел документов…'),
+    (N'templates.documentLimit', N'kz', N'Құжаттар шегі…'),
+    (N'templates.documentLimitLabel', N'ru', N'Документов этого шаблона на проект'),
+    (N'templates.documentLimitLabel', N'kz', N'Жобадағы осы үлгінің құжаттары'),
+    (N'templates.documentLimitHint', N'ru', N'Пусто — без предела. Предел не может быть меньше числа документов, которые уже есть в каком-либо проекте.'),
+    (N'templates.documentLimitHint', N'kz', N'Бос қалдырсаңыз — шексіз. Шек қандай да бір жобадағы бар құжаттар санынан аз бола алмайды.'),
+    (N'templates.documentsPerProjectLimit', N'ru', N'Не более {limit}'),
+    (N'templates.documentsPerProjectLimit', N'kz', N'{limit} құжаттан аспайды'),
+    (N'documents.createLimitText', N'ru', N'В этом проекте уже максимум документов этого шаблона ({limit}). Откройте {key} или другой существующий документ.'),
+    (N'documents.createLimitText', N'kz', N'Бұл жобада осы үлгінің ең көп құжаты бар ({limit}). {key} немесе басқа бар құжатты ашыңыз.'),
+    (N'documents.createLimitTitle', N'ru', N'Предел шаблона исчерпан'),
+    (N'documents.createLimitTitle', N'kz', N'Үлгі шегіне жетті'),
+    (N'documents.createLimitOpen', N'ru', N'Откройте существующий документ:'),
+    (N'documents.createLimitOpen', N'kz', N'Бар құжатты ашыңыз:'),
+    (N'documents.createLimitHidden', N'ru', N'Существующие документы принадлежат другим людям и вам не видны.'),
+    (N'documents.createLimitHidden', N'kz', N'Бар құжаттар басқа адамдарға тиесілі және сізге көрінбейді.'),
+    (N'documents.createLimitOpenOne', N'ru', N'Открыть документ {id}'),
+    (N'documents.createLimitOpenOne', N'kz', N'{id} құжатын ашу'),
+    (N'documents.deleteLostData', N'ru', N'В этот документ ввели данные другие люди. При удалении их данные пропадут:'),
+    (N'documents.deleteLostData', N'kz', N'Бұл құжатқа басқа адамдар дерек енгізген. Жойғанда олардың деректері жоғалады:'),
+    (N'documents.deleteLostRow', N'ru', N'{name}: {place} — изменений: {edits}'),
+    (N'documents.deleteLostRow', N'kz', N'{name}: {place} — өзгерістер: {edits}'),
+    (N'documents.deleteLostConfirm', N'ru', N'Удалить вместе с их данными'),
+    (N'documents.deleteLostConfirm', N'kz', N'Деректерімен бірге жою'),
+    (N'editAssign.bar.recall', N'ru', N'Отозвать'),
+    (N'editAssign.bar.recall', N'kz', N'Қайтарып алу'),
+    (N'myTasks.sentToOwner', N'ru', N'Отправлено владельцу'),
+    (N'myTasks.sentToOwner', N'kz', N'Иесіне жіберілді'),
+    (N'effectiveAccess.modeLegacy', N'ru', N'Режим доступа проекта: по роли — уровень действует во всех документах проекта.'),
+    (N'effectiveAccess.modeLegacy', N'kz', N'Жобаның қол жеткізу режимі: рөл бойынша — деңгей жобаның барлық құжаттарында қолданылады.'),
+    (N'effectiveAccess.modeOwnerOwnOnly', N'ru', N'Режим доступа проекта: владелец документа — уровень действует только в документах, которыми человек владеет; остальные — только по назначениям.'),
+    (N'effectiveAccess.modeOwnerOwnOnly', N'kz', N'Жобаның қол жеткізу режимі: құжат иесі — деңгей тек осы адам иелік ететін құжаттарда қолданылады; басқалары — тек тапсырма арқылы.'),
+    (N'effectiveAccess.modeOwnerSeesAll', N'ru', N'Режим доступа проекта: владелец документа — человек видит все документы (Document.ViewAll), уровень действует во всех документах.'),
+    (N'effectiveAccess.modeOwnerSeesAll', N'kz', N'Жобаның қол жеткізу режимі: құжат иесі — бұл адам барлық құжаттарды көреді (Document.ViewAll), деңгей барлық құжаттарда қолданылады.'),
+    (N'effectiveAccess.modeApprovesAny', N'ru', N'Утверждает данные любого документа.'),
+    (N'effectiveAccess.modeApprovesAny', N'kz', N'Кез келген құжаттың деректерін бекітеді.'),
+    (N'projects.accessMode.owner', N'ru', N'Доступ к документам: режим владельца'),
+    (N'projects.accessMode.owner', N'kz', N'Құжаттарға қол жеткізу: иесі режимі'),
+    (N'projects.accessMode.legacy', N'ru', N'Доступ к документам: по роли'),
+    (N'projects.accessMode.legacy', N'kz', N'Құжаттарға қол жеткізу: рөл бойынша'),
+    (N'projects.accessMode.ownerHint', N'ru', N'Люди видят только свои документы или назначенные им части. Данные утверждает владелец или супервизор документов.'),
+    (N'projects.accessMode.ownerHint', N'kz', N'Адамдар тек өз құжаттарын немесе өздеріне тапсырылған бөліктерді көреді. Деректерді иесі немесе құжаттар супервизоры бекітеді.'),
+    (N'projects.accessMode.legacyHint', N'ru', N'Роль на проект открывает все документы проекта.'),
+    (N'projects.accessMode.legacyHint', N'kz', N'Жобадағы рөл жобаның барлық құжаттарын ашады.'),
+    (N'projects.accessMode.turnOn', N'ru', N'Включить режим владельца…'),
+    (N'projects.accessMode.turnOn', N'kz', N'Иесі режимін қосу…'),
+    (N'projects.accessMode.turnOff', N'ru', N'Вернуть доступ по роли…'),
+    (N'projects.accessMode.turnOff', N'kz', N'Рөл бойынша қол жеткізуге қайту…'),
+    (N'projects.accessMode.turnOnTitle', N'ru', N'Включить режим владельца?'),
+    (N'projects.accessMode.turnOnTitle', N'kz', N'Иесі режимін қосу керек пе?'),
+    (N'projects.accessMode.turnOffTitle', N'ru', N'Вернуть доступ по роли?'),
+    (N'projects.accessMode.turnOffTitle', N'kz', N'Рөл бойынша қол жеткізуге қайту керек пе?'),
+    (N'projects.accessMode.turnOnText', N'ru', N'Со следующего запроса каждый видит только свои документы, назначенные ему части или всё — с правом видеть все документы. Маршрут согласования перестаёт действовать: утверждает владелец или супервизор документов.'),
+    (N'projects.accessMode.turnOnText', N'kz', N'Келесі сұраныстан бастап әркім тек өз құжаттарын, өзіне тапсырылған бөліктерді немесе барлық құжаттарды көру құқығымен бәрін көреді. Келісу маршруты қолданылмайды: иесі немесе құжаттар супервизоры бекітеді.'),
+    (N'projects.accessMode.turnOffText', N'ru', N'Со следующего запроса роль на проект снова открывает все его документы, и снова действует маршрут согласования.'),
+    (N'projects.accessMode.turnOffText', N'kz', N'Келесі сұраныстан бастап жобадағы рөл оның барлық құжаттарын қайта ашады және келісу маршруты қайта қолданылады.'),
+    (N'projects.accessMode.turnedOn', N'ru', N'Режим владельца включён'),
+    (N'projects.accessMode.turnedOn', N'kz', N'Иесі режимі қосылды'),
+    (N'projects.accessMode.turnedOff', N'ru', N'Включён доступ по роли'),
+    (N'projects.accessMode.turnedOff', N'kz', N'Рөл бойынша қол жеткізу қосылды'),
+    (N'projects.accessMode.busySubmitted', N'ru', N'— подано: {place}'),
+    (N'projects.accessMode.busySubmitted', N'kz', N'— ұсынылған: {place}'),
+    (N'projects.accessMode.busyFilled', N'ru', N'— отправлено владельцу, ещё не утверждено: {place}'),
+    (N'projects.accessMode.busyFilled', N'kz', N'— иесіне жіберілген, әлі бекітілмеген: {place}'),
+    (N'projects.accessMode.busyForeign', N'ru', N'— назначено не владельцем: {place}'),
+    (N'projects.accessMode.busyForeign', N'kz', N'— иесі емес адам тапсырған: {place}')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- Змінені тексти наявних ключів: «Надіслати власнику / Затвердити» замість «Заповнено / Валідувати».
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'editAssign.bar.markFilled', N'en', N'Mark as filled', N'Send to owner'),
+    (N'editAssign.bar.markFilled', N'ru', N'Отметить заполненным', N'Отправить владельцу'),
+    (N'editAssign.bar.markFilled', N'kz', N'Толтырылды деп белгілеу', N'Иесіне жіберу'),
+    (N'editAssign.bar.filled', N'en', N'{slice}: filled, awaiting the owner''s validation', N'{slice}: sent to the owner, awaiting approval'),
+    (N'editAssign.bar.filled', N'ru', N'{slice}: заполнено, ожидает валидации владельцем', N'{slice}: отправлено владельцу, ожидает утверждения'),
+    (N'editAssign.bar.filled', N'kz', N'{slice}: толтырылды, иесінің валидациясын күтуде', N'{slice}: иесіне жіберілді, бекітуді күтуде'),
+    (N'editAssign.validate', N'en', N'Validate', N'Approve'),
+    (N'editAssign.validate', N'ru', N'Проверить', N'Утвердить'),
+    (N'editAssign.validate', N'kz', N'Растау', N'Бекіту'),
+    (N'editAssign.validateTitle', N'en', N'Validate {slice}?', N'Approve {slice}?'),
+    (N'editAssign.validateTitle', N'ru', N'Валидировать {slice}?', N'Утвердить {slice}?'),
+    (N'editAssign.validateTitle', N'kz', N'{slice} валидациялау керек пе?', N'{slice} бекіту керек пе?'),
+    (N'editAssign.done.validated', N'en', N'{slice} validated', N'{slice} approved'),
+    (N'editAssign.done.validated', N'ru', N'{slice}: проверено', N'{slice}: утверждено'),
+    (N'editAssign.done.validated', N'kz', N'{slice}: расталды', N'{slice}: бекітілді'),
+    (N'editAssign.status.Validated', N'en', N'Validated', N'Approved'),
+    (N'editAssign.status.Validated', N'ru', N'Проверено', N'Утверждено'),
+    (N'editAssign.status.Validated', N'kz', N'Расталды', N'Бекітілді'),
+    (N'editAssign.hint', N'en', N'Hand a month to someone to fill in, then validate it.', N'Hand a part of the document to someone to fill in, then approve it.'),
+    (N'editAssign.hint', N'ru', N'Передайте месяц исполнителю на заполнение, затем проверьте его.', N'Передайте часть документа исполнителю на заполнение, затем утвердите её.'),
+    (N'editAssign.hint', N'kz', N'Айды толтыру үшін орындаушыға беріңіз, содан кейін растаңыз.', N'Құжаттың бөлігін толтыру үшін орындаушыға беріңіз, содан кейін бекітіңіз.'),
+    (N'myTasks.awaitingValidation', N'en', N'Awaiting my validation', N'Awaiting my approval'),
+    (N'myTasks.awaitingValidation', N'ru', N'Ожидают моей валидации', N'Ожидают моего утверждения'),
+    (N'myTasks.awaitingValidation', N'kz', N'Менің валидациямды күтуде', N'Менің бекітуімді күтуде'),
+    (N'myTasks.edit.validate', N'en', N'Validate…', N'Approve…'),
+    (N'myTasks.edit.validate', N'ru', N'Валидировать…', N'Утвердить…'),
+    (N'myTasks.edit.validate', N'kz', N'Валидациялау…', N'Бекіту…')
+       ) AS v ([Key], Lang, OldVal, NewVal);
+GO
+-- Прибрані ключі: перемикач «один документ» замінило числове поле (AC-7).
+INSERT INTO #UiRemoved ([Key], Lang, OldVal)
+SELECT v.[Key], v.Lang, v.OldVal
+  FROM (VALUES
+    (N'templates.documentsPerProjectOne', N'ru', N'Один'),
+    (N'templates.documentsPerProjectOne', N'kz', N'Біреу'),
+    (N'templates.allowOneDocument', N'ru', N'Разрешить один документ на проект'),
+    (N'templates.allowOneDocument', N'kz', N'Жобаға бір құжатқа рұқсат беру'),
+    (N'templates.allowManyDocuments', N'ru', N'Разрешить несколько документов на проект'),
+    (N'templates.allowManyDocuments', N'kz', N'Жобаға бірнеше құжатқа рұқсат беру'),
+    (N'templates.documentsPerProjectOne', N'en', N'One'),
+    (N'templates.allowOneDocument', N'en', N'Allow one document per project'),
+    (N'templates.allowManyDocuments', N'en', N'Allow several documents per project')
+       ) AS v ([Key], Lang, OldVal);
+GO
+-- SEC:document-owner-ui ── кінець секції ──

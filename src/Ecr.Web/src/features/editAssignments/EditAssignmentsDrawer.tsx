@@ -242,6 +242,9 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
       }),
   };
 
+  // ✎ P-1129-ACCESS: суперкористувач погоджує й повертає, але передач не видає й не знімає (R5) — лише ці дві дії.
+  const reviewActions: MatrixActions = { onValidate: actions.onValidate, onReturn: actions.onReturn };
+
   // ⛔ Esc над вкладеним вікном закриває ЛИШЕ його: `Modal` і `Drawer` Mantine обидва слухають `keydown` на
   // `window`, і без цього одна клавіша в майстрі кликала і `setDialog(null)`, і `setPanel(null)` — шторка
   // зникала разом із майстром (e2e `editAssignments.spec.ts`, «Cancel, X і Esc»). Раніше це ховав сам
@@ -291,7 +294,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
               </Text>
               <Group gap="sm">
                 <Text size="sm">{t('editAssign.owner', { name: d.ownerDisplayName })}</Text>
-                {d.canManage && !simulating ? (
+                {(d.canTransferOwner || d.canManage) && !simulating ? (
                   <Button size="xs" variant="subtle" onClick={() => setOwnerOpen(true)} data-testid="transfer-owner">
                     {t('editAssign.owner.transfer')}
                   </Button>
@@ -313,7 +316,12 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
                   ]}
                 />
               </Group>
-              <AssignmentsMatrix view={view} assignments={d.assignments} actions={d.canManage && !simulating ? actions : undefined} />
+              <AssignmentsMatrix
+                view={view}
+                assignments={d.assignments}
+                actions={simulating ? undefined : d.canManage ? actions : d.canReview ? reviewActions : undefined}
+                me={session.data?.userId ?? null}
+              />
             </Stack>
           )}
         </AsyncBoundary>

@@ -101,8 +101,11 @@ export function summarize(tables: readonly TableStatus[]): FillSummary {
  * ⚠ Не чернетка (хоч один аркуш подано, погоджено, відхилено або вже був у
  * погодженні) — `409` `ECR-DOC-0409`, причина в `messageKey`; чужий — `404`.
  */
-export function deleteDocument(documentId: number): Promise<void> {
-  return apiFetch<void>(`/api/v1/documents/${String(documentId)}`, { method: 'DELETE' });
+export function deleteDocument(documentId: number, confirmLostData = false): Promise<void> {
+  // ✎ P-1129-ACCESS (R1): `confirmLostData` — людина бачила, чиї введені дані зникнуть (режим власника).
+  return confirmLostData
+    ? apiFetch<void>(`/api/v1/documents/${String(documentId)}?confirmLostData=true`, { method: 'DELETE' })
+    : apiFetch<void>(`/api/v1/documents/${String(documentId)}`, { method: 'DELETE' });
 }
 
 /** Рядок переліку документів (`hasLateEdits` — `BE-09b`); тип — зі згенерованої схеми. */

@@ -1,0 +1,277 @@
+import { randomBytes } from 'node:crypto';
+import { expect, test, type APIRequestContext, type APIResponse, type Browser, type Page } from '@playwright/test';
+import { openDocumentMore } from './documentMore';
+import { openNoticeDetails } from './notices';
+
+/**
+ * P-1129-ACCESS (AC-0, AC-12): режим власника документа наскрізь на РЕАЛЬНОМУ сервері стенда.
+ *
+ * Власник створює документ → передає виконавцеві аркуш S1 → виконавець бачить лише цей документ і лише S1, «Надсилає
+ * власнику», відкликає, надсилає знову → власник бачить «Мої задачі», погоджує; сторонній автор з тією самою роллю
+ * документа не бачить (404); супервізор бачить подане й погоджує, але передач не видає; виконавець погодженого не відкликає.
+ * Перемикач режиму — з картки проєкту адміністратором.
+ */
+const Admin = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
+const Enabled = (process.env['ECR_E2E_DOCUMENT'] ?? '') !== '';
+
+interface Person {
+  readonly user: string;
+  readonly password: string;
+  readonly name: string;
+}
+
+interface World {
+  readonly projectId: number;
+  readonly documentId: number;
+  readonly periodKey: number;
+  readonly owner: Person;
+  readonly other: Person;
+  readonly performer: Person;
+  readonly supervisor: Person;
+}
+
+let world: World;
+
+async function ok<T>(response: APIResponse, what: string): Promise<T> {
+  const body = await response.text();
+  expect(response.status(), `${what}: ${String(response.status())} ${body.slice(0, 1500)}`).toBeLessThan(300);
+
+  return (body.length > 0 ? JSON.parse(body) : {}) as T;
+}
+
+function randomPassword(): string {
+  return `${randomBytes(12).toString('base64url')}-aA7!`;
+}
+
+async function signedIn(browser: Browser, who: { user: string; password: string }): Promise<Page> {
+  const context = await browser.newContext({ viewport: { width: 1600, height: 1200 } });
+  const page = await context.newPage();
+  await page.goto('/login');
+  await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 30_000 });
+  await page.getByLabel(/User name|Ім'я/i).fill(who.user);
+  await page.getByRole('textbox', { name: /Password|Пароль/i }).fill(who.password);
+  await page.keyboard.press('Enter');
+  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
+
+  return page;
+}
+
+async function newPerson(browser: Browser, api: APIRequestContext, tag: string, roles: readonly string[]): Promise<Person> {
+  const stamp = `${tag}-${String(Date.now())}`;
+  const issued = randomPassword();
+  const person = { user: `test-${stamp}`, password: randomPassword(), name: `Test ${stamp}` };
+  await ok(
+    await api.post('/api/v1/users', {
+      data: { userName: person.user, provider: 'Local', sid: null, displayName: person.name, initialPassword: issued, roleCodes: roles },
+    }),
+    `користувач ${tag}`,
+  );
+  const first = await browser.newContext();
+  const page = await first.newPage();
+  await page.goto('/login');
+  await ok(await page.request.post('/api/v1/login/local', { data: { userName: person.user, password: issued } }), `вхід ${tag}`);
+  await ok(
+    await page.request.post('/api/v1/auth/change-password', { data: { currentPassword: issued, newPassword: person.password } }),
+    `разовий пароль ${tag}`,
+  );
+  await first.close();
+
+  return person;
+}
+
+function column(ordinal: number): Record<string, unknown> {
+  return {
+    headerL10n: { en: `C${String(ordinal)}` }, ordinal, dataType: 'Decimal', isRequired: false, isReadOnly: false, isHidden: false,
+    precision: 18, scale: 4, defaultValue: null, displayFormat: null, lookupFilter: null, lookupRegistryDefId: null, styleId: null, unitId: null,
+  };
+}
+
+async function arrange(browser: Browser): Promise<World> {
+  const admin = await signedIn(browser, Admin);
+  const api = admin.request;
+  const stamp = String(Date.now());
+  try {
+    const template = await ok<{ templateId: number }>(
+      await api.post('/api/v1/templates', { data: { code: `E2EOwner${stamp}`, nameL10n: { en: `E2E owner ${stamp}` } } }), 'шаблон');
+    const version = await ok<{ versionId: number }>(
+      await api.post(`/api/v1/templates/${String(template.templateId)}/versions`, { data: { versionNumber: '1.0.0.0', cloneFromVersionId: null } }), 'версія');
+    const base = `/api/v1/template-versions/${String(version.versionId)}`;
+    for (const n of [1, 2]) {
+      await ok(await api.put(`${base}/sheets/S${String(n)}`, {
+        data: { nameL10n: { en: `Sheet ${String(n)}` }, ordinal: n, isMandatory: true, isVisible: true, sheetGroup: null },
+      }), `аркуш S${String(n)}`);
+      const table = await ok<{ id: number }>(await api.put(`${base}/sheets/S${String(n)}/tables/T${String(n)}`, {
+        data: { nameL10n: { en: `Table ${String(n)}` }, ordinal: 0, layoutKind: 'PerPeriodInstance', rowMode: 'Fixed', maxDynamicRows: null },
+      }), `таблиця T${String(n)}`);
+      await ok(await api.put(`${base}/tables/${String(table.id)}/columns/C1`, { data: column(1) }), 'колонка');
+      await ok(await api.put(`${base}/tables/${String(table.id)}/rows/R1`, {
+        data: { labelL10n: { en: 'Row 1' }, ordinal: 1, rowKind: 'Item', parentRowKey: null, isReadOnly: false },
+      }), 'рядок');
+    }
+    await ok(await api.post(`${base}/publish`, { data: { reason: 'e2e: owner access' } }), 'публікація');
+
+    const policies = await ok<{ id: number; code: string }[]>(await api.get('/api/v1/projects/period-policies'), 'політики');
+    const project = await ok<{ projectId: number }>(await api.post('/api/v1/projects', {
+      data: {
+        code: `E2EOwnerPrj${stamp}`, nameL10n: { en: `E2E owner project ${stamp}` }, periodKind: 'Monthly', timeZoneId: 'UTC',
+        templateVersionId: version.versionId, periodPolicyId: (policies.find((p) => p.code === 'ECR-Standard') ?? policies[0])?.id,
+        year: new Date().getUTCFullYear(),
+      },
+    }), 'проєкт');
+    await ok(await api.post(`/api/v1/projects/${String(project.projectId)}/activate`), 'активація');
+
+    const authorRole = `test_OwnerAuthor_${stamp}`;
+    await ok(await api.post('/api/v1/roles', {
+      data: { code: authorRole, nameL10n: { en: 'Test owner author' }, permissionCodes: ['Document.View', 'Document.Create', 'Document.Submit', 'Document.Discuss'] },
+    }), 'роль автора');
+    const role = (await ok<{ id: number; code: string }[]>(await api.get('/api/v1/roles'), 'ролі')).find((r) => r.code === authorRole);
+    const grants = await api.get(`/api/v1/roles/${String(role?.id)}/grants`);
+    await ok(await api.put(`/api/v1/roles/${String(role?.id)}/grants`, {
+      headers: { 'If-Match': grants.headers()['etag'] ?? '' },
+      data: { grants: [{ resourceKind: 'Project', resourceId: project.projectId, level: 'Submit', isDeny: false }] },
+    }), 'грант автора');
+
+    const owner = await newPerson(browser, api, 'own', [authorRole]);
+    const other = await newPerson(browser, api, 'oth', [authorRole]);
+    const performer = await newPerson(browser, api, 'per', []);
+    const supervisor = await newPerson(browser, api, 'sup', ['DocumentSupervisor']);
+
+    // Документ створює ВЛАСНИК (не адмін): він і стає власником.
+    const asOwner = await signedIn(browser, owner);
+    const structure = await ok<{ sheets: { id: number }[] }>(await api.get(`${base}/structure`), 'структура');
+    const document = await ok<{ documentId: number }>(await asOwner.request.post('/api/v1/documents', {
+      data: { projectId: project.projectId, sheetDefIds: structure.sheets.map((s) => s.id), templateVersionId: version.versionId },
+    }), 'документ власника');
+    await asOwner.context().close();
+
+    const calendar = await ok<{ periods: { periodKey: number; state: string }[] }>(
+      await api.get(`/api/v1/projects/${String(project.projectId)}/periods`), 'календар');
+    const periodKey = (calendar.periods.find((p) => p.state === 'Open') ?? calendar.periods[0])?.periodKey ?? 0;
+
+    return { projectId: project.projectId, documentId: document.documentId, periodKey, owner, other, performer, supervisor };
+  } finally {
+    await admin.context().close();
+  }
+}
+
+const documentUrl = (): string => `/documents/${String(world.documentId)}?periodKey=${String(world.periodKey)}`;
+
+async function openDrawer(page: Page): Promise<void> {
+  await page.goto(documentUrl());
+  await openDocumentMore(page);
+  await page.getByRole('menuitem', { name: 'Edit access' }).click();
+  await expect(page.locator('[data-panel="edit-assignments"] [role="dialog"]')).toBeVisible({ timeout: 20_000 });
+}
+
+async function sendToOwner(page: Page): Promise<void> {
+  await page.getByTestId('executor-strip-fill').click();
+  await page.getByTestId('executor-strip-fill-confirm').click();
+  await expect(page.getByTestId('executor-strip-recall')).toBeVisible({ timeout: 20_000 });
+}
+
+test.describe('Режим власника документа (P-1129-ACCESS)', () => {
+  test.skip(!Enabled, 'ECR_E2E_OPTIONAL: стенда немає, перевіряти нічого. Стенд: tools/e2e-stand.ps1.');
+  test.describe.configure({ mode: 'serial', timeout: 180_000 });
+
+  test.beforeAll(async ({ browser }, testInfo) => {
+    if (!Enabled) return;
+    testInfo.setTimeout(180_000);
+    world = await arrange(browser);
+  });
+
+  test('адміністратор бачить режим проєкту й вмикає режим власника з картки проєкту', async ({ browser }) => {
+    const page = await signedIn(browser, Admin);
+    await page.goto(`/projects/${String(world.projectId)}/lifecycle`);
+    const row = page.locator('[data-lifecycle-action="access-mode"]');
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    if ((await row.getAttribute('data-access-mode')) !== 'OwnerScoped') {
+      await row.getByRole('button', { name: /Turn on owner mode/ }).click();
+      await page.getByRole('dialog').getByRole('button', { name: /Turn on owner mode/ }).click();
+    }
+    await expect(row).toHaveAttribute('data-access-mode', 'OwnerScoped', { timeout: 20_000 });
+    await expect(page.getByTestId('access-mode-current')).toHaveText('Document access: owner mode');
+    await page.context().close();
+  });
+
+  test('сторонній автор документа не бачить, а проєкт — бачить; виконавець до передачі — 404', async ({ browser }) => {
+    for (const who of [world.other, world.performer]) {
+      const page = await signedIn(browser, who);
+      expect((await page.request.get(`/api/v1/documents/${String(world.documentId)}`)).status()).toBe(404);
+      await page.context().close();
+    }
+    const other = await signedIn(browser, world.other);
+    expect((await other.request.get(`/api/v1/projects/${String(world.projectId)}/periods`)).status()).toBe(200);
+    await other.context().close();
+  });
+
+  test('власник передає аркуш S1; виконавець бачить лише його', async ({ browser }) => {
+    const owner = await signedIn(browser, world.owner);
+    const found = await ok<{ userId: number }[]>(
+      await owner.request.get(
+        `/api/v1/documents/${String(world.documentId)}/edit-assignments/candidates?q=${encodeURIComponent(world.performer.name)}`), 'кандидат');
+    await ok(await owner.request.post(`/api/v1/documents/${String(world.documentId)}/edit-assignments`, {
+      data: { slice: { sheetCode: 'S1' }, recipientUserIds: found.map((f) => f.userId), isExclusive: true },
+    }), 'передача');
+    // Ліниво, але справжнім екраном: шторка показує передачу й дії власника.
+    await openDrawer(owner);
+    await expect(owner.getByTestId('edit-assignments-months')).toContainText(world.performer.name, { timeout: 20_000 });
+    await expect(owner.getByTestId('transfer-owner')).toBeVisible();
+    await owner.context().close();
+
+    const performer = await signedIn(browser, world.performer);
+    const list = await ok<{ items: { id: number }[] }>(await performer.request.get('/api/v1/documents?limit=50'), 'перелік виконавця');
+    expect(list.items.map((d) => d.id)).toEqual([world.documentId]);
+    const tables = await ok<{ sheetCode: string }[]>(
+      await performer.request.get(`/api/v1/documents/${String(world.documentId)}/tables?periodKey=${String(world.periodKey)}`), 'таблиці');
+    expect([...new Set(tables.map((x) => x.sheetCode))]).toEqual(['S1']);
+    await performer.context().close();
+  });
+
+  test('виконавець надсилає власнику, відкликає й надсилає знову', async ({ browser }) => {
+    const page = await signedIn(browser, world.performer);
+    await page.goto(documentUrl());
+    await openNoticeDetails(page, 'notice-executor');
+    await sendToOwner(page);
+    await page.getByTestId('executor-strip-recall').click();
+    await expect(page.getByTestId('executor-strip-fill')).toBeVisible({ timeout: 20_000 });
+    await sendToOwner(page);
+    // «Мої задачі»: надіслане — окремою секцією.
+    await page.getByRole('button', { name: /My tasks/ }).click();
+    await expect(page.getByTestId('my-tasks-sent')).toBeVisible({ timeout: 20_000 });
+    await page.context().close();
+  });
+
+  test('супервізор бачить подане й може погодити, але передач не видає', async ({ browser }) => {
+    const page = await signedIn(browser, world.supervisor);
+    await page.goto('/');
+    await page.getByRole('button', { name: /My tasks/ }).click();
+    await expect(page.getByTestId('my-tasks-validation')).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await openDrawer(page);
+    await expect(page.getByRole('button', { name: /Assign month/ })).toHaveCount(0);
+    await page.getByTestId('edit-assignments-months').getByRole('button', { name: /Actions for/ }).first().click();
+    await expect(page.getByRole('menuitem', { name: 'Approve' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Remove' })).toHaveCount(0);
+    await page.context().close();
+  });
+
+  test('власник погоджує з «Моїх задач»; виконавець погодженого не відкликає', async ({ browser }) => {
+    const owner = await signedIn(browser, world.owner);
+    await owner.goto('/');
+    await owner.getByRole('button', { name: /My tasks/ }).click();
+    await expect(owner.getByTestId('my-tasks-validation')).toBeVisible({ timeout: 30_000 });
+    await owner.keyboard.press('Escape');
+    await openDrawer(owner);
+    await owner.getByTestId('edit-assignments-months').getByRole('button', { name: /Actions for/ }).first().click();
+    await owner.getByRole('menuitem', { name: 'Approve' }).click();
+    await owner.getByRole('dialog', { name: /Approve/ }).getByRole('button', { name: /^Approve$/ }).click();
+    await expect(owner.getByTestId('edit-assignments-months')).toContainText('Approved', { timeout: 20_000 });
+    await owner.context().close();
+
+    const performer = await signedIn(browser, world.performer);
+    await performer.goto(documentUrl());
+    await expect(performer.getByRole('heading').first()).toBeVisible({ timeout: 30_000 });
+    await expect(performer.getByTestId('executor-strip-recall')).toHaveCount(0);
+    await performer.context().close();
+  });
+});

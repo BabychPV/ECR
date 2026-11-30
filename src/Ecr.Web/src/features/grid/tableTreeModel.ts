@@ -185,7 +185,8 @@ export function findByKey(key: string | null | undefined, ordered: readonly Docu
     ? ordered.find((table) => String(table.tableInstanceId) === key.slice(1))
     : ordered.find(
         (table) =>
-          table.tableCode === parsed.tableCode && (parsed.sheetCopyId === null || (table.sheetCopyId ?? null) === parsed.sheetCopyId),
+          table.tableCode === parsed.tableCode && (parsed.sheetCode === null || table.sheetCode === parsed.sheetCode)
+          && (parsed.sheetCopyId === null || (table.sheetCopyId ?? null) === parsed.sheetCopyId),
       );
 }
 

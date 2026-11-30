@@ -55,6 +55,14 @@ export function EditAssignmentsSection({
         validate
         onNavigate={onNavigate}
       />
+      {/* ✎ P-1129-ACCESS (AC-9): надіслане власникові — довідка (відкликати можна в документі); у лічильник не входить. */}
+      <AssignmentGroup
+        id="my-tasks-sent"
+        title={t('myTasks.sentToOwner')}
+        items={data.sentByMe ?? []}
+        validate={false}
+        onNavigate={onNavigate}
+      />
     </>
   );
 }

@@ -14,7 +14,7 @@ import { testTheme } from '@/test/render';
  * передаючи прапорець B151 поточним (дія вікна не змінює правила «один документ на проєкт»).
  *
  * ⛔ Мутації (локально, 26.11): прибрати рядок `templates.yearEditWindow` з `KeyValue` → червоний перший тест;
- * у `setTemplateYearEditWindow` не передавати `singleDocumentPerProject` поточним (завжди `false`) → червоний другий.
+ * у `setTemplateYearEditWindow` не передавати `maxDocumentsPerProject` поточним (завжди `null`) → червоний другий.
  *
  * ⚠ Підписи звіряються з КЛЮЧАМИ каталогу (`⟦templates.…⟧`): каталог у цьому наборі не завантажується.
  */
@@ -26,6 +26,7 @@ const Card = {
   isActive: true,
   nameL10n: { values: { en: 'HSE401' } },
   singleDocumentPerProject: true,
+  maxDocumentsPerProject: 1,
   yearEditWindow: false,
 };
 
@@ -60,10 +61,10 @@ function respond(): { readonly bodies: string[] } {
       if (url.endsWith('/document-policy') && method === 'PUT') {
         const body = String(init?.body ?? '{}');
         state.bodies.push(body);
-        const parsed = JSON.parse(body) as { singleDocumentPerProject: boolean; yearEditWindow?: boolean };
+        const parsed = JSON.parse(body) as { maxDocumentsPerProject: number; yearEditWindow?: boolean };
         current = {
           ...current,
-          singleDocumentPerProject: parsed.singleDocumentPerProject,
+          maxDocumentsPerProject: parsed.maxDocumentsPerProject,
           yearEditWindow: parsed.yearEditWindow ?? current.yearEditWindow,
         };
         return json(current);
@@ -137,13 +138,13 @@ describe('TemplateCardPage: вікно редагування річних да�
       await user.click(await findMoreItem(/templates\.yearEditWindowOn/i));
 
       await waitFor(() => expect(state.bodies).toHaveLength(1), { timeout: SlowEnvTimeout });
-      expect(JSON.parse(state.bodies[0] ?? '{}')).toEqual({ singleDocumentPerProject: true, yearEditWindow: true });
+      expect(JSON.parse(state.bodies[0] ?? '{}')).toEqual({ maxDocumentsPerProject: 1, yearEditWindow: true });
       expect(await screen.findByText(/templates\.yearEditWindowProjectYear/, {}, { timeout: SlowEnvTimeout })).toBeDefined();
 
       await user.click(await findMoreItem(/templates\.yearEditWindowOff/i));
 
       await waitFor(() => expect(state.bodies).toHaveLength(2), { timeout: SlowEnvTimeout });
-      expect(JSON.parse(state.bodies[1] ?? '{}')).toEqual({ singleDocumentPerProject: true, yearEditWindow: false });
+      expect(JSON.parse(state.bodies[1] ?? '{}')).toEqual({ maxDocumentsPerProject: 1, yearEditWindow: false });
     },
     SlowEnvTimeout,
   );

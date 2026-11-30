@@ -12,7 +12,7 @@ import { showApiError } from '@/shared/ui/notify';
 import { deleteMessage, editMessage, markRead, postMessage } from './api';
 import { ChatComposer } from './ChatComposer';
 import { ChatMessageItem } from './ChatMessageItem';
-import { chatKey } from './chatKey';
+import { chatKey, tableRef } from './chatKey';
 import { isUnread } from './chatModel';
 import type { DiscussionMessage, PostMessageRequest } from './types';
 import { useChatWindow } from './useChatWindow';
@@ -68,10 +68,12 @@ export function TableChatPanel({
   // TC02: a copy of a sheet has its OWN chat under the same table code: every call carries the copy, and the chat key
   // (not the code) tells the panel that the table changed.
   const sheetCopyId = table.sheetCopyId ?? null;
-  const key = chatKey(table.tableCode, sheetCopyId);
+  const key = chatKey(table.tableCode, sheetCopyId, table.sheetCode);
+  // Portion 6: the discussion is addressed by the table AND its sheet.
+  const ref = tableRef(table.tableCode, table.sheetCode);
 
   const [filter, setFilter] = useState<'all' | 'period'>('all');
-  const chat = useChatWindow(documentId, table.tableCode, sheetCopyId, filter === 'period' && !yearLayout ? periodKey : null);
+  const chat = useChatWindow(documentId, ref, sheetCopyId, filter === 'period' && !yearLayout ? periodKey : null);
   const { state } = chat;
 
   const periodText = formatPeriodKey(periodKey);
@@ -108,7 +110,7 @@ export function TableChatPanel({
 
   const post = useMutation({
     meta: { handled: true },
-    mutationFn: (request: PostMessageRequest) => postMessage(documentId, table.tableCode, request, sheetCopyId),
+    mutationFn: (request: PostMessageRequest) => postMessage(documentId, ref, request, sheetCopyId),
     onSuccess: (message) => {
       stick.current = true;
       chat.upsert(message);
@@ -123,7 +125,7 @@ export function TableChatPanel({
     mutationFn: (variables: { message: DiscussionMessage; body: string; mentionUserIds: number[] }) =>
       editMessage(
         documentId,
-        table.tableCode,
+        ref,
         variables.message.id,
         { body: variables.body, mentionUserIds: variables.mentionUserIds },
         sheetCopyId,
@@ -137,7 +139,7 @@ export function TableChatPanel({
 
   const remove = useMutation({
     meta: { handled: true },
-    mutationFn: (message: DiscussionMessage) => deleteMessage(documentId, table.tableCode, message.id, sheetCopyId),
+    mutationFn: (message: DiscussionMessage) => deleteMessage(documentId, ref, message.id, sheetCopyId),
     onSuccess: () => {
       void chat.reload();
       refreshSummary();
@@ -155,7 +157,7 @@ export function TableChatPanel({
     const target = state.lastMessageId;
     const timer = window.setTimeout(() => {
       markedUpTo.current = target;
-      markRead(documentId, table.tableCode, target, sheetCopyId)
+      markRead(documentId, ref, target, sheetCopyId)
         .then(() => {
           chat.markReadLocally(target);
           refreshSummary();
@@ -405,7 +407,7 @@ export function TableChatPanel({
         {state.status === 'ready' && state.canWrite && (
           <ChatComposer
             documentId={documentId}
-            tableCode={table.tableCode}
+            tableCode={ref}
             sheetCopyId={sheetCopyId}
             periodKey={periodKey}
             periodText={periodText}

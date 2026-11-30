@@ -2,10 +2,8 @@ import { expect, test, type APIResponse } from '@playwright/test';
 import { signIn } from './multiSheet';
 
 /**
- * B151 на живому стенді: картка шаблону → «More» → «Allow one document per project» → рядок «Documents per
- * project» = «One», тост збереження; після перезавантаження значення те саме, і сервер віддає прапорець у картці.
- * Зворотна дія повертає «Several». Відмову створення другого документа (409) і відмову ввімкнення з дублікатами
- * тримають HTTP/Infra-тести (`TemplateCardTests`, `SingleDocumentPerProjectTests`).
+ * B151 / P-1129-ACCESS (AC-7): template card -> More -> Document limit: a number, kept after reload and returned by the
+ * server; empty - no limit. Refusals (409) are covered by HTTP/Infra tests.
  */
 const PeriodKey = process.env['ECR_E2E_PERIOD'] ?? '';
 
@@ -31,21 +29,27 @@ test.describe('Шаблон «один документ на проєкт» (B15
     await expect(page.getByText('Documents per project')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText('Several', { exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'More' }).click();
-    await page.getByRole('menuitem', { name: 'Allow one document per project' }).click();
-    await expect(page.getByText('Template document rule saved')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText('One', { exact: true })).toBeVisible();
+    // P-1129-ACCESS (AC-7): the limit is a number (HSE401 = 3), empty - no limit.
+    const setLimit = async (value: string): Promise<void> => {
+      await page.getByRole('button', { name: 'More' }).click();
+      await page.getByRole('menuitem', { name: /Document limit/ }).click();
+      await page.getByLabel('Documents of this template per project').fill(value);
+      await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 30_000 });
+    };
 
+    await setLimit('3');
+    await expect(page.getByText('Up to 3', { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.reload();
-    await expect(page.getByText('One', { exact: true })).toBeVisible({ timeout: 60_000 });
-    const card = await ok<{ singleDocumentPerProject: boolean }>(
+    await expect(page.getByText('Up to 3', { exact: true })).toBeVisible({ timeout: 60_000 });
+    const card = await ok<{ maxDocumentsPerProject: number | null; singleDocumentPerProject: boolean }>(
       await page.request.get(`/api/v1/templates/${String(template.templateId)}`),
-      'картка',
+      'card',
     );
-    expect(card.singleDocumentPerProject).toBe(true);
+    expect(card.maxDocumentsPerProject).toBe(3);
+    expect(card.singleDocumentPerProject).toBe(false);
 
-    await page.getByRole('button', { name: 'More' }).click();
-    await page.getByRole('menuitem', { name: 'Allow several documents per project' }).click();
+    await setLimit('');
     await expect(page.getByText('Several', { exact: true })).toBeVisible({ timeout: 30_000 });
   });
 });

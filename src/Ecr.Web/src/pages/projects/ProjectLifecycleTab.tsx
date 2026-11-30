@@ -12,6 +12,7 @@ import { MountedLazyConfirmModal } from '@/features/projects/lazyPeriodsDialogs'
 import { projectTabPath } from '@/features/projects/projectPaths';
 import { useDeleteProject } from '@/features/projects/deleteProject';
 import { PurgeProjectModal } from '@/features/projects/PurgeProjectModal';
+import { DocumentAccessModeRow } from '@/features/projects/DocumentAccessModeRow';
 import { archiveBlock, calendarYears, deleteAllowed, monthList, type ArchiveBlock } from '@/features/projects/projectYear';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
@@ -269,6 +270,11 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
               {t('projects.lifecycle.delete')}
             </Button>
           )}
+        />
+        <DocumentAccessModeRow
+          projectId={projectId}
+          mode={project.documentAccessMode}
+          canChange={manages && project.status !== 'Archived' && can(session.data, 'Security.ManageRoles')}
         />
         {purges && (
           <ActionRow

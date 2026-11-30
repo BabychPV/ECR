@@ -6,7 +6,7 @@ import {
   fetchTemplateCard,
   renameTemplate,
   restoreTemplate,
-  setTemplateDocumentPolicy,
+  setTemplateDocumentLimit,
   setTemplateYearEditWindow,
 } from '../templateApi';
 
@@ -101,28 +101,28 @@ describe('templateApi: адреса й метод кожної дії картк
     expect(calls[1]?.method).toBe('POST');
   });
 
-  it('B151: правило «один документ на проєкт» — PUT …/document-policy з одним прапорцем', async () => {
+  it('P-1129-ACCESS (AC-7): ліміт документів — PUT …/document-policy з числом або null', async () => {
     const { calls } = mockServer();
 
-    await setTemplateDocumentPolicy(7, true);
-    await setTemplateDocumentPolicy(7, false);
+    await setTemplateDocumentLimit(7, 3);
+    await setTemplateDocumentLimit(7, null);
 
     expect(calls[0]?.url).toBe('/api/v1/templates/7/document-policy');
     expect(calls[0]?.method).toBe('PUT');
-    expect(calls[0]?.body).toStrictEqual({ singleDocumentPerProject: true });
-    expect(calls[1]?.body).toStrictEqual({ singleDocumentPerProject: false });
+    expect(calls[0]?.body).toStrictEqual({ maxDocumentsPerProject: 3 });
+    expect(calls[1]?.body).toStrictEqual({ maxDocumentsPerProject: null });
   });
 
-  it('b14 (D-579): вікно року — той самий PUT …/document-policy, прапорець B151 передається поточним', async () => {
+  it('b14 (D-579): вікно року — той самий PUT …/document-policy, ліміт передається поточним', async () => {
     const { calls } = mockServer();
 
-    await setTemplateYearEditWindow(card({ id: 9, singleDocumentPerProject: true }), true);
-    await setTemplateYearEditWindow(card({ id: 9, singleDocumentPerProject: false, yearEditWindow: true }), false);
+    await setTemplateYearEditWindow(card({ id: 9, maxDocumentsPerProject: 3 }), true);
+    await setTemplateYearEditWindow(card({ id: 9, maxDocumentsPerProject: null, yearEditWindow: true }), false);
 
     expect(calls[0]?.url).toBe('/api/v1/templates/9/document-policy');
     expect(calls[0]?.method).toBe('PUT');
-    expect(calls[0]?.body).toStrictEqual({ singleDocumentPerProject: true, yearEditWindow: true });
-    expect(calls[1]?.body).toStrictEqual({ singleDocumentPerProject: false, yearEditWindow: false });
+    expect(calls[0]?.body).toStrictEqual({ maxDocumentsPerProject: 3, yearEditWindow: true });
+    expect(calls[1]?.body).toStrictEqual({ maxDocumentsPerProject: null, yearEditWindow: false });
   });
 });
 

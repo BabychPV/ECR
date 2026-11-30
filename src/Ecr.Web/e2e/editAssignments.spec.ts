@@ -132,9 +132,8 @@ test.describe('Передача місяця: власник → виконав�
     await page.getByTestId('executor-strip-fill-confirm').click();
 
     await expect(page.getByTestId('executor-strip-fill')).toHaveCount(0, { timeout: 20_000 });
-    // `GET /me/edit-assignments` віддає виконавцю лише Assigned/Returned (EditAssignmentDtos: AssignedToMe), тож після
-    // «Заповнено» смуга зникає цілком; «чекає валідації» бачить власник (наступний тест).
-    await expect(page.getByTestId('executor-strip')).toHaveCount(0, { timeout: 20_000 });
+    // P-1129-ACCESS (AC-9): надіслане лишається в смузі з «Recall», доки власник не погодив.
+    await expect(page.getByTestId('executor-strip-recall')).toBeVisible({ timeout: 20_000 });
     await page.context().close();
   });
 
@@ -168,11 +167,11 @@ test.describe('Передача місяця: власник → виконав�
 
     const admin = await asUser(browser, Admin);
     await openDrawer(admin);
-    await rowActions(admin, /^(Validate|Проверить)$/);
-    const dialog = admin.getByRole('dialog', { name: /Validate|Валидировать/ });
-    await dialog.getByRole('button', { name: /^(Validate|Проверить)$/ }).click();
+    await rowActions(admin, /^(Approve|Утвердить)$/);
+    const dialog = admin.getByRole('dialog', { name: /Approve|Утвердить/ });
+    await dialog.getByRole('button', { name: /^(Approve|Утвердить)$/ }).click();
 
-    await expect(admin.getByTestId('edit-assignments-months')).toContainText(/Validated|Проверено/, { timeout: 20_000 });
+    await expect(admin.getByTestId('edit-assignments-months')).toContainText(/Approved|Утверждено/, { timeout: 20_000 });
     await admin.context().close();
   });
 

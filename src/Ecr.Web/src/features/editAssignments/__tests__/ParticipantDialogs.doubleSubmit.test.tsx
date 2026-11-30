@@ -40,7 +40,7 @@ function read(url: string): unknown {
     };
   }
   if (url.includes('/edit-assignments/candidates')) return [{ userId: 11, displayName: 'Koval' }];
-  if (url.endsWith('/edit-assignments')) return { ownerDisplayName: 'Owner Olena', canManage: true, assignments: [January, February] };
+  if (url.endsWith('/edit-assignments')) return { ownerDisplayName: 'Owner Olena', canManage: true, canReview: true, canTransferOwner: true, assignments: [January, February] };
 
   return [];
 }

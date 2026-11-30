@@ -29,7 +29,12 @@ export function useChatTable(
   const [tableKey] = useUrlState('table');
   const shown = useShownTable();
 
-  const explicit = override === null ? undefined : tables.find((table) => chatKeyOf(table) === override);
+  // Portion 6: the choice names the sheet (`КОД@АРКУШ`); a plain code — any sheet, as before.
+  const explicit =
+    override === null
+      ? undefined
+      : (tables.find((table) => chatKey(table.tableCode, table.sheetCopyId ?? null, table.sheetCode) === override) ??
+        tables.find((table) => chatKeyOf(table) === override));
   if (explicit !== undefined) return explicit;
 
   const focused =
@@ -47,7 +52,8 @@ export function useChatTable(
     const parsed = parseChatKey(tableKey);
 
     // A bare code (what the grid writes for the selected table) names the table of whichever sheet is active.
-    return table.tableCode === parsed.tableCode && (parsed.sheetCopyId === null || (table.sheetCopyId ?? null) === parsed.sheetCopyId);
+    return table.tableCode === parsed.tableCode && (parsed.sheetCode === null || table.sheetCode === parsed.sheetCode)
+      && (parsed.sheetCopyId === null || (table.sheetCopyId ?? null) === parsed.sheetCopyId);
   };
   const keyed = activeTables.find(matches) ?? tables.find(matches);
   if (keyed !== undefined) return keyed;

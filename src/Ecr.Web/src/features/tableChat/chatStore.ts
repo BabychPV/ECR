@@ -107,12 +107,15 @@ export function useTableSummaryItem(
   documentId: number,
   tableCode: string,
   sheetCopyId: number | null = null,
+  sheetCode: string | null = null,
 ): DiscussionSummaryItem | undefined {
   const key = chatKey(tableCode, sheetCopyId);
+  // Portion 6: a code that lives on several sheets comes as `КОД@АРКУШ`; a unique one — as a plain code.
+  const bySheet = chatKey(tableCode, sheetCopyId, sheetCode);
 
   return useSyncExternalStore(
     subscribe,
-    () => (summaryDocumentId === documentId ? summaryItems.get(key) : undefined),
+    () => (summaryDocumentId === documentId ? (summaryItems.get(bySheet) ?? summaryItems.get(key)) : undefined),
     () => undefined,
   );
 }
