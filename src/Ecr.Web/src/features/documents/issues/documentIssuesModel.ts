@@ -579,7 +579,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const sourceTarget: IssueTarget | null =
       source !== undefined && source.documentId !== null ? { type: 'source', documentId: source.documentId, periodKey: source.periodKey } : null;
     const target: IssueTarget | null =
-      cause.kind === 'hse400' ? { type: 'hse400', periodKey: Math.min(...acc.months) } : source !== undefined ? sourceTarget : firstCell;
+      cause.kind === 'hse400' ? { type: 'hse400', periodKey: Math.min(...acc.months) } : source !== undefined ? (sourceTarget ?? firstCell) : firstCell;
     const text = calcText(cause.kind, {
       months,
       subjects: namesOf([...acc.subjects]),
@@ -777,6 +777,8 @@ function calcText(
       return params.changedData
         ? { problem: t('inspector.issues.calc.sourceChangedData.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') }
         : { problem: t('inspector.issues.calc.sourceChanged.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') };
+    case 'sourceEmptyMonth':
+      return { problem: t('inspector.issues.calc.sourceEmptyMonth.problem', { months: params.months }), why: t('inspector.issues.calc.sourceEmptyMonth.why') };
     case 'sourceOther':
       return { problem: t('inspector.issues.calc.sourceOther.problem', { months: params.months }), why: t('inspector.issues.calc.sourceOther.why') };
     case 'hse400':

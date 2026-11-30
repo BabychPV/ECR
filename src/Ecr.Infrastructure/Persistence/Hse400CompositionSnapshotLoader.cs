@@ -102,6 +102,16 @@ public sealed class Hse400CompositionSnapshotLoader(
     internal async Task<(IReadOnlyList<Hse400CompositionRow> Rows, IReadOnlyCollection<int> Years)> ReadDocumentsAsync(
         bool approvedOnly, CancellationToken ct, int? projectId = null)
     {
+        var composition = await ReadCompositionAsync(approvedOnly, ct, projectId).ConfigureAwait(false);
+        return (composition.Rows, composition.Years);
+    }
+
+    /// <summary>Те саме читання разом із місяцями потоків без складу (✎ land-gas-silent-zero); рядки складу ті самі.</summary>
+    /// <param name="approvedOnly">Стан-ворота зв'язки: лише затверджені місяці.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <param name="projectId">Проєкт документа-джерела; <c>null</c> - усі.</param>
+    internal async Task<Hse400Composition> ReadCompositionAsync(bool approvedOnly, CancellationToken ct, int? projectId = null)
+    {
         var allTables = await (
                 from t in db.Templates.AsNoTracking()
                 where t.Code == templateCode
@@ -132,7 +142,7 @@ public sealed class Hse400CompositionSnapshotLoader(
 
         if (streamByTable.Count == 0)
         {
-            return ([], []);
+            return new Hse400Composition([], [], []);
         }
 
         var tableIds = streamByTable.Keys.ToList();
@@ -150,7 +160,7 @@ public sealed class Hse400CompositionSnapshotLoader(
             .ToListAsync(ct).ConfigureAwait(false);
         if (instances.Count == 0)
         {
-            return ([], []);
+            return new Hse400Composition([], [], []);
         }
 
         var documentByYear = instances
@@ -373,6 +383,9 @@ public sealed class Hse400CompositionSnapshotLoader(
         found = OwnerFirst(found, chosen.Where(i => i.Monthly && yearLayoutTables.Contains(i.TableDefId))
             .ToDictionary(i => (i.TableDefId, i.PeriodKeyValue), i => i.Id));
 
+        // ✎ land-gas-silent-zero: місяці потоків, де все введене - нулі (після вибору власника місяця); рядків складу не змінює.
+        var emptyMonths = Hse400EmptyMonths.Find(found.Select(f => f.Cell));
+
         var rows = new List<Hse400CompositionRow>();
         foreach (var year in documentByYear.Keys.Order())
         {
@@ -395,10 +408,10 @@ public sealed class Hse400CompositionSnapshotLoader(
         IReadOnlyCollection<int> years = [.. documentByYear.Keys];
         if (cache is not null && fingerprint is not null)
         {
-            cache.Set(CacheScope(projectId), fingerprint, (rows, years));
+            cache.Set(CacheScope(projectId), fingerprint, new Hse400Composition(rows, years, emptyMonths));
         }
 
-        return (rows, years);
+        return new Hse400Composition(rows, years, emptyMonths);
     }
 
     /// <summary>

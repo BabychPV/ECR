@@ -52,13 +52,12 @@ public sealed class Hse400CompositionCache
     /// <param name="fingerprint">Відбиток входів.</param>
     /// <param name="value">Склад і роки документів.</param>
     /// <returns><c>true</c> — збіг відбитка.</returns>
-    internal bool TryGet(
-        string scope, string fingerprint, out (IReadOnlyList<Hse400CompositionRow> Rows, IReadOnlyCollection<int> Years) value)
+    internal bool TryGet(string scope, string fingerprint, out Hse400Composition value)
     {
         if (_entries.TryGetValue(scope, out var entry) && string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal))
         {
             Interlocked.Increment(ref _hits);
-            value = (entry.Rows, entry.Years);
+            value = entry.Value;
             return true;
         }
 
@@ -71,14 +70,14 @@ public sealed class Hse400CompositionCache
     /// <param name="scope">Область.</param>
     /// <param name="fingerprint">Відбиток входів.</param>
     /// <param name="value">Склад і роки документів (незмінні записи).</param>
-    internal void Set(string scope, string fingerprint, (IReadOnlyList<Hse400CompositionRow> Rows, IReadOnlyCollection<int> Years) value)
+    internal void Set(string scope, string fingerprint, Hse400Composition value)
     {
         if (_entries.Count >= MaxScopes && !_entries.ContainsKey(scope))
         {
             _entries.Clear();
         }
 
-        _entries[scope] = new Entry(fingerprint, value.Rows, value.Years);
+        _entries[scope] = new Entry(fingerprint, value);
     }
 
     /// <summary>Скидає кеш (тести, діагностика).</summary>
@@ -125,5 +124,14 @@ public sealed class Hse400CompositionCache
         text.Append('\n');
     }
 
-    private sealed record Entry(string Fingerprint, IReadOnlyList<Hse400CompositionRow> Rows, IReadOnlyCollection<int> Years);
+    private sealed record Entry(string Fingerprint, Hse400Composition Value);
 }
+
+/// <summary>Склад газу з документів HSE400 разом із місяцями, де він «введений нулями».</summary>
+/// <param name="Rows">Рядки складу.</param>
+/// <param name="Years">Роки, за які є документ.</param>
+/// <param name="EmptyMonths">✎ land-gas-silent-zero: місяці потоків, де все введене - нулі (<see cref="Hse400EmptyMonths"/>).</param>
+internal readonly record struct Hse400Composition(
+    IReadOnlyList<Hse400CompositionRow> Rows,
+    IReadOnlyCollection<int> Years,
+    IReadOnlyList<Hse400EmptyMonth> EmptyMonths);

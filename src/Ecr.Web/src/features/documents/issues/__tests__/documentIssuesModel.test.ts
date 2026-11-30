@@ -201,6 +201,33 @@ describe('buildDocumentIssues', () => {
     expect(issueTotals(issues, 'B').sheet).toBe(issueTotals(issues, 'B').document);
   });
 
+  /** ✎ land-gas-silent-zero: попередження (не помилка) з рядками; без доступу до джерела перехід — до рядка. */
+  it.each([
+    [42, { type: 'source', documentId: 42, periodKey: Period }],
+    [null, { type: 'cell', tableInstanceId: A.tableInstanceId, rowKey: 'R7', columnCode: null }],
+  ])('місяць HSE400 без складу (джерело %s) — попередження з рядком', (documentId, target) => {
+    const source: SourceIssue = {
+      kind: 'SourceMonthEmpty',
+      monthNumber: 6,
+      sourcePeriodKey: Period,
+      sourceDocumentId: documentId,
+      sourceDocumentKey: documentId === null ? null : 'HSE400-2026',
+      sourceProjectCode: documentId === null ? null : 'P1',
+      sourceApprovedAt: null,
+      approvedAt: null,
+      rows: [{ tableCode: 'T1', sheetCopyId: null, rowKey: 'R7' }],
+    };
+    const issues = buildDocumentIssues(sources({ calc: [{ periodKey: Period, rows: rows({ sourceIssues: [source] }) }] }));
+
+    expect(issues.items).toHaveLength(1);
+    expect(issues.items[0]).toMatchObject({ kind: 'source', causeKind: 'sourceEmptyMonth', severity: 'warning', target });
+    expect(issues.items[0]?.problem).toContain('inspector.issues.calc.sourceEmptyMonth.problem');
+    expect(issues.items[0]?.why).toContain('inspector.issues.calc.sourceEmptyMonth.why');
+    expect(issues.items[0]?.entries.map((entry) => entry.target)).toEqual([
+      { type: 'cell', tableInstanceId: A.tableInstanceId, rowKey: 'R7', columnCode: null },
+    ]);
+  });
+
   it('рядки «inactive» — не проблема; рядок з утраченим посиланням — пункт з причиною', () => {
     const attention: TableAttention = {
       tableInstanceId: A.tableInstanceId,

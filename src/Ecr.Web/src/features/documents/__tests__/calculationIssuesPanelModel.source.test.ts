@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { DocumentTableDto } from '@/api/types';
 import type { FormulaErrorIssue, SourceIssue } from '@/features/calculationIssues/api';
 import { buildIssueCauses, sourceKindOf } from '@/features/documents/calculationIssuesPanelModel';
 import type { UnmatchedRows } from '@/features/documents/useUnmatchedRows';
@@ -158,5 +159,54 @@ describe('calculationIssuesPanelModel: причини джерела (B80 N4)', 
   it('sourceIssues немає (null на воротах «any» чи старий сервер) — причин джерела немає', () => {
     expect(buildIssueCauses(rows(undefined), [])).toEqual([]);
     expect(buildIssueCauses(rows([]), [])).toEqual([]);
+  });
+});
+
+/**
+ * ✎ land-gas-silent-zero: у HSE400 за місяць самі нулі, а рядки Land пораховано на них.
+ * Мутації: прибрати вид із `sourceKindOf` — червоне «свій вид»; не зводити повтори рядка — червоне «cells».
+ */
+describe('calculationIssuesPanelModel: місяць без складу (SourceMonthEmpty)', () => {
+  const t3 = {
+    tableCode: 'T3_00',
+    tableInstanceId: 57,
+    sheetCode: 'S03',
+    sheetCopyId: null,
+    sheetNameL10n: { values: { en: 'Stationary' } },
+    tableNameL10n: { values: { en: 'Boilers' } },
+  } as unknown as DocumentTableDto;
+  const boiler = { tableCode: 'T3_00', sheetCopyId: null, rowKey: 'SB-3' };
+  const empty = (over: Partial<SourceIssue>): SourceIssue =>
+    source({ kind: 'SourceMonthEmpty', monthNumber: 11, sourcePeriodKey: 202611, streams: ['FG_Internal'], rows: [boiler], ...over });
+
+  it('свій вид, місяці, рядки без повторів і перехід до рядка; рядок невідомої таблиці чи копії не показано', () => {
+    const [cause] = buildIssueCauses(
+      rows([
+        empty({}),
+        empty({
+          monthNumber: 12,
+          sourcePeriodKey: 202612,
+          rows: [boiler, { tableCode: 'T3_00', sheetCopyId: 5, rowKey: 'SB-3' }, { tableCode: 'HIDDEN', sheetCopyId: null, rowKey: 'X' }],
+        }),
+      ]),
+      [t3],
+    );
+
+    expect(cause!.kind).toBe('sourceEmptyMonth');
+    expect(cause!.count).toBe(2);
+    expect(cause!.subjects).toEqual([formatPeriodKey(202611), formatPeriodKey(202612)]);
+    expect(cause!.cells).toEqual([{ tableInstanceId: 57, rowKey: 'SB-3', rowNumber: null, columnCode: null }]);
+    expect(cause!.target).toEqual({ tableInstanceId: 57, rowKey: 'SB-3', columnCode: null });
+    expect(cause!.tables).toEqual(['Stationary · Boilers']);
+    expect(cause!.source?.documentId).toBe(412);
+  });
+
+  it('після «не затверджено» і «змінено», перед невідомим видом', () => {
+    const causes = buildIssueCauses(
+      rows([source({ kind: 'SomethingNew' }), empty({}), source({ kind: 'SourceChangedAfterApproval' }), source({})]),
+      [t3],
+    );
+
+    expect(causes.map((cause) => cause.kind)).toEqual(['sourceNotApproved', 'sourceChanged', 'sourceEmptyMonth', 'sourceOther']);
   });
 });

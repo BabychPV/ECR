@@ -1,0 +1,527 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/SourceEmptyMonthsTests.cs
+using Ecr.Application.DocumentDependencies;
+using Ecr.Application.Ports;
+using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Binding;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// land-gas-silent-zero (R3): місяць HSE400, введений самими нулями, — рядки Land, пораховані на ньому, названо
+/// (<see cref="SourceEmptyMonths"/> через <see cref="DocumentSourceMonthGate.ListEmptyMonthsAsync"/>); результатів і воріт
+/// подання це не змінює. Справжній SQL Server, період 2099xx, усе власне (правило 394).
+/// </summary>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Finding", "land-gas-silent-zero")]
+public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
+{
+    private const int Year = 2099;
+    private const int March = SourceIssueWorld.March;
+    private const string Gas = "Fuel Gas (Internal) - Топливный газ (Внутренний)";
+    private static readonly DateTime Stamp = new(2026, 11, 30, 8, 0, 0, DateTimeKind.Utc);
+    private static readonly int[] AllMonths = [.. Enumerable.Range(1, 12).Select(m => (Year * 100) + m)];
+
+    /// <summary>AC-0: усі введені нулі — рядок, потік, місяць і документ-джерело названо.</summary>
+    [Fact]
+    public async Task Нульовий_місяць_названо_з_рядком_потоком_і_джерелом()
+    {
+        var w = await ArrangeAsync();
+
+        var issue = Assert.Single(await ListAsync(w));
+
+        Assert.Equal((March, 3, March), (issue.PeriodKey, issue.MonthNumber, issue.SourcePeriodKey));
+        Assert.Equal(
+            (w.World.Source.DocumentId, w.World.SourceProjectCode, w.World.SourceDocumentKey),
+            (issue.SourceDocumentId, issue.SourceProjectCode, issue.SourceDocumentKey));
+        var row = Assert.Single(issue.Rows);
+        Assert.Equal((w.World.Land.TableDefId, w.RowKey, (long?)null), (row.TableDefId, row.RowKey, row.SheetCopyId));
+        Assert.Equal(["FG_Internal"], row.Streams);
+    }
+
+    /// <summary>AC-2/AC-5: окремий нуль законний; порожній місяць — не цей вид (там своя проблема).</summary>
+    [Theory]
+    [InlineData(0.0, 85.0, 0)]
+    [InlineData(0.0, 0.0, 1)]
+    [InlineData(null, null, 0)]
+    [InlineData(0.0, null, 1)]
+    public async Task Лише_повністю_нульовий_введений_місяць(double? h2s, double? methane, int expected)
+        => Assert.Equal(expected, (await ListAsync(await ArrangeAsync(new Options { H2S = (decimal?)h2s, Methane = (decimal?)methane }))).Count);
+
+    /// <summary>AC-3: рідке паливо, нульовий обсяг, немає результату — не проблема.</summary>
+    [Theory]
+    [InlineData(Gas, 85000.0, true, 1)]
+    [InlineData(Gas, null, true, 1)]
+    [InlineData(Gas, 0.0, true, 0)]
+    [InlineData("Diesel - Дизель", 85000.0, true, 0)]
+    [InlineData(Gas, 85000.0, false, 0)]
+    public async Task Нуль_за_задумом_не_проблема(string fuel, double? volume, bool hasResult, int expected)
+        => Assert.Equal(
+            expected,
+            (await ListAsync(await ArrangeAsync(new Options { Fuel = fuel, Volume = (decimal?)volume, HasResult = hasResult }))).Count);
+
+    /// <summary>Рахує лише місяць колонки: ненульовий обсяг ІНШОГО місяця нульового обсягу цього не скасовує.</summary>
+    [Fact]
+    public async Task Обсяг_іншого_місяця_не_враховується()
+        => Assert.Empty(await ListAsync(await ArrangeAsync(new Options { Volume = 0m, OtherMonthVolume = 500m })));
+
+    /// <summary>Зачеплений лише результат версії, що читає склад: через колонку-міст, прямо чи формулою.</summary>
+    [Theory]
+    [InlineData(Reader.BridgeField, 1)]
+    [InlineData(Reader.OtherField, 0)]
+    [InlineData(Reader.DirectScript, 1)]
+    [InlineData(Reader.DocValueScript, 1)]
+    [InlineData(Reader.FormulaArgument, 1)]
+    [InlineData(Reader.FormulaOtherArgument, 0)]
+    [InlineData(Reader.AllFields, 1)]
+    [InlineData(Reader.NotRecorded, 1)]
+    public async Task Рядок_лише_версії_яка_читає_склад(Reader reader, int expected)
+        => Assert.Equal(expected, (await ListAsync(await ArrangeAsync(new Options { Reader = reader }))).Count);
+
+    /// <summary>Паливо Lookup-коміркою — за полем NAME запису, а не за ідентифікатором.</summary>
+    [Fact]
+    public async Task Паливо_Lookup_за_назвою_запису()
+        => Assert.Single(await ListAsync(await ArrangeAsync(new Options { FuelAsLookup = true })));
+
+    /// <summary>AC-4: колонка-міст на DOCVALUE дає те саме, що REGFIND довідника.</summary>
+    [Fact]
+    public async Task Міст_DOCVALUE_так_само_як_REGFIND()
+        => Assert.Single(await ListAsync(await ArrangeAsync(new Options { DocValueBridge = true })));
+
+    /// <summary>AC-4: лише пряме посилання — тільки HSE400 СВОГО проєкту; чужий нульовий HSE400 проблеми не дає.</summary>
+    [Fact]
+    public async Task Пряме_посилання_не_бере_HSE400_чужого_проєкту()
+        => Assert.Empty(await ListAsync(await ArrangeAsync(new Options { DocValueBridge = true, DirectOnly = true })));
+
+    /// <summary>AC-5: за ApprovedOnly незатверджений місяць називає SourceMonthNotApproved, затверджений нульовий — цей вид.</summary>
+    [Fact]
+    public async Task ApprovedOnly_незатверджений_має_свій_вид_а_затверджений_нульовий_цей()
+    {
+        var w = await ArrangeAsync(new Options { State = DocumentSourceState.ApprovedOnly });
+
+        Assert.Empty(await ListAsync(w));
+        await using (var db = sql.CreateContext())
+        {
+            var other = Assert.Single(await Gate(db, w).ListSourceIssuesAsync(w.World.Land.DocumentId, [March], CancellationToken.None));
+            Assert.Equal(ISourceIssueReader.SourceMonthNotApproved, other.Kind);
+        }
+
+        await SourceIssueWorld.AddStateAsync(
+            sql, w.World.Source.DocumentId, w.World.Source.SheetDefId, March, Stamp, Stamp.AddHours(1));
+
+        Assert.Single(await ListAsync(w));
+    }
+
+    /// <summary>AC-6: затверджений місяць споживача теж названо; результати — ті самі (лише читання).</summary>
+    [Fact]
+    public async Task Затверджений_споживач_названо_а_результати_незмінні()
+    {
+        var w = await ArrangeAsync();
+        await SourceIssueWorld.AddStateAsync(sql, w.World.Land.DocumentId, w.World.Land.SheetDefId, March, Stamp, Stamp.AddHours(1));
+        var before = await ResultsAsync(w);
+
+        Assert.Single(await ListAsync(w));
+
+        Assert.Single(before);
+        Assert.Equal(before, await ResultsAsync(w));
+    }
+
+    /// <summary>AC-7: ворота подання й підказка подання цього виду не бачать.</summary>
+    [Fact]
+    public async Task Подання_не_блокується()
+    {
+        var w = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var gate = Gate(db, w);
+
+        Assert.Null(await gate.FindUnapprovedSourceMonthAsync(w.World.Land.DocumentId, March, CancellationToken.None));
+        Assert.Empty(await gate.ListSourceIssuesAsync(w.World.Land.DocumentId, [March], CancellationToken.None));
+        var result = await SubmissionSourceGate.ApplyAsync(
+            gate, w.World.Land.DocumentId, [new SubmissionPeriodDto(March, PeriodState.Open, DocumentStatus.Draft, true)], [], March, CancellationToken.None);
+        Assert.Null(Assert.Single(result.Periods).UnapprovedSourcePeriodKey);
+        Assert.Null(result.AnchorUnapprovedSourcePeriodKey);
+    }
+
+    /// <summary>AC-9: кількість звернень не росте з кількістю періодів; друге читання бере склад із кешу.</summary>
+    [Fact]
+    public async Task Стала_кількість_звернень_і_склад_з_кешу()
+    {
+        var w = await ArrangeAsync();
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        foreach (var month in AllMonths)
+        {
+            await builder.AddPeriodAsync(w.World.Land, new PeriodKey(month));
+        }
+
+        var one = await CountAsync(w, [March], cache: null);
+        var twelve = await CountAsync(w, AllMonths, cache: null);
+        Assert.Equal(1, one.Rows);
+        Assert.Equal(1, twelve.Rows);
+        Assert.True(twelve.Queries <= one.Queries, $"12 періодів: {twelve.Queries} звернень, 1 період: {one.Queries}.");
+
+        var cache = new Hse400CompositionCache();
+        var cold = await CountAsync(w, [March], cache);
+        var warm = await CountAsync(w, [March], cache);
+        Assert.Equal((1L, 1L), (cache.Misses, cache.Hits));
+        Assert.Equal((1, 1), (cold.Rows, warm.Rows));
+        Assert.True(warm.Queries < cold.Queries, $"тепле {warm.Queries}, холодне {cold.Queries}");
+    }
+
+    /// <summary>Правка джерела (ненульовий компонент) знімає проблему й через кеш.</summary>
+    [Fact]
+    public async Task Заповнений_склад_знімає_проблему_попри_кеш()
+    {
+        var w = await ArrangeAsync();
+        var cache = new Hse400CompositionCache();
+        Assert.Single(await ListAsync(w, cache));
+
+        await using (var db = sql.CreateContext())
+        {
+            var cell = await db.CellValues.AsNoTracking().FirstAsync(c => c.TableDefId == w.StreamTableId);
+            var instance = await db.TableRows.Where(r => r.Id == cell.TableRowId).Select(r => r.TableInstanceId).SingleAsync();
+            await new NormalizedCellStore(db, new ArchiveAwareCellReader(db)).ApplyAsync(
+                new CellChangeSet(
+                    instance,
+                    [new CellRecord(cell.Address, w.StreamTableId, new CellValueData { ValueNumeric = 85m })],
+                    [], [cell.TableRowId], ChangedByUserId: 1, IsLateEdit: false),
+                CancellationToken.None);
+        }
+
+        Assert.Empty(await ListAsync(w, cache));
+    }
+
+    /// <summary>Річна розкладка: паливо рядка живе в екземплярі січня, обсяг і результат — у березні.</summary>
+    [Theory]
+    [InlineData(TemplateLayout.YearWithMonthColumns, 1)]
+    [InlineData(TemplateLayout.PerMonthCopies, 0)]
+    public async Task Паливо_з_екземпляра_якоря_лише_в_річній_розкладці(TemplateLayout layout, int expected)
+    {
+        var w = await ArrangeAsync(new Options { Layout = layout, FuelInJanuary = true });
+
+        Assert.Equal(expected, (await ListAsync(w)).Count);
+    }
+
+    /// <summary>Читання з документа вимкнено — запитів і проблем немає.</summary>
+    [Fact]
+    public async Task Вимкнене_читання_порожньо()
+    {
+        var w = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var empty = new SourceEmptyMonths(db, readOverride: false, w.Graph(db), Results(), null, w.CompositionCode, w.StreamCode);
+
+        Assert.Empty(await empty.ListAsync(w.World.Land.DocumentId, [March], CancellationToken.None));
+    }
+
+    // ───────────────────────────── допоміжне ─────────────────────────────
+
+    /// <summary>Як версія методології читає склад.</summary>
+    public enum Reader
+    {
+        /// <summary>Скрипт читає колонку-міст.</summary>
+        BridgeField,
+
+        /// <summary>Скрипт читає інше поле.</summary>
+        OtherField,
+
+        /// <summary>Скрипт читає довідник складу сам.</summary>
+        DirectScript,
+
+        /// <summary>Скрипт читає DOCVALUE сам.</summary>
+        DocValueScript,
+
+        /// <summary>Формула з аргументом-мостом.</summary>
+        FormulaArgument,
+
+        /// <summary>Формула з іншим аргументом.</summary>
+        FormulaOtherArgument,
+
+        /// <summary>Скрипт «читає будь-що».</summary>
+        AllFields,
+
+        /// <summary>Переліку полів не записано.</summary>
+        NotRecorded,
+    }
+
+    private sealed record Options
+    {
+        public decimal? H2S { get; init; } = 0m;
+
+        public decimal? Methane { get; init; } = 0m;
+
+        public string Fuel { get; init; } = Gas;
+
+        public bool FuelAsLookup { get; init; }
+
+        public bool FuelInJanuary { get; init; }
+
+        public decimal? Volume { get; init; } = 85000m;
+
+        public decimal? OtherMonthVolume { get; init; }
+
+        public bool HasResult { get; init; } = true;
+
+        public Reader Reader { get; init; } = Reader.BridgeField;
+
+        public bool DocValueBridge { get; init; }
+
+        public bool DirectOnly { get; init; }
+
+        public DocumentSourceState State { get; init; } = DocumentSourceState.Any;
+
+        public TemplateLayout Layout { get; init; } = TemplateLayout.PerMonthCopies;
+    }
+
+    private sealed record EmptyWorld(
+        SourceIssueWorld.World World, string CompositionCode, string StreamCode, int StreamTableId, string RowKey,
+        Func<EcrDbContext, IDependencyGraphProvider> Graph);
+
+    private async Task<IReadOnlyList<SourceEmptyMonthRow>> ListAsync(EmptyWorld w, Hse400CompositionCache? cache = null)
+    {
+        await using var db = sql.CreateContext();
+        return await Gate(db, w, cache).ListEmptyMonthsAsync(w.World.Land.DocumentId, [March], CancellationToken.None);
+    }
+
+    private static DocumentSourceMonthGate Gate(EcrDbContext db, EmptyWorld w, Hse400CompositionCache? cache = null)
+    {
+        var graph = w.Graph(db);
+        return new DocumentSourceMonthGate(
+            db, readOverride: null, graph,
+            new SourceEmptyMonths(db, readOverride: null, graph, Results(), cache, w.CompositionCode, w.StreamCode));
+    }
+
+    private async Task<(int Rows, int Queries)> CountAsync(EmptyWorld w, int[] periods, Hse400CompositionCache? cache)
+    {
+        var counter = new DbCommandCounter();
+        await using var db = sql.CreateContext(counter);
+        var gate = Gate(db, w, cache);
+        counter.Tally.Reset();
+        var rows = await gate.ListEmptyMonthsAsync(w.World.Land.DocumentId, periods, CancellationToken.None);
+        return (rows.Count, counter.Tally.Snapshot().Total);
+    }
+
+    private async Task<List<(long Id, decimal Value, long Run)>> ResultsAsync(EmptyWorld w)
+    {
+        await using var db = sql.CreateContext();
+        return [.. (await db.CalculationResults.AsNoTracking()
+                .Where(r => r.DocumentId == w.World.Land.DocumentId && r.PeriodKey == March)
+                .OrderBy(r => r.Id)
+                .Select(r => new { r.Id, r.Value, r.CalculationRunId })
+                .ToListAsync())
+            .Select(r => (r.Id, r.Value, r.CalculationRunId))];
+    }
+
+    private static ICalculationResultStore Results()
+    {
+        var results = Substitute.For<ICalculationResultStore>();
+        results.ReadCurrentAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<CalculationResultRow>>([]));
+        return results;
+    }
+
+    /// <summary>
+    /// Світ B80 N4 (джерело з таблицею <c>FG_Internal</c>, зв'язка, споживач) з вводом березня в джерелі, колонками палива й
+    /// обсягу в Land, версією методології й одним нульовим результатом рядка.
+    /// </summary>
+    private async Task<EmptyWorld> ArrangeAsync(Options? options = null)
+    {
+        var o = options ?? new Options();
+        var world = await SourceIssueWorld.ArrangeAsync(sql, o.State);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        await using var db = sql.CreateContext();
+        var registryId = await db.DocumentSourceBindings.Where(b => b.Id == world.BindingId).Select(b => b.RegistryDefId).SingleAsync();
+        var compositionCode = await db.RegistryDefs.Where(r => r.Id == registryId).Select(r => r.Code).SingleAsync();
+        var streamTable = await db.TableDefs.SingleAsync(t => t.SheetDefId == world.Source.SheetDefId && t.Code == "FG_Internal");
+        var ids = new BulkCellLoader(sql.ConnectionString, 1000);
+
+        // Джерело: рядки вводу й березнева колонка.
+        var sourceMonth = new ColumnDef(streamTable.Id, EcrCode.Create("M03"), Text("M03"), 1, CellDataType.Decimal);
+        sourceMonth.SetMonth(true, 3);
+        db.ColumnDefs.Add(sourceMonth);
+        await db.SaveChangesAsync();
+        var sourceInstance = await db.TableInstances.Where(i => i.TableDefId == streamTable.Id).Select(i => i.Id).SingleAsync();
+        await AddCellsAsync(sourceInstance, streamTable.Id, March, "H2S", ids, (sourceMonth.Id, new CellValueData { ValueNumeric = o.H2S }));
+        await AddCellsAsync(sourceInstance, streamTable.Id, March, "Methane", ids, (sourceMonth.Id, new CellValueData { ValueNumeric = o.Methane }));
+
+        // Словник потоків і паливо.
+        var stream = new RegistryDef(EcrCode.Create($"STR{tag}"), Text("streams"), isTemporal: false);
+        var fuel = new RegistryDef(EcrCode.Create($"FUEL{tag}"), Text("fuel"), isTemporal: false);
+        db.RegistryDefs.AddRange(stream, fuel);
+        await db.SaveChangesAsync();
+        var text = new RegistryFieldDef(stream.Id, EcrCode.Create("TEXT"), Text("TEXT"), CellDataType.String, 1);
+        var prefix = new RegistryFieldDef(stream.Id, EcrCode.Create("PREFIX"), Text("PREFIX"), CellDataType.String, 2);
+        var name = new RegistryFieldDef(fuel.Id, EcrCode.Create("NAME"), Text("NAME"), CellDataType.String, 1);
+        db.RegistryFieldDefs.AddRange(text, prefix, name);
+        var entry = new RegistryEntry(stream.Id, EcrCode.Create("S1"), Text("S1"), 1, Stamp);
+        var fuelEntry = new RegistryEntry(fuel.Id, EcrCode.Create("F1"), Text("F1"), 1, Stamp);
+        db.RegistryEntries.AddRange(entry, fuelEntry);
+        await db.SaveChangesAsync();
+        db.RegistryValues.AddRange(Value(entry.Id, text.Id, Gas), Value(entry.Id, prefix.Id, "FG_Internal"), Value(fuelEntry.Id, name.Id, Gas));
+
+        // Land: паливо, обсяг березня й квітня. Колонка-міст — формула світу (ColumnDefIds[1]).
+        var land = world.Land;
+        var fuelColumn = new ColumnDef(land.TableDefId, EcrCode.Create($"FUEL_{tag}"), Text("fuel"), 60, CellDataType.String);
+        var volume = new ColumnDef(land.TableDefId, EcrCode.Create($"VOL_{tag}_M03"), Text("v3"), 61, CellDataType.Decimal);
+        volume.SetMonth(true, 3);
+        var other = new ColumnDef(land.TableDefId, EcrCode.Create($"VOL_{tag}_M04"), Text("v4"), 62, CellDataType.Decimal);
+        other.SetMonth(true, 4);
+        db.ColumnDefs.AddRange(fuelColumn, volume, other);
+        await db.SaveChangesAsync();
+        if (o.Layout != TemplateLayout.PerMonthCopies)
+        {
+            await db.TemplateVersions.Where(v => v.Id == land.TemplateVersionId).ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, o.Layout));
+        }
+
+        var bridgeCode = await db.ColumnDefs.Where(c => c.Id == land.ColumnDefIds[1]).Select(c => c.Code).SingleAsync();
+        if (o.DocValueBridge)
+        {
+            await db.FormulaDefs.Where(f => f.TableDefId == land.TableDefId)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Expression, "DOCVALUE('HSE400', 'FG_Internal', 'Density20')"));
+        }
+
+        var rowKey = await db.TableRows.Where(r => r.Id == land.RowIds[0] && r.PeriodKeyValue == March).Select(r => r.RowKeyValue).SingleAsync();
+        var instanceId = await db.TableInstances.Where(i => i.DocumentId == land.DocumentId && i.TableDefId == land.TableDefId).Select(i => i.Id).SingleAsync();
+        var key = new PeriodKey(March);
+        var fuelData = o.FuelAsLookup ? new CellValueData { ValueRegistryEntryId = fuelEntry.Id } : new CellValueData { ValueString = o.Fuel };
+        if (o.FuelInJanuary)
+        {
+            var january = await new TestDocumentBuilder(sql.ConnectionString).AddPeriodInstanceAsync(land, new PeriodKey((Year * 100) + 1));
+            db.CellValues.Add(new CellValue(new CellAddress(january.PeriodKey, january.RowIds[0], fuelColumn.Id), land.TableDefId, fuelData));
+        }
+        else
+        {
+            db.CellValues.Add(new CellValue(new CellAddress(key, land.RowIds[0], fuelColumn.Id), land.TableDefId, fuelData));
+        }
+
+        foreach (var (column, value) in new[] { (volume.Id, o.Volume), (other.Id, o.OtherMonthVolume) })
+        {
+            if (value is not null)
+            {
+                db.CellValues.Add(new CellValue(new CellAddress(key, land.RowIds[0], column), land.TableDefId, new CellValueData { ValueNumeric = value }));
+            }
+        }
+
+        await db.SaveChangesAsync();
+        if (o.HasResult)
+        {
+            await AddResultAsync(db, land, rowKey, instanceId, await AddVersionAsync(db, o.Reader, bridgeCode, compositionCode, tag));
+        }
+
+        var documentGraph = (EcrDbContext c) => DependencyGraphTestKit.Provider(c);
+        if (o.DocValueBridge)
+        {
+            // Формула більше не читає довідника: ребро — до справжнього знімка графа (зв'язка або лише пряме посилання).
+            var real = await DependencyGraphTestKit.Provider(db).GetAsync(CancellationToken.None);
+            var graph = Substitute.For<IDependencyGraphProvider>();
+            graph.GetAsync(Arg.Any<CancellationToken>()).Returns(real with
+            {
+                TemplateDependencies =
+                [
+                    .. real.TemplateDependencies.Where(d => d.ConsumerTemplateId != land.TemplateId),
+                    new TemplateDependency(
+                        world.Source.TemplateId, land.TemplateId, o.DirectOnly ? null : world.BindingId, o.DirectOnly ? null : registryId,
+                        new PeriodScope(PeriodScopeKind.Month, 0), true, false, Direct: o.DirectOnly),
+                ],
+            });
+            documentGraph = _ => graph;
+        }
+
+        return new EmptyWorld(world, compositionCode, stream.Code, streamTable.Id, rowKey, documentGraph);
+
+        async Task AddCellsAsync(
+            long instance, int tableDefId, int periodKey, string row, BulkCellLoader loader, (int ColumnId, CellValueData Data) cell)
+        {
+            var rowId = await loader.ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
+            db.RowDefs.Add(new RowDef(tableDefId, RowKey.Create(row), (int)(rowId % 10000), Text(row), RowKind.Item));
+            db.TableRows.Add(new TableRow(new PeriodKey(periodKey), rowId, instance, RowKey.Create(row), 1, Stamp));
+            await db.SaveChangesAsync();
+            if (cell.Data.ValueNumeric is not null)
+            {
+                db.CellValues.Add(new CellValue(new CellAddress(new PeriodKey(periodKey), rowId, cell.ColumnId), tableDefId, cell.Data));
+                await db.SaveChangesAsync();
+            }
+        }
+    }
+
+    private static async Task<int> AddVersionAsync(EcrDbContext db, Reader reader, string bridgeCode, string compositionCode, string tag)
+    {
+        var methodology = new Methodology(EcrCode.Create($"EM{tag}"), Text("m"));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var formula = reader is Reader.FormulaArgument or Reader.FormulaOtherArgument;
+        var version = new MethodologyVersion(
+            methodology.Id, "1.0", CalculationLevel.Configuration, 1, Stamp, formula ? MethodologyEngine.Formulas : MethodologyEngine.Script);
+        if (!formula)
+        {
+            version.SetScript(
+                reader switch
+                {
+                    Reader.DirectScript => $"output A : t = REGFIELD(REGFIND(\"{compositionCode}\", 1), \"VALUE\");",
+                    Reader.DocValueScript => "output A : t = DOCVALUE(\"HSE400\", \"FG_Internal\", \"Density20\");",
+                    _ => "output A : t = 1;",
+                },
+                [1]);
+        }
+
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+        string[] fields = reader switch
+        {
+            Reader.BridgeField => [MethodologyReadField.RecordedMarker, bridgeCode],
+            Reader.OtherField or Reader.DirectScript or Reader.DocValueScript => [MethodologyReadField.RecordedMarker, "Other"],
+            Reader.AllFields => [MethodologyReadField.AllFields],
+            _ => [],
+        };
+        db.MethodologyReadFields.AddRange(fields.Select(f => new MethodologyReadField(version.Id, f, false)));
+        if (formula)
+        {
+            var row = new MethodologyFormula(version.Id, EcrCode.Create("A"), "@X");
+            row.SetArguments(reader == Reader.FormulaArgument ? $"CST.k1;@{bridgeCode}" : "CST.k1;@Other");
+            db.MethodologyFormulas.Add(row);
+        }
+
+        await db.SaveChangesAsync();
+        return version.Id;
+    }
+
+    private async Task AddResultAsync(EcrDbContext db, TestDocument land, string rowKey, long instanceId, int versionId)
+    {
+        var run = new CalculationRun(land.ProjectId, March, triggeredByUserId: 1, Stamp, land.DocumentId);
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync();
+        run.Complete(CalculationRun.CurrentStatus, Stamp, null, null);
+        await db.SaveChangesAsync();
+        var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var seq = connection.CreateCommand();
+        seq.CommandText = "SELECT NEXT VALUE FOR calc.CalculationResultSeq";
+        var id = (long)(await seq.ExecuteScalarAsync())!;
+        var result = new CalculationResult(run.Id, versionId, March, land.DocumentId, rowKey, "A", 0m, unitId);
+        typeof(Ecr.Domain.Abstractions.Entity<long>).GetProperty("Id")!.SetValue(result, id);
+        result.SetTable(instanceId);
+        db.CalculationResults.Add(result);
+        await db.SaveChangesAsync();
+    }
+
+    private static RegistryValue Value(long entryId, int fieldId, string value)
+    {
+        var registryValue = new RegistryValue(entryId, fieldId);
+        registryValue.Set(CellDataType.String, value, null);
+        return registryValue;
+    }
+
+    private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+}

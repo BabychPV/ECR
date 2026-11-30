@@ -32,14 +32,29 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="db">Контекст.</param>
 /// <param name="readOverride">Перекриття для тестів; у DI — <c>null</c>: біт зв'язки (ключ виведено, P-0118-31/33).</param>
 /// <param name="graph">Граф залежностей документів: споживачі зв'язки (B179 L6; ручний перелік не читається).</param>
-public sealed class DocumentSourceMonthGate(EcrDbContext db, bool? readOverride, IDependencyGraphProvider graph) : ISourceMonthApprovalGate, ISourceIssueReader
+/// <param name="emptyMonths">✎ land-gas-silent-zero: місяці джерела без складу; <c>null</c> (тести воріт) — не читаються.</param>
+public sealed class DocumentSourceMonthGate(
+    EcrDbContext db, bool? readOverride, IDependencyGraphProvider graph, SourceEmptyMonths? emptyMonths = null)
+    : ISourceMonthApprovalGate, ISourceIssueReader
 {
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SourceEmptyMonthRow>> ListEmptyMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => emptyMonths is null ? [] : await emptyMonths.ListAsync(documentId, periodKeys, ct).ConfigureAwait(false);
+
     /// <summary>Ворота без перекриття: вирішує біт <c>ReadFromDocument</c> зв'язки (P-0118-31/33, ключ виведено).</summary>
     /// <param name="sp">Провайдер.</param>
     public static DocumentSourceMonthGate Create(IServiceProvider sp)
     {
         ArgumentNullException.ThrowIfNull(sp);
-        return new DocumentSourceMonthGate(sp.GetRequiredService<EcrDbContext>(), readOverride: null, sp.GetRequiredService<IDependencyGraphProvider>());
+        var db = sp.GetRequiredService<EcrDbContext>();
+        var graph = sp.GetRequiredService<IDependencyGraphProvider>();
+        return new DocumentSourceMonthGate(
+            db,
+            readOverride: null,
+            graph,
+            new SourceEmptyMonths(
+                db, readOverride: null, graph, sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<Hse400CompositionCache>()));
     }
 
     /// <inheritdoc />
