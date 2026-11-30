@@ -1639,15 +1639,22 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<byte>("SourceKind")
                         .HasColumnType("tinyint");
 
+                    b.Property<int?>("SourceTemplateId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("TableDefId")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("SourceTemplateId")
+                        .HasDatabaseName("IX_FormulaDependency_SourceTemplate")
+                        .HasFilter("[SourceTemplateId] IS NOT NULL");
+
                     b.HasIndex("FormulaDefId", "SortOrder")
                         .HasDatabaseName("IX_FormulaDependency_Formula");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("FormulaDefId", "SortOrder"), new[] { "SourceKind", "BindingId", "DependsOnKind", "TableDefId", "RowKey", "ColumnDefId", "FilterJson", "PeriodOffset" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("FormulaDefId", "SortOrder"), new[] { "SourceKind", "BindingId", "DependsOnKind", "TableDefId", "RowKey", "ColumnDefId", "FilterJson", "PeriodOffset", "SourceTemplateId" });
 
                     b.HasIndex("TableDefId", "RowKey", "ColumnDefId")
                         .HasDatabaseName("IX_FormulaDependency_Reverse");
@@ -1655,6 +1662,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("FormulaDependency", "cfg", t =>
                         {
                             t.HasCheckConstraint("CK_FDep_Source", "(SourceKind = 0 AND FormulaDefId IS NOT NULL) OR (SourceKind = 1 AND BindingId IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_FDep_SourceDocument", "(DependsOnKind = 6 AND SourceTemplateId IS NOT NULL) OR (DependsOnKind <> 6 AND SourceTemplateId IS NULL)");
                         });
                 });
 
@@ -2971,6 +2980,18 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false, "DF_Template_SingleDocumentPerProject");
 
+                    b.Property<byte>("SourcePolicy")
+                        .HasColumnType("tinyint")
+                        .HasDefaultValue((byte)2, "DF_Template_SourcePolicy");
+
+                    b.Property<bool>("SourceRecalculateDependents")
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true, "DF_Template_SourceRecalculateDependents");
+
+                    b.Property<byte>("SourceState")
+                        .HasColumnType("tinyint")
+                        .HasDefaultValue((byte)0, "DF_Template_SourceState");
+
                     b.Property<string>("TagsJson")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
@@ -2989,6 +3010,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("Template", "cfg", t =>
                         {
                             t.HasCheckConstraint("CK_Template_MaxDocumentsPerProject", "MaxDocumentsPerProject IS NULL OR MaxDocumentsPerProject >= 1");
+
+                            t.HasCheckConstraint("CK_Template_SourcePolicy", "[SourcePolicy] BETWEEN 0 AND 3");
+
+                            t.HasCheckConstraint("CK_Template_SourceState", "[SourceState] IN (0, 1)");
                         });
                 });
 
@@ -7686,6 +7711,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasForeignKey("FormulaDefId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_FDep_Formula");
+
+                    b.HasOne("Ecr.Domain.Entities.Configuration.Template", null)
+                        .WithMany()
+                        .HasForeignKey("SourceTemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_FDep_SourceTemplate");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Configuration.HeaderFieldDef", b =>
