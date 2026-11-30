@@ -23,6 +23,7 @@ namespace Ecr.Application.Registries.Deletion;
 /// <param name="ArchiveBlocker">Ключ причини, чому не можна архівувати; <c>null</c> — можна.</param>
 /// <param name="RestoreBlocker">Ключ причини, чому не можна повернути з архіву; <c>null</c> — можна.</param>
 /// <param name="PurgeBlocker">Ключ причини, чому не можна видалити остаточно; <c>null</c> — можна.</param>
+/// <param name="Reported">Посилання неживих версій на виведений довідник (P4): показуються, не блокують.</param>
 public sealed record RegistryDeletionPreviewDto(
     int RegistryDefId,
     string Code,
@@ -32,7 +33,8 @@ public sealed record RegistryDeletionPreviewDto(
     IReadOnlyList<RegistryDeletionBlocker> Blockers,
     string? ArchiveBlocker,
     string? RestoreBlocker,
-    string? PurgeBlocker);
+    string? PurgeBlocker,
+    IReadOnlyList<RegistryDeletionBlocker> Reported);
 
 /// <summary>Тіло архівування чи повернення довідника.</summary>
 /// <param name="Reason">Причина (обов'язкова; іде в журнал безпеки).</param>
@@ -135,7 +137,6 @@ public sealed class RegistryDeletionHandler(
             Flert.FlertCompositionSchema.CaseRegistry,
             Flert.FlertCompositionSchema.CompositionRegistry,
             Flert.FlertCompositionSchema.ComponentRegistry,
-            Hse400CompositionMapping.RegistryCode,
             Nae.NaeTreeSchema.RegistryCode,
             Permits.AirLimits.AirLimitsSchema.DefaultRegionRegistry,
             Permits.AirLimits.AirLimitsSchema.DefaultAreaRegistry,
@@ -144,6 +145,14 @@ public sealed class RegistryDeletionHandler(
             .. FlaringRegistryLock.RegistryCodes,
         ],
         StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// ✎ P4 (P-1130-ALL-IN-NEXT): довідники, які код застосунку більше НЕ читає, — видаляються штатною двокроковою функцією, коли
+    /// на них не посилається жодна ЖИВА версія (те саме визначення, що в міграції P4: <c>SourceBindingDropSql</c>). Посилання
+    /// чернеток, замінених і виведених версій показуються (<see cref="Reported"/>), але не блокують. Решта довідників — як доти.
+    /// </summary>
+    public static readonly IReadOnlySet<string> RetiredCodes = new HashSet<string>(
+        [Hse400CompositionMapping.RegistryCode], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Попередній перегляд: що зникне і що заважає.</summary>
     /// <param name="code">Код довідника.</param>
@@ -169,7 +178,8 @@ public sealed class RegistryDeletionHandler(
             blockers,
             ArchiveBlockerKey(facts, blockers),
             RestoreBlockerKey(facts, blockers),
-            PurgeBlockerKey(facts, blockers));
+            PurgeBlockerKey(facts, blockers),
+            Reported(facts));
     }
 
     /// <summary>Архівовані довідники.</summary>
@@ -241,7 +251,14 @@ public sealed class RegistryDeletionHandler(
                     DeletedEventType,
                     TargetUserId: null,
                     TargetRoleId: null,
-                    JsonSerializer.Serialize(new { registryDefId = facts.RegistryDefId, code = facts.Code, reason, counts = deleted }),
+                    JsonSerializer.Serialize(new
+                    {
+                        registryDefId = facts.RegistryDefId,
+                        code = facts.Code,
+                        reason,
+                        counts = deleted,
+                        reported = Reported(facts).Select(r => r.Location).ToList(),
+                    }),
                     userId,
                     currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
@@ -272,7 +289,7 @@ public sealed class RegistryDeletionHandler(
 
         var word = WordPattern(facts.Code);
         var json = JsonIdPattern(facts.RegistryDefId);
-        foreach (var text in facts.Texts)
+        foreach (var text in facts.Texts.Where(t => t.Blocks))
         {
             if (Names(text, facts.Code, word, json) is { } kind)
             {
@@ -281,6 +298,24 @@ public sealed class RegistryDeletionHandler(
         }
 
         return result;
+    }
+
+    /// <summary>✎ P4: посилання неживих версій на виведений довідник — показуються, не блокують.</summary>
+    /// <param name="facts">Факти.</param>
+    public static IReadOnlyList<RegistryDeletionBlocker> Reported(RegistryDeletionFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+
+        var word = WordPattern(facts.Code);
+        var json = JsonIdPattern(facts.RegistryDefId);
+        return
+        [
+            .. facts.ReportedReferences ?? [],
+            .. facts.Texts.Where(t => !t.Blocks)
+                .Select(t => (Kind: Names(t, facts.Code, word, json), t.Location))
+                .Where(t => t.Kind is not null)
+                .Select(t => new RegistryDeletionBlocker(t.Kind!, t.Location, 1)),
+        ];
     }
 
     /// <summary>Ключ причини, чому не можна архівувати; <c>null</c> — можна.</summary>

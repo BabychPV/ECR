@@ -31,6 +31,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed class B179L7DropSourceBindingConsumerMigrationTests(SqlServerFixture sql)
 {
     /// <summary>Остання міграція перед L7 — схема live (W15y, a9a3c0067).</summary>
+    private const string ThisMigration = "20261123210000_B179L7DropSourceBindingConsumer";
     private const string BeforeMigration = "20261122063958_PERF564FairQueueAndRunWatermark";
 
     private const int ThrowNumber = 50574;
@@ -44,7 +45,7 @@ public sealed class B179L7DropSourceBindingConsumerMigrationTests(SqlServerFixtu
         var (bindingId, landId, otherId) = await ArrangeConsumersAsync(cs);
         Assert.Equal(2, await ScalarAsync(cs, "SELECT COUNT(*) FROM cfg.DocumentSourceBindingConsumer"));
 
-        await MigrateAsync(cs, null);
+        await MigrateAsync(cs, ThisMigration);
 
         Assert.Equal(0, await ScalarAsync(cs, "SELECT COUNT(*) FROM sys.objects WHERE object_id = OBJECT_ID(N'cfg.DocumentSourceBindingConsumer')"));
         Assert.Equal(0, await ScalarAsync(cs, "SELECT COUNT(*) FROM sys.foreign_keys WHERE name LIKE N'FK[_]DocSrcBindingConsumer[_]%'"));
@@ -69,9 +70,8 @@ public sealed class B179L7DropSourceBindingConsumerMigrationTests(SqlServerFixtu
 
         // Модель застосунку бачить оновлену схему як свою: нових змін немає, зв'язка читається.
         await using var db = Context(cs);
-        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.False(db.Database.HasPendingModelChanges());
-        Assert.Equal("L7_BINDING", (await db.DocumentSourceBindings.AsNoTracking().SingleAsync(b => b.Id == bindingId)).Code);
+        Assert.Equal(1, await ScalarAsync(cs, $"SELECT COUNT(*) FROM cfg.DocumentSourceBinding WHERE Id = {Num(bindingId)} AND Code = N'L7_BINDING'"));
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class B179L7DropSourceBindingConsumerMigrationTests(SqlServerFixtu
         await ArrangeConsumersAsync(cs);
         await ExecuteAsync(cs, "CREATE VIEW dbo.v_L7Probe AS SELECT BindingId, TemplateId FROM cfg.DocumentSourceBindingConsumer;");
 
-        var error = await Record.ExceptionAsync(() => MigrateAsync(cs, null));
+        var error = await Record.ExceptionAsync(() => MigrateAsync(cs, ThisMigration));
 
         var sqlError = FindSqlException(error);
         Assert.True(
@@ -99,7 +99,7 @@ public sealed class B179L7DropSourceBindingConsumerMigrationTests(SqlServerFixtu
 
         // Посилання прибрано — зняття проходить.
         await ExecuteAsync(cs, "DROP VIEW dbo.v_L7Probe;");
-        await MigrateAsync(cs, null);
+        await MigrateAsync(cs, ThisMigration);
         Assert.Equal(0, await ScalarAsync(cs, "SELECT COUNT(*) FROM sys.objects WHERE object_id = OBJECT_ID(N'cfg.DocumentSourceBindingConsumer')"));
     }
 
@@ -111,7 +111,7 @@ public sealed class B179L7DropSourceBindingConsumerMigrationTests(SqlServerFixtu
         var cs = await CreateDatabaseBeforeMigrationAsync("_L7C");
         var (bindingId, landId, otherId) = await ArrangeConsumersAsync(cs);
 
-        await MigrateAsync(cs, null);
+        await MigrateAsync(cs, ThisMigration);
         await MigrateAsync(cs, BeforeMigration);
 
         Assert.Equal(
@@ -122,7 +122,7 @@ public sealed class B179L7DropSourceBindingConsumerMigrationTests(SqlServerFixtu
 
         // Порожня таблиця (як на свіжій базі): зняття без нового запису архіву.
         await ExecuteAsync(cs, "DELETE FROM cfg.DocumentSourceBindingConsumer;");
-        await MigrateAsync(cs, null);
+        await MigrateAsync(cs, ThisMigration);
         Assert.Single(await ArchiveAsync(cs));
         Assert.Equal(0, await ScalarAsync(cs, "SELECT COUNT(*) FROM sys.objects WHERE object_id = OBJECT_ID(N'cfg.DocumentSourceBindingConsumer')"));
     }

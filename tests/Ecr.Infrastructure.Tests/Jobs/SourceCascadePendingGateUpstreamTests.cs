@@ -27,8 +27,6 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Collection("SqlServer")]
 public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
 {
-    private static int _binding = 1_900_000_000 - (Environment.ProcessId % 100_000 * 100);
-
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F5")]
@@ -39,7 +37,7 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
         // Без ланок — нічого не чекає.
         Assert.False(await PendingAsync(w, w.Consumer));
 
-        var target = Impact(RegistryImpactRecalculationTarget.ForSourceChange(w.BindingId, w.Year, 3));
+        var target = Impact(RegistryImpactRecalculationTarget.ForDirectSourceChange(w.SourceTemplateId, w.Year, 3, null));
         await InsertAsync(target, "Queued", documentId: null, payload: "{}");
         try
         {
@@ -61,8 +59,8 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
         }
 
         // «З затвердженими» переписує й затверджені — не тримає; інший рік — не тримає.
-        var approved = Impact(RegistryImpactRecalculationTarget.ForSourceChange(w.BindingId, w.Year, null, includeApproved: true));
-        var otherYear = Impact(RegistryImpactRecalculationTarget.ForSourceChange(w.BindingId, w.Year + 1, null));
+        var approved = Impact(RegistryImpactRecalculationTarget.ForDirectSourceChange(w.SourceTemplateId, w.Year, null, null, includeApproved: true));
+        var otherYear = Impact(RegistryImpactRecalculationTarget.ForDirectSourceChange(w.SourceTemplateId, w.Year + 1, null, null));
         await InsertAsync(approved, "Queued", documentId: null, payload: "{}");
         await InsertAsync(otherYear, "Queued", documentId: null, payload: "{}");
         try
@@ -119,7 +117,7 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
     public async Task Без_ребер_у_графі_ворота_як_доти()
     {
         var w = await ArrangeAsync();
-        var target = Impact(RegistryImpactRecalculationTarget.ForSourceChange(w.BindingId, w.Year, null));
+        var target = Impact(RegistryImpactRecalculationTarget.ForDirectSourceChange(w.SourceTemplateId, w.Year, null, null));
         await InsertAsync(target, "Queued", documentId: null, payload: "{}");
         try
         {
@@ -149,15 +147,16 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
             SourceCascadePendingGate.Affects(new PeriodScope(kind, mask), sourceYear, sourceMonth, periodKey, PeriodKind.Monthly));
 
     [Theory]
-    [InlineData("source-change-b12-y2026", 12, 2026, null, false)]
-    [InlineData("source-change-b12-y2026-m4", 12, 2026, 4, false)]
-    [InlineData("source-change-b12-y2026-m11-approved", 12, 2026, 11, true)]
+    [InlineData("src-t12-y2026", -12, 2026, null, false)]
+    [InlineData("src-t12-y2026-m4", -12, 2026, 4, false)]
+    [InlineData("src-t12-y2026-m11-appr", -12, 2026, 11, true)]
     [Trait("Requirement", "F5")]
-    public void Ціль_задачі_впливу_розбирається(string target, int binding, int year, int? month, bool approved)
+    public void Ціль_задачі_впливу_розбирається(string target, int edge, int year, int? month, bool approved)
     {
-        Assert.True(SourceChangeKey.TryParse(target, out var b, out var y, out var m, out var a));
-        Assert.Equal((binding, year, month, approved), (b, y, m, a));
-        Assert.False(SourceChangeKey.TryParse("registry-impact-r1-y2026", out _, out _, out _, out _));
+        Assert.True(SourceChangeKey.TryParse(target, out var key));
+        Assert.Equal(new SourceChangeKey.Parsed(edge, year, month, null, approved), key);
+        Assert.False(SourceChangeKey.TryParse("registry-impact-r1-y2026", out _));
+        Assert.False(SourceChangeKey.TryParse("source-change-b12-y2026", out _));
     }
 
     /// <summary>
@@ -176,12 +175,12 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
         var w = await ArrangeAsync();
         var x = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(w.Consumer.PeriodKey.Value);
         var xTemplate = await TemplateOfAsync(x);
-        var xToA = Interlocked.Decrement(ref _binding);
-        var aToB = w.BindingId;
+        var xToA = -xTemplate;
+        var aToB = w.EdgeKey;
         IReadOnlyList<TemplateDependency> edges =
         [
-            new(xTemplate, w.SourceTemplateId, xToA, 1, PeriodScope.Month, true, false),
-            new(w.SourceTemplateId, w.ConsumerTemplateId, aToB, 1, PeriodScope.Month, true, false),
+            new(xTemplate, w.SourceTemplateId, PeriodScope.Month, true, false),
+            new(w.SourceTemplateId, w.ConsumerTemplateId, PeriodScope.Month, true, false),
         ];
         IReadOnlyCollection<int> auto = [xToA, aToB];
         var a = w.Source.DocumentId.ToString(CultureInfo.InvariantCulture);
@@ -191,7 +190,7 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
         Assert.False(await PendingChainAsync(w.Consumer));
 
         // Задача впливу X→A (споживач A — предок B).
-        var impact = Impact(RegistryImpactRecalculationTarget.ForSourceChange(xToA, w.Year, 3));
+        var impact = Impact(RegistryImpactRecalculationTarget.ForDirectSourceChange(xTemplate, w.Year, 3, null));
         await InsertAsync(impact, "Queued", documentId: null, payload: "{}");
         Assert.True(await PendingChainAsync(w.Consumer));
         Assert.False(await PendingChainAsync(w.Other));
@@ -239,16 +238,16 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
     {
         var w = await ArrangeAsync();
         var otherTemplate = await TemplateOfAsync(w.Other);
-        var otherBinding = Interlocked.Decrement(ref _binding);
+        var otherBinding = -otherTemplate;
         IReadOnlyList<TemplateDependency> edges =
         [
-            new(w.SourceTemplateId, w.ConsumerTemplateId, w.BindingId, 1, PeriodScope.Year, true, false),
-            new(otherTemplate, w.ConsumerTemplateId, otherBinding, 1, PeriodScope.Year, true, false),
+            new(w.SourceTemplateId, w.ConsumerTemplateId, PeriodScope.Year, true, false),
+            new(otherTemplate, w.ConsumerTemplateId, PeriodScope.Year, true, false),
         ];
 
         // Документ шаблону-предка «Other» — НЕ обраний джерелом зв'язки за рік (обрано документ іншого проєкту): не тримає.
-        var chosen = new Dictionary<(int, int), long> { [(w.BindingId, w.Year)] = w.Source.DocumentId };
-        IReadOnlyCollection<int> auto = [w.BindingId, otherBinding];
+        var chosen = new Dictionary<(int, int), long> { [(w.EdgeKey, w.Year)] = w.Source.DocumentId };
+        IReadOnlyCollection<int> auto = [w.EdgeKey, otherBinding];
         var src = w.Source.DocumentId.ToString(CultureInfo.InvariantCulture);
         var oth = w.Other.DocumentId.ToString(CultureInfo.InvariantCulture);
         var year = w.Year.ToString(CultureInfo.InvariantCulture);
@@ -312,7 +311,7 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
     /// <summary>Ціль задачі впливу так, як її пише черга в базі (`IRegistryImpactRecalculationJob~…`, огляд b9).</summary>
     private static string Impact(string target) => DbBackgroundJobScheduler.TargetKeyOf<IRegistryImpactRecalculationJob>(target);
 
-    private sealed record World(TestDocument Consumer, TestDocument Other, TestDocument Source, int BindingId, int ConsumerTemplateId, int SourceTemplateId, int Year);
+    private sealed record World(TestDocument Consumer, TestDocument Other, TestDocument Source, int EdgeKey, int ConsumerTemplateId, int SourceTemplateId, int Year);
 
     private async Task<World> ArrangeAsync()
     {
@@ -326,7 +325,7 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
         Assert.NotEqual(consumerTemplate, sourceTemplate);
 
         return new World(
-            consumer, other, source, Interlocked.Decrement(ref _binding), consumerTemplate, sourceTemplate,
+            consumer, other, source, -sourceTemplate, consumerTemplate, sourceTemplate,
             consumer.PeriodKey.Value / 100);
     }
 
@@ -341,16 +340,16 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
         IReadOnlyDictionary<(int Binding, int Year), long>? chosen = null)
     {
         // ✎ Огляд b11 №3: справжнє джерело зв'язки за рік (вибір документа року); за замовчуванням — документ-джерело світу.
-        chosen ??= new Dictionary<(int, int), long> { [(w.BindingId, w.Year)] = w.Source.DocumentId };
+        chosen ??= new Dictionary<(int, int), long> { [(w.EdgeKey, w.Year)] = w.Source.DocumentId };
         var graph = Substitute.For<IDependencyGraphProvider>();
         graph.GetAsync(Arg.Any<CancellationToken>()).Returns(new DependencyGraphSnapshot(
             "f5", [], [],
-            edges ?? [new TemplateDependency(w.SourceTemplateId, w.ConsumerTemplateId, w.BindingId, 1, new PeriodScope(PeriodScopeKind.Year, 0), true, false)],
+            edges ?? [new TemplateDependency(w.SourceTemplateId, w.ConsumerTemplateId, new PeriodScope(PeriodScopeKind.Year, 0), true, false)],
             [], [], []));
 
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-        var bindings = autoBindings ?? [w.BindingId];
+        var bindings = autoBindings ?? [w.EdgeKey];
         var gate = new SourceCascadePendingGate(db, gateCache: null, graph)
         {
             AutoBindingsProbe = _ => Task.FromResult(bindings),
