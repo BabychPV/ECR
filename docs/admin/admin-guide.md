@@ -1137,11 +1137,17 @@ SELECT v._PeriodKey, re.Name_ru AS Substance, v.[VALUE]
 
 **Поле проєкту в КОЖНІЙ вʼюсі `rpt.*`** (людина 30.11: «представлення в SSRS мають мати поле проект»). Вʼюхи, повʼязані з
 проєктом (документи, періоди, комірки, результати розрахунків) — `ProjectId` (int) і `ProjectCode` (nvarchar(128));
-широкі вʼюхи таблиць шаблонів — `_ProjectId`/`_ProjectCode` (ті самі типи, NOT NULL). Довідкові вʼюхи (`v_Permit*`,
-`v_RegistryEntry`, `v_Unit`, `v_TemplateColumn`, `v_MethodologyVersion`, `v_MethodologyOutput`) — **спільні каталоги**:
-запис довідника, дозволу, шаблону чи методології один на всі проєкти, звʼязку з проєктом у схемі немає, тому `ProjectId` і
-`ProjectCode` там завжди `NULL` (колонки останні, типи ті самі). Звіт, що фільтрує за проєктом, пише
-`WHERE v.ProjectId = @p OR v.ProjectId IS NULL`. Сторож `ReportDefinitionTests.Кожна_вʼюха_rpt_має_поле_проєкту`.
+широкі вʼюхи таблиць шаблонів — `_ProjectId`/`_ProjectCode` (ті самі типи, NOT NULL). Довідкові вʼюхи мають ті самі
+колонки останніми (допускають `NULL`):
+
+- `v_TemplateColumn` — **рядок на проєкт**, до якого привʼязано версію шаблону (`doc.Project.TemplateVersionId`,
+  `ProjectTemplate`, `ProjectTemplateVersion`); версія без проєкту — один рядок з `NULL`;
+- `v_MethodologyVersion`, `v_MethodologyOutput` — рядок на проєкт, чиї шаблони мають активну привʼязку методології до
+  таблиці (`cfg.CalculationBinding`); методологія без привʼязки — один рядок з `NULL`. ⚠ Рядків більше, ніж версій:
+  звіт групує за `MethodologyVersionId`;
+- `v_Permit*`, `v_RegistryEntry`, `v_Unit` — **спільні каталоги**: звʼязку запису з проєктом у схемі немає, тому `NULL`.
+
+Звіт, що фільтрує за проєктом, пише `WHERE v.ProjectId = @p OR v.ProjectId IS NULL`. Сторож `ReportDefinitionTests.Кожна_вʼюха_rpt_має_поле_проєкту`.
 
 ### 13.3. Службові колонки
 

@@ -80,7 +80,12 @@ public sealed partial class ReportDefinitionTests
         Assert.Equal(ReferenceViews.Count, references.Count);
         foreach (var reference in references)
         {
-            Assert.DoesNotContain("doc.", reference.Groups["body"].Value, StringComparison.Ordinal);
+            // ✎ P-1130-HSE400-PROJ: привʼязка до проєкту (doc.Project*, лише ідентифікатори й код) — не дані документів.
+            var withoutProjectLinks = reference.Groups["body"].Value
+                .Replace("doc.ProjectTemplateVersion", string.Empty, StringComparison.Ordinal)
+                .Replace("doc.ProjectTemplate", string.Empty, StringComparison.Ordinal)
+                .Replace("doc.Project", string.Empty, StringComparison.Ordinal);
+            Assert.DoesNotContain("doc.", withoutProjectLinks, StringComparison.Ordinal);
             Assert.DoesNotContain("calc.", reference.Groups["body"].Value, StringComparison.Ordinal);
         }
 

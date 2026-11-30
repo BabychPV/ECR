@@ -2615,10 +2615,13 @@ GO
 
 -- ✎ P-1130-HSE400-PROJ (людина 30.11: «представлення в SSRS мають мати поле проект»): КОЖНА вʼюха rpt.* має поле проєкту.
 -- Звʼязані з проєктом (документи, періоди, комірки, результати) — `ProjectId`/`ProjectCode` (стабільні вʼюхи таблиць — `_ProjectId`/
--- `_ProjectCode`, int/nvarchar(128) NOT NULL). Довідкові вʼюхи (v_Permit*, v_RegistryEntry, v_Unit, v_TemplateColumn,
--- v_MethodologyVersion, v_MethodologyOutput) — СПІЛЬНІ каталоги: у схемі немає звʼязку запису з проєктом (запис — один на всі
--- проєкти), тож `ProjectId`/`ProjectCode` там завжди NULL (колонки в кінці, типи ті самі; звіт з фільтром за проєктом
--- додає `OR ProjectId IS NULL`). Сторож: ReportDefinitionTests.Кожна_вʼюха_rpt_має_поле_проєкту.
+-- `_ProjectCode`, int/nvarchar(128) NOT NULL). Довідкові вʼюхи (колонки в кінці, типи ті самі, NULL-able):
+--   * v_TemplateColumn — РЯДОК НА ПРОЄКТ, до якого привʼязано версію шаблону (doc.Project.TemplateVersionId, ProjectTemplate,
+--     ProjectTemplateVersion); NULL — версія без проєкту (один рядок);
+--   * v_MethodologyVersion / v_MethodologyOutput — рядок на проєкт, чиї шаблони мають активну привʼязку методології до таблиці
+--     (cfg.CalculationBinding); NULL — методологія без привʼязки; ⚠ рядків стає більше, ніж версій (звіт групує за версією);
+--   * v_Permit*, v_RegistryEntry, v_Unit — СПІЛЬНІ каталоги: звʼязку запису з проєктом у схемі немає, тож завжди NULL.
+-- Звіт з фільтром за проєктом додає `OR ProjectId IS NULL`. Сторож: ReportDefinitionTests.Кожна_вʼюха_rpt_має_поле_проєкту.
 -- ══ PERMUSE: стабільні вʼюхи ДАНИХ ДОЗВОЛІВ для SSRS ═══════════════════════════
 -- Дозвіл звʼязується з даними документів ЗНАЧЕННЯМ (поле шапки чи колонка Lookup → довідник дозволів). SSRS поєднує
 -- «факт» (стабільна вʼюха таблиці документа, колонка `<Код>_Id`) з «лімітом» (вʼюхи нижче) за ідентифікатором дозволу,
@@ -2996,12 +2999,18 @@ SELECT t.Code AS TemplateCode, tv.[Version] AS TemplateVersion, sd.Code AS Sheet
        JSON_VALUE(sd.NameL10n, N'$.en') AS SheetName_en, JSON_VALUE(sd.NameL10n, N'$.ru') AS SheetName_ru,
        JSON_VALUE(sd.NameL10n, N'$.kz') AS SheetName_kz,
        JSON_VALUE(cd.HeaderL10n, N'$.en') AS Header_en, JSON_VALUE(cd.HeaderL10n, N'$.ru') AS Header_ru,
-       JSON_VALUE(cd.HeaderL10n, N'$.kz') AS Header_kz, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
+       JSON_VALUE(cd.HeaderL10n, N'$.kz') AS Header_kz,
+       pr.Id AS ProjectId, pr.Code AS ProjectCode   -- рядок на проєкт, до якого привʼязано версію; NULL — версія без проєкту
   FROM cfg.ColumnDef       AS cd
   JOIN cfg.TableDef        AS td ON td.Id = cd.TableDefId AND td.IsDeleted = 0
   JOIN cfg.SheetDef        AS sd ON sd.Id = td.SheetDefId AND sd.IsDeleted = 0
   JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.Status IN (1, 2)
   JOIN cfg.Template        AS t  ON t.Id = tv.TemplateId
+  LEFT JOIN (SELECT p0.TemplateVersionId, p0.Id AS ProjectId FROM doc.Project AS p0
+             UNION SELECT x1.TemplateVersionId, x1.ProjectId FROM doc.ProjectTemplateVersion AS x1
+             UNION SELECT x2.CurrentTemplateVersionId, x2.ProjectId FROM doc.ProjectTemplate AS x2
+              WHERE x2.CurrentTemplateVersionId IS NOT NULL) AS pv ON pv.TemplateVersionId = tv.Id
+  LEFT JOIN doc.Project    AS pr ON pr.Id = pv.ProjectId
  WHERE cd.IsDeleted = 0;
 GO
 
@@ -3062,18 +3071,42 @@ SELECT m.Id AS MethodologyId, m.Code AS MethodologyCode,
                                                    FROM calc.MethodologyVersion AS l
                                                   WHERE l.MethodologyId = mv.MethodologyId AND l.Status = 1
                                                   ORDER BY l.EffectiveFrom DESC, l.Id DESC)
-                 THEN 1 ELSE 0 END AS bit) AS IsLatestPublished, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
+                 THEN 1 ELSE 0 END AS bit) AS IsLatestPublished,
+       -- Проєкти методології: через активні привʼязки до таблиць (cfg.CalculationBinding) шаблонів, привʼязаних до проєкту;
+       -- рядок на проєкт, NULL — методологія без привʼязки до проєкту.
+       pr.Id AS ProjectId, pr.Code AS ProjectCode
   FROM calc.MethodologyVersion AS mv
-  JOIN calc.Methodology        AS m ON m.Id = mv.MethodologyId;
+  JOIN calc.Methodology        AS m ON m.Id = mv.MethodologyId
+  LEFT JOIN (SELECT DISTINCT cb.MethodologyId, pv.ProjectId
+               FROM cfg.CalculationBinding AS cb
+               JOIN cfg.TableDef AS td ON td.Id = cb.TableDefId
+               JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+               JOIN (SELECT p0.TemplateVersionId, p0.Id AS ProjectId FROM doc.Project AS p0
+                     UNION SELECT x1.TemplateVersionId, x1.ProjectId FROM doc.ProjectTemplateVersion AS x1
+                     UNION SELECT x2.CurrentTemplateVersionId, x2.ProjectId FROM doc.ProjectTemplate AS x2
+                      WHERE x2.CurrentTemplateVersionId IS NOT NULL) AS pv ON pv.TemplateVersionId = sd.TemplateVersionId
+              WHERE cb.IsActive = 1) AS mp ON mp.MethodologyId = m.Id
+  LEFT JOIN doc.Project        AS pr ON pr.Id = mp.ProjectId;
 GO
 CREATE OR ALTER VIEW rpt.v_MethodologyOutput
 AS
 SELECT mv.MethodologyId, m.Code AS MethodologyCode, mo.MethodologyVersionId, mv.[Version] AS MethodologyVersion,
-       mo.Code AS OutputCode, mo.Ordinal, mo.IsPerSubstance, mo.UnitId, u.Code AS UnitCode, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(128)) AS ProjectCode
+       mo.Code AS OutputCode, mo.Ordinal, mo.IsPerSubstance, mo.UnitId, u.Code AS UnitCode,
+       pr.Id AS ProjectId, pr.Code AS ProjectCode   -- проєкти методології, як у rpt.v_MethodologyVersion; NULL — без привʼязки
   FROM calc.MethodologyOutput  AS mo
   JOIN calc.MethodologyVersion AS mv ON mv.Id = mo.MethodologyVersionId
   JOIN calc.Methodology        AS m  ON m.Id = mv.MethodologyId
-  JOIN uom.Unit                AS u  ON u.Id = mo.UnitId;
+  JOIN uom.Unit                AS u  ON u.Id = mo.UnitId
+  LEFT JOIN (SELECT DISTINCT cb.MethodologyId, pv.ProjectId
+               FROM cfg.CalculationBinding AS cb
+               JOIN cfg.TableDef AS td ON td.Id = cb.TableDefId
+               JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+               JOIN (SELECT p0.TemplateVersionId, p0.Id AS ProjectId FROM doc.Project AS p0
+                     UNION SELECT x1.TemplateVersionId, x1.ProjectId FROM doc.ProjectTemplateVersion AS x1
+                     UNION SELECT x2.CurrentTemplateVersionId, x2.ProjectId FROM doc.ProjectTemplate AS x2
+                      WHERE x2.CurrentTemplateVersionId IS NOT NULL) AS pv ON pv.TemplateVersionId = sd.TemplateVersionId
+              WHERE cb.IsActive = 1) AS mp ON mp.MethodologyId = mv.MethodologyId
+  LEFT JOIN doc.Project        AS pr ON pr.Id = mp.ProjectId;
 GO
 CREATE OR ALTER VIEW rpt.v_CalculationResult
 AS
