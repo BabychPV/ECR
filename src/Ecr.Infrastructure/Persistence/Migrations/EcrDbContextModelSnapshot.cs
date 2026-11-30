@@ -2825,6 +2825,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("Ordinal")
                         .HasColumnType("int");
 
+                    b.Property<string>("RowExclusionJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("RowExclusionJson");
+
                     b.Property<byte>("RowMode")
                         .HasColumnType("tinyint");
 
