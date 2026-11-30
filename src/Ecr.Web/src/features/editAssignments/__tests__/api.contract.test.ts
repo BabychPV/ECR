@@ -12,6 +12,7 @@ import {
   getEditAssignments,
   getEditorSets,
   getMyEditAssignments,
+  recallEditAssignment,
   returnEditAssignment,
   transferDocumentOwner,
   updateEditorSet,
@@ -108,6 +109,7 @@ async function callEverything(): Promise<void> {
   await validateEditAssignment(7, 2, 'v');
   await returnEditAssignment(7, 2, { reason: 'r', baseVersion: 'v', userIds: null });
   await fillEditAssignment(7, 2);
+  await recallEditAssignment(7, 2);
   await copyEditAssignment(7, { fromSlice: slice, toSlices: [makeSlice({ monthNumber: 2 })] });
   await applyEditorSet(7, { setId: 3, slices: [slice], isExclusive: true, note: null });
   await getCandidates(7, 'ko');
@@ -128,7 +130,7 @@ describe('api.ts передач ↔ openapi.snapshot.json', () => {
     stubFetch();
     await callEverything();
 
-    expect(calls.length).toBe(16);
+    expect(calls.length).toBe(17);
     for (const call of calls) {
       const template = templateOf(call.path);
       expect(template, `${call.method} ${call.path}: такого шляху в контракті немає`).toBeDefined();

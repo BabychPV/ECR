@@ -2,6 +2,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -1247,12 +1248,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         // існує. Без нього числа були б загальними по базі: адміністратор
         // побачив би «документів 4 812» на шаблоні, де їх нуль, і не
         // заархівував би нічого й ніколи.
-        var projects = await db.Projects
-            .AsNoTracking()
-            // ✎ B74 P3 (D-576): і проєкти, куди шаблон ПРИЄДНАНО (doc.ProjectTemplate), не лише основний.
-            .CountAsync(p => versionIds.Contains(p.TemplateVersionId)
-                             || db.ProjectTemplates.Any(pt => pt.ProjectId == p.Id && versionIds.Contains(pt.CurrentTemplateVersionId)), ct)
-            .ConfigureAwait(false);
+        var projects = await ProjectsOn(versionIds).CountAsync(ct).ConfigureAwait(false);
 
         // Документ прив'язаний до ПРОЄКТУ, а версію шаблону тримає проєкт —
         // той самий шлях, що вже ходить `HasDocumentsAsync` вище.
@@ -1320,15 +1316,27 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<int>> FindMultiYearProjectsAsync(int templateId, CancellationToken ct)
-        => await db.Projects.AsNoTracking()
-            .Where(p => p.PeriodStart.Year != p.PeriodEnd.Year
-                        && (db.ProjectTemplates.Any(t => t.ProjectId == p.Id && t.TemplateId == templateId)
-                            || db.Documents.Any(d => d.ProjectId == p.Id && d.TemplateId == templateId)))
+    {
+        var versionIds = await db.TemplateVersions.AsNoTracking()
+            .Where(v => v.TemplateId == templateId)
+            .Select(v => v.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return await ProjectsOn(versionIds)
+            .Where(p => p.PeriodStart.Year != p.PeriodEnd.Year)
             .OrderBy(p => p.Id)
             .Select(p => p.Id)
             .Take(MaxDuplicateDocuments)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>Проєкти шаблону: основний або приєднаний (✎ B74 P3, D-576: <c>doc.ProjectTemplate</c>).</summary>
+    private IQueryable<Project> ProjectsOn(List<int> versionIds)
+        => db.Projects
+            .AsNoTracking()
+            .Where(p => versionIds.Contains(p.TemplateVersionId)
+                        || db.ProjectTemplates.Any(pt => pt.ProjectId == p.Id && versionIds.Contains(pt.CurrentTemplateVersionId)));
 
     /// <summary>Скільки дублікатів найбільше повертає <see cref="FindDuplicateDocumentsAsync"/> (B151).</summary>
     internal const int MaxDuplicateDocuments = 500;
