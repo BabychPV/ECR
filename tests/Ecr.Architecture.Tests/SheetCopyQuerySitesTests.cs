@@ -173,6 +173,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "перенос версії міняє TableDefId/SheetDefId на місці — SheetCopyId лишається; значення копій входять у «втрату» (Q4)",
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionStore.cs"] =
             "перелік і порівняння зрізів — за Id зрізу/рядка; рядки копій мають власні Id",
+        ["src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs"] =
+            "land-gas-silent-zero: копієвідомий — розрахункові рядки беруться за Id екземпляра (кожна копія — свій екземпляр), клітинки зіставляються за (TableDefId, SheetCopyId, RowKey), SheetCopyId іде в рядок проблеми; перевірено читанням запиту (рядки 168-233)",
     };
 
     /// <summary>

@@ -377,7 +377,7 @@ public sealed partial class SourceEmptyMonths(
         ];
     }
 
-    [GeneratedRegex("_M[0-9]{2}$")]
+    [GeneratedRegex(@"_M[0-9]{2}\z")]
     private static partial Regex MonthSuffix();
 
     private sealed record EmptyMonth(int PeriodKey, int Year, int Month, ConsumerBinding Binding, IReadOnlyList<string> Streams);
