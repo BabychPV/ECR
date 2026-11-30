@@ -4116,6 +4116,9 @@ public sealed class AccessDecisionService(
             SheetCode = sheetCode,
             ParticipatesInDocument = true,
             ParticipationLevel = DocumentParticipation.LevelAt(grants, sheetCode, null, context.Period),
+
+            // ✎ P-1129-ACCESS (3b, AC-17): виконавець аркуша свою роботу не погоджує (читає лише режим власника).
+            WorksOnSheetAsParticipant = DocumentParticipation.WorksOnSheet(grants, sheetCode, context.Period),
         };
     }
 

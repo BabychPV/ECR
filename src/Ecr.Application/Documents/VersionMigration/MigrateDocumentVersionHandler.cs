@@ -412,7 +412,10 @@ public sealed class MigrateDocumentVersionHandler(
     /// </summary>
     private static void RequireProjectManage(AccessProfile profile, int projectId)
     {
-        if (profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Manage)
+        // ✎ P-1129-ACCESS (3b, дизайн 10-v2.11): перенос (і сухий прогін, що називає документи/комірки) зачіпає документи
+        // всіх власників — у режимі власника лише з Document.ViewAll. Legacy — як було.
+        if ((profile.IsOwnerScoped(projectId) && !profile.SeesDocumentsOf(projectId))
+            || profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Manage)
         {
             throw new AccessDeniedException(
                 "ECR-AUTH-0403",

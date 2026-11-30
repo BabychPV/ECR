@@ -1041,7 +1041,7 @@ public sealed class ReturnEditAssignmentHandler(
 
             EditAssignmentAccess.RequireVersion(request.BaseVersion, assignment);
 
-            var members =assignment.Recipients.ToDictionary(r => r.UserId);
+            var members = assignment.Recipients.ToDictionary(r => r.UserId);
             List<EditAssignmentRecipient> targets;
             if (request.UserIds is { Count: > 0 })
             {
@@ -1212,7 +1212,7 @@ public sealed class ListMyEditAssignmentsHandler(
 
         // ✎ D-443: власні рядки виконавця видно й без ролі на проєкт (надання дає видимість), крім заборони проєкту.
         var projectVisible = rows
-            .Where(r => profile.SeesDocumentsOf(r.ProjectId)
+            .Where(r => profile.SeesDocument(r.ProjectId, r.DocumentOwnerUserId)
                         || (r.MyStatus is not null && profile.HasDocumentParticipations && !profile.DeniesProject(r.ProjectId)))
             .ToList();
 
@@ -1254,6 +1254,11 @@ public sealed class ListMyEditAssignmentsHandler(
         var awaiting = wantOwner
             ? visible
                 .Where(r => r.IsOwnerOf
+                    // ✎ P-1129-ACCESS (3a, AC-12): у режимі власника валідує лише власник документа або суперкористувач
+                    // (CanReview); делегатор-не-власник (B3) — ні. Legacy — як було.
+                    && (!profile.IsOwnerScoped(r.ProjectId)
+                        || r.DocumentOwnerUserId == profile.UserId
+                        || profile.ApprovesAnyIn(r.ProjectId))
                     && r.Level == GrantLevel.Write
                     && r.ValidationStatus == EditAssignmentValidationStatus.NotValidated
                     && r.RecipientCount > 0 && r.FilledCount == r.RecipientCount)

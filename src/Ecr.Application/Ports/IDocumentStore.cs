@@ -347,6 +347,11 @@ public sealed record DocumentSheetState(
 /// <paramref name="State"/> і <paramref name="PartlySubmitted"/> не задається. Такий документ у жоден із п'яти станів
 /// (<paramref name="State"/>, <paramref name="PartlySubmitted"/>) не потрапляє — те саме правило, що в смузі лічильників.
 /// </param>
+/// <param name="OwnedProjectIds">
+/// ✎ P-1129-ACCESS (3a): проєкти режиму власника, де читач бачить лише ВЛАСНІ документи — у межі видимості вони входять
+/// парою «проєкт з переліку ∧ <c>CreatedByUserId</c> = <paramref name="ReaderUserId"/>» (без читача — нічого). <c>null</c>
+/// чи порожньо — запит рівно попередній (Legacy).
+/// </param>
 public readonly record struct DocumentListFilter(
     DocumentStatus? State, int? MineUserId, bool? HasLateEdits = null,
     IReadOnlyCollection<(int ProjectId, int Id)>? HiddenSheetDefIds = null,
@@ -366,7 +371,8 @@ public readonly record struct DocumentListFilter(
     bool? HasReopenedMonths = null,
     DateTime? AsOfUtc = null,
     string? TemplateCode = null,
-    bool NoApproval = false);
+    bool NoApproval = false,
+    IReadOnlyCollection<int>? OwnedProjectIds = null);
 
 /// <summary>Напрямок сортування переліку документів за версією шаблону.</summary>
 public enum DocumentVersionSort
@@ -711,6 +717,16 @@ public interface IDocumentStore
     public Task<long?> FindDocumentBlockingSingleTemplateAsync(int projectId, int templateId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ P-1129-ACCESS (3b, AC-7): ліміт документів шаблону на проєкт (<c>MaxDocumentsPerProject</c>; без нього — булеве
+    /// B151 = 1) досягнуто — ліміт і наявні документи (не більше ліміту); <c>null</c> — ліміту немає або він не досягнутий.
+    /// </summary>
+    /// <remarks>Лише в транзакції, після блоку рядка проєкту (<see cref="LockProjectTemplateVersionAsync"/>).</remarks>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="templateId">Шаблон документа, що створюється.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<TemplateLimitBlock?> FindTemplateLimitBlockAsync(int projectId, int templateId, CancellationToken ct);
+
+    /// <summary>
     /// Версія шаблону ПРОЄКТУ, прочитана ПІД блоком його рядка до кінця транзакції; <c>null</c> —
     /// проєкту немає.
     /// </summary>
@@ -757,3 +773,8 @@ public interface IDocumentStore
 /// <summary>Період, за який показувати стан аркушів; <c>null</c> — не показувати.</summary>
 /// <param name="Value">Ключ періоду.</param>
 public readonly record struct PeriodKeyFilter(int? Value);
+
+/// <summary>✎ P-1129-ACCESS (3b, AC-7): ліміт документів шаблону на проєкт досягнуто.</summary>
+/// <param name="Limit">Ліміт (<c>MaxDocumentsPerProject</c>, або 1 за булевим B151).</param>
+/// <param name="ExistingDocumentIds">Наявні документи шаблону в проєкті (не більше ліміту, за зростанням Id).</param>
+public sealed record TemplateLimitBlock(int Limit, IReadOnlyList<long> ExistingDocumentIds);

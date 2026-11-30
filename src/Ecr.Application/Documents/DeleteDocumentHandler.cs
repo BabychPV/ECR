@@ -54,16 +54,25 @@ public sealed class DeleteDocumentHandler(
     /// </exception>
     public async Task HandleAsync(long documentId, CancellationToken ct)
     {
-        var profile = await PermissionCheck.RequireInAnyProjectAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
-
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може видаляти документи.",
+                         "ECR-AUTH-0401", "Потрібна автентифікація.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
+        // ✎ P-1129-ACCESS (3b, AC-6, дизайн §4): у режимі власника власник видаляє ВЛАСНУ чернетку з правом
+        // `Document.Create` (окремого `Document.Delete` не треба, людина п.3); вхід — бодай одне з двох прав. Legacy —
+        // рівно як було: лише `Document.Delete` (того самого тексту відмова).
+        var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        if (!profile.HasInAnyProject(Permission) && !OwnerMayDeleteSomewhere(profile))
+        {
+            throw PermissionCheck.Denied(Permission);
+        }
+
         // Чужий документ = неіснуючий: 403 сам по собі видав би, що такий документ є.
+        // ✎ P-1129-ACCESS (3b, AC-14): рівень ролі — за правилом власника (режим власника: лише власний документ або
+        // ViewAll; Legacy — рівень проєкту, як було).
         var document = await documents.FindAsync(documentId, new PeriodKeyFilter(null), ct).ConfigureAwait(false);
-        if (document is null || profile.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Read)
+        if (document is null || profile.ProjectLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Read)
         {
             throw new NotFoundException(
                 "ECR-DOC-0404", $"Документ {documentId} не знайдено.",
@@ -75,9 +84,15 @@ public sealed class DeleteDocumentHandler(
         }
 
         // ⛔ ФВ-6.14: право — у проєкті ЦЬОГО документа.
-        PermissionCheck.RequireIn(profile, Permission, document.ProjectId);
+        // ✎ P-1129-ACCESS (3b): режим власника — власник з Document.Delete або Document.Create; не-власник — лише
+        // Document.Delete разом із Document.ViewAll (рівень вище вже закритий без ViewAll). Legacy — як було.
+        if (!(OwnerDeletesOwn(profile, document.ProjectId, document.OwnerUserId)
+              && profile.Has(CreatePermission, document.ProjectId)))
+        {
+            PermissionCheck.RequireIn(profile, Permission, document.ProjectId);
+        }
 
-        if (profile.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Write)
+        if (profile.ProjectLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
                 "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {document.ProjectId}.",
@@ -160,6 +175,17 @@ public sealed class DeleteDocumentHandler(
             await sourceTrigger!.OnSourceDocumentDeletedAsync(sourceDeletion, userId, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>Право створення документів — у режимі власника дає власникові видалити ВЛАСНУ чернетку (AC-6).</summary>
+    public const string CreatePermission = "Document.Create";
+
+    /// <summary>Режим власника, і видаляє сам власник документа.</summary>
+    private static bool OwnerDeletesOwn(AccessProfile profile, int projectId, int? ownerUserId)
+        => profile.IsOwnerScoped(projectId) && ownerUserId is { } owner && owner == profile.UserId;
+
+    /// <summary>Вхід режиму власника: бодай в одному проєкті режиму власника є право створення (і роль на проєкт).</summary>
+    private static bool OwnerMayDeleteSomewhere(AccessProfile profile)
+        => profile.OwnerScopedProjectIds.Any(p => profile.MayOwnDocumentsIn(p) && profile.Has(CreatePermission, p));
 
     /// <summary>Відмовляє, якщо проєкт архівовано або документ має дані в закритому періоді.</summary>
     /// <param name="documentId">Документ.</param>

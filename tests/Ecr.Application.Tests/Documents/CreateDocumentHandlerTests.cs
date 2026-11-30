@@ -280,11 +280,11 @@ public sealed class CreateDocumentHandlerTests
                 trace.Add("lock");
                 return Task.FromResult<int?>(TemplateVersionId);
             });
-        _documents.FindDocumentBlockingSingleTemplateAsync(AccessBuilder.ProjectId, 77, Arg.Any<CancellationToken>())
+        _documents.FindTemplateLimitBlockAsync(AccessBuilder.ProjectId, 77, Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 trace.Add("single");
-                return Task.FromResult<long?>(null);
+                return Task.FromResult<TemplateLimitBlock?>(null);
             });
         _documents.When(d => d.AddAsync(Arg.Any<Document>(), Arg.Any<CancellationToken>()))
             .Do(_ => trace.Add("add"));
@@ -294,11 +294,39 @@ public sealed class CreateDocumentHandlerTests
         Assert.Equal(["lock", "single", "add"], trace);
     }
 
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3b, AC-7): ліміт шаблону 3 (HSE401) вичерпано — 409 <c>documentLimitReached</c> з лімітом, кількістю й
+    /// ЛИШЕ видимими номерами наявних; нового документа немає.
+    /// </summary>
+    /// <remarks>Мутація: віддавати всі номери без <c>CanReadDocumentAsync</c> — червоний (номер 502 невидимий).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Requirement", "P-1129-ACCESS-QZ")]
+    public async Task Ліміт_три_вичерпано_409_з_лімітом_і_лише_видимими_номерами()
+    {
+        _documents.FindTemplateIdOfVersionAsync(TemplateVersionId, Arg.Any<CancellationToken>()).Returns(77);
+        _documents.FindTemplateLimitBlockAsync(AccessBuilder.ProjectId, 77, Arg.Any<CancellationToken>())
+            .Returns(new TemplateLimitBlock(3, [500, 501, 502]));
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<long>(1) == 502 ? EditDecision.Deny(EditDenyReason.NoGrant) : EditDecision.Allow());
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => Create(name: null));
+
+        Assert.Equal("ECR-DOC-4092", error.ErrorCode);
+        Assert.Equal("err.ECR-DOC-4092.documentLimitReached", error.Details!["messageKey"]);
+        Assert.Equal("3", error.Details["limit"]);
+        Assert.Equal("3", error.Details["count"]);
+        Assert.Equal(["500", "501"], Assert.IsAssignableFrom<IEnumerable<string>>(error.Details["existingDocumentIds"]));
+        Assert.DoesNotContain(
+            _documents.ReceivedCalls(),
+            c => string.Equals(c.GetMethodInfo().Name, nameof(IDocumentStore.AddAsync), StringComparison.Ordinal));
+    }
+
     private void SingleTemplateHasDocument(long existingId, bool readable)
     {
         _documents.FindTemplateIdOfVersionAsync(TemplateVersionId, Arg.Any<CancellationToken>()).Returns(77);
-        _documents.FindDocumentBlockingSingleTemplateAsync(AccessBuilder.ProjectId, 77, Arg.Any<CancellationToken>())
-            .Returns(existingId);
+        _documents.FindTemplateLimitBlockAsync(AccessBuilder.ProjectId, 77, Arg.Any<CancellationToken>())
+            .Returns(new TemplateLimitBlock(1, [existingId]));
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), existingId, Arg.Any<CancellationToken>())
             .Returns(readable ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant));
     }

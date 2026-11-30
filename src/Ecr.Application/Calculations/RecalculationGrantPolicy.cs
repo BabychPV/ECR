@@ -23,7 +23,12 @@ public static class RecalculationGrantPolicy
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        if (profile.LevelFor(ResourceKind.Project, projectId) >= level)
+        // ✎ P-1129-ACCESS (3b, AC-14): перерахунок ПРОЄКТУ зачіпає документи всіх власників — у режимі власника лише з
+        // Document.ViewAll (без нього рівень проєкту не діє, закрито). Legacy — рівень проєкту, як було.
+        var granted = profile.IsOwnerScoped(projectId) && !profile.SeesDocumentsOf(projectId)
+            ? GrantLevel.None
+            : profile.LevelFor(ResourceKind.Project, projectId);
+        if (granted >= level)
         {
             return;
         }

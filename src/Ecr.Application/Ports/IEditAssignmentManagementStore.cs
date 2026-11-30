@@ -131,4 +131,11 @@ public sealed record MyEditAssignmentRow(
     int RecipientCount,
     int FilledCount,
     byte[] Version,
-    GrantLevel Level = GrantLevel.Write);
+    GrantLevel Level = GrantLevel.Write)
+{
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3a): власник документа (<c>Document.CreatedByUserId</c>) — видимість рядка в режимі власника;
+    /// <c>null</c> — невідомий (у режимі власника — закрито).
+    /// </summary>
+    public int? DocumentOwnerUserId { get; init; }
+}

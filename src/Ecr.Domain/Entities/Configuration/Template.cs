@@ -81,7 +81,15 @@ public sealed class Template : Entity<int>
 
     /// <summary>Задає, скільки документів цього шаблону дозволено в проєкті (B151).</summary>
     /// <param name="single"><c>true</c> — один на проєкт; <c>false</c> — скільки завгодно.</param>
-    public void SetSingleDocumentPerProject(bool single) => SingleDocumentPerProject = single;
+    /// <remarks>
+    /// ✎ P-1129-ACCESS (3b, AC-7): ліміт <see cref="MaxDocumentsPerProject"/> (його читає правило створення) іде в ногу —
+    /// <c>true</c> → 1, <c>false</c> → без ліміту: перемикач картки шаблону діє рівно як доти.
+    /// </remarks>
+    public void SetSingleDocumentPerProject(bool single)
+    {
+        SingleDocumentPerProject = single;
+        MaxDocumentsPerProject = single ? 1 : null;
+    }
 
     /// <summary>
     /// ✎ P-1129-ACCESS-QZ (AC-7): ліміт документів шаблону на проєкт (= на рік: один проєкт — один рік, R2); <c>null</c> —

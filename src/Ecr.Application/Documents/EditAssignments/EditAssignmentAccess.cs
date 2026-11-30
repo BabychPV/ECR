@@ -193,7 +193,8 @@ internal static class EditAssignmentAccess
         var document = await store.FindDocumentAsync(documentId, ct).ConfigureAwait(false)
                        ?? throw NotFound(documentId);
 
-        if (profile.SeesDocumentsOf(document.ProjectId))
+        // ✎ P-1129-ACCESS (3a): у проєкті режиму власника за ролями — власний документ або носій ViewAll.
+        if (profile.SeesDocument(document.ProjectId, document.CreatedByUserId))
         {
             return document;
         }
@@ -405,7 +406,7 @@ internal static class EditAssignmentAccess
             return false;
         }
 
-        var level = profile.LevelFor(ResourceKind.Project, projectId);
+        var level = profile.ProjectLevelForDocument(projectId, authorUserId);
         if (profile.IsOwnerScoped(projectId))
         {
             return authorUserId == profile.UserId

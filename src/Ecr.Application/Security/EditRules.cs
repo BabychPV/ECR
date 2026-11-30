@@ -177,6 +177,14 @@ public readonly record struct CellAccessContext(
     /// кожне місце, що будує контекст, задавало власника або стояло в переліку з причиною.
     /// </remarks>
     public int? DocumentOwnerUserId { get; init; }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3b, AC-17, людина: «виконавець ніколи не погоджує свою роботу»): користувач — ВИКОНАВЕЦЬ цього
+    /// аркуша в періоді (діюче надання ≥ <c>Write</c> на документ, аркуш або його таблицю —
+    /// <see cref="DocumentParticipation.WorksOnSheet"/>). Рахує служба разом із <see cref="ParticipationLevel"/>; у режимі
+    /// власника такий користувач аркуш не затверджує й не повертає, навіть суперкористувач. Legacy не читає.
+    /// </summary>
+    public bool WorksOnSheetAsParticipant { get; init; }
 }
 
 /// <summary>
@@ -698,6 +706,12 @@ public static class EditRules
 
         var isOwner = context.DocumentOwnerUserId is { } owner && owner == profile.UserId;
         if (!isOwner && !profile.ApprovesAnyIn(context.ProjectId))
+        {
+            return false;
+        }
+
+        // ⛔ AC-17: виконавець аркуша (надання ≥ Write на нього) свою роботу не погоджує — і суперкористувач теж.
+        if (context.WorksOnSheetAsParticipant)
         {
             return false;
         }

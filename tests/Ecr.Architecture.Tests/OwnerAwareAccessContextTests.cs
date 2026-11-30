@@ -52,12 +52,7 @@ public sealed class OwnerAwareAccessContextTests
     /// </summary>
     private static readonly Dictionary<string, string> OwnerlessSites = new(StringComparer.Ordinal)
     {
-        ["Ecr.Application.Workflow.ApprovalQueue.ListMyApprovalQueueHandler::Evaluate"] =
-            "Порція 3a: черга «До погодження» в режимі власника (предикат store + ключ кешу меж з документом, B2). Доти — закрито.",
-        ["Ecr.Application.Workflow.ReturnedSheets.ListMyReturnedSheetsHandler::Evaluate"] =
-            "Порція 3a: «Повернуті мені» в режимі власника (межі й ключ кешу з документом). Доти — закрито.",
-        ["Ecr.Application.Workflow.ReturnedSheets.ListMyReturnedSheetsHandler::RolesWriteSheet"] =
-            "Порція 3a: «Повернуті мені» — чи пише роль аркуш (рішення черги). Доти — закрито.",
+        // ✎ 30.11 (порція 3a): черги «До погодження» й «Повернуті мені» задають власника (рядки прибрано).
         ["Ecr.Application.Consistency.GetConsistencyIssuesHandler::WithVisibleWhereAsync"] =
             "Дизайн §2: консистентність у режимі власника — лише ViewAll (вхід `SeesDocumentsOf`); власник — follow-up [debt]. Закрито.",
     };
@@ -115,6 +110,28 @@ public sealed class OwnerAwareAccessContextTests
         Assert.Contains(Scan(withOwnerless).Violations, v => v.Contains("Ecr.Application.Fake::HandleAsync", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// ✎ AC-16: гранулярність до місця створення — метод, що задає власника одним умовам і пропускає в інших, —
+    /// порушення; метод, що задає обом, — ні. Справжній IL зразків нижче (не підроблені факти).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "P-1129-ACCESS-A")]
+    public void Один_з_двох_умов_без_власника_порушення()
+    {
+        using var module = ModuleDefinition.ReadModule(typeof(OwnerAwareSamples).Assembly.Location);
+        var samples = module.GetType(typeof(OwnerAwareSamples).FullName!.Replace('+', '/'));
+
+        var facts = FactsOf(samples.Methods).ToDictionary(f => f.Site.Split("::")[1], StringComparer.Ordinal);
+
+        Assert.True(facts[nameof(OwnerAwareSamples.OneOfTwoWithoutOwner)].CreatesContext);
+        Assert.False(facts[nameof(OwnerAwareSamples.OneOfTwoWithoutOwner)].SetsOwner);
+        Assert.False(facts[nameof(OwnerAwareSamples.SecondWithoutOwner)].SetsOwner);
+        Assert.True(facts[nameof(OwnerAwareSamples.BothWithOwner)].SetsOwner);
+        Assert.True(facts[nameof(OwnerAwareSamples.DefaultWithOwner)].SetsOwner);
+    }
+
     /// <summary>Одне вихідне місце: чи створює умови, чи задає власника, чи кличе перевантаження без власника.</summary>
     private sealed record SiteFact(string Site, bool CreatesContext, bool SetsOwner, bool CallsOwnerless);
 
@@ -160,54 +177,90 @@ public sealed class OwnerAwareAccessContextTests
         {
             using var module = ModuleDefinition.ReadModule(assembly.Location);
 
-            foreach (var method in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
+            foreach (var fact in FactsOf(module.GetTypes().SelectMany(t => t.Methods)))
             {
-                var (owner, name) = Origin(method);
-                if (RuleTypes.Contains(owner))
-                {
-                    continue;
-                }
+                yield return fact;
+            }
+        }
+    }
 
-                // ⚠ Структуру в локальну змінну компілятор будує `call .ctor` за адресою (не `newobj`); `initobj` пише і
-                // `default(CellAccessContext) with { ProjectId = … }`, і обнулення полів машини станів — тому `initobj`
-                // рахується створенням лише разом із заданням `ProjectId` у тому самому методі.
-                var creates = false;
-                var zeroed = false;
-                var setsProject = false;
-                var setsOwner = false;
-                var ownerless = false;
-                foreach (var instruction in method.Body.Instructions)
-                {
-                    switch (instruction.Operand)
-                    {
-                        case MethodReference m when instruction.OpCode.Code is Code.Newobj or Code.Call
-                                                    && m.Name == ".ctor"
-                                                    && m.DeclaringType.FullName == ContextType:
-                            creates = true;
-                            break;
-                        case TypeReference t when instruction.OpCode.Code == Code.Initobj && t.FullName == ContextType:
-                            zeroed = true;
-                            break;
-                        case MethodReference m when m.DeclaringType.FullName == ContextType && m.Name == "set_ProjectId":
-                            setsProject = true;
-                            break;
-                        case MethodReference m when m.DeclaringType.FullName == ContextType
-                                                    && m.Name == "set_DocumentOwnerUserId":
-                            setsOwner = true;
-                            break;
-                        case MethodReference m when OwnerlessSinks.Any(s => s.Type == m.DeclaringType.FullName
-                                                                             && s.Method == m.Name
-                                                                             && s.Parameters == m.Parameters.Count):
-                            ownerless = true;
-                            break;
-                    }
-                }
+    /// <summary>
+    /// ✎ AC-16 (огляд R3 LOW): факти по КОЖНОМУ місцю створення умов, а не по методу цілком — метод, що задає власника
+    /// одним умовам і пропускає в інших, тепер порушення (раніше «хоч одне задання власника в методі» прикривало решту).
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Структуру в локальну змінну компілятор будує <c>call .ctor</c> за адресою (не <c>newobj</c>); <c>initobj</c> пише і
+    /// <c>default(CellAccessContext) with { ProjectId = … }</c>, і обнулення полів машини станів — тому <c>initobj</c>
+    /// рахується створенням лише разом із заданням <c>ProjectId</c> до наступного створення. Власник належить ОСТАННІМ
+    /// створеним умовам (ініціалізатор об'єкта йде одразу за конструктором). Метод «задає власника» лише тоді, коли
+    /// його задано КОЖНИМ умовам, створеним у ньому.
+    /// </remarks>
+    private static IEnumerable<SiteFact> FactsOf(IEnumerable<MethodDefinition> methods)
+    {
+        foreach (var method in methods.Where(m => m.HasBody))
+        {
+            var (owner, name) = Origin(method);
+            if (RuleTypes.Contains(owner))
+            {
+                continue;
+            }
 
-                creates |= zeroed && setsProject;
-                if (creates || setsOwner || ownerless)
+            var created = 0;
+            var owned = 0;
+            var current = false;      // останні створені умови вже мають власника
+            var pendingZero = false;  // initobj, ще не підтверджений set_ProjectId
+            var setsOwnerAnywhere = false;
+            var ownerless = false;
+
+            void Create()
+            {
+                created++;
+                current = false;
+            }
+
+            foreach (var instruction in method.Body.Instructions)
+            {
+                switch (instruction.Operand)
                 {
-                    yield return new SiteFact($"{owner}::{name}", creates, setsOwner, ownerless);
+                    case MethodReference m when instruction.OpCode.Code is Code.Newobj or Code.Call
+                                                && m.Name == ".ctor"
+                                                && m.DeclaringType.FullName == ContextType:
+                        pendingZero = false;
+                        Create();
+                        break;
+                    case TypeReference t when instruction.OpCode.Code == Code.Initobj && t.FullName == ContextType:
+                        pendingZero = true;
+                        break;
+                    case MethodReference m when m.DeclaringType.FullName == ContextType && m.Name == "set_ProjectId":
+                        if (pendingZero)
+                        {
+                            pendingZero = false;
+                            Create();
+                        }
+
+                        break;
+                    case MethodReference m when m.DeclaringType.FullName == ContextType
+                                                && m.Name == "set_DocumentOwnerUserId":
+                        setsOwnerAnywhere = true;
+                        if (created > 0 && !current)
+                        {
+                            owned++;
+                            current = true;
+                        }
+
+                        break;
+                    case MethodReference m when OwnerlessSinks.Any(s => s.Type == m.DeclaringType.FullName
+                                                                         && s.Method == m.Name
+                                                                         && s.Parameters == m.Parameters.Count):
+                        ownerless = true;
+                        break;
                 }
+            }
+
+            var creates = created > 0;
+            if (creates || setsOwnerAnywhere || ownerless)
+            {
+                yield return new SiteFact($"{owner}::{name}", creates, creates ? owned == created : setsOwnerAnywhere, ownerless);
             }
         }
     }
@@ -230,6 +283,24 @@ public sealed class OwnerAwareAccessContextTests
 
         return (type.FullName, name);
     }
+
+    /// <summary>Зразки IL для <see cref="Один_з_двох_умов_без_власника_порушення"/> (не викликаються).</summary>
+    internal static class OwnerAwareSamples
+    {
+        public static (CellAccessContext A, CellAccessContext B) OneOfTwoWithoutOwner(int project, int owner)
+            => (new CellAccessContext(project, 1, 0, 0, default, false, default, default, false, false, false) { SheetCode = "S" },
+                new CellAccessContext(project, 2, 0, 0, default, false, default, default, false, false, false) { DocumentOwnerUserId = owner });
+
+        public static (CellAccessContext A, CellAccessContext B) SecondWithoutOwner(int project, int owner)
+            => (new CellAccessContext(project, 1, 0, 0, default, false, default, default, false, false, false) { DocumentOwnerUserId = owner },
+                new CellAccessContext(project, 2, 0, 0, default, false, default, default, false, false, false) { SheetCode = "S" });
+
+        public static (CellAccessContext A, CellAccessContext B) BothWithOwner(int project, int owner)
+            => (new CellAccessContext(project, 1, 0, 0, default, false, default, default, false, false, false) { DocumentOwnerUserId = owner },
+                new CellAccessContext(project, 2, 0, 0, default, false, default, default, false, false, false) { SheetCode = "S", DocumentOwnerUserId = owner });
+
+        public static CellAccessContext DefaultWithOwner(int project, int owner)
+            => default(CellAccessContext) with { ProjectId = project, DocumentOwnerUserId = owner };   }
 
     private static string? SourceName(string name)
     {

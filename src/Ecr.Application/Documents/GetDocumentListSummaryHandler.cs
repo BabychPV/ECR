@@ -106,11 +106,13 @@ public sealed class GetDocumentListSummaryHandler(
 
         // ⛔ D-444: межі ПРОЄКТУ — лише за ролями (як `ListDocumentsHandler.HiddenFilterAsync`): зразок проєкту може
         // бути документом-наданням учасника, і його межі розкрили б схований аркуш в інших документах проєкту.
-        var projects = visibleProjects.Where(p => projectId is null || p == projectId).ToList();
-        var samples = await summary.SampleDocumentPerProjectAsync(projects, ct).ConfigureAwait(false);
+        // ✎ P-1129-ACCESS (3a): проєкти «лише власні документи» — та сама множина й ті самі межі (за власним документом),
+        // що в переліку (`ListDocumentsHandler.OwnedProjects`).
+        var owned = ListDocumentsHandler.OwnedProjects(profile, ListDocumentsHandler.Permission);
         var scopes = await DocumentSheetVisibility
-            .ScopesAsync(access, profile.WithoutParticipations(), samples.Select(s => (s.Key, s.Value)), periodKey, ct)
+            .ProjectScopesAsync(summary, access, profile.WithoutParticipations(), visibleProjects, owned, projectId, periodKey, ct)
             .ConfigureAwait(false);
+        var ownedInScope = owned.Where(p => projectId is null || p == projectId).Order().ToList();
 
         var hidden = new List<(int ProjectId, string SheetCode)>();
         var narrowed = new List<int>();
@@ -125,7 +127,8 @@ public sealed class GetDocumentListSummaryHandler(
         }
 
         return new SummaryRestrictions(
-            hidden, narrowed, await ParticipantsAsync(access, profile, periodKey ?? 0, ct).ConfigureAwait(false));
+            hidden, narrowed, await ParticipantsAsync(access, profile, periodKey ?? 0, ct).ConfigureAwait(false),
+            ownedInScope.Count > 0 ? ownedInScope : null);
     }
 
     /// <summary>

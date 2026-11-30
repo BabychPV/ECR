@@ -35,6 +35,10 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
                     s.CurrentStepId,
                     sd.Code,
                     d.ProjectId,
+                    d.CreatedByUserId,
+                    // ✎ P-1129-ACCESS (3a): режим проєкту — тим самим зверненням.
+                    OwnerScoped = db.Projects.Any(p => p.Id == d.ProjectId
+                                                       && p.DocumentAccessMode == DocumentAccessMode.OwnerScoped),
                     // ✎ B74 P2: шкала шаблону документа напряму; NULL TemplateId — основний шаблон (як досі).
                     TemplateVersionId = d.TemplateId == null
                         ? EcrDbContext.VersionOf(d.ProjectId, periodKey)
@@ -49,6 +53,16 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
         // 2) Маршрут — один на документ і період (версія періоду спільна для всіх його аркушів); крок кожного аркуша — за
         // його CurrentStepId доменним правилом (`StepAt`), без маршруту — роль не вимагається (одноетапне затвердження).
         var projectId = states[0].ProjectId;
+
+        // ✎ P-1129-ACCESS (3a): у режимі власника маршрут не читається — погоджує власник документа і суперкористувач
+        // (ApproveAny ∧ ViewAll); їх і пропонуємо рішенню (`CanApproveManyAsync`), учасників Approve — ні (R4).
+        if (states[0].OwnerScoped)
+        {
+            return await OwnerModeAsync(
+                [.. states.Select(s => new SubmittedStepRef(s.SheetDefId, s.SheetCopyId, null, null))],
+                states[0].CreatedByUserId, maxCandidates, ct).ConfigureAwait(false);
+        }
+
         var route = await workflow.FindRouteAsync(projectId, states[0].TemplateVersionId, ct).ConfigureAwait(false);
         var hasRoute = route is not null && route.Steps.Count > 0;
 
@@ -114,6 +128,38 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
             steps,
             [.. rows.Take(maxCandidates).Select(x => new StepApproverCandidate(x.UserId, x.DisplayName, x.RoleId))],
             capped);
+    }
+
+    /// <summary>Кандидати режиму власника: власник документа ∪ носії ролей з ApproveAny і ViewAll (активні).</summary>
+    private async Task<StepApproverFacts> OwnerModeAsync(
+        List<SubmittedStepRef> steps, int ownerUserId, int maxCandidates, CancellationToken ct)
+    {
+        var supervisorRoles = db.RolePermissions.AsNoTracking()
+            .Where(rp => rp.PermissionCode == Application.Security.AccessProfile.ApproveAnyPermission
+                         && db.RolePermissions.Any(v => v.RoleId == rp.RoleId
+                                                        && v.PermissionCode == Application.Security.AccessProfile.ViewAllPermission))
+            .Select(rp => rp.RoleId);
+
+        var owner =
+            from u in db.Users.AsNoTracking()
+            where u.IsActive && u.Id == ownerUserId
+            select new Row { UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)null };
+
+        var supervisors =
+            from a in db.RoleAssignments.AsNoTracking()
+            join u in db.Users.AsNoTracking() on a.UserId equals u.Id
+            where u.IsActive && supervisorRoles.Contains(a.RoleId)
+            select new Row { UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)a.RoleId };
+
+        var rows = await owner.Union(supervisors)
+            .OrderBy(x => x.UserId).ThenBy(x => x.RoleId)
+            .Take(maxCandidates + 1)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return new StepApproverFacts(
+            steps,
+            [.. rows.Take(maxCandidates).Select(x => new StepApproverCandidate(x.UserId, x.DisplayName, x.RoleId))],
+            rows.Count > maxCandidates);
     }
 
     private sealed class Row

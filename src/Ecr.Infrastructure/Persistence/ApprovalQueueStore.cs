@@ -77,16 +77,32 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
     /// «момент подання, ключ стану» детермінований; курсор — keyset, а не зсув, тож нове подання не зсуває
     /// вже прочитане.
     /// </remarks>
-    public async Task<IReadOnlyList<ApprovalQueueCandidate>> ListSubmittedAsync(
+    public Task<IReadOnlyList<ApprovalQueueCandidate>> ListSubmittedAsync(
         IReadOnlyCollection<int> projectIds, bool requireIncludedSheet, ApprovalQueueCursor? after, int take,
         IReadOnlyCollection<long> participatedDocumentIds, CancellationToken ct)
+        => ListSubmittedCoreAsync(projectIds, requireIncludedSheet, after, take, participatedDocumentIds, owned: null, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<ApprovalQueueCandidate>> ListSubmittedAsync(
+        IReadOnlyCollection<int> projectIds, bool requireIncludedSheet, ApprovalQueueCursor? after, int take,
+        IReadOnlyCollection<long> participatedDocumentIds, OwnedDocumentsScope owned, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(owned);
+        return ListSubmittedCoreAsync(projectIds, requireIncludedSheet, after, take, participatedDocumentIds, owned, ct);
+    }
+
+    private async Task<IReadOnlyList<ApprovalQueueCandidate>> ListSubmittedCoreAsync(
+        IReadOnlyCollection<int> projectIds, bool requireIncludedSheet, ApprovalQueueCursor? after, int take,
+        IReadOnlyCollection<long> participatedDocumentIds, OwnedDocumentsScope? owned, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(projectIds);
         ArgumentNullException.ThrowIfNull(participatedDocumentIds);
 
-        // Масив, а не інтерфейс: `Contains` над масивом EF перекладає в `IN (...)`.
+        // Масив, а не інтерфейс: Contains над масивом EF перекладає в IN (...).
         var participated = participatedDocumentIds.ToArray();
-        if (projectIds.Count == 0 && participated.Length == 0)
+        var ownedProjects = owned?.ProjectIds.ToArray() ?? [];
+        var ownerUserId = owned?.UserId ?? 0;
+        if (projectIds.Count == 0 && participated.Length == 0 && ownedProjects.Length == 0)
         {
             return [];
         }
@@ -101,9 +117,23 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             select new { a, d };
 
         // ✎ D-444 (AN-131): документи учасника — ДОДАТКОВО до проєктів; без надань — попередній предикат.
-        submitted = participated.Length == 0
-            ? submitted.Where(x => projectIds.Contains(x.d.ProjectId))
-            : submitted.Where(x => projectIds.Contains(x.d.ProjectId) || participated.Contains(x.d.Id));
+        // ✎ P-1129-ACCESS (3a, AC-12): власні документи в проєктах режиму власника — тим самим запитом. Без них (Legacy) —
+        // рівно попередній предикат.
+        if (ownedProjects.Length == 0)
+        {
+            submitted = participated.Length == 0
+                ? submitted.Where(x => projectIds.Contains(x.d.ProjectId))
+                : submitted.Where(x => projectIds.Contains(x.d.ProjectId) || participated.Contains(x.d.Id));
+        }
+        else
+        {
+            submitted = participated.Length == 0
+                ? submitted.Where(x => projectIds.Contains(x.d.ProjectId)
+                                       || (ownedProjects.Contains(x.d.ProjectId) && x.d.CreatedByUserId == ownerUserId))
+                : submitted.Where(x => projectIds.Contains(x.d.ProjectId)
+                                       || (ownedProjects.Contains(x.d.ProjectId) && x.d.CreatedByUserId == ownerUserId)
+                                       || participated.Contains(x.d.Id));
+        }
 
         var query = submitted.Select(x => new
         {
@@ -118,6 +148,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             SubmittedAt = x.a.SubmittedAt ?? DateTime.MinValue,
             x.a.SubmittedByUserId,
             x.a.CurrentStepId,
+            OwnerUserId = x.d.CreatedByUserId,
         });
 
         // RS: у складі має бути САМЕ цей рядок — оригінал (без копій) або копія за її Id.
@@ -152,6 +183,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
                 x.SubmittedByUserId,
                 x.CurrentStepId,
                 x.DocumentTemplateId,
+                x.OwnerUserId,
                 SubmittedByDisplayName = db.Users
                     .Where(u => u.Id == x.SubmittedByUserId)
                     .Select(u => u.DisplayName)
@@ -176,6 +208,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             {
                 SheetCopyId = x.SheetCopyId,
                 DocumentTemplateId = x.DocumentTemplateId,
+                DocumentOwnerUserId = x.OwnerUserId,
             }),
         ];
     }

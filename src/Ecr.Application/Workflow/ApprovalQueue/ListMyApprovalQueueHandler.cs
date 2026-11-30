@@ -86,7 +86,15 @@ public sealed class ListMyApprovalQueueHandler(
         var projects = allProjects.Values
             .Where(p => profile.SeesDocumentsOf(p.ProjectId))
             .ToDictionary(p => p.ProjectId);
-        if (projects.Count == 0 && participations.Count == 0)
+
+        // ✎ P-1129-ACCESS (3a, AC-12): проєкти режиму власника без ViewAll — лише ВЛАСНІ документи (подане власникові на
+        // погодження); їх дає той самий запит предикатом власника. Legacy — порожньо (запит без змін).
+        var owned = allProjects.Values
+            .Where(p => profile.SeesOnlyOwnDocumentsIn(p.ProjectId))
+            .Select(p => p.ProjectId)
+            .Order()
+            .ToList();
+        if (projects.Count == 0 && participations.Count == 0 && owned.Count == 0)
         {
             return Empty;
         }
@@ -98,7 +106,7 @@ public sealed class ListMyApprovalQueueHandler(
 
         var snapshots = new Dictionary<int, TemplateVersionSnapshot>();
         var pairVersions = new Dictionary<(int ProjectId, int TemplateId, int PeriodKey), int?>();   // B74 P3
-        var scopes = new Dictionary<(int ProjectId, int VersionId), DocumentReadScope>();
+        var scopes = new Dictionary<(int ProjectId, int VersionId, long DocumentKey), DocumentReadScope>();
         var resolved = new Dictionary<(int ProjectId, int VersionId), ApprovalRoute?>();
 
         var found = new List<(ApprovalQueueItemDto Item, ApprovalQueueCursor Position)>();
@@ -109,7 +117,11 @@ public sealed class ListMyApprovalQueueHandler(
 
         while (found.Count <= take && scanned < MaxScanned)
         {
-            var batch = await store.ListSubmittedAsync(projectIds, restricted, position, BatchSize, participatedIds, ct)
+            var batch = await (owned.Count == 0
+                    ? store.ListSubmittedAsync(projectIds, restricted, position, BatchSize, participatedIds, ct)
+                    : store.ListSubmittedAsync(
+                        projectIds, restricted, position, BatchSize, participatedIds,
+                        new OwnedDocumentsScope(profile.UserId, owned), ct))
                 .ConfigureAwait(false);
 
             foreach (var row in batch)
@@ -123,8 +135,11 @@ public sealed class ListMyApprovalQueueHandler(
                              && participations.TryGetValue(row.DocumentId, out var mine)
                     ? mine
                     : null;
+                // ✎ P-1129-ACCESS (3a): за ролями — «повний» проєкт або (режим власника) власний документ; інакше лише надання.
                 if (!allProjects.TryGetValue(row.ProjectId, out var project)
-                    || (!projects.ContainsKey(row.ProjectId) && grants is null))
+                    || (grants is null
+                        && !(projects.ContainsKey(row.ProjectId)
+                             || (owned.Contains(row.ProjectId) && row.DocumentOwnerUserId == profile.UserId))))
                 {
                     continue;
                 }
@@ -217,7 +232,7 @@ public sealed class ListMyApprovalQueueHandler(
         AccessProfile profile,
         bool restricted,
         ApprovalQueueRoutes routes,
-        Dictionary<(int ProjectId, int VersionId), DocumentReadScope> scopes,
+        Dictionary<(int ProjectId, int VersionId, long DocumentKey), DocumentReadScope> scopes,
         Dictionary<(int ProjectId, int VersionId), ApprovalRoute?> resolved,
         IReadOnlyList<ParticipationGrant>? grants)
     {
@@ -236,14 +251,18 @@ public sealed class ListMyApprovalQueueHandler(
         if (restricted)
         {
             DocumentReadScope? scope;
+            // ✎ P-1129-ACCESS (3a, B2): межі ролі — спільні на проєкт лише там, де рольові гранти діють (Legacy, ViewAll,
+            // власний документ); інакше — ключ документа (межі одного документа не дістаються іншому).
+            var cacheKey = (project.ProjectId, versionId,
+                profile.RoleGrantsApplyIn(project.ProjectId, row.DocumentOwnerUserId) ? 0L : row.DocumentId);
             if (grants is not null)
             {
-                scope = DocumentReadScope.ForParticipant(profile, project.ProjectId, snapshot, grants);
+                scope = DocumentReadScope.ForParticipant(profile, project.ProjectId, snapshot, grants, row.DocumentOwnerUserId);
             }
-            else if (!scopes.TryGetValue((project.ProjectId, versionId), out scope))
+            else if (!scopes.TryGetValue(cacheKey, out scope))
             {
-                scope = DocumentReadScope.For(profile, project.ProjectId, snapshot);
-                scopes[(project.ProjectId, versionId)] = scope;
+                scope = DocumentReadScope.For(profile, project.ProjectId, snapshot, row.DocumentOwnerUserId);
+                scopes[cacheKey] = scope;
             }
 
             var inPeriod = period is { } p ? scope.InPeriod(p) : scope;
@@ -284,6 +303,7 @@ public sealed class ListMyApprovalQueueHandler(
         {
             SheetCode = sheet.Code,
             Period = period,
+            DocumentOwnerUserId = row.DocumentOwnerUserId,
 
             // ✎ D-444 (AN-131): рівень надання на аркуш — ТА САМА формула, що в `WithParticipationAsync` служби
             // (`DocumentParticipation.LevelAt`, таблиця = null: надання на таблицю аркуша не погоджує). Роль кроку
@@ -292,6 +312,9 @@ public sealed class ListMyApprovalQueueHandler(
             ParticipationLevel = grants is null
                 ? GrantLevel.None
                 : DocumentParticipation.LevelAt(grants, sheet.Code, null, period),
+
+            // ✎ P-1129-ACCESS (3b, AC-17): та сама ознака виконавця, що в службі (`ApplyParticipationAsync`).
+            WorksOnSheetAsParticipant = grants is not null && DocumentParticipation.WorksOnSheet(grants, sheet.Code, period),
         };
 
         if (!EditRules.CanApprove(profile, context, step?.RoleId, alternativeRoleId).IsAllowed)

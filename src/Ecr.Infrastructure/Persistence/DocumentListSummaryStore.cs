@@ -68,6 +68,11 @@ public sealed class DocumentListSummaryStore(
         // `errorCount` лише без схованої таблиці, колонки чи аркуша складу); решта документів — за правилом проєкту.
         var participantIssueJson = JsonSerializer.Serialize(participants?.IssueDocumentIds ?? []);
 
+        // ✎ P-1129-ACCESS (3a): власні документи читача в проєктах режиму власника — як «повний» проєкт, але лише свої.
+        // Без них (Legacy) — порожній масив: та сама кількість запитів і ті самі рядки.
+        var ownedJson = JsonSerializer.Serialize(restrictions?.OwnedProjects ?? []);
+        var ownedReader = currentUserId ?? 0;
+
         // ✎ B147 (B75): документ, чия версія шаблону за період — без подання й затвердження, має ВЛАСНИЙ стан
         // «без погодження»: у п'ять плиток стану й у лічильники аркушів не входить (старі стани після переносу версії
         // не діють), рахується в `NoApproval`. Ключі — `WorkflowNoneScope` (одне правило з фільтром і рядком переліку);
@@ -100,7 +105,9 @@ public sealed class DocumentListSummaryStore(
                               AND ((d.Id NOT IN (SELECT CAST(pd2.value AS bigint) FROM OPENJSON({participantDocsJson}) pd2)
                                     AND d.ProjectId NOT IN (SELECT CAST(n.value AS int) FROM OPENJSON({narrowedJson}) n)
                                     AND ({restrict} = 0
-                                         OR d.ProjectId IN (SELECT CAST(j2.value AS int) FROM OPENJSON({projectsJson}) j2)))
+                                         OR d.ProjectId IN (SELECT CAST(j2.value AS int) FROM OPENJSON({projectsJson}) j2)
+                                         OR (d.CreatedByUserId = {ownedReader}
+                                             AND d.ProjectId IN (SELECT CAST(o2.value AS int) FROM OPENJSON({ownedJson}) o2))))
                                    OR (d.Id IN (SELECT CAST(pix.value AS bigint) FROM OPENJSON({participantIssueJson}) pix)
                                        AND NOT EXISTS (SELECT 1
                                                        FROM doc.DocumentSheet si
@@ -130,10 +137,12 @@ public sealed class DocumentListSummaryStore(
                      AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
                     WHERE {restrict} = 0
                        OR d.ProjectId IN (SELECT CAST(j.value AS int) FROM OPENJSON({projectsJson}) j)
+                       OR (d.CreatedByUserId = {ownedReader}
+                           AND d.ProjectId IN (SELECT CAST(o.value AS int) FROM OPENJSON({ownedJson}) o))
                        OR (d.Id IN (SELECT CAST(pd.value AS bigint) FROM OPENJSON({participantDocsJson}) pd)
                            AND ({participantProject} = 0 OR d.ProjectId = {participantProject})
                            AND d.ProjectId NOT IN (SELECT CAST(dn.value AS int) FROM OPENJSON({participantDeniedJson}) dn))
-                    GROUP BY d.Id, d.ProjectId, nk.p
+                    GROUP BY d.Id, d.ProjectId, d.CreatedByUserId, nk.p
                 ) x
                 """)
             .SingleAsync(ct)
@@ -187,6 +196,18 @@ public sealed class DocumentListSummaryStore(
             .AsNoTracking()
             .Where(d => (scope == null || scope.Contains(d.ProjectId)) && !narrowed.Contains(d.ProjectId));
 
+        // ✎ P-1129-ACCESS (3a): власні документи читача в проєктах режиму власника — до «повних» проєктів (Legacy — без змін).
+        var ownedProjects = restrictions?.OwnedProjects?.ToArray() ?? [];
+        var ownedReader = currentUserId ?? 0;
+        if (ownedProjects.Length > 0)
+        {
+            visible = db.Documents
+                .AsNoTracking()
+                .Where(d => (scope == null || scope.Contains(d.ProjectId)
+                             || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == ownedReader))
+                            && !narrowed.Contains(d.ProjectId));
+        }
+
         // ✎ D-446: документи-надання, видимі учасникові ЦІЛКОМ, — додатково (поза забороненими проєктами, у межах фільтра
         // проєкту); проєкти зі звуженням виключаються і тут — рівно так, як фільтр `resultsStale` переліку.
         var whole = restrictions?.Participants?.WholeDocumentIds?.ToArray() ?? [];
@@ -196,6 +217,7 @@ public sealed class DocumentListSummaryStore(
             visible = db.Documents
                 .AsNoTracking()
                 .Where(d => ((scope == null || scope.Contains(d.ProjectId))
+                             || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == ownedReader)
                              || (whole.Contains(d.Id) && !denied.Contains(d.ProjectId)
                                  && (projectId == null || d.ProjectId == projectId)))
                             && !narrowed.Contains(d.ProjectId));
@@ -299,6 +321,11 @@ public sealed class DocumentListSummaryStore(
         var participantProject = projectId ?? 0;
         var participantIssueJson = JsonSerializer.Serialize(participants?.IssueDocumentIds ?? []);
 
+        // ✎ P-1129-ACCESS (3a): власні документи читача в проєктах режиму власника — як «повний» проєкт, але лише свої.
+        // Без них (Legacy) — порожній масив: та сама кількість запитів і ті самі рядки.
+        var ownedJson = JsonSerializer.Serialize(restrictions?.OwnedProjects ?? []);
+        var ownedReader = currentUserId ?? 0;
+
         // ✎ B147 (B75): рік — ПО ПЕРІОДАХ. Клітинки періоду, де версія документа без подання й затвердження, у правило
         // п'яти станів не входять (версія може змінитися посеред року: місяці з погодженням рахуються як завжди).
         // Документ, у якого ВСІ розпочаті періоди року без погодження (і хоч один розпочатий є), — «без погодження»:
@@ -347,7 +374,9 @@ public sealed class DocumentListSummaryStore(
                                  AND ((d.Id NOT IN (SELECT CAST(pd2.value AS bigint) FROM OPENJSON({participantDocsJson}) pd2)
                                        AND d.ProjectId NOT IN (SELECT CAST(n.value AS int) FROM OPENJSON({narrowedJson}) n)
                                        AND ({restrict} = 0
-                                            OR d.ProjectId IN (SELECT CAST(j2.value AS int) FROM OPENJSON({projectsJson}) j2)))
+                                            OR d.ProjectId IN (SELECT CAST(j2.value AS int) FROM OPENJSON({projectsJson}) j2)
+                                         OR (d.CreatedByUserId = {ownedReader}
+                                             AND d.ProjectId IN (SELECT CAST(o2.value AS int) FROM OPENJSON({ownedJson}) o2))))
                                       OR (d.Id IN (SELECT CAST(pix.value AS bigint) FROM OPENJSON({participantIssueJson}) pix)
                                           AND NOT EXISTS (SELECT 1
                                                           FROM doc.DocumentSheet si
@@ -382,6 +411,8 @@ public sealed class DocumentListSummaryStore(
                      AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
                     WHERE ({restrict} = 0
                        OR d.ProjectId IN (SELECT CAST(j.value AS int) FROM OPENJSON({projectsJson}) j)
+                       OR (d.CreatedByUserId = {ownedReader}
+                           AND d.ProjectId IN (SELECT CAST(o.value AS int) FROM OPENJSON({ownedJson}) o))
                        OR (d.Id IN (SELECT CAST(pd.value AS bigint) FROM OPENJSON({participantDocsJson}) pd)
                            AND ({participantProject} = 0 OR d.ProjectId = {participantProject})
                            AND d.ProjectId NOT IN (SELECT CAST(dn.value AS int) FROM OPENJSON({participantDeniedJson}) dn)))
@@ -389,7 +420,7 @@ public sealed class DocumentListSummaryStore(
                       -- в переліку, `DocumentStore.WhereProjectYear`); раніше рік без проєктів рахував чужі документи Draft.
                       AND EXISTS (SELECT 1 FROM doc.Period py
                                   WHERE py.ProjectId = d.ProjectId AND py.PeriodKey > {from} AND py.PeriodKey < {to})
-                    GROUP BY d.Id, d.ProjectId, d.TemplateId
+                    GROUP BY d.Id, d.ProjectId, d.TemplateId, d.CreatedByUserId
                 ) x
                 """)
             .SingleAsync(ct)
@@ -411,6 +442,28 @@ public sealed class DocumentListSummaryStore(
         var rows = await db.Documents
             .AsNoTracking()
             .Where(d => ids.Contains(d.ProjectId))
+            .GroupBy(d => d.ProjectId)
+            .Select(g => new { ProjectId = g.Key, DocumentId = g.Min(d => d.Id) })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows.ToDictionary(r => r.ProjectId, r => r.DocumentId);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, long>> SampleOwnDocumentPerProjectAsync(
+        IReadOnlyCollection<int> projectIds, int ownerUserId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(projectIds);
+        if (projectIds.Count == 0)
+        {
+            return new Dictionary<int, long>();
+        }
+
+        var ids = projectIds.ToArray();
+        var rows = await db.Documents
+            .AsNoTracking()
+            .Where(d => ids.Contains(d.ProjectId) && d.CreatedByUserId == ownerUserId)
             .GroupBy(d => d.ProjectId)
             .Select(g => new { ProjectId = g.Key, DocumentId = g.Min(d => d.Id) })
             .ToListAsync(ct)

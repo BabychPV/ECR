@@ -210,6 +210,25 @@ public sealed class AccessProfile
            || Has(ViewAllPermission, projectId)
            || (ownerUserId is { } owner && owner == UserId);
 
+    /// <summary>
+    /// ✎ P-1129-ACCESS (порція 3b, AC-14): рівень РОЛІ на проєкт для дії над КОНКРЕТНИМ документом — єдине правило
+    /// власника для обробників документа. Legacy — рівно <see cref="LevelFor"/> проєкту; режим власника — той самий
+    /// рівень лише там, де діють рольові гранти (<see cref="RoleGrantsApplyIn"/>: власник або
+    /// <see cref="ViewAllPermission"/>), інакше <c>None</c> (закрито; невідомий власник — теж).
+    /// </summary>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="ownerUserId">Власник документа (<c>Document.CreatedByUserId</c>); <c>null</c> — невідомий.</param>
+    public GrantLevel ProjectLevelForDocument(int projectId, int? ownerUserId)
+        => RoleGrantsApplyIn(projectId, ownerUserId) ? LevelFor(ResourceKind.Project, projectId) : GrantLevel.None;
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (порція 3a): проєкт режиму власника, у якому профіль бачить лише ВЛАСНІ документи (немає
+    /// <see cref="ViewAllPermission"/>, але роль на проєкт є — <see cref="MayOwnDocumentsIn"/>). Legacy — <c>false</c>.
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    public bool SeesOnlyOwnDocumentsIn(int projectId)
+        => IsOwnerScoped(projectId) && !SeesDocumentsOf(projectId) && MayOwnDocumentsIn(projectId);
+
     /// <summary>Носій суперкористувача погодження в проєкті режиму власника: <c>ApproveAny</c> ∧ <c>ViewAll</c>.</summary>
     /// <param name="projectId">Проєкт.</param>
     public bool ApprovesAnyIn(int projectId)

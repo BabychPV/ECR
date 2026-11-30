@@ -174,7 +174,10 @@ public sealed class EditAssignmentManagementStore(EcrDbContext db) : IEditAssign
                     r.Recipients.Count,
                     r.Recipients.Count(x => x.Status == EditAssignmentRecipientStatus.Filled),
                     r.RowVersion,
-                    r.Level);
+                    r.Level)
+                {
+                    DocumentOwnerUserId = r.CreatedByUserId,
+                };
             })
             .OrderBy(r => r.DocumentId).ThenBy(r => r.AssignmentId)];
     }

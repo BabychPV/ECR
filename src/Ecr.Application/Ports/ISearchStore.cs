@@ -13,13 +13,20 @@ namespace Ecr.Application.Ports;
 /// (поза проєктами з <paramref name="ParticipationDeniedProjects"/>); <c>null</c> — немає.
 /// </param>
 /// <param name="ParticipationDeniedProjects">Проєкти з забороною ролі: їхніх документів жодне надання не відкриває.</param>
+/// <param name="OwnedProjects">
+/// ✎ P-1129-ACCESS (3a): проєкти режиму власника, де видно лише ВЛАСНІ документи <paramref name="OwnerUserId"/> — додатково
+/// до <paramref name="DocumentProjects"/> (та сама множина, що в переліку); <c>null</c> — немає (Legacy).
+/// </param>
+/// <param name="OwnerUserId">Читач — власник документів <paramref name="OwnedProjects"/>.</param>
 public sealed record SearchScope(
     IReadOnlyCollection<int>? DocumentProjects,
     bool Templates,
     bool Registries,
     IReadOnlyCollection<int>? DeniedRegistries = null,
     IReadOnlyCollection<long>? ParticipatedDocuments = null,
-    IReadOnlyCollection<int>? ParticipationDeniedProjects = null);
+    IReadOnlyCollection<int>? ParticipationDeniedProjects = null,
+    IReadOnlyCollection<int>? OwnedProjects = null,
+    int OwnerUserId = 0);
 
 /// <summary>Сирий збіг пошуку до локалізації назви.</summary>
 /// <param name="Kind">Тип сутності: <c>document</c>, <c>template</c>, <c>registry</c>.</param>

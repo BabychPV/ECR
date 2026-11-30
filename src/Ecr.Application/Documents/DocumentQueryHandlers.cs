@@ -251,8 +251,9 @@ public sealed class ListDocumentsHandler(
         // проєкту — це вже відомості про те, які об'єкти звітують і як часто, і
         // помилка в побудові фільтра запиту не має цього відкривати.
         // ✎ D-443: документ поза проєктами з грантом проходить лише з ДІЮЧИМ наданням (один запит на сторінку).
+        // ✎ P-1129-ACCESS (3a): у проєкті режиму власника за ролями — лише власний документ або носій ViewAll.
         var byRoles = all.Items
-            .Where(d => profile.SeesDocumentsOf(d.ProjectId) && PermissionCheck.IsGrantedIn(profile, Permission, d.ProjectId))
+            .Where(d => profile.SeesDocument(d.ProjectId, d.OwnerUserId) && PermissionCheck.IsGrantedIn(profile, Permission, d.ProjectId))
             .Select(d => d.Id)
             .ToHashSet();
         var others = all.Items.Where(d => !byRoles.Contains(d.Id)).Select(d => d.Id).ToList();
@@ -363,9 +364,12 @@ public sealed class ListDocumentsHandler(
 
         // ✎ 10.11 (P2, live): власні документи читача — у фільтрі й виборі власника і за звуженого доступу
         // (дзеркало винятку власника в `DocumentSheetVisibility.For`).
-        filter = filter with { ReaderUserId = profile.UserId };
+        // ✎ P-1129-ACCESS (3a): проєкти режиму власника, де читач бачить лише власні документи, — у той самий запит
+        // (предикат «проєкт ∧ CreatedByUserId = читач»), з межами за ВЛАСНИМ документом (не за першим документом проєкту).
+        var owned = OwnedProjects(profile, Permission);
+        filter = filter with { ReaderUserId = profile.UserId, OwnedProjectIds = owned.Count > 0 ? [.. owned.Order()] : null };
         (filter, var scopes) = await DocumentSheetVisibility
-            .HiddenFilterAsync(samples, access, roleProfile, visibleProjects, projectId, periodKey, filter, ct)
+            .HiddenFilterAsync(samples, access, roleProfile, visibleProjects, owned, projectId, periodKey, filter, ct)
             .ConfigureAwait(false);
 
         // ✎ D-443: документи, відкриті наданням учасника, — у тому самому запиті, поза проєктами із забороною.
@@ -684,7 +688,10 @@ public sealed class ListDocumentsHandler(
                 continue;
             }
 
-            if (profile.LevelFor(ResourceKind.Project, id) >= GrantLevel.Read)
+            // ✎ P-1129-ACCESS (3a): проєкт режиму власника — «повний» (усі документи) лише з Document.ViewAll; власні
+            // документи в ньому дає OwnedProjects (предикат власника в запиті), чужі — лише надання учасника.
+            if (profile.LevelFor(ResourceKind.Project, id) >= GrantLevel.Read
+                && (!profile.IsOwnerScoped(id) || profile.SeesDocumentsOf(id)))
             {
                 ids.Add(id);
             }
@@ -692,6 +699,17 @@ public sealed class ListDocumentsHandler(
 
         return ids;
     }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3a): проєкти режиму власника, де профіль бачить лише ВЛАСНІ документи
+    /// (<see cref="AccessProfile.SeesOnlyOwnDocumentsIn"/>) і має право <paramref name="permission"/> — у запит переліку вони
+    /// йдуть разом із <see cref="DocumentListFilter.ReaderUserId"/> (<c>CreatedByUserId = читач</c>). Legacy — порожньо.
+    /// </summary>
+    /// <param name="profile">Профіль.</param>
+    /// <param name="permission">Проєктне право (напр. <c>Document.View</c>).</param>
+    internal static HashSet<int> OwnedProjects(AccessProfile profile, string permission)
+        => [.. profile.OwnerScopedProjectIds
+            .Where(p => profile.SeesOnlyOwnDocumentsIn(p) && PermissionCheck.IsGrantedIn(profile, permission, p))];
 
     /// <summary>
     /// Проєкти з грантом читання, у яких є ще й проєктне право
@@ -721,6 +739,9 @@ public sealed class ListDocumentsHandler(
     {
         var ids = ReadableProjects(profile);
         ids.UnionWith(profile.Scoped.Keys.Where(profile.SeesDocumentsOf));
+
+        // ✎ P-1129-ACCESS (B1): носій Document.ViewAll у проєкті режиму власника бачить усі документи і без гранта.
+        ids.UnionWith(profile.OwnerScopedProjectIds.Where(profile.SeesDocumentsOf));
         return ids;
     }
 
@@ -787,7 +808,8 @@ public sealed class GetDocumentHandler(
 
         // ✎ D-443: без ролі на проєкт документ видно лише з ДІЮЧИМ наданням учасника саме в ньому (і без заборони
         // проєкту) — `RequireInDocumentAsync` робить цю перевірку одним запитом лише для профілю-учасника.
-        if (!profile.SeesDocumentsOf(document.ProjectId)
+        // ✎ P-1129-ACCESS (3a): у проєкті режиму власника за ролями — власний документ або носій ViewAll (Legacy — як було).
+        if (!profile.SeesDocument(document.ProjectId, document.OwnerUserId)
             || !PermissionCheck.IsGrantedIn(profile, ListDocumentsHandler.Permission, document.ProjectId))
         {
             if (!profile.HasDocumentParticipations

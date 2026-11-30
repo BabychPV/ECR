@@ -359,6 +359,44 @@ public sealed class SeedTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ P-1129-ACCESS (3b, AC-15, огляд R3 LOW): роль <c>DocumentSupervisor</c> — ЯВНИЙ перелік прав. Сід видає права
+    /// вбудованим ролям лише безпечні (<c>IsDangerous = 0</c>), тож право, яке колись позначать небезпечним (зокрема
+    /// <c>Document.Reopen</c> чи <c>Document.ApproveAny</c>), мовчки випало б із ролі — і суперкористувач перестав би
+    /// повертати чи погоджувати без жодної помилки. Тест тримає перелік рівно таким; Auditor — рівно ViewAll з нових прав.
+    /// </summary>
+    /// <remarks>Мутація: позначити <c>Document.Reopen</c> небезпечним у сіді (`00-prelude.sql`) — червоніє.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-SUPER")]
+    public async Task DocumentSupervisor_має_рівно_явний_перелік_прав()
+    {
+        Assert.Equal(
+            "Document.ApproveAny,Document.Discuss,Document.Export,Document.Reopen,Document.View,Document.ViewAll",
+            await StringAsync("""
+                SELECT STRING_AGG(rp.PermissionCode, N',') WITHIN GROUP (ORDER BY rp.PermissionCode)
+                FROM sec.RolePermission AS rp
+                JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+                WHERE r.Code = N'DocumentSupervisor'
+                """));
+
+        // Жодне з прав режиму власника не небезпечне (інакше сід мовчки не видав би його ролі).
+        Assert.Equal(0, await ScalarAsync("""
+            SELECT COUNT(*) FROM sec.Permission
+            WHERE Code IN (N'Document.ViewAll', N'Document.ApproveAny', N'Document.Reopen') AND IsDangerous = 1
+            """));
+
+        Assert.Equal(
+            "Auditor",
+            await StringAsync("""
+                SELECT STRING_AGG(r.Code, N',') WITHIN GROUP (ORDER BY r.Code)
+                FROM sec.RolePermission AS rp
+                JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+                WHERE rp.PermissionCode = N'Document.ViewAll' AND r.Code NOT IN (N'SystemAdministrator', N'DocumentSupervisor')
+                """));
+    }
+
+    /// <summary>
     /// S-2 (аудит 2026-11, рішення PO 11.11, <c>D-496</c>): скасувати чи повторити ЧУЖУ або системну фонову задачу
     /// може лише носій <c>System.RunJob</c>. Серед вбудованих ролей це право має рівно одна —
     /// <c>SystemAdministrator</c>: саме тому «або роль адміністратора» з рішення PO окремої перевірки ролі в коді

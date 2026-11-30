@@ -95,7 +95,10 @@ public sealed class ListMyReturnedSheetsHandler(
 
         var allProjects = (await store.ListProjectsAsync(ct).ConfigureAwait(false)).ToDictionary(p => p.ProjectId);
         var projects = allProjects.Values
-            .Where(p => profile.SeesDocumentsOf(p.ProjectId) && !profile.DeniesProject(p.ProjectId))
+            // ✎ P-1129-ACCESS (3a, AC-12): у проєкті режиму власника без ViewAll — проєкт власних документів (рядок власника
+            // перевіряє `owner` нижче; подавач-не-власник без надання там не пише — `RolesWriteSheet` з власником).
+            .Where(p => (profile.SeesDocumentsOf(p.ProjectId) || profile.SeesOnlyOwnDocumentsIn(p.ProjectId))
+                        && !profile.DeniesProject(p.ProjectId))
             .ToDictionary(p => p.ProjectId);
         if (projects.Count == 0 && participations.Count == 0)
         {
@@ -108,7 +111,7 @@ public sealed class ListMyReturnedSheetsHandler(
 
         var snapshots = new Dictionary<int, TemplateVersionSnapshot>();
         var pairVersions = new Dictionary<(int ProjectId, int TemplateId, int PeriodKey), int?>();   // B74 P3
-        var scopes = new Dictionary<(int ProjectId, int VersionId), DocumentReadScope>();
+        var scopes = new Dictionary<(int ProjectId, int VersionId, long DocumentKey), DocumentReadScope>();
 
         var found = new List<(ReturnedSheetItemDto Item, ReturnedSheetsCursor Position)>();
         var scanned = 0;
@@ -211,7 +214,7 @@ public sealed class ListMyReturnedSheetsHandler(
         TemplateVersionSnapshot snapshot,
         AccessProfile profile,
         bool restricted,
-        Dictionary<(int ProjectId, int VersionId), DocumentReadScope> scopes,
+        Dictionary<(int ProjectId, int VersionId, long DocumentKey), DocumentReadScope> scopes,
         bool owner,
         bool submitter,
         IReadOnlyList<ParticipationGrant>? grants)
@@ -230,7 +233,7 @@ public sealed class ListMyReturnedSheetsHandler(
         var participantWrites = grants is not null && DocumentParticipation.WorksOnSheet(grants, sheet.Code, period);
         if (!owner
             && !participantWrites
-            && !(submitter && RolesWriteSheet(profile, project, sheet.Id, sheet.Code, period, grants)))
+            && !(submitter && RolesWriteSheet(profile, project, sheet.Id, sheet.Code, period, grants, row.OwnerUserId)))
         {
             return null;
         }
@@ -240,14 +243,17 @@ public sealed class ListMyReturnedSheetsHandler(
         if (restricted)
         {
             DocumentReadScope? scope;
+            // ✎ P-1129-ACCESS (3a, B2): межі ролі спільні на проєкт лише там, де рольові гранти діють; інакше — ключ документа.
+            var cacheKey = (project.ProjectId, snapshot.TemplateVersionId,
+                profile.RoleGrantsApplyIn(project.ProjectId, row.OwnerUserId) ? 0L : row.DocumentId);
             if (grants is not null)
             {
-                scope = DocumentReadScope.ForParticipant(profile, project.ProjectId, snapshot, grants);
+                scope = DocumentReadScope.ForParticipant(profile, project.ProjectId, snapshot, grants, row.OwnerUserId);
             }
-            else if (!scopes.TryGetValue((project.ProjectId, snapshot.TemplateVersionId), out scope))
+            else if (!scopes.TryGetValue(cacheKey, out scope))
             {
-                scope = DocumentReadScope.For(profile, project.ProjectId, snapshot);
-                scopes[(project.ProjectId, snapshot.TemplateVersionId)] = scope;
+                scope = DocumentReadScope.For(profile, project.ProjectId, snapshot, row.OwnerUserId);
+                scopes[cacheKey] = scope;
             }
 
             var inPeriod = period is { } p ? scope.InPeriod(p) : scope;
@@ -281,7 +287,8 @@ public sealed class ListMyReturnedSheetsHandler(
         int sheetDefId,
         string sheetCode,
         PeriodKey? period,
-        IReadOnlyList<ParticipationGrant>? grants)
+        IReadOnlyList<ParticipationGrant>? grants,
+        int documentOwnerUserId)
     {
         var context = new CellAccessContext(
             project.ProjectId,
@@ -298,6 +305,7 @@ public sealed class ListMyReturnedSheetsHandler(
         {
             SheetCode = sheetCode,
             Period = period,
+            DocumentOwnerUserId = documentOwnerUserId,
             ParticipatesInDocument = grants is not null,
             ParticipationLevel = grants is null ? GrantLevel.None : DocumentParticipation.LevelAt(grants, sheetCode, null, period),
         };

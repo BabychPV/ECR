@@ -75,7 +75,10 @@ public sealed class ChangeDocumentKeyHandler(
             // порожній діапазон; відмови нижче від порядку не залежать.
             var facts = await workflowFacts.LockWorkflowFactsAsync(documentId, innerCt).ConfigureAwait(false);
             var document = await keys.FindForUpdateAsync(documentId, innerCt).ConfigureAwait(false);
-            if (document is null || profile.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Read)
+            // ✎ P-1129-ACCESS (3b, AC-14): рівень ролі — за правилом власника (режим власника: лише власний документ або
+            // ViewAll; Legacy — рівень проєкту, як було).
+            if (document is null
+                || profile.ProjectLevelForDocument(document.ProjectId, document.CreatedByUserId) < GrantLevel.Read)
             {
                 throw new NotFoundException(
                     "ECR-DOC-0404", $"Документ {documentId} не знайдено.",
@@ -89,7 +92,7 @@ public sealed class ChangeDocumentKeyHandler(
             // ⛔ ФВ-6.14: право — у проєкті ЦЬОГО документа.
             PermissionCheck.RequireIn(profile, Permission, document.ProjectId);
 
-            if (profile.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Write)
+            if (profile.ProjectLevelForDocument(document.ProjectId, document.CreatedByUserId) < GrantLevel.Write)
             {
                 throw new AccessDeniedException(
                     "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {document.ProjectId}.",

@@ -959,6 +959,12 @@ public sealed class DocumentStore(
     /// </summary>
     private IQueryable<Document> VisibleDocuments(int? projectId, long after, DocumentListFilter filter, int[]? allowedProjects)
     {
+        // ✎ P-1129-ACCESS (3a): власні документи читача в проєктах режиму власника — тим самим запитом, одним предикатом;
+        // без них (Legacy) — рівно попередні запити.
+        var owned = OwnedOf(filter);
+        var ownedProjects = owned?.Projects ?? [];
+        var reader = owned?.Reader ?? 0;
+
         IQueryable<Document> documents;
         if (filter.Participation is { } participation && allowedProjects is not null)
         {
@@ -966,20 +972,41 @@ public sealed class DocumentStore(
             // поза проєктами з забороною ролі. Без учасника — рівно попередній запит (гілка нижче).
             var participated = EditAssignmentFactsReader.ParticipatedDocuments(db, participation.UserId, participation.AsOfUtc);
             var denied = participation.DeniedProjectIds.ToArray();
-            documents = db.Documents
-                .AsNoTracking()
-                .Where(d => d.Id > after
-                            && (projectId == null || d.ProjectId == projectId)
-                            && (allowedProjects.Contains(d.ProjectId)
-                                || (!denied.Contains(d.ProjectId) && participated.Contains(d.Id))));
+            documents = owned is null
+                ? db.Documents
+                    .AsNoTracking()
+                    .Where(d => d.Id > after
+                                && (projectId == null || d.ProjectId == projectId)
+                                && (allowedProjects.Contains(d.ProjectId)
+                                    || (!denied.Contains(d.ProjectId) && participated.Contains(d.Id))))
+                : db.Documents
+                    .AsNoTracking()
+                    .Where(d => d.Id > after
+                                && (projectId == null || d.ProjectId == projectId)
+                                && (allowedProjects.Contains(d.ProjectId)
+                                    || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == reader)
+                                    || (!denied.Contains(d.ProjectId) && participated.Contains(d.Id))));
 
             // ✎ D-446: поза проєктами з грантом — лише документи, для яких межі учасника пораховані (закрито за
             // замовчуванням: надання, що з'явилось посеред запиту, видно з наступним запитом, а не без меж).
             if (participation.DocumentIds is { } boundedIds)
             {
                 var bounded = boundedIds.ToArray();
-                documents = documents.Where(d => allowedProjects.Contains(d.ProjectId) || bounded.Contains(d.Id));
+                documents = owned is null
+                    ? documents.Where(d => allowedProjects.Contains(d.ProjectId) || bounded.Contains(d.Id))
+                    : documents.Where(d => allowedProjects.Contains(d.ProjectId) || bounded.Contains(d.Id)
+                                           || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == reader));
             }
+        }
+        else if (owned is not null && allowedProjects is not null)
+        {
+            // ✎ P-1129-ACCESS (3a): «повні» проєкти ∪ власні документи читача в проєктах режиму власника.
+            documents = db.Documents
+                .AsNoTracking()
+                .Where(d => d.Id > after
+                            && (projectId == null || d.ProjectId == projectId)
+                            && (allowedProjects.Contains(d.ProjectId)
+                                || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == reader)));
         }
         else
         {
@@ -992,6 +1019,15 @@ public sealed class DocumentStore(
 
         return documents;
     }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3a): проєкти «лише власні документи» і читач з фільтра; <c>null</c> — Legacy (запит без змін) або
+    /// читача немає (закрито).
+    /// </summary>
+    private static (int[] Projects, int Reader)? OwnedOf(DocumentListFilter filter)
+        => filter.OwnedProjectIds is { Count: > 0 } projects && filter.ReaderUserId is { } reader
+            ? ([.. projects.Order()], reader)
+            : null;
 
     /// <summary>
     /// ✎ D-450: лише документи, де ім'я власника читачеві ВІДДАЄТЬСЯ — дзеркало умови <c>narrowed</c> у
@@ -1543,28 +1579,38 @@ public sealed class DocumentStore(
     /// читаємо — сторож B74).
     /// </remarks>
     public async Task<long?> FindDocumentBlockingSingleTemplateAsync(int projectId, int templateId, CancellationToken ct)
+        => (await FindTemplateLimitBlockAsync(projectId, templateId, ct).ConfigureAwait(false))?.ExistingDocumentIds[0];
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ P-1129-ACCESS (3b, AC-7): ліміт — <c>MaxDocumentsPerProject</c>, а без нього — булеве B151 (<c>= 1</c>; рядки, яких
+    /// міграція чи сід ще не доповнили, поводяться рівно як доти). Той самий <c>HOLDLOCK</c> рядка шаблону, що й у B151
+    /// (гонитва «створення ↔ зміна політики» закрита як і була), і той самий блок рядка проєкту викликача (гонитва двох
+    /// створень). Документи — до <c>ліміт</c> штук (<c>TOP</c>), не повний підрахунок.
+    /// </remarks>
+    public async Task<TemplateLimitBlock?> FindTemplateLimitBlockAsync(int projectId, int templateId, CancellationToken ct)
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
                 "FindDocumentBlockingSingleTemplateAsync викликано поза транзакцією: замок прапорця шаблону звільнився б одразу.");
 
-        var single = await db.Database
-            .SqlQuery<bool>($"""
-                SELECT SingleDocumentPerProject AS Value
+        var limits = await db.Database
+            .SqlQuery<int?>($"""
+                SELECT COALESCE(MaxDocumentsPerProject, CASE WHEN SingleDocumentPerProject = 1 THEN 1 END) AS Value
                 FROM   cfg.Template WITH (HOLDLOCK, ROWLOCK)
                 WHERE  Id = {templateId}
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        if (single.Count == 0 || !single[0])
+        if (limits.Count == 0 || limits[0] is not { } limit)
         {
             return null;
         }
 
         var existing = await db.Database
             .SqlQuery<long>($"""
-                SELECT TOP (1) d.Id AS Value
+                SELECT TOP ({limit}) d.Id AS Value
                 FROM   doc.Document d WITH (READCOMMITTEDLOCK)
                 WHERE  d.ProjectId = {projectId}
                   AND  d.TemplateId = {templateId}
@@ -1573,7 +1619,7 @@ public sealed class DocumentStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return existing.Count == 0 ? null : existing[0];
+        return existing.Count >= limit ? new TemplateLimitBlock(limit, existing) : null;
     }
 
     /// <inheritdoc />

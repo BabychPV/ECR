@@ -68,7 +68,8 @@ public sealed class TransferDocumentOwnerHandler(
             // ✎ P-1129-ACCESS: новий власник бачитиме документ як ВЛАСНИЙ — умова «роль на проєкт», не «бачить усі».
             || !candidate.MayOwnDocumentsIn(document.ProjectId)
             || !PermissionCheck.IsGrantedIn(candidate, ListDocumentsHandler.Permission, document.ProjectId)
-            || candidate.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Write)
+            // ✎ P-1129-ACCESS (3b): рівень ролі — за правилом власника (новий власник — власник документа).
+            || candidate.ProjectLevelForDocument(document.ProjectId, newOwnerId) < GrantLevel.Write)
         {
             throw OwnerInvalid();
         }
@@ -124,7 +125,7 @@ public sealed class TransferDocumentOwnerHandler(
             && document.ProjectStatus != Domain.Enums.ProjectStatus.Archived
             && !document.IsArchiving
             && PermissionCheck.IsGrantedIn(profile, AccessProfile.ViewAllPermission, document.ProjectId)
-            && profile.LevelFor(ResourceKind.Project, document.ProjectId) >= GrantLevel.Manage)
+            && profile.ProjectLevelForDocument(document.ProjectId, document.CreatedByUserId) >= GrantLevel.Manage)
         {
             return;
         }
