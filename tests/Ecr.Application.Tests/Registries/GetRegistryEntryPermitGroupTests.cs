@@ -135,6 +135,7 @@ public sealed class GetRegistryEntryPermitGroupTests
 
     private static AccessProfile Profile(string? denied = null) => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = 9,
         SecurityStamp = "s",

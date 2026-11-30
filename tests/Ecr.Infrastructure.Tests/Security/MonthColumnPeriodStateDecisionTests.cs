@@ -234,6 +234,7 @@ public sealed class MonthColumnPeriodStateDecisionTests(SqlServerFixture sql) : 
         // Як `AccessDecisionService.IntegrationWriter`: порожні гранти й ролі, права визначає контекст задачі.
         var integration = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "u9003:s1|integration-job",
             UserId = 9003,
             SecurityStamp = "s1",

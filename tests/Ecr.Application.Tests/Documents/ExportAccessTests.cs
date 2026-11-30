@@ -182,6 +182,7 @@ public sealed class ExportAccessTests
 
         return new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = baseProfile.CacheKey,
             UserId = 9,
             SecurityStamp = baseProfile.SecurityStamp,

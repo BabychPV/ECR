@@ -331,6 +331,7 @@ public sealed class RequiredByMethodologyCacheTests : IDisposable
 
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = 9,
         SecurityStamp = "s",

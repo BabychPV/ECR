@@ -58,6 +58,7 @@ public sealed class RegistryResolverTests
     /// <summary>Профіль із правами на довідники.</summary>
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = 9,
         SecurityStamp = "s",

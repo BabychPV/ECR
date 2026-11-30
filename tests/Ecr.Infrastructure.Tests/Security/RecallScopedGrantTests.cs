@@ -166,6 +166,7 @@ public sealed class RecallScopedGrantTests(SqlServerFixture sql) : IDisposable
 
         return new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = $"c7-{userId}-{level}-{Guid.NewGuid():N}",
             UserId = userId,
             SecurityStamp = "s",

@@ -157,6 +157,7 @@ public sealed class DocumentReadScopeTests
         var scope = DocumentReadScope.For(
             new AccessProfile
             {
+                OwnerScopedProjectIds = new HashSet<int>(),
                 CacheKey = "i", UserId = 1, SecurityStamp = "s",
                 Permissions = new HashSet<string>(StringComparer.Ordinal),
                 Grants = new Dictionary<string, GrantLevel>(StringComparer.Ordinal),

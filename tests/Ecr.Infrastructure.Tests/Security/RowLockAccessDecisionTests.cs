@@ -183,6 +183,7 @@ public sealed class RowLockAccessDecisionTests(SqlServerFixture sql) : IDisposab
         var own = Writer(w, w.OtherUserId);
         var integration = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = own.CacheKey + "|integration-job",
             UserId = own.UserId,
             SecurityStamp = own.SecurityStamp,

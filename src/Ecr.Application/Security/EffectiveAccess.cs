@@ -316,6 +316,10 @@ public sealed class GetEffectiveAccessHandler(
             TableDefId = chain.TableDefId ?? 0,
             ColumnDefId = chain.ColumnDefId ?? 0,
             SheetCode = chain.SheetCode,
+
+            // ✎ P-1129-ACCESS: ресурс ШАБЛОНУ, документа немає — показується рівень, який ролі дають у ВЛАСНОМУ документі
+            // користувача (у режимі власника чужі документи — лише Document.ViewAll; рядок режиму на екрані — порція 5).
+            DocumentOwnerUserId = profile.UserId,
         };
         var level = EditRules.Effective(profile, context);
         var denied = path.Select(p => $"{p.Kind}:{p.Id.ToString(CultureInfo.InvariantCulture)}")

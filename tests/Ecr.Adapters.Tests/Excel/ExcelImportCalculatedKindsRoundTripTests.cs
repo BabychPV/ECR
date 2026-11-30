@@ -213,6 +213,7 @@ public sealed class ExcelImportCalculatedKindsRoundTripTests
         user.Language.Returns(language);
         access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p1", UserId = 9, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Registry.View" }, Grants = new Dictionary<string, GrantLevel>(),
             Denies = new HashSet<string>(), RoleIds = new HashSet<int>(),

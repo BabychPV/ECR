@@ -38,11 +38,11 @@ public sealed class ListEditAssignmentsHandler(
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         var document = await EditAssignmentAccess
             .RequireVisibleDocumentAsync(store, access, profile, documentId, ct).ConfigureAwait(false);
-        EditAssignmentAccess.RequireManager(profile, document);
+        EditAssignmentAccess.RequireIssuerOrReviewer(profile, document);
 
         var templateVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
-        var scope = DocumentReadScope.For(profile, document.ProjectId, snapshot);
+        var scope = DocumentReadScope.For(profile, document.ProjectId, snapshot, document.CreatedByUserId);
 
         var all = await assignments.ListByDocumentAsync(documentId, ct).ConfigureAwait(false);
         var visible = all
@@ -103,20 +103,21 @@ public sealed class ListEditAssignmentsHandler(
                             && users.TryGetValue(a.DelegatedByUserId, out var delegator) && delegator.IsActive)
                 .Select(a => new ParticipationGrant(
                     a.Level, a.SheetCode, a.TableCode,
-                    a.PeriodKeyValue is { } p ? new Domain.ValueObjects.PeriodKey(p) : null))
+                    a.PeriodKeyValue is { } p ? new Domain.ValueObjects.PeriodKey(p) : null, a.MonthNumber))
                 .ToList();
-            var byRoles = recipientProfile.SeesDocumentsOf(document.ProjectId)
+            var byRoles = recipientProfile.SeesDocument(document.ProjectId, document.CreatedByUserId)
                           && PermissionCheck.IsGrantedIn(recipientProfile, "Document.View", document.ProjectId);
             recipientScopes[recipientId] = recipientProfile.DeniesProject(document.ProjectId) || (!byRoles && grants.Count == 0)
                 ? null
-                : DocumentReadScope.ForParticipant(recipientProfile, document.ProjectId, snapshot, grants);
+                : DocumentReadScope.ForParticipant(recipientProfile, document.ProjectId, snapshot, grants, document.CreatedByUserId);
         }
 
         var items = visible.Select(a => EditAssignmentMapper.ToDto(a, users, recipientScopes)).ToList();
 
         return new EditAssignmentListDto(
             users.TryGetValue(document.CreatedByUserId, out var owner) ? owner.DisplayName : string.Empty,
-            CanManage: true,
+            // ✎ P-1129-ACCESS: перелік бачить і погоджувач (власник/суперкористувач); видає передачі — лише CanIssue.
+            CanManage: EditAssignmentAccess.CanManage(profile, document),
             items);
     }
 }
@@ -406,7 +407,7 @@ public sealed class UpsertEditAssignmentHandler(
     {
         if (level == GrantLevel.Write)
         {
-            var own = EditAssignmentAccess.SheetsBeyondOwnRights(profile, document.ProjectId, snapshot, slice);
+            var own = EditAssignmentAccess.SheetsBeyondOwnRights(profile, document.ProjectId, snapshot, slice, document.CreatedByUserId);
             if (own.Exceeds)
             {
                 throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentDelegationExceedsOwnRights",
@@ -418,7 +419,7 @@ public sealed class UpsertEditAssignmentHandler(
         {
             // ⛔ D-443: видати рівень, вищий за власний на області, не можна — `Approve` видає лише той, хто сам має
             // `Approve` на кожному аркуші й таблиці області (за ролями; заборона будь-де в області — відмова).
-            var ownLevel = EditAssignmentAccess.OwnLevelOver(profile, document.ProjectId, snapshot, slice);
+            var ownLevel = EditAssignmentAccess.OwnLevelOver(profile, document.ProjectId, snapshot, slice, document.CreatedByUserId);
             if (ownLevel < level)
             {
                 throw EditAssignmentAccess.LevelAboveOwn(level, ownLevel);
@@ -904,7 +905,7 @@ public sealed class ValidateEditAssignmentHandler(
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         var document = await EditAssignmentAccess
             .RequireVisibleDocumentAsync(store, access, profile, documentId, ct).ConfigureAwait(false);
-        EditAssignmentAccess.RequireManager(profile, document);
+        EditAssignmentAccess.RequireReviewer(profile, document, assignment: null);
         var scope = await EditAssignmentAccess
             .ReadScopeAsync(access, profile, documentId, ct).ConfigureAwait(false);
 
@@ -919,6 +920,8 @@ public sealed class ValidateEditAssignmentHandler(
                 ?? throw EditAssignmentAccess.AssignmentNotFound(documentId);
             await store.LockRecipientsAsync(assignment.Id, innerCt).ConfigureAwait(false);
             EditAssignmentAccess.RequireSheetVisible(scope, assignment, documentId);
+            // ✎ P-1129-ACCESS: виконавець цієї передачі власну роботу не погоджує (режим власника).
+            EditAssignmentAccess.RequireReviewer(profile, document, assignment);
             result = assignment;
 
             if (assignment.ValidationStatus == EditAssignmentValidationStatus.Validated)
@@ -1003,7 +1006,7 @@ public sealed class ReturnEditAssignmentHandler(
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         var document = await EditAssignmentAccess
             .RequireVisibleDocumentAsync(store, access, profile, documentId, ct).ConfigureAwait(false);
-        EditAssignmentAccess.RequireManager(profile, document);
+        EditAssignmentAccess.RequireReviewer(profile, document, assignment: null);
         var scope = await EditAssignmentAccess
             .ReadScopeAsync(access, profile, documentId, ct).ConfigureAwait(false);
 
@@ -1032,11 +1035,13 @@ public sealed class ReturnEditAssignmentHandler(
                 ?? throw EditAssignmentAccess.AssignmentNotFound(documentId);
             await store.LockRecipientsAsync(assignment.Id, innerCt).ConfigureAwait(false);
             EditAssignmentAccess.RequireSheetVisible(scope, assignment, documentId);
+            // ✎ P-1129-ACCESS: виконавець цієї передачі власну роботу не повертає (режим власника).
+            EditAssignmentAccess.RequireReviewer(profile, document, assignment);
             result = assignment;
 
             EditAssignmentAccess.RequireVersion(request.BaseVersion, assignment);
 
-            var members = assignment.Recipients.ToDictionary(r => r.UserId);
+            var members =assignment.Recipients.ToDictionary(r => r.UserId);
             List<EditAssignmentRecipient> targets;
             if (request.UserIds is { Count: > 0 })
             {

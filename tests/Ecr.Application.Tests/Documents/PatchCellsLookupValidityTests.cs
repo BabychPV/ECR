@@ -89,6 +89,7 @@ public sealed class PatchCellsLookupValidityTests
 
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p1", UserId = 9, SecurityStamp = "s",
             // Рішення 25.10: вибір запису потребує Registry.View - звичайний користувач фікстури його має.
             Permissions = new HashSet<string> { "Registry.View", "Document.View" /* PT-8 */ }, Grants = new Dictionary<string, GrantLevel>(),
@@ -359,6 +360,7 @@ public sealed class PatchCellsLookupValidityTests
     {
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p2", UserId = 9, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Document.View" /* PT-8 */ }, Grants = new Dictionary<string, GrantLevel>(),
             Denies = new HashSet<string> { "Registry:2" }, RoleIds = new HashSet<int>(),
@@ -384,6 +386,7 @@ public sealed class PatchCellsLookupValidityTests
     private void DenyRegistry(params int[] registryIds)
         => _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p-deny", UserId = 9, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Registry.View", "Document.View" /* PT-8 */ }, Grants = new Dictionary<string, GrantLevel>(),
             Denies = new HashSet<string>(registryIds.Select(id => "Registry:" + id)), RoleIds = new HashSet<int>(),
@@ -530,6 +533,7 @@ public sealed class PatchCellsLookupValidityTests
         _access.DocumentProjectIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(DocumentProjectId);
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "view-case", UserId = 9, SecurityStamp = "s",
             // PT-8: запис вимагає Document.View, як і читання зрізу; предмет цих тестів — Registry.View.
             // ⚠ Профіль збору (`integration`) прав ролей НЕ має (AccessDecisionService.IntegrationWriter): саме так тест

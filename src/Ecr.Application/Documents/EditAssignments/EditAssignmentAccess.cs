@@ -233,15 +233,20 @@ internal static class EditAssignmentAccess
     /// ⛔ Заборона (<c>IsDeny</c>) передавача на будь-якому ресурсі області дає <see cref="GrantLevel.None"/> — і відмову:
     /// не можна відкрити іншому те, чого сам не маєш.
     /// </remarks>
+    /// <param name="documentOwnerUserId">
+    /// ✎ P-1129-ACCESS: власник документа — у режимі власника рольові гранти передавача діють лише в його власному
+    /// документі (<see cref="AccessProfile.RoleGrantsApplyIn"/>); невідомий — закрито.
+    /// </param>
     public static GrantLevel OwnLevelOver(
-        AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, EditAssignmentSlice slice)
+        AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, EditAssignmentSlice slice,
+        int? documentOwnerUserId)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(slice);
 
         var roles = profile.WithoutParticipations();
-        var scope = DocumentReadScope.For(roles, projectId, snapshot);
+        var scope = DocumentReadScope.For(roles, projectId, snapshot, documentOwnerUserId);
         var period = slice.PeriodKey is { } key ? new PeriodKey(key) : (PeriodKey?)null;
         var own = GrantLevel.Manage;
         var matched = false;
@@ -269,6 +274,7 @@ internal static class EditAssignmentAccess
             {
                 SheetCode = sheet.Code,
                 Period = period,
+                DocumentOwnerUserId = documentOwnerUserId,
             };
 
             if (slice.TableCode is null)
@@ -377,21 +383,113 @@ internal static class EditAssignmentAccess
     /// Та сама функція над скалярами — для картки документа (GET /documents/{id}), де посилання
     /// <see cref="EditAssignmentDocumentRef"/> немає. ⛔ Єдине місце правила: картка й обробники не розходяться.
     /// </summary>
+    /// <remarks>
+    /// ✎ P-1129-ACCESS (10-v2.4, 10-v2.15: R5 = «передачі видає лише власник»): це <b>видача</b> передач
+    /// (<see cref="CanIssue"/>). У режимі власника — ЛИШЕ власник документа (з роллю на проєкт і <c>Write</c>), навіть
+    /// адміністратор ні: його шлях, коли власник недоступний, — передача власності. Legacy — як доти.
+    /// </remarks>
     public static bool CanManage(AccessProfile profile, int projectId, int authorUserId, bool projectReadOnly)
+        => CanIssue(profile, projectId, authorUserId, projectReadOnly);
+
+    /// <summary>Видавати, змінювати й знімати передачі документа (і бачити кандидатів).</summary>
+    /// <param name="profile">Профіль викликача.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="authorUserId">Власник документа.</param>
+    /// <param name="projectReadOnly">Проєкт в архіві чи архівується.</param>
+    public static bool CanIssue(AccessProfile profile, int projectId, int authorUserId, bool projectReadOnly)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        if (profile.IsSimulation || projectReadOnly || !profile.SeesDocumentsOf(projectId))
+        if (profile.IsSimulation || projectReadOnly)
         {
             return false;
         }
 
         var level = profile.LevelFor(ResourceKind.Project, projectId);
-        return level >= GrantLevel.Write
-            && (authorUserId == profile.UserId || level >= GrantLevel.Manage);
+        if (profile.IsOwnerScoped(projectId))
+        {
+            return authorUserId == profile.UserId
+                   && profile.MayOwnDocumentsIn(projectId)
+                   && level >= GrantLevel.Write;
+        }
+
+        return profile.SeesDocumentsOf(projectId)
+               && level >= GrantLevel.Write
+               && (authorUserId == profile.UserId || level >= GrantLevel.Manage);
     }
 
-    /// <summary>Вимагає права керування або 403 <c>notEditAssignmentManager</c>.</summary>
+    /// <summary>
+    /// ✎ P-1129-ACCESS-QZ/-SUPER: погоджувати («Валідовано») і повертати виконавцеві подане за передачею. Режим власника —
+    /// власник документа або суперкористувач погодження (<see cref="AccessProfile.ApprovesAnyIn"/>); Legacy — як
+    /// <see cref="CanIssue"/>. ⛔ Отримувач самої передачі власну роботу не погоджує (<see cref="RequireReviewer"/>).
+    /// </summary>
+    /// <param name="profile">Профіль викликача.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="authorUserId">Власник документа.</param>
+    /// <param name="projectReadOnly">Проєкт в архіві чи архівується.</param>
+    public static bool CanReview(AccessProfile profile, int projectId, int authorUserId, bool projectReadOnly)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        if (!profile.IsOwnerScoped(projectId))
+        {
+            return CanIssue(profile, projectId, authorUserId, projectReadOnly);
+        }
+
+        if (profile.IsSimulation || projectReadOnly || profile.DeniesProject(projectId))
+        {
+            return false;
+        }
+
+        return (authorUserId == profile.UserId && profile.MayOwnDocumentsIn(projectId))
+               || profile.ApprovesAnyIn(projectId);
+    }
+
+    private static bool ReadOnly(EditAssignmentDocumentRef document)
+        => document.ProjectStatus == ProjectStatus.Archived || document.IsArchiving;
+
+    /// <summary>Видавати АБО погоджувати — перелік передач документа (погоджувачу потрібен, щоб знайти подане).</summary>
+    /// <param name="profile">Профіль викликача.</param>
+    /// <param name="document">Документ.</param>
+    public static void RequireIssuerOrReviewer(AccessProfile profile, EditAssignmentDocumentRef document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        if (CanIssue(profile, document.ProjectId, document.CreatedByUserId, ReadOnly(document))
+            || CanReview(profile, document.ProjectId, document.CreatedByUserId, ReadOnly(document)))
+        {
+            return;
+        }
+
+        throw NotManager(document);
+    }
+
+    /// <summary>
+    /// Вимагає права погоджувати подане за передачею (validate/return) або 403 <c>notEditAssignmentManager</c>.
+    /// </summary>
+    /// <param name="profile">Профіль викликача.</param>
+    /// <param name="document">Документ.</param>
+    /// <param name="assignment">
+    /// Передача; ⛔ її отримувач — ніколи (виконавець не погоджує власну роботу). <c>null</c> — швидка перевірка до
+    /// читання передачі (лише право); з передачею її повторюють під блокуванням.
+    /// </param>
+    public static void RequireReviewer(AccessProfile profile, EditAssignmentDocumentRef document, EditAssignment? assignment)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(document);
+
+        if (CanReview(profile, document.ProjectId, document.CreatedByUserId, ReadOnly(document))
+            && !(assignment is not null
+                 && profile.IsOwnerScoped(document.ProjectId)
+                 && assignment.FindRecipient(profile.UserId) is not null))
+        {
+            return;
+        }
+
+        throw NotManager(document);
+    }
+
+    /// <summary>Вимагає права керування (видачі передач) або 403 <c>notEditAssignmentManager</c>.</summary>
     public static void RequireManager(AccessProfile profile, EditAssignmentDocumentRef document)
     {
         if (CanManage(profile, document))
@@ -399,7 +497,12 @@ internal static class EditAssignmentAccess
             return;
         }
 
-        throw new AccessDeniedException(
+        throw NotManager(document);
+    }
+
+    private static AccessDeniedException NotManager(EditAssignmentDocumentRef document)
+    {
+        return new AccessDeniedException(
             ErrorCodes.AccessDenied, "Керувати передачами місяця може автор документа або менеджер проєкту.",
             new Dictionary<string, object?>
             {
@@ -517,14 +620,16 @@ internal static class EditAssignmentAccess
     /// <param name="slice">Зріз.</param>
     /// <returns>Коди аркушів, які передавач бачить і яких не може писати, і ознака схованих аркушів зрізу.</returns>
     /// <exception cref="BusinessRuleException">Зрізу не існує чи його аркуш схований (<c>unknownSlice</c>).</exception>
+    /// <param name="documentOwnerUserId">✎ P-1129-ACCESS: власник документа (як у <see cref="OwnLevelOver"/>).</param>
     public static OwnRightsCheck SheetsBeyondOwnRights(
-        AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, EditAssignmentSlice slice)
+        AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, EditAssignmentSlice slice,
+        int? documentOwnerUserId)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(slice);
 
-        var scope = DocumentReadScope.For(profile, projectId, snapshot);
+        var scope = DocumentReadScope.For(profile, projectId, snapshot, documentOwnerUserId);
         var period = slice.PeriodKey is { } key ? new PeriodKey(key) : (PeriodKey?)null;
 
         var beyond = new SortedSet<string>(StringComparer.Ordinal);
@@ -583,6 +688,7 @@ internal static class EditAssignmentAccess
                     {
                         SheetCode = sheet.Code,
                         Period = period,
+                        DocumentOwnerUserId = documentOwnerUserId,
                     };
 
                     if (EditRules.Effective(profile, context) < GrantLevel.Write)

@@ -147,6 +147,9 @@ public static class RowLockRules
             TableDefId = table.Id,
             SheetCode = sheet.Code,
             Period = new PeriodKey(periodKey),
+
+            // ✎ P-1129-ACCESS: режим власника — гранти ролі лише у власному документі.
+            DocumentOwnerUserId = target.OwnerUserId,
         });
 
         return target.OwnerUserId != profile.UserId || level < GrantLevel.Write
@@ -251,9 +254,11 @@ public static class RowLockRules
     }
 
     /// <summary>Чи бачить профіль таблицю (межа читання аркуша/таблиці, D-214).</summary>
+    /// <remarks>✎ P-1129-ACCESS: <paramref name="documentOwnerUserId"/> — власник документа (режим власника).</remarks>
     internal static bool CanReadTable(
-        AccessProfile profile, int projectId, SheetDef sheet, TableDef table, int periodKey)
-        => EditRules.CanReadIn(profile, projectId, sheet.Id, sheet.Code, table.Id, 0, new PeriodKey(periodKey));
+        AccessProfile profile, int projectId, SheetDef sheet, TableDef table, int periodKey, int documentOwnerUserId)
+        => EditRules.CanReadIn(
+            profile, projectId, sheet.Id, sheet.Code, table.Id, 0, new PeriodKey(periodKey), GrantLevel.None, documentOwnerUserId);
 }
 
 /// <summary>✎ B75: <c>GET /documents/{id}/row-locks?periodKey=</c> — незняті й не прострочені блокування.</summary>
@@ -300,7 +305,7 @@ public sealed class GetRowLocksHandler(
             if (!readable.TryGetValue(tableKey, out var canRead))
             {
                 canRead = RowLockRules.FindTable(snapshot, record.SheetCode, record.TableCode) is { } found
-                          && RowLockRules.CanReadTable(profile, target.ProjectId, found.Sheet, found.Table, key.Value);
+                          && RowLockRules.CanReadTable(profile, target.ProjectId, found.Sheet, found.Table, key.Value, target.OwnerUserId);
                 readable[tableKey] = canRead;
             }
 
@@ -386,7 +391,7 @@ public sealed class CreateRowLocksHandler(
 
         var snapshot = await metadata.GetAsync(target.TemplateVersionId, ct).ConfigureAwait(false);
         if (RowLockRules.FindTable(snapshot, request.SheetCode, request.TableCode) is not { } found
-            || !RowLockRules.CanReadTable(profile, target.ProjectId, found.Sheet, found.Table, key.Value)
+            || !RowLockRules.CanReadTable(profile, target.ProjectId, found.Sheet, found.Table, key.Value, target.OwnerUserId)
             || (request.SheetCopyId is { } copy
                 && !await documents.HasSheetCopyAsync(documentId, found.Sheet.Id, copy, ct).ConfigureAwait(false)))
         {
@@ -541,7 +546,7 @@ public sealed class RowLockCapability(IRowLockStore store, IMetadataCache metada
             foreach (var table in sheet.Tables)
             {
                 if (!table.IsDeleted
-                    && RowLockRules.CanReadTable(profile, target.ProjectId, sheet, table, periodKey)
+                    && RowLockRules.CanReadTable(profile, target.ProjectId, sheet, table, periodKey, target.OwnerUserId)
                     && RowLockRules.LockDenial(profile, target, sheet, table, periodKey) == EditDenyReason.None)
                 {
                     return true;

@@ -40,6 +40,8 @@ public static class DocumentSheetVisibility
 
         return !profile.IsIntegrationWriter
                && (profile.HasDocumentParticipations
+                   // ✎ P-1129-ACCESS: у проєкті режиму власника межі залежать від власника документа — без обмежень не буває.
+                   || profile.OwnerScopedProjectIds.Count > 0
                    || AnyBelowProject(profile.Denies) || AnyBelowProject(profile.Grants.Keys)
                    || profile.Scoped.Values.Any(s => s.Narrowed.Count > 0
                                                     || AnyBelowProject(s.Denies) || AnyBelowProject(s.Grants.Keys)));
@@ -86,7 +88,7 @@ public static class DocumentSheetVisibility
     /// D-444 (AN-131): межі КОЖНОГО документа, відкритого читачеві наданням учасника (з наданнями саме в ньому), у
     /// періоді — для зведення переліку й фільтра стану (✎ D-446: і для позначки/фільтра пізніх правок та фільтра й
     /// лічильника застарілих результатів). Межі документа-надання власні: ділити їх між документами
-    /// проєкту не можна (<see cref="DocumentReadScope.ForParticipant"/>).
+    /// проєкту не можна (<c>DocumentReadScope.ForParticipant</c>).
     /// </summary>
     /// <param name="access">Служба доступу.</param>
     /// <param name="profile">Профіль читача.</param>

@@ -134,6 +134,7 @@ public sealed class SimulationService(
             // не бачила б прав, які роль з областю дає в своїх проєктах.
             UnscopedRoleIds = subject.UnscopedRoleIds,
             Scoped = subject.Scoped,
+            OwnerScopedProjectIds = subject.OwnerScopedProjectIds,
             IsSimulation = true,
             SimulatedForUserId = subjectUserId,
 

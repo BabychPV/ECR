@@ -130,6 +130,7 @@ public sealed class DangerousPermissionTests
 
     private static AccessProfile Profile(params string[] permissions) => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "d121",
         UserId = Actor,
         SecurityStamp = "s",

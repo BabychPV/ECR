@@ -182,6 +182,7 @@ public sealed class PatchCellsAtomicityTests(SqlServerFixture sql)
         var access = Substitute.For<IAccessDecisionService>();
         var profile = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p", UserId = 1, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Registry.View", "Document.View" /* PT-8 */ },  Grants = new Dictionary<string, GrantLevel>(),
             Denies = new HashSet<string>(), RoleIds = new HashSet<int>(),

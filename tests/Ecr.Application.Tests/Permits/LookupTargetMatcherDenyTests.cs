@@ -19,6 +19,7 @@ public sealed class LookupTargetMatcherDenyTests
     // Рішення 25.10: звичайний профіль - з Registry.View (вибір запису потребує права читати реєстр); NoView() - без нього.
     private static AccessProfile Profile(params int[] denied) => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "k", UserId = 1, SecurityStamp = "s",
         Permissions = new HashSet<string> { "Registry.View" }, Grants = new Dictionary<string, Ecr.Domain.Enums.GrantLevel>(),
         Denies = new HashSet<string>(denied.Select(id => "Registry:" + id)), RoleIds = new HashSet<int>(),
@@ -55,6 +56,7 @@ public sealed class LookupTargetMatcherDenyTests
 
     private static AccessProfile NoView() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "n", UserId = 1, SecurityStamp = "s",
         Permissions = new HashSet<string>(), Grants = new Dictionary<string, Ecr.Domain.Enums.GrantLevel>(),
         Denies = new HashSet<string>(), RoleIds = new HashSet<int>(),
@@ -62,6 +64,7 @@ public sealed class LookupTargetMatcherDenyTests
 
     private static AccessProfile WithView(params string[] denied) => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "v", UserId = 1, SecurityStamp = "s",
         Permissions = new HashSet<string> { "Registry.View" }, Grants = new Dictionary<string, Ecr.Domain.Enums.GrantLevel>(),
         Denies = new HashSet<string>(denied), RoleIds = new HashSet<int>(),
@@ -84,6 +87,7 @@ public sealed class LookupTargetMatcherDenyTests
     {
         var profile = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "g", UserId = 1, SecurityStamp = "s",
             Permissions = new HashSet<string>(),
             Grants = new Dictionary<string, Ecr.Domain.Enums.GrantLevel> { ["Registry:" + Target] = Ecr.Domain.Enums.GrantLevel.Read },
@@ -98,6 +102,7 @@ public sealed class LookupTargetMatcherDenyTests
     {
         var profile = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "i", UserId = 1, SecurityStamp = "s",
             Permissions = new HashSet<string>(), Grants = new Dictionary<string, Ecr.Domain.Enums.GrantLevel>(),
             Denies = new HashSet<string>(), RoleIds = new HashSet<int>(), IsIntegrationWriter = true,
@@ -142,6 +147,7 @@ public sealed class LookupTargetMatcherDenyTests
     private static AccessProfile Scoped(
         bool globalView, bool scopedView, bool deny, bool readGrant, int scopedProject = ProjectId) => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "sc", UserId = 1, SecurityStamp = "s",
         Permissions = new HashSet<string>(globalView ? ["Registry.View"] : []),
         Grants = new Dictionary<string, Ecr.Domain.Enums.GrantLevel>(),
@@ -198,6 +204,7 @@ public sealed class LookupTargetMatcherDenyTests
         var profile = Scoped(globalView: true, scopedView: false, deny: false, readGrant: false);
         profile = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "sc2", UserId = 1, SecurityStamp = "s",
             Permissions = profile.Permissions, Grants = profile.Grants, Denies = profile.Denies, RoleIds = profile.RoleIds,
             Scoped = new Dictionary<int, ScopedProjectAccess>

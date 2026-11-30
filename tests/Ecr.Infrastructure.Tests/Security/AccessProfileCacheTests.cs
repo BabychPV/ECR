@@ -363,6 +363,7 @@ public sealed class AccessProfileCacheTests : IDisposable
         var profile = builder.Build();
         return Task.FromResult(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = AccessProfileCache.Key(UserId, stamp, ""),
             UserId = profile.UserId,
             SecurityStamp = stamp,

@@ -116,7 +116,34 @@ public sealed class AccessProfile
     /// керування) лишаються за ролями без звуження. Усе нижче рівня документа —
     /// через <see cref="EditRules.Effective"/> з аркушем і періодом.
     /// </remarks>
+    /// <remarks>
+    /// ✎ P-1129-ACCESS (режим власника): зміст — «бачить УСІ документи проєкту». У проєкті
+    /// <see cref="IsOwnerScoped"/> це лише носій <see cref="ViewAllPermission"/> без заборони проєкту (гранта не треба,
+    /// B1); решта — <c>false</c> (закрито для всіх прямих викликачів). Власні документи — <see cref="SeesDocument"/>.
+    /// </remarks>
     public bool SeesDocumentsOf(int projectId)
+        => IsOwnerScoped(projectId)
+            ? Has(ViewAllPermission, projectId) && !DeniesProject(projectId)
+            : MayOwnDocumentsIn(projectId);
+
+    /// <summary>
+    /// Чи бачить профіль КОНКРЕТНИЙ документ проєкту за ролями (без надань учасника, D-443): Legacy — як
+    /// <see cref="SeesDocumentsOf"/>; режим власника — носій <see cref="ViewAllPermission"/> або власник документа з
+    /// роллю на проєкт (<see cref="MayOwnDocumentsIn"/>).
+    /// </summary>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="ownerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — закрито).</param>
+    public bool SeesDocument(int projectId, int? ownerUserId)
+        => SeesDocumentsOf(projectId)
+           || (IsOwnerScoped(projectId) && ownerUserId is { } owner && owner == UserId && MayOwnDocumentsIn(projectId));
+
+    /// <summary>
+    /// Колишній зміст <see cref="SeesDocumentsOf"/>: роль дає перегляд документів проєкту (грант ≥ <c>Read</c> на сам
+    /// проєкт, зокрема від ролі, звуженої аркушами/періодами). У режимі власника — умова бачити ВЛАСНІ документи і
+    /// створювати їх; чужих вона не відкриває.
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    public bool MayOwnDocumentsIn(int projectId)
     {
         if (LevelFor(ResourceKind.Project, projectId) >= GrantLevel.Read)
         {
@@ -149,6 +176,46 @@ public sealed class AccessProfile
     public bool HasDocumentParticipations { get; init; }
 
     /// <summary>
+    /// ✎ P-1129-ACCESS: проєкти в режимі власника документа (<c>doc.Project.DocumentAccessMode = OwnerScoped</c>):
+    /// рольові гранти діють лише у власних документах або з <see cref="ViewAllPermission"/>; чужі документи —
+    /// лише через надання учасника (D-443).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ <c>required</c>, як <see cref="RoleIds"/>: профіль, складений без цього поля, не компілюється — «забув
+    /// заповнити» означало б Legacy, тобто ДОЗВІЛ у проєкті власника. Порожньо — усі проєкти Legacy.
+    /// </remarks>
+    public required IReadOnlySet<int> OwnerScopedProjectIds { get; init; }
+
+    /// <summary>Право «бачити всі документи проєкту» (діє лише в режимі власника; у Legacy нічого не змінює).</summary>
+    public const string ViewAllPermission = "Document.ViewAll";
+
+    /// <summary>
+    /// Право суперкористувача погодження (AC-11): затверджує/повертає подане й валідовує передачі БУДЬ-ЯКОГО
+    /// документа проєкту поряд із власником. Діє лише разом із <see cref="ViewAllPermission"/> у режимі власника.
+    /// </summary>
+    public const string ApproveAnyPermission = "Document.ApproveAny";
+
+    /// <summary>Чи проєкт у режимі власника документа.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    public bool IsOwnerScoped(int projectId) => OwnerScopedProjectIds.Contains(projectId);
+
+    /// <summary>
+    /// ЄДИНЕ правило режиму власника: чи діють рольові гранти профілю в документі проєкту з цим власником —
+    /// Legacy, або <see cref="ViewAllPermission"/> у проєкті, або власник — сам користувач.
+    /// </summary>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="ownerUserId">Власник (<c>Document.CreatedByUserId</c>); <c>null</c> — невідомий ⇒ у режимі власника НЕ діють.</param>
+    public bool RoleGrantsApplyIn(int projectId, int? ownerUserId)
+        => !IsOwnerScoped(projectId)
+           || Has(ViewAllPermission, projectId)
+           || (ownerUserId is { } owner && owner == UserId);
+
+    /// <summary>Носій суперкористувача погодження в проєкті режиму власника: <c>ApproveAny</c> ∧ <c>ViewAll</c>.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    public bool ApprovesAnyIn(int projectId)
+        => IsOwnerScoped(projectId) && Has(ApproveAnyPermission, projectId) && Has(ViewAllPermission, projectId);
+
+    /// <summary>
     /// Той самий профіль БЕЗ ознаки учасника (D-443): межі «лише за ролями» для фільтрів переліку, що діють на
     /// весь проєкт (межа одного документа-надання на інші документи проєкту не поширюється).
     /// </summary>
@@ -171,6 +238,7 @@ public sealed class AccessProfile
                 SimulatedForUserId = SimulatedForUserId,
                 SimulationActorUserId = SimulationActorUserId,
                 HasDocumentParticipations = false,
+                OwnerScopedProjectIds = OwnerScopedProjectIds,
             };
 
     /// <summary>Проєкти з забороною ролі на сам проєкт (D-443: надання учасника їх не відкриває).</summary>

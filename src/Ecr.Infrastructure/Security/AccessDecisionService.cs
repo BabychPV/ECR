@@ -156,6 +156,10 @@ public sealed class AccessDecisionService(
                     })],
                 }),
             IsIntegrationWriter = true,
+
+            // ⚠ Режим власника інтеграції не стосується (`EditRules.Effective`: запис збору — до правила власника), але
+            // множина лишається від профілю: «забув» = Legacy = дозвіл, тож порожньою вона не підміняється.
+            OwnerScopedProjectIds = own.OwnerScopedProjectIds,
         };
 
     /// <summary>Відбиток груп сесії РАЗОМ із ревізією призначень на них.</summary>
@@ -649,8 +653,16 @@ public sealed class AccessDecisionService(
             UnscopedRoleIds = scopedProjects.Count == 0 && narrowedScopes.Count == 0 ? null : unscopedRoleIds,
             Scoped = scoped,
             HasDocumentParticipations = participates,
+            OwnerScopedProjectIds = NoOwnerScopedProjects,
         };
     }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS: проєкти режиму власника. ⚠ До міграції <c>AccessOwnerFoundation</c> (колонка
+    /// <c>doc.Project.DocumentAccessMode</c>, токен міграції — у черзі) усі проєкти — Legacy: множина порожня, поведінка
+    /// без змін. Міграційний коміт читає колонку разом зі штампом (відбиток — у ключі кешу профілю, як ознака учасника).
+    /// </summary>
+    private static readonly IReadOnlySet<int> NoOwnerScopedProjects = new HashSet<int>();
 
     /// <summary>
     /// Шари ролей, звужених аркушами чи періодами (D-214): проєкт → шари.
@@ -768,9 +780,10 @@ public sealed class AccessDecisionService(
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        var projectId = await ProjectIdAsync(documentId, ct).ConfigureAwait(false);
+        // ✎ P-1129-ACCESS: власник документа — у тому самому запиті, що й проєкт (+1 колонка, 0 нових звернень).
+        var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
 
-        var byRoles = ReadDecision(profile, projectId, participates: false);
+        var byRoles = ReadDecision(profile, projectId, ownerUserId, participates: false);
         if (byRoles.IsAllowed || !profile.HasDocumentParticipations || profile.DeniesProject(projectId))
         {
             return byRoles;
@@ -983,9 +996,9 @@ public sealed class AccessDecisionService(
                     // області (як під час видачі); інші рівні — поки власний рівень делегатора їх сягає.
                     valid = fact.Level == GrantLevel.Write
                         ? Application.Documents.EditAssignments.DelegatorAuthority.WriteWithinOwnRights(
-                            delegator, scope.ProjectId, snapshot, slice)
+                            delegator, scope.ProjectId, snapshot, slice, ownerUserId)
                         : Application.Documents.EditAssignments.DelegatorAuthority.OwnLevelReaches(
-                            delegator, scope.ProjectId, snapshot, slice, fact.Level);
+                            delegator, scope.ProjectId, snapshot, slice, fact.Level, ownerUserId);
                 }
             }
 
@@ -1036,6 +1049,7 @@ public sealed class AccessDecisionService(
             .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new
             {
                 d.ProjectId,
+                d.CreatedByUserId,
                 TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId,
                 Multi = db.ProjectTemplateVersions.Any(t => t.ProjectId == p.Id
                     && (d.TemplateId == null || t.TemplateId == d.TemplateId)
@@ -1061,7 +1075,8 @@ public sealed class AccessDecisionService(
             : await ParticipationGrantsAsync(profile, [documentId], ct).ConfigureAwait(false);
 
         return DocumentReadScope.ForParticipant(
-            profile, scope.ProjectId, snapshot, grants.TryGetValue(documentId, out var mine) ? mine : null);
+            profile, scope.ProjectId, snapshot, grants.TryGetValue(documentId, out var mine) ? mine : null,
+            scope.CreatedByUserId);
     }
 
     /// <summary>
@@ -1131,6 +1146,7 @@ public sealed class AccessDecisionService(
             {
                 d.Id,
                 d.ProjectId,
+                d.CreatedByUserId,
                 TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId,
                 Multi = db.ProjectTemplateVersions.Any(t => t.ProjectId == p.Id
                     && (d.TemplateId == null || t.TemplateId == d.TemplateId)
@@ -1153,7 +1169,8 @@ public sealed class AccessDecisionService(
             }
 
             result[row.Id] = DocumentReadScope.ForParticipant(
-                profile, row.ProjectId, snapshot, grants.TryGetValue(row.Id, out var mine) ? mine : null);
+                profile, row.ProjectId, snapshot, grants.TryGetValue(row.Id, out var mine) ? mine : null,
+                row.CreatedByUserId);
         }
 
         return result;
@@ -1173,7 +1190,11 @@ public sealed class AccessDecisionService(
     /// D-443: у користувача є діюче надання учасника в документі (<see cref="CellAccessContext.ParticipatesInDocument"/>).
     /// Відкриває документ лише профілю-учаснику й лише без заборони проєкту.
     /// </param>
-    private static EditDecision ReadDecision(AccessProfile profile, int projectId, bool participates)
+    /// <param name="ownerUserId">
+    /// ✎ P-1129-ACCESS: власник документа; у проєкті режиму власника ролі відкривають лише власний документ (або
+    /// <c>Document.ViewAll</c>), невідомий власник — закрито (<see cref="AccessProfile.SeesDocument"/>).
+    /// </param>
+    private static EditDecision ReadDecision(AccessProfile profile, int projectId, int? ownerUserId, bool participates)
     {
         // Читання не залежить ні від стану періоду, ні від статусу аркуша:
         // закритий період і подана форма лишаються видимими — інакше звіт
@@ -1192,7 +1213,7 @@ public sealed class AccessDecisionService(
                               && !profile.IsIntegrationWriter
                               && !profile.DeniesProject(projectId);
 
-        return integrationReads || profile.SeesDocumentsOf(projectId) || byParticipation
+        return integrationReads || profile.SeesDocument(projectId, ownerUserId) || byParticipation
             ? EditDecision.Allow()
             : EditDecision.Deny(EditDenyReason.NoGrant);
     }
@@ -1218,7 +1239,7 @@ public sealed class AccessDecisionService(
     /// </remarks>
     private static EditDecision? DenyIfInvisible(AccessProfile profile, CellAccessContext context)
     {
-        var read = ReadDecision(profile, context.ProjectId, context.ParticipatesInDocument);
+        var read = ReadDecision(profile, context.ProjectId, context.DocumentOwnerUserId, context.ParticipatesInDocument);
         return read.IsAllowed ? null : read;
     }
 
@@ -3109,9 +3130,15 @@ public sealed class AccessDecisionService(
 
         var sheetContext = shared with { TableDefId = 0, ColumnDefId = 0 };
         if (DenyIfInvisible(profile, sheetContext) is not null
-            || EditRules.Effective(profile, sheetContext) < GrantLevel.Approve)
+            || !EditRules.ReachesApproval(profile, sheetContext))
         {
             return false;
+        }
+
+        // ✎ P-1129-ACCESS (10-v2.3): у режимі власника погоджувач — власник або суперкористувач; маршрут не читається.
+        if (profile.IsOwnerScoped(sheetContext.ProjectId))
+        {
+            return EditRules.CanApprove(profile, sheetContext).IsAllowed;
         }
 
         var step = await CurrentApprovalStepCoreAsync(
@@ -3255,7 +3282,8 @@ public sealed class AccessDecisionService(
 
             // ⚠ Маршрут читається ЛИШЕ при затвердженні, а не в кожному рішенні
             // про доступ: затверджують рідко, а комірки читають тисячами.
-            if (!stepRead)
+            // ✎ P-1129-ACCESS: у режимі власника крок маршруту рішення не змінює (`EditRules.CanApprove`) — не читається.
+            if (!stepRead && !profiles[i].IsOwnerScoped(contexts[i].ProjectId))
             {
                 var step = await CurrentApprovalStepCoreAsync(documentId, sheetDefId, periodKey, sheetCopyId, ct)
                     .ConfigureAwait(false);
@@ -3392,8 +3420,11 @@ public sealed class AccessDecisionService(
         // стан дозволяє повернення й грант сягає Approve (чиста перевірка без бази) — решта не платить запитом.
         int? requiredRoleId = null;
         int? alternativeRoleId = null;
+        // ✎ P-1129-ACCESS (10-v2.3): у режимі власника передумова — `IsOwnerModeApprover` (власник із Submit повертає),
+        // а маршрут не читається (`EditRules.CanReopen` його ігнорує).
         if (context.SheetStatus is DocumentStatus.Submitted or DocumentStatus.Approved
-            && EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }) >= GrantLevel.Approve)
+            && !profile.IsOwnerScoped(context.ProjectId)
+            && EditRules.ReachesApproval(profile, context))
         {
             if (context.SheetStatus == DocumentStatus.Submitted)
             {
@@ -3577,7 +3608,8 @@ public sealed class AccessDecisionService(
             int? requiredRoleId = null;
             int? alternativeRoleId = null;
             if (context.SheetStatus is DocumentStatus.Submitted or DocumentStatus.Approved
-                && EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }) >= GrantLevel.Approve)
+                && !profile.IsOwnerScoped(context.ProjectId)
+                && EditRules.ReachesApproval(profile, context))
             {
                 if (context.SheetStatus == DocumentStatus.Submitted)
                 {
@@ -3621,6 +3653,7 @@ public sealed class AccessDecisionService(
                 select new
                 {
                     d.ProjectId,
+                    d.CreatedByUserId,
                     d.TemplateId,
                     p.Status,
                     p.IsArchiving,
@@ -3700,6 +3733,7 @@ public sealed class AccessDecisionService(
                 HasEditAssignments = document.HasAssignments,
                 HasRowLocks = row.RowLocks,
                 SheetCopyId = sheetCopyId,
+                DocumentOwnerUserId = document.CreatedByUserId,
             };
 
             result[row.Period.PeriodKeyValue] = new PeriodFacts(context, row.TemplateVersionId, row.Sheet?.CurrentStepId);
@@ -3867,6 +3901,7 @@ public sealed class AccessDecisionService(
                 select new
                 {
                     d.ProjectId,
+                    d.CreatedByUserId,
                     p.Status,
                     p.IsArchiving,
 
@@ -3974,6 +4009,9 @@ public sealed class AccessDecisionService(
             HasEditAssignments = state.HasAssignments,
             HasRowLocks = state.HasRowLocks,
             SheetCopyId = sheetCopyId,
+
+            // ✎ P-1129-ACCESS: власник — з того самого рядка документа; усі похідні умови (`with`) його несуть.
+            DocumentOwnerUserId = state.CreatedByUserId,
         };
     }
 
@@ -4147,6 +4185,27 @@ public sealed class AccessDecisionService(
             .Where(d => d.Id == documentId)
             .Select(d => (int?)d.ProjectId)
             .FirstOrDefaultAsync(ct);
+
+    /// <summary>Проєкт і власник документа одним запитом (✎ P-1129-ACCESS).</summary>
+    private async Task<(int ProjectId, int OwnerUserId)> ProjectAndOwnerAsync(long documentId, CancellationToken ct)
+    {
+        var row = await db.Documents
+            .AsNoTracking()
+            .Where(d => d.Id == documentId)
+            .Select(d => new { d.ProjectId, d.CreatedByUserId })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false)
+            ?? throw new NotFoundException(
+                "ECR-DOC-0404",
+                $"Документ {documentId} не знайдено.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-DOC-0404.document",
+                    ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
+
+        return (row.ProjectId, row.CreatedByUserId);
+    }
 
     private async Task<int> ProjectIdAsync(long documentId, CancellationToken ct)
         => await db.Documents

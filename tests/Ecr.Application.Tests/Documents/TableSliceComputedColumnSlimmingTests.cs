@@ -187,6 +187,7 @@ public sealed class TableSliceComputedColumnSlimmingTests(ITestOutputHelper outp
 
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = 9,
         SecurityStamp = "s",

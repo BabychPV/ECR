@@ -133,6 +133,7 @@ public sealed class IntegrationWriterEditRulesTests
 
         return new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = own.CacheKey + "|integration-job",
             UserId = own.UserId,
             SecurityStamp = own.SecurityStamp,

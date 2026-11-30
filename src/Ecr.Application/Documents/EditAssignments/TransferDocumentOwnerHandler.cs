@@ -65,7 +65,8 @@ public sealed class TransferDocumentOwnerHandler(
         // Новий власник мусить сам керувати документом (та сама умова, що в CanManage для власника).
         var candidate = await EditAssignmentAccess.TryBuildProfileAsync(access, newOwnerId, ct).ConfigureAwait(false);
         if (candidate is null
-            || !candidate.SeesDocumentsOf(document.ProjectId)
+            // ✎ P-1129-ACCESS: новий власник бачитиме документ як ВЛАСНИЙ — умова «роль на проєкт», не «бачить усі».
+            || !candidate.MayOwnDocumentsIn(document.ProjectId)
             || !PermissionCheck.IsGrantedIn(candidate, ListDocumentsHandler.Permission, document.ProjectId)
             || candidate.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Write)
         {
@@ -112,6 +113,18 @@ public sealed class TransferDocumentOwnerHandler(
     private static void RequireOwnerOrManager(AccessProfile profile, EditAssignmentDocumentRef document)
     {
         if (EditAssignmentAccess.CanManage(profile, document))
+        {
+            return;
+        }
+
+        // ✎ P-1129-ACCESS (10-v2.15, R5): у режимі власника передачі видає лише власник; коли власник недоступний,
+        // адміністратор (Document.ViewAll ∧ Manage проєкту) передає власність.
+        if (profile.IsOwnerScoped(document.ProjectId)
+            && !profile.IsSimulation
+            && document.ProjectStatus != Domain.Enums.ProjectStatus.Archived
+            && !document.IsArchiving
+            && PermissionCheck.IsGrantedIn(profile, AccessProfile.ViewAllPermission, document.ProjectId)
+            && profile.LevelFor(ResourceKind.Project, document.ProjectId) >= GrantLevel.Manage)
         {
             return;
         }

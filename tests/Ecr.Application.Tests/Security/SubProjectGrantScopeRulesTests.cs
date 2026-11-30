@@ -121,6 +121,7 @@ public sealed class SubProjectGrantScopeRulesTests
     {
         var integration = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "svc|integration-job",
             UserId = 2,
             SecurityStamp = "s",
@@ -136,6 +137,7 @@ public sealed class SubProjectGrantScopeRulesTests
 
         var denied = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = integration.CacheKey,
             UserId = integration.UserId,
             SecurityStamp = integration.SecurityStamp,

@@ -73,6 +73,7 @@ public sealed class ExcelImportJobDeferralTests
 
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p1", UserId = UserId, SecurityStamp = "s",
         Permissions = new HashSet<string> { ApplyImportHandler.Permission },
         Grants = new Dictionary<string, Ecr.Domain.Enums.GrantLevel>(),

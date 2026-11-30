@@ -61,6 +61,7 @@ public sealed class PermitImportLookupGroupDenyTests
         _user.Language.Returns("en");
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p", UserId = 9, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Registry.View" }, Grants = new Dictionary<string, GrantLevel>(),
             Denies = new HashSet<string> { "Registry:" + TypeDenied }, RoleIds = new HashSet<int>(),

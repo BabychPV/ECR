@@ -259,6 +259,7 @@ public sealed class SimulationTests
 
             LastProfile = new AccessProfile
             {
+                OwnerScopedProjectIds = new HashSet<int>(),
                 CacheKey = $"sim:{sessionId}",
                 UserId = Started.Subject,
                 SecurityStamp = subject.SecurityStamp,

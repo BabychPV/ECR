@@ -262,6 +262,7 @@ public sealed class FormulaScopePublishTests
 
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = Reviewer,
         SecurityStamp = "s",

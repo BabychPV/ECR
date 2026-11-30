@@ -179,6 +179,7 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
         var own = Writer(w);
         var integration = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = own.CacheKey + "|integration-job",
             UserId = own.UserId,
             SecurityStamp = own.SecurityStamp,

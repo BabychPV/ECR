@@ -165,6 +165,18 @@ public readonly record struct CellAccessContext(
     /// <see cref="HasEditAssignments"/>): документ без блокувань не читає їх у рішенні. Правила її не читають.
     /// </summary>
     public bool HasRowLocks { get; init; }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS: власник документа (<c>Document.CreatedByUserId</c>); <c>null</c> — невідомий. У проєкті режиму
+    /// власника (<see cref="AccessProfile.IsOwnerScoped"/>) рольові гранти діють лише для власника або носія
+    /// <c>Document.ViewAll</c> (<see cref="AccessProfile.RoleGrantsApplyIn"/>).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Без значення за замовчуванням = «невідомий» ⇒ у режимі власника гранти НЕ діють (закрито): контекст, зібраний
+    /// без власника, лишає лише рівень надання учасника. Сторож <c>OwnerAwareAccessContextTests</c> (IL) вимагає, щоб
+    /// кожне місце, що будує контекст, задавало власника або стояло в переліку з причиною.
+    /// </remarks>
+    public int? DocumentOwnerUserId { get; init; }
 }
 
 /// <summary>
@@ -306,6 +318,15 @@ public static class EditRules
         }
 
         var effective = Effective(profile, context);
+
+        // ✎ P-1129-ACCESS (B1): у режимі власника поданий аркуш правлять власник і суперкористувач погодження
+        // (`IsCurrentApprover` рахує служба через `IsOwnerModeApprover`). Супервізор може не мати гранта (лише
+        // ViewAll ⇒ Read): правка поданого — його повноваження погоджувача, тож Read → Write лише тут. None (заборона)
+        // не піднімається ніколи.
+        if (byApprover && profile.IsOwnerScoped(context.ProjectId) && effective == GrantLevel.Read)
+        {
+            effective = GrantLevel.Write;
+        }
 
         // ⛔ EA-B (R1): піднімається ЛИШЕ Read → Write, тобто рівно випадок, що
         // без передачі дав би InsufficientGrantLevel (грант є, нижчий за Write,
@@ -522,6 +543,13 @@ public static class EditRules
                 EditDenyReason.BusinessRule, $"Аркуш у стані {context.SheetStatus}, а не Submitted.");
         }
 
+        // ✎ P-1129-ACCESS-QZ/-SUPER: у режимі власника погоджує ВЛАСНИК документа (і власні дані теж) або
+        // суперкористувач погодження; маршрут і роль Approver не питаються, поріг Approve не застосовується.
+        if (profile.IsOwnerScoped(context.ProjectId))
+        {
+            return OwnerModeDecision(profile, context, "затвердити");
+        }
+
         // ⛔ Роль кроку перевіряється НА ДОДАЧУ до гранта, а не замість нього.
         // Маршрут каже «чия черга», грант — «чи має ця людина право на цей
         // проєкт узагалі»; замінити друге першим означало б, що додавання
@@ -603,6 +631,12 @@ public static class EditRules
                 EditDenyReason.BusinessRule, $"Аркуш у стані {context.SheetStatus}, а не Submitted/Approved.");
         }
 
+        // ✎ P-1129-ACCESS: у режимі власника повертає в роботу той, хто погоджує, — власник або суперкористувач.
+        if (profile.IsOwnerScoped(context.ProjectId))
+        {
+            return OwnerModeDecision(profile, context, "повернути в роботу");
+        }
+
         // ⛔ P2-4: роль кроку — НА ДОДАЧУ до гранта, як у CanApprove (ролі з областю/звуженням — теж ті самі).
         if (requiredRoleId is { } roleId && !HoldsStepRole(profile, context, roleId, alternativeRoleId))
         {
@@ -641,6 +675,57 @@ public static class EditRules
         var held = profile.RoleIdsAt(context.ProjectId, context.SheetCode, context.Period);
         return held.Contains(roleId) || (alternativeRoleId is { } alternative && held.Contains(alternative));
     }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (10-v2.3): погоджувач документа в режимі власника — проєкт <see cref="AccessProfile.IsOwnerScoped"/>,
+    /// аркуш не заборонений і документ видимий (<see cref="Effective"/> ≠ <c>None</c>; поріг рівня НЕ застосовується —
+    /// власник із грантом Submit затверджує), і (власник документа АБО <see cref="AccessProfile.ApprovesAnyIn"/>).
+    /// </summary>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="context">Умови аркуша (з <see cref="CellAccessContext.DocumentOwnerUserId"/>).</param>
+    /// <remarks>
+    /// ⛔ Учасник документа (надання будь-якого рівня, зокрема Approve) НЕ погоджує (R4 = ні): умова — власність або
+    /// право суперкористувача, а не рівень. Невідомий власник — не власник (закрито). Legacy — завжди <c>false</c>.
+    /// </remarks>
+    public static bool IsOwnerModeApprover(AccessProfile profile, CellAccessContext context)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        if (!profile.IsOwnerScoped(context.ProjectId) || profile.IsSimulation || profile.IsIntegrationWriter)
+        {
+            return false;
+        }
+
+        var isOwner = context.DocumentOwnerUserId is { } owner && owner == profile.UserId;
+        if (!isOwner && !profile.ApprovesAnyIn(context.ProjectId))
+        {
+            return false;
+        }
+
+        return Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }) != GrantLevel.None;
+    }
+
+    /// <summary>
+    /// Рівень, якого рішення погодження вимагає у службових передумовах (D-442, повернення в роботу): Legacy —
+    /// <see cref="Effective"/> ≥ <c>Approve</c>; режим власника — <see cref="IsOwnerModeApprover"/>.
+    /// </summary>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="context">Умови аркуша.</param>
+    public static bool ReachesApproval(AccessProfile profile, CellAccessContext context)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        return profile.IsOwnerScoped(context.ProjectId)
+            ? IsOwnerModeApprover(profile, context)
+            : Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }) >= GrantLevel.Approve;
+    }
+
+    private static EditDecision OwnerModeDecision(AccessProfile profile, CellAccessContext context, string action)
+        => IsOwnerModeApprover(profile, context)
+            ? EditDecision.Allow()
+            : EditDecision.Deny(
+                EditDenyReason.NoGrant,
+                $"У проєкті з режимом власника {action} може лише власник документа або суперкористувач погодження.");
 
     private static string StepRoles(int roleId, int? alternativeRoleId)
         => alternativeRoleId is { } alternative && alternative != roleId
@@ -694,9 +779,29 @@ public static class EditRules
     /// D-443: рівень, який у цій області дають надання учасника документа (<see cref="CellAccessContext.ParticipationLevel"/>);
     /// за замовчуванням — жодного.
     /// </param>
+    /// <remarks>
+    /// ⛔ Без власника документа: у проєкті режиму власника рольові гранти тут НЕ діють (лише надання). Шлях, що знає
+    /// документ, кличе перевантаження з <c>documentOwnerUserId</c>; цей лишено для рішень рівня проєкту (сторож
+    /// <c>OwnerAwareAccessContextTests</c> тримає перелік викликачів).
+    /// </remarks>
     public static bool CanReadIn(
         AccessProfile profile, int projectId, int sheetDefId, string? sheetCode, int tableDefId, int columnDefId,
         PeriodKey? period, GrantLevel participation = GrantLevel.None)
+        => CanReadIn(profile, projectId, sheetDefId, sheetCode, tableDefId, columnDefId, period, participation, null);
+
+    /// <summary>Те саме з власником документа (режим власника, P-1129-ACCESS).</summary>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="sheetCode">Код аркуша; <c>null</c> — невідомий.</param>
+    /// <param name="tableDefId">Таблиця.</param>
+    /// <param name="columnDefId">Колонка; <c>0</c> — рішення про таблицю цілком.</param>
+    /// <param name="period">Період; <c>null</c> — рішення не про період.</param>
+    /// <param name="participation">Рівень надань учасника в області рішення.</param>
+    /// <param name="documentOwnerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — закрито).</param>
+    public static bool CanReadIn(
+        AccessProfile profile, int projectId, int sheetDefId, string? sheetCode, int tableDefId, int columnDefId,
+        PeriodKey? period, GrantLevel participation, int? documentOwnerUserId)
         => Effective(profile, default(CellAccessContext) with
         {
             ProjectId = projectId,
@@ -706,6 +811,7 @@ public static class EditRules
             SheetCode = sheetCode,
             Period = period,
             ParticipationLevel = participation,
+            DocumentOwnerUserId = documentOwnerUserId,
         }) >= GrantLevel.Read;
 
     /// <summary>
@@ -795,6 +901,15 @@ public static class EditRules
         //
         // ⚠ D-214: грант на проєкт від звуженої ролі відкриває проєкт лише в
         // межах її аркушів і періодів — тобто лише тоді, коли її шар діє тут.
+        // ✎ P-1129-ACCESS (10-v2.1): режим власника — рольові гранти діють лише у ВЛАСНОМУ документі або з правом
+        // `Document.ViewAll`; інакше (зокрема власник невідомий) — рівно рівень надання учасника, як у документа без
+        // ролі на проєкт. Заборони вище вже відпрацювали й перемагають і власника, і надання.
+        var ownerScoped = profile.IsOwnerScoped(context.ProjectId);
+        if (ownerScoped && !profile.RoleGrantsApplyIn(context.ProjectId, context.DocumentOwnerUserId))
+        {
+            return context.ParticipationLevel;
+        }
+
         var projectKey = $"{ResourceKind.Project}:{context.ProjectId}";
         var projectVisible =
             (profile.Grants.TryGetValue(projectKey, out var projectLevel) && projectLevel >= GrantLevel.Read)
@@ -804,6 +919,13 @@ public static class EditRules
         // видимий наданням, а не проєктом). Заборони вище вже відпрацювали: сюди доходить лише незаборонене.
         if (!projectVisible)
         {
+            // ✎ P-1129-ACCESS (B1): носій `Document.ViewAll` у режимі власника читає документи проєкту й без гранта
+            // (суперкористувач діє в нових проєктах без налаштувань) — базовий рівень Read; надання лише розширює.
+            if (ownerScoped && PermissionCheck.IsGrantedIn(profile, AccessProfile.ViewAllPermission, context.ProjectId))
+            {
+                return context.ParticipationLevel > GrantLevel.Read ? context.ParticipationLevel : GrantLevel.Read;
+            }
+
             return context.ParticipationLevel;
         }
 

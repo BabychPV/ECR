@@ -286,6 +286,7 @@ public sealed class CellHistoryPermissionThenReadScopeTests
         {
             profile = new AccessProfile
             {
+                OwnerScopedProjectIds = new HashSet<int>(),
                 CacheKey = profile.CacheKey,
                 UserId = profile.UserId,
                 SecurityStamp = profile.SecurityStamp,

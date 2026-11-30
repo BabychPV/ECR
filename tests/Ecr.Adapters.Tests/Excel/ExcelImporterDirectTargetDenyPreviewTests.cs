@@ -113,6 +113,7 @@ public sealed class ExcelImporterDirectTargetDenyPreviewTests
         _user.UserId.Returns(9);
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(_ => new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p1", UserId = 9, SecurityStamp = "s",
             Permissions = new HashSet<string>(_permissions), Grants = new Dictionary<string, GrantLevel>(),
             Denies = _denyTarget ? new HashSet<string> { "Registry:" + Target } : new HashSet<string>(),

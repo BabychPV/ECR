@@ -157,6 +157,7 @@ public sealed class SubmitRightRulesTests
         const int other = AccessBuilder.ProjectId + 1;
         var profile = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "u7:s1",
             UserId = 7,
             SecurityStamp = "s1",
@@ -217,6 +218,7 @@ public sealed class SubmitRightRulesTests
         };
         var profile = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "u7:s1",
             UserId = 7,
             SecurityStamp = "s1",

@@ -111,6 +111,7 @@ public sealed class PatchCellsPermitValidityTests
 
         var profile = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p1", UserId = 9, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Registry.View", "Document.View" /* PT-8 */ },
             Grants = new Dictionary<string, GrantLevel> { ["Project:10"] = GrantLevel.Write },
@@ -300,6 +301,7 @@ public sealed class PatchCellsPermitValidityTests
     {
         _readerProfile = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p-deny", UserId = 9, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Registry.View", "Document.View" /* PT-8 */ },
             Grants = new Dictionary<string, GrantLevel> { ["Project:10"] = GrantLevel.Write },

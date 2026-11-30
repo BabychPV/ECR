@@ -33,6 +33,8 @@ public sealed class DocumentReadScope
     private readonly PeriodKey? _period;
     private readonly TemplateVersionSnapshot _snapshot;
     private readonly IReadOnlyList<ParticipationGrant> _grants;
+    private readonly int? _ownerUserId;
+    private readonly Dictionary<int, byte> _monthOfColumn;
     // ⛔ P-6 (аудит 2026-11-10): сім структурних мап — СПІЛЬНІ між запитами й користувачами (кеш за знімком,
     // `Structure.For`). Їх можна лише ЧИТАТИ: запис сюди змінив би межі читання іншого користувача.
     private readonly Dictionary<int, string> _tableCodes;
@@ -50,9 +52,10 @@ public sealed class DocumentReadScope
 
     private DocumentReadScope(
         AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, PeriodKey? period,
-        IReadOnlyList<ParticipationGrant> grants)
+        IReadOnlyList<ParticipationGrant> grants, int? ownerUserId)
     {
         _profile = profile;
+        _ownerUserId = ownerUserId;
         _projectId = projectId;
         _period = period;
         _snapshot = snapshot;
@@ -69,6 +72,7 @@ public sealed class DocumentReadScope
         _columnsOfTable = structure.ColumnsOfTable;
         _columnByCode = structure.ColumnByCode;
         _tablesByCode = structure.TablesByCode;
+        _monthOfColumn = structure.MonthOfColumn;
     }
 
     /// <summary>
@@ -98,6 +102,9 @@ public sealed class DocumentReadScope
         public Dictionary<int, List<int>> ColumnsOfTable { get; } = [];
 
         public Dictionary<(int TableDefId, string Code), int> ColumnByCode { get; } = [];
+
+        /// <summary>✎ P-1129-ACCESS (10-v2.10): місячна колонка → її місяць (1..12); немісячних колонок тут немає.</summary>
+        public Dictionary<int, byte> MonthOfColumn { get; } = [];
 
         /// <summary>
         /// AC-2: код таблиці → по одній таблиці на кожен РІЗНИЙ код аркуша (перша за порядком аркушів — у знімку-обʼєднанні
@@ -145,6 +152,11 @@ public sealed class DocumentReadScope
                     {
                         built.TableOfColumn[column.Id] = table.Id;
                         built.ColumnByCode[(table.Id, column.Code)] = column.Id;
+                        if (column.IsMonthColumn && column.MonthNumber is { } month)
+                        {
+                            built.MonthOfColumn[column.Id] = month;
+                        }
+
                         columns.Add(column.Id);
                     }
 
@@ -186,8 +198,21 @@ public sealed class DocumentReadScope
     /// ⚠ Межі без періоду: роль, звужена періодами (D-214), у них нижче рівня
     /// документа не відкриває нічого — період називає <see cref="InPeriod"/>.
     /// </remarks>
+    /// <para>
+    /// ⛔ Без власника документа: у проєкті режиму власника рольові гранти тут не діють (закрито). Шлях, що знає
+    /// документ, кличе перевантаження з <c>documentOwnerUserId</c> (сторож <c>OwnerAwareAccessContextTests</c>).
+    /// </para>
     public static DocumentReadScope For(AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot)
-        => ForParticipant(profile, projectId, snapshot, grants: null);
+        => ForParticipant(profile, projectId, snapshot, grants: null, documentOwnerUserId: null);
+
+    /// <summary>Те саме з власником документа (режим власника, P-1129-ACCESS).</summary>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="snapshot">Знімок структури версії шаблону документа.</param>
+    /// <param name="documentOwnerUserId">Власник документа; <c>null</c> — невідомий.</param>
+    public static DocumentReadScope For(
+        AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, int? documentOwnerUserId)
+        => ForParticipant(profile, projectId, snapshot, grants: null, documentOwnerUserId);
 
     /// <summary>Те саме з наданнями учасника цього документа (D-443).</summary>
     /// <param name="profile">Профіль прав.</param>
@@ -199,11 +224,22 @@ public sealed class DocumentReadScope
     /// </param>
     public static DocumentReadScope ForParticipant(
         AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, IReadOnlyList<ParticipationGrant>? grants)
+        => ForParticipant(profile, projectId, snapshot, grants, documentOwnerUserId: null);
+
+    /// <summary>Те саме з власником документа (режим власника, P-1129-ACCESS).</summary>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="snapshot">Знімок структури версії шаблону документа.</param>
+    /// <param name="grants">Діючі надання користувача в цьому документі; <c>null</c> — лише ролі.</param>
+    /// <param name="documentOwnerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — гранти не діють).</param>
+    public static DocumentReadScope ForParticipant(
+        AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, IReadOnlyList<ParticipationGrant>? grants,
+        int? documentOwnerUserId)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(snapshot);
 
-        return new DocumentReadScope(profile, projectId, snapshot, period: null, grants ?? NoGrants);
+        return new DocumentReadScope(profile, projectId, snapshot, period: null, grants ?? NoGrants, documentOwnerUserId);
     }
 
     private static readonly IReadOnlyList<ParticipationGrant> NoGrants = [];
@@ -224,7 +260,7 @@ public sealed class DocumentReadScope
     /// закритим — безпечний бік.
     /// </remarks>
     public DocumentReadScope InPeriod(PeriodKey period)
-        => new(_profile, _projectId, _snapshot, period, _grants);
+        => new(_profile, _projectId, _snapshot, period, _grants, _ownerUserId);
 
     /// <summary>Чи бачить профіль ресурс аркуша — з кодом аркуша й періодом (D-214) і наданнями учасника (D-443).</summary>
     private bool Readable(int sheetDefId, int tableDefId, int columnDefId)
@@ -235,7 +271,7 @@ public sealed class DocumentReadScope
         var sheetCode = _sheetCodes.GetValueOrDefault(sheetDefId);
         return EditRules.CanReadIn(
             _profile, _projectId, sheetDefId, sheetCode, tableDefId, columnDefId, period,
-            ParticipationAt(sheetCode, tableDefId, period));
+            ParticipationAt(sheetCode, tableDefId, columnDefId, period), _ownerUserId);
     }
 
     private readonly Dictionary<(int TableDefId, int Period), bool> _tablesInPeriod = [];
@@ -329,7 +365,11 @@ public sealed class DocumentReadScope
     /// будь-яке надання на аркуш чи його таблицю — щоб аркуш з'явився; таблицю й колонку — лише надання, що
     /// покриває саме цю таблицю (решта таблиць аркуша лишається схованою).
     /// </summary>
-    private GrantLevel ParticipationAt(string? sheetCode, int tableDefId, PeriodKey? period)
+    /// <remarks>
+    /// ✎ P-1129-ACCESS (10-v2.10): місячну колонку іншого місяця, ніж місяць надання, надання не відкриває — у проєкті
+    /// режиму власника (Legacy — без змін поведінки, §6 дизайну).
+    /// </remarks>
+    private GrantLevel ParticipationAt(string? sheetCode, int tableDefId, int columnDefId, PeriodKey? period)
     {
         if (_grants.Count == 0)
         {
@@ -344,7 +384,11 @@ public sealed class DocumentReadScope
         var tableCode = _tableCodes.GetValueOrDefault(tableDefId);
         return tableCode is null
             ? GrantLevel.None
-            : DocumentParticipation.LevelAt(_grants, sheetCode, tableCode, period);
+            : DocumentParticipation.LevelAtColumn(
+                _grants, sheetCode, tableCode, period,
+                columnDefId != 0 && _profile.IsOwnerScoped(_projectId) && _monthOfColumn.TryGetValue(columnDefId, out var month)
+                    ? month
+                    : null);
     }
 
     /// <summary>Чи бачить профіль колонку (і, отже, її значення).</summary>
