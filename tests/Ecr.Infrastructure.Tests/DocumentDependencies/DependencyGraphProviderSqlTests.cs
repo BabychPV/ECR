@@ -331,7 +331,7 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>Опублікований скрипт читає довідник ключем <paramref name="keys"/> і пише в колонку шаблону документа.</summary>
-    private async Task<int> ScriptMethodologyAsync(TestDocument target, string suffix, string keys)
+    private async Task<int> ScriptMethodologyAsync(int registryId, TestDocument target, string suffix, string keys)
     {
         await using var db = sql.CreateContext();
         var methodology = new Methodology(EcrCode.Create($"S{suffix}{_tag}"), Text("s"));

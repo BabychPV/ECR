@@ -424,7 +424,6 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
 
             db.RegistryKeyDefs.Add(new RegistryKeyDef(
                 registry.Id, EcrCode.Create("PK"), Name("PK"), [.. fields.Take(4)], isPrimary: true, ignoreCase: true, 1, Now));
-            db.DocumentSourceBindings.Add(new DocumentSourceBinding("B179SW_" + registryCode, s.Document.TemplateId, registry.Id));
             await db.SaveChangesAsync().ConfigureAwait(true);
             templateCode = await db.Templates.Where(t => t.Id == s.Document.TemplateId).Select(t => t.Code).SingleAsync().ConfigureAwait(true);
         }

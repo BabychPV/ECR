@@ -130,9 +130,9 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         // Цикл виникає ззовні: шаблон, у який пише скрипт, сам наповнює довідник, який скрипт читає.
         await using (var db = Context())
         {
-            var registryId = await db.RegistryDefs.Where(r => r.Code == world.RegistryCode).Select(r => r.Id).SingleAsync().ConfigureAwait(true);
-            db.DocumentSourceBindings.Add(new DocumentSourceBinding($"B179CYC2_{Guid.NewGuid():N}"[..20], world.Other.Document.TemplateId, registryId));
-            await db.SaveChangesAsync().ConfigureAwait(true);
+            var otherCode = await db.Templates.Where(t => t.Id == world.Other.Document.TemplateId).Select(t => t.Code).SingleAsync().ConfigureAwait(true);
+            await db.MethodologyVersions.Where(v => v.Id == created.VersionId)
+                .ExecuteUpdateAsync(x => x.SetProperty(v => v.ScriptText, v => v.ScriptText!.Replace(world.SourceTemplateCode, otherCode))).ConfigureAwait(true);
         }
 
         using var copy = await JsonAsync(
@@ -270,8 +270,12 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         string sourceTemplateCode;
         await using (var db = builder.CreateContext())
         {
-            db.DocumentSourceBindings.Add(new DocumentSourceBinding($"B179CYC_{tag}", source.Document.TemplateId, registryId));
-            await db.SaveChangesAsync().ConfigureAwait(false);
+            foreach (var doc in new[] { source.Document, other.Document })
+            {
+                await db.Templates.Where(t => t.Id == doc.TemplateId)
+                    .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true)).ConfigureAwait(false);
+            }
+
             sourceTemplateCode = await db.Templates.Where(t => t.Id == source.Document.TemplateId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
         }
 

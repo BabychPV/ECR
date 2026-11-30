@@ -2,7 +2,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Ecr.Application.Calculations.SourceBindings;
+using Ecr.Application.Calculations.Sources;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -13,7 +13,7 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>
-/// B179 L4/L5: <c>GET /api/v1/dependency-graph</c> і <c>PUT /api/v1/document-source-bindings/{id}/flags</c> — диференційна
+/// B179 L4/L5: <c>GET /api/v1/dependency-graph</c> і <c>PUT /api/v1/document-sources/{id}/flags</c> — диференційна
 /// пара Allow/Deny за правом <c>Calculation.ManageSourceBinding</c> на справжньому шляху HTTP, форма графа (вузли, ребра
 /// з доказами, зв'язка, рівні), аудит і ефект перемикання бітів.
 /// </summary>
@@ -28,7 +28,7 @@ public sealed class DependencyGraphEndpointTests(SqlServerFixture sql)
     private static readonly Uri Graph = new("/api/v1/dependency-graph", UriKind.Relative);
     private static readonly DateTime Now = new(2099, 10, 1, 9, 0, 0, DateTimeKind.Utc);
 
-    private sealed record World(int BindingId, string BindingCode, int SourceTemplateId, int ConsumerTemplateId, string RegistryCode, int RegistryId);
+    private sealed record World(string SourceCode, int SourceTemplateId, int ConsumerTemplateId);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -38,7 +38,7 @@ public sealed class DependencyGraphEndpointTests(SqlServerFixture sql)
     {
         var w = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
-        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, DocumentSourceBindings.Permission);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, SwitchDocumentSourceStateHandler.Permission);
 
         var response = await admin.GetAsync(Graph);
         var body = await response.Content.ReadAsStringAsync();
@@ -48,26 +48,19 @@ public sealed class DependencyGraphEndpointTests(SqlServerFixture sql)
         Assert.False(string.IsNullOrEmpty(root.GetProperty("revision").GetString()));
         Assert.Contains(
             root.GetProperty("nodes").EnumerateArray(),
-            n => n.GetProperty("kind").GetString() == "registry" && n.GetProperty("code").GetString() == w.RegistryCode);
-
-        var fills = Assert.Single(
-            root.GetProperty("edges").EnumerateArray(),
-            e => e.GetProperty("kind").GetString() == "fills" && e.GetProperty("toId").GetInt32() == w.RegistryId);
-        Assert.Equal("template", fills.GetProperty("fromKind").GetString());
-        Assert.Equal(w.SourceTemplateId, fills.GetProperty("fromId").GetInt32());
-        var evidence = Assert.Single(fills.GetProperty("evidence").EnumerateArray());
-        Assert.Equal("sourceBinding", evidence.GetProperty("source").GetString());
-        Assert.Equal(w.BindingId, evidence.GetProperty("id").GetInt32());
+            n => n.GetProperty("kind").GetString() == "template" && n.GetProperty("code").GetString() == w.SourceCode);
 
         var read = Assert.Single(
             root.GetProperty("edges").EnumerateArray(),
-            e => e.GetProperty("kind").GetString() == "templateFormula" && e.GetProperty("fromId").GetInt32() == w.RegistryId);
+            e => e.GetProperty("kind").GetString() == "documentReference" && e.GetProperty("fromId").GetInt32() == w.SourceTemplateId);
+        Assert.Equal("template", read.GetProperty("fromKind").GetString());
         Assert.Equal(w.ConsumerTemplateId, read.GetProperty("toId").GetInt32());
         Assert.True(read.GetProperty("evidenceTotal").GetInt32() >= 1);
 
         var link = Assert.Single(
             root.GetProperty("templateDependencies").EnumerateArray(),
-            d => d.GetProperty("bindingId").GetInt32() == w.BindingId);
+            d => d.GetProperty("sourceTemplateId").GetInt32() == w.SourceTemplateId);
+        Assert.False(link.TryGetProperty("bindingId", out _));
         Assert.Equal(w.SourceTemplateId, link.GetProperty("sourceTemplateId").GetInt32());
         Assert.Equal(w.ConsumerTemplateId, link.GetProperty("consumerTemplateId").GetInt32());
         Assert.True(link.GetProperty("viaTemplateFormula").GetBoolean());
@@ -91,13 +84,13 @@ public sealed class DependencyGraphEndpointTests(SqlServerFixture sql)
         var graph = await viewer.GetAsync(Graph);
         Assert.Equal(HttpStatusCode.Forbidden, graph.StatusCode);
         var body = await graph.Content.ReadAsStringAsync();
-        Assert.Contains(DocumentSourceBindings.Permission, body, StringComparison.Ordinal);
-        Assert.DoesNotContain(w.RegistryCode, body, StringComparison.Ordinal);
+        Assert.Contains(SwitchDocumentSourceStateHandler.Permission, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(w.SourceCode, body, StringComparison.Ordinal);
 
-        var put = await viewer.PutAsJsonAsync(FlagsUri(w.BindingId), new { readFromDocument = false, recalculateDependents = false });
+        var put = await viewer.PutAsJsonAsync(FlagsUri(w.SourceTemplateId), new { recalculateDependents = false });
         Assert.Equal(HttpStatusCode.Forbidden, put.StatusCode);
-        Assert.Contains(DocumentSourceBindings.Permission, await put.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-        Assert.Equal((true, true), await FlagsAsync(w.BindingId));
+        Assert.Contains(SwitchDocumentSourceStateHandler.Permission, await put.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.True(await FlagsAsync(w.SourceTemplateId));
     }
 
     [Fact]
@@ -108,33 +101,32 @@ public sealed class DependencyGraphEndpointTests(SqlServerFixture sql)
     {
         var w = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
-        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, DocumentSourceBindings.Permission);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, SwitchDocumentSourceStateHandler.Permission);
 
-        var first = await admin.PutAsJsonAsync(FlagsUri(w.BindingId), new { recalculateDependents = false });
+        var first = await admin.PutAsJsonAsync(FlagsUri(w.SourceTemplateId), new { recalculateDependents = false });
         var firstBody = await first.Content.ReadAsStringAsync();
         Assert.True(first.StatusCode == HttpStatusCode.OK, $"{first.StatusCode}: {firstBody}");
         var result = JsonDocument.Parse(firstBody).RootElement;
         Assert.True(result.GetProperty("changed").GetBoolean());
-        Assert.False(result.GetProperty("binding").GetProperty("recalculateDependents").GetBoolean());
-        Assert.True(result.GetProperty("binding").GetProperty("readFromDocument").GetBoolean());
-        Assert.Equal((true, false), await FlagsAsync(w.BindingId));
+        Assert.False(result.GetProperty("source").GetProperty("recalculateDependents").GetBoolean());
+        Assert.False(await FlagsAsync(w.SourceTemplateId));
 
-        var events = await AuditAsync(w.BindingCode);
+        var events = await AuditAsync(w.SourceCode);
         var single = Assert.Single(events);
         Assert.Contains("\"kind\":\"flags\"", single, StringComparison.Ordinal);
         Assert.Contains("\"oldRecalculateDependents\":true", single, StringComparison.Ordinal);
         Assert.Contains("\"newRecalculateDependents\":false", single, StringComparison.Ordinal);
 
         // Повтор: нічого не змінилося — і другої події немає.
-        var again = await admin.PutAsJsonAsync(FlagsUri(w.BindingId), new { recalculateDependents = false });
+        var again = await admin.PutAsJsonAsync(FlagsUri(w.SourceTemplateId), new { recalculateDependents = false });
         Assert.False(JsonDocument.Parse(await again.Content.ReadAsStringAsync()).RootElement.GetProperty("changed").GetBoolean());
-        Assert.Single(await AuditAsync(w.BindingCode));
+        Assert.Single(await AuditAsync(w.SourceCode));
 
-        // Другий біт — незалежно від першого.
-        var second = await admin.PutAsJsonAsync(FlagsUri(w.BindingId), new { readFromDocument = false });
+        // Назад — друга подія.
+        var second = await admin.PutAsJsonAsync(FlagsUri(w.SourceTemplateId), new { recalculateDependents = true });
         Assert.Equal(HttpStatusCode.OK, second.StatusCode);
-        Assert.Equal((false, false), await FlagsAsync(w.BindingId));
-        Assert.Equal(2, (await AuditAsync(w.BindingCode)).Count);
+        Assert.True(await FlagsAsync(w.SourceTemplateId));
+        Assert.Equal(2, (await AuditAsync(w.SourceCode)).Count);
     }
 
     [Fact]
@@ -145,25 +137,24 @@ public sealed class DependencyGraphEndpointTests(SqlServerFixture sql)
     {
         var w = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
-        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, DocumentSourceBindings.Permission);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, SwitchDocumentSourceStateHandler.Permission);
 
-        var empty = await admin.PutAsJsonAsync(FlagsUri(w.BindingId), new { });
+        var empty = await admin.PutAsJsonAsync(FlagsUri(w.SourceTemplateId), new { });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, empty.StatusCode);
         var problem = JsonDocument.Parse(await empty.Content.ReadAsStringAsync()).RootElement;
         Assert.Equal("err.ECR-REQ-0422.sourceFlagsInvalid", problem.GetProperty("messageKey").GetString());
-        Assert.Equal((true, true), await FlagsAsync(w.BindingId));
+        Assert.True(await FlagsAsync(w.SourceTemplateId));
 
-        var missing = await admin.PutAsJsonAsync(FlagsUri(int.MaxValue), new { readFromDocument = false });
+        var missing = await admin.PutAsJsonAsync(FlagsUri(int.MaxValue), new { recalculateDependents = false });
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
-    private static Uri FlagsUri(int id) => new($"/api/v1/document-source-bindings/{id}/flags", UriKind.Relative);
+    private static Uri FlagsUri(int id) => new($"/api/v1/document-sources/{id}/flags", UriKind.Relative);
 
-    private async Task<(bool Read, bool Recalculate)> FlagsAsync(int id)
+    private async Task<bool> FlagsAsync(int id)
     {
         await using var db = sql.CreateContext();
-        var b = await db.DocumentSourceBindings.AsNoTracking().SingleAsync(x => x.Id == id);
-        return (b.ReadFromDocument, b.RecalculateDependents);
+        return await db.Templates.AsNoTracking().Where(x => x.Id == id).Select(x => x.SourceRecalculateDependents).SingleAsync();
     }
 
     private async Task<List<string>> AuditAsync(string bindingCode)
@@ -171,24 +162,21 @@ public sealed class DependencyGraphEndpointTests(SqlServerFixture sql)
         await using var db = sql.CreateContext();
         var pattern = "%\"code\":\"" + bindingCode + "\"%";
         return await db.Database
-            .SqlQuery<string>($"SELECT ISNULL(DetailsJson, N'') AS Value FROM aud.SecurityEvent WHERE EventType = N'DocumentSourceBindingChanged' AND DetailsJson LIKE {pattern}")
+            .SqlQuery<string>($"SELECT ISNULL(DetailsJson, N'') AS Value FROM aud.SecurityEvent WHERE EventType = N'DocumentSourceChanged' AND DetailsJson LIKE {pattern}")
             .ToListAsync();
     }
 
-    /// <summary>Шаблон-джерело наповнює довідник; шаблон-споживач (опублікована версія) читає його формулою.</summary>
+    /// <summary>Шаблон-споживач (опублікована версія) читає документ шаблону-джерела формулою.</summary>
     private async Task<World> ArrangeAsync()
     {
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
 
         await using var db = sql.CreateContext();
-        var registryCode = $"B179G{tag}";
-        var registry = new RegistryDef(EcrCode.Create(registryCode), Name(registryCode), isTemporal: false);
-        db.RegistryDefs.Add(registry);
-        await db.SaveChangesAsync();
-        db.RegistryFieldDefs.Add(new RegistryFieldDef(registry.Id, EcrCode.Create("VALUE"), Name("VALUE"), CellDataType.Decimal, 1));
-        var binding = new DocumentSourceBinding($"B179G_{tag}", source.TemplateId, registry.Id);
-        db.DocumentSourceBindings.Add(binding);
+        await db.Templates.Where(x => x.Id == source.TemplateId).ExecuteUpdateAsync(x => x
+            .SetProperty(y => y.SingleDocumentPerProject, true).SetProperty(y => y.SourceRecalculateDependents, true));
+        await db.TableDefs.Where(x => x.Id == source.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(y => y.Code, "FG_Internal"));
+        var sourceCode = await db.Templates.Where(x => x.Id == source.TemplateId).Select(x => x.Code).SingleAsync();
 
         var template = new Template(EcrCode.Create($"B179C{tag}"), Name("consumer"), 1, Now);
         db.Templates.Add(template);
@@ -206,13 +194,13 @@ public sealed class DependencyGraphEndpointTests(SqlServerFixture sql)
         db.ColumnDefs.Add(column);
         db.RowDefs.Add(new RowDef(table.Id, RowKey.Create("R1"), 1, Name("R1"), RowKind.Item));
         await db.SaveChangesAsync();
-        var formula = new FormulaDef(table.Id, FormulaScope.Column, $"REGCOUNT('{registryCode}', ROW.VALUE > 0)", ExpressionDialect.Template);
+        var formula = new FormulaDef(table.Id, FormulaScope.Column, $"DOCVALUE('{sourceCode}', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
         formula.AssignColumn(column.Id);
         db.FormulaDefs.Add(formula);
         version.Publish(1, Now);
         await db.SaveChangesAsync();
 
-        return new World(binding.Id, binding.Code, source.TemplateId, template.Id, registryCode, registry.Id);
+        return new World(sourceCode, source.TemplateId, template.Id);
     }
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
