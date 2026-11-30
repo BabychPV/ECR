@@ -235,6 +235,12 @@ public sealed record TemplateColumnDto(
 
     /// <summary>✎ D-461: формула колонки дозволяє ручне значення; <c>false</c> і без формули.</summary>
     public bool AllowManualOverride { get; init; }
+
+    // ✎ R3 F2 (AC-1): довідник колонки-Lookup (вибір колонки статусу й значень «Rows excluded when»); null — не довідник.
+    // ⚠ Звичайний коментар, не XML: генерований кеш XML-коментарів OpenAPI на межі стеку (stack overflow у GenerateCacheEntries).
+#pragma warning disable CS1591
+    public int? LookupRegistryDefId { get; init; }
+#pragma warning restore CS1591
 }
 
 /// <summary>

@@ -28,3 +28,52 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- ROWACT:table-rule ── кінець секції ──
+
+-- ROWACT:table-rule-ui ── ru/kz: редактор «Rows excluded when» у конструкторі шаблону (AC-1); власна порція ──
+-- ⚠ kz — робочий переклад, на звірку термінологу.
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'rowExclusion.title', N'ru', N'Строки не учитываются, когда'),
+    (N'rowExclusion.title', N'kz', N'Жолдар есепке алынбайды, егер'),
+    (N'rowExclusion.hint', N'ru', N'Строка учитывается в расчёте, обязательных полях и Issues, только если статус — одно из выбранных значений. Правило хранится в версии шаблона; изменить его можно только в черновике.'),
+    (N'rowExclusion.hint', N'kz', N'Жол есептеуде, міндетті өрістерде және Issues-та мәртебесі таңдалған мәндердің бірі болғанда ғана ескеріледі. Ереже шаблон нұсқасында сақталады; оны тек жобада өзгертуге болады.'),
+    (N'rowExclusion.noLookupColumns', N'ru', N'В таблице нет колонок-справочников — статус выбрать не из чего.'),
+    (N'rowExclusion.noLookupColumns', N'kz', N'Кестеде анықтамалық бағандар жоқ — мәртебені таңдайтын ештеңе жоқ.'),
+    (N'rowExclusion.statusColumn', N'ru', N'Колонка статуса'),
+    (N'rowExclusion.statusColumn', N'kz', N'Мәртебе бағаны'),
+    (N'rowExclusion.countedValues', N'ru', N'Строка учитывается при значениях'),
+    (N'rowExclusion.countedValues', N'kz', N'Жол мына мәндерде ескеріледі'),
+    (N'rowExclusion.emptyExcluded', N'ru', N'Пустой статус — строка не учитывается'),
+    (N'rowExclusion.emptyExcluded', N'kz', N'Бос мәртебе — жол ескерілмейді'),
+    (N'rowExclusion.statusRequired', N'ru', N'Статус обязателен в строке с данными (блокирует подачу)'),
+    (N'rowExclusion.statusRequired', N'kz', N'Деректері бар жолда мәртебе міндетті (тапсыруды бұғаттайды)'),
+    (N'rowExclusion.readOnly', N'ru', N'Опубликованная версия: правило меняется новой версией шаблона.'),
+    (N'rowExclusion.readOnly', N'kz', N'Жарияланған нұсқа: ереже шаблонның жаңа нұсқасымен өзгертіледі.'),
+    (N'rowExclusion.save', N'ru', N'Сохранить правило'),
+    (N'rowExclusion.save', N'kz', N'Ережені сақтау'),
+    (N'rowExclusion.remove', N'ru', N'Убрать правило'),
+    (N'rowExclusion.remove', N'kz', N'Ережені алып тастау')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- ROWACT:table-rule-ui ── кінець секції ──
+
+-- ROWACT:table-rule-ui ── en ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'rowExclusion.title', N'en', N'Rows excluded when', 1),
+    (N'rowExclusion.hint', N'en', N'A row is counted in the calculation, required fields and Issues only when its status is one of the selected values. The rule is kept in the template version and can be changed only in a draft.', 1),
+    (N'rowExclusion.noLookupColumns', N'en', N'The table has no lookup columns to take the status from.', 1),
+    (N'rowExclusion.statusColumn', N'en', N'Status column', 1),
+    (N'rowExclusion.countedValues', N'en', N'Row is counted when the status is', 1),
+    (N'rowExclusion.emptyExcluded', N'en', N'Empty status — row is not counted', 1),
+    (N'rowExclusion.statusRequired', N'en', N'Status is required in a row with data (blocks submit)', 1),
+    (N'rowExclusion.readOnly', N'en', N'Published version: the rule is changed by a new template version.', 1),
+    (N'rowExclusion.save', N'en', N'Save rule', 1),
+    (N'rowExclusion.remove', N'en', N'Remove rule', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- ROWACT:table-rule-ui ── кінець секції ──
