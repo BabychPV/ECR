@@ -123,6 +123,72 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
         await db.Database.ExecuteSqlAsync($"DELETE FROM ext.SourceEventMap WHERE DocumentId = {a.DocumentId}");
     }
 
+    /// <summary>
+    /// ✎ hse400-direct-ref AC-22: документ-джерело прямого посилання (<c>DOCVALUE</c>) — залежний документ ТОГО САМОГО проєкту
+    /// блокує видалення; документ того ж шаблону в іншому проєкті (він читає СВІЙ HSE400) — ні. І коли зв'язка B80 теж є, а
+    /// обране в усіх проєктах джерело — чуже (новіший документ іншого проєкту).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "hse400-direct-ref-AC-22")]
+    public async Task Документ_джерело_DOCVALUE_блокує_споживач_свого_проєкту(bool withBinding)
+    {
+        const int Year = 2026;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var source = await builder.BuildAsync(periodKey: (Year * 100) + 1, columnCount: 1, rowCount: 1);
+        var consumer = await builder.BuildAsync(periodKey: (Year * 100) + 1, columnCount: 1, rowCount: 1);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        int? bindingId = null;
+        int? registryId = null;
+        long ownConsumerId;
+        await using (var db = builder.CreateContext())
+        {
+            var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+            async Task InstanceAsync(long documentId, int tableId)
+                => db.TableInstances.Add(new TableInstance(
+                    source.PeriodKey, await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None), documentId, tableId, At));
+
+            await db.Templates.Where(x => x.Id == source.TemplateId).ExecuteUpdateAsync(s => s.SetProperty(x => x.SingleDocumentPerProject, true));
+            var table = new TableDef(
+                source.SheetDefId, EcrCode.Create("FG_Internal"), Name("FG_Internal"), 50, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+            db.TableDefs.Add(table);
+            await db.SaveChangesAsync();
+            await InstanceAsync(source.DocumentId, table.Id);
+
+            var own = new Document(source.ProjectId, $"OWN{tag}", 1, At);
+
+            // Новіший документ-джерело в ІНШОМУ проєкті (споживача): вибір «в усіх проєктах» бере його, а не наш.
+            var foreignSource = new Document(consumer.ProjectId, $"FSRC{tag}", 1, At);
+            db.Documents.AddRange(own, foreignSource);
+            if (withBinding)
+            {
+                var registry = new RegistryDef(EcrCode.Create($"HE{tag}"), Name("Composition"), isTemporal: false);
+                db.RegistryDefs.Add(registry);
+                await db.SaveChangesAsync();
+                var binding = new DocumentSourceBinding($"DPURGE2_{tag}", source.TemplateId, registry.Id);
+                db.DocumentSourceBindings.Add(binding);
+                await db.SaveChangesAsync();
+                (bindingId, registryId) = (binding.Id, registry.Id);
+            }
+
+            await db.SaveChangesAsync();
+            await InstanceAsync(own.Id, consumer.TableDefId);
+            await InstanceAsync(foreignSource.Id, table.Id);
+            await db.SaveChangesAsync();
+            ownConsumerId = own.Id;
+        }
+
+        var graph = Graph(new TemplateDependency(source.TemplateId, consumer.TemplateId, bindingId, registryId, default, true, false, Direct: true));
+        await using var read = builder.CreateContext();
+        var facts = await Store(read, graph).ReadFactsAsync(source.DocumentId, lockForDelete: false, CancellationToken.None);
+
+        Assert.Equal([ownConsumerId], facts!.Dependants.Select(d => d.DocumentId));
+        Assert.Equal(PurgeDocumentHandler.DependantsKey, PurgeDocumentHandler.BlockerKey(facts));
+    }
+
     private static DocumentPurgeStore Store(EcrDbContext db, IDependencyGraphProvider graph)
         => new(db, new DocumentDeletionStore(db), graph);
 

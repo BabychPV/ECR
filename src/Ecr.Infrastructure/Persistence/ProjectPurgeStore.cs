@@ -276,7 +276,9 @@ public sealed class ProjectPurgeStore(
     /// </summary>
     /// <remarks>
     /// ✎ hse400-direct-ref P2: ключ — шаблон-джерело; споживач лише прямого посилання (<c>DOCVALUE</c>) читає документ СВОГО
-    /// проєкту — видалення проєкту прибирає його разом із джерелом, тож залежним поза проєктом він не буває (не блокує).
+    /// проєкту — видалення ПРОЄКТУ прибирає його разом із джерелом, тож не блокує. ✎ AC-22: видалення ДОКУМЕНТА
+    /// (<paramref name="excludeProjectId"/> = <c>null</c>) лишає такого споживача без джерела — залежні й документи ТОГО САМОГО
+    /// проєкту з прямим посиланням (і коли зв'язка B80 теж є); документ-джерело обирається в межах цього проєкту.
     /// </remarks>
     /// <param name="db">Контекст.</param>
     /// <param name="graph">Граф залежностей.</param>
@@ -296,7 +298,7 @@ public sealed class ProjectPurgeStore(
             return [];
         }
 
-        var bindings = (await SourceLinks.LoadAsync(db, graph, ct).ConfigureAwait(false))
+        var bindings = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
             .Where(l => l.ReadFromDocument)
             .Select(l => new { Id = l.SourceTemplateId, l.Code })
             .ToList();
@@ -310,9 +312,12 @@ public sealed class ProjectPurgeStore(
         var result = new List<ProjectPurgeDependant>();
         foreach (var binding in bindings)
         {
-            var consumers = dependencies.Where(d => d.SourceTemplateId == binding.Id && !d.ProjectScoped)
-                .Select(d => d.ConsumerTemplateId).Distinct().ToList();
-            if (consumers.Count == 0)
+            var edges = dependencies.Where(d => d.SourceTemplateId == binding.Id).ToList();
+            var everywhere = edges.Where(d => !d.ProjectScoped).Select(d => d.ConsumerTemplateId).Distinct().ToList();
+            var direct = excludeProjectId is null
+                ? edges.Where(d => d.Direct).Select(d => d.ConsumerTemplateId).Distinct().ToList()
+                : [];
+            if (everywhere.Count == 0 && direct.Count == 0)
             {
                 continue;
             }
@@ -330,9 +335,22 @@ public sealed class ProjectPurgeStore(
                     .ToListAsync(ct).ConfigureAwait(false))
                 .Order();
 
-            foreach (var year in years)
+            // Зв'язка — обране джерело в усіх проєктах; пряме посилання — у проєкті документа, що видаляється.
+            var projects = direct.Count == 0
+                ? []
+                : await db.Documents.AsNoTracking().Where(d => docIds.Contains(d.Id)).Select(d => d.ProjectId).Distinct()
+                    .ToListAsync(ct).ConfigureAwait(false);
+            var passes = new List<(List<int> Consumers, int? Project)>();
+            if (everywhere.Count > 0)
             {
-                var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct).ConfigureAwait(false);
+                passes.Add((everywhere, null));
+            }
+
+            passes.AddRange(projects.Select(project => (direct, (int?)project)));
+
+            foreach (var (year, consumers, sourceProject) in years.SelectMany(y => passes.Select(pass => (y, pass.Consumers, pass.Project))))
+            {
+                var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct, sourceProject).ConfigureAwait(false);
                 if (chosen is null || !docIds.Contains(chosen.DocumentId))
                 {
                     continue;
@@ -352,7 +370,7 @@ public sealed class ProjectPurgeStore(
                     select new { d.Id, d.ProjectId, d.BusinessKey, ProjectCode = p.Code };
                 candidates = excludeProjectId is { } projectId
                     ? candidates.Where(c => c.ProjectId != projectId)
-                    : candidates.Where(c => !docIds.Contains(c.Id));
+                    : candidates.Where(c => !docIds.Contains(c.Id) && (sourceProject == null || c.ProjectId == sourceProject));
                 var found = await candidates
                     .Distinct()
                     .ToListAsync(ct).ConfigureAwait(false);
