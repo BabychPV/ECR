@@ -196,29 +196,18 @@ describe('B74: документ цього шаблону в проєкті вж
     expect(document.body.textContent).not.toContain('LAND-P1-0001');
   });
 
-  it('B74: документ того самого шаблону — на кроці Project банера немає, на Template — є, з «Open», без «Next — ще один»', async () => {
+  it('B74 (no-advisory): документ того самого шаблону БЕЗ прапора «один документ» — плашки немає ніде, Next доступний', async () => {
     mockServer({ existing: [{ id: 41, businessKey: 'P1-V1-0008' }] });
     show();
     await pickProject();
     expect(screen.queryByTestId('create-existing-documents')).toBeNull();
 
     await toTemplateStep();
-    const banner = await screen.findByTestId('create-existing-documents');
-    // Перелік питали саме за кодом обраного шаблону.
-    expect(listRequests().some((url) => url.includes('templateCode=GEN-UPSTREAM'))).toBe(true);
-    expect(banner.textContent).toContain('⟦documents.createExistsTitle⟧');
-    // Банер називає наявний документ його ключем.
-    expect(banner.textContent).toContain('⟦documents.createExistsText (key=P1-V1-0008)⟧');
-    // Один документ — «All documents» не потрібна.
-    expect(screen.queryByRole('button', { name: '⟦documents.createExistsShowAll⟧' })).toBeNull();
-    // Шаблон без прапорця «один документ на проєкт»: другий документ сервер дозволяє — Next доступний.
+    // ✎ b74-no-advisory (людина 25.11): шаблон без прапора «один документ на проєкт» — жодної плашки; перелік навіть не питаємо.
+    expect(screen.queryByTestId('create-existing-documents')).toBeNull();
+    expect(screen.queryByText(/documents\.createExists/)).toBeNull();
+    expect(listRequests().some((url) => url.includes('templateCode=GEN-UPSTREAM'))).toBe(false);
     expect(next().disabled).toBe(false);
-
-    fireEvent.click(screen.getByRole('button', { name: '⟦documents.createExistsOpen (key=P1-V1-0008)⟧' }));
-    await waitFor(() => expect((globalThis as { __where?: string }).__where).toBe('/documents/41'));
-    expect(screen.getByTestId('host-state').textContent).toBe('closed');
-    // ⛔ Відкрити наявний — не «відкинути введене?»: питання не з'являється.
-    expect(screen.queryByText('⟦documents.createDiscardTitle⟧')).toBeNull();
     expect(posted).toBe(0);
   });
 
@@ -261,7 +250,7 @@ describe('B74: документ цього шаблону в проєкті вж
     expect(next().disabled).toBe(false);
   });
 
-  it('B74: два документи шаблону — «All documents», підсумок каже про наявний; створення вирішує сервер (B151)', async () => {
+  it('B74 (no-advisory): два документи шаблону без прапора — плашки й рядка в підсумку немає; створення вирішує сервер (B151)', async () => {
     mockServer({
       existing: [
         { id: 40, businessKey: 'LAND-P1-0001', templateCode: 'LAND' },
@@ -275,11 +264,8 @@ describe('B74: документ цього шаблону в проєкті вж
     expect(screen.queryByTestId('create-existing-documents')).toBeNull();
 
     await toTemplateStep('GEN-UPSTREAM');
-    const banner = await screen.findByTestId('create-existing-documents');
-    // Перший документ САМЕ цього шаблону, а не перший документ проєкту (LAND).
-    expect(banner.textContent).toContain('⟦documents.createExistsText (key=P1-V1-0008)⟧');
-    expect(banner.textContent).not.toContain('LAND-P1-0001');
-    expect(screen.getByRole('button', { name: '⟦documents.createExistsShowAll⟧' })).toBeTruthy();
+    expect(screen.queryByTestId('create-existing-documents')).toBeNull();
+    expect(screen.queryByRole('button', { name: '⟦documents.createExistsShowAll⟧' })).toBeNull();
 
     // ⚠ Next не блокується: «один документ на проєкт» — прапорець шаблону (B151), якого клієнт не бачить; шаблон без
     // прапорця сервер дозволяє вдруге, з прапорцем — відмовляє `409 ECR-DOC-4092` банером у кроці Review.
@@ -287,7 +273,7 @@ describe('B74: документ цього шаблону в проєкті вж
     await screen.findByText('⟦documents.createSheetsHint⟧');
     fireEvent.click(next()); // → Review
     await screen.findByTestId('wizard-summary');
-    expect(screen.getByText(/⟦documents\.createExistsReview \(key=P1-V1-0008\)⟧/)).toBeTruthy();
+    expect(screen.queryByText(/documents\.createExistsReview/)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '⟦documents.createApply⟧' }));
     await waitFor(() => expect(posted).toBe(1));

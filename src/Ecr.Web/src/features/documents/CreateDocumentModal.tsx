@@ -155,10 +155,13 @@ export function CreateDocumentModal({
   const existing = useQuery({
     queryKey: ['documents', 'create-existing', projectId, templateCode],
     queryFn: () => listDocuments({ periodKey: null, projectId: Number(projectId), templateCode }),
-    enabled: opened && projectId !== null && templateRow !== null && templateRow.documentCount > 0,
+    enabled:
+      opened && projectId !== null && templateRow !== null && templateRow.singleDocumentPerProject && templateRow.documentCount > 0,
   });
 
-  const existingDocs = templateRow !== null && templateRow.documentCount > 0 ? (existing.data?.items ?? []) : [];
+  // ✎ b74-no-advisory (людина 25.11): попередження лише для шаблону з прапором «один документ на проєкт»; без прапора — жодної плашки.
+  const existingDocs =
+    templateRow !== null && templateRow.singleDocumentPerProject && templateRow.documentCount > 0 ? (existing.data?.items ?? []) : [];
   const firstExisting = existingDocs[0] ?? null;
 
   const template = useQuery({
