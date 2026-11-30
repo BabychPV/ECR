@@ -1,6 +1,8 @@
 // tests/Ecr.Infrastructure.Tests/DocumentDependencies/DependencyGraphInUseVersionsTests.cs
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.DocumentDependencies;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -27,12 +29,19 @@ public sealed class DependencyGraphInUseVersionsTests(SqlServerFixture sql)
         var a = await builder.BuildAsync(209403);
         var b = await builder.BuildAsync(209403);
         var closed = await builder.BuildAsync(209403);
+        var later = new TemplateVersion(a.TemplateId, $"9.{Random.Shared.Next(100_000, 999_999)}.0", 1, DateTime.UtcNow);
         await using (var db = sql.CreateContext())
         {
+            db.TemplateVersions.Add(later);
+            await db.SaveChangesAsync();
             await db.Documents.Where(d => d.Id == b.DocumentId).ExecuteUpdateAsync(x => x.SetProperty(d => d.TemplateId, b.TemplateId));
             await db.Database.ExecuteSqlAsync($"DELETE FROM doc.ProjectTemplateVersion WHERE ProjectId = {a.ProjectId}");
             db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(a.ProjectId, a.TemplateId, 209405, a.TemplateVersionId));
+            db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(a.ProjectId, a.TemplateId, 209408, later.Id));
+            db.Periods.Add(new Period(a.ProjectId, PeriodKey.Parse(209409), 9, new DateOnly(2094, 9, 1), new DateOnly(2094, 9, 30)));
             await db.SaveChangesAsync();
+            await db.Periods.Where(p => p.ProjectId == a.ProjectId && p.PeriodKeyValue == 209409)
+                .ExecuteUpdateAsync(x => x.SetProperty(p => p.State, PeriodState.Closed)); // другий крок — лише за закритим періодом
             await db.Periods.Where(p => p.ProjectId == closed.ProjectId).ExecuteUpdateAsync(x => x.SetProperty(p => p.State, PeriodState.Closed));
         }
 
@@ -57,9 +66,10 @@ public sealed class DependencyGraphInUseVersionsTests(SqlServerFixture sql)
                     ? EcrDbContext.VersionOf(d.ProjectId, p.PeriodKeyValue)
                     : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, p.PeriodKeyValue)))
             .Distinct().ToListAsync();
-        var own = new[] { a.TemplateVersionId, b.TemplateVersionId, closed.TemplateVersionId };
+        var own = new[] { a.TemplateVersionId, b.TemplateVersionId, closed.TemplateVersionId, later.Id };
         Assert.Equal(expected.OfType<int>().Order(), actual.Intersect(own).Order());
         Assert.Contains(a.TemplateVersionId, actual);
+        Assert.DoesNotContain(later.Id, actual);
         Assert.DoesNotContain(closed.TemplateVersionId, actual);
     }
 
