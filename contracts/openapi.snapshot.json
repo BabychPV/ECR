@@ -7706,7 +7706,7 @@
             "type": "integer"
           },
           "source": {
-            "description": "`formulaDependency`, `ast`, `lookupColumn`, `registryUse`, `calculationBinding`,\n        `sourceBinding`, `registryRule`, `methodologyDependency`.",
+            "description": "`formulaDependency`, `ast`, `lookupColumn`, `registryUse`, `calculationBinding`,\n        `registryRule`, `methodologyDependency`.",
             "type": "string"
           },
           "versionId": {
@@ -7842,14 +7842,6 @@
       "DependencyTemplateLinkDto": {
         "description": "Згорнуте ребро «документ шаблону-джерела → документи шаблону-споживача».",
         "properties": {
-          "bindingId": {
-            "description": "Зв'язка джерела (`/document-source-bindings`).",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
           "consumerTemplateId": {
             "description": "Шаблон-споживач.",
             "format": "int32",
@@ -7863,14 +7855,6 @@
             "description": "Для `year`: біти літеральних місяців; 0 — увесь рік.",
             "format": "int32",
             "type": "integer"
-          },
-          "registryDefId": {
-            "description": "Довідник зв'язки.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
           },
           "scope": {
             "description": "Обсяг за періодом: `month`, `year` або `all`.",
@@ -7893,8 +7877,6 @@
         "required": [
           "sourceTemplateId",
           "consumerTemplateId",
-          "bindingId",
-          "registryDefId",
           "scope",
           "monthMask",
           "viaTemplateFormula",
@@ -8820,88 +8802,54 @@
         ],
         "type": "object"
       },
-      "DocumentSourceBindingDto": {
-        "description": "Зв'язка «документ-джерело → довідник» для адміністратора (B80 N1).",
+      "DocumentSourceDto": {
+        "description": "Джерело прямого посилання (`DOCVALUE`) для екрана адміністратора.",
         "properties": {
-          "code": {
-            "description": "Код зв'язки.",
-            "type": "string"
-          },
           "consumerTemplateCodes": {
-            "description": "Коди шаблонів-споживачів.",
+            "description": "Шаблони-споживачі (з графа залежностей).",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
-          "id": {
-            "description": "Зв'язка.",
-            "format": "int32",
-            "type": "integer"
-          },
           "policy": {
-            "description": "Політика згоди: `None`, `Warn`, `ConfirmWithReason`, `Block`.",
-            "type": "string"
-          },
-          "readFromDocument": {
-            "description": "Біт зв'язки «читати з документа».",
-            "type": "boolean"
-          },
-          "readFromDocumentEffective": {
-            "description": "Дієве значення «читати з документа». Ключ конфігурації виведено (P-0118-31/33) — дорівнює біту зв'язки.",
-            "type": "boolean"
-          },
-          "readFromDocumentSource": {
-            "description": "`binding` — біт зв'язки (єдине значення в продукті); `configuration` лишається в контракті для сумісності\n        й більше не видається.",
+            "description": "Політика згоди на зміну джерела.",
             "type": "string"
           },
           "recalculateDependents": {
-            "description": "Біт зв'язки «ставити перерахунок залежних».",
+            "description": "Ставити перерахунок залежних.",
             "type": "boolean"
           },
-          "registryCode": {
-            "description": "Код довідника, рядки якого замінює документ.",
-            "type": "string"
-          },
           "sourceState": {
-            "description": "Стан-ворота: `any` або `approvedOnly`.",
+            "description": "`any` або `approvedOnly`.",
             "type": "string"
           },
-          "sourceTemplateCode": {
-            "description": "Код шаблону-джерела.",
-            "type": "string"
-          },
-          "updatedAt": {
-            "description": "Остання зміна стану-воріт, UTC; `null` — не змінювався.",
+          "stateChangedAt": {
+            "description": "Остання зміна стану, UTC.",
             "format": "date-time",
             "type": [
               "null",
               "string"
             ]
           },
-          "updatedByUserId": {
-            "description": "Хто змінив востаннє.",
+          "templateCode": {
+            "description": "Код шаблону.",
+            "type": "string"
+          },
+          "templateId": {
+            "description": "Шаблон-джерело.",
             "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
+            "type": "integer"
           }
         },
         "required": [
-          "id",
-          "code",
-          "sourceTemplateCode",
-          "registryCode",
+          "templateId",
+          "templateCode",
           "sourceState",
           "policy",
-          "readFromDocument",
           "recalculateDependents",
-          "readFromDocumentEffective",
-          "readFromDocumentSource",
           "consumerTemplateCodes",
-          "updatedAt",
-          "updatedByUserId"
+          "stateChangedAt"
         ],
         "type": "object"
       },
@@ -23751,7 +23699,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "Вид (`templateColumn`, `headerField`, `registryField`, `registryUse`,\n            `methodologyScript`, `expression`, `sourceBinding`, `externalSource`, `externalKey`,\n            `permit`, `documentData`, `methodology`, `registryLink`, `system`, `foreignKey`).",
+            "description": "Вид (`templateColumn`, `headerField`, `registryField`, `registryUse`,\n            `methodologyScript`, `expression`, `externalSource`, `externalKey`,\n            `permit`, `documentData`, `methodology`, `registryLink`, `system`, `foreignKey`).",
             "type": "string"
           },
           "location": {
@@ -23897,6 +23845,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "reported": {
+            "description": "Посилання неживих версій на виведений довідник (P4): показуються, не блокують.",
+            "items": {
+              "$ref": "#/components/schemas/RegistryDeletionBlocker"
+            },
+            "type": "array"
+          },
           "restoreBlocker": {
             "description": "Ключ причини, чому не можна повернути з архіву; `null` — можна.",
             "type": [
@@ -23914,7 +23869,8 @@
           "blockers",
           "archiveBlocker",
           "restoreBlocker",
-          "purgeBlocker"
+          "purgeBlocker",
+          "reported"
         ],
         "type": "object"
       },
@@ -33122,17 +33078,10 @@
         "type": "object"
       },
       "SwitchDocumentSourceFlagsRequest": {
-        "description": "Запит перемикання бітів зв'язки (B179 L5); `null` — біт не чіпати, хоч один має бути заданий.",
+        "description": "Аварійний вимикач перерахунку залежних.",
         "properties": {
-          "readFromDocument": {
-            "description": "Читати склад з документа-джерела (`true`) чи з рядків довідника (`false`).",
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
           "recalculateDependents": {
-            "description": "Ставити автоматичний перерахунок залежних (аварійний вимикач).",
+            "description": "Ставити перерахунок залежних.",
             "type": [
               "null",
               "boolean"
@@ -33140,24 +33089,50 @@
           }
         },
         "required": [
-          "readFromDocument",
           "recalculateDependents"
         ],
         "type": "object"
       },
       "SwitchDocumentSourceFlagsResponse": {
-        "description": "Результат перемикання бітів.",
+        "description": "Наслідок перемикання вимикача.",
         "properties": {
-          "binding": {
-            "$ref": "#/components/schemas/DocumentSourceBindingDto",
-            "description": "Зв'язка після перемикання."
-          },
           "changed": {
-            "description": "`false` — біти вже були такими; нічого не записано й не поставлено.",
+            "description": "Чи щось змінилося.",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DocumentSourceDto",
+            "description": "Джерело після зміни."
+          }
+        },
+        "required": [
+          "source",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "SwitchDocumentSourceStateRequest": {
+        "description": "Перемикання стану-воріт.",
+        "properties": {
+          "sourceState": {
+            "description": "`any` або `approvedOnly`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceState"
+        ],
+        "type": "object"
+      },
+      "SwitchDocumentSourceStateResponse": {
+        "description": "Наслідок перемикання стану.",
+        "properties": {
+          "changed": {
+            "description": "Чи щось змінилося.",
             "type": "boolean"
           },
           "failedYears": {
-            "description": "Роки, за які задачу НЕ вдалося поставити після коміту (черга недоступна): біти вже змінено, тож залежні за ці роки адміністратор перераховує вручну; порожньо — усе поставлено.",
+            "description": "Роки, за які задачу не поставлено.",
             "items": {
               "format": "int32",
               "type": "integer"
@@ -33171,59 +33146,14 @@
               "type": "integer"
             },
             "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DocumentSourceDto",
+            "description": "Джерело після зміни."
           }
         },
         "required": [
-          "binding",
-          "changed",
-          "queuedYears",
-          "failedYears"
-        ],
-        "type": "object"
-      },
-      "SwitchDocumentSourceStateRequest": {
-        "description": "Запит перемикання стану-воріт.",
-        "properties": {
-          "sourceState": {
-            "description": "`any` або `approvedOnly`.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "sourceState"
-        ],
-        "type": "object"
-      },
-      "SwitchDocumentSourceStateResponse": {
-        "description": "Результат перемикання.",
-        "properties": {
-          "binding": {
-            "$ref": "#/components/schemas/DocumentSourceBindingDto",
-            "description": "Зв'язка після перемикання."
-          },
-          "changed": {
-            "description": "`false` — стан уже був таким; нічого не записано й не поставлено.",
-            "type": "boolean"
-          },
-          "failedYears": {
-            "description": "Роки, за які задачу НЕ вдалося поставити після коміту (черга недоступна): стан уже змінено, тож залежні за ці роки адміністратор перераховує вручну; порожньо — усе поставлено.",
-            "items": {
-              "format": "int32",
-              "type": "integer"
-            },
-            "type": "array"
-          },
-          "queuedYears": {
-            "description": "Роки, за які поставлено перерахунок залежних (злита задача на довідник × рік).",
-            "items": {
-              "format": "int32",
-              "type": "integer"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "binding",
+          "source",
           "changed",
           "queuedYears",
           "failedYears"
@@ -33383,20 +33313,8 @@
               "integer"
             ]
           },
-          "hse400CompositionFromDocument": {
-            "description": "Дієве значення біта зв'язки HSE400 → Land `ReadFromDocument`: `true` — Land читає склад газу з\nдокумента HSE400, `false` — з довідника `LAND_HSE400_COMPOSITION` (зокрема коли зв'язки немає). Ключ\nконфігурації `Calculations:Hse400CompositionFromDocument` виведено (P-0118-31/33) і не читається.",
-            "type": "boolean"
-          },
-          "hse400CompositionSource": {
-            "description": "Джерело значення: `Binding` — біт зв'язки; `Default` — зв'язки немає (читання вимкнено). Лише мітка, без\nшляху.",
-            "type": "string"
-          },
-          "hse400CompositionWarning": {
-            "description": "`true` — читання з документа вимкнено (біт зв'язки `ReadFromDocument` = 0 або зв'язки немає), а\n        опублікований шаблон HSE400 і документ HSE400 поточного року є: Land мовчки читає довідник. Увімкнення біта діє\n        без перезапуску.",
-            "type": "boolean"
-          },
           "hse400SourceState": {
-            "description": "B80 (N1): стан-ворота зв'язки HSE400 → Land — `any` або `approvedOnly`; `null` — зв'язки немає.",
+            "description": "B80 (N1): стан-ворота джерела HSE400 — `any` або `approvedOnly`; `null` — джерела немає.",
             "type": [
               "null",
               "string"
@@ -33408,11 +33326,6 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "hse400CompositionFromDocument",
-          "hse400CompositionSource",
-          "hse400CompositionWarning"
-        ],
         "type": "object"
       },
       "SystemFactsDbDto": {
@@ -42279,7 +42192,7 @@
         ]
       }
     },
-    "/api/v1/document-source-bindings": {
+    "/api/v1/document-sources": {
       "get": {
         "responses": {
           "200": {
@@ -42287,7 +42200,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/DocumentSourceBindingDto"
+                    "$ref": "#/components/schemas/DocumentSourceDto"
                   },
                   "type": "array"
                 }
@@ -42295,7 +42208,7 @@
               "text/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/DocumentSourceBindingDto"
+                    "$ref": "#/components/schemas/DocumentSourceDto"
                   },
                   "type": "array"
                 }
@@ -42303,7 +42216,7 @@
               "text/plain": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/DocumentSourceBindingDto"
+                    "$ref": "#/components/schemas/DocumentSourceDto"
                   },
                   "type": "array"
                 }
@@ -42332,20 +42245,19 @@
             "description": "Forbidden"
           }
         },
-        "summary": "Перелік зв'язок зі станом-воротами і дієвим читанням. Право `Calculation.ManageSourceBinding`.",
+        "summary": "Перелік джерел.",
         "tags": [
-          "DocumentSourceBindings"
+          "DocumentSources"
         ]
       }
     },
-    "/api/v1/document-source-bindings/{id}/flags": {
+    "/api/v1/document-sources/{templateId}/flags": {
       "put": {
-        "description": "Хоч один біт має бути заданий (інакше 422 `ECR-REQ-0422` `sourceFlagsInvalid`). Зміна\n`readFromDocument` за ввімкненого `recalculateDependents` ставить злитий перерахунок залежних за кожен\nрік джерела.",
         "parameters": [
           {
-            "description": "Зв'язка.",
+            "description": "Шаблон-джерело.",
             "in": "path",
-            "name": "id",
+            "name": "templateId",
             "required": true,
             "schema": {
               "format": "int32",
@@ -42457,20 +42369,19 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Перемикання бітів зв'язки: `readFromDocument` (читати склад з документа-джерела) і\n`recalculateDependents` (аварійний вимикач автоматичних залежних). Право\n`Calculation.ManageSourceBinding`; подія `DocumentSourceBindingChanged` (`kind = flags`) у журналі безпеки.",
+        "summary": "Аварійний вимикач перерахунку залежних.",
         "tags": [
-          "DocumentSourceBindings"
+          "DocumentSources"
         ]
       }
     },
-    "/api/v1/document-source-bindings/{id}/source-state": {
+    "/api/v1/document-sources/{templateId}/source-state": {
       "put": {
-        "description": "`approvedOnly` — `409 ECR-CALC-0409`, доки документ-джерело поточного року не лежить у місячному\nпроєкті з погодженням (`sourceBindingNoDocument`, `sourceBindingNotMonthly`,\n`sourceBindingWorkflowNone`). Справжня зміна ставить злитий перерахунок залежних за кожен рік джерела.",
         "parameters": [
           {
-            "description": "Зв'язка.",
+            "description": "Шаблон-джерело.",
             "in": "path",
-            "name": "id",
+            "name": "templateId",
             "required": true,
             "schema": {
               "format": "int32",
@@ -42602,9 +42513,9 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Явне перемикання стану-воріт: `any` (будь-який стан джерела) або `approvedOnly` (лише затверджений\nмісяць). Право `Calculation.ManageSourceBinding`; подія `DocumentSourceBindingChanged` у журналі безпеки.",
+        "summary": "Перемикає стан-ворота джерела й ставить перерахунок залежних.",
         "tags": [
-          "DocumentSourceBindings"
+          "DocumentSources"
         ]
       }
     },
@@ -84173,7 +84084,7 @@
       "name": "Documents"
     },
     {
-      "name": "DocumentSourceBindings"
+      "name": "DocumentSources"
     },
     {
       "name": "DocumentVersions"

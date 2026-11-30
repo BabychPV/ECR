@@ -3504,14 +3504,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/document-source-bindings": {
+    "/api/v1/document-sources": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Перелік зв'язок зі станом-воротами і дієвим читанням. Право `Calculation.ManageSourceBinding`. */
+        /** Перелік джерел. */
         get: {
             parameters: {
                 query?: never;
@@ -3527,9 +3527,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["DocumentSourceBindingDto"][];
-                        "text/json": components["schemas"]["DocumentSourceBindingDto"][];
-                        "text/plain": components["schemas"]["DocumentSourceBindingDto"][];
+                        "application/json": components["schemas"]["DocumentSourceDto"][];
+                        "text/json": components["schemas"]["DocumentSourceDto"][];
+                        "text/plain": components["schemas"]["DocumentSourceDto"][];
                     };
                 };
                 /** @description Forbidden */
@@ -3553,7 +3553,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/document-source-bindings/{id}/flags": {
+    "/api/v1/document-sources/{templateId}/flags": {
         parameters: {
             query?: never;
             header?: never;
@@ -3561,21 +3561,14 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /**
-         * Перемикання бітів зв'язки: `readFromDocument` (читати склад з документа-джерела) і
-         *     `recalculateDependents` (аварійний вимикач автоматичних залежних). Право
-         *     `Calculation.ManageSourceBinding`; подія `DocumentSourceBindingChanged` (`kind = flags`) у журналі безпеки.
-         * @description Хоч один біт має бути заданий (інакше 422 `ECR-REQ-0422` `sourceFlagsInvalid`). Зміна
-         *     `readFromDocument` за ввімкненого `recalculateDependents` ставить злитий перерахунок залежних за кожен
-         *     рік джерела.
-         */
+        /** Аварійний вимикач перерахунку залежних. */
         put: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description Зв'язка. */
-                    id: number;
+                    /** @description Шаблон-джерело. */
+                    templateId: number;
                 };
                 cookie?: never;
             };
@@ -3641,7 +3634,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/document-source-bindings/{id}/source-state": {
+    "/api/v1/document-sources/{templateId}/source-state": {
         parameters: {
             query?: never;
             header?: never;
@@ -3649,20 +3642,14 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /**
-         * Явне перемикання стану-воріт: `any` (будь-який стан джерела) або `approvedOnly` (лише затверджений
-         *     місяць). Право `Calculation.ManageSourceBinding`; подія `DocumentSourceBindingChanged` у журналі безпеки.
-         * @description `approvedOnly` — `409 ECR-CALC-0409`, доки документ-джерело поточного року не лежить у місячному
-         *     проєкті з погодженням (`sourceBindingNoDocument`, `sourceBindingNotMonthly`,
-         *     `sourceBindingWorkflowNone`). Справжня зміна ставить злитий перерахунок залежних за кожен рік джерела.
-         */
+        /** Перемикає стан-ворота джерела й ставить перерахунок залежних. */
         put: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description Зв'язка. */
-                    id: number;
+                    /** @description Шаблон-джерело. */
+                    templateId: number;
                 };
                 cookie?: never;
             };
@@ -36432,7 +36419,7 @@ export interface components {
              */
             id: number;
             /** @description `formulaDependency`, `ast`, `lookupColumn`, `registryUse`, `calculationBinding`,
-             *             `sourceBinding`, `registryRule`, `methodologyDependency`. */
+             *             `registryRule`, `methodologyDependency`. */
             source: string;
             /**
              * Format: int32
@@ -36485,11 +36472,6 @@ export interface components {
         DependencyTemplateLinkDto: {
             /**
              * Format: int32
-             * @description Зв'язка джерела (`/document-source-bindings`).
-             */
-            bindingId: null | number;
-            /**
-             * Format: int32
              * @description Шаблон-споживач.
              */
             consumerTemplateId: number;
@@ -36500,11 +36482,6 @@ export interface components {
              * @description Для `year`: біти літеральних місяців; 0 — увесь рік.
              */
             monthMask: number;
-            /**
-             * Format: int32
-             * @description Довідник зв'язки.
-             */
-            registryDefId: null | number;
             /** @description Обсяг за періодом: `month`, `year` або `all`. */
             scope: string;
             /**
@@ -37007,44 +36984,28 @@ export interface components {
             /** @description Стан робочого процесу; аркуш без рядка стану — `Draft`. */
             state: string;
         };
-        /** @description Зв'язка «документ-джерело → довідник» для адміністратора (B80 N1). */
-        DocumentSourceBindingDto: {
-            /** @description Код зв'язки. */
-            code: string;
-            /** @description Коди шаблонів-споживачів. */
+        /** @description Джерело прямого посилання (`DOCVALUE`) для екрана адміністратора. */
+        DocumentSourceDto: {
+            /** @description Шаблони-споживачі (з графа залежностей). */
             consumerTemplateCodes: string[];
-            /**
-             * Format: int32
-             * @description Зв'язка.
-             */
-            id: number;
-            /** @description Політика згоди: `None`, `Warn`, `ConfirmWithReason`, `Block`. */
+            /** @description Політика згоди на зміну джерела. */
             policy: string;
-            /** @description Біт зв'язки «читати з документа». */
-            readFromDocument: boolean;
-            /** @description Дієве значення «читати з документа». Ключ конфігурації виведено (P-0118-31/33) — дорівнює біту зв'язки. */
-            readFromDocumentEffective: boolean;
-            /** @description `binding` — біт зв'язки (єдине значення в продукті); `configuration` лишається в контракті для сумісності
-             *             й більше не видається. */
-            readFromDocumentSource: string;
-            /** @description Біт зв'язки «ставити перерахунок залежних». */
+            /** @description Ставити перерахунок залежних. */
             recalculateDependents: boolean;
-            /** @description Код довідника, рядки якого замінює документ. */
-            registryCode: string;
-            /** @description Стан-ворота: `any` або `approvedOnly`. */
+            /** @description `any` або `approvedOnly`. */
             sourceState: string;
-            /** @description Код шаблону-джерела. */
-            sourceTemplateCode: string;
             /**
              * Format: date-time
-             * @description Остання зміна стану-воріт, UTC; `null` — не змінювався.
+             * @description Остання зміна стану, UTC.
              */
-            updatedAt: null | string;
+            stateChangedAt: null | string;
+            /** @description Код шаблону. */
+            templateCode: string;
             /**
              * Format: int32
-             * @description Хто змінив востаннє.
+             * @description Шаблон-джерело.
              */
-            updatedByUserId: null | number;
+            templateId: number;
         };
         /**
          * @description Стан документа у робочому процесі.
@@ -44060,7 +44021,7 @@ export interface components {
              */
             count: number;
             /** @description Вид (`templateColumn`, `headerField`, `registryField`, `registryUse`,
-             *                 `methodologyScript`, `expression`, `sourceBinding`, `externalSource`, `externalKey`,
+             *                 `methodologyScript`, `expression`, `externalSource`, `externalKey`,
              *                 `permit`, `documentData`, `methodology`, `registryLink`, `system`, `foreignKey`). */
             kind: string;
             /** @description Де саме: `схема.таблиця.стовпець`, методологія з версією тощо. */
@@ -44155,6 +44116,8 @@ export interface components {
              * @description Довідник.
              */
             registryDefId: number;
+            /** @description Посилання неживих версій на виведений довідник (P4): показуються, не блокують. */
+            reported: components["schemas"]["RegistryDeletionBlocker"][];
             /** @description Ключ причини, чому не можна повернути з архіву; `null` — можна. */
             restoreBlocker: null | string;
         };
@@ -48224,39 +48187,33 @@ export interface components {
              */
             targetPeriodKey: null | number;
         };
-        /** @description Запит перемикання бітів зв'язки (B179 L5); `null` — біт не чіпати, хоч один має бути заданий. */
+        /** @description Аварійний вимикач перерахунку залежних. */
         SwitchDocumentSourceFlagsRequest: {
-            /** @description Читати склад з документа-джерела (`true`) чи з рядків довідника (`false`). */
-            readFromDocument: null | boolean;
-            /** @description Ставити автоматичний перерахунок залежних (аварійний вимикач). */
+            /** @description Ставити перерахунок залежних. */
             recalculateDependents: null | boolean;
         };
-        /** @description Результат перемикання бітів. */
+        /** @description Наслідок перемикання вимикача. */
         SwitchDocumentSourceFlagsResponse: {
-            /** @description Зв'язка після перемикання. */
-            binding: components["schemas"]["DocumentSourceBindingDto"];
-            /** @description `false` — біти вже були такими; нічого не записано й не поставлено. */
+            /** @description Чи щось змінилося. */
             changed: boolean;
-            /** @description Роки, за які задачу НЕ вдалося поставити після коміту (черга недоступна): біти вже змінено, тож залежні за ці роки адміністратор перераховує вручну; порожньо — усе поставлено. */
-            failedYears: number[];
-            /** @description Роки, за які поставлено перерахунок залежних. */
-            queuedYears: number[];
+            /** @description Джерело після зміни. */
+            source: components["schemas"]["DocumentSourceDto"];
         };
-        /** @description Запит перемикання стану-воріт. */
+        /** @description Перемикання стану-воріт. */
         SwitchDocumentSourceStateRequest: {
             /** @description `any` або `approvedOnly`. */
             sourceState: string;
         };
-        /** @description Результат перемикання. */
+        /** @description Наслідок перемикання стану. */
         SwitchDocumentSourceStateResponse: {
-            /** @description Зв'язка після перемикання. */
-            binding: components["schemas"]["DocumentSourceBindingDto"];
-            /** @description `false` — стан уже був таким; нічого не записано й не поставлено. */
+            /** @description Чи щось змінилося. */
             changed: boolean;
-            /** @description Роки, за які задачу НЕ вдалося поставити після коміту (черга недоступна): стан уже змінено, тож залежні за ці роки адміністратор перераховує вручну; порожньо — усе поставлено. */
+            /** @description Роки, за які задачу не поставлено. */
             failedYears: number[];
-            /** @description Роки, за які поставлено перерахунок залежних (злита задача на довідник × рік). */
+            /** @description Роки, за які поставлено перерахунок залежних. */
             queuedYears: number[];
+            /** @description Джерело після зміни. */
+            source: components["schemas"]["DocumentSourceDto"];
         };
         /** @description Тіло `POST …/script-migration/switch`. */
         SwitchScriptEngineRequest: {
@@ -48319,18 +48276,7 @@ export interface components {
              *     поточного року немає.
              */
             hse400ApprovedMonths?: null | number;
-            /** @description Дієве значення біта зв'язки HSE400 → Land `ReadFromDocument`: `true` — Land читає склад газу з
-             *     документа HSE400, `false` — з довідника `LAND_HSE400_COMPOSITION` (зокрема коли зв'язки немає). Ключ
-             *     конфігурації `Calculations:Hse400CompositionFromDocument` виведено (P-0118-31/33) і не читається. */
-            hse400CompositionFromDocument: boolean;
-            /** @description Джерело значення: `Binding` — біт зв'язки; `Default` — зв'язки немає (читання вимкнено). Лише мітка, без
-             *     шляху. */
-            hse400CompositionSource: string;
-            /** @description `true` — читання з документа вимкнено (біт зв'язки `ReadFromDocument` = 0 або зв'язки немає), а
-             *             опублікований шаблон HSE400 і документ HSE400 поточного року є: Land мовчки читає довідник. Увімкнення біта діє
-             *             без перезапуску. */
-            hse400CompositionWarning: boolean;
-            /** @description B80 (N1): стан-ворота зв'язки HSE400 → Land — `any` або `approvedOnly`; `null` — зв'язки немає. */
+            /** @description B80 (N1): стан-ворота джерела HSE400 — `any` або `approvedOnly`; `null` — джерела немає. */
             hse400SourceState?: null | string;
             /**
              * @description B80: `true` — документ HSE400 поточного року є і зв'язка або ще на `any` (Land читає й незатверджене), або
