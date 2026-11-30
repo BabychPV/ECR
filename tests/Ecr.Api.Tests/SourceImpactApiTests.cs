@@ -729,8 +729,7 @@ public sealed class SourceImpactApiTests(SqlServerFixture sql)
             await db.Templates.Where(x => x.Id == s.World.Source.TemplateId)
                 .ExecuteUpdateAsync(x => x.SetProperty(y => y.SourcePolicy, policy).SetProperty(y => y.SourceState, DocumentSourceState.ApprovedOnly))
                 .ConfigureAwait(false);
-            await db.Documents.Where(d => d.Id == land.DocumentId)
-                .ExecuteUpdateAsync(x => x.SetProperty(d => d.ProjectId, s.World.Source.ProjectId)).ConfigureAwait(false);
+            await DependencyGraphTestKit.MoveDocumentAsync(db, land.DocumentId, s.World.Source.ProjectId).ConfigureAwait(false);
             land = land with { ProjectId = s.World.Source.ProjectId };
         }
 
@@ -808,12 +807,21 @@ public sealed class SourceImpactApiTests(SqlServerFixture sql)
             ctx.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, world.Source.ProjectId, GrantLevel.Manage));
         }
 
-        if (landVisible)
+        if (landVisible && !sourceVisible)
         {
             ctx.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, world.Land.ProjectId, GrantLevel.Read));
         }
 
         await ctx.SaveChangesAsync().ConfigureAwait(false);
+        if (landVisible != sourceVisible)
+        {
+            // Джерело й споживач — в одному проєкті: видно лише власний документ (режим власника), а не «свій проєкт».
+            await ctx.Projects.Where(x => x.Id == world.Land.ProjectId)
+                .ExecuteUpdateAsync(x => x.SetProperty(y => y.DocumentAccessMode, DocumentAccessMode.OwnerScoped)).ConfigureAwait(false);
+            await ctx.Documents.Where(x => x.Id == (landVisible ? world.Land.DocumentId : world.Source.DocumentId))
+                .ExecuteUpdateAsync(x => x.SetProperty(y => y.CreatedByUserId, user.Id)).ConfigureAwait(false);
+        }
+
         return new Scenario(world, userName);
     }
 
@@ -936,8 +944,7 @@ internal static class ImpactWorld
         await DependencyGraphTestKit.MakeConsumerAsync(db, land, code).ConfigureAwait(false);
 
         // Кожен проєкт читає свій документ: споживач — у проєкті джерела.
-        await db.Documents.Where(d => d.Id == land.DocumentId)
-            .ExecuteUpdateAsync(x => x.SetProperty(d => d.ProjectId, source.ProjectId)).ConfigureAwait(false);
+        await DependencyGraphTestKit.MoveDocumentAsync(db, land.DocumentId, source.ProjectId).ConfigureAwait(false);
         return new World(source, land with { ProjectId = source.ProjectId }, stream.Id);
     }
 
