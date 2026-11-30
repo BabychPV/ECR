@@ -138,8 +138,28 @@ public sealed partial class SliceEvaluationContext : IBudgetedEvaluationContext
         _units = units ?? throw new ArgumentNullException(nameof(units));
         _rowsByTable = rowsByTable ?? throw new ArgumentNullException(nameof(rowsByTable));
         _registryFields = registryFields ?? EmptyRegistryFields;
+        _columnsById = snapshot.ColumnsById;
         Period = period;
     }
+
+    private readonly IReadOnlyDictionary<int, ColumnDef> _columnsById;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ hse400-direct-ref P1: значення документів-джерел проєкту документа прогону (<c>RecalculationService</c> готує їх
+    /// лише коли формули версії кличуть <c>DOCVALUE</c>); <c>null</c> — перегляд/перевірка без документа: «немає проєкту».
+    /// </remarks>
+    public ISourceDocumentLookup? SourceDocuments { get; init; }
+
+    /// <inheritdoc />
+    /// <remarks>✎ hse400-direct-ref P1 (AC-6): <c>MonthNumber</c> колонки-цілі, якщо це місячна колонка.</remarks>
+    public int? SourceMonth
+        => CurrentColumnDefId is { } columnId
+           && _columnsById.TryGetValue(columnId, out var column)
+           && column.IsMonthColumn
+           && column.MonthNumber is { } month
+            ? month
+            : null;
 
     /// <summary>Збережений при публікації граф залежностей версії (<c>cfg.FormulaDependency</c>).</summary>
     private readonly IReadOnlyList<FormulaDependency>? _formulaDependencies;

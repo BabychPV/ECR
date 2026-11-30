@@ -241,6 +241,9 @@ public sealed class RowLocalPreview(
                 || !RowLocalFormulaClassifier.IsRowLocal(formula, parsed.Root)
                 || TemplateRegistryUse.Scan(parsed.Root, null)
 
+                // ✎ hse400-direct-ref P1 (AC-9): DOCVALUE читає документ-джерело проєкту — перегляд його не читає.
+                || SourceDocumentForms.Uses(parsed.Root)
+
                 // SHEETNAME(): назви копії аркуша перегляд не читає — значення пише фоновий перерахунок.
                 || SheetDisplayNames.MayUse([formula.Expression]))
             {

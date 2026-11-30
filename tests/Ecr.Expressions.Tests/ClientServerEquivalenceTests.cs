@@ -171,12 +171,13 @@ public sealed class ClientServerEquivalenceTests
         // SHEETNAME (2026-11-09) — назва екземпляра аркуша документа: у клієнтської підказки під час введення
         // аркуша-екземпляра немає (`evaluate.ts` рахує лише літерали), тож розходитися тут нічому.
         var shared = declared.Except(
-            ["CONVERT", "REGFIELD", "REGFIND", "REGONE", "REGSUM", "REGAVG", "REGMIN", "REGMAX", "REGCOUNT", "SHEETNAME"],
+            // ✎ hse400-direct-ref P1: DOCVALUE читає документ-джерело проєкту — даних документа клієнтська підказка не має.
+            ["CONVERT", "REGFIELD", "REGFIND", "REGONE", "REGSUM", "REGAVG", "REGMIN", "REGMAX", "REGCOUNT", "SHEETNAME", "DOCVALUE"],
             StringComparer.OrdinalIgnoreCase);
 
         // Функція, якої немає в наборі, — це функція, чию поведінку клієнт і
         // сервер ніде не звіряють. Саме там і з'явиться перше розходження.
-        Assert.Equal(21, declared.Count);
+        Assert.Equal(22, declared.Count);
         Assert.Empty(shared.Except(covered, StringComparer.OrdinalIgnoreCase));
     }
 

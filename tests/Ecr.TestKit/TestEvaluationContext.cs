@@ -42,6 +42,12 @@ public sealed class TestEvaluationContext : IBudgetedEvaluationContext
     /// </remarks>
     public EvaluationBudget? Budget { get; set; }
 
+    /// <summary>✎ hse400-direct-ref P1: значення документа-джерела для <c>DOCVALUE</c>; <c>null</c> — «немає проєкту».</summary>
+    public ISourceDocumentLookup? SourceDocuments { get; set; }
+
+    /// <summary>✎ hse400-direct-ref P1: місяць колонки формули; <c>null</c> — не місячна колонка.</summary>
+    public int? SourceMonth { get; set; }
+
     /// <summary>Значення комірок: <c>sheet|table|row|column</c> → значення.</summary>
     public Dictionary<string, ExpressionValue> Cells { get; } = new(StringComparer.Ordinal);
 

@@ -110,6 +110,12 @@ public static class MethodologyFunctions
             return Contains(args);
         }
 
+        // ✎ hse400-direct-ref P1: помилку й null аргументів DOCVALUE розбирає сам (null — «немає даних»).
+        if (string.Equals(name, Evaluation.SourceDocumentForms.Name, StringComparison.Ordinal))
+        {
+            return Evaluation.SourceDocumentForms.Invoke(args, context);
+        }
+
         if (Propagate(args) is { } propagated)
         {
             return propagated;

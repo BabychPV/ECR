@@ -94,6 +94,10 @@ public sealed class FunctionRegistry
         // показувана назва екземпляра аркуша, у якому рахується формула (`02b` §7, «SHEETNAME»). Без аргументів, ТЕКСТ.
         // Перейменування групи аркуша ставить перерахунок формул аркуша (`DocumentSheetCopyHandler`).
         new(SheetNameFunction, 0, 0, false, ExpressionValueType.Text),
+
+        // ✎ hse400-direct-ref P1 (людина 30.11, P-1130-HSE400-DIRECT): двадцять друга — значення документа-джерела свого
+        // проєкту: DOCVALUE('HSE400', таблиця, рядок); рік/місяць — з періоду й колонки, проєкт — свій (SourceDocumentForms).
+        new(SourceDocumentForms.Name, 3, 3, false, ExpressionValueType.Number),
     ];
 
     /// <summary>Ім'я функції назви аркуша — одне написання для каталогу, обчислення й сканера використань.</summary>
@@ -203,6 +207,7 @@ public sealed class FunctionRegistry
             "IFERROR" => TemplateFunctions.IfError(args[0], args[1]),
             "CONVERT" => ConvertFunction.Invoke(args, context),
             SheetNameFunction => TemplateFunctions.SheetName(context),
+            SourceDocumentForms.Name => SourceDocumentForms.Invoke(args, context),
 
             // ⛔ Не «невідома функція»: вони є в наборі, але вже обчислені
             // значення аргументів їм не годяться — умова `REGONE` мусить

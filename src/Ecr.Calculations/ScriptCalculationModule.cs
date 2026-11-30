@@ -58,7 +58,8 @@ public sealed class ScriptCalculationModule(
     IRegistrySnapshotLoader? registryLoader = null,
     IScriptRuntimeStore? scriptStore = null,
     CalculationLimits? limits = null,
-    IMonthColumnRouter? monthRouter = null) : ICalculationModule
+    IMonthColumnRouter? monthRouter = null,
+    ISourceDocumentValues? sourceDocuments = null) : ICalculationModule
 {
     private readonly ScriptProgramLoader _loader = new(methodologies, programs);
     private readonly Evaluator _strict = evaluator.WithArithmetic(EvaluationArithmetics.For(NumericMode.Strict));
@@ -164,6 +165,16 @@ public sealed class ScriptCalculationModule(
         var units = await UnitsAsync(ct).ConfigureAwait(false);
         var entries = await EntriesAsync(program, ct).ConfigureAwait(false);
 
+        // ✎ hse400-direct-ref P1: DOCVALUE — документ-джерело ПРОЄКТУ документа прив'язки за рік періоду (явний документ
+        // прогону; тест-кейс без документа — «немає проєкту», AC-10). Скрипт без DOCVALUE — нуль звернень.
+        var sourceValues = await Application.Recalculation.SourceDocumentLookups.ForDocumentAsync(
+                sourceDocuments,
+                documentId,
+                [.. ScriptRuntime.AllScripts(program).SelectMany(s => s.SourceTemplates).Distinct(StringComparer.OrdinalIgnoreCase)],
+                period.Year,
+                ct)
+            .ConfigureAwait(false);
+
         var runtime = new ScriptRuntime(
             program,
             new ScriptDataAccess(rows, cells, metadata, inputBuilder, methodologies, results, scriptStore, runContext, _limits, monthRouter),
@@ -195,7 +206,8 @@ public sealed class ScriptCalculationModule(
             KnownCategories: null,
             script,
             substanceIds,
-            runtime);
+            runtime,
+            SourceDocuments: sourceValues);
     }
 
     /// <inheritdoc />

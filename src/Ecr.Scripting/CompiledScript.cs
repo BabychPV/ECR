@@ -251,4 +251,10 @@ public sealed class CompiledScript
 
     /// <summary>Описи агрегатів; <c>$agg(i)</c> посилається на <c>Aggregates[i]</c>.</summary>
     public IReadOnlyList<AggregateInfo> Aggregates { get; internal init; } = [];
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P1: шаблони-джерела з літералів <c>DOCVALUE("HSE400", …)</c> — для них модуль скрипта готує
+    /// значення документа свого проєкту; порожньо — скрипт документів-джерел не читає.
+    /// </summary>
+    public IReadOnlyList<string> SourceTemplates { get; internal init; } = [];
 }
