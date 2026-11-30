@@ -123,7 +123,7 @@ public sealed class AccessProfile
     /// </remarks>
     public bool SeesDocumentsOf(int projectId)
         => IsOwnerScoped(projectId)
-            ? Has(ViewAllPermission, projectId) && !DeniesProject(projectId)
+            ? (Has(ViewAllPermission, projectId) && !DeniesProject(projectId)) || AdministersAll(projectId)
             : MayOwnDocumentsIn(projectId);
 
     /// <summary>
@@ -208,6 +208,7 @@ public sealed class AccessProfile
     public bool RoleGrantsApplyIn(int projectId, int? ownerUserId)
         => !IsOwnerScoped(projectId)
            || Has(ViewAllPermission, projectId)
+           || AdministersAll(projectId)
            || (ownerUserId is { } owner && owner == UserId);
 
     /// <summary>
@@ -232,7 +233,32 @@ public sealed class AccessProfile
     /// <summary>Носій суперкористувача погодження в проєкті режиму власника: <c>ApproveAny</c> ∧ <c>ViewAll</c>.</summary>
     /// <param name="projectId">Проєкт.</param>
     public bool ApprovesAnyIn(int projectId)
-        => IsOwnerScoped(projectId) && Has(ApproveAnyPermission, projectId) && Has(ViewAllPermission, projectId);
+        => IsOwnerScoped(projectId)
+           && (AdministersAll(projectId) || (Has(ApproveAnyPermission, projectId) && Has(ViewAllPermission, projectId)));
+
+    /// <summary>
+    /// ✎ P-1130-ADMIN-ALL (AC-44): глобальне небезпечне право «адміністратор документів» — у режимі власника будь-яка дія з
+    /// будь-яким документом будь-якого проєкту без гранта. Сід дає його лише <c>SystemAdministrator</c>; роль з областю — ніколи
+    /// (<see cref="Domain.Entities.Security.PermissionScopes.Global"/>).
+    /// </summary>
+    public const string AdministerAllPermission = "Document.AdministerAll";
+
+    /// <summary>
+    /// ЄДИНЕ правило адміністратора (AC-44): проєкт режиму власника, право <see cref="AdministerAllPermission"/> і немає заборони
+    /// проєкту. Звідси виводиться решта: рівень проєкту — <c>Manage</c> (<see cref="LevelFor"/>, <c>EditRules.Effective</c>),
+    /// рольові права в кожному документі (<see cref="RoleGrantsApplyIn"/>), видимість (<see cref="SeesDocumentsOf"/>), погодження
+    /// (<see cref="ApprovesAnyIn"/>), видача передач (<c>EditAssignmentAccess.CanIssue</c>).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Legacy — завжди <c>false</c>. Явна заборона, архів, закритий період і симуляція діють як для всіх: їх перевіряють правила
+    /// ДО рівня. Право — з ролей БЕЗ області (<see cref="Permissions"/>): роль лише проєкту A адміністратором усього не робить.
+    /// </remarks>
+    /// <param name="projectId">Проєкт.</param>
+    public bool AdministersAll(int projectId)
+        => IsOwnerScoped(projectId)
+           && Permissions.Contains(AdministerAllPermission)
+           && !IsIntegrationWriter
+           && !DeniesProject(projectId);
 
     /// <summary>
     /// Той самий профіль БЕЗ ознаки учасника (D-443): межі «лише за ролями» для фільтрів переліку, що діють на
@@ -375,6 +401,12 @@ public sealed class AccessProfile
     /// <summary>Ефективний рівень гранта на ресурс з урахуванням заборон.</summary>
     public GrantLevel LevelFor(ResourceKind kind, int resourceId)
     {
+        // ✎ AC-44: адміністратор документів — Manage у проєкті режиму власника й без гранта (заборона проєкту — всередині).
+        if (kind == ResourceKind.Project && AdministersAll(resourceId))
+        {
+            return GrantLevel.Manage;
+        }
+
         var key = $"{kind}:{resourceId}";
         return Resolve(Denies.Contains(key), Grants.TryGetValue(key, out var level) ? level : null);
     }

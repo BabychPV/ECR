@@ -164,7 +164,10 @@ internal static class EditAssignmentAccess
                    g.Key.StartsWith(nameof(ResourceKind.Project) + ":", StringComparison.Ordinal)
                    && g.Value >= GrantLevel.Read
                    && !profile.Denies.Contains(g.Key))
-               || profile.Scoped.Keys.Any(profile.SeesDocumentsOf);
+               || profile.Scoped.Keys.Any(profile.SeesDocumentsOf)
+
+               // ✎ AC-44: адміністратор документів складає набори й без гранта на проєкт.
+               || profile.OwnerScopedProjectIds.Any(profile.AdministersAll);
     }
 
     /// <summary>Автентифікований користувач або 401.</summary>
@@ -409,9 +412,11 @@ internal static class EditAssignmentAccess
         var level = profile.ProjectLevelForDocument(projectId, authorUserId);
         if (profile.IsOwnerScoped(projectId))
         {
-            return authorUserId == profile.UserId
-                   && profile.MayOwnDocumentsIn(projectId)
-                   && level >= GrantLevel.Write;
+            // ✎ P-1130-ADMIN-ALL (AC-44): і адміністратор документів (замінює R5 лише для нього); супервізор — ні.
+            return profile.AdministersAll(projectId)
+                   || (authorUserId == profile.UserId
+                       && profile.MayOwnDocumentsIn(projectId)
+                       && level >= GrantLevel.Write);
         }
 
         return profile.SeesDocumentsOf(projectId)
@@ -482,6 +487,7 @@ internal static class EditAssignmentAccess
         if (CanReview(profile, document.ProjectId, document.CreatedByUserId, ReadOnly(document))
             && !(assignment is not null
                  && profile.IsOwnerScoped(document.ProjectId)
+                 && !profile.AdministersAll(document.ProjectId)
                  && assignment.FindRecipient(profile.UserId) is not null))
         {
             return;

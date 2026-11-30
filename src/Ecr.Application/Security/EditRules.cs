@@ -711,7 +711,8 @@ public static class EditRules
         }
 
         // ⛔ AC-17: суперкористувач, який є виконавцем аркуша, свою роботу не погоджує (власник — погоджує й власні дані, QZ).
-        if (!isOwner && context.WorksOnSheetAsParticipant)
+        // ✎ AC-44: адміністратора документів це не обмежує («права на все»).
+        if (!isOwner && context.WorksOnSheetAsParticipant && !profile.AdministersAll(context.ProjectId))
         {
             return false;
         }
@@ -892,6 +893,13 @@ public static class EditRules
         if (profile.IsIntegrationWriter)
         {
             return GrantLevel.Write;
+        }
+
+        // ✎ P-1130-ADMIN-ALL (AC-44): адміністратор документів у режимі власника — Manage скрізь, ПІСЛЯ заборон; дрібніші гранти
+        // його не знижують (знижує лише явна заборона).
+        if (profile.AdministersAll(context.ProjectId))
+        {
+            return GrantLevel.Manage;
         }
 
         // ⛔ S2 (enterprise-аудит безпеки, 2026-09-28). Грант на аркуш, таблицю

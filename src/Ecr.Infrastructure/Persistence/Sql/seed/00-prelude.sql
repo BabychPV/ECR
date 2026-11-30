@@ -171,7 +171,10 @@ USING (VALUES
   -- `Document.ApproveAny` — суперкористувач погодження (лише разом із ViewAll). Не небезпечні (0): `SystemAdministrator`
   -- бере обидва шаблоном `%`; роль `DocumentSupervisor` і `Auditor` (лише ViewAll) — секція `SEC:document-owner-role` нижче.
   (N'Document.ViewAll',         N'Document',    0),
-  (N'Document.ApproveAny',      N'Document',    0)
+  (N'Document.ApproveAny',      N'Document',    0),
+  -- ✎ P-1130-ADMIN-ALL (AC-44): «адміністратор документів» — у режимі власника все в будь-якому документі без гранта. Глобальне
+  -- (`PermissionScopes.Global`) і НЕБЕЗПЕЧНЕ (1): шаблон `%` його не бере, єдиний носій — SystemAdministrator (FP:sysadmin-rights).
+  (N'Document.AdministerAll',   N'Document',    1)
   -- SEC:document-owner ── кінець секції ──
 ) AS s (Code, [Group], IsDangerous)
 ON t.Code = s.Code

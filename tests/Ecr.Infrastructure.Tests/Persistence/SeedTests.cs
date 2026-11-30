@@ -17,9 +17,9 @@ public sealed class SeedTests(SqlServerFixture sql)
     /// сюди, тест впаде — і це правильно. Право, якого немає в цьому списку,
     /// ніхто не перевіряв.
     /// </remarks>
-    private const int ExpectedPermissions = 53; // ✎ 30.11: + Document.ViewAll, Document.ApproveAny (режим власника, проєктні, безпечні; P-1129-ACCESS). ✎ 29.11: + Registry.Delete (архів і видалення довідника, глобальне, P-1129-REGDEL). ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
+    private const int ExpectedPermissions = 54; // ✎ 30.11: + Document.AdministerAll (небезпечне, глобальне, P-1130-ADMIN-ALL). ✎ 30.11: + Document.ViewAll, Document.ApproveAny (режим власника, проєктні, безпечні; P-1129-ACCESS). ✎ 29.11: + Registry.Delete (архів і видалення довідника, глобальне, P-1129-REGDEL). ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
 
-    private const int ExpectedDangerous = 10; // P-1124-3: − Report.EditDefinition
+    private const int ExpectedDangerous = 11; // P-1124-3: − Report.EditDefinition
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
@@ -396,6 +396,25 @@ public sealed class SeedTests(SqlServerFixture sql)
                 """));
     }
 
+    /// <summary>✎ AC-44: право адміністратора документів — небезпечне, і серед вбудованих ролей лише в SystemAdministrator.</summary>
+    /// <remarks>Мутація: позначити право безпечним (0) — шаблон <c>Document.%</c> інших ролей його візьме, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1130-ADMIN-ALL")]
+    public async Task Document_AdministerAll_небезпечне_і_лише_в_SystemAdministrator()
+    {
+        Assert.Equal(1, await ScalarAsync(
+            "SELECT COUNT(*) FROM sec.Permission WHERE Code = N'Document.AdministerAll' AND IsDangerous = 1"));
+        Assert.Equal("SystemAdministrator", await StringAsync("""
+            SELECT STRING_AGG(r.Code, N',') WITHIN GROUP (ORDER BY r.Code)
+            FROM sec.RolePermission AS rp
+            JOIN sec.Role AS r ON r.Id = rp.RoleId
+            WHERE rp.PermissionCode = N'Document.AdministerAll' AND r.IsBuiltIn = 1
+            """));
+        Assert.True(Ecr.Domain.Entities.Security.PermissionScopes.IsGlobal("Document.AdministerAll"));
+    }
+
     /// <summary>
     /// S-2 (аудит 2026-11, рішення PO 11.11, <c>D-496</c>): скасувати чи повторити ЧУЖУ або системну фонову задачу
     /// може лише носій <c>System.RunJob</c>. Серед вбудованих ролей це право має рівно одна —
@@ -430,6 +449,8 @@ public sealed class SeedTests(SqlServerFixture sql)
         "Report.ViewCampaign", "Calculation.Publish",
         // ✎ 2026-10-12 (рішення людини, квіз 12.10, №1): ще два, тією самою секцією.
         "Period.Reopen", "Document.ChangeKey",
+        // ✎ 2026-11-30 (P-1130-ADMIN-ALL, людина): адміністратор документів режиму власника.
+        "Document.AdministerAll",
     ];
 
     /// <summary>Небезпечні права, які SystemAdministrator НЕ має (на рішення людини, див. секцію сіду).</summary>
