@@ -25,6 +25,11 @@ namespace Ecr.Application.Documents;
 /// архів чи архівація → 409 <c>deleteProjectArchived</c>; дані в ЕФЕКТИВНО закритому періоді →
 /// 409 <c>deleteClosedPeriod</c> (спершу відкрийте період, <c>Period.Reopen</c>).
 /// </para>
+/// <para>
+/// ✎ AC-5 (access-delete-empty): «дані» закритого періоду — ВВЕДЕНЕ: ручні/імпортовані/інтеграційні значення, сліди людини в
+/// журналі, коментарі й передачі інших людей, а не значення, створені автоматично (перерахунок, дозвіл). У Legacy період
+/// без введеного (лише обчислені значення зі слідом перерахунку) видалення не блокує; невідомого походження — блокує.
+/// </para>
 /// </remarks>
 public sealed class DeleteDocumentHandler(
     IDocumentStore documents,

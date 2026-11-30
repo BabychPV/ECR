@@ -98,6 +98,64 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
     private sealed record LostRow(
         int UserId, string? DisplayName, string? SheetCode, string? TableCode, int PeriodKey, long Edits);
 
+    /// <summary>Походження, що пише система без рішення людини при створенні/перерахунку документа.</summary>
+    private static readonly string[] AutomaticOrigins =
+        [CellChangeOrigins.Recalculation, CellChangeOrigins.CalcError, CellChangeOrigins.CalcErrorResolved, CellChangeOrigins.Permit];
+
+    /// <summary>Є коментарі чи передачі редагування — введене людьми, окрім комірок.</summary>
+    private async Task<bool> HasCollaborationAsync(long documentId, CancellationToken ct)
+    {
+        // «Крім власника»: його власні коментарі й передачі самому собі не рахуються. Власника немає (NULL) — рахується все.
+        var owner = await db.Documents.AsNoTracking().Where(d => d.Id == documentId)
+            .Select(d => (int?)d.CreatedByUserId).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        return await db.TableDiscussionMessages.AnyAsync(
+                   m => m.DocumentId == documentId && (owner == null || m.AuthorUserId != owner), ct).ConfigureAwait(false)
+               || await db.EditAssignmentRecipients.AnyAsync(
+                   r => (owner == null || r.UserId != owner)
+                        && db.EditAssignments.Any(a => a.Id == r.AssignmentId && a.DocumentId == documentId),
+                   ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Період Legacy містить ЛИШЕ автоматичні значення: журнал не порожній і складається тільки з
+    /// <see cref="AutomaticOrigins"/>, немає значень PI за вікном рядка й немає неперерахункових непорожніх комірок.
+    /// Немає журналу чи є інше походження — невідомо, тож «дані» (fail closed).
+    /// </summary>
+    private async Task<bool> IsAutomaticOnlyAsync(
+        long documentId, int key, IQueryable<Ecr.Domain.Entities.Documents.TableInstance> instances, CancellationToken ct)
+    {
+        if (await db.RowWindowValues.AnyAsync(v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId), ct)
+                .ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        var manualCell = await db.CellValues.AnyAsync(
+            c => c.PeriodKeyValue == key && !c.IsCalculated && !c.IsEmpty && db.TableRows.Any(
+                r => r.PeriodKeyValue == key && r.Id == c.TableRowId && instances.Any(i => i.Id == r.TableInstanceId)),
+            ct).ConfigureAwait(false);
+        if (manualCell)
+        {
+            return false;
+        }
+
+        var automaticJson = System.Text.Json.JsonSerializer.Serialize(AutomaticOrigins);
+        var stats = await db.Database.SqlQuery<JournalStats>($"""
+            SELECT COUNT_BIG(*) AS Total,
+                   COUNT_BIG(CASE WHEN a.value IS NULL THEN 1 END) AS Other
+            FROM (SELECT c.Origin FROM aud.CellChange c WHERE c.DocumentId = {documentId} AND c.PeriodKey = {key}
+                  UNION ALL
+                  SELECT c.Origin FROM arc.CellChange c WHERE c.DocumentId = {documentId} AND c.PeriodKey = {key}
+                  UNION ALL
+                  SELECT c.Origin FROM arc.AuditCellChange c WHERE c.DocumentId = {documentId} AND c.PeriodKey = {key}) x
+            LEFT JOIN OPENJSON({automaticJson}) a ON a.value = x.Origin COLLATE DATABASE_DEFAULT
+            """).ToListAsync(ct).ConfigureAwait(false);
+        var s = stats.Single();
+        return s.Total > 0 && s.Other == 0;
+    }
+
+    private sealed record JournalStats(long Total, long Other);
+
     private async Task<DocumentFreezeFacts> LockFreezeFactsCoreAsync(long documentId, bool humanOnly, CancellationToken ct)
     {
         var project = await db.Documents.AsNoTracking()
@@ -135,14 +193,22 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
                 .ConfigureAwait(false));
         }
 
-        var instanceKeys = humanOnly ? [] : await db.TableInstances.AsNoTracking()
+        var allInstanceKeys = await db.TableInstances.AsNoTracking()
             .Where(i => i.DocumentId == documentId)
             .Select(i => i.PeriodKeyValue)
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        foreach (var key in instanceKeys.Order())
+        // ✎ AC-5 (access-delete-empty): коментарі й передачі (будь-яка, окрім самого документа) — теж введене; вони не
+        // прив'язані до одного періоду, тож за їх наявності дані є в КОЖНОМУ періоді документа (закритий — блокує).
+        // Прикріплень у моделі немає. Не певні — блокуємо (fail closed).
+        if (await HasCollaborationAsync(documentId, ct).ConfigureAwait(false))
+        {
+            keysWithData.UnionWith(allInstanceKeys);
+        }
+
+        foreach (var key in humanOnly ? Array.Empty<int>() : allInstanceKeys.Order().ToArray())
         {
             var instances = db.TableInstances.Where(i => i.PeriodKeyValue == key && i.DocumentId == documentId);
 
@@ -155,6 +221,12 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
                 || await db.RowWindowValues.AnyAsync(
                     v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId),
                     ct).ConfigureAwait(false);
+
+            // ✎ AC-5 (Legacy): значення, створені автоматично (перерахунок/дозвіл), «введеними даними» не є.
+            if (hasData && await IsAutomaticOnlyAsync(documentId, key, instances, ct).ConfigureAwait(false))
+            {
+                hasData = false;
+            }
 
             if (hasData)
             {
