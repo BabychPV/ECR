@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithQuery } from '@/test/render';
+import { EcrApiError } from '@/api/client';
 import { RowExclusionEditor } from '@/features/templates/ctor/RowExclusionEditor';
 import type { TemplateTable } from '@/features/templates/ctor/ctorModel';
 
@@ -61,6 +62,26 @@ describe('RowExclusionEditor', () => {
       emptyIsExcluded: true,
       statusRequired: true,
     });
+  });
+
+  it('a refused save is shown to the user in the editor (meta.handled does not swallow it)', async () => {
+    apiFetch.mockImplementation((url: string) =>
+      url.endsWith('/row-exclusion')
+        ? Promise.reject(new EcrApiError({ status: 409, title: 'Conflict', detail: 'Rule refused', errorCode: 'ECR-TMPL-0409', correlationId: 'c-1' }))
+        : Promise.resolve([]));
+    renderWithQuery(
+      <RowExclusionEditor
+        templateVersionId={25}
+        sheetCode="S06"
+        table={table({ statusColumnCode: 'Land_Status', statusColumnDefId: 10, countedEntryIds: [1], emptyIsExcluded: true, statusRequired: false })}
+        canEdit
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Remove rule|rowExclusion\.remove/ }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('ECR-TMPL-0409');
   });
 
   it('опублікована версія: правило видно, кнопок збереження немає', () => {

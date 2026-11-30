@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
-import { Alert, Button, Checkbox, Group, MultiSelect, Paper, Select, Stack, Text } from '@mantine/core';
+import { Button, Checkbox, Group, MultiSelect, Paper, Select, Stack, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import { apiFetch } from '@/api/client';
 import type { RegistryEntryDto } from '@/api/types';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { fetchRegistries } from '@/features/sources/sourceEventsData';
 import { saveTableRowExclusion } from '@/features/templates/tableApi';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
+import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import type { TemplateTable } from './ctorModel';
 
 /**
@@ -62,6 +64,8 @@ export function RowExclusionEditor({
   });
 
   const save = useMutation({
+    // The refusal is shown right here (ErrorAlert below) - no second, global notification.
+    meta: { handled: true },
     mutationFn: (clear: boolean) =>
       saveTableRowExclusion(templateVersionId, sheetCode, table.code, clear
         ? { statusColumnCode: null, countedEntryIds: null, emptyIsExcluded: true, statusRequired: false }
@@ -70,6 +74,8 @@ export function RowExclusionEditor({
       await queryClient.invalidateQueries({ queryKey: queryKeys.templates.version(templateVersionId) });
     },
   });
+
+  const saveLoading = usePendingLoading(save.isPending);
 
   const dirty =
     column !== (rule?.statusColumnCode ?? null)
@@ -119,20 +125,20 @@ export function RowExclusionEditor({
             />
           </>
         )}
-        {save.error !== null && <Alert color="statusError">{save.error.message}</Alert>}
+        {save.error !== null && <ErrorAlert error={save.error} />}
         {!canEdit && <Text size="xs" c="dimmed">{t('rowExclusion.readOnly')}</Text>}
         {canEdit && (
           <Group gap="xs">
             <Button
               size="xs"
               onClick={() => save.mutate(false)}
-              loading={save.isPending}
-              disabled={!dirty || column === null || counted.length === 0}
+              loading={saveLoading}
+              disabled={save.isPending || !dirty || column === null || counted.length === 0}
             >
               {t('rowExclusion.save')}
             </Button>
             {rule !== null && (
-              <Button size="xs" variant="subtle" color="statusError" onClick={() => save.mutate(true)} loading={save.isPending}>
+              <Button size="xs" variant="subtle" color="statusError" onClick={() => save.mutate(true)} loading={saveLoading} disabled={save.isPending}>
                 {t('rowExclusion.remove')}
               </Button>
             )}
