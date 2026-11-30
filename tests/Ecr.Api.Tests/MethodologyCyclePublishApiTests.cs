@@ -132,7 +132,10 @@ public sealed class MethodologyCyclePublishApiTests(SqlServerFixture sql)
         {
             var otherCode = await db.Templates.Where(t => t.Id == world.Other.Document.TemplateId).Select(t => t.Code).SingleAsync().ConfigureAwait(true);
             await db.MethodologyVersions.Where(v => v.Id == created.VersionId)
-                .ExecuteUpdateAsync(x => x.SetProperty(v => v.ScriptText, v => v.ScriptText!.Replace(world.SourceTemplateCode, otherCode))).ConfigureAwait(true);
+                // Ревізія графа: сирий текст її не змінює — момент публікації змінює (вікно мемоізації).
+                .ExecuteUpdateAsync(x => x
+                    .SetProperty(v => v.ScriptText, v => v.ScriptText!.Replace(world.SourceTemplateCode, otherCode))
+                    .SetProperty(v => v.PublishedAt, Now.AddMinutes(5))).ConfigureAwait(true);
         }
 
         using var copy = await JsonAsync(
