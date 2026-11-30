@@ -29,7 +29,7 @@
     doc.CellStyle, doc.CellFormulaOverride    any difference of content
     doc.DocumentPeriodReopen new reopens whose reason does not start with the W-5 reason (README)
     doc.Document             ProjectId / TemplateId must be those set by the move (51842)
-    calc.* (runs, results, steps, inputs, issues, FormulaError)   outputs: not compared, recalculated after Reverse
+    calc.* (runs, results, steps, inputs, row statuses, issues, FormulaError)   outputs: not compared, recalculated after Reverse
   aud.* rows written by the move stay (immutable journal). Land 96/100 runs superseded after the move are NOT in the
   pre-image: after Reverse recalculate Land 96/100 for 202610/202611 and compare with the baseline (README, R-4).
   ASCII only on purpose.
@@ -280,6 +280,7 @@ DECLARE @Post TABLE (Id bigint PRIMARY KEY);
 INSERT @Post SELECT r.Id FROM calc.CalculationRun r WHERE r.DocumentId = @RvDocumentId AND NOT EXISTS (SELECT 1 FROM #RvRun x WHERE x.Id = r.Id);
 DELETE FROM calc.CalculationStep WHERE CalculationRunId IN (SELECT Id FROM @Post);
 DELETE FROM calc.CalculationInput WHERE CalculationRunId IN (SELECT Id FROM @Post);
+DELETE FROM calc.CalculationRowStatus WHERE CalculationRunId IN (SELECT Id FROM @Post);
 DELETE FROM calc.CalculationIssue WHERE CalculationRunId IN (SELECT Id FROM @Post);
 DELETE FROM calc.CalculationResult WHERE CalculationRunId IN (SELECT Id FROM @Post);
 DELETE FROM calc.CalculationRun WHERE Id IN (SELECT Id FROM @Post);
@@ -295,6 +296,7 @@ INSERT @Plan (Tgt, Pre, KeyJoin, HasIdentity) VALUES
     (N'calc.CalculationResult', N'calc_CalculationResult', N't.PeriodKey = p.PeriodKey AND t.Id = p.Id', 0),
     (N'calc.CalculationStep',   N'calc_CalculationStep',   N't.PeriodKey = p.PeriodKey AND t.Id = p.Id', 0),
     (N'calc.CalculationInput',  N'calc_CalculationInput',  N't.PeriodKey = p.PeriodKey AND t.Id = p.Id', 0),
+    (N'calc.CalculationRowStatus', N'calc_CalculationRowStatus', N't.CalculationRunId = p.CalculationRunId AND t.TableInstanceId = p.TableInstanceId AND t.RowKey = p.RowKey AND t.MethodologyId = p.MethodologyId', 0),
     (N'calc.CalculationIssue',  N'calc_CalculationIssue',  N't.Id = p.Id', 1);
 
 DECLARE @ord int = 1, @max int, @tgt nvarchar(128), @pre nvarchar(128), @key nvarchar(400), @ident bit, @cols nvarchar(max);
@@ -377,12 +379,15 @@ FROM doc.CellValue cv JOIN doc.TableRow r ON r.PeriodKey = cv.PeriodKey AND r.Id
 JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.DocumentId = @RvDocumentId;
 SELECT @Runs = COUNT(*) FROM calc.CalculationRun WHERE DocumentId = @RvDocumentId;
 SELECT @Results = COUNT(*) FROM calc.CalculationResult x JOIN calc.CalculationRun r ON r.Id = x.CalculationRunId WHERE r.DocumentId = @RvDocumentId;
+DECLARE @RvStatuses int, @RvStatusesNow int = (SELECT COUNT(*) FROM calc.CalculationRowStatus x JOIN calc.CalculationRun r ON r.Id = x.CalculationRunId WHERE r.DocumentId = @RvDocumentId);
+SET @sql = N'SELECT @n = RowStatuses FROM ' + @P + N'Manifest WHERE DocumentId = @d;';
+EXEC sp_executesql @sql, N'@d bigint, @n int OUTPUT', @d = @RvDocumentId, @n = @RvStatuses OUTPUT;
 SELECT @Mismatch = COUNT(*) FROM calc.CalculationRun r JOIN doc.Document d ON d.Id = r.DocumentId WHERE r.ProjectId <> d.ProjectId;
 
-IF @Cells <> @RvCells OR @Sum <> @RvSum OR @Runs <> @RvRuns OR @Results <> @RvResults OR @Mismatch <> 0
+IF @Cells <> @RvCells OR @Sum <> @RvSum OR @Runs <> @RvRuns OR @Results <> @RvResults OR @RvStatusesNow <> ISNULL(@RvStatuses, -1) OR @Mismatch <> 0
 BEGIN
     SET @RvMsg = CONCAT(N'Reverse: state differs from the pre-image (cells ', @Cells, N'/', @RvCells, N', checksum ', @Sum, N'/', @RvSum,
-                        N', runs ', @Runs, N'/', @RvRuns, N', results ', @Results, N'/', @RvResults, N', projectMismatch ', @Mismatch, N'); nothing changed.');
+                        N', runs ', @Runs, N'/', @RvRuns, N', results ', @Results, N'/', @RvResults, N', rowStatuses ', @RvStatusesNow, N'/', @RvStatuses, N', projectMismatch ', @Mismatch, N'); nothing changed.');
     THROW 51838, @RvMsg, 1;
 END;
 

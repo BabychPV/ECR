@@ -16,7 +16,7 @@ B80 (Land читає склад HSE400) — ті самі числа; потім
 
 Відмови перенесення (`51810`, перелік кодів у повідомленні й результаті `MoveBlocker`): `jobsRunning`, `archived`,
 `sameProject`, `otherYear`, `templateNotInTarget`, `versionMismatch`, `singleDocument`, `keyClash`, `periodMissing`,
-`workflowKindMismatch`, `columnRenames`, `projectRuns`; ✎ v2 (30.11): `pendingDelayed` (будь-який рядок `itg.PendingDelayedJob`), `unknownReference` (таблиця з `DocumentId`/`TableInstanceId`/`TableRowId`/`CalculationRunId` документа чи `ProjectId` джерела поза переліками в SQL — переглянути й додати), `instanceBound` (переозначення формул, помилки формул, вікна рядків, посилання подій на екземплярі, який Q-17 розкладає), `documentLimit` (замість `singleDocument`, коли є `cfg.Template.MaxDocumentsPerProject`); `archived` — також будь-який рядок `arc.*` документа; після Q-17: `51811` конфлікти Q-17, `51812` невласна копія
+`workflowKindMismatch`, `columnRenames`, `projectRuns`; ✎ v2 (30.11): `pendingDelayed` (будь-який рядок `itg.PendingDelayedJob`), `unknownReference` (таблиця з `DocumentId`/`TableInstanceId`/`TableRowId`/`CalculationRunId` документа чи `ProjectId` джерела поза переліками в SQL — переглянути й додати), `instanceBound` (переозначення формул, помилки формул, вікна рядків, посилання подій на екземплярі, який Q-17 розкладає), `documentLimit` (замість `singleDocument`, коли є `cfg.Template.MaxDocumentsPerProject`); ✎ AC-42: `ownerAccess` (ціль у режимі власника, а власник документа `CreatedByUserId` неактивний або не має там прямої необмеженої ролі з грантом; роль через групу Windows SQL не бачить — призначити прямо), `directReference` (пряме посилання шукає документ шаблону у СВОЄМУ проєкті: у джерелі лишився б читач без джерела або сам документ читає шаблон, документ якого є в джерелі чи цілі); `archived` — також будь-який рядок `arc.*` документа; після Q-17: `51811` конфлікти Q-17, `51812` невласна копія
 ≠ власника, `51813` значення місяця не у власнику, `51814` `projectMismatch`.
 
 ## Вікно (одне вікно стенда; продуктовий код b14 P1+P2 розгорнуто першим)
@@ -83,7 +83,7 @@ B80 (Land читає склад HSE400) — ті самі числа; потім
   | `doc.CellStyle`, `doc.CellFormulaOverride` | замінює на pre-image | будь-яка різниця змісту |
   | `doc.DocumentPeriodReopen` | видаляє нові | новий із причиною, що не починається з `b14 move: recalc` (причина W-5) |
   | `doc.Document` (`ProjectId`, `TemplateId`) | повертає | не ті, що поставив Apply → `51842` |
-  | `calc.CalculationRun/Result/Step/Input/Issue`, `calc.FormulaError` | видаляє нові, повертає pre-image | не порівнюються: вихід розрахунку, після Reverse перераховується (нижче) |
+  | `calc.CalculationRun/Result/Step/Input/RowStatus/Issue`, `calc.FormulaError` | видаляє нові, повертає pre-image | не порівнюються: вихід розрахунку, після Reverse перераховується (нижче) |
   | погодження, передачі (й отримувачі), замки рядків, частини/сегменти дозволів, обговорення (повідомлення, згадки), аркуші-копії (`doc.DocumentSheet`), знімки подання | не чіпає | зміст проти післяпереносного (не лише кількість) → `51839` |
   | `ext.SourceEventLink`, `ext.RowWindowValue` | не чіпає | кількість проти pre-image (`SideRows`) → `51839` |
 

@@ -16,7 +16,7 @@
   Refusals (THROW 51810, message lists the codes; result set "blockers" before it): jobsRunning, archived,
   sameProject, otherYear, templateNotInTarget, versionMismatch, singleDocument, keyClash, periodMissing,
   workflowKindMismatch, columnRenames, projectRuns; v2 (30.11): pendingDelayed, unknownReference, instanceBound,
-  documentLimit (instead of singleDocument once cfg.Template.MaxDocumentsPerProject exists). After Q-17: q17Conflicts (51811), copyDiffers (51812),
+  documentLimit (instead of singleDocument once cfg.Template.MaxDocumentsPerProject exists); AC-42: ownerAccess, directReference. After Q-17: q17Conflicts (51811), copyDiffers (51812),
   ownerMismatch (51813), projectMismatch (51814).
 
   Result sets (success): 1..5 = Q-17 (totals, per document, conflicts, noPeriodRow, lockedTargets),
@@ -193,7 +193,7 @@ INSERT @MvKnownDoc VALUES
  (N'arc.TableInstance'),(N'arc.CellFormulaOverride'),(N'arc.TableRow'),(N'arc.CellStyle'),(N'arc.CellValue'),
  (N'aud.CellChange'),(N'aud.RowChange'),
  (N'calc.CalculationInput'),(N'calc.CalculationIssue'),(N'calc.CalculationResult'),(N'calc.CalculationRun'),(N'calc.CalculationStep'),
- (N'calc.FormulaError'),(N'calc.SubmissionSnapshot'),
+ (N'calc.CalculationRowStatus'),(N'calc.FormulaError'),(N'calc.SubmissionSnapshot'),
  (N'doc.CellPermitPart'),(N'doc.DocumentHeaderValue'),(N'doc.DocumentIndexValue'),(N'doc.DocumentPeriodReopen'),(N'doc.DocumentSheet'),
  (N'doc.EditAssignment'),(N'doc.PermitSegment'),(N'doc.RowLock'),(N'doc.TableDiscussion'),(N'doc.TableDiscussionMention'),
  (N'doc.TableDiscussionMessage'),(N'doc.TableDiscussionRead'),(N'doc.TableInstance'),(N'doc.TableRow'),(N'doc.CellValue'),
@@ -314,6 +314,52 @@ IF @MvHasLimitCol = 0 AND EXISTS (SELECT 1 FROM cfg.Template t WHERE t.Id = @MvT
    AND EXISTS (SELECT 1 FROM doc.Document d JOIN doc.Project p ON p.Id = d.ProjectId JOIN cfg.TemplateVersion v ON v.Id = p.TemplateVersionId
                WHERE d.ProjectId = @MvTgt AND d.Id <> @MvDocumentId AND COALESCE(d.TemplateId, v.TemplateId) = @MvTpl)
     INSERT #MvBlock VALUES ('singleDocument', CONCAT(N'target already has a document of template ', @MvTpl));
+
+-- AC-42 (AccessOwnerFoundation): in an owner-scoped target (doc.Project.DocumentAccessMode = 1) role grants act only in own
+-- documents, so the owner (CreatedByUserId, unchanged by the move) must hold a direct, unscoped, valid role with a grant on
+-- the target and no deny there - otherwise the document would be left with no one to edit or approve it. A role through a
+-- Windows group cannot be resolved here: assign it directly (fail closed). Edit assignments move with the document as they are.
+DECLARE @MvSrcMode tinyint = 0, @MvTgtMode tinyint = 0;
+IF COL_LENGTH(N'doc.Project', N'DocumentAccessMode') IS NOT NULL
+    EXEC sp_executesql N'SELECT @s = DocumentAccessMode FROM doc.Project WHERE Id = @sp; SELECT @t = DocumentAccessMode FROM doc.Project WHERE Id = @tp;',
+         N'@sp int, @tp int, @s tinyint OUTPUT, @t tinyint OUTPUT', @sp = @MvSrc, @tp = @MvTgt, @s = @MvSrcMode OUTPUT, @t = @MvTgtMode OUTPUT;
+IF @MvTgtMode = 1
+    INSERT #MvBlock (Code, Detail)
+    SELECT 'ownerAccess', CONCAT(N'target is owner-scoped; owner user ', d.CreatedByUserId, N' is inactive or holds no direct unscoped role with access to it')
+    FROM doc.Document d LEFT JOIN sec.[User] u ON u.Id = d.CreatedByUserId
+    WHERE d.Id = @MvDocumentId
+      AND (ISNULL(u.IsActive, 0) = 0
+           OR NOT EXISTS (SELECT 1 FROM sec.RoleAssignment ra JOIN sec.Role r ON r.Id = ra.RoleId AND r.IsActive = 1 JOIN sec.ResourceGrant rg ON rg.RoleId = ra.RoleId
+                          WHERE ra.UserId = d.CreatedByUserId AND ra.ScopeJson IS NULL AND (ra.ValidFrom IS NULL OR ra.ValidFrom <= SYSUTCDATETIME())
+                            AND (ra.ValidTo IS NULL OR ra.ValidTo > SYSUTCDATETIME()) AND rg.ResourceKind = 0 AND rg.ResourceId = @MvTgt AND rg.IsDeny = 0 AND rg.Level > 0)
+           OR EXISTS (SELECT 1 FROM sec.RoleAssignment ra JOIN sec.ResourceGrant rg ON rg.RoleId = ra.RoleId
+                      WHERE ra.UserId = d.CreatedByUserId AND (ra.ValidFrom IS NULL OR ra.ValidFrom <= SYSUTCDATETIME())
+                        AND (ra.ValidTo IS NULL OR ra.ValidTo > SYSUTCDATETIME()) AND rg.ResourceKind = 0 AND rg.ResourceId = @MvTgt AND rg.IsDeny = 1));
+
+-- AC-42 (Hse400DirectReference): a direct reference (cfg.FormulaDependency.SourceTemplateId) is resolved to the document of
+-- that template in the reader's OWN project. Refuse when the move would silently change what a formula reads:
+-- another document of the source project reads this template and nothing else there provides it, or this document reads a
+-- template that has a document in the source or in the target project. (Readers in the target gaining a source is the point.)
+IF COL_LENGTH(N'cfg.FormulaDependency', N'SourceTemplateId') IS NOT NULL
+    EXEC sp_executesql N'
+    WITH refs AS (
+        SELECT DISTINCT i.DocumentId, dep.SourceTemplateId
+        FROM doc.TableInstance i JOIN cfg.TableDef td ON td.Id = i.TableDefId JOIN cfg.SheetDef sd ON sd.Id = td.SheetDefId
+        JOIN cfg.SheetDef sv ON sv.TemplateVersionId = sd.TemplateVersionId JOIN cfg.TableDef tv ON tv.SheetDefId = sv.Id
+        JOIN cfg.FormulaDef f ON f.TableDefId = tv.Id AND f.IsDeleted = 0
+        JOIN cfg.FormulaDependency dep ON dep.FormulaDefId = f.Id AND dep.SourceTemplateId IS NOT NULL),
+    docs AS (
+        SELECT d.Id, d.ProjectId, COALESCE(d.TemplateId, v.TemplateId) AS TemplateId
+        FROM doc.Document d JOIN doc.Project p ON p.Id = d.ProjectId JOIN cfg.TemplateVersion v ON v.Id = p.TemplateVersionId
+        WHERE d.ProjectId IN (@src, @tgt))
+    INSERT #MvBlock (Code, Detail)
+    SELECT ''directReference'', CONCAT(N''document '', r.DocumentId, N'' of the source project reads template '', @tpl, N'' of this document'')
+    FROM refs r JOIN docs d ON d.Id = r.DocumentId AND d.ProjectId = @src AND d.Id <> @doc
+    WHERE r.SourceTemplateId = @tpl AND NOT EXISTS (SELECT 1 FROM docs o WHERE o.ProjectId = @src AND o.TemplateId = @tpl AND o.Id <> @doc)
+    UNION ALL
+    SELECT ''directReference'', CONCAT(N''this document reads template '', r.SourceTemplateId, N'', which document '', o.Id, N'' of project '', o.ProjectId, N'' provides'')
+    FROM refs r JOIN docs o ON o.TemplateId = r.SourceTemplateId AND o.Id <> @doc
+    WHERE r.DocumentId = @doc;', N'@doc bigint, @src int, @tgt int, @tpl int', @doc = @MvDocumentId, @src = @MvSrc, @tgt = @MvTgt, @tpl = @MvTpl;
 
 IF EXISTS (SELECT 1 FROM doc.Document WHERE ProjectId = @MvTgt AND BusinessKey = @MvKey AND Id <> @MvDocumentId)
     INSERT #MvBlock VALUES ('keyClash', @MvKey);
@@ -569,7 +615,7 @@ SELECT MoveReport = @MvMode, DatabaseName = DB_NAME(), DocumentId = @MvDocumentI
        NonOwnerCopiesRemoved = @MvRemoved, CalculatedCopiesKept = @MvCalcCopiesKept, NonOwnerCopiesLeft = @MvNonOwner,
        OwnerMismatch = @MvOwnerBad, ProjectMismatch = @MvProjectMismatch, ProjectMismatchAllDocuments = @MvProjectMismatchAll, MonthValuesBefore = (SELECT COUNT(*) FROM #MvBefore),
        CellsBefore = @MvCellsBefore, CellsAfter = @MvCellsAfter, ChecksumBefore = @MvSumBefore, ChecksumAfter = @MvSumAfter,
-       CorrelationId = @MvCorrelationId;
+       FromAccessMode = @MvSrcMode, ToAccessMode = @MvTgtMode, CorrelationId = @MvCorrelationId;
 
 -- rights delta (M1, review L-4): effective project access = an allow grant and no deny grant on the project, through an
 -- active assignment; scoped assignments (ScopeJson) are listed separately - they apply only inside their scope.
