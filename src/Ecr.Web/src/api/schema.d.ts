@@ -47742,13 +47742,16 @@ export interface components {
             /** @description `SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й
              *             затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача
              *             затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,
-             *             коли числа ті самі). */
+             *             коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу
+             *             немає), а рядки (`Rows`) пораховано на ньому; подання не блокує. */
             kind: string;
             /**
              * Format: int32
              * @description Місяць (1–12) документа-споживача, який читає місяць джерела.
              */
             monthNumber: number;
+            /** @description ✎ Лише `SourceMonthEmpty`: зачеплені рядки видимих читачеві таблиць; інакше `null`. */
+            rows?: null | components["schemas"]["SourceIssueRowDto"][];
             /**
              * Format: date-time
              * @description Коли затверджено місяць джерела (UTC); `null` — зараз не затверджено або читач не може відкрити документ-джерело.
@@ -47775,6 +47778,20 @@ export interface components {
             sourcePeriodKey: number;
             /** @description Код проєкту документа-джерела; `null` — читач не може відкрити документ-джерело. */
             sourceProjectCode: null | string;
+            /** @description ✎ Лише `SourceMonthEmpty`: потоки без складу; `null` — читач не може відкрити джерело. */
+            streams?: null | string[];
+        };
+        /** @description ✎ land-gas-silent-zero: рядок документа-споживача, порахований на місяці джерела без складу. */
+        SourceIssueRowDto: {
+            /** @description Ключ рядка. */
+            rowKey: string;
+            /**
+             * Format: int64
+             * @description Копія аркуша; `null` — оригінал.
+             */
+            sheetCopyId: null | number;
+            /** @description Код таблиці. */
+            tableCode: string;
         };
         /** @description Наслідок пробного читання одного значення мапінгу (ФВ-13.17). */
         SourcePathProbeResult: {

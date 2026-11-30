@@ -32411,13 +32411,23 @@
             ]
           },
           "kind": {
-            "description": "`SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й\n        затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача\n        затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,\n        коли числа ті самі).",
+            "description": "`SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й\n        затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача\n        затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,\n        коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу\n        немає), а рядки (`Rows`) пораховано на ньому; подання не блокує.",
             "type": "string"
           },
           "monthNumber": {
             "description": "Місяць (1–12) документа-споживача, який читає місяць джерела.",
             "format": "int32",
             "type": "integer"
+          },
+          "rows": {
+            "description": "✎ Лише `SourceMonthEmpty`: зачеплені рядки видимих читачеві таблиць; інакше `null`.",
+            "items": {
+              "$ref": "#/components/schemas/SourceIssueRowDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "sourceApprovedAt": {
             "description": "Коли затверджено місяць джерела (UTC); `null` — зараз не затверджено або читач не може відкрити документ-джерело.",
@@ -32461,6 +32471,16 @@
               "null",
               "string"
             ]
+          },
+          "streams": {
+            "description": "✎ Лише `SourceMonthEmpty`: потоки без складу; `null` — читач не може відкрити джерело.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -32472,6 +32492,33 @@
           "sourceDocumentKey",
           "sourceApprovedAt",
           "approvedAt"
+        ],
+        "type": "object"
+      },
+      "SourceIssueRowDto": {
+        "description": "✎ land-gas-silent-zero: рядок документа-споживача, порахований на місяці джерела без складу.",
+        "properties": {
+          "rowKey": {
+            "description": "Ключ рядка.",
+            "type": "string"
+          },
+          "sheetCopyId": {
+            "description": "Копія аркуша; `null` — оригінал.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tableCode": {
+            "description": "Код таблиці.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tableCode",
+          "sheetCopyId",
+          "rowKey"
         ],
         "type": "object"
       },
