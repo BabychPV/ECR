@@ -97,6 +97,30 @@ describe('B179 L5: buildGraphView', () => {
     expect(total?.methodologies).toEqual([{ code: 'M2', direct: false, via: 'M1', formulas: [] }]);
   });
 
+  it('hse400-direct-ref: пряме посилання (зв’язки й довідника немає) — «DOCVALUE» замість довідника і докази формули', () => {
+    const view = buildGraphView(
+      world({
+        edges: [
+          {
+            kind: 'documentReference', fromKind: 'template', fromId: 1, toKind: 'template', toId: 2, scope: 'month', monthMask: 0, evidenceTotal: 1,
+            evidence: [{ source: 'formulaDependency', id: 7, versionId: 70, detail: 'T1.CNT' }],
+          },
+        ],
+        templateDependencies: [
+          {
+            sourceTemplateId: 1, consumerTemplateId: 2, bindingId: null, registryDefId: null, scope: 'month', monthMask: 0,
+            viaTemplateFormula: true, viaMethodology: false, direct: true,
+          },
+        ],
+      }),
+    );
+    const read = view.levels[1]?.templates.find((t) => t.code === 'LAND')?.reads[0];
+
+    expect(read?.sourceCode).toBe('HSE400');
+    expect(read?.registryCode).toBe('DOCVALUE');
+    expect(read?.formulaEvidence.map((e) => e.detail)).toEqual(['T1.CNT']);
+    expect(view.levels[0]?.templates[0]?.fills).toEqual([]);
+  });
   it('цикл: коди шаблонів, позначка на шаблонах циклу', () => {
     const view = buildGraphView(world({ cycles: [{ templateIds: [2, 3] }] }));
     const marks = Object.fromEntries((view.levels[1]?.templates ?? []).map((t) => [t.code, t.onCycle]));
