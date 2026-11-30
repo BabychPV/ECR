@@ -60,7 +60,62 @@ public sealed class RowExclusionSingleSourceGuardTests(ITestOutputHelper output)
 
         // Обчислення умов скрипта (where / active when) повз ScriptRowActivity.
         new(@"\bMatchEvaluator\.Evaluate\s*\(", RegexOptions.Compiled),
+
+        // ✎ R3 F2 (AC-15): код запису статусу літералом — рішення «рядок не рахується» зашите повз правило таблиці/провайдер
+        // (регістр значущий: «Running»/«Queued» — стани задач, не коди записів довідника статусу).
+        new(@"""(INACTIVE|RUNNING|NOTRUNNING)""|""LAND_GENERIC_EQUIPSTATUS""", RegexOptions.Compiled),
     ];
+
+    /// <summary>
+    /// ✎ R3 F2 (AC-15): пряма класифікація речень скрипта — лише провайдер і рушій прогону (<c>ScriptRowSelector</c>: розрахунок
+    /// бере ту саму функцію, бо має власне читання рядків); будь-хто інший — обхід провайдера.
+    /// </summary>
+    private static readonly Regex DirectClassify = new(@"\bScriptRowActivity\.Classify\s*\(", RegexOptions.Compiled);
+
+    private static readonly Dictionary<string, string> DirectClassifyAllowed = new(StringComparer.Ordinal)
+    {
+        ["src/Ecr.Application/Calculations/RowExclusion/"] = "провайдер",
+        ["src/Ecr.Calculations/ScriptRowSelector.cs"] = "рушій прогону: та сама функція над рядками зрізу розрахунку",
+    };
+
+    /// <summary>Файли, яким дозволено називати довідник статусу Land кодом (не рішення про рядок).</summary>
+    private static readonly Dictionary<string, string> StatusLiteralAllowed = new(StringComparer.Ordinal)
+    {
+        ["src/Ecr.Application/Registries/Deletion/RegistryDeletionHandler.cs"] = "системні довідники, які не можна видалити (не рішення про рядок)",
+    };
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Пряма_класифікація_скрипта_лише_у_провайдері_й_прогоні()
+    {
+        var root = SolutionRoot();
+        var offenders = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+            if (relative.Contains("/obj/", StringComparison.Ordinal)
+                || relative.Contains("/bin/", StringComparison.Ordinal)
+                || DirectClassifyAllowed.Keys.Any(prefix => relative.StartsWith(prefix, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            var line = 0;
+            foreach (var text in File.ReadLines(file))
+            {
+                line++;
+                if (!IsComment(text) && DirectClassify.IsMatch(text))
+                {
+                    offenders.Add($"{relative}:{line}: {text.Trim()}");
+                }
+            }
+        }
+
+        Assert.True(
+            offenders.Count == 0,
+            "ScriptRowActivity.Classify повз провайдер IRowExclusion:\n" + string.Join("\n", offenders.Order(StringComparer.Ordinal)));
+    }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
@@ -80,11 +135,12 @@ public sealed class RowExclusionSingleSourceGuardTests(ITestOutputHelper output)
                 continue;
             }
 
+            var literalAllowed = StatusLiteralAllowed.ContainsKey(relative);
             var line = 0;
             foreach (var text in File.ReadLines(file))
             {
                 line++;
-                if (!IsComment(text) && Patterns.Any(p => p.IsMatch(text)))
+                if (!IsComment(text) && Patterns.Any(p => p.IsMatch(text) && !(literalAllowed && p == Patterns[^1])))
                 {
                     offenders.Add($"{relative}:{line}: {text.Trim()}");
                 }
@@ -111,8 +167,20 @@ public sealed class RowExclusionSingleSourceGuardTests(ITestOutputHelper output)
     [InlineData("var spec = RowActivityFilterSpec.TryParse(filter)", false)]
     [InlineData("&& RowExclusionRule.IsExcluded(rule.Classify(valueOf)))", false)]
     [InlineData("public sealed record MethodologyRowActivityFilterDto(int MethodologyId, string? RowActivityFilter);", false)]
+    [InlineData("if (status == \"INACTIVE\") continue;", true)]
+    [InlineData("var registry = \"LAND_GENERIC_EQUIPSTATUS\";", true)]
+    [InlineData("if (job.State == \"Running\") continue;", false)]
     public void Шаблони_сторожа_ловлять_обхід_провайдера(string text, bool flagged)
         => Assert.Equal(flagged, Patterns.Any(p => p.IsMatch(text)));
+
+    /// <summary>✎ R3 F2 (AC-15): самоперевірка шаблону прямої класифікації.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [InlineData("var outcome = ScriptRowActivity.Classify(clauses, ColumnText, entryIdText);", true)]
+    [InlineData("var clauses = ScriptRowActivity.ClausesFor(script, tableCode, templateCode);", false)]
+    public void Шаблон_прямої_класифікації_ловить_виклик(string text, bool flagged)
+        => Assert.Equal(flagged, DirectClassify.IsMatch(text));
 
     /// <summary>
     /// ЗВІТ (не падає до F6, DESIGN §10.5 #3): статус, зашитий в умови методологій поза правилом таблиці, — <c>where … Status</c> у
