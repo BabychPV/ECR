@@ -436,11 +436,7 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
         {
             await db.Templates.Where(t => t.Id == source.TemplateId).ExecuteUpdateAsync(x => x
                 .SetProperty(t => t.SingleDocumentPerProject, true).SetProperty(t => t.SourceRecalculateDependents, true)).ConfigureAwait(false);
-            await db.Documents.Where(d => d.Id == consumer.DocumentId)
-                .ExecuteUpdateAsync(x => x.SetProperty(d => d.ProjectId, source.ProjectId)).ConfigureAwait(false);
-            await db.Periods.Where(p => p.ProjectId == consumer.ProjectId
-                                        && !db.Periods.Any(o => o.ProjectId == source.ProjectId && o.PeriodKeyValue == p.PeriodKeyValue))
-                .ExecuteUpdateAsync(x => x.SetProperty(p => p.ProjectId, source.ProjectId)).ConfigureAwait(false);
+            await DependencyGraphTestKit.MoveDocumentAsync(db, consumer.DocumentId, source.ProjectId).ConfigureAwait(false);
         }
 
         string userName;

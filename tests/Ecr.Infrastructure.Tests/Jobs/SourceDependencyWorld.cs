@@ -154,28 +154,7 @@ internal sealed class SourceDependencyWorld(SqlServerFixture sql)
     public static async Task MoveAsync(SqlServerFixture sql, long documentId, int projectId)
     {
         await using var db = sql.CreateContext();
-        var old = await db.Documents.Where(d => d.Id == documentId).Select(d => d.ProjectId).SingleAsync();
-        if (old == projectId)
-        {
-            return;
-        }
-
-        // Документ у чужому проєкті — документ приєднаного шаблону (doc.ProjectTemplate), інакше шаблон періоду взято б із проєкту-цілі.
-        var own = await (
-                from i in db.TableInstances
-                where i.DocumentId == documentId
-                join d in db.TableDefs on i.TableDefId equals d.Id
-                join s in db.SheetDefs on d.SheetDefId equals s.Id
-                join v in db.TemplateVersions on s.TemplateVersionId equals v.Id
-                select new { v.TemplateId, VersionId = v.Id })
-            .FirstAsync();
-        await db.Database.ExecuteSqlAsync(
-            $"INSERT doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId) SELECT {projectId}, {own.TemplateId}, {own.VersionId} WHERE NOT EXISTS (SELECT 1 FROM doc.ProjectTemplate WHERE ProjectId = {projectId} AND TemplateId = {own.TemplateId})");
-        await db.Documents.Where(d => d.Id == documentId).ExecuteUpdateAsync(x => x
-            .SetProperty(d => d.ProjectId, projectId)
-            .SetProperty(d => d.TemplateId, (int?)own.TemplateId));
-        await db.Periods.Where(p => p.ProjectId == old && !db.Periods.Any(o => o.ProjectId == projectId && o.PeriodKeyValue == p.PeriodKeyValue))
-            .ExecuteUpdateAsync(x => x.SetProperty(p => p.ProjectId, projectId));
+        await DependencyGraphTestKit.MoveDocumentAsync(db, documentId, projectId);
     }
 
     private async Task<TestDocument> AttachAsync(int sourceTemplateId, string code, TestDocument consumer)

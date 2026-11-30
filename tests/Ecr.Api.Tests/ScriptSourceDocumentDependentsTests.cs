@@ -194,7 +194,8 @@ public sealed class ScriptSourceDocumentDependentsTests(SqlServerFixture sql)
         string userName;
         await using (var db = builder.CreateContext())
         {
-            userName = await NewUserAsync(db, source.ProjectId).ConfigureAwait(false);
+            await DependencyGraphTestKit.MoveDocumentAsync(db, source.DocumentId, first.ProjectId).ConfigureAwait(false);
+            userName = await NewUserAsync(db, first.ProjectId).ConfigureAwait(false);
         }
 
         return new Scenario(builder, source, sourceInstance, sourceTemplateCode, registryCode, first, userName);
