@@ -26541,6 +26541,70 @@
         ],
         "type": "object"
       },
+      "RowCalculationMethodologyDto": {
+        "description": "✎ R3 F2 (AC-8): a methodology in «counted by / not counted by».",
+        "properties": {
+          "code": {
+            "description": "Its code.",
+            "type": "string"
+          },
+          "methodologyId": {
+            "description": "Methodology.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "`null` — counted; `inactive` / `emptyStatus` — why not.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "methodologyId",
+          "code",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RowCalculationStatusDto": {
+        "description": "✎ R3 F2 (AC-8): calculation status of a row in the current run.",
+        "properties": {
+          "countedBy": {
+            "description": "Methodologies that counted the row.",
+            "items": {
+              "$ref": "#/components/schemas/RowCalculationMethodologyDto"
+            },
+            "type": "array"
+          },
+          "notCountedBy": {
+            "description": "Methodologies that excluded it, with the reason (`inactive` / `emptyStatus`).",
+            "items": {
+              "$ref": "#/components/schemas/RowCalculationMethodologyDto"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "`Calculated`, `NotCalculatedInactive`, `NotCalculatedEmptyStatus`, `Partly`; `null` — no\n        methodology looked at the row (no rule) or the period was not calculated.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statusLabel": {
+            "description": "English label («Calculated», «Not calculated — inactive», …); empty for `null`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "statusLabel",
+          "countedBy",
+          "notCountedBy"
+        ],
+        "type": "object"
+      },
       "RowChangeDto": {
         "description": "Доданий або видалений рядок.",
         "properties": {
@@ -47741,6 +47805,95 @@
         "summary": "Зведення «Calculation results» за рік (CALC-RESULTS.md): місяці, таблиці з лічильниками виходів і «проблем»,\nваріанти фільтрів — без чисел. Право `Calculation.View`.",
         "tags": [
           "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/calculation-row-status": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Period.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance of the row.",
+            "in": "query",
+            "name": "tableInstanceId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Row key.",
+            "in": "query",
+            "name": "rowKey",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowCalculationStatusDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowCalculationStatusDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowCalculationStatusDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Calculation status of one row in the current run. Right `Calculation.View`.",
+        "tags": [
+          "RowCalculationStatus"
         ]
       }
     },
@@ -83148,6 +83301,9 @@
     },
     {
       "name": "RequiredInputs"
+    },
+    {
+      "name": "RowCalculationStatus"
     },
     {
       "name": "RowLocks"

@@ -1,4 +1,4 @@
-// src/Ecr.Application/Documents/CalculationYear/CalculationYearExport.cs
+﻿// src/Ecr.Application/Documents/CalculationYear/CalculationYearExport.cs
 using System.Globalization;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
@@ -127,7 +127,13 @@ public static class CalculationYearWorkbook
     /// <param name="view">Огляд (уже в межах читання замовника).</param>
     /// <param name="spec">Що вивантажити.</param>
     /// <param name="language">Мова підписів (<c>en</c>, <c>ru</c>, <c>kz</c>).</param>
-    public static IReadOnlyList<RegistryWorkbook> Sheets(CalculationYearViewDto view, CalculationYearExportSpec spec, string language)
+    /// <param name="statusLines">
+    /// ✎ R3 F2 (AC-9): stored row outcomes of the year (already within the reader's limits); not <c>null</c> — a third sheet
+    /// «Calculation status», one line per row × month, inactive rows kept.
+    /// </param>
+    public static IReadOnlyList<RegistryWorkbook> Sheets(
+        CalculationYearViewDto view, CalculationYearExportSpec spec, string language,
+        IReadOnlyList<RowStatusYearLine>? statusLines = null)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(spec);
@@ -210,6 +216,64 @@ public static class CalculationYearWorkbook
                 $"{view.Year}-{m.Month:00}", m.PeriodState, m.RunState,
                 m.CalculatedAt?.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)])]);
 
-        return [values, months];
+        return statusLines is null ? [values, months] : [values, months, StatusSheet(view, statusLines, language)];
+    }
+
+    /// <summary>
+    /// ✎ R3 F2 (AC-9, human 29.11 Q2: «show them, but with a status column, so one sees there was no calculation»): one line
+    /// per row × month with «Calculation status», «Counted by», «Not counted by» — the same stored source as the inspector
+    /// and <c>rpt.v_CalculationRowStatus</c>.
+    /// </summary>
+    /// <param name="view">Year view (names of tables and rows the reader sees).</param>
+    /// <param name="lines">Stored outcomes, row × methodology × month.</param>
+    /// <param name="language">Label language.</param>
+    public static RegistryWorkbook StatusSheet(CalculationYearViewDto view, IReadOnlyList<RowStatusYearLine> lines, string language)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        ArgumentNullException.ThrowIfNull(lines);
+        string L(LocalizedText? text) => text?.Get(language) ?? "";
+
+        var tables = view.Tables.Select((table, index) => (table, index))
+            .GroupBy(x => (x.table.TableDefId, x.table.SheetCopyId))
+            .ToDictionary(g => g.Key, g => g.First());
+        var equipment = view.Equipment
+            .Where(e => e.RowKey is not null)
+            .GroupBy(e => (e.Table, e.RowKey!))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var rows = new List<IReadOnlyList<string?>>();
+        foreach (var row in lines.GroupBy(l => (l.TableDefId, l.SheetCopyId, l.RowKey, l.PeriodKey)))
+        {
+            var first = row.First();
+            var known = tables.TryGetValue((first.TableDefId, first.SheetCopyId), out var table);
+            CalculationYearEquipmentDto? eq = null;
+            if (known)
+            {
+                equipment.TryGetValue((table.index, first.RowKey), out eq);
+            }
+
+            var status = Ecr.Domain.Entities.Calculations.RowCalculationStatusRule.Of(row.Select(l => l.Reason));
+            rows.Add([
+                known ? L(table.table.SheetNameL10n) : first.SheetCode,
+                known ? table.table.TableCode + " " + L(table.table.TableNameL10n) : first.TableCode,
+                eq is null ? "" : eq.Name ?? (eq.LabelL10n is null ? "" : L(eq.LabelL10n)),
+                eq?.IdCode ?? "",
+                first.RowKey,
+                $"{first.PeriodKey / 100}-{first.PeriodKey % 100:00}",
+                Ecr.Domain.Entities.Calculations.RowCalculationStatusRule.Label(status),
+                string.Join(", ", row.Where(l => l.Reason == Ecr.Domain.Entities.Calculations.RowCalculationReason.Counted)
+                    .Select(l => l.MethodologyCode).Distinct(StringComparer.Ordinal)),
+                string.Join(", ", row.Where(l => l.Reason != Ecr.Domain.Entities.Calculations.RowCalculationReason.Counted)
+                    .Select(l => l.MethodologyCode + (l.Reason == Ecr.Domain.Entities.Calculations.RowCalculationReason.ExcludedEmptyStatus
+                        ? " (empty status)" : " (inactive)"))
+                    .Distinct(StringComparer.Ordinal)),
+            ]);
+        }
+
+        string[] head = ["Sheet", "Table", "Equipment", "ID code", "Row key", "Month", "Calculation status", "Counted by", "Not counted by"];
+        return new RegistryWorkbook(
+            "Calculation status",
+            [.. head.Select(h => new RegistryWorkbookColumn(h, CellDataType.String))],
+            rows);
     }
 }

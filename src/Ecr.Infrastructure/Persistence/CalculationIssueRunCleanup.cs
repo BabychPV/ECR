@@ -1,10 +1,11 @@
-// src/Ecr.Infrastructure/Persistence/CalculationIssueRunCleanup.cs
+﻿// src/Ecr.Infrastructure/Persistence/CalculationIssueRunCleanup.cs
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
 /// ✎ P-1124: ОДНЕ місце, де проблеми розрахунку (<c>calc.CalculationIssue</c>) ідуть разом зі своїм прогоном.
+/// ✎ R3 F2: так само статуси рядків прогону (<c>calc.CalculationRowStatus</c>, AC-8/AC-9).
 /// </summary>
 /// <remarks>
 /// ⛔ На <c>calc.CalculationRun</c> посилається <c>FK_CIssue_Run</c> (NO ACTION; каскад заборонено ФВ-7.6): кожен шлях, що
@@ -32,6 +33,9 @@ internal static class CalculationIssueRunCleanup
         DELETE i FROM calc.CalculationIssue AS i
          WHERE i.CalculationRunId = @run
            AND EXISTS (SELECT 1 FROM calc.CalculationRun AS ru WHERE ru.Id = @run AND {runCondition});
+        DELETE s FROM calc.CalculationRowStatus AS s
+         WHERE s.CalculationRunId = @run
+           AND EXISTS (SELECT 1 FROM calc.CalculationRun AS ru WHERE ru.Id = @run AND {runCondition});
         """;
 
     /// <summary>Видаляє проблеми цих прогонів (у транзакції викликача, одразу).</summary>
@@ -49,6 +53,12 @@ internal static class CalculationIssueRunCleanup
         {
             total += await db.CalculationIssues
                 .Where(i => chunk.Contains(i.CalculationRunId))
+                .ExecuteDeleteAsync(ct)
+                .ConfigureAwait(false);
+
+            // ✎ R3 F2 (AC-8/AC-9): row statuses of the run share its lifecycle (FK_CRowStatus_Run, NO ACTION); not counted.
+            _ = await db.CalculationRowStatuses
+                .Where(s => chunk.Contains(s.CalculationRunId))
                 .ExecuteDeleteAsync(ct)
                 .ConfigureAwait(false);
         }

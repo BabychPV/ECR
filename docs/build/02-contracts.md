@@ -3731,6 +3731,29 @@ public interface ICalculationTraceReader
 }
 ```
 
+#### `ICalculationRowStatusStore`
+
+✎ R3 row-active-condition F2 (AC-8, AC-9): що прогін зробив з кожним рядком кожної перерахованої таблиці для кожної методології
+(`calc.CalculationRowStatus`: враховано / виключено правилом виключення — статус неактивний / порожній). Пишеться одним
+пакетом (SqlBulkCopy) у транзакції перемикання прогону; рядки неперерахованих таблиць (затверджені аркуші B79, перенесені)
+переходять із витіснених прогонів; живуть і зникають разом із прогоном (`CalculationIssueRunCleanup`). Одне джерело для
+інспектора рядка (`GetRowCalculationStatusHandler`, `GET /api/v1/documents/{id}/calculation-row-status`), колонки
+«Calculation status» експорту огляду року (`ExcelExportJob`) і `rpt.v_CalculationRowStatus`.
+
+```csharp
+public interface ICalculationRowStatusStore
+{
+    public Task<(int Written, int Carried)> WriteAsync(
+        long calculationRunId, IReadOnlyCollection<RowStatusInput> rows, IReadOnlyCollection<long> evaluatedTableInstanceIds,
+        IReadOnlyCollection<long> supersededRunIds, CancellationToken ct);
+
+    public Task<IReadOnlyList<RowStatusRow>> ReadCurrentAsync(
+        long documentId, int periodKey, long? tableInstanceId, string? rowKey, CancellationToken ct);
+
+    public Task<IReadOnlyList<RowStatusYearLine>> ReadYearAsync(long documentId, int year, CancellationToken ct);
+}
+```
+
 #### `IRowActivityFilterSource`
 
 Фільтр активності рядків методології (D-425, «лише Running» для Land): прапорець
@@ -5328,6 +5351,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/calculation-run` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-issues` | `Document.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-steps` | `Calculation.View` | 7 |
+| `GET` | `/api/v1/documents/{id}/calculation-row-status` | `Calculation.View` | 7 |
 | `POST` | `/api/v1/methodologies/{id}/versions/{vid}/publish` | `Calculation.Publish` | 4 |
 | `POST` | `/api/v1/methodologies/{id}/simulate` | `Calculation.View` | 4 |
 | `POST` | `/api/v1/expressions/validate` | `Calculation.View` | 4 |

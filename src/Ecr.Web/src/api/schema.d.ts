@@ -7478,6 +7478,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/calculation-row-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Calculation status of one row in the current run. Right `Calculation.View`. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Period. */
+                    periodKey?: number;
+                    /** @description Table instance of the row. */
+                    tableInstanceId?: number;
+                    /** @description Row key. */
+                    rowKey?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RowCalculationStatusDto"];
+                        "text/json": components["schemas"]["RowCalculationStatusDto"];
+                        "text/plain": components["schemas"]["RowCalculationStatusDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/calculation-run": {
         parameters: {
             query?: never;
@@ -44893,6 +44952,30 @@ export interface components {
             nameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Права ролі. */
             permissions: string[];
+        };
+        /** @description ✎ R3 F2 (AC-8): a methodology in «counted by / not counted by». */
+        RowCalculationMethodologyDto: {
+            /** @description Its code. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Methodology.
+             */
+            methodologyId: number;
+            /** @description `null` — counted; `inactive` / `emptyStatus` — why not. */
+            reason: null | string;
+        };
+        /** @description ✎ R3 F2 (AC-8): calculation status of a row in the current run. */
+        RowCalculationStatusDto: {
+            /** @description Methodologies that counted the row. */
+            countedBy: components["schemas"]["RowCalculationMethodologyDto"][];
+            /** @description Methodologies that excluded it, with the reason (`inactive` / `emptyStatus`). */
+            notCountedBy: components["schemas"]["RowCalculationMethodologyDto"][];
+            /** @description `Calculated`, `NotCalculatedInactive`, `NotCalculatedEmptyStatus`, `Partly`; `null` — no
+             *             methodology looked at the row (no rule) or the period was not calculated. */
+            status: null | string;
+            /** @description English label («Calculated», «Not calculated — inactive», …); empty for `null`. */
+            statusLabel: string;
         };
         /** @description Доданий або видалений рядок. */
         RowChangeDto: {

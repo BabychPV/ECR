@@ -1,4 +1,4 @@
-using Ecr.Application.Documents;
+﻿using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 
@@ -27,7 +27,8 @@ public sealed class ExcelExportJob(
     IExportStore exports,
     IAccessDecisionService access,
     Ecr.Application.Documents.CalculationYear.CalculationYearViewBuilder? calculationYear = null,
-    IRegistryWorkbookWriter? sheetWriter = null)
+    IRegistryWorkbookWriter? sheetWriter = null,
+    ICalculationRowStatusStore? rowStatuses = null)
     : IExcelExportJob
 {
     /// <summary>Код задачі в черзі.</summary>
@@ -108,7 +109,21 @@ public sealed class ExcelExportJob(
 
         var profile = await access.BuildProfileAsync(ownerUserId, ct).ConfigureAwait(false);
         var view = await calculationYear.BuildAsync(profile, task.DocumentId, spec.Year, ct).ConfigureAwait(false);
-        var sheets = Ecr.Application.Documents.CalculationYear.CalculationYearWorkbook.Sheets(view, spec, task.Options.Language);
+
+        // ✎ R3 F2 (AC-9): «Calculation status» of every row the runs looked at (inactive rows kept), from what the runs
+        // stored — within the same read limits as the view (a hidden table is not exported).
+        IReadOnlyList<RowStatusYearLine>? statusLines = null;
+        if (rowStatuses is not null)
+        {
+            statusLines = await rowStatuses.ReadYearAsync(task.DocumentId, spec.Year, ct).ConfigureAwait(false);
+            if (DocumentSheetVisibility.HasRestrictions(profile))
+            {
+                var scope = await access.ReadScopeAsync(profile, task.DocumentId, ct).ConfigureAwait(false);
+                statusLines = [.. statusLines.Where(l => scope.InPeriod(new Ecr.Domain.ValueObjects.PeriodKey(l.PeriodKey)).CanReadTable(l.TableDefId))];
+            }
+        }
+
+        var sheets = Ecr.Application.Documents.CalculationYear.CalculationYearWorkbook.Sheets(view, spec, task.Options.Language, statusLines);
 
         await using var book = await sheetWriter.WriteAsync(sheets, ct).ConfigureAwait(false);
         return await ReadAllBytesAsync(book, ct).ConfigureAwait(false);

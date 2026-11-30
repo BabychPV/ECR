@@ -196,6 +196,36 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("CalculationResult", "calc");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalculationRowStatus", b =>
+                {
+                    b.Property<long>("CalculationRunId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TableInstanceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RowKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("MethodologyId")
+                        .HasColumnType("int");
+
+                    b.Property<long>("DocumentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("PeriodKey")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Reason")
+                        .HasColumnType("tinyint");
+
+                    b.HasKey("CalculationRunId", "TableInstanceId", "RowKey", "MethodologyId")
+                        .HasName("PK_CalculationRowStatus");
+
+                    b.ToTable("CalculationRowStatus", "calc");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalculationRun", b =>
                 {
                     b.Property<long>("Id")
@@ -7297,6 +7327,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_CRes_Unit");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalculationRowStatus", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Calculations.CalculationRun", null)
+                        .WithMany()
+                        .HasForeignKey("CalculationRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_CRowStatus_Run");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Calculations.CalculationRun", b =>

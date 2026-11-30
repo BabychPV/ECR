@@ -3097,6 +3097,52 @@ SELECT i.Id AS IssueId, d.ProjectId, pr.Code AS ProjectCode, i.DocumentId, d.Bus
   JOIN cfg.TableDef          AS td  ON td.Id = i.TableDefId
   LEFT JOIN calc.Methodology AS m   ON m.Id = i.MethodologyId;
 GO
+-- ✎ R3 row-active-condition F2 (AC-9, human 29.11 Q2): «Calculation status» of each row of the current run, from what the
+-- run stored (calc.CalculationRowStatus) — the same source as the row inspector and the results export. Inactive rows are
+-- kept (status «Not calculated — …»); a row no methodology selects (no rule) is not here (rpt.v_CalculationIssue).
+-- Join to a generated table view: _DocumentId = DocumentId AND _PeriodKey = PeriodKey AND _RowId = RowId.
+-- The document's own current run wins over the project run (as in the results readers).
+CREATE OR ALTER VIEW rpt.v_CalculationRowStatus
+AS
+SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS DocumentKey, g.PeriodKey,
+       sd.Code AS SheetCode, td.Code AS TableCode, ti.SheetCopyId, g.TableInstanceId, g.RowKey, r.Id AS RowId,
+       CASE WHEN g.Counted = g.Total THEN N'Calculated'
+            WHEN g.Counted > 0 THEN N'Partly'
+            WHEN g.Inactive = 0 THEN N'Not calculated — empty status'
+            ELSE N'Not calculated — inactive' END AS CalculationStatus,
+       STUFF((SELECT N', ' + m.Code
+                FROM calc.CalculationRowStatus AS x
+                JOIN calc.Methodology AS m ON m.Id = x.MethodologyId
+               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = g.TableInstanceId
+                 AND x.RowKey = g.RowKey AND x.Reason = 0
+               ORDER BY m.Code
+                 FOR XML PATH(''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'') AS CountedBy,
+       STUFF((SELECT N', ' + m.Code + CASE x.Reason WHEN 2 THEN N' (empty status)' ELSE N' (inactive)' END
+                FROM calc.CalculationRowStatus AS x
+                JOIN calc.Methodology AS m ON m.Id = x.MethodologyId
+               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = g.TableInstanceId
+                 AND x.RowKey = g.RowKey AND x.Reason <> 0
+               ORDER BY m.Code
+                 FOR XML PATH(''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'') AS NotCountedBy,
+       g.CalculationRunId
+  FROM (SELECT s.CalculationRunId, run.DocumentId AS RunDocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey,
+               COUNT(*) AS Total,
+               SUM(CASE WHEN s.Reason = 0 THEN 1 ELSE 0 END) AS Counted,
+               SUM(CASE WHEN s.Reason = 1 THEN 1 ELSE 0 END) AS Inactive
+          FROM calc.CalculationRowStatus AS s
+          JOIN calc.CalculationRun       AS run ON run.Id = s.CalculationRunId AND run.Status = N'Current'
+         GROUP BY s.CalculationRunId, run.DocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey) AS g
+  JOIN doc.Document              AS d   ON d.Id = g.DocumentId
+  JOIN doc.Project               AS pr  ON pr.Id = d.ProjectId
+  JOIN doc.TableInstance         AS ti  ON ti.PeriodKey = g.PeriodKey AND ti.Id = g.TableInstanceId
+  JOIN cfg.TableDef              AS td  ON td.Id = ti.TableDefId
+  JOIN cfg.SheetDef              AS sd  ON sd.Id = td.SheetDefId
+  LEFT JOIN doc.TableRow         AS r   ON r.PeriodKey = g.PeriodKey AND r.TableInstanceId = g.TableInstanceId
+                                       AND r.RowKey = g.RowKey AND r.IsDeleted = 0
+ WHERE NOT (g.RunDocumentId IS NULL
+            AND EXISTS (SELECT 1 FROM calc.CalculationRun AS own
+                         WHERE own.Status = N'Current' AND own.DocumentId = g.DocumentId AND own.PeriodKey = g.PeriodKey));
+GO
 
 -- ⛔ Право читання для ОБЛІКОВОГО ЗАПИСУ SSRS — роль бази `rpt_reader`:
 -- SELECT на всю схему `rpt` і нічого більше. Вʼюхи й таблиці `doc`/`cfg`/`wf`/

@@ -1,8 +1,9 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Microsoft.Extensions.DependencyInjection;
@@ -336,6 +337,9 @@ public sealed class CalculationOrchestrator(
         // B66: рядки, відсіяні фільтром активності (D-425), — не «непокриті», але й не мовчки: один підсумок на таблицю.
         profile.RecordInactive(InactiveRowsOf(rowMatches, documentId));
 
+        // ✎ R3 F2 (AC-8/AC-9): what each methodology did with each row — stored with the run (calc.CalculationRowStatus).
+        profile.RecordRowStatuses(RowStatusesOf(rowMatches, documentId));
+
         // AN-69: таблиці, чиї рядки зіставлено з правилами (версія без правил рядків не бачить) - їхні попередні
         // проблеми замінюються навіть тоді, коли поточних немає.
         profile.RecordEvaluatedTables(
@@ -382,7 +386,40 @@ public sealed class CalculationOrchestrator(
         IReadOnlyCollection<string> MatchedKeys,
         IReadOnlyList<string>? AllRowKeys,
         IReadOnlyCollection<string>? ExcludedKeys = null,
-        int? MethodologyId = null);
+        int? MethodologyId = null,
+        IReadOnlyCollection<string>? ExcludedEmptyKeys = null);
+
+    /// <summary>
+    /// ✎ R3 F2 (AC-8/AC-9): per row × methodology outcome of every binding that saw the rows of its table: matched →
+    /// <see cref="RowCalculationReason.Counted"/>, excluded by the row exclusion rule → inactive / empty status. A row a
+    /// methodology does not select (no rule) gets no entry — that is the NoMatchingRule issue, not a status.
+    /// </summary>
+    private static List<RowStatusInput> RowStatusesOf(IEnumerable<RowMatchSummary> summaries, long documentId)
+    {
+        var rows = new List<RowStatusInput>();
+        foreach (var s in summaries)
+        {
+            if (s.AllRowKeys is null || s.MethodologyId is not { } methodology)
+            {
+                continue;
+            }
+
+            foreach (var key in s.MatchedKeys)
+            {
+                rows.Add(new RowStatusInput(documentId, s.TableInstanceId, key, methodology, RowCalculationReason.Counted));
+            }
+
+            var empty = s.ExcludedEmptyKeys ?? [];
+            foreach (var key in s.ExcludedKeys ?? [])
+            {
+                rows.Add(new RowStatusInput(
+                    documentId, s.TableInstanceId, key, methodology,
+                    empty.Contains(key) ? RowCalculationReason.ExcludedEmptyStatus : RowCalculationReason.ExcludedInactive));
+            }
+        }
+
+        return rows;
+    }
 
     /// <summary>
     /// Рядки, яким не підійшло жодне правило жодної прив'язки своєї таблиці (L-4).
@@ -574,7 +611,8 @@ public sealed class CalculationOrchestrator(
 
         IReadOnlyList<string> rowKeys = [.. outcome.Matches.Select(m => m.RowKey)];
         rowMatches.Add(new RowMatchSummary(
-            binding.TableInstanceId, rowKeys, outcome.AllRowKeys, outcome.Excluded, binding.Descriptor.MethodologyId));
+            binding.TableInstanceId, rowKeys, outcome.AllRowKeys, outcome.Excluded, binding.Descriptor.MethodologyId,
+            outcome.ExcludedEmpty));
 
         // 4. Входи ПАКЕТНО: один запит на методологію × період, не N на рядок.
         //    AN-13 D4: зріз і ключі рядків — ті, що вже прочитало зіставлення правил, а не друге читання.

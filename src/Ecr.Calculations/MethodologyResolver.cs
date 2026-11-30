@@ -313,6 +313,7 @@ public sealed class MethodologyResolver(
         var compiled = MethodologyRuleMatcher.Compile(localized.Predicates);
         var matched = new List<RowRuleMatch>();
         var excluded = new List<string>();
+        var excludedEmpty = new List<string>();
 
         // ⛔ D-425: фільтр активності ДО правил. Рядок, статус якого не активний (або порожній), не рахується
         // жодним правилом методології з прапорцем — так само, як у легасі (`R_Land_RuleMatcher`, `RS_Land`).
@@ -332,12 +333,19 @@ public sealed class MethodologyResolver(
                 ? found
                 : new Dictionary<string, string?>(StringComparer.Ordinal);
 
-            if (activity is { HasActivity: true }
-                && RowExclusionRule.IsExcluded(activity.Classify(
+            var rowOutcome = activity is { HasActivity: true }
+                ? activity.Classify(
                     column => values.GetValueOrDefault(
-                        column.ToString(System.Globalization.CultureInfo.InvariantCulture)))))
+                        column.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+                : RowExclusionOutcome.Included;
+            if (RowExclusionRule.IsExcluded(rowOutcome))
             {
                 excluded.Add(rowKey);
+                if (rowOutcome == RowExclusionOutcome.ExcludedEmpty)
+                {
+                    excludedEmpty.Add(rowKey);
+                }
+
                 continue;
             }
 
@@ -362,6 +370,7 @@ public sealed class MethodologyResolver(
         {
             // AN-13 D4: прочитане вже — збирачу входів (CalculationInputBuilder), щоб не читати вдруге.
             Read = new TableSliceRead(tableInstanceId, period, slice, rowIds),
+            ExcludedEmpty = excludedEmpty,
         };
     }
 }
@@ -428,6 +437,12 @@ public sealed record RowMatchOutcome(
 
     /// <summary>Прочитаний зріз (AN-13 D4); <c>null</c> — у версії немає правил, зріз не читався.</summary>
     public TableSliceRead? Read { get; init; }
+
+    /// <summary>
+    /// ✎ R3 F2 (AC-8/AC-9): the part of <see cref="Excluded"/> excluded because the status is EMPTY (the rest — inactive);
+    /// stored per row in <c>calc.CalculationRowStatus</c>. Never <c>null</c>.
+    /// </summary>
+    public IReadOnlyCollection<string> ExcludedEmpty { get; init; } = [];
 }
 
 /// <summary>Рядок і правило, яке його закрило.</summary>

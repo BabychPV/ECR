@@ -1,4 +1,4 @@
-using Ecr.Application.Calculations.RowExclusion;
+﻿using Ecr.Application.Calculations.RowExclusion;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Scripting;
@@ -97,6 +97,7 @@ public sealed class ScriptRowSelector(
 
         var matched = new List<RowRuleMatch>();
         var excluded = new List<string>();
+        var excludedEmpty = new List<string>();
         var empty = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var (rowKey, rowId) in table.RowIds)
@@ -112,6 +113,10 @@ public sealed class ScriptRowSelector(
             else if (RowExclusionRule.IsExcluded(outcome))
             {
                 excluded.Add(rowKey);
+                if (outcome == RowExclusionOutcome.ExcludedEmpty)
+                {
+                    excludedEmpty.Add(rowKey);
+                }
             }
         }
 
@@ -121,6 +126,7 @@ public sealed class ScriptRowSelector(
             excluded)
         {
             Read = new TableSliceRead(tableInstanceId, table.Period, table.Slice, table.RowIds),
+            ExcludedEmpty = excludedEmpty,
         };
     }
 }

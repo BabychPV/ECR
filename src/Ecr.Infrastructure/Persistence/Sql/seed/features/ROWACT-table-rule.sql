@@ -77,3 +77,52 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- ROWACT:table-rule-ui ── кінець секції ──
+
+-- ROWACT:row-calc-status ── ru/kz: R3 F2 — інспектор рядка «counted by / not counted by» і статус розрахунку рядка (AC-8/AC-9); власна порція ──
+-- ⚠ kz — робочий переклад, на звірку термінологу.
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'inspector.rowCalc.title', N'ru', N'Расчёт строки'),
+    (N'inspector.rowCalc.title', N'kz', N'Жолдың есебі'),
+    (N'inspector.rowCalc.status', N'ru', N'Статус расчёта'),
+    (N'inspector.rowCalc.status', N'kz', N'Есептеу мәртебесі'),
+    (N'inspector.rowCalc.countedBy', N'ru', N'Учтена методологиями'),
+    (N'inspector.rowCalc.countedBy', N'kz', N'Әдістемелер ескерді'),
+    (N'inspector.rowCalc.notCountedBy', N'ru', N'Не учтена методологиями'),
+    (N'inspector.rowCalc.notCountedBy', N'kz', N'Әдістемелер ескермеді'),
+    (N'inspector.rowCalc.reasonInactive', N'ru', N'{code} (статус неактивен)'),
+    (N'inspector.rowCalc.reasonInactive', N'kz', N'{code} (мәртебе белсенді емес)'),
+    (N'inspector.rowCalc.reasonEmpty', N'ru', N'{code} (статус пуст)'),
+    (N'inspector.rowCalc.reasonEmpty', N'kz', N'{code} (мәртебе бос)'),
+    (N'inspector.rowCalc.Calculated', N'ru', N'Рассчитана'),
+    (N'inspector.rowCalc.Calculated', N'kz', N'Есептелді'),
+    (N'inspector.rowCalc.NotCalculatedInactive', N'ru', N'Не рассчитана — статус неактивен'),
+    (N'inspector.rowCalc.NotCalculatedInactive', N'kz', N'Есептелмеді — мәртебе белсенді емес'),
+    (N'inspector.rowCalc.NotCalculatedEmptyStatus', N'ru', N'Не рассчитана — статус пуст'),
+    (N'inspector.rowCalc.NotCalculatedEmptyStatus', N'kz', N'Есептелмеді — мәртебе бос'),
+    (N'inspector.rowCalc.Partly', N'ru', N'Частично — учтена не всеми методологиями'),
+    (N'inspector.rowCalc.Partly', N'kz', N'Ішінара — барлық әдістемелер ескермеді')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- ROWACT:row-calc-status ── кінець секції ──
+
+-- ROWACT:row-calc-status ── en ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'inspector.rowCalc.title', N'en', N'Row calculation', 1),
+    (N'inspector.rowCalc.status', N'en', N'Calculation status', 1),
+    (N'inspector.rowCalc.countedBy', N'en', N'Counted by', 1),
+    (N'inspector.rowCalc.notCountedBy', N'en', N'Not counted by', 1),
+    (N'inspector.rowCalc.reasonInactive', N'en', N'{code} (status inactive)', 1),
+    (N'inspector.rowCalc.reasonEmpty', N'en', N'{code} (status empty)', 1),
+    (N'inspector.rowCalc.Calculated', N'en', N'Calculated', 1),
+    (N'inspector.rowCalc.NotCalculatedInactive', N'en', N'Not calculated — inactive', 1),
+    (N'inspector.rowCalc.NotCalculatedEmptyStatus', N'en', N'Not calculated — empty status', 1),
+    (N'inspector.rowCalc.Partly', N'en', N'Partly — not counted by every methodology', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- ROWACT:row-calc-status ── кінець секції ──

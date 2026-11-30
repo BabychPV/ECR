@@ -688,6 +688,29 @@ public sealed class CalculationIssueConfiguration : IEntityTypeConfiguration<Cal
     }
 }
 
+/// <summary>✎ R3 F2 (AC-8, AC-9): <see cref="CalculationRowStatus"/> — row × methodology outcome of a run.</summary>
+public sealed class CalculationRowStatusConfiguration : IEntityTypeConfiguration<CalculationRowStatus>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CalculationRowStatus> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.ToTable("CalculationRowStatus", "calc");
+
+        // Clustered by run: writes append one run, readers (inspector, export, rpt) seek the current run of a document
+        // period and then the instance; carry-over and cleanup go by run as well.
+        builder.HasKey(x => new { x.CalculationRunId, x.TableInstanceId, x.RowKey, x.MethodologyId })
+               .HasName("PK_CalculationRowStatus");
+        builder.Property(x => x.RowKey).HasMaxLength(CalculationRowStatus.MaxRowKeyLength).IsRequired();
+        builder.Property(x => x.Reason).HasConversion<byte>().IsRequired();
+
+        // Lifecycle of calc.CalculationIssue (FK NO ACTION, ФВ-7.6): removed with the run by CalculationIssueRunCleanup.
+        builder.HasOne<CalculationRun>().WithMany().HasForeignKey(x => x.CalculationRunId)
+               .HasConstraintName("FK_CRowStatus_Run");
+    }
+}
+
 /// <summary>✎ C-1 / D-475: конфігурація <see cref="FormulaError"/> — поточний стан помилок формул (без партицій, без FK).</summary>
 public sealed class FormulaErrorConfiguration : IEntityTypeConfiguration<FormulaError>
 {
