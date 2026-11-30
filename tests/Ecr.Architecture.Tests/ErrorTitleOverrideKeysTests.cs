@@ -26,6 +26,9 @@ public sealed partial class ErrorTitleOverrideKeysTests
         // зайнятим записом з іншим SID, і для зайнятого SID він бреше, тож перекриття задумане.
         "err.ECR-USR-0409.windowsSidMismatch.title",
         "err.ECR-USR-0409.windowsSidTaken.title",
+        // land-doc-delete-closed-period AC-0: загальний err.ECR-DOC-0409 — «The document is submitted»; для видалення документа з
+        // даними закритого періоду він бреше, тож перекриття задумане.
+        "err.ECR-DOC-0409.deleteClosedPeriod.title",
     ];
 
     [Fact]
