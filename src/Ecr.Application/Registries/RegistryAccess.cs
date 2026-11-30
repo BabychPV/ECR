@@ -260,7 +260,8 @@ public static class RegistryAccess
         if (PermissionCheck.IsGranted(profile, permission))
         {
             // ✎ access-med AC-1: адміністратор усього обходить заборону довідника — слід (резолвер лише коли такі заборони є).
-            if (profile.AdministersAll
+            // (заборони є в оголошених, а чинних немає — це й є адміністратор усього; сам обхід підтверджує NoteBypassedDeny)
+            if (profile.Denies.Count == 0
                 && profile.DeclaredDenies.Any(k => k.StartsWith(KeyPrefix, StringComparison.Ordinal))
                 && await resolveRegistryDefId(ct).ConfigureAwait(false) is { } bypassedId)
             {
