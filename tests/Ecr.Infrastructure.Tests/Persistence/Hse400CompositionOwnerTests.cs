@@ -260,15 +260,8 @@ public sealed class Hse400CompositionOwnerTests(SqlServerFixture sql)
         return rows;
     }
 
-    private static Hse400CompositionSnapshotLoader Loader(Scene s, EcrDbContext db, ICalculationResultStore results)
-        => new(
-            Substitute.For<IRegistrySnapshotLoader>(),
-            db,
-            results,
-            enabled: true,
-            registryCode: "P1_UNUSED",
-            templateCode: s.TemplateCode,
-            cache: null);
+    private static Hse400CompositionReader Loader(Scene s, EcrDbContext db, ICalculationResultStore results)
+        => new(db, results, s.TemplateCode, cache: null);
 
     private static ICalculationResultStore EmptyResults()
     {

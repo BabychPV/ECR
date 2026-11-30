@@ -182,8 +182,8 @@ public sealed partial class SourceImpactCascadeParityTests
     public async Task Кілька_споживачів_і_звязок_кожен_за_своїм_правилом()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
-        var (secondRegistryId, secondCode) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
+        var (secondRegistryId, secondCode) = world.Link();
         var source = await YearlySourceAsync();
         var a = await world.DocumentAsync([1, 2, 3], code);
         var b = await world.DocumentAsync([1, 2, 3], code);
@@ -221,7 +221,7 @@ public sealed partial class SourceImpactCascadeParityTests
                     source.DocumentId, sheetDefId, YearKey, cascadeMonths: null, new ApprovedRecalculationOverride(9, "акт"), CancellationToken.None);
         }
 
-        var parent = Assert.Single(await RowsAsync($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-"));
+        var parent = Assert.Single(await RowsAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-"));
         Assert.DoesNotContain("-m", parent.TargetKey!.Split("-y")[1], StringComparison.Ordinal);
         await using (var host = NewHost())
         {

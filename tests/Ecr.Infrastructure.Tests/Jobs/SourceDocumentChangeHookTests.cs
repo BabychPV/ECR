@@ -41,7 +41,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     public async Task Правка_джерела_ставить_задачу_місяця_лише_за_Any(DocumentSourceState state, int expected)
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId, state);
 
@@ -67,7 +67,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     public async Task Біт_перераховувати_вимкнено_нічого_не_ставиться()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
         await world.SetRecalculateDependentsAsync(bindingId, false);
@@ -82,7 +82,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     public async Task Документ_іншого_шаблону_нічого_не_ставить()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var stranger = await world.DocumentAsync([Month]);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
@@ -103,7 +103,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     public async Task Пʼятдесят_правок_місяця_дають_одну_задачу_і_один_перерахунок_споживача()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var consumer = await world.DocumentAsync([9, Month, 11], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
@@ -135,7 +135,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     public async Task Ланка_на_стелі_нічого_не_ставить()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
@@ -222,7 +222,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     public async Task Правка_джерела_ставить_власний_перерахунок_місяця_а_чужого_шаблону_нічого(bool isSource)
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var stranger = await world.DocumentAsync([Month]);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
@@ -254,7 +254,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     public async Task Правка_джерела_за_вимкненим_бітом_чи_ApprovedOnly_нічого_не_ставить(DocumentSourceState state, bool bit)
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId, state);
         await world.SetRecalculateDependentsAsync(bindingId, bit);
@@ -270,7 +270,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     public async Task Правка_затвердженого_місяця_джерела_не_ставить_власного_перерахунку()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         await world.BindingAsync(source.TemplateId, registryId);
         await world.SetSheetAsync(source, Month, DocumentStatus.Approved);
@@ -292,7 +292,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     public async Task Пʼятдесят_правок_джерела_дають_один_власний_перерахунок_і_один_перерахунок_споживача()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var consumer = await world.DocumentAsync([9, Month, 11], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
@@ -331,7 +331,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     public async Task Успіх_перерахунку_джерела_не_ставить_власного_перерахунку_знову()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
@@ -383,7 +383,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     public async Task Перекриття_адміністратора_доходить_від_задачі_зв_язки_до_перерахунку_споживача_на_окремій_цілі()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var consumer = await world.DocumentAsync([9, Month, 11], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
@@ -440,11 +440,11 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
             new JobQueueSignal());
 
     private static string TargetKey(int bindingId, int? month)
-        => $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(bindingId, SourceDependencyWorld.Year, month)}";
+        => $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(bindingId, SourceDependencyWorld.Year, month, SourceDependencyWorld.ProjectOf(bindingId))}";
 
     private async Task<List<JobProgress>> ParentRowsAsync(int bindingId)
     {
-        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-";
+        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-";
         await using var db = Sql.CreateContext();
         return await db.JobProgresses.AsNoTracking().Where(p => p.TargetKey!.StartsWith(prefix)).ToListAsync();
     }

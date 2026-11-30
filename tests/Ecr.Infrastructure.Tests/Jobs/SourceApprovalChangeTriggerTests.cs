@@ -250,11 +250,11 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
             new JobQueueSignal());
 
     private static string TargetKey(int bindingId, int? month)
-        => $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(bindingId, SourceDependencyWorld.Year, month)}";
+        => $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(bindingId, SourceDependencyWorld.Year, month, SourceDependencyWorld.ProjectOf(bindingId))}";
 
     private async Task<List<JobProgress>> RowsAsync(int bindingId)
     {
-        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-";
+        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-";
         await using var db = Sql.CreateContext();
         return await db.JobProgresses.AsNoTracking().Where(p => p.TargetKey!.StartsWith(prefix)).ToListAsync();
     }
@@ -262,7 +262,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
     private async Task<(TestDocument Source, int BindingId)> ArrangeAsync(DocumentSourceState state)
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         return (source, await world.BindingAsync(source.TemplateId, registryId, state));
     }

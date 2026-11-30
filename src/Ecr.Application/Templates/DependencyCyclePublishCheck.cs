@@ -16,12 +16,11 @@ public static class DependencyCyclePublishCheck
 
     /// <summary>
     /// B179 L3: «що, якби» — поточний граф без ребер формул цього шаблону плюс ребра нової версії; новий цикл через шаблон —
-    /// відмова <c>ECR-TMPL-0422</c> з шляхом кодами (шаблони й довідники за порядком).
+    /// відмова <c>ECR-TMPL-0422</c> з шляхом кодами.
     /// </summary>
     /// <remarks>
-    /// ⚠ Граф не будується для шаблону, що не наповнює жодного довідника (єдине вихідне ребро шаблону — зв'язка джерела):
-    /// для майже всіх публікацій це один запит. Довідники нової версії — ребра виду 2 щойно видобутих залежностей: за
-    /// кодом (<c>RowKey</c>, RT-21) і за Lookup-колонкою (<c>REGFIELD([Lookup],…)</c>).
+    /// ⚠ Граф не будується для версії, що не читає жодного документа напряму: вхідне ребро шаблону, яке може замкнути цикл, —
+    /// лише <c>DOCVALUE</c> (довідник шаблон не наповнює, тож читання довідників циклу не замикають).
     /// </remarks>
     /// <param name="dependencyGraph">Граф; <c>null</c> — збирання без графа (перевірки немає).</param>
     /// <param name="version">Версія зі структурою.</param>
@@ -40,37 +39,13 @@ public static class DependencyCyclePublishCheck
             .Select(d => d.SourceTemplateId!.Value)
             .Distinct()
             .ToList();
-        if (dependencyGraph is null
-            || (sources.Count == 0 && !await dependencyGraph.FillsRegistryAsync(version.TemplateId, ct).ConfigureAwait(false)))
+        if (dependencyGraph is null || sources.Count == 0)
         {
             return;
         }
 
         var graph = await dependencyGraph.GetAsync(ct).ConfigureAwait(false);
-        var registryByCode = graph.Nodes
-            .Where(n => n.Ref.Kind == DependencyNodeKind.Registry)
-            .GroupBy(n => n.Code, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Min(n => n.Ref.Id), StringComparer.OrdinalIgnoreCase);
-        var lookupRegistry = PublishChecks.LiveTables(version.Sheets)
-            .SelectMany(t => t.Columns)
-            .Where(c => c.LookupRegistryDefId is not null)
-            .ToDictionary(c => c.Id, c => c.LookupRegistryDefId!.Value);
-
-        var reads = new HashSet<int>();
-        foreach (var dependency in dependencies.Where(d => d.DependsOnKind == DependencyExtractor.KindRegistry))
-        {
-            // Довідник без вузла в графі нічим не наповнюється й нічого не читає — цикл через нього неможливий.
-            if (dependency.TableDefId is null && dependency.RowKey is { } code && registryByCode.TryGetValue(code, out var byCode))
-            {
-                reads.Add(byCode);
-            }
-            else if (dependency.ColumnDefId is { } column && lookupRegistry.TryGetValue(column, out var byLookup))
-            {
-                reads.Add(byLookup);
-            }
-        }
-
-        if (DependencyCycleCheck.ForTemplatePublish(graph, version.TemplateId, reads, sources) is not { } cycle)
+        if (DependencyCycleCheck.ForTemplatePublish(graph, version.TemplateId, sources) is not { } cycle)
         {
             return;
         }

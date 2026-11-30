@@ -39,16 +39,10 @@ public static class DependencyGraphAssembler
         static DependencyNodeRef R(int id) => new(DependencyNodeKind.Registry, id);
         static DependencyNodeRef M(int id) => new(DependencyNodeKind.Methodology, id);
 
-        var monthOwned = new Dictionary<(int Registry, int Template), bool>();
-        var ownedByVersion = new Dictionary<(int Registry, int Template, int Version), bool>();
         foreach (var read in inputs.TemplateReads)
         {
             Add(R(read.RegistryDefId), T(read.TemplateId), DependencyEdgeKind.TemplateFormula, read.Scope,
                 new DependencyEvidence(read.Source, read.FormulaDefId, read.TemplateVersionId, read.Detail));
-            var key = (read.RegistryDefId, read.TemplateId);
-            monthOwned[key] = monthOwned.GetValueOrDefault(key, true) && read.MonthOwned;
-            var byVersion = (read.RegistryDefId, read.TemplateId, read.TemplateVersionId);
-            ownedByVersion[byVersion] = ownedByVersion.GetValueOrDefault(byVersion, true) && read.MonthOwned;
         }
 
         foreach (var read in inputs.MethodologyReads)
@@ -95,7 +89,7 @@ public static class DependencyGraphAssembler
         }
 
         var dependencies = Collapse(
-            inputs, edges.ToDictionary(e => e.Key, e => e.Value.Scope), monthOwned, ownedByVersion, directOwned, directByVersion);
+            edges.ToDictionary(e => e.Key, e => e.Value.Scope), directOwned, directByVersion);
 
         var templateIds = edges.Keys
             .SelectMany(k => new[] { k.From, k.To })
@@ -127,30 +121,19 @@ public static class DependencyGraphAssembler
     }
 
     private static List<TemplateDependency> Collapse(
-        DependencyGraphInputs inputs,
         Dictionary<(DependencyNodeRef From, DependencyNodeRef To, DependencyEdgeKind Kind), PeriodScope> edges,
-        Dictionary<(int Registry, int Template), bool> monthOwned,
-        Dictionary<(int Registry, int Template, int Version), bool> ownedByVersion,
         Dictionary<(int Source, int Template), bool> directOwned,
         Dictionary<(int Source, int Template, int Version), bool> directByVersion)
     {
-        var ruleNext = inputs.RuleReads.ToLookup(r => r.ReadRegistryDefId, r => r.RuleRegistryDefId);
-        var templateReaders = edges
-            .Where(e => e.Key.Kind == DependencyEdgeKind.TemplateFormula)
-            .ToLookup(e => e.Key.From.Id, e => (Template: e.Key.To.Id, Scope: e.Value));
-        var methodologyReaders = edges
-            .Where(e => e.Key.Kind == DependencyEdgeKind.Methodology)
-            .ToLookup(e => e.Key.From.Id, e => (Methodology: e.Key.To.Id, Scope: e.Value));
         var resultReaders = edges
             .Where(e => e.Key.Kind == DependencyEdgeKind.MethodologyResult)
             .ToLookup(e => e.Key.From.Id, e => e.Key.To.Id);
         var writes = edges
             .Where(e => e.Key.Kind == DependencyEdgeKind.WritesInto)
             .ToLookup(e => e.Key.From.Id, e => e.Key.To.Id);
-        var registryVersions = ownedByVersion.ToLookup(p => (p.Key.Registry, p.Key.Template), p => (p.Key.Version, p.Value));
         var directVersions = directByVersion.ToLookup(p => (p.Key.Source, p.Key.Template), p => (p.Key.Version, p.Value));
 
-        // ✎ hse400-direct-ref P2 (AC-7): зв'язки (до P4, кожна окремо) і пряме посилання — ребра поряд.
+        // ✎ P4: одне ребро на пару «джерело × споживач» — документ не потрапляє у вплив двічі.
         var result = new Dictionary<(int Source, int Consumer), Accumulator>();
         Accumulator Of(int source, int consumer)
         {
@@ -183,8 +166,7 @@ public static class DependencyGraphAssembler
                     scope,
                     formula,
                     formula && directOwned.GetValueOrDefault((source, template)),
-                    formula ? directVersions[(source, template)] : null,
-                    poisoned: false);
+                    formula ? directVersions[(source, template)] : null);
             }
         }
 
@@ -201,21 +183,18 @@ public static class DependencyGraphAssembler
         private bool viaFormula;
         private bool viaMethodology;
         private bool monthOwned = true;
-        private bool poisoned;
 
         /// <summary>Внесок одного читання.</summary>
         /// <param name="effective">Обсяг читання.</param>
         /// <param name="formula">Формула шаблону (інакше — методологія, що пише в шаблон).</param>
         /// <param name="owned">Читання — комірка періоду-власника місяця (PERF-06b).</param>
         /// <param name="byVersion">Версії шаблону-споживача з ознакою «кожне читання версії — у власника» (формули).</param>
-        /// <param name="poisoned">Формула читає похідний довідник — звуження по версіях не діє (як доти: порожній перелік).</param>
-        public void Add(PeriodScope effective, bool formula, bool owned, IEnumerable<(int Version, bool Owned)>? byVersion, bool poisoned)
+        public void Add(PeriodScope effective, bool formula, bool owned, IEnumerable<(int Version, bool Owned)>? byVersion)
         {
             scope = scope is { } s ? s.Join(effective) : effective;
             viaFormula |= formula;
             viaMethodology |= !formula;
             monthOwned &= owned;
-            this.poisoned |= poisoned;
             if (!formula)
             {
                 // ✎ W15z M1: обсяг методологій — окремо від формул.
@@ -239,7 +218,7 @@ public static class DependencyGraphAssembler
                 viaFormula,
                 viaMethodology,
                 monthOwned,
-                !viaFormula ? null : poisoned ? [] : [.. versions.Where(v => v.Value).Select(v => v.Key).Order()],
+                !viaFormula ? null : [.. versions.Where(v => v.Value).Select(v => v.Key).Order()],
                 methodologyScope,
                 Direct: true);
     }

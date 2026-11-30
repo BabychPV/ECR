@@ -253,7 +253,7 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
         var (jobs, _) = await StandbyAsync();
 
         await RunSourceEditAsync(w, jobs, monthEdit: true, runParents: false);
-        var parents = await KeysAsync($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{w.BindingId}-");
+        var parents = await KeysAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{w.BindingId}-");
         Assert.Single(parents);
 
         Assert.True(await PendingAsync(w, 9));
@@ -288,8 +288,8 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
         var (jobs, _) = await StandbyAsync();
 
         await RunSourceEditAsync(w, jobs, monthEdit: true, runParents: false);
-        var parents = await KeysAsync($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{w.BindingId}-");
-        Assert.Equal($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{w.BindingId}-y{SourceDependencyWorld.Year}-m10", Assert.Single(parents)[..^33]);
+        var parents = await KeysAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{w.BindingId}-");
+        Assert.Equal($"{nameof(IRegistryImpactRecalculationJob)}~src-t{w.BindingId}-y{SourceDependencyWorld.Year}-m10", Assert.Single(parents)[..^33]);
 
         foreach (var month in new[] { 1, 9, 10, 11 })
         {
@@ -595,7 +595,7 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
 
     private async Task RunParentsAsync(World w, QuartzJobScheduler jobs)
     {
-        foreach (var parent in await KeysAsync($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{w.BindingId}-"))
+        foreach (var parent in await KeysAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{w.BindingId}-"))
         {
             var payload = (await quartz!.GetJobDetail(new JobKey(parent)))!.JobDataMap.GetString(QuartzJobScheduler.PayloadKey);
             await using var db = Context();
@@ -621,7 +621,7 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
     private async Task<World> ArrangeAsync(bool misplaced, int? skipMonth = null, bool oldVersion = false)
     {
         var world = new SourceDependencyWorld(sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
 
         var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: YearKey, monthColumns: 12);
         var builder = new TestDocumentBuilder(sql.ConnectionString);

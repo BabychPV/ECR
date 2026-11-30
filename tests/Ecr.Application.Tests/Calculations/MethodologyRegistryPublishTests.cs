@@ -537,21 +537,23 @@ public sealed class MethodologyRegistryPublishTests
     // ─────────────── MS x B179: цикл залежностей документів при публікації формульної версії ───────────────
 
     /// <summary>
-    /// Шаблон 10 наповнює довідник 100 (зв'язок джерела); методологія <see cref="OwnerId"/> читає довідник 100 і пише в
-    /// шаблон <paramref name="writesInto"/>: якщо це 10 - цикл 10 - довідник - методологія - 10.
+    /// Методологія <see cref="OwnerId"/> читає документ шаблону 10 (DOCVALUE) і пише в шаблон
+    /// <paramref name="writesInto"/>: якщо це 10 - цикл 10 - методологія - 10.
     /// </summary>
     private static DependencyGraphSnapshot CycleGraph(int writesInto)
         => DependencyGraphAssembler.Assemble(new DependencyGraphInputs(
             "r",
             new Dictionary<int, string> { [10] = "HSE400", [30] = "REPORT" },
-            new Dictionary<int, string> { [100] = "COMPOSITION" },
+            new Dictionary<int, string>(),
             new Dictionary<int, string> { [OwnerId] = "HSE301" },
-            [new SourceBindingRow(1, 10, 100, DocumentSourceState.Any)],
             [],
-            [new MethodologyScopedRead(OwnerId, VersionId, 100, "M", PeriodScope.Year)],
+            [],
             [new MethodologyTemplateWrite(OwnerId, writesInto, 900, "t")],
             [],
-            []));
+            [])
+        {
+            MethodologyDocumentReads = [new MethodologyDocumentRead(OwnerId, VersionId, 10, "M", PeriodScope.Year)],
+        });
 
     /// <summary>Граф: перший виклик <c>GetFreshAsync</c> - «до зміни», далі - «після» (усередині транзакції публікації).</summary>
     private static IDependencyGraphProvider GraphProvider(DependencyGraphSnapshot before, DependencyGraphSnapshot after)
