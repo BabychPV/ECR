@@ -531,6 +531,14 @@ function Invoke-DirectRefApply {
     $state = [pscustomobject]@{ TemplateCode = $Plan.TemplateCode; SourceTemplate = $Plan.SourceTemplate; FromVersionId = [int]$Plan.Current.id; FromVersion = [string]$Plan.Current.version; ToVersionId = $null; ToVersion = $null
         Documents = @($Plan.LandDocuments | ForEach-Object { [pscustomobject]@{ id = [int]$_.id; projectId = [int]$_.projectId } }); Methodologies = @() }
     $formulas = @($Plan.Formulas); $scripts = @($Plan.Scripts)
+    if ($formulas.Count -eq 0 -and @($Plan.Behind).Count -gt 0) {
+        # the converted version is already published (stopped run, or Apply after Rollback): the way back is the version the documents are on
+        $from = @($Plan.Behind | ForEach-Object { [string]$_.templateVersion } | Sort-Object -Unique)
+        $fromVersion = @($Plan.Versions | Where-Object { [string]$_.version -eq $from[0] })
+        if ($from.Count -ne 1 -or $fromVersion.Count -ne 1) { throw "documents behind $($Plan.Current.version) are on $($from -join ', '): one version is needed as the way back. Nothing is written." }
+        $state.FromVersionId = [int]$fromVersion[0].id; $state.FromVersion = $from[0]
+        $state.ToVersionId = [int]$Plan.Current.id; $state.ToVersion = [string]$Plan.Current.version
+    }
     if ($null -ne $PriorState) {
         # an interrupted run is continued: what it has published stays in the state, otherwise the way back would be lost
         $state.Methodologies = @($PriorState.Methodologies | Where-Object { $null -ne $_ })
@@ -568,7 +576,7 @@ function Invoke-DirectRefApply {
     if ($AsPublisher) { & $AsPublisher }
     foreach ($d in $drafts) {
         Publish-DirectRefMethodology -MethodologyId $d.MethodologyId -Code $d.Code -DraftId $d.ToVersionId -EffectiveFrom $d.EffectiveFrom -Reason $Reason
-        $state.Methodologies = @($state.Methodologies) + $d
+        $state.Methodologies = @($state.Methodologies | Where-Object { [int]$_.MethodologyId -ne [int]$d.MethodologyId }) + $d
         if ($OnState) { & $OnState $state }
     }
     if ($null -ne $draft) {

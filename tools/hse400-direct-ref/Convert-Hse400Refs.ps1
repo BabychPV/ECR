@@ -87,5 +87,5 @@ $stateFile = Join-Path $OutDir 'apply-state.json'
 $prior = if (Test-Path -LiteralPath $stateFile -PathType Leaf) { [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json } else { $null }
 $state = Invoke-DirectRefApply -Plan $plan -NewVersion $NewVersion -AsPublisher { Connect-Publisher } -AsAuthor { Connect-Author } -PriorState $prior -OnState { param($s) Save-Json 'apply-state.json' $s }
 if ($isWork) { Save-Json 'apply-state.json' $state }   # an empty second Apply must not overwrite the way back
-Write-Host "Apply done. State for the rollback: $stateFile"
+if ($isWork) { Write-Host "Apply done. State for the rollback: $stateFile" } else { Write-Host 'Apply done: nothing was written; the state of the earlier Apply stays the way back.' }
 exit 0

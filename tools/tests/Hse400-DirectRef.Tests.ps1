@@ -325,6 +325,29 @@ Describe 'hse400-direct-ref: Preview / Apply / Rollback over the product API' {
         $v8 = $Srv.MVersions | Where-Object { $_.versionNumber -eq 'V8' }
         if ($v8.status -ne 'Published' -or $v8.effectiveFrom -ne '2024-01-08' -or $Srv.Scripts[$v8.id] -notmatch 'COMPOSITION') { throw 'old script is not in force' }
     }
+    It 'Apply after Rollback: the published v25 is taken again, its state is a way back to v24 - without and with the state of the first Apply' {
+        foreach ($withPrior in $false, $true) {
+            $script:Srv = New-Server
+            $first = New-Json (Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0')
+            $null = Invoke-DirectRefRollback -State $first
+            $prior = $null; if ($withPrior) { $prior = $first }
+            $again = New-Json (Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.23.0' -PriorState $prior)
+            if (@($Srv.Versions | Where-Object { $_.version -eq '1.0.23.0' }).Count -ne 0) { throw 'a second template version was made' }
+            if (($Srv.Docs | Where-Object { $_.id -eq 96 }).templateVersion -ne '1.0.22.0') { throw 'document not on v25' }
+            if ([int]$again.FromVersionId -ne 24 -or [int]$again.ToVersionId -ne 25 -or @($again.Methodologies).Count -ne 1) { throw "state: $($again | ConvertTo-Json -Compress -Depth 4)" }
+            $null = Invoke-DirectRefRollback -State $again
+            if (($Srv.Docs | Where-Object { $_.id -eq 96 }).templateVersion -ne '1.0.21.0') { throw 'document not back' }
+        }
+    }
+    It 'STOP: documents behind the converted version on two versions have no single way back - nothing is written' {
+        $script:Srv = New-Server
+        $null = Invoke-DirectRefApply -Plan (New-DirectRefPlan @P) -NewVersion '1.0.22.0'
+        $plan = New-DirectRefPlan @P
+        $plan.Behind = @([pscustomobject]@{ id = 96; projectId = 1; templateVersion = '1.0.21.0' }, [pscustomobject]@{ id = 97; projectId = 2; templateVersion = '1.0.20.0' })
+        $Srv.Writes.Clear()
+        $msg = $null; try { $null = Invoke-DirectRefApply -Plan $plan -NewVersion '1.0.23.0' } catch { $msg = $_.Exception.Message }
+        if ($null -eq $msg -or $msg -notmatch 'way back' -or $Srv.Writes.Count -ne 0) { throw "went on: '$msg'" }
+    }
     It 'Rollback STOP: v24 is not published any more, or the binding row is gone' {
         foreach ($break in { ($Srv.Versions | Where-Object { $_.id -eq 24 }).status = 'Deprecated' }, { $Srv.Bindings = @() }) {
             $script:Srv = New-Server

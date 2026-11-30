@@ -21,6 +21,35 @@
 Потрібні два облікові записи: автор (`Template.Edit`, `Template.Publish` — публікатором, `Calculation.EditFormula`, керування проєктом) і публікатор
 (`Calculation.Publish`, `Template.Publish`): публікатор версії методології — не її автор. Паролі — `PSCredential` викликача або змінні середовища.
 
+## План вікна (коротко)
+
+Часи — з репетиції 30.11 на копії live (492 формули, 5 скриптів, документи Land 96/100/101/102).
+
+| Крок | Команда | Далі лише якщо |
+|---|---|---|
+| 0 Передумови | бекап; P1+P2 розгорнуто; document-move W-2…W-5 (tools/document-move) зроблено; черга порожня; вікно оголошено: правок HSE400 і Land немає | `itg.JobProgress` Queued/Running = 0 і `itg.PendingDelayedJob` = 0 |
+| 1 До | `Parity-DirectRef.ps1 -Mode Capture -Database <база> -Documents 96,100 -OutDir <dir>\before` | усі набори непорожні (`results`, `cells`) |
+| 2 Preview (~4 хв) | `Convert-Hse400Refs.ps1 -BaseUrl <url> -Credential $author -OutDir <dir>\conv -ExpectFromVersion 1.0.21.0` | код виходу 0: 492 формули, 5 скриптів, 0 відмов |
+| 3 Apply (~30 хв: ~25 хв чернетка по ~2,5–3 с на формулу, далі публікація й перенос) | те саме + `-Mode Apply -PublisherCredential $publisher -Database <база> -ConfirmStand <host:port>/<база>` (live ще `-AllowLive`) | `Apply done`; воркер працює (перенос — фонова задача) |
+| 4 Перевірка | дочекатись порожньої черги (перенос сам ставить перерахунок залежних відкритих місяців); `Capture` → `after`; `Compare -Before … -After …` | `PARITY: 0 differences`; рядки `approved …: 0`; у звіті Capture: нова версія — `composition 0, DOCVALUE 492` |
+| 5 Відкат (за потреби) | `-Mode RollbackPreview`, далі `-Mode Rollback -StateFile <dir>\conv\apply-state.json` + ті самі параметри запису; потім крок 4 | документи на v24, скрипти — старий текст новою версією, `PARITY: 0 differences` |
+
+Переривання Apply: запустити ще раз з тим самим `-OutDir`; повний повторний Apply — `Nothing to convert: 0 writes`. Якщо обірвано ДО публікації шаблону, чернетку з новим
+номером видалити (або інший `-NewVersion`), чернетки методологій — розібрати: без цього Preview відмовить.
+
+## Лічильник посилань (AC-11)
+
+```sql
+SELECT v.Status, COUNT(*) FROM cfg.FormulaDef f JOIN cfg.TableDef t ON t.Id = f.TableDefId JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
+JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
+WHERE f.IsDeleted = 0 AND f.Expression LIKE '%LAND[_]HSE400[_]COMPOSITION%' GROUP BY v.Status;   -- 0 Draft, 1 Published, 2 Deprecated
+SELECT v.Status, COUNT(*) FROM calc.MethodologyVersion v WHERE v.ScriptText LIKE '%LAND[_]HSE400[_]COMPOSITION%' GROUP BY v.Status;
+```
+
+Після Apply старі тексти лишаються в не чинних версіях (репетиція: 1 915 у 14 опублікованих v2…v24 і 41 у чернетці 1.1.1.9999; 25 версій скриптів, з них чинних 0).
+Вони не рахуються: версію документа дає `doc.ProjectTemplateVersion` (один крок — v25), формули обчислює лише `RecalculationService` за цією версією; `Reporting`,
+архів, `calc.SubmissionSnapshot` і порівняння версій обчислювача не мають (читають збережені значення). Рішення (DESIGN AC-11): v2…v24 вивести з обігу після вікна
+(v24 — лише коли відкат більше не потрібен); лічильник «0 посилань» — за статусами Draft і Published.
 ## Відмови (нічого не записано)
 
 | Код | Коли |
@@ -45,7 +74,7 @@
 | Методології: старий текст новою версією, дата чинності «чинна + 1 день» | у силі саме наша версія; старі версії методологій (їх Apply не чіпає); публікатор |
 | Документи: `migrate-version` на v24 (Safe) | v24 — `Published` (не виводити з обігу до P4); сухий прогін без втрат і зачеплених погоджених аркушів |
 | Числа після відкату | рядок `HSE400_LAND_COMPOSITION` з `readFromDocument`, довідник складу й підміна — до P4; перерахунок лише відкритих періодів, без Reopen |
-| v25 і нові версії методологій | лишаються опублікованими й не використовуються; повторний перехід — новий номер (`-NewVersion`) |
+| v25 і нові версії методологій | лишаються опублікованими й не використовуються; повторний `-Mode Apply` (з новим `-OutDir`) бере ту саму v25 і лише знову переводить скрипти й документи (репетиція: ~3 хв, паритет 0) |
 
 ## Не робиться тут
 
