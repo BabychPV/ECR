@@ -185,12 +185,16 @@ public sealed class SetTemplateDocumentPolicyHandler(
                 before = template.SingleDocumentPerProject;
                 windowBefore = template.YearEditWindow;
                 limitBefore = template.MaxDocumentsPerProject ?? (before ? 1 : null);
-                single = limit.IsNumber ? limit.Max == 1 : limit.Single;
+                single = limit.Keep ? before : limit.IsNumber ? limit.Max == 1 : limit.Single;
 
                 // ✎ P-1129-ACCESS (3b, AC-7): ліміт (його читає правило створення) іде в ногу з перемикачем — лише коли перемикач
                 // ЗМІНЕНО: збереження самого вікна року (single = false) не стирає ліміту 3 (HSE401).
                 // ✎ Порція 4: ліміт числом задає обидва (булеве — похідне).
-                if (limit.IsNumber)
+                if (limit.Keep)
+                {
+                    // ✎ access-med AC-5: ліміт не чіпаємо.
+                }
+                else if (limit.IsNumber)
                 {
                     template.SetMaxDocumentsPerProject(limit.Max);
                 }
@@ -333,7 +337,8 @@ public sealed class SetTemplateDocumentPolicyHandler(
 /// <param name="IsNumber"><c>true</c> — задано числом (<paramref name="Max"/>).</param>
 /// <param name="Max">Ліміт; <c>null</c> — без ліміту.</param>
 /// <param name="Single">Старий перемикач; діє, коли <paramref name="IsNumber"/> = <c>false</c>.</param>
-public sealed record TemplateDocumentLimit(bool IsNumber, int? Max, bool Single)
+/// <param name="Keep">✎ access-med AC-5: поля ліміту не передано (змінюється лише вікно року) — ліміт лишається як був.</param>
+public sealed record TemplateDocumentLimit(bool IsNumber, int? Max, bool Single, bool Keep = false)
 {
     /// <summary>Ліміт числом; <c>null</c> — без ліміту.</summary>
     /// <param name="max">Ліміт.</param>
@@ -342,6 +347,23 @@ public sealed record TemplateDocumentLimit(bool IsNumber, int? Max, bool Single)
     /// <summary>Старий перемикач «один документ на проєкт» (приймається ще один реліз).</summary>
     /// <param name="single">Перемикач.</param>
     public static TemplateDocumentLimit FromSingle(bool single) => new(false, null, single);
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (AC-7): старе булеве — лише коли передано саме його й без числа (один реліз сумісності). ✎ access-med AC-5:
+    /// лише вікно року (полів ліміту немає) — ліміт не стирається; очистити ліміт — запит без вікна року (<c>null</c>).
+    /// </summary>
+    /// <param name="single">Старе булеве.</param>
+    /// <param name="max">Ліміт числом.</param>
+    /// <param name="yearEditWindow">Вікно року.</param>
+    public static TemplateDocumentLimit FromRequest(bool? single, int? max, bool? yearEditWindow)
+        => single is { } legacy && max is null
+            ? FromSingle(legacy)
+            : single is null && max is null && yearEditWindow is not null
+                ? Unchanged
+                : Of(max);
+
+    /// <summary>✎ access-med AC-5: ліміт не змінюється (зберігається лише вікно року).</summary>
+    public static TemplateDocumentLimit Unchanged { get; } = new(false, null, false, Keep: true);
 }
 
 /// <summary>

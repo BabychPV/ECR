@@ -225,6 +225,39 @@ public sealed class SingleDocumentPerProjectTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// access-med AC-5 (M5): saving only the year-edit window (no limit fields) does not erase the limit. Mutation: in
+    /// <c>SetTemplateDocumentPolicyHandler</c> treat <c>Keep</c> like a number (<c>SetMaxDocumentsPerProject(null)</c>) - red.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "access-med")]
+    public async Task Збереження_лише_вікна_року_не_стирає_ліміт()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await BuildAsync(builder);
+
+        await using (var db = builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.Template SET MaxDocumentsPerProject = 3, SingleDocumentPerProject = 0 WHERE Id = {doc.TemplateId}");
+            await PolicyHandler(db, readable: _ => true)
+                .HandleAsync(doc.TemplateId, TemplateDocumentLimit.FromRequest(null, null, true), yearEditWindow: true, CancellationToken.None);
+        }
+
+        Assert.Equal(3, await MaxAsync(builder, doc.TemplateId));
+
+        // Ліміт очищується запитом без вікна року (поля ліміту порожні).
+        await using (var db = builder.CreateContext())
+        {
+            await PolicyHandler(db, readable: _ => true)
+                .HandleAsync(doc.TemplateId, TemplateDocumentLimit.FromRequest(null, null, null), yearEditWindow: null, CancellationToken.None);
+        }
+
+        Assert.Null(await MaxAsync(builder, doc.TemplateId));
+    }
+
+    /// <summary>
     /// P-1129-ACCESS (portion 4, AC-7): limit as a number - below the existing count 409 with visible documents and nothing saved,
     /// equal - saved; out of range 422. Mutations: L1 no over-limit check; L2 <c>HAVING COUNT(*) &gt; 1</c>; L3 no range check.
     /// </summary>

@@ -135,10 +135,9 @@ public sealed class TemplatesController(
         return Ok(await documentPolicy
             .HandleAsync(
                 id,
-                // ✎ P-1129-ACCESS (AC-7): старе булеве — лише коли передано саме його й без числа (один реліз сумісності).
-                request is { SingleDocumentPerProject: { } single, MaxDocumentsPerProject: null }
-                    ? Ecr.Application.Templates.TemplateDocumentLimit.FromSingle(single)
-                    : Ecr.Application.Templates.TemplateDocumentLimit.Of(request.MaxDocumentsPerProject),
+                // ✎ P-1129-ACCESS (AC-7) + access-med AC-5: правило розбору полів ліміту — в Application (тестоване).
+                Ecr.Application.Templates.TemplateDocumentLimit.FromRequest(
+                    request.SingleDocumentPerProject, request.MaxDocumentsPerProject, request.YearEditWindow),
                 request.YearEditWindow,
                 ct)
             .ConfigureAwait(false));
