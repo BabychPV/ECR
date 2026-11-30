@@ -36,9 +36,22 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="db">Контекст задачі.</param>
 /// <param name="utcNow">Момент прогону: «чинна сьогодні» версія для R3/R8.</param>
 /// <param name="rowExclusion">✎ R3 F1: провайдер виключення рядків (R4); <c>null</c> — той самий провайдер над цим контекстом.</param>
-internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utcNow, IRowExclusion? rowExclusion = null)
+/// <param name="router">
+/// ✎ R3 F2 (AC-13): власність комірок річної розкладки — статус R4 читається з ЛОГІЧНОГО зрізу (якір року), як у сітці й
+/// розрахунку; <c>null</c> — фізичний період (як доти).
+/// </param>
+/// <param name="metadata">Знімки версій шаблону для <paramref name="router"/>.</param>
+internal sealed class CalculationConsistencyChecks(
+    EcrDbContext db, DateTime utcNow, IRowExclusion? rowExclusion = null, IMonthColumnRouter? router = null, IMetadataCache? metadata = null)
+    : IDisposable
 {
-    private readonly IRowExclusion _rowExclusion = rowExclusion ?? RowExclusionFactory.ForDatabase(db);
+    // ✎ R3 F2 (AC-14): власний провайдер (без контейнера) тримає MemoryCache знімків — звільняється з перевірками.
+    private readonly RowExclusionFactory.Owned? _owned = rowExclusion is null ? RowExclusionFactory.ForDatabase(db) : null;
+
+    private IRowExclusion Exclusion => rowExclusion ?? _owned!.Provider;
+
+    /// <inheritdoc />
+    public void Dispose() => _owned?.Dispose();
 
     /// <summary>R1: результат актуального прогону порахований не чинною для його періоду версією методології.</summary>
     public const string ResultVersionNotEffectiveRule = "CALC_RESULT_VERSION_NOT_EFFECTIVE";
@@ -629,7 +642,7 @@ internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utc
         foreach (var (tableDefId, methodologyId) in pairs.Keys)
         {
             var version = effective[methodologyId];
-            var rules = await _rowExclusion
+            var rules = await Exclusion
                 .ForVersionsAsync(
                     versionOfTable[tableDefId], tableDefId, [new RowExclusionVersion(version.Id, methodologyId, version.Engine)], ct)
                 .ConfigureAwait(false);
@@ -681,6 +694,13 @@ internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utc
                           ?? c.ValueRegistryEntryId?.ToString(CultureInfo.InvariantCulture)
                           ?? c.ValueBool?.ToString()
                         : null));
+
+        // ✎ R3 F2 (AC-13): статус річної розкладки живе в якорі року (місяці 02–12 читають його логічним зрізом) — R4 бере
+        // його звідти ж, а не з фізичного періоду прогону, де запису немає (інакше «порожньо» → хибне «не рахується»).
+        var ownerStatus = await OwnerStatusCellsAsync(
+                rows.Select(r => (r.Id, r.TableInstanceId, r.RowKeyValue)).ToList(),
+                bound, filters.Values.SelectMany(f => f.ColumnIds).ToHashSet(), period, ct)
+            .ConfigureAwait(false);
 
         var methodologyOfVersion = context.Versions;
         var results = await db.CalculationResults.AsNoTracking()
@@ -737,11 +757,14 @@ internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utc
                 }
 
                 var filter = filters.GetValueOrDefault((binding.TableDefId, binding.MethodologyId));
+                var owned = ownerStatus.GetValueOrDefault(row.Id);
                 if (filter is { HasActivity: true }
                     && RowExclusionRule.IsExcluded(filter.Classify(
-                        column => values.GetValueOrDefault(column),
+                        column => owned is not null && owned.TryGetValue(column, out var o) ? o.Text : values.GetValueOrDefault(column),
                         row.RowKeyValue,
-                        column => storedByRow.TryGetValue(row.Id, out var stored) && stored.Contains(column))))
+                        column => owned is not null && owned.TryGetValue(column, out var o)
+                            ? o.Stored
+                            : storedByRow.TryGetValue(row.Id, out var stored) && stored.Contains(column))))
                 {
                     continue;
                 }
@@ -758,6 +781,107 @@ internal sealed class CalculationConsistencyChecks(EcrDbContext db, DateTime utc
         }
 
         return (gaps, complete);
+    }
+
+    /// <summary>
+    /// ✎ R3 F2 (AC-13): значення колонок статусу з періоду-ВЛАСНИКА (якір року річної розкладки, Q-17/D-474) для рядків
+    /// екземплярів перегляду — за ключем рядка, як логічний зріз сітки. Без роутера/знімків або для таблиць поза
+    /// маршрутизацією — порожньо (фізичний період, як доти).
+    /// </summary>
+    /// <returns>Рядок перегляду → колонка → (текст, чи є запис комірки у власника).</returns>
+    private async Task<Dictionary<long, Dictionary<int, (string? Text, bool Stored)>>> OwnerStatusCellsAsync(
+        List<(long Id, long TableInstanceId, string RowKey)> rows,
+        List<BoundInstance> bound,
+        HashSet<int> statusColumns,
+        int period,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<long, Dictionary<int, (string? Text, bool Stored)>>();
+        if (router is not { Enabled: true } || metadata is null || statusColumns.Count == 0 || rows.Count == 0)
+        {
+            return result;
+        }
+
+        var instanceIds = rows.Select(r => r.TableInstanceId).Distinct().ToList();
+        var routed = await router.ResolveInstancesAsync(instanceIds, Domain.ValueObjects.PeriodKey.Parse(period), ct).ConfigureAwait(false);
+        var sheetCopyOf = bound.GroupBy(b => b.InstanceId).ToDictionary(g => g.Key, g => g.First().SheetCopyId);
+        foreach (var (instanceId, instance) in routed)
+        {
+            var snapshot = await metadata.GetAsync(instance.Document.TemplateVersionId, ct).ConfigureAwait(false);
+            var table = snapshot?.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId);
+            if (table is null || !router.AppliesToTable(table))
+            {
+                continue;
+            }
+
+            var foreign = await router.ForeignColumnsAsync(instance.Document, table, instance.PeriodKey, ct).ConfigureAwait(false);
+            foreach (var owner in foreign.Where(f => statusColumns.Contains(f.Column.Id)).GroupBy(f => f.OwnerPeriod.Value))
+            {
+                var ownerPeriod = owner.Key;
+                var columns = owner.Select(f => f.Column.Id).Distinct().ToList();
+                var documentId = instance.Document.DocumentId;
+                var tableDefId = instance.TableDefId;
+                var sheetCopyId = sheetCopyOf.GetValueOrDefault(instanceId);
+                var ownerInstance = await db.TableInstances.AsNoTracking()
+                    .Where(i => i.PeriodKeyValue == ownerPeriod && i.DocumentId == documentId && i.TableDefId == tableDefId
+                                && i.SheetCopyId == sheetCopyId)
+                    .OrderBy(i => i.Id)
+                    .Select(i => i.Id)
+                    .FirstOrDefaultAsync(ct)
+                    .ConfigureAwait(false);
+                if (ownerInstance == 0)
+                {
+                    continue;
+                }
+
+                var ownerRows = await db.TableRows.AsNoTracking()
+                    .Where(r => r.PeriodKeyValue == ownerPeriod && r.TableInstanceId == ownerInstance && !r.IsDeleted)
+                    .OrderBy(r => r.Id)
+                    .Select(r => new { r.Id, r.RowKeyValue })
+                    .Take(MaxRowsPerDocumentPeriod)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
+                var ownerRowIds = db.TableRows.AsNoTracking()
+                    .Where(r => r.PeriodKeyValue == ownerPeriod && r.TableInstanceId == ownerInstance && !r.IsDeleted)
+                    .Select(r => r.Id);
+                var ownerCells = await db.CellValues.AsNoTracking()
+                    .Where(c => c.PeriodKeyValue == ownerPeriod && ownerRowIds.Contains(c.TableRowId) && columns.Contains(c.ColumnDefId))
+                    .OrderBy(c => c.TableRowId).ThenBy(c => c.ColumnDefId)
+                    .Select(c => new { c.TableRowId, c.ColumnDefId, c.IsEmpty, c.ValueString, c.ValueNumeric, c.ValueRegistryEntryId, c.ValueBool })
+                    .Take(MaxRowsPerDocumentPeriod)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
+                var keyOfOwnerRow = ownerRows.ToDictionary(r => r.Id, r => r.RowKeyValue);
+                var byKey = new Dictionary<(string RowKey, int Column), string?>();
+                foreach (var cell in ownerCells)
+                {
+                    if (keyOfOwnerRow.TryGetValue(cell.TableRowId, out var key))
+                    {
+                        byKey[(key, cell.ColumnDefId)] = cell.IsEmpty
+                            ? null
+                            : cell.ValueString
+                              ?? cell.ValueNumeric?.ToString(CultureInfo.InvariantCulture)
+                              ?? cell.ValueRegistryEntryId?.ToString(CultureInfo.InvariantCulture)
+                              ?? cell.ValueBool?.ToString();
+                    }
+                }
+
+                foreach (var row in rows.Where(r => r.TableInstanceId == instanceId))
+                {
+                    if (!result.TryGetValue(row.Id, out var own))
+                    {
+                        result[row.Id] = own = [];
+                    }
+
+                    foreach (var column in columns)
+                    {
+                        own[column] = byKey.TryGetValue((row.RowKey, column), out var text) ? (text, true) : (null, false);
+                    }
+                }
+            }
+        }
+
+        return result;
     }
 
     /// <summary>

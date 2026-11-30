@@ -13,13 +13,27 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 internal static class RowExclusionFactory
 {
-    /// <summary>Провайдер над контекстом.</summary>
+    /// <summary>Провайдер над контекстом разом із його кешем знімків — звільняє кеш (✎ R3 F2, AC-14).</summary>
     /// <param name="db">Контекст бази.</param>
-    public static IRowExclusion ForDatabase(EcrDbContext db)
-        => new RowExclusionProvider(
-            new MethodologyStore(db),
-            new RowActivityFilterSource(db),
-            new MetadataCache(new MemoryCache(new MemoryCacheOptions()), db),
-            new RegistryStore(db),
-            new ScriptRuntimeStore(db));
+    public static Owned ForDatabase(EcrDbContext db)
+    {
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        return new Owned(
+            new RowExclusionProvider(
+                new MethodologyStore(db),
+                new RowActivityFilterSource(db),
+                new MetadataCache(cache, db),
+                new RegistryStore(db),
+                new ScriptRuntimeStore(db)),
+            cache);
+    }
+
+    /// <summary>Провайдер і кеш, яким він володіє.</summary>
+    /// <param name="Provider">Провайдер.</param>
+    /// <param name="Cache">Кеш знімків (звільняється разом із власником).</param>
+    internal sealed record Owned(IRowExclusion Provider, MemoryCache Cache) : IDisposable
+    {
+        /// <inheritdoc />
+        public void Dispose() => Cache.Dispose();
+    }
 }

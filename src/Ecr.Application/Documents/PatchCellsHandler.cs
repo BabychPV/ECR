@@ -1790,42 +1790,56 @@ public sealed partial class PatchCellsHandler(
             .GetMethodologyIdsBoundToTableAsync(context.Instance.TableDefId, ct)
             .ConfigureAwait(false);
 
-        if (methodologyIds.Count == 0)
+        // ✎ R3 F2 (AC-6/AC-5): правило таблиці з обов'язковим статусом — відповідь PATCH несе позначку «Required» статусу
+        // рядка з даними одразу (без Refresh); подання блокує, збереження — ні.
+        var statusRule = rowExclusion is null
+            ? null
+            : await rowExclusion.TableRuleAsync(context.Instance.TemplateVersionId, context.Instance.TableDefId, ct).ConfigureAwait(false)
+                is { StatusRequired: true } required ? required : null;
+
+        if (methodologyIds.Count == 0 && statusRule is null)
         {
             return messages;
         }
 
-        var bounds = await periods
-            .FindPeriodBoundsAsync(context.Instance.DocumentId, context.PeriodKey.Value, ct)
-            .ConfigureAwait(false);
-
-        if (bounds is null)
-        {
-            return messages;
-        }
+        var bounds = methodologyIds.Count == 0
+            ? null
+            : await periods
+                .FindPeriodBoundsAsync(context.Instance.DocumentId, context.PeriodKey.Value, ct)
+                .ConfigureAwait(false);
 
         // ⚡ Усі прив'язані методології — пакетом (≤ 4 звернення на запис), а не 3-5 звернень на КОЖНУ методологію
         // (Land, T3_00: 15 із ~36 звернень одного PATCH). Вибір версії й порядок — ті самі.
-        var applicable = await ResolveApplicableAsync(
-                methodologyIds, bounds.PeriodEnd, context.Instance.TemplateVersionId, context.Instance.TableDefId, ct)
-            .ConfigureAwait(false);
+        var applicable = bounds is null
+            ? []
+            : await ResolveApplicableAsync(
+                    methodologyIds, bounds.PeriodEnd, context.Instance.TemplateVersionId, context.Instance.TableDefId, ct)
+                .ConfigureAwait(false);
 
-        if (applicable.Count == 0)
+        if (applicable.Count == 0 && statusRule is null)
         {
             return messages;
         }
 
-        var addresses = RequiredInputAddresses(context, changes, applicable);
+        var dataColumns = statusRule is null ? [] : RowStatusRequirement.DataColumns(context.Table, statusRule.StatusColumnDefId);
+        List<int> neededColumnIds =
+        [
+            .. RequiredInputColumnIds(applicable)
+                .Concat(statusRule is null ? [] : [statusRule.StatusColumnDefId, .. dataColumns])
+                .Distinct(),
+        ];
+        var addresses = RequiredInputAddresses(context, changes, neededColumnIds);
 
         // ✎ Q-17: таблиця «місяці в колонках» у не-власному періоді — базовий стан ЛОГІЧНИЙ (як у сітці); адреси
         // власників читаються тим самим пакетним запитом. Маршрутизація вимкнена — план null, читання як було.
         var ownerPlan = await PlanOwnerBaselineAsync(
-                [(context, changes, RequiredInputColumnIds(applicable))], ct)
+                [(context, changes, neededColumnIds)], ct)
             .ConfigureAwait(false);
 
         var baseline = await ReadRequiredInputBaselineAsync(addresses, ownerPlan, ct).ConfigureAwait(false);
 
-        return EvaluateRequiredInputs(context, changes, applicable, baseline, origin, currentUser.Language);
+        return EvaluateRequiredInputs(
+            context, changes, applicable, baseline, origin, currentUser.Language, statusRule, dataColumns);
     }
 
     /// <summary>
@@ -1837,10 +1851,8 @@ public sealed partial class PatchCellsHandler(
 
     /// <summary>Збережені комірки, без яких не видно, чи заповнено вхід методології.</summary>
     private static List<CellAddress> RequiredInputAddresses(
-        RequestContext context, CellChangeLists changes, IReadOnlyList<ApplicableMethodology> applicable)
+        RequestContext context, CellChangeLists changes, IReadOnlyList<int> neededColumnIds)
     {
-        var neededColumnIds = RequiredInputColumnIds(applicable);
-
         // ⚠ Нові рядки (тимчасові від'ємні адреси, `DAT-04` п. 1) у базі ще не
         // існують — питати про них сховище нема сенсу: їхній стан — це рівно
         // те, що несе сам батч.
@@ -1862,7 +1874,9 @@ public sealed partial class PatchCellsHandler(
         IReadOnlyList<ApplicableMethodology> applicable,
         IReadOnlyDictionary<CellAddress, CellValueData> baseline,
         string? origin,
-        string? language)
+        string? language,
+        TableRowExclusionRule? statusRule = null,
+        IReadOnlyList<int>? dataColumns = null)
     {
         // ⛔ F1-01 (аудит 9): вимога методології — вимога до ЛЮДИНИ, яка зберігає рядок.
         // Інтеграція ручних входів не заповнює й не заповнить; блок на її батчі
@@ -1913,13 +1927,30 @@ public sealed partial class PatchCellsHandler(
                        && !(patchByRow.TryGetValue(rowId, out var written) && written.ContainsKey(columnId))
                        && !baseline.ContainsKey(new CellAddress(context.PeriodKey, rowId, columnId))
                        && Recalculation.ColumnDefaultValues.HasEffectiveDefault(context.Table, rowKey, columnId));
-            // ✎ R3 F1 (Q1): запис комірки є (у батчі записано/стерто або в базі) — дефолт статусу (B175) не підставляється.
+            // ✎ R3 F1 (Q1): запис комірки є (у батчі записано або в базі) — дефолт статусу (B175) не підставляється.
+            // ✎ R3 F2 (AC-11): стирання в цьому батчі (value = null → DELETE рядка doc.CellValue) = «запису немає»: після
+            // коміту читання зрізу розрахунку підставить дефолт (RUNNING), тож ворота бачать те саме.
             bool IsStored(int columnId)
-                => (deletedByRow.TryGetValue(rowId, out var erased) && erased.Contains(columnId))
-                   || (patchByRow.TryGetValue(rowId, out var put) && put.ContainsKey(columnId))
-                   || baseline.ContainsKey(new CellAddress(context.PeriodKey, rowId, columnId));
+                => !(deletedByRow.TryGetValue(rowId, out var erased) && erased.Contains(columnId))
+                   && ((patchByRow.TryGetValue(rowId, out var put) && put.ContainsKey(columnId))
+                       || baseline.ContainsKey(new CellAddress(context.PeriodKey, rowId, columnId)));
             var missing = MethodologyRequiredInputs.EvaluateRow(
                 applicable, neededColumnIds, ValueOf, IsFilled, humanBatch, rowKey: rowKey, isStored: IsStored);
+
+            // ✎ R3 F2 (AC-6/AC-5): статус правила таблиці обов'язковий у рядку з ВВЕДЕНИМИ даними — позначка у відповіді PATCH.
+            if (statusRule is not null
+                && RowStatusRequirement.IsMissing(
+                    statusRule, context.Table, rowKey, dataColumns ?? [],
+                    c => ValueOf(c) is not null && !IsCalculatedValue(c),
+                    ValueOf(statusRule.StatusColumnDefId),
+                    IsStored(statusRule.StatusColumnDefId)))
+            {
+                missing.StatusMissing = (statusRule.StatusColumnDefId, humanBatch);
+            }
+
+            bool IsCalculatedValue(int columnId)
+                => !(patchByRow.TryGetValue(rowId, out var p) && p.ContainsKey(columnId))
+                   && baseline.TryGetValue(new CellAddress(context.PeriodKey, rowId, columnId), out var b) && b.IsCalculated;
             messages.AddRange(missing.Messages(context.Instance.TableDefId, context.Snapshot.ColumnsById, rowKey, language));
         }
 

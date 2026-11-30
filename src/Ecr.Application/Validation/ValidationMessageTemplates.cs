@@ -99,6 +99,12 @@ public static class ValidationMessageTemplates
     /// <summary>✎ 25.11: колонку вимоги методології не знайдено у версії шаблону (C1) — перевірку пропущено.</summary>
     public const string RequiredInputUnmapped = "validation.methodology.requiredInputUnmapped";
 
+    /// <summary>
+    /// ✎ R3 F2 (AC-6, P-1129-STATUSREQ): колонка статусу правила таблиці «Rows excluded when» порожня в рядку з даними —
+    /// рядок не рахується; блокує подання (<c>ECR-CALC-0437</c>), не збереження.
+    /// </summary>
+    public const string RowStatusRequired = "validation.table.rowStatusRequired";
+
     /// <summary>✎ 25.11: правило доступу «лише читання» (<c>PeriodAccessRules</c>, підтвердження в сітці).</summary>
     public const string AccessReadOnly = "validation.access.readOnly";
 
@@ -155,6 +161,10 @@ public static class ValidationMessageTemplates
             "Column \"{column}\" is required for methodologies {methodologies}.",
             "Колонка «{column}» обязательна для методологий {methodologies}.",
             "«{column}» бағаны {methodologies} әдістемелері үшін міндетті."),
+        [RowStatusRequired] = (
+            "Column \"{column}\" is required: a row with data and an empty status is not counted in the calculation.",
+            "Колонка «{column}» обязательна: строка с данными и пустым статусом не учитывается в расчёте.",
+            "«{column}» бағаны міндетті: деректері бар және мәртебесі бос жол есепке алынбайды."),
         [RequiredInputUnmapped] = (
             "A required column of the methodology is not in this template version; the check was skipped.",
             "Обязательной колонки методологии нет в этой версии шаблона; проверка пропущена.",

@@ -29,6 +29,7 @@ public sealed class TemplateVersionsController(
     DeleteSheetDefHandler deleteSheet,
     SaveTableDefHandler saveTable,
     DeleteTableDefHandler deleteTable,
+    SaveTableRowExclusionHandler saveRowExclusion,
     SaveColumnDefHandler saveColumn,
     SaveColumnDefsBatchHandler saveColumns,
     GetColumnDefHandler getColumn,
@@ -530,6 +531,36 @@ public sealed class TemplateVersionsController(
                     request.MaxDynamicRows),
                 ct)
             .ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// ✎ R3 row-active-condition F2 (AC-1): правило таблиці «Rows excluded when» у ЧЕРНЕТЦІ версії шаблону — колонка статусу,
+    /// значення, при яких рядок рахується, «порожньо = не рахується», «статус обов'язковий». Право <c>Template.Edit</c>.
+    /// Опублікована версія — 409 <c>ECR-TMPL-0409</c> (зміна — новою версією, AC-4).
+    /// </summary>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    /// <param name="code">Код таблиці.</param>
+    /// <param name="request">Правило; <c>statusColumnCode = null</c> — прибрати.</param>
+    /// <param name="ct">Токен скасування.</param>
+    [HttpPut("sheets/{sheetCode}/tables/{code}/row-exclusion")]
+    [ProducesResponseType<TableRowExclusionStateDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<TableRowExclusionStateDto>> SaveTableRowExclusion(
+        int id, string sheetCode, string code, [FromBody] SaveTableRowExclusionRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var saved = await saveRowExclusion
+            .HandleAsync(
+                id, sheetCode, code,
+                new SaveTableRowExclusionCommand(
+                    request.StatusColumnCode, request.CountedEntryIds, request.EmptyIsExcluded, request.StatusRequired),
+                ct)
+            .ConfigureAwait(false);
+        return Ok(new TableRowExclusionStateDto(saved));
     }
 
     /// <summary>
@@ -1159,6 +1190,18 @@ public sealed record DeprecateVersionRequest(string Reason);
 /// <summary>Запит на клонування версії.</summary>
 /// <param name="NewVersion">Номер нової версії.</param>
 public sealed record CloneVersionRequest(string NewVersion);
+
+/// <summary>✎ R3 F2 (AC-1): тіло <c>PUT …/tables/{code}/row-exclusion</c>.</summary>
+/// <param name="StatusColumnCode">Код колонки статусу (Lookup); <c>null</c> — прибрати правило.</param>
+/// <param name="CountedEntryIds">Записи довідника колонки, при яких рядок рахується.</param>
+/// <param name="EmptyIsExcluded">Порожній статус — рядок не рахується (за замовчуванням так).</param>
+/// <param name="StatusRequired">Статус обов'язковий у рядку з даними (блокує подання).</param>
+public sealed record SaveTableRowExclusionRequest(
+    string? StatusColumnCode, IReadOnlyList<long>? CountedEntryIds, bool EmptyIsExcluded = true, bool StatusRequired = false);
+
+/// <summary>✎ R3 F2: відповідь — збережене правило таблиці.</summary>
+/// <param name="RowExclusion">Правило; <c>null</c> — правила немає.</param>
+public sealed record TableRowExclusionStateDto(TableRowExclusionDto? RowExclusion);
 
 /// <summary>Налаштування зв'язку між таблицями (<c>ФВ-2.12</c>).</summary>
 /// <param name="SourceTableDefId">Таблиця-джерело; має належати цій версії.</param>
