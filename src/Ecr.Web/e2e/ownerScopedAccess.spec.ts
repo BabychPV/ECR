@@ -275,4 +275,35 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
     await expect(performer.getByTestId('executor-strip-recall')).toHaveCount(0);
     await performer.context().close();
   });
+
+  // AC-44 (P-1130-ADMIN-ALL): адміністратор робить у чужому документі те саме, що власник, — за прапорцями сервера.
+  test('адміністратор видає передачу в чужому документі, виконавець працює, адміністратор погоджує', async ({ browser }) => {
+    const admin = await signedIn(browser, Admin);
+    const card = await ok<{ canManageEditAccess: boolean; canReviewEditAccess: boolean; canApproveSheets: boolean }>(
+      await admin.request.get(`/api/v1/documents/${String(world.documentId)}?periodKey=${String(world.periodKey)}`), 'картка адміністратора');
+    expect([card.canManageEditAccess, card.canReviewEditAccess, card.canApproveSheets]).toEqual([true, true, true]);
+    const found = await ok<{ userId: number }[]>(
+      await admin.request.get(
+        `/api/v1/documents/${String(world.documentId)}/edit-assignments/candidates?q=${encodeURIComponent(world.performer.name)}`), 'кандидат');
+    await ok(await admin.request.post(`/api/v1/documents/${String(world.documentId)}/edit-assignments`, {
+      data: { slice: { sheetCode: 'S2' }, recipientUserIds: found.map((f) => f.userId), isExclusive: true },
+    }), 'передача адміністратора');
+    await openDrawer(admin);
+    await expect(admin.getByTestId('transfer-owner')).toBeVisible({ timeout: 20_000 });
+
+    const performer = await signedIn(browser, world.performer);
+    await performer.goto(documentUrl());
+    await openNoticeDetails(performer, 'notice-executor');
+    await sendToOwner(performer);
+    await performer.context().close();
+
+    await openDrawer(admin);
+    const months = admin.getByTestId('edit-assignments-months');
+    await months.getByRole('button', { name: /Actions for/ }).last().click();
+    await expect(admin.getByRole('menuitem', { name: 'Remove' })).toBeVisible();
+    await admin.getByRole('menuitem', { name: 'Approve' }).click();
+    await admin.getByRole('dialog', { name: /Approve/ }).getByRole('button', { name: /^Approve$/ }).click();
+    await expect(months.getByText('Approved')).toHaveCount(2, { timeout: 20_000 });
+    await admin.context().close();
+  });
 });
