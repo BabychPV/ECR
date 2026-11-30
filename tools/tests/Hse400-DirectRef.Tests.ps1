@@ -529,7 +529,7 @@ Describe 'hse400-direct-ref: parity compare and safety of the wrapper' {
             & $write (Join-Path $tmp 'a-new') '20|2026-12-01T10:00:00'
             & $write (Join-Path $tmp 'a-same') '10|2026-11-30T10:00:00'
             & $write (Join-Path $tmp 'a-noruns') '20|x' $false
-            $run = { param($After) $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Mode Compare -Before (Join-Path $tmp 'b') -After (Join-Path $tmp $After) -OutDir (Join-Path $tmp 'out') 2>&1 | Out-String; [pscustomobject]@{ Code = $LASTEXITCODE; Out = $o } }
+            $run = { param($After) $o = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $script -Mode Compare -Before (Join-Path $tmp 'b') -After (Join-Path $tmp $After) -OutDir (Join-Path $tmp 'out') 2>&1 | Out-String; [pscustomobject]@{ Code = $LASTEXITCODE; Out = $o } }
             $r = & $run 'b'
             if ($r.Code -eq 0 -or $r.Out -notmatch 'same folder' -or $r.Out -cmatch 'PARITY:') { throw "same folder: $($r.Code) $($r.Out)" }
             $r = & $run 'a-new'

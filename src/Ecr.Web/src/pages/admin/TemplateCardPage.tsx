@@ -12,6 +12,7 @@ import {
   setTemplateDocumentLimit,
   setTemplateYearEditWindow,
 } from '@/features/templates/templateApi';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { templateCardKey, useTemplateCard } from '@/features/templates/templateCardQuery';
 import { toTemplateListRow } from '@/features/templates/templateListModel';
 import { TemplateVersionsSection, useTemplateVersions } from '@/features/templates/TemplateVersionsSection';
@@ -227,6 +228,7 @@ export function TemplateCardPage(): JSX.Element {
           versionItems,
         ).state;
 
+  const documentPolicyLoading = usePendingLoading(documentPolicy.isPending);
   const showActions = data !== undefined && editable;
 
   const isActive = data?.isActive ?? true;
@@ -420,7 +422,7 @@ export function TemplateCardPage(): JSX.Element {
             {t('common.cancel')}
           </Button>
           <Button
-            loading={documentPolicy.isPending}
+            loading={documentPolicyLoading}
             disabled={limitDraft !== '' && limitDraft < 1}
             onClick={() => {
               if (dialog !== 'limit' || documentPolicy.isPending) return;
