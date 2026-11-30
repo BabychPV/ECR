@@ -1,10 +1,12 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/OwnerModeApproversStoreTests.cs
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Notifications;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -53,5 +55,25 @@ public sealed class OwnerModeApproversStoreTests(SqlServerFixture sql)
 
         Assert.Contains(owner.Id, candidates);
         Assert.Contains(supervisor.Id, candidates);
+
+        // «Хто погоджує» (StepApproverStore): ті самі кандидати, крок без ролі маршруту; маршрут не читається.
+        var state = new Domain.Entities.Workflow.ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
+        state.Submit(owner.Id, new DateTime(2026, 1, 20, 9, 0, 0, DateTimeKind.Utc));
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        var workflow = Substitute.For<IWorkflowStore>();
+        var approvers = new Ecr.Infrastructure.Persistence.StepApproverStore(db, new TestClock(DateTime.UtcNow), workflow);
+
+        var ownerMode = await approvers.LoadAsync(doc.DocumentId, doc.PeriodKey.Value, 100, CancellationToken.None);
+        Assert.Contains(ownerMode!.Candidates, c => c.UserId == owner.Id);
+        Assert.Contains(ownerMode.Candidates, c => c.UserId == supervisor.Id);
+        Assert.All(ownerMode.Steps, s => Assert.Null(s.RoleId));
+        await workflow.DidNotReceiveWithAnyArgs().FindRouteAsync(default, default, default);
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Project SET DocumentAccessMode = 0 WHERE Id = {doc.ProjectId}");
+        var legacy = await approvers.LoadAsync(doc.DocumentId, doc.PeriodKey.Value, 100, CancellationToken.None);
+        Assert.DoesNotContain(legacy!.Candidates, c => c.UserId == owner.Id || c.UserId == supervisor.Id);
+        await workflow.ReceivedWithAnyArgs(1).FindRouteAsync(default, default, default);
     }
 }

@@ -3291,6 +3291,7 @@ public sealed class AccessDecisionService(
         }
 
         await ParticipationContextsAsync(profiles, documentId, contexts, ct).ConfigureAwait(false);
+        await WithOwnWorkAsync(profiles, documentId, contexts, ct).ConfigureAwait(false);
 
         var decisions = new EditDecision[profiles.Count];
         int? stepRoleId = knownStep?.RoleId;
@@ -3439,6 +3440,10 @@ public sealed class AccessDecisionService(
         {
             return invisible;
         }
+
+        CellAccessContext[] own = [context];
+        await WithOwnWorkAsync([profile], documentId, own, ct).ConfigureAwait(false);
+        context = own[0];
 
         // ⛔ P2-4: роль кроку маршруту, як при затвердженні. Submitted — поточний крок; Approved — останній крок
         // (CurrentStepId після затвердження порожній). Маршруту немає — перевірки немає. Маршрут читається лише коли
@@ -4116,10 +4121,80 @@ public sealed class AccessDecisionService(
             SheetCode = sheetCode,
             ParticipatesInDocument = true,
             ParticipationLevel = DocumentParticipation.LevelAt(grants, sheetCode, null, context.Period),
-
-            // ✎ P-1129-ACCESS (3b, AC-17): виконавець аркуша свою роботу не погоджує (читає лише режим власника).
-            WorksOnSheetAsParticipant = DocumentParticipation.WorksOnSheet(grants, sheetCode, context.Period),
         };
+    }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3b, AC-17): ознака «виконавець цього аркуша» для рішень погодження в режимі власника — зі СИРИХ
+    /// фактів передач (рядок виконавця є), а не з ДІЮЧИХ надань.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Прострочена передача, делегатор без прав чи передана власність (B3) не скасовують того, що людина цю роботу
+    /// зробила: за діючими наданнями вона могла б погодити власне подане. Ознака профілю
+    /// <see cref="AccessProfile.HasDocumentParticipations"/> тут теж не питається. Невідомий код аркуша — закрито.
+    /// ⚠ Legacy — жодного запиту; режим власника — лише документ із передачами і лише не-власник-суперкористувач. У транзакції
+    /// дії — під тими самими спільними блокуваннями, що й <see cref="WithParticipationAsync"/>.
+    /// </remarks>
+    private async Task WithOwnWorkAsync(
+        IReadOnlyList<AccessProfile> profiles, long documentId, CellAccessContext[] contexts, CancellationToken ct)
+    {
+        var eligible = new List<int>();
+        for (var i = 0; i < profiles.Count; i++)
+        {
+            if (contexts[i].HasEditAssignments
+                && profiles[i].ApprovesAnyIn(contexts[i].ProjectId)
+                && contexts[i].DocumentOwnerUserId != profiles[i].UserId)
+            {
+                eligible.Add(i);
+            }
+        }
+
+        if (eligible.Count == 0)
+        {
+            return;
+        }
+
+        var now = clock.UtcNow;
+        var facts = new Dictionary<int, IReadOnlyList<EditAssignmentFact>>();
+        if (db.Database.CurrentTransaction is not null)
+        {
+            foreach (var userId in eligible.Select(i => profiles[i].UserId).Distinct())
+            {
+                var locked = await EditAssignmentFactsReader
+                    .LoadAsync(db, [documentId], userId, forUpdate: true, ct, now)
+                    .ConfigureAwait(false);
+                facts[userId] = locked.TryGetValue(documentId, out var found) ? found.Facts : [];
+            }
+        }
+        else if (await EditAssignmentFactsReader
+                     .LoadManyAsync(db, documentId, [.. eligible.Select(i => profiles[i].UserId)], now, ct)
+                     .ConfigureAwait(false) is { } many)
+        {
+            foreach (var (userId, own) in many.ByUser)
+            {
+                facts[userId] = own;
+            }
+        }
+
+        foreach (var i in eligible)
+        {
+            var work = (facts.TryGetValue(profiles[i].UserId, out var own) ? own : [])
+                .Where(f => f.MyProgress is not null && f.Level >= GrantLevel.Write)
+                .Select(f => new ParticipationGrant(f.Level, f.SheetCode, f.TableCode, f.Period, f.MonthNumber))
+                .ToList();
+            if (work.Count == 0)
+            {
+                continue;
+            }
+
+            var sheetCode = contexts[i].SheetCode
+                            ?? SheetCodeOf(await SnapshotAsync(documentId, ct).ConfigureAwait(false), contexts[i].SheetDefId);
+            contexts[i] = contexts[i] with
+            {
+                WorksOnSheetAsParticipant = sheetCode is null
+                                            || DocumentParticipation.WorksOnSheet(work, sheetCode, contexts[i].Period),
+            };
+        }
     }
 
     /// <summary>

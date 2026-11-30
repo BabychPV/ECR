@@ -199,6 +199,17 @@ public sealed class SingleDocumentPerProjectTests(SqlServerFixture sql)
 
         Assert.Equal(1, await MaxAsync(builder, doc.TemplateId));
 
+        // Перемикач НЕ змінено (вимкнено → вимкнено: картка зберігає лише вікно року) — ліміт 3 лишається.
+        await using (var db = builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.Template SET MaxDocumentsPerProject = 3, SingleDocumentPerProject = 0 WHERE Id = {doc.TemplateId}");
+            await PolicyHandler(db, readable: _ => true).HandleAsync(doc.TemplateId, false, true, CancellationToken.None);
+        }
+
+        Assert.Equal(3, await MaxAsync(builder, doc.TemplateId));
+        await SetFlagAsync(builder, doc.TemplateId, true);
+
         await using (var db = builder.CreateContext())
         {
             await PolicyHandler(db, readable: _ => true).HandleAsync(doc.TemplateId, false, CancellationToken.None);

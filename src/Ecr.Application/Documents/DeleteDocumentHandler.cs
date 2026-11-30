@@ -87,7 +87,7 @@ public sealed class DeleteDocumentHandler(
         // ✎ P-1129-ACCESS (3b): режим власника — власник з Document.Delete або Document.Create; не-власник — лише
         // Document.Delete разом із Document.ViewAll (рівень вище вже закритий без ViewAll). Legacy — як було.
         if (!(OwnerDeletesOwn(profile, document.ProjectId, document.OwnerUserId)
-              && profile.Has(CreatePermission, document.ProjectId)))
+              && PermissionCheck.IsGrantedIn(profile, CreatePermission, document.ProjectId)))
         {
             PermissionCheck.RequireIn(profile, Permission, document.ProjectId);
         }
@@ -185,7 +185,7 @@ public sealed class DeleteDocumentHandler(
 
     /// <summary>Вхід режиму власника: бодай в одному проєкті режиму власника є право створення (і роль на проєкт).</summary>
     private static bool OwnerMayDeleteSomewhere(AccessProfile profile)
-        => profile.OwnerScopedProjectIds.Any(p => profile.MayOwnDocumentsIn(p) && profile.Has(CreatePermission, p));
+        => profile.OwnerScopedProjectIds.Any(p => profile.MayOwnDocumentsIn(p) && PermissionCheck.IsGrantedIn(profile, CreatePermission, p));
 
     /// <summary>Відмовляє, якщо проєкт архівовано або документ має дані в закритому періоді.</summary>
     /// <param name="documentId">Документ.</param>

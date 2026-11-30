@@ -7,6 +7,7 @@ using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Xunit;
@@ -101,6 +102,103 @@ public sealed class OwnerScopedAccessDecisionTests(SqlServerFixture sql)
         Assert.True((await service.CanReadDocumentAsync(supervisor, submitted.DocumentId, default)).IsAllowed);
         Assert.True((await service.CanApproveAsync(
             supervisor, submitted.DocumentId, submitted.SheetDefId, submitted.PeriodKey, default)).IsAllowed);
+    }
+
+    /// <summary>
+    /// AC-17 наскрізь у службі: суперкористувач, якому власник передав аркуш на заповнення, цей аркуш не затверджує й не
+    /// повертає; до передачі — так.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутації: M31 — <c>CanApproveManyCoreAsync</c> без <c>WithOwnWorkAsync</c>; M32 — <c>CanReopenCoreAsync</c> без нього;
+    /// M33 — рахувати лише передачі з активним делегатором. Усі червоні.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-QZ")]
+    public async Task Суперкористувач_виконавець_аркуша_не_погоджує_AC17()
+    {
+        var document = await ArrangeAsync(submitted: true);
+        int ownerId, executorId;
+        await using (var db = sql.CreateContext())
+        {
+            var owner = NewUser();
+            var executor = NewUser();
+            db.Users.AddRange(owner, executor);
+            await db.SaveChangesAsync();
+            (ownerId, executorId) = (owner.Id, executor.Id);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Document SET CreatedByUserId = {ownerId} WHERE Id = {document.DocumentId}");
+        }
+
+        await new TestDocumentBuilder(sql.ConnectionString).GrantProjectAsync(ownerId, document.ProjectId, GrantLevel.Manage);
+        var supervisor = new AccessBuilder
+            {
+                UserId = executorId, Participant = true, OwnerScopedProjects = new HashSet<int> { document.ProjectId },
+            }
+            .Permission(AccessProfile.ViewAllPermission)
+            .Permission(AccessProfile.ApproveAnyPermission)
+            .Build();
+
+        Allowed(await RealService(executorId).CanApproveAsync(
+            supervisor, document.DocumentId, document.SheetDefId, document.PeriodKey, default));
+
+        await using (var db = sql.CreateContext())
+        {
+            var now = DateTime.UtcNow;
+            var assignment = new Ecr.Domain.Entities.Documents.EditAssignment(
+                document.DocumentId,
+                Ecr.Domain.Entities.Documents.EditAssignmentSlice.Create(null, null, (byte)document.PeriodKey.Sequence, null),
+                isExclusive: false, delegatedByUserId: ownerId, handoffId: Guid.NewGuid(), createdByUserId: ownerId, utcNow: now);
+            assignment.AddRecipient(executorId, ownerId, now);
+            new Ecr.Infrastructure.Persistence.EditAssignmentStore(db).Add(assignment);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.False((await RealService(executorId).CanApproveAsync(
+            supervisor, document.DocumentId, document.SheetDefId, document.PeriodKey, default)).IsAllowed);
+        Assert.False((await RealService(executorId).CanReopenAsync(
+            supervisor, document.DocumentId, document.SheetDefId, document.PeriodKey, default)).IsAllowed);
+
+        // Делегатора вимкнено (передача НЕ діє) і ознаки учасника в профілі немає — робота однаково його: погодити не можна.
+        await using (var db = sql.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE sec.[User] SET IsActive = 0 WHERE Id = {ownerId}");
+        }
+
+        var expired = new AccessBuilder { UserId = executorId, OwnerScopedProjects = new HashSet<int> { document.ProjectId } }
+            .Permission(AccessProfile.ViewAllPermission)
+            .Permission(AccessProfile.ApproveAnyPermission)
+            .Build();
+        Assert.False((await RealService(executorId).CanApproveAsync(
+            expired, document.DocumentId, document.SheetDefId, document.PeriodKey, default)).IsAllowed);
+
+        // Інший суперкористувач (не виконавець) — погоджує.
+        var other = new AccessBuilder { UserId = Stranger, OwnerScopedProjects = new HashSet<int> { document.ProjectId } }
+            .Permission(AccessProfile.ViewAllPermission)
+            .Permission(AccessProfile.ApproveAnyPermission)
+            .Build();
+        Allowed(await RealService(Stranger).CanApproveAsync(
+            other, document.DocumentId, document.SheetDefId, document.PeriodKey, default));
+    }
+
+    private static Ecr.Domain.Entities.Security.User NewUser()
+    {
+        var user = new Ecr.Domain.Entities.Security.User($"ac17_{Guid.NewGuid():N}"[..20], "AC-17 test user", AuthProvider.Local);
+        user.SetPassword("not-a-real-hash");
+        return user;
+    }
+
+    private AccessDecisionService RealService(int userId)
+    {
+        var db = sql.CreateContext();
+        var currentUser = Substitute.For<ICurrentUser>();
+        currentUser.UserId.Returns(userId);
+        currentUser.GroupSids.Returns([]);
+        var memory = new MemoryCache(new MemoryCacheOptions());
+        return new AccessDecisionService(
+            db, new MetadataCache(memory, db), new AccessProfileCache(memory), new TestClock(DateTime.UtcNow), currentUser,
+            Substitute.For<IWorkflowStore>());
     }
 
     /// <summary>

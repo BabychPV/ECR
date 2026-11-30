@@ -180,9 +180,9 @@ public readonly record struct CellAccessContext(
 
     /// <summary>
     /// ✎ P-1129-ACCESS (3b, AC-17, людина: «виконавець ніколи не погоджує свою роботу»): користувач — ВИКОНАВЕЦЬ цього
-    /// аркуша в періоді (діюче надання ≥ <c>Write</c> на документ, аркуш або його таблицю —
-    /// <see cref="DocumentParticipation.WorksOnSheet"/>). Рахує служба разом із <see cref="ParticipationLevel"/>; у режимі
-    /// власника такий користувач аркуш не затверджує й не повертає, навіть суперкористувач. Legacy не читає.
+    /// аркуша в періоді (рядок виконавця передачі ≥ <c>Write</c> на документ, аркуш або його таблицю —
+    /// <see cref="DocumentParticipation.WorksOnSheet"/>; і прострочена чи недійсна передача рахується). Рахує служба; у режимі
+    /// власника такий суперкористувач аркуш не затверджує й не повертає. Legacy не читає.
     /// </summary>
     public bool WorksOnSheetAsParticipant { get; init; }
 }
@@ -710,8 +710,8 @@ public static class EditRules
             return false;
         }
 
-        // ⛔ AC-17: виконавець аркуша (надання ≥ Write на нього) свою роботу не погоджує — і суперкористувач теж.
-        if (context.WorksOnSheetAsParticipant)
+        // ⛔ AC-17: суперкористувач, який є виконавцем аркуша, свою роботу не погоджує (власник — погоджує й власні дані, QZ).
+        if (!isOwner && context.WorksOnSheetAsParticipant)
         {
             return false;
         }

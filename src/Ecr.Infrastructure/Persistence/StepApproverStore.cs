@@ -27,6 +27,7 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
                 from s in db.ApprovalStates.AsNoTracking()
                 join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
                 join sd in db.SheetDefs.AsNoTracking() on s.SheetDefId equals sd.Id
+                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
                 where s.DocumentId == documentId && s.PeriodKey == periodKey && s.Status == DocumentStatus.Submitted
                 select new
                 {
@@ -37,8 +38,7 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
                     d.ProjectId,
                     d.CreatedByUserId,
                     // ✎ P-1129-ACCESS (3a): режим проєкту — тим самим зверненням.
-                    OwnerScoped = db.Projects.Any(p => p.Id == d.ProjectId
-                                                       && p.DocumentAccessMode == DocumentAccessMode.OwnerScoped),
+                    OwnerScoped = p.DocumentAccessMode == DocumentAccessMode.OwnerScoped,
                     // ✎ B74 P2: шкала шаблону документа напряму; NULL TemplateId — основний шаблон (як досі).
                     TemplateVersionId = d.TemplateId == null
                         ? EcrDbContext.VersionOf(d.ProjectId, periodKey)

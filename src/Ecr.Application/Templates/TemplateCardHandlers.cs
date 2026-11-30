@@ -154,7 +154,15 @@ public sealed class SetTemplateDocumentPolicyHandler(
 
                 before = template.SingleDocumentPerProject;
                 windowBefore = template.YearEditWindow;
+
+                // ✎ P-1129-ACCESS (3b, AC-7): ліміт (його читає правило створення) іде в ногу з перемикачем — лише коли перемикач
+                // ЗМІНЕНО: збереження самого вікна року (single = false) не стирає ліміту 3 (HSE401).
                 template.SetSingleDocumentPerProject(single);
+                if (single != before)
+                {
+                    template.SetMaxDocumentsPerProject(single ? 1 : null);
+                }
+
                 if (yearEditWindow is { } window)
                 {
                     template.SetYearEditWindow(window);
