@@ -361,13 +361,11 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         }
         finally
         {
+            // Колонку скидаємо лише якщо її додав цей тест: з міграцією AccessOwnerFoundation (d0d13b5a7) вона вже є
+            // (NULL там теж «без ліміту», CK >= 1); шаблони тесту одноразові, наявні дані не чіпаємо.
             if (addedColumn)
             {
                 await ExecAsync("ALTER TABLE cfg.Template DROP COLUMN MaxDocumentsPerProject;");
-            }
-            else
-            {
-                await ExecAsync("UPDATE cfg.Template SET MaxDocumentsPerProject = NULL;");
             }
         }
     }
