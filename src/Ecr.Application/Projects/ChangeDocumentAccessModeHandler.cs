@@ -73,6 +73,14 @@ public sealed class ChangeDocumentAccessModeHandler(
             .ConfigureAwait(false);
         await PermissionCheck.RequireAsync(access, currentUser, SecurityPermission, ct).ConfigureAwait(false);
 
+        // ✎ b25a M1 (fail-closed): назад у Legacy відкриває ВСІ документи проєкту менеджерам з грантом, тож це може зробити лише
+        // той, хто їх бачить сам (ViewAll у проєкті або адміністратор усього); решті проєкт — `404`, як невидимий.
+        // У Legacy (режим уже такий) видимість — «знаю проєкт за роллю», тож повтор того самого режиму не страждає.
+        if (mode == DocumentAccessMode.Legacy)
+        {
+            ProjectVisibility.RequireVisible(profile, projectId);
+        }
+
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             var project = await store.FindForUpdateAsync(projectId, innerCt).ConfigureAwait(false)

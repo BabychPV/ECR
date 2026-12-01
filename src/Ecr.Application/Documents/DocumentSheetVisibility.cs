@@ -75,9 +75,12 @@ public static class DocumentSheetVisibility
 
     /// <summary>Обмеження нижче проєкту від самих ролей (без режиму власника й надань).</summary>
     private static bool HasRoleRestrictions(AccessProfile profile)
-        => AnyBelowProject(profile.Denies) || AnyBelowProject(profile.Grants.Keys)
-           || profile.Scoped.Values.Any(s => s.Narrowed.Count > 0
-                                            || AnyBelowProject(s.Denies) || AnyBelowProject(s.Grants.Keys));
+        // ✎ b25a L5 (слово людини: «Роль адміністратора може буквально все»): адміністратора всього (AdministersAll) роль не
+        // обмежує — додатковий грант чи звуження нижче проєкту нічого не ховає, тож «обмеження ролі» для нього немає.
+        => !profile.AdministersAll
+           && (AnyBelowProject(profile.Denies) || AnyBelowProject(profile.Grants.Keys)
+               || profile.Scoped.Values.Any(s => s.Narrowed.Count > 0
+                                                || AnyBelowProject(s.Denies) || AnyBelowProject(s.Grants.Keys)));
 
     /// <summary>
     /// ✎ b25: межі читача, які справді ЗВУЖУЮТЬ цей документ; <c>null</c> — документ (період) видно цілком, і стан, що

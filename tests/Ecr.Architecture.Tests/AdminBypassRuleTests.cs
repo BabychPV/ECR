@@ -40,6 +40,7 @@ public sealed class AdminBypassRuleTests
         ["Ecr.Application.Documents.GetDocumentHandler::HandleAsync"] = "Показ: ознака адміністратора на картці документа (AC-38), слід — дія.",
         ["Ecr.Application.Workflow.MonthDecisionRights::ApplyAsync"] = "Показ: чи можна повернути закритий місяць (слід — дія).",
         ["Ecr.Application.Workflow.GetSubmissionTargetHandler::HandleAsync"] = "Показ: закриті періоди в переліку подання (слід — дія).",
+        ["Ecr.Application.Documents.DocumentSheetVisibility::HasRoleRestrictions"] = "Показ: адміністратора всього гранти нижче проєкту не обмежують (b25a L5, «Роль адміністратора може буквально все»).",
         ["Ecr.Infrastructure.Security.AccessDecisionService::AdministratorAsync"] = "Профіль запиту.",
     };
 
