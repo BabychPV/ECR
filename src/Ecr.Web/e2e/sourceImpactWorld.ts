@@ -24,6 +24,9 @@ const PolicyCode: Record<Policy, number> = { None: 0, Warn: 1, ConfirmWithReason
 /** Код таблиці — один із потоків складу HSE400 (`Hse400CompositionMapping.Streams`). */
 const StreamTableCode = 'FG_Internal';
 
+/** Рядок таблиці-потоку, який читає формула споживача. */
+const StreamRowKey = 'Density20';
+
 export async function signIn(page: Page): Promise<void> {
   await page.goto('/login');
   await expect(page.getByRole('heading').first(), 'сторінка входу не відрендерилася').toBeVisible({ timeout: 30_000 });
@@ -304,12 +307,25 @@ export async function createImpactWorld(page: Page, policy: Policy): Promise<Imp
     );
     const table = await ok<{ id: number }>(
       await page.request.put(`${base}/sheets/S1/tables/${StreamTableCode}`, {
-        data: { nameL10n: { en: StreamTableCode }, ordinal: 0, layoutKind: 'Static', rowMode: 'Dynamic', maxDynamicRows: 50 },
+        data: { nameL10n: { en: StreamTableCode }, ordinal: 0, layoutKind: 'Static', rowMode: 'Fixed', maxDynamicRows: null },
       }),
       'таблиця потоку',
     );
     await ok(await page.request.put(`${base}/tables/${String(table.id)}/columns/A`, { data: column(0, 'A', 'Decimal') }), 'колонка джерела');
+    await ok(
+      await page.request.put(`${base}/tables/${String(table.id)}/rows/${StreamRowKey}`, {
+        data: { labelL10n: { en: StreamRowKey }, ordinal: 1, rowKind: 'Item', parentRowKey: null, isReadOnly: false },
+      }),
+      'рядок джерела',
+    );
   });
+  // P4: `DOCVALUE` читає лише шаблон «один документ на проєкт» (як справжній HSE400) — інакше публікація споживача 422.
+  await ok(
+    await page.request.put(`/api/v1/templates/${String(source.templateId)}/document-policy`, {
+      data: { singleDocumentPerProject: true },
+    }),
+    'один документ джерела на проєкт',
+  );
 
   // Споживач: формула читає документ-джерело напряму (DOCVALUE) — за цим граф залежностей знаходить шаблон-споживача.
   const consumer = await createTemplate(page, consumerCode, async (base) => {
@@ -339,22 +355,25 @@ export async function createImpactWorld(page: Page, policy: Policy): Promise<Imp
     const formulaColumn = draft.sheets[0]?.tables[0]?.columns.find((candidate) => candidate.code === 'F')?.id ?? 0;
     await ok(
       await page.request.put(`${base}/tables/${String(table.id)}/formulas/column/${String(formulaColumn)}`, {
-        data: { dialect: 'Template', expression: `DOCVALUE('${sourceCode}', '${StreamTableCode}', 'Density20')` },
+        data: { dialect: 'Template', expression: `DOCVALUE('${sourceCode}', '${StreamTableCode}', '${StreamRowKey}')` },
       }),
       'формула споживача',
     );
   });
 
-  const sourceProjectCode = `E2ESISP${stamp}`;
-  const consumerProjectCode = `E2ESICP${stamp}`;
-  const sourceProject = { id: await createProject(page, sourceProjectCode, source.versionId), code: sourceProjectCode };
-  const consumerProject = { id: await createProject(page, consumerProjectCode, consumer.versionId), code: consumerProjectCode };
-  const sourceDoc = await createDocument(page, sourceProject, source.versionId, source.base);
-  const approvedConsumer = await createDocument(page, consumerProject, consumer.versionId, consumer.base);
-  const pendingConsumer = await createDocument(page, consumerProject, consumer.versionId, consumer.base);
+  // P2/P4: пряме посилання читає документ СВОГО проєкту — джерело й споживачі в одному проєкті з двома шаблонами.
+  const projectCode = `E2ESIP${stamp}`;
+  const project = { id: await createProject(page, projectCode, source.versionId), code: projectCode };
+  await ok(
+    await page.request.post(`/api/v1/projects/${String(project.id)}/templates`, { data: { templateVersionId: consumer.versionId } }),
+    'шаблон споживача в проєкті',
+  );
+  const sourceDoc = await createDocument(page, project, source.versionId, source.base);
+  const approvedConsumer = await createDocument(page, project, consumer.versionId, consumer.base);
+  const pendingConsumer = await createDocument(page, project, consumer.versionId, consumer.base);
 
   const calendar = await ok<{ periods: { periodKey: number; state: string }[] }>(
-    await page.request.get(`/api/v1/projects/${String(sourceProject.id)}/periods`),
+    await page.request.get(`/api/v1/projects/${String(project.id)}/periods`),
     'календар джерела',
   );
   const periodKey = (calendar.periods.find((item) => item.state === 'Open') ?? calendar.periods[0])?.periodKey ?? 0;
