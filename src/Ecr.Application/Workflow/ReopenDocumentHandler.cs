@@ -69,9 +69,27 @@ public sealed class ReopenDocumentHandler(
                 ["permission"] = Permission,
             });
 
+    /// <summary>
+    /// ✎ P-1201-OWNER-REOPEN: ЄДИНЕ правило «чи може повертати в роботу аркуші цього документа» — право
+    /// (<see cref="HasPermissionAsync"/>) або режим власника й власник ЦЬОГО документа. Саме рішення про аркуш (заборона,
+    /// архів, стан, роль кроку) — окремо, <c>CanReopenOfAsync</c>. Ним же рахується <c>CanReturn</c> місяців річного аркуша.
+    /// </summary>
+    /// <param name="access">Служба рішень доступу.</param>
+    /// <param name="documents">Сховище документів (власник документа).</param>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async Task<bool> MayReturnAsync(
+        IAccessDecisionService access, IDocumentStore documents, AccessProfile profile, long documentId, CancellationToken ct)
+        => await HasPermissionAsync(access, profile, documentId, ct).ConfigureAwait(false)
+           || await OwnsInOwnerModeAsync(documents, profile, documentId, ct).ConfigureAwait(false);
+
     /// <summary>Документ проєкту режиму власника, і викликач — його власник (Legacy — <c>false</c> без запиту).</summary>
-    private async Task<bool> OwnsInOwnerModeAsync(AccessProfile profile, long documentId, CancellationToken ct)
+    private static async Task<bool> OwnsInOwnerModeAsync(
+        IDocumentStore documents, AccessProfile profile, long documentId, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(documents);
+
         if (profile.OwnerScopedProjectIds.Count == 0)
         {
             return false;
@@ -150,10 +168,10 @@ public sealed class ReopenDocumentHandler(
 
         // Право небезпечне і тому перевіряється окремо від грантів: воно дає
         // змогу змінити вже подані числа (ФВ-6.12).
-        // ✎ P-1129-ACCESS (3c, людина: «погоджує або відхиляє власник»): у режимі власника ВЛАСНИК повертає ПОДАНИЙ аркуш
-        // свого документа і без права; затверджений — лише з правом (стан звіряється під блокуванням нижче). Legacy — як було.
+        // ✎ P-1129-ACCESS (3c) → P-1201-OWNER-REOPEN (людина 01.12): у режимі власника ВЛАСНИК повертає і поданий, і
+        // ЗАТВЕРДЖЕНИЙ аркуш свого документа без права (власність звіряється ще раз під блокуванням нижче). Legacy — як було.
         var hasPermission = await HasPermissionAsync(access, profile, documentId, ct).ConfigureAwait(false);
-        if (!hasPermission && !await OwnsInOwnerModeAsync(profile, documentId, ct).ConfigureAwait(false))
+        if (!hasPermission && !await OwnsInOwnerModeAsync(documents, profile, documentId, ct).ConfigureAwait(false))
         {
             throw PermissionDenied();
         }
@@ -215,8 +233,9 @@ public sealed class ReopenDocumentHandler(
             var fromStatus = state.Status;
             var now = clock.UtcNow;
 
-            // ⛔ Без права — лише ПОДАНИЙ: затвердження, закомічене між рішенням і блокуванням, власник без права не скасовує.
-            if (!hasPermission && fromStatus != DocumentStatus.Submitted)
+            // ⛔ Без права повертає лише ВЛАСНИК: власність, передану між рішенням і блокуванням, колишній власник не
+            // використовує (рішення вище пропустило б його як суперкористувача погодження без Document.Reopen).
+            if (!hasPermission && !await OwnsInOwnerModeAsync(documents, profile, documentId, innerCt).ConfigureAwait(false))
             {
                 throw PermissionDenied();
             }

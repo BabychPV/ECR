@@ -330,6 +330,79 @@ public sealed class SubmitApproveTests
             .Permission(ReopenDocumentHandler.Permission)
             .Build();
 
+    /// <summary>
+    /// ✎ P-1201-OWNER-REOPEN: власник (режим власника) без <c>Document.Reopen</c> повертає ЗАТВЕРДЖЕНИЙ аркуш свого
+    /// документа; чужий, Legacy, документ іншого проєкту, симуляція — відмова права.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутації <c>OwnsInOwnerModeAsync</c>: без <c>owner == profile.UserId</c> — червоний «чужий»; без
+    /// <c>IsOwnerScoped(document.ProjectId)</c> — «проєкт Legacy»; без <c>!IsSimulation</c> — «симуляція».
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "P-1201-OWNER-REOPEN")]
+    [InlineData(7, AccessBuilder.ProjectId, false, true)]
+    [InlineData(99, AccessBuilder.ProjectId, false, false)]
+    [InlineData(null, AccessBuilder.ProjectId, false, false)]
+    [InlineData(7, AccessBuilder.ProjectId + 1, false, false)]
+    [InlineData(7, AccessBuilder.ProjectId, true, false)]
+    public async Task Затверджений_аркуш_без_права_повертає_лише_власник_у_режимі_власника(
+        int? owner, int documentProject, bool simulation, bool allowed)
+    {
+        ArrangeOwner([owner], documentProject, simulation);
+        ApproveSheet();
+
+        if (allowed)
+        {
+            await Reopen().HandleAsync(Document, Water, Period, "Помилка", CancellationToken.None);
+            Assert.Equal(DocumentStatus.Draft, _sheets[Water].Status);
+            return;
+        }
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => Reopen().HandleAsync(Document, Water, Period, "Помилка", CancellationToken.None));
+        Assert.Equal("err.ECR-ACCS-0403.permission", denied.Details!["messageKey"]);
+        Assert.Equal(DocumentStatus.Approved, _sheets[Water].Status);
+    }
+
+    /// <summary>Власність передали між рішенням і блокуванням: колишній власник аркуша не повертає.</summary>
+    /// <remarks>⛔ Мутація: прибрати повторну перевірку власності в транзакції — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "P-1201-OWNER-REOPEN")]
+    public async Task Власність_звіряється_ще_раз_у_транзакції()
+    {
+        ArrangeOwner([7, 99], AccessBuilder.ProjectId, simulation: false);
+        ApproveSheet();
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => Reopen().HandleAsync(Document, Water, Period, "Помилка", CancellationToken.None));
+
+        Assert.Equal("err.ECR-ACCS-0403.permission", denied.Details!["messageKey"]);
+        Assert.Equal(DocumentStatus.Approved, _sheets[Water].Status);
+    }
+
+    private void ApproveSheet()
+    {
+        _sheets[Water].Submit(9, Now);
+        _sheets[Water].Approve(9, Now);
+    }
+
+    /// <summary>Профіль без <c>Document.Reopen</c> (користувач 7) у проєкті режиму власника; власники — послідовні читання.</summary>
+    private void ArrangeOwner(int?[] owners, int documentProject, bool simulation)
+    {
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(
+            new AccessBuilder { UserId = 7, OwnerScopedProjects = new HashSet<int> { AccessBuilder.ProjectId } }
+                .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Submit)
+                .Build(simulation));
+        var reads = owners
+            .Select(o => new DocumentSummary(
+                Document, documentProject, "DOC-OWN", DateTime.UnixEpoch, 1, new Dictionary<string, string>(), OwnerUserId: o))
+            .ToArray();
+        _documents.FindAsync(Document, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
+            .Returns(reads[0], reads[1..]);
+    }
+
     private static Period OpenPeriod(PeriodState state = PeriodState.Open)
     {
         var project = ProjectBuilder.Project();

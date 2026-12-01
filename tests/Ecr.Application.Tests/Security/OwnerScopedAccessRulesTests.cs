@@ -101,6 +101,12 @@ public sealed class OwnerScopedAccessRulesTests
 
         Assert.Equal(GrantLevel.None, EditRules.Effective(profile, Cell(Me)));
         Assert.False(EditRules.IsOwnerModeApprover(profile, SheetOf(Me, DocumentStatus.Submitted)));
+
+        // ✎ P-1201-OWNER-REOPEN: і затвердженого не повертає.
+        Assert.False(EditRules.CanReopen(profile, SheetOf(Me, DocumentStatus.Approved)).IsAllowed);
+        Assert.False(EditRules.CanReopen(
+            Author().Deny(ResourceKind.Project, Project).Build(), SheetOf(Me, DocumentStatus.Approved)).IsAllowed);
+        Assert.True(EditRules.CanReopen(Author().Build(), SheetOf(Me, DocumentStatus.Approved)).IsAllowed);
     }
 
     [Fact]

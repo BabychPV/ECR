@@ -8,7 +8,7 @@ import { openNoticeDetails } from './notices';
  *
  * Власник створює документ → передає виконавцеві аркуш S1 → виконавець бачить лише цей документ і лише S1, «Надсилає
  * власнику», відкликає, надсилає знову → власник бачить «Мої задачі», погоджує; сторонній автор з тією самою роллю
- * документа не бачить (404); супервізор бачить подане й погоджує, але передач не видає; виконавець погодженого не відкликає.
+ * документа не бачить (404); власник сам затверджує аркуш і сам повертає його (P-1201-OWNER-REOPEN); супервізор бачить подане й погоджує, але передач не видає; виконавець погодженого не відкликає.
  * Перемикач режиму — з картки проєкту адміністратором.
  */
 // ✎ AC-45: адміністратор документів — окремий користувач стенда (Document.AdministerAll обходить заборони, тож не в E2EAdmin).
@@ -275,6 +275,43 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
     await expect(performer.getByRole('heading').first()).toBeVisible({ timeout: 30_000 });
     await expect(performer.getByTestId('executor-strip-recall')).toHaveCount(0);
     await performer.context().close();
+  });
+
+  // P-1201-OWNER-REOPEN: роль власника не має Document.Reopen — повертає власність, і лише його.
+  test('власник затверджує аркуш і сам повертає затверджене; виконавець не може', async ({ browser }) => {
+    const owner = await signedIn(browser, world.owner);
+    const api = `/api/v1/documents/${String(world.documentId)}`;
+    const tables = await ok<{ sheetCode: string; sheetDefId: number }[]>(
+      await owner.request.get(`${api}/tables?periodKey=${String(world.periodKey)}`), 'таблиці власника');
+    const sheetDefId = tables.find((x) => x.sheetCode === 'S1')?.sheetDefId;
+    const state = async (): Promise<string | undefined> =>
+      (await ok<{ sheetStates: Record<string, string> }>(
+        await owner.request.get(`${api}?periodKey=${String(world.periodKey)}`), 'картка')).sheetStates['S1'];
+    await ok(await owner.request.post(`${api}/submit`, {
+      data: { sheetDefId, periodKey: world.periodKey, acknowledgeWarnings: true },
+    }), 'подання власником');
+    await ok(await owner.request.post(`${api}/approve`, {
+      data: { sheetDefId, periodKey: world.periodKey, approved: true, reason: null },
+    }), 'затвердження власником');
+    expect(await state()).toBe('Approved');
+
+    const performer = await signedIn(browser, world.performer);
+    const refused = await performer.request.post(`${api}/reopen`, {
+      data: { sheetDefId, periodKey: world.periodKey, reason: 'e2e: виконавець' },
+    });
+    expect(refused.status(), await refused.text()).toBe(403);
+    await performer.goto(documentUrl());
+    await expect(performer.getByRole('heading').first()).toBeVisible({ timeout: 30_000 });
+    await expect(performer.getByRole('button', { name: /Return for edits/i })).toHaveCount(0);
+    await performer.context().close();
+
+    await owner.goto(documentUrl());
+    await owner.getByRole('button', { name: /Return for edits/i }).first().click({ timeout: 30_000 });
+    const dialog = owner.getByRole('dialog');
+    await dialog.getByRole('textbox').fill('e2e: власник виправляє затверджене');
+    await dialog.getByRole('button', { name: /Return for edits/i }).click();
+    await expect.poll(state, { timeout: 30_000 }).toBe('Draft');
+    await owner.context().close();
   });
 
   // AC-44 (P-1130-ADMIN-ALL): адміністратор робить у чужому документі те саме, що власник, — за прапорцями сервера.

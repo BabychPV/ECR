@@ -25,7 +25,7 @@ namespace Ecr.Application.Workflow;
 /// не підписано (<see cref="ApprovalState.IsRecallableState"/>), рівень подання (<c>HasSubmitGrantAsync</c>), версія з
 /// погодженням (<see cref="WorkflowModeGuard"/>), і, як <c>ClosedPeriodGuard</c> дії, — місяць не закрито (ефективний
 /// стан календаря з винятком «відкрито для документа»), проєкт не архівний і не архівується;</item>
-/// <item><c>CanReturn</c> (місяць <c>Approved</c>) — право <c>Document.Reopen</c> і <c>CanReopenOfAsync</c>, як
+/// <item><c>CanReturn</c> (місяць <c>Approved</c>) — право <c>Document.Reopen</c> або власник документа в режимі власника (<see cref="ReopenDocumentHandler.MayReturnAsync"/>) і <c>CanReopenOfAsync</c>, як
 /// <c>POST …/reopen</c>, і та сама відмова <c>ClosedPeriodGuard</c> (закритий місяць, архівний проєкт). Повернення
 /// ПОДАНОГО місяця в річній розкладці — це «Reject» (свідома відмінність від звичайного документа, D-559).</item>
 /// </list>
@@ -104,7 +104,7 @@ public static class MonthDecisionRights
 
         var returnCandidates = approved.Where(Reversible).ToList();
         if (returnCandidates.Count > 0
-            && !await ReopenDocumentHandler.HasPermissionAsync(access, profile, documentId, ct).ConfigureAwait(false))
+            && !await ReopenDocumentHandler.MayReturnAsync(access, documents, profile, documentId, ct).ConfigureAwait(false))
         {
             returnCandidates = [];
         }

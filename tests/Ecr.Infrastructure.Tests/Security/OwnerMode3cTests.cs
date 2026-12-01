@@ -23,7 +23,8 @@ namespace Ecr.Infrastructure.Tests.Security;
 /// періоду (R1, AC-5), власна робота в черзі (п.5), рік ліміту (B4).
 /// </summary>
 /// <remarks>
-/// ⛔ МУТАЦІЇ: M36 без винятку власника; M37 без перевірки «лише поданий»; M38 втрачені дані без архіву; M39 без
+/// ⛔ МУТАЦІЇ: M36 без винятку власника; ~~M37 «лише поданий»~~ (✎ P-1201-OWNER-REOPEN: власник повертає й затверджений) —
+/// натомість R1 власник = будь-хто, R2 без перевірки режиму проєкту, R3 без <c>ClosedPeriodGuard</c>, R4 без заборони; M38 втрачені дані без архіву; M39 без
 /// FormulaRestored/Migration (людські походження); M40 рахувати правки того, хто видаляє; M41 Legacy-freeze замість людського;
 /// M42 черга без прострочених; M43 рік проєкту не рахується.
 /// </remarks>
@@ -36,7 +37,7 @@ public sealed class OwnerMode3cTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "P-1129-ACCESS-QZ")]
-    public async Task Власник_повертає_поданий_аркуш_без_Document_Reopen_затверджений_ні_Legacy_ні()
+    public async Task Власник_повертає_поданий_і_затверджений_аркуш_без_Document_Reopen_Legacy_ні()
     {
         var w = await WorldAsync(DocumentAccessMode.OwnerScoped);
 
@@ -45,15 +46,108 @@ public sealed class OwnerMode3cTests(SqlServerFixture sql)
         Assert.Equal(DocumentStatus.Draft, await StatusAsync(w));
 
         await SetStateAsync(w, approved: true);
-        var denied = await Assert.ThrowsAsync<AccessDeniedException>(() => ReopenAsync(w));
-        Assert.Equal("err.ECR-ACCS-0403.permission", denied.Details!["messageKey"]);
-        Assert.Equal(DocumentStatus.Approved, await StatusAsync(w));
+        await ReopenAsync(w);
+        Assert.Equal(DocumentStatus.Draft, await StatusAsync(w));
+        await using (var db = sql.CreateContext())
+        {
+            // Той самий слід, що й решта повернень: подія процесу з автором і причиною.
+            var @event = await db.ApprovalEvents.AsNoTracking().SingleAsync(e => e.DocumentId == w.Doc.DocumentId);
+            Assert.Equal(
+                (ApprovalAction.Reopen, DocumentStatus.Approved, DocumentStatus.Draft, (int?)w.OwnerId, (string?)"повернуто"),
+                (@event.Action, @event.FromStatus, @event.ToStatus, @event.ByUserId, @event.Reason));
+        }
 
         // Legacy — право обов'язкове, як було: власник із рівнем Approve без Document.Reopen поданого не повертає.
         var legacy = await WorldAsync(DocumentAccessMode.Legacy, GrantLevel.Approve);
         await SetStateAsync(legacy, approved: false);
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(() => ReopenAsync(legacy));
+        Assert.Equal("err.ECR-ACCS-0403.permission", denied.Details!["messageKey"]);
+
+        // ✎ P-1201-OWNER-REOPEN: і затвердженого — теж ні.
+        await SetStateAsync(legacy, approved: true);
         denied = await Assert.ThrowsAsync<AccessDeniedException>(() => ReopenAsync(legacy));
         Assert.Equal("err.ECR-ACCS-0403.permission", denied.Details!["messageKey"]);
+        Assert.Equal(DocumentStatus.Approved, await StatusAsync(legacy));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-OWNER-REOPEN")]
+    public async Task Затверджений_не_повертає_супервізор_без_права_і_колишній_власник()
+    {
+        var w = await WorldAsync(DocumentAccessMode.OwnerScoped);
+        await SetStateAsync(w, approved: true);
+
+        // Погоджує будь-що (ApproveAny), але не власник і без Document.Reopen.
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        await builder.GrantProjectAsync(w.OtherId, w.Doc.ProjectId, GrantLevel.Approve);
+        await AllowAsync(w.OtherId, "Document.View", "Document.ViewAll", "Document.ApproveAny");
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(() => ReopenAsync(w, w.OtherId));
+        Assert.Equal("err.ECR-ACCS-0403.permission", denied.Details!["messageKey"]);
+
+        // Власність передано: колишній власник (він і створив документ) — ні, новий — так.
+        await using (var db = sql.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Document SET CreatedByUserId = {w.OtherId} WHERE Id = {w.Doc.DocumentId}");
+        }
+
+        await AllowAsync(w.OwnerId, "Document.View", "Document.ViewAll");
+        denied = await Assert.ThrowsAsync<AccessDeniedException>(() => ReopenAsync(w, w.OwnerId));
+        Assert.Equal("err.ECR-ACCS-0403.permission", denied.Details!["messageKey"]);
+        Assert.Equal(DocumentStatus.Approved, await StatusAsync(w));
+
+        await ReopenAsync(w, w.OtherId);
+        Assert.Equal(DocumentStatus.Draft, await StatusAsync(w));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-OWNER-REOPEN")]
+    public async Task Затверджений_у_закритому_періоді_власник_не_повертає()
+    {
+        var w = await WorldAsync(DocumentAccessMode.OwnerScoped);
+        await SetStateAsync(w, approved: true);
+        await using (var db = sql.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Period SET State = {(byte)PeriodState.Closed} WHERE ProjectId = {w.Doc.ProjectId} AND PeriodKey = {w.Doc.PeriodKey.Value}");
+        }
+
+        var denied = await Assert.ThrowsAsync<BusinessRuleException>(() => ReopenAsync(w));
+        Assert.Equal("ECR-PRD-4223", denied.ErrorCode);
+        Assert.Equal(DocumentStatus.Approved, await StatusAsync(w));
+    }
+
+    /// <summary>Явна заборона сильніша за власність: на аркуш і на проєкт.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-OWNER-REOPEN")]
+    [InlineData(ResourceKind.Project)]
+    [InlineData(ResourceKind.Sheet)]
+    public async Task Затверджений_за_явної_заборони_власник_не_повертає(ResourceKind kind)
+    {
+        var w = await WorldAsync(DocumentAccessMode.OwnerScoped);
+        await SetStateAsync(w, approved: true);
+        await using (var db = sql.CreateContext())
+        {
+            var roleId = await db.RoleAssignments.Where(a => a.UserId == w.OwnerId).Select(a => a.RoleId).SingleAsync();
+            if (kind == ResourceKind.Project)
+            {
+                await db.ResourceGrants.Where(g => g.RoleId == roleId).ExecuteDeleteAsync();
+            }
+
+            db.ResourceGrants.Add(new ResourceGrant(
+                roleId, kind, kind == ResourceKind.Project ? w.Doc.ProjectId : w.Doc.SheetDefId, GrantLevel.Read, isDeny: true));
+            await db.SaveChangesAsync();
+        }
+
+        // Заборонене читачеві невидиме — та сама 404, що й на кожному маршруті (не підтверджує існування).
+        await Assert.ThrowsAsync<NotFoundException>(() => ReopenAsync(w));
+        Assert.Equal(DocumentStatus.Approved, await StatusAsync(w));
     }
 
     [Fact]
@@ -196,12 +290,28 @@ public sealed class OwnerMode3cTests(SqlServerFixture sql)
         return await db.ApprovalStates.AsNoTracking().Where(s => s.DocumentId == w.Doc.DocumentId).Select(s => s.Status).SingleAsync();
     }
 
-    private async Task ReopenAsync(World w)
+    /// <summary>Дає користувачеві нову роль із функціональними правами (без гранта).</summary>
+    private async Task AllowAsync(int userId, params string[] permissions)
+    {
+        await using var db = sql.CreateContext();
+        var role = new Role(
+            Ecr.Domain.ValueObjects.EcrCode.Create($"O3C_{Guid.NewGuid():N}"[..20]),
+            new Ecr.Domain.ValueObjects.LocalizedText(new Dictionary<string, string> { ["en"] = "3c permissions" }));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync();
+        db.RolePermissions.AddRange(permissions.Select(p => new RolePermission(role.Id, p)));
+        db.RoleAssignments.Add(new RoleAssignment(role.Id, userId, null));
+        await db.SaveChangesAsync();
+    }
+
+    private Task ReopenAsync(World w) => ReopenAsync(w, w.OwnerId);
+
+    private async Task ReopenAsync(World w, int userId)
     {
         await using var db = sql.CreateContext();
         using var memory = new MemoryCache(new MemoryCacheOptions());
         var user = Substitute.For<ICurrentUser>();
-        user.UserId.Returns(w.OwnerId);
+        user.UserId.Returns(userId);
         user.GroupSids.Returns([]);
         var clock = new TestClock(Now);
         var workflow = new WorkflowStore(db);

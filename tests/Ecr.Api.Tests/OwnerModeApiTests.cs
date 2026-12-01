@@ -284,6 +284,107 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         Assert.Equal(1, await ModeAsync(id).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// P-1201-OWNER-REOPEN: власник (роль БЕЗ <c>Document.Reopen</c>) сам затверджує і сам повертає в роботу затверджений
+    /// аркуш свого документа; виконавець, сторонній, суперкористувач без права — ні; закритий період і Legacy — ні.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-OWNER-REOPEN")]
+    public async Task Власник_перевідкриває_власне_затвердження_решта_ні()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(s.DocumentId, s.SheetDefId));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        await SetPeriodAsync(s, PeriodState.Open).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
+        using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);
+        using var other = await SignedInAsync(app, s.OtherAuthor).ConfigureAwait(true);
+        using var executor = await SignedInAsync(app, s.Executor).ConfigureAwait(true);
+        using var supervisor = await SignedInAsync(app, s.Supervisor).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+
+        await JsonAsync(
+            await owner.PostAsJsonAsync(Assignments(s), new
+            {
+                slice = new { sheetCode = s.SheetCode }, recipientUserIds = new[] { s.Executor.Id }, isExclusive = false,
+            }).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+
+        await StepAsync(owner, s, app, "submit", new { sheetDefId = s.SheetDefId, periodKey = s.PeriodKey }).ConfigureAwait(true);
+        await StepAsync(
+            owner, s, app, "approve",
+            new { sheetDefId = s.SheetDefId, periodKey = s.PeriodKey, approved = true, reason = (string?)null }).ConfigureAwait(true);
+
+        // Не власники: сторонній документа не бачить (404), виконавець і суперкористувач без права — 403.
+        Assert.Equal(HttpStatusCode.NotFound, (await ReopenAsync(other, s).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ReopenAsync(executor, s).ConfigureAwait(true)).StatusCode);
+        var denied = await JsonAsync(await ReopenAsync(supervisor, s).ConfigureAwait(true), HttpStatusCode.Forbidden, app).ConfigureAwait(true);
+        Assert.Equal("err.ECR-ACCS-0403.permission", denied.GetProperty("messageKey").GetString());
+
+        // Закритий період — спершу період, навіть власникові.
+        await SetPeriodAsync(s, PeriodState.Closed).ConfigureAwait(true);
+        var closed = await JsonAsync(await ReopenAsync(owner, s).ConfigureAwait(true), HttpStatusCode.UnprocessableEntity, app).ConfigureAwait(true);
+        Assert.Equal("err.ECR-PRD-4223.reopenPeriodFirst", closed.GetProperty("messageKey").GetString());
+        await SetPeriodAsync(s, PeriodState.Open).ConfigureAwait(true);
+
+        // Legacy — право обов'язкове, як було.
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "Legacy").ConfigureAwait(true)).StatusCode);
+        denied = await JsonAsync(await ReopenAsync(owner, s).ConfigureAwait(true), HttpStatusCode.Forbidden, app).ConfigureAwait(true);
+        Assert.Equal("err.ECR-ACCS-0403.permission", denied.GetProperty("messageKey").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+        Assert.Equal(DocumentStatus.Approved, await SheetStatusAsync(s).ConfigureAwait(true));
+
+        // Власник: причина обов'язкова, далі 204 і подія з автором і причиною.
+        Assert.False((await ReopenAsync(owner, s, "  ").ConfigureAwait(true)).IsSuccessStatusCode);
+        Assert.Equal(DocumentStatus.Approved, await SheetStatusAsync(s).ConfigureAwait(true));
+        var reopened = await ReopenAsync(owner, s).ConfigureAwait(true);
+        Assert.True(
+            reopened.StatusCode == HttpStatusCode.NoContent,
+            $"{reopened.StatusCode}: {await reopened.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+        Assert.Equal(DocumentStatus.Draft, await SheetStatusAsync(s).ConfigureAwait(true));
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var last = await db.ApprovalEvents.AsNoTracking()
+                .Where(e => e.DocumentId == s.DocumentId).OrderByDescending(e => e.Id).FirstAsync().ConfigureAwait(true);
+            Assert.Equal(
+                (Ecr.Domain.Entities.Workflow.ApprovalAction.Reopen, DocumentStatus.Approved, (int?)s.Owner.Id, (string?)"помилка в даних"),
+                (last.Action, last.FromStatus, last.ByUserId, last.Reason));
+        }
+    }
+
+    private static async Task StepAsync(HttpClient client, Scenario s, EcrApiFactory app, string step, object body)
+    {
+        using var response = await client.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{Num(s.DocumentId)}/{step}", UriKind.Relative), body).ConfigureAwait(false);
+        Assert.True(
+            response.StatusCode == HttpStatusCode.NoContent,
+            $"{step}: {response.StatusCode}: {await response.Content.ReadAsStringAsync().ConfigureAwait(false)}\n{app.ErrorsText}");
+    }
+
+    private static Task<HttpResponseMessage> ReopenAsync(HttpClient client, Scenario s, string reason = "помилка в даних")
+        => client.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{Num(s.DocumentId)}/reopen", UriKind.Relative),
+            new { sheetDefId = s.SheetDefId, periodKey = s.PeriodKey, reason });
+
+    private async Task SetPeriodAsync(Scenario s, PeriodState state)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Period SET State = {(byte)state} WHERE ProjectId = {s.ProjectId} AND PeriodKey = {s.PeriodKey}").ConfigureAwait(false);
+    }
+
+    private async Task<DocumentStatus> SheetStatusAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        return await db.ApprovalStates.AsNoTracking()
+            .Where(a => a.DocumentId == s.DocumentId && a.SheetDefId == s.SheetDefId).Select(a => a.Status).SingleAsync().ConfigureAwait(false);
+    }
+
     // ── спільне ─────────────────────────────────────────────────────────────────────
 
     private static async Task<JsonElement> UndefinedModeAsync(HttpClient client, Scenario s, EcrApiFactory app)

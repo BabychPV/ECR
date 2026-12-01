@@ -1573,16 +1573,16 @@ export function useSheetActions({
    * Тому для Submitted — відповідь сервера `approver-edit` (`mayDecide`, роль кроку + грант Approve) разом із правом
    * `Document.Reopen`. Для Approved (крок — останній маршруту) `approver-edit` не відповідає — лишається грант.
    */
-  // ✎ D-6: річна розкладка — `canReturn` місяця (сервер: `Document.Reopen` + `CanReopenOfAsync`, як `POST …/reopen`).
+  // ✎ D-6: річна розкладка — `canReturn` місяця (сервер: `Document.Reopen` або власник + `CanReopenOfAsync`, як `POST …/reopen`).
   // Повернення ПОДАНОГО місяця там — «Reject» (свідома відмінність, D-559): «Return for edits» лише над затвердженими.
   const canReopen = monthly
     ? reopenMonthKey !== null && notSimulating
     : anchorMode &&
       isAllowed('reopen', state) &&
-      // ✎ P-1129-ACCESS (AC-38): у режимі власника ВЛАСНИК повертає поданий аркуш і без права (затверджений — лише з правом).
+      // ✎ P-1129-ACCESS (AC-38), P-1201-OWNER-REOPEN: у режимі власника ВЛАСНИК повертає поданий і затверджений аркуш і без права.
       (can(me, 'Document.Reopen') ||
         summary?.administersAll === true ||
-        (summary?.documentAccessMode === 'OwnerScoped' && summary.myAccess === 'Owner' && state === 'Submitted')) &&
+        (summary?.documentAccessMode === 'OwnerScoped' && summary.myAccess === 'Owner')) &&
       (editsDeferToServer(state) ? mayDecide : mayWorkflow('approve'));
 
   /*

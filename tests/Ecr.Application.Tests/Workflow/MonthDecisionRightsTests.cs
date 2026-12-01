@@ -204,6 +204,28 @@ public sealed class MonthDecisionRightsTests
         Assert.False(by[Aug].CanRecall);
     }
 
+    /// <summary>
+    /// ✎ P-1201-OWNER-REOPEN: у режимі власника ВЛАСНИК документа повертає затверджений місяць без <c>Document.Reopen</c>
+    /// (закритий — ні); не власник і Legacy — ні.
+    /// </summary>
+    /// <remarks>⛔ Мутація: <c>ApplyAsync</c> лише з <c>HasPermissionAsync</c> — червоний перший рядок.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "P-1201-OWNER-REOPEN")]
+    [InlineData(true, Me, true)]
+    [InlineData(true, Other, false)]
+    [InlineData(true, null, false)]
+    [InlineData(false, Me, false)]
+    public async Task Власник_без_права_повертає_затверджений_відкритий_місяць(bool ownerScoped, int? owner, bool expected)
+    {
+        var f = Arrange(reopenPermission: false, ownerScoped: ownerScoped, owner: owner);
+
+        var by = (await Apply(f, Calendar(), Feb, Mar)).ToDictionary(c => c.PeriodKey);
+
+        Assert.Equal(expected, by[Mar].CanReturn);
+        Assert.False(by[Feb].CanReturn);
+    }
+
     private static int[] Keys(IReadOnlyCollection<PeriodKey> keys) => [.. keys.Select(k => k.Value).Order()];
 
     private static Task<IReadOnlyList<MonthColumnStatusDto>> Apply(Fixture f, SubmissionCalendar calendar, params int[] keys)
@@ -215,9 +237,15 @@ public sealed class MonthDecisionRightsTests
         IAccessDecisionService Access, IWorkflowStore Workflow, IDocumentStore Documents, AccessProfile Profile);
 
     /// <summary>Пакет рішень доступу: затвердити можна травень і серпень, грант подання — є, повернути — можна.</summary>
-    private static Fixture Arrange(bool reopenPermission, IReadOnlyCollection<int>? workflowNone = null, bool administrator = false)
+    private static Fixture Arrange(
+        bool reopenPermission, IReadOnlyCollection<int>? workflowNone = null, bool administrator = false,
+        bool ownerScoped = false, int? owner = null)
     {
-        var builder = new AccessBuilder { UserId = Me }.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Approve);
+        var builder = new AccessBuilder
+        {
+            UserId = Me,
+            OwnerScopedProjects = ownerScoped ? new HashSet<int> { AccessBuilder.ProjectId } : new HashSet<int>(),
+        }.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Approve);
         if (reopenPermission)
         {
             builder.Permission(ReopenDocumentHandler.Permission);
@@ -243,6 +271,9 @@ public sealed class MonthDecisionRightsTests
 
         var documents = Substitute.For<IDocumentStore>();
         documents.FindProjectIdAsync(Document, Arg.Any<CancellationToken>()).Returns(AccessBuilder.ProjectId);
+        documents.FindAsync(Document, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
+            .Returns(new DocumentSummary(
+                Document, AccessBuilder.ProjectId, "DOC-D6", DateTime.UnixEpoch, 1, new Dictionary<string, string>(), OwnerUserId: owner));
         IReadOnlySet<int> none = (workflowNone ?? []).ToHashSet();
         documents.GetWorkflowNonePeriodsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(none);
