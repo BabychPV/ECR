@@ -276,7 +276,7 @@ public sealed class RefreshPermitBindingHandler(
             new EditSliceFacts(
                 sheetCode, table.Code, new PeriodKey(instance.PeriodKey), ColumnIsMonth: false, ColumnMonthNumber: null,
                 IsRowLevel: true),
-            clock.UtcNow);
+            clock.UtcNow, instance.ProjectId is { } projectId && profile.ActsAsDeputyIn(projectId));
 
         if (facts.Lock != EditDenyReason.None)
         {

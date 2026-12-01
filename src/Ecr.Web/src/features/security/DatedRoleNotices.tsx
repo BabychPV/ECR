@@ -24,6 +24,7 @@ export function DatedRoleNotices({
   selected,
   label,
   onReassign,
+  onChangeDates,
   today = todayDateOnly(),
 }: {
   userId: number | null;
@@ -31,6 +32,8 @@ export function DatedRoleNotices({
   /** Назва ролі для показу за кодом. */
   label: (code: string) => string;
   onReassign: (code: string) => void;
+  /** ✎ P-1201-DEPUTY: повернути чинну (чи майбутню) строкову роль у форму — змінити строк і область. */
+  onChangeDates?: ((row: UserRoleAssignmentView) => void) | undefined;
   /** Сьогодні `yyyy-MM-dd` (для тестів). */
   today?: string;
 }): JSX.Element | null {
@@ -53,9 +56,28 @@ export function DatedRoleNotices({
 
         if (!isExpired(row, today)) {
           return (
-            <Text key={row.roleCode} size="sm" c="dimmed" data-role-validity="active">
-              {t('security.roleValidUntil', { role, date })}
-            </Text>
+            <Group key={row.roleCode} gap="xs" wrap="wrap" data-role-code={row.roleCode}>
+              {row.validTo != null && (
+                <Text size="sm" c="dimmed" data-role-validity="active">
+                  {t('security.roleValidUntil', { role, date })}
+                </Text>
+              )}
+              {row.validFrom != null && (row.validTo == null || row.validFrom.slice(0, 10) > today) && (
+                <Text size="sm" c="dimmed" data-role-validity="from">
+                  {t('security.roleValidFrom', { role, date: formatDate(row.validFrom) })}
+                </Text>
+              )}
+              {onChangeDates !== undefined && !selected.includes(row.roleCode) && (
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  aria-label={t('security.changeRoleDatesNamed', { role })}
+                  onClick={() => onChangeDates(row)}
+                >
+                  {t('security.changeRoleDates')}
+                </Button>
+              )}
+            </Group>
           );
         }
 
@@ -97,8 +119,7 @@ export function datedAssignments(data: unknown): UserRoleAssignmentView[] {
       typeof row === 'object' &&
       row !== null &&
       typeof row.roleCode === 'string' &&
-      typeof row.validTo === 'string' &&
-      row.validTo.length > 0,
+      [row.validFrom, row.validTo].some((edge) => typeof edge === 'string' && edge.length > 0),
   );
 }
 

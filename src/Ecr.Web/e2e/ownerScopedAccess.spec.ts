@@ -29,6 +29,7 @@ interface World {
   readonly other: Person;
   readonly performer: Person;
   readonly supervisor: Person;
+  readonly deputy: Person;
 }
 
 let world: World;
@@ -136,6 +137,18 @@ async function arrange(browser: Browser): Promise<World> {
     const other = await newPerson(browser, api, 'oth', [authorRole]);
     const performer = await newPerson(browser, api, 'per', []);
     const supervisor = await newPerson(browser, api, 'sup', ['DocumentSupervisor']);
+    // P-1201-DEPUTY: заступник — роль із датами (лише сьогодні) і областю «цей проєкт», як її видає форма користувача.
+    const deputy = await newPerson(browser, api, 'dep', []);
+    const deputyId = (await ok<{ id: number; userName: string }[]>(await api.get('/api/v1/users'), 'користувачі'))
+      .find((u) => u.userName === deputy.user)?.id;
+    const today = new Date().toISOString().slice(0, 10);
+    await ok(await api.put(`/api/v1/users/${String(deputyId)}/roles`, {
+      data: {
+        roleCodes: ['DocumentDeputy'],
+        validity: { DocumentDeputy: { validFrom: today, validTo: today } },
+        scopes: { DocumentDeputy: { projects: [project.projectId] } },
+      },
+    }), 'роль заступника');
 
     // Документ створює ВЛАСНИК (не адмін): він і стає власником.
     const asOwner = await signedIn(browser, owner);
@@ -149,7 +162,7 @@ async function arrange(browser: Browser): Promise<World> {
       await api.get(`/api/v1/projects/${String(project.projectId)}/periods`), 'календар');
     const periodKey = (calendar.periods.find((p) => p.state === 'Open') ?? calendar.periods[0])?.periodKey ?? 0;
 
-    return { projectId: project.projectId, documentId: document.documentId, periodKey, owner, other, performer, supervisor };
+    return { projectId: project.projectId, documentId: document.documentId, periodKey, owner, other, performer, supervisor, deputy };
   } finally {
     await admin.context().close();
   }
@@ -312,6 +325,38 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
     await dialog.getByRole('button', { name: /Return for edits/i }).click();
     await expect.poll(state, { timeout: 30_000 }).toBe('Draft');
     await owner.context().close();
+  });
+
+  // P-1201-DEPUTY: власника немає — заступник (роль на проєкт і на сьогодні, без гранта) сам подає, затверджує й перевідкриває.
+  test('заступник подає, затверджує й повертає аркуш замість власника', async ({ browser }) => {
+    const page = await signedIn(browser, world.deputy);
+    const api = `/api/v1/documents/${String(world.documentId)}`;
+    const card = await ok<{ actsAsDeputy?: boolean }>(
+      await page.request.get(`${api}?periodKey=${String(world.periodKey)}`), 'картка заступника');
+    expect(card.actsAsDeputy).toBe(true);
+
+    await page.goto(documentUrl());
+    await expect(page.getByRole('button', { name: /^Submit/ }).first()).toBeVisible({ timeout: 30_000 });
+
+    const tables = await ok<{ sheetCode: string; sheetDefId: number }[]>(
+      await page.request.get(`${api}/tables?periodKey=${String(world.periodKey)}`), 'таблиці заступника');
+    const sheetDefId = tables.find((x) => x.sheetCode === 'S1')?.sheetDefId;
+    const body = { sheetDefId, periodKey: world.periodKey };
+    await ok(await page.request.post(`${api}/submit`, { data: { ...body, acknowledgeWarnings: true } }), 'подання заступника');
+    await ok(await page.request.post(`${api}/approve`, { data: { ...body, approved: true, reason: null } }), 'затвердження заступника');
+    await page.reload();
+    await page.getByRole('button', { name: /Return for edits/i }).first().click({ timeout: 30_000 });
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox').fill('e2e: заступник виправляє затверджене');
+    await dialog.getByRole('button', { name: /Return for edits/i }).click();
+    await expect(page.getByRole('button', { name: /^Submit/ }).first()).toBeVisible({ timeout: 30_000 });
+
+    // Передач заступник не видає.
+    const refused = await page.request.post(`${api}/edit-assignments`, {
+      data: { slice: { sheetCode: 'S1' }, recipientUserIds: [1], isExclusive: false },
+    });
+    expect(refused.status()).toBe(403);
+    await page.context().close();
   });
 
   // AC-44 (P-1130-ADMIN-ALL): адміністратор робить у чужому документі те саме, що власник, — за прапорцями сервера.

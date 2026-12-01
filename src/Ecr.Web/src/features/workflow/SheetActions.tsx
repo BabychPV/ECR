@@ -213,11 +213,13 @@ export { meetsGrant, type GrantLevelName } from './grantLevels';
  * @param me Профіль із `/api/v1/me`.
  * @param projectId Проєкт документа; `null` — ще невідомий.
  * @param sheetDefId Аркуш.
+ * @param actsAsDeputy Картка: заступник власника (`DocumentSummary.actsAsDeputy`, рішення сервера).
  */
 export function effectiveGrant(
   me: MeDto | undefined,
   projectId: number | null,
   sheetDefId: number,
+  actsAsDeputy = false,
 ): GrantLevelName {
   if (me === undefined || projectId === null) return 'None';
 
@@ -246,7 +248,8 @@ export function effectiveGrant(
    */
   const projectLevel = grants[`Project:${projectId}`];
   if (projectLevel === undefined || (GrantOrder as readonly string[]).indexOf(projectLevel) < GrantOrder.indexOf('Read')) {
-    return 'None';
+    // ✎ P-1201-DEPUTY: заступник без гранта на проєкт — рівно Submit (гранти на аркуш тут не діють, S2).
+    return actsAsDeputy ? 'Submit' : 'None';
   }
 
   // Дозвіл — з найдрібнішого ОГОЛОШЕНОГО рівня: грант на аркуш перекриває
@@ -255,7 +258,9 @@ export function effectiveGrant(
     const level: string | undefined = grants[scopes[i] ?? ''];
     if (level === undefined) continue;
 
-    return (GrantOrder as readonly string[]).includes(level) ? (level as GrantLevelName) : 'None';
+    const known = (GrantOrder as readonly string[]).includes(level) ? (level as GrantLevelName) : 'None';
+    // ✎ P-1201-DEPUTY: на рівні ПРОЄКТУ (i = 0) — щонайменше Submit; дрібніший грант і далі точково звужує.
+    return actsAsDeputy && i === 0 && !meetsGrant(known, 'Submit') ? 'Submit' : known;
   }
 
   return 'None';
@@ -1328,7 +1333,7 @@ export function useSheetActions({
       ? 'Manage'
       : summary !== undefined && !roleGrantsApply(summary)
         ? 'None'
-        : effectiveGrant(me, summary?.projectId ?? null, sheetDefId);
+        : effectiveGrant(me, summary?.projectId ?? null, sheetDefId, summary?.actsAsDeputy === true);
 
   /**
    * ✎ B139 (B75): версія шаблону «без подання й затвердження» (`DocumentSummary.workflowMode = 'None'`) — подання,
@@ -1582,7 +1587,9 @@ export function useSheetActions({
       // ✎ P-1129-ACCESS (AC-38), P-1201-OWNER-REOPEN: у режимі власника ВЛАСНИК повертає поданий і затверджений аркуш і без права.
       (can(me, 'Document.Reopen') ||
         summary?.administersAll === true ||
-        (summary?.documentAccessMode === 'OwnerScoped' && summary.myAccess === 'Owner')) &&
+        // ✎ P-1201-DEPUTY: заступник і супервізор із роллю НА ПРОЄКТ — рішення картки (`/me` прав з області не показує).
+        (summary?.documentAccessMode === 'OwnerScoped' &&
+          (summary.myAccess === 'Owner' || summary.canReopenSheets === true))) &&
       (editsDeferToServer(state) ? mayDecide : mayWorkflow('approve'));
 
   /*

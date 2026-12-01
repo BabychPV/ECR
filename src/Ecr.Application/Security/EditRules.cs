@@ -132,6 +132,13 @@ public readonly record struct CellAccessContext(
     public bool ParticipatesInDocument { get; init; }
 
     /// <summary>
+    /// ✎ P-1201-DEPUTY: рішення про ВЛАСНІ права (що людина може передати іншому, <c>EditAssignmentAccess</c>): рівень заступника
+    /// власника (<see cref="AccessProfile.ActsAsDeputyIn"/>) не враховується — заступник передач не видає і власних прав
+    /// видавця не підвищує.
+    /// </summary>
+    public bool OwnRightsOnly { get; init; }
+
+    /// <summary>
     /// ✎ D-461: комірку рахує формула (<see cref="ColumnIsComputed"/> чи <see cref="CellIsComputed"/>), а формула
     /// ДОЗВОЛЯЄ ручне значення (<c>FormulaDef.AllowManualOverride</c>) або комірка вже тримає ручне значення
     /// (<c>doc.CellFormulaOverride</c> — його можна повернути до формули й після вимкнення прапорця). Рахує служба.
@@ -720,8 +727,10 @@ public static class EditRules
 
         // ⛔ AC-17: суперкористувач, який є виконавцем аркуша, свою роботу не погоджує (власник — погоджує й власні дані, QZ).
         // ✎ AC-44/AC-45: адміністратора всього це не обмежує («права на все») — обхід зі слідом.
+        // ✎ P-1201-DEPUTY (AC-3): заступник погоджує й дані, які вніс чи подав сам, — як власник, замість якого діє.
         if (!isOwner
             && context.WorksOnSheetAsParticipant
+            && !profile.ActsAsDeputyIn(context.ProjectId)
             && !profile.Bypasses(AdminBypassKind.OwnWork, context.ProjectId, context.SheetDefId, context.Period))
         {
             return false;
@@ -951,8 +960,17 @@ public static class EditRules
 
         // ✎ D-443: учасник документа без ролі на проєкт — рівно рівень надання в області рішення (документ йому
         // видимий наданням, а не проєктом). Заборони вище вже відпрацювали: сюди доходить лише незаборонене.
+        // ✎ P-1201-DEPUTY: заступник власника заповнює й подає документ без рольового гранта — рівень Submit. Заборони вище вже
+        // відпрацювали. Без гранта на проєкт — рівно Submit (гранти на аркуш, видані для іншого проєкту, тут не діють, S2).
+        var deputy = ownerScoped && !context.OwnRightsOnly && profile.ActsAsDeputyIn(context.ProjectId);
+
         if (!projectVisible)
         {
+            if (deputy)
+            {
+                return context.ParticipationLevel > GrantLevel.Submit ? context.ParticipationLevel : GrantLevel.Submit;
+            }
+
             // ✎ P-1129-ACCESS (B1): носій `Document.ViewAll` у режимі власника читає документи проєкту й без гранта
             // (суперкористувач діє в нових проєктах без налаштувань) — базовий рівень Read; надання лише розширює.
             if (ownerScoped && PermissionCheck.IsGrantedIn(profile, AccessProfile.ViewAllPermission, context.ProjectId))
@@ -986,6 +1004,13 @@ public static class EditRules
                     level = found && level > layerLevel ? level : layerLevel;
                     found = true;
                 }
+            }
+
+            // ✎ P-1201-DEPUTY: на рівні ПРОЄКТУ, тож дрібніший грант і далі точково звужує.
+            if (deputy && kind == ResourceKind.Project && (!found || level < GrantLevel.Submit))
+            {
+                level = GrantLevel.Submit;
+                found = true;
             }
 
             if (found)

@@ -439,6 +439,204 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.NoContent, (await ReopenAsync(deputy, s).ConfigureAwait(true)).StatusCode);
     }
 
+    /// <summary>
+    /// P-1201-DEPUTY (AC-0..AC-4): вбудована роль <c>DocumentDeputy</c>, призначена справжнім <c>PUT /users/{id}/roles</c> з
+    /// датами й областю «один проєкт», людині БЕЗ гранта: заповнює комірку, подає, погоджує подане собою, повертає й
+    /// перевідкриває; журнал називає заступника. Інший проєкт — 404; передачі, власність, видалення, режим — ні; ексклюзивна
+    /// передача, закритий період і заборона діють; Legacy і минулий чи майбутній строк — стороння людина в тому самому сеансі.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутації: <c>IsOwnerScoped</c> з <c>ActsAsDeputyIn</c> — червоний Legacy-крок правил; гілка <c>deputy</c> в
+    /// <c>EditRules.Effective</c> — червоне заповнення; <c>ActsAsDeputy</c> картки → <c>false</c> — червона картка.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-DEPUTY")]
+    public async Task Заступник_заповнює_подає_погоджує_й_перевідкриває_лише_у_своєму_проєкті_й_строку()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var foreign = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        foreach (var world in new[] { s, foreign })
+        {
+            await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+            {
+                db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(world.DocumentId, world.SheetDefId));
+                await db.SaveChangesAsync().ConfigureAwait(true);
+            }
+
+            await SetPeriodAsync(world, PeriodState.Open).ConfigureAwait(true);
+            using var worldAdmin = await SignedInAsync(app, world.Admin).ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(worldAdmin, world, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+        }
+
+        var person = s.Executor;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var adminRole = await db.RoleAssignments.Where(a => a.UserId == s.Admin.Id).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            db.RolePermissions.Add(new RolePermission(adminRole, "Security.ManageUsers"));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
+        using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var assigned = await admin.PutAsJsonAsync(
+            new Uri($"/api/v1/users/{Num(person.Id)}/roles", UriKind.Relative),
+            new
+            {
+                roleCodes = new List<string> { "DocumentDeputy" },
+                validity = new Dictionary<string, object> { ["DocumentDeputy"] = new { validFrom = today, validTo = today } },
+                scopes = new Dictionary<string, object> { ["DocumentDeputy"] = new { projects = new[] { s.ProjectId } } },
+            }).ConfigureAwait(true);
+        await JsonAsync(assigned, HttpStatusCode.OK, app).ConfigureAwait(true);
+        int assignmentId;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            assignmentId = await db.RoleAssignments
+                .Where(a => a.UserId == person.Id && a.ValidTo == today).Select(a => a.Id).SingleAsync().ConfigureAwait(true);
+        }
+
+        using var deputy = await SignedInAsync(app, person).ConfigureAwait(true);
+
+        // Картка: рішення сервера — заступник; журнал не підміняє власника. Керування — ні.
+        var card = await JsonAsync(await deputy.GetAsync(Card(s)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.True(card.GetProperty("actsAsDeputy").GetBoolean());
+        Assert.True(card.GetProperty("canApproveSheets").GetBoolean());
+        Assert.True(card.GetProperty("canReopenSheets").GetBoolean());
+        Assert.False(card.GetProperty("canManageEditAccess").GetBoolean());
+        Assert.False(card.GetProperty("canDelete").GetBoolean());
+        Assert.Equal("ViewAll", card.GetProperty("myAccess").GetString());
+        Assert.False((await JsonAsync(await owner.GetAsync(Card(s)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true))
+            .GetProperty("actsAsDeputy").GetBoolean());
+
+        // Заповнити → подати → погодити подане собою → перевідкрити → подати → відхилити.
+        Assert.Equal(HttpStatusCode.OK, await FillAsync(deputy, s, "12").ConfigureAwait(true));
+        await SubmitAsync(deputy, s, app).ConfigureAwait(true);
+        await ApproveAsync(deputy, s, app).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NoContent, (await ReopenAsync(deputy, s).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(DocumentStatus.Draft, await SheetStatusAsync(s).ConfigureAwait(true));
+        await SubmitAsync(deputy, s, app).ConfigureAwait(true);
+        await StepAsync(deputy, s, app, "approve",
+            new { sheetDefId = s.SheetDefId, periodKey = s.PeriodKey, approved = false, reason = "перевірте" }).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var actors = await db.ApprovalEvents.AsNoTracking()
+                .Where(e => e.DocumentId == s.DocumentId).Select(e => e.ByUserId).Distinct().ToListAsync().ConfigureAwait(true);
+            Assert.Equal([(int?)person.Id], actors);
+            Assert.Equal(
+                s.Owner.Id,
+                await db.Documents.Where(d => d.Id == s.DocumentId).Select(d => d.CreatedByUserId).SingleAsync().ConfigureAwait(true));
+        }
+
+        // Не дає: передачі, власність, видалення, режим проєкту; чужий проєкт — 404 (і в переліку його немає).
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await deputy.PostAsJsonAsync(Assignments(s), Body(s, s.OtherAuthor.Id)).ConfigureAwait(true)).StatusCode);
+        Assert.Contains(
+            (await deputy.DeleteAsync(Card(s)).ConfigureAwait(true)).StatusCode,
+            new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+        Assert.Equal(HttpStatusCode.Forbidden, (await SetModeAsync(deputy, s, "Legacy").ConfigureAwait(true)).StatusCode);
+        Assert.Equal(1, await ModeAsync(s).ConfigureAwait(true));
+        Assert.Equal(HttpStatusCode.NotFound, (await deputy.GetAsync(Card(foreign)).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, await FillAsync(deputy, foreign, "1", slice: admin).ConfigureAwait(true));
+
+        // Ексклюзивна передача виконавцеві не замикає ні власника, ні заступника (AC-3), а решту з роллю — так.
+        await JsonAsync(
+            await owner.PostAsJsonAsync(Assignments(s), Body(s, s.OtherAuthor.Id)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, await FillAsync(owner, s, "13").ConfigureAwait(true));
+        Assert.Equal(HttpStatusCode.OK, await FillAsync(deputy, s, "14").ConfigureAwait(true));
+
+        // Закритий період.
+        await SetPeriodAsync(s, PeriodState.Closed).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Forbidden, await FillAsync(deputy, s, "13").ConfigureAwait(true));
+        await SetPeriodAsync(s, PeriodState.Open).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, await FillAsync(deputy, s, "15").ConfigureAwait(true));
+
+        // Строк минув / ще не настав; Legacy; заборона — стороння людина в тому самому сеансі.
+        foreach (var (from, to) in new (DateOnly?, DateOnly?)[] { (null, today.AddDays(-1)), (today.AddDays(1), null) })
+        {
+            await SetValidityAsync(assignmentId, from, to).ConfigureAwait(true);
+            Assert.Contains(
+                await FillAsync(deputy, s, "15", slice: owner).ConfigureAwait(true), new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+            Assert.Contains(
+                (await deputy.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode,
+                new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+        }
+
+        await SetValidityAsync(assignmentId, today, today).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, await FillAsync(deputy, s, "16").ConfigureAwait(true));
+
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "Legacy").ConfigureAwait(true)).StatusCode);
+        Assert.Contains(
+            await FillAsync(deputy, s, "17", slice: owner).ConfigureAwait(true), new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var executorRole = await NewDenyRoleAsync(db, s).ConfigureAwait(true);
+            db.RoleAssignments.Add(new RoleAssignment(executorRole, person.Id, null));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        Assert.Contains(
+            await FillAsync(deputy, s, "18", slice: owner).ConfigureAwait(true), new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+        Assert.Equal(HttpStatusCode.NotFound, (await deputy.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode);
+    }
+
+    private static async Task<int> NewDenyRoleAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, Scenario s)
+    {
+        var role = new Role(
+            EcrCode.Create($"OM_{Guid.NewGuid():N}"),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "Owner mode deny" }));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, s.ProjectId, GrantLevel.None, isDeny: true));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return role.Id;
+    }
+
+    /// <summary>Правка першої комірки першого рядка; версію рядка читає <paramref name="slice"/> (умовчання — сам викликач).</summary>
+    private async Task<HttpStatusCode> FillAsync(HttpClient client, Scenario s, string value, HttpClient? slice = null)
+    {
+        long instance;
+        string column;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            instance = await db.TableInstances.Where(t => t.DocumentId == s.DocumentId).Select(t => t.Id).FirstAsync().ConfigureAwait(false);
+            column = (await db.ColumnDefs
+                .Where(c => db.TableDefs.Any(t => t.Id == c.TableDefId && t.SheetDefId == s.SheetDefId))
+                .OrderBy(c => c.Ordinal).Select(c => c.Code).FirstAsync().ConfigureAwait(false)).ToString();
+        }
+
+        var baseVersion = "AAAAAAAAAAA=";
+        var rowKey = "R1";
+        using (var table = await (slice ?? client).GetAsync(
+                   new Uri($"/api/v1/documents/{Num(s.DocumentId)}/tables/{Num(instance)}", UriKind.Relative)).ConfigureAwait(false))
+        {
+            if (table.IsSuccessStatusCode)
+            {
+                var row = JsonDocument.Parse(await table.Content.ReadAsStringAsync().ConfigureAwait(false))
+                    .RootElement.GetProperty("rows").EnumerateArray().First();
+                (rowKey, baseVersion) = (row.GetProperty("rowKey").GetString()!, row.GetProperty("rowVersion").GetString()!);
+            }
+        }
+
+        using var response = await client.PatchAsJsonAsync(
+            new Uri($"/api/v1/documents/{Num(s.DocumentId)}/cells", UriKind.Relative),
+            new
+            {
+                tableInstanceId = instance,
+                periodKey = s.PeriodKey,
+                origin = "UserEdit",
+                rows = new[]
+                {
+                    new { rowKey, baseVersion, cells = new object[] { new { columnCode = column, value = (object)value } } },
+                },
+            }).ConfigureAwait(false);
+        return response.StatusCode;
+    }
+
     private static Task SubmitAsync(HttpClient client, Scenario s, EcrApiFactory app)
         => StepAsync(client, s, app, "submit", new { sheetDefId = s.SheetDefId, periodKey = s.PeriodKey });
 

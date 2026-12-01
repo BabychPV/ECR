@@ -1848,7 +1848,7 @@ public sealed class AccessDecisionService(
                     new EditSliceFacts(
                         slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                         ColumnIsMonth: false, ColumnMonthNumber: null, IsRowLevel: true),
-                    delegation.UtcNow);
+                    delegation.UtcNow, profile.ActsAsDeputyIn(slice.Shared.ProjectId));
 
                 rowContext = rowContext with { AssignmentLock = facts.Lock, IsAssignmentExecutor = facts.IsExecutor };
             }
@@ -2015,7 +2015,7 @@ public sealed class AccessDecisionService(
                 new EditSliceFacts(
                     slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                     column.IsMonthColumn, column.MonthNumber),
-                delegation.UtcNow);
+                delegation.UtcNow, profile.ActsAsDeputyIn(slice.Shared.ProjectId));
 
             context = context with
             {

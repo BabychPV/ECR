@@ -221,6 +221,12 @@ public sealed class AccessProfile
     /// </summary>
     public const string ApproveAnyPermission = "Document.ApproveAny";
 
+    /// <summary>
+    /// ✎ P-1201-DEPUTY: право заступника власника — у проєкті режиму власника заповнює й подає БУДЬ-ЯКИЙ документ, як його
+    /// власник. Діє лише разом із <see cref="ViewAllPermission"/>; у Legacy нічого не змінює.
+    /// </summary>
+    public const string ActAsDeputyPermission = "Document.ActAsDeputy";
+
     /// <summary>Чи проєкт у режимі власника документа.</summary>
     /// <param name="projectId">Проєкт.</param>
     public bool IsOwnerScoped(int projectId) => OwnerScopedProjectIds.Contains(projectId);
@@ -261,6 +267,37 @@ public sealed class AccessProfile
     public bool ApprovesAnyIn(int projectId)
         => IsOwnerScoped(projectId)
            && (AdministersAll || (Has(ApproveAnyPermission, projectId) && Has(ViewAllPermission, projectId)));
+
+    /// <summary>
+    /// ✎ P-1201-DEPUTY: ЄДИНЕ правило заступника власника: проєкт режиму власника, <see cref="ActAsDeputyPermission"/> ∧
+    /// <see cref="ViewAllPermission"/> у ньому, проєкт не заборонено. Дає рівень <c>Submit</c> на ЗАПОВНЕННЯ документів
+    /// (<see cref="EditRules.Effective"/>, <see cref="FillLevelForDocument"/>), але не рівень проєкту.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Навмисно НЕ грант проєкту (<see cref="LevelFor"/> і <see cref="ProjectLevelForDocument"/> не змінюються): рівень
+    /// проєкту вмикає створення, видалення, зміну ключа, склад, передачу власності й перерахунок проєкту — цього
+    /// заступник не має. Право не звужуване (<see cref="Domain.Entities.Security.PermissionScopes.Narrowable"/>):
+    /// призначення на окремі аркуші чи періоди його не дає ніде (закрито).
+    /// </remarks>
+    /// <param name="projectId">Проєкт.</param>
+    public bool ActsAsDeputyIn(int projectId)
+        => IsOwnerScoped(projectId)
+           && !IsIntegrationWriter
+           && Has(ActAsDeputyPermission, projectId)
+           && Has(ViewAllPermission, projectId)
+           && !DeniesProject(projectId);
+
+    /// <summary>
+    /// Рівень на ЗАПОВНЕННЯ документа цілком (шапка): <see cref="ProjectLevelForDocument"/>, а заступникові власника — щонайменше
+    /// <c>Submit</c>. ⛔ Лише для введення даних; дії над документом (видалення, ключ, склад) — <see cref="ProjectLevelForDocument"/>.
+    /// </summary>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="ownerUserId">Власник документа; <c>null</c> — невідомий.</param>
+    public GrantLevel FillLevelForDocument(int projectId, int? ownerUserId)
+    {
+        var level = ProjectLevelForDocument(projectId, ownerUserId);
+        return level < GrantLevel.Submit && ActsAsDeputyIn(projectId) ? GrantLevel.Submit : level;
+    }
 
     /// <summary>
     /// ✎ P-1130-ADMIN-ALL (AC-44) + P-1130-ADMIN-LITERAL (AC-45): глобальне небезпечне право «адміністратор усього» — будь-яка

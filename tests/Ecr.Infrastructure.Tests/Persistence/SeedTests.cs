@@ -17,7 +17,7 @@ public sealed class SeedTests(SqlServerFixture sql)
     /// сюди, тест впаде — і це правильно. Право, якого немає в цьому списку,
     /// ніхто не перевіряв.
     /// </remarks>
-    private const int ExpectedPermissions = 54; // ✎ 30.11: + Document.AdministerAll (небезпечне, глобальне, P-1130-ADMIN-ALL). ✎ 30.11: + Document.ViewAll, Document.ApproveAny (режим власника, проєктні, безпечні; P-1129-ACCESS). ✎ 29.11: + Registry.Delete (архів і видалення довідника, глобальне, P-1129-REGDEL). ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
+    private const int ExpectedPermissions = 55; // ✎ 01.12: + Document.ActAsDeputy (P-1201-DEPUTY); ✎ 30.11: + Document.AdministerAll (небезпечне, глобальне, P-1130-ADMIN-ALL). ✎ 30.11: + Document.ViewAll, Document.ApproveAny (режим власника, проєктні, безпечні; P-1129-ACCESS). ✎ 29.11: + Registry.Delete (архів і видалення довідника, глобальне, P-1129-REGDEL). ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
 
     private const int ExpectedDangerous = 11; // P-1124-3: − Report.EditDefinition
 
@@ -339,7 +339,8 @@ public sealed class SeedTests(SqlServerFixture sql)
         // ✎ 2026-09-29: дев'ята — `ReportViewer` (рішення людини, секція `SEC:RPT`).
         // ✎ 2026-11-29: десята — `RegistryDeleter` (P-1129-REGDEL-ROLE, 00-prelude.sql, секція `REG:delete-role`).
         // ✎ 2026-11-30: одинадцята — `DocumentSupervisor` (P-1129-ACCESS-SUPER, секція `SEC:document-owner-role`).
-        Assert.Equal(11, await ScalarAsync("""
+        // ✎ 2026-12-01: дванадцята — `DocumentDeputy` (P-1201-DEPUTY, секція `SEC:document-deputy-role`).
+        Assert.Equal(12, await ScalarAsync("""
             SELECT COUNT(DISTINCT rp.RoleId)
             FROM sec.RolePermission AS rp
             JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
@@ -392,8 +393,64 @@ public sealed class SeedTests(SqlServerFixture sql)
                 SELECT STRING_AGG(r.Code, N',') WITHIN GROUP (ORDER BY r.Code)
                 FROM sec.RolePermission AS rp
                 JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
-                WHERE rp.PermissionCode = N'Document.ViewAll' AND r.Code NOT IN (N'SystemAdministrator', N'DocumentSupervisor')
+                WHERE rp.PermissionCode = N'Document.ViewAll' AND r.Code NOT IN (N'SystemAdministrator', N'DocumentSupervisor', N'DocumentDeputy')
                 """));
+    }
+
+    /// <summary>
+    /// ✎ P-1201-DEPUTY (AC-6): роль <c>DocumentDeputy</c> — явний перелік прав; право заступника має лише вона (і
+    /// SystemAdministrator шаблоном) та не небезпечне. Повторний сід (оновлення бази) не затирає назву, яку змінив адміністратор.
+    /// </summary>
+    /// <remarks>Мутації: прибрати рядок <c>Document.ActAsDeputy</c> з ролі; <c>WHEN MATCHED THEN UPDATE</c> у MERGE ролі — червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-DEPUTY")]
+    public async Task DocumentDeputy_має_рівно_явний_перелік_прав_і_повторний_сід_не_затирає_назву()
+    {
+        const string Permissions = """
+            SELECT STRING_AGG(rp.PermissionCode, N',') WITHIN GROUP (ORDER BY rp.PermissionCode)
+            FROM sec.RolePermission AS rp
+            JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+            WHERE r.Code = N'DocumentDeputy'
+            """;
+        const string Expected =
+            "Document.ActAsDeputy,Document.ApproveAny,Document.Discuss,Document.Export,Document.Import,Document.Reopen,"
+            + "Document.View,Document.ViewAll,Registry.View";
+
+        Assert.Equal(Expected, await StringAsync(Permissions));
+        Assert.Equal(0, await ScalarAsync(
+            "SELECT COUNT(*) FROM sec.Permission WHERE Code = N'Document.ActAsDeputy' AND IsDangerous = 1"));
+        Assert.Equal("DocumentDeputy,SystemAdministrator", await StringAsync("""
+            SELECT STRING_AGG(r.Code, N',') WITHIN GROUP (ORDER BY r.Code)
+            FROM sec.RolePermission AS rp
+            JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+            WHERE rp.PermissionCode = N'Document.ActAsDeputy'
+            """));
+
+        // Оновлення бази: ролі бракує права (старіша версія), а назву адміністратор змінив.
+        await ExecuteAsync("""
+            UPDATE sec.Role SET NameL10n = N'{"en":"Renamed by admin"}' WHERE Code = N'DocumentDeputy';
+            DELETE rp FROM sec.RolePermission AS rp JOIN sec.Role AS r ON r.Id = rp.RoleId
+            WHERE r.Code = N'DocumentDeputy' AND rp.PermissionCode = N'Document.ActAsDeputy';
+            """);
+        try
+        {
+            await using (var db = CreateContext())
+            {
+                await new SeedRunner(db).RunAsync(CancellationToken.None);
+            }
+
+            Assert.Equal(Expected, await StringAsync(Permissions));
+            Assert.Equal(
+                """{"en":"Renamed by admin"}""",
+                await StringAsync("SELECT NameL10n FROM sec.Role WHERE Code = N'DocumentDeputy'"));
+        }
+        finally
+        {
+            await ExecuteAsync(
+                "UPDATE sec.Role SET NameL10n = N'{\"en\":\"Document owner deputy\",\"ru\":\"Заместитель владельца документа\",\"kz\":\"Құжат иесінің орынбасары\"}' WHERE Code = N'DocumentDeputy'");
+        }
     }
 
     /// <summary>✎ AC-44: право адміністратора документів — небезпечне, і серед вбудованих ролей лише в SystemAdministrator.</summary>

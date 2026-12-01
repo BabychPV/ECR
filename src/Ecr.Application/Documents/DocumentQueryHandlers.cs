@@ -864,6 +864,15 @@ public sealed class GetDocumentHandler(
             CanDelete = !document.ProjectIsReadOnly
                 && MayDelete(profile, document.ProjectId, document.OwnerUserId),
             AdministersAll = !profile.IsSimulation && profile.AdministersAll,
+
+            // ✎ P-1201-DEPUTY: заповнює й подає замість власника.
+            ActsAsDeputy = !profile.IsSimulation && !document.ProjectIsReadOnly && profile.ActsAsDeputyIn(document.ProjectId),
+            CanReopenSheets = !profile.IsOwnerScoped(document.ProjectId)
+                ? null
+                : !profile.IsSimulation && !document.ProjectIsReadOnly && !profile.DeniesProject(document.ProjectId)
+                  && ((document.OwnerUserId == profile.UserId && profile.MayOwnDocumentsIn(document.ProjectId))
+                      || (profile.ApprovesAnyIn(document.ProjectId)
+                          && PermissionCheck.IsGrantedIn(profile, "Document.Reopen", document.ProjectId))),
         };
 
         // ✎ B143 (D-538): «можна блокувати рядки» — лише картка з періодом (решта споживачів обробника не платять). Документ

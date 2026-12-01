@@ -172,6 +172,9 @@ USING (VALUES
   -- бере обидва шаблоном `%`; роль `DocumentSupervisor` і `Auditor` (лише ViewAll) — секція `SEC:document-owner-role` нижче.
   (N'Document.ViewAll',         N'Document',    0),
   (N'Document.ApproveAny',      N'Document',    0),
+  -- ✎ P-1201-DEPUTY: заступник власника — заповнює й подає будь-який документ проєкту режиму власника (лише разом із ViewAll);
+  -- проєктне, не звужуване, не небезпечне (0); у Legacy нічого не змінює.
+  (N'Document.ActAsDeputy',     N'Document',    0),
   -- ✎ P-1130-ADMIN-ALL (AC-44): «адміністратор документів» — у режимі власника все в будь-якому документі без гранта. Глобальне
   -- (`PermissionScopes.Global`) і НЕБЕЗПЕЧНЕ (1): шаблон `%` його не бере, єдиний носій — SystemAdministrator (FP:sysadmin-rights).
   (N'Document.AdministerAll',   N'Document',    1)
@@ -828,6 +831,41 @@ ON t.RoleId = s.RoleId AND t.PermissionCode = s.PermissionCode
 WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.PermissionCode);
 GO
 -- SEC:document-owner-role ── кінець секції ──
+
+-- SEC:document-deputy-role ── вбудована роль «Заступник власника документа» (✎ 01.12, P-1201-DEPUTY: «так має також і
+-- заповнювати та подавати дані замість власника») ──
+-- Усе, що супервізор, + `Document.ActAsDeputy` (заповнення й подання), `Document.Import` (книга Excel) і `Registry.View`
+-- (вибір запису довідника в комірці; глобальне — призначення на проєкт дає лише вибір у документах проєкту, P48).
+-- Рольового гранта на проєкт не потребує; видається на проєкт і на строк. Правила MERGE — як у секції вище.
+MERGE sec.Role AS t
+USING (VALUES (N'DocumentDeputy',
+               N'{"en":"Document owner deputy","ru":"Заместитель владельца документа","kz":"Құжат иесінің орынбасары"}')) AS s (Code, NameL10n)
+ON t.Code = s.Code
+WHEN NOT MATCHED THEN INSERT (Code, NameL10n, IsBuiltIn)
+     VALUES (s.Code, s.NameL10n, 1);
+GO
+
+MERGE sec.RolePermission AS t
+USING (
+    SELECT r.Id AS RoleId, p.Code AS PermissionCode
+    FROM (VALUES
+        (N'Document.ActAsDeputy'),
+        (N'Document.ViewAll'),
+        (N'Document.ApproveAny'),
+        (N'Document.View'),
+        (N'Document.Discuss'),
+        (N'Document.Export'),
+        (N'Document.Import'),
+        (N'Document.Reopen'),
+        (N'Registry.View')
+    ) AS m (Code)
+    JOIN sec.Permission AS p ON p.Code = m.Code AND p.IsDangerous = 0
+    JOIN sec.Role       AS r ON r.Code = N'DocumentDeputy' AND r.IsBuiltIn = 1 -- U1-04
+) AS s
+ON t.RoleId = s.RoleId AND t.PermissionCode = s.PermissionCode
+WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.PermissionCode);
+GO
+-- SEC:document-deputy-role ── кінець секції ──
 
 -- SEC:SUBMIT ── DataEntry подає свої форми (D-285, рішення людини 2026-10-05) ─
 -- ✎ Варіант B′: рівень Write подання НЕ дає; його дає рівень Submit АБО

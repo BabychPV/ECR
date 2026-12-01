@@ -232,7 +232,7 @@ public sealed class PatchDocumentHeaderHandler(
         }
 
         // ✎ P-1129-ACCESS (3b, AC-14): рівень ролі — за правилом власника (як видимість вище).
-        if (profile.ProjectLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
+        if (profile.FillLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
                 "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {document.ProjectId}.",

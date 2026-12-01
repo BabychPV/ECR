@@ -192,6 +192,14 @@ namespace Ecr.Application.Ports;
 /// ✎ P-1130-ADMIN-ALL (AC-44, AC-45): читач — адміністратор документів, якого тут не обмежують ні власник, ні закритий період,
 /// ні заборона; клієнт показує йому всі дії. Симуляція — <c>false</c>. Лише картка.
 /// </param>
+/// <param name="ActsAsDeputy">
+/// ✎ P-1201-DEPUTY: читач — заступник власника в цьому проєкті (режим власника): заповнює й подає аркуші замість власника.
+/// Рішення СЕРВЕРА; симуляція, архівний проєкт і Legacy — <c>false</c>. Лише картка.
+/// </param>
+/// <param name="CanReopenSheets">
+/// ✎ P-1201-DEPUTY: режим власника — чи повертає цей читач подані й затверджені аркуші в роботу (власник або погоджувач із
+/// <c>Document.Reopen</c> у ЦЬОМУ проєкті: право з ролі з областю <c>/me</c> не показує); Legacy — <c>null</c>. Лише картка.
+/// </param>
 public sealed record DocumentSummary(
     long Id,
     int ProjectId,
@@ -233,7 +241,9 @@ public sealed record DocumentSummary(
     bool? CanReviewEditAccess = null,
     bool? CanApproveSheets = null,
     bool? CanDelete = null,
-    bool? AdministersAll = null);
+    bool? AdministersAll = null,
+    bool? ActsAsDeputy = null,
+    bool? CanReopenSheets = null);
 
 /// <summary>
 /// ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа

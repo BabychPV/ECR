@@ -128,7 +128,7 @@ internal sealed record PermitHistoryHeader(
         await DocumentVisibility.RequireInDocumentAsync(access, profile, documentId, document.ProjectId, "Document.View", ct)
             .ConfigureAwait(false);
 
-        if (profile.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Write)
+        if (profile.FillLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
                 "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {document.ProjectId}.",

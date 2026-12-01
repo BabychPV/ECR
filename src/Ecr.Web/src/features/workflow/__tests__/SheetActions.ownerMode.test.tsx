@@ -122,6 +122,42 @@ describe('SheetActions: режим власника й адміністрато�
     expect(await screen.findByRole('button', { name: Reopen })).toBeTruthy();
   });
 
+  // ✎ P-1201-DEPUTY. ⛔ Мутації: `actsAsDeputy` не передавати в `effectiveGrant` — червоне «подає»; `canReopenSheets` прибрати
+  // з `canReopen` — червоне «перевідкриває»; без перевірки заборон — «заборона».
+  const Deputy = {
+    documentAccessMode: 'OwnerScoped', myAccess: 'ViewAll', actsAsDeputy: true, canApproveSheets: true, canReopenSheets: true,
+  };
+
+  it.each([
+    ['без гранта', {}],
+    ['з роллю Read на проєкт', { 'Project:7': 'Read' }],
+  ])('заступник %s подає замість власника', async (_case, grants: Record<string, string>) => {
+    show('Draft', Deputy, grants);
+    expect(await screen.findByRole('button', { name: Submit })).toBeTruthy();
+  });
+
+  it('заступник погоджує подане і перевідкриває затверджене без глобального права', async () => {
+    show('Submitted', Deputy, {});
+    expect(await screen.findByRole('button', { name: /workflow\.approve\W?$/i })).toBeTruthy();
+  });
+
+  it('заступник перевідкриває затверджений', async () => {
+    show('Approved', Deputy, {});
+    expect(await screen.findByRole('button', { name: Reopen })).toBeTruthy();
+  });
+
+  it.each(['Project:7', 'Sheet:42'])('заступник: заборона %s ховає подання', async (scope) => {
+    show('Draft', Deputy, {}, [scope]);
+    await settled();
+    expect(screen.queryByRole('button', { name: Submit })).toBeNull();
+  });
+
+  it('заступник: дрібніший грант на аркуш звужує', async () => {
+    show('Draft', Deputy, { 'Project:7': 'Read', 'Sheet:42': 'Read' });
+    await settled();
+    expect(screen.queryByRole('button', { name: Submit })).toBeNull();
+  });
+
   it('супервізор без гранта не подає', async () => {
     show('Draft', { documentAccessMode: 'OwnerScoped', myAccess: 'ViewAll', administersAll: false, canApproveSheets: true }, {});
     await settled();

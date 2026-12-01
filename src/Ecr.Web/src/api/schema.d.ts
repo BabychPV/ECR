@@ -37053,6 +37053,9 @@ export interface components {
         DocumentStatus: "Draft" | "Submitted" | "Approved" | "Rejected";
         /** @description Документ у переліку. */
         DocumentSummary: {
+            /** @description ✎ P-1201-DEPUTY: читач — заступник власника в цьому проєкті (режим власника): заповнює й подає аркуші замість власника.
+             *     Рішення СЕРВЕРА; симуляція, архівний проєкт і Legacy — `false`. Лише картка. */
+            actsAsDeputy?: null | boolean;
             /** @description ✎ P-1130-ADMIN-ALL (AC-44, AC-45): читач — адміністратор документів, якого тут не обмежують ні власник, ні закритий період,
              *     ні заборона; клієнт показує йому всі дії. Симуляція — `false`. Лише картка. */
             administersAll?: null | boolean;
@@ -37078,6 +37081,9 @@ export interface components {
             /** @description EA-C: чи може поточний користувач керувати передачами місяця — рішення СЕРВЕРА (автор ∨ `Manage` проєкту,
              *     та сама функція, що в обробниках `edit-assignments`). Клієнт показує пункт меню лише за ним. Лише картка. */
             canManageEditAccess?: null | boolean;
+            /** @description ✎ P-1201-DEPUTY: режим власника — чи повертає цей читач подані й затверджені аркуші в роботу (власник або погоджувач із
+             *     `Document.Reopen` у ЦЬОМУ проєкті: право з ролі з областю `/me` не показує); Legacy — `null`. Лише картка. */
+            canReopenSheets?: null | boolean;
             /** @description ✎ P-1129-ACCESS: погоджувати й повертати надіслане за передачами — рішення СЕРВЕРА (власник або суперкористувач; та
              *     сама функція, що в `validate`/`return`). Лише картка. */
             canReviewEditAccess?: null | boolean;

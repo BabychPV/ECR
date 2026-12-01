@@ -281,6 +281,7 @@ internal static class EditAssignmentAccess
                 SheetCode = sheet.Code,
                 Period = period,
                 DocumentOwnerUserId = documentOwnerUserId,
+                OwnRightsOnly = true,
             };
 
             if (slice.TableCode is null)
@@ -702,6 +703,7 @@ internal static class EditAssignmentAccess
                         SheetCode = sheet.Code,
                         Period = period,
                         DocumentOwnerUserId = documentOwnerUserId,
+                        OwnRightsOnly = true,
                     };
 
                     if (EditRules.Effective(profile, context) < GrantLevel.Write)
