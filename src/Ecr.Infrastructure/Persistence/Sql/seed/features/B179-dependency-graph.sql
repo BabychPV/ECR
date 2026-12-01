@@ -99,8 +99,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'dependencyGraph.confirm.recalcOff', N'kz', N'Дереккөзді түзету тәуелді құжаттарды қайта есептеуді қоймайды: оларды қолмен қайта есептегенше ескіреді.'),
     (N'dependencyGraph.saved', N'ru', N'Источник изменён.'),
     (N'dependencyGraph.saved', N'kz', N'Дереккөз өзгертілді.'),
-    (N'err.ECR-REQ-0422.sourceFlagsInvalid', N'ru', N'Укажите хотя бы один переключатель связи: «читать из документа» или «пересчитывать зависимые».'),
-    (N'err.ECR-REQ-0422.sourceFlagsInvalid', N'kz', N'Байланыстың кемінде бір ауыстырғышын көрсетіңіз: «құжаттан оқу» немесе «тәуелділерді қайта есептеу».')
+    (N'err.ECR-REQ-0422.sourceFlagsInvalid', N'ru', N'Укажите переключатель «пересчитывать зависимые» (да или нет).'),
+    (N'err.ECR-REQ-0422.sourceFlagsInvalid', N'kz', N'«Тәуелділерді қайта есептеу» ауыстырғышын көрсетіңіз (иә немесе жоқ).')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -158,7 +158,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'dependencyGraph.confirm.recalcOn', N'en', N'Editing the source will queue a recalculation of dependent documents again.', 1),
     (N'dependencyGraph.confirm.recalcOff', N'en', N'Editing the source will stop queuing a recalculation of dependent documents: they go stale until you recalculate them by hand.', 1),
     (N'dependencyGraph.saved', N'en', N'Source changed.', 1),
-    (N'err.ECR-REQ-0422.sourceFlagsInvalid', N'en', N'Give at least one link switch: "read from document" or "recalculate dependents".', 1)
+    (N'err.ECR-REQ-0422.sourceFlagsInvalid', N'en', N'Specify the "recalculate dependents" switch (true or false).', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
