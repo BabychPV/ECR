@@ -75,7 +75,17 @@ export const SubmitWaitsRecalcNoticeId = 'submit-waits-recalc';
 
 /** ✎ submitted-months AC-3: подання відмовлено, бо місяць уже не чернетка (інше вікно подало раніше): `ECR-DOC-0409` submitWrongState. */
 export function isSubmitWrongState(error: unknown): boolean {
-  return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === 'err.ECR-DOC-0409.submitWrongState';
+  if (!(error instanceof EcrApiError)) return false;
+  const extensions = error.problem.extensions2;
+  if (extensions?.['messageKey'] === 'err.ECR-DOC-0409.submitWrongState') return true;
+
+  // ⛔ Те саме чує й подання ПІСЛЯ чужого подання, що вже закомітилось: ворота прав (`CanSubmit`) бачать поданий/затверджений
+  // аркуш раніше за домен і відмовляють `403 submitDenied` з причиною стану; `409 submitWrongState` — лише при гонці.
+  // Інші причини `submitDenied` (грант, період) лишаються звичайною відмовою.
+  const reason = extensions?.['reason'];
+  return (
+    extensions?.['messageKey'] === 'err.ECR-ACCS-0403.submitDenied' && (reason === 'DocumentSubmitted' || reason === 'DocumentApproved')
+  );
 }
 
 /** Відмова подання, бо власний перерахунок після правок ще йде (`ECR-SUB-4221` ownRecalculationPending, ворота Q2). */

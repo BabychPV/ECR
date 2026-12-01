@@ -41,13 +41,28 @@ const Summary = {
 const json = (body: unknown, status = 200, type = 'application/json'): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': type } });
 
-function mockFetch(): void {
+/** `403 submitDenied` з причиною стану: так відповідає сервер, коли чуже подання вже закомічене (ворота прав раніше за домен). */
+const SubmitDeniedSubmitted = {
+  type: 'https://ecr.ncoc.kz/errors/ECR-ACCS-0403',
+  title: 'Access denied',
+  status: 403,
+  detail: 'Подання аркуша 42 відхилено: DocumentSubmitted.',
+  instance: '/api/v1/documents/1/submit',
+  errorCode: 'ECR-ACCS-0403',
+  correlationId: 'corr-submit-denied',
+  messageKey: 'err.ECR-ACCS-0403.submitDenied',
+  reason: 'DocumentSubmitted',
+};
+
+function mockFetch(denied = false): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/api/v1/me')) return json(CurrentUser);
       if (url.includes('/api/v1/documents/1/submit') && init?.method === 'POST') {
+        if (denied) return json(SubmitDeniedSubmitted, 403, 'application/problem+json');
+
         return json(
           {
             type: 'https://ecr.ncoc.kz/errors/ECR-DOC-0409',
@@ -106,6 +121,29 @@ describe('SheetActions: подання місяця, який уже подан�
       const keys = invalidate.mock.calls.map((call) => JSON.stringify((call[0] as { queryKey?: unknown }).queryKey));
       expect(keys).toContain(JSON.stringify(['submission-target', 1]));
       expect(keys.some((key) => key.startsWith('["document",1'))).toBe(true);
+    });
+  });
+
+  it('403 submitDenied з причиною DocumentSubmitted (чуже подання вже закомічене) — те саме слово, не відмова прав', async () => {
+    const spy = vi.spyOn(notifications, 'show');
+    mockFetch(true);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['document', 1, 202601], Summary);
+
+    render(
+      <MantineProvider>
+        <QueryClientProvider client={client}>
+          <SheetActions documentId={1} sheetDefId={42} periodKey={202601} state="Draft" />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /submit/i }));
+    await confirmSubmit();
+
+    await waitFor(() => {
+      const messages = spy.mock.calls.map((call) => String((call[0] as { message: unknown }).message));
+      expect(messages.some((message) => /workflow\.submitAlreadySubmitted/.test(message))).toBe(true);
     });
   });
 
