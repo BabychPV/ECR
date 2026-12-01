@@ -431,8 +431,20 @@ public sealed class RecalculateDocumentHandler(
             int[] covered = year is { } coveredYear
                 ? [.. Enumerable.Range(1, 12).Select(m => (coveredYear * 100) + m)]
                 : [periodKey.Value];
+
+            // ✎ P-1201-LIMITS: закриті місяці року прогін натискання НЕ рахує — автоперерахунок правки адміністратора в такому
+            // місяці ним не покритий і лишається (крім місяця, який саме це натискання рахує закритим, AC-45).
+            var states = year is null
+                ? null
+                : await periods.FindPeriodStatesAsync(documentId, covered, ct).ConfigureAwait(false);
             foreach (var key in covered)
             {
+                if (states is not null && states.TryGetValue(key, out var coveredState)
+                    && coveredState == Domain.Enums.PeriodState.Closed && adminClosed?.Contains(key) != true)
+                {
+                    continue;
+                }
+
                 await jobs
                     .CancelQueuedAsync<IRecalculationJob>(
                         Calculations.CalculationTrigger.AutoTargetOf(documentId, new PeriodKey(key)), jobId, ct)

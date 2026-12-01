@@ -123,6 +123,55 @@ public sealed class CalculationTriggerTests
     }
 
     /// <summary>
+    /// ✎ P-1201-LIMITS: правка адміністратора в закритому місяці ставить той самий відкладений автоперерахунок і називає рівно цей
+    /// період; звичайна правка закритого — ні; архів, «затверджено все», не відкритий і невідомий період — ні, навіть адміністратору.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально) у <c>CalculationTrigger</c>: закритий відмовляє й адміністраторові; закритий пускає всіх; payload без
+    /// <c>AdminClosedPeriods</c>; архів чи затверджене для нього не перевіряється — червоний.
+    /// </remarks>
+    [Theory]
+    [InlineData(PeriodState.Closed, true, false, false, true)]
+    [InlineData(PeriodState.Closed, false, false, false, false)]
+    [InlineData(PeriodState.Closed, true, true, false, false)]
+    [InlineData(PeriodState.Closed, true, false, true, false)]
+    [InlineData(PeriodState.Scheduled, true, false, false, false)]
+    [InlineData(null, true, false, false, false)]
+    [InlineData(PeriodState.Open, false, false, false, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task Правка_закритого_місяця_ставить_лише_адміністраторові_поза_архівом_і_затвердженим(
+        PeriodState? state, bool admin, bool archived, bool allApproved, bool enqueued)
+    {
+        State(state);
+        _periods.IsDocumentProjectArchivedOrArchivingAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(archived);
+        if (allApproved)
+        {
+            Sheets(Approved(1));
+        }
+
+        object? payload = null;
+        _jobs.EnqueueCoalescedDelayedAsync<IRecalculationJob>(
+                CalculationTrigger.AutoTargetOf(DocumentId, Period), Arg.Do<object?>(p => payload = p),
+                CalculationTrigger.EditDebounce, Arg.Any<CancellationToken>(), null)
+            .Returns("IRecalculationJob~edit");
+
+        var jobId = admin
+            ? await Trigger().RequestAfterClosedEditAsync(DocumentId, Period, null, CancellationToken.None)
+            : await Trigger().RequestAfterEditAsync(DocumentId, Period, CancellationToken.None);
+
+        Assert.Equal(enqueued ? "IRecalculationJob~edit" : null, jobId);
+        Assert.Equal(enqueued, payload is not null);
+        if (enqueued)
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(payload, System.Text.Json.JsonSerializerOptions.Web);
+            Assert.Contains(
+                admin ? $"\"adminClosedPeriods\":[{Period.Value}]" : "\"adminClosedPeriods\":null", json, StringComparison.Ordinal);
+            Assert.Contains("\"recalculateSubmitted\":true", json, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
     /// ⛔ B83 (слово людини 07.11: «тільки погоджені не мають перераховуватися»): автоперерахунок після збору PI на
     /// документі з затвердженим, поданим і чернетковим аркушем ставиться — з позначкою поданих і своєю ціллю (затверджений
     /// пропускає сама задача, <c>RecalculationJob.SkippedScopesAsync</c>).

@@ -39,6 +39,7 @@ public readonly record struct AdminBypassNote(AdminBypassKind Kind, int ProjectI
 public sealed class AdminBypassJournal
 {
     private readonly HashSet<AdminBypassNote> _notes = [];
+    private readonly HashSet<int> _closedPeriods = [];
     private bool _armed = true;
 
     /// <summary>Обходи, ще не записані в журнал безпеки.</summary>
@@ -49,6 +50,7 @@ public sealed class AdminBypassJournal
     {
         _armed = false;
         _notes.Clear();
+        _closedPeriods.Clear();
     }
 
     /// <summary>Дописує обхід (повтор того самого — один запис).</summary>
@@ -58,8 +60,19 @@ public sealed class AdminBypassJournal
         if (_armed)
         {
             _notes.Add(note);
+            if (note is { Kind: AdminBypassKind.ClosedPeriod, PeriodKey: { } closed })
+            {
+                _closedPeriods.Add(closed);
+            }
         }
     }
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS: чи обійшов цей запит закритий період <paramref name="periodKey"/>. ⚠ На відміну від
+    /// <see cref="Pending"/> переживає <see cref="Clear"/>: Quartz ставить задачу правки вже ПІСЛЯ коміту дії.
+    /// </summary>
+    /// <param name="periodKey">Період.</param>
+    public bool BypassedClosedPeriod(int periodKey) => _closedPeriods.Contains(periodKey);
 
     /// <summary>Записане прибирається — одна дія, одна подія.</summary>
     public void Clear() => _notes.Clear();

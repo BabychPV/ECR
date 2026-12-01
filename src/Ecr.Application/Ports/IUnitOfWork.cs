@@ -50,4 +50,11 @@ public interface IUnitOfWork
     public void ReleaseSavedRegistryRows()
     {
     }
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS: чи дозволено запис цієї одиниці роботи в ЗАКРИТИЙ період <paramref name="periodKey"/> обходом
+    /// адміністратора (AC-45; обхід пише в журнал безпеки вона ж). Діє і після коміту. За замовчуванням — ні.
+    /// </summary>
+    /// <param name="periodKey">Період.</param>
+    public bool BypassedClosedPeriod(int periodKey) => false;
 }

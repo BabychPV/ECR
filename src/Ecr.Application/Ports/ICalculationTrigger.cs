@@ -80,6 +80,20 @@ public interface ICalculationTrigger
         => RequestAfterEditAsync(documentId, periodKey, ct);
 
     /// <summary>
+    /// ✎ P-1201-LIMITS (рішення людини 01.12): те саме для правки АДМІНІСТРАТОРА в закритому періоді — рахується без
+    /// перевідкриття лише цей документ і період; архів і «затверджено все» відмовляють, як завжди.
+    /// </summary>
+    /// <param name="documentId">Документ правки.</param>
+    /// <param name="periodKey">Закритий період правки.</param>
+    /// <param name="approverSheetDefIds">Аркуші правки погоджувача; <c>null</c> — звичайна правка.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Ідентифікатор задачі; <c>null</c> — не поставлено.</returns>
+    /// <remarks>Типова реалізація (тестові заглушки) — нічого не ставить.</remarks>
+    public Task<string?> RequestAfterClosedEditAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? approverSheetDefIds, CancellationToken ct)
+        => Task.FromResult<string?>(null);
+
+    /// <summary>
     /// ✎ PERF-06b (<c>D-572</c>): те саме, що <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/>, для власного
     /// перерахунку РІЧНОГО/КВАРТАЛЬНОГО документа-джерела після правки — з місяцями правки, які прогін донесе до каскаду
     /// споживачів (злиття постановок — об'єднанням; постановка без місяців — увесь рік).

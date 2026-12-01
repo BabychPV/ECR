@@ -673,12 +673,35 @@ public sealed class RecalculateDocumentSheetScopeTests
     }
 
     /// <summary>
+    /// ✎ P-1201-LIMITS: «Перерахувати» на рік закритих місяців не рахує, тож автоперерахунок правки адміністратора в закритому
+    /// місяці, що чекає, НЕ знімається; відкриті — як доти.
+    /// </summary>
+    /// <remarks>Мутація (локально): прибрати пропуск <c>Closed</c> у <c>RecalculateDocumentHandler</c> — червоний (12).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task Натискання_на_рік_не_знімає_автоперерахунку_закритого_місяця()
+    {
+        var fixture = ArrangeYear(yearLayout: true, PeriodState.Open, PeriodState.Open, PeriodState.Open, closedMonth: 202608);
+
+        await fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None);
+
+        var targets = fixture.Jobs.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.CancelQueuedAsync))
+            .Select(c => (string)c.GetArguments()[0]!)
+            .ToList();
+        Assert.Equal(11, targets.Count);
+        Assert.DoesNotContain(
+            Ecr.Application.Calculations.CalculationTrigger.AutoTargetOf(Document, new PeriodKey(202608)), targets);
+    }
+
+    /// <summary>
     /// Календар року проєкту: <see cref="Period"/> (202610) і два наступні місяці зі станами; <paramref name="earlier"/> —
     /// ще й відкритий 202609 (тоді якір — він).
     /// </summary>
     private static Fixture ArrangeYear(
         bool yearLayout, PeriodState anchor, PeriodState november, PeriodState december, bool earlier = false,
-        bool mayRecalculate = false)
+        bool mayRecalculate = false, int? closedMonth = null)
     {
         var layouts = Substitute.For<ITemplateLayoutRegistry>();
         layouts.HasAny.Returns(true);
@@ -703,6 +726,11 @@ public sealed class RecalculateDocumentSheetScopeTests
                 calendar.Add(new PeriodStateRef(202612, december));
                 periods.GetPeriodStatesAsync(AccessBuilder.ProjectId, null, Arg.Any<CancellationToken>())
                        .Returns((IReadOnlyList<PeriodStateRef>)calendar);
+                if (closedMonth is { } closed)
+                {
+                    periods.FindPeriodStatesAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+                        .Returns(new Dictionary<int, PeriodState?> { [closed] = PeriodState.Closed, [Period] = anchor });
+                }
             });
     }
 
