@@ -16,6 +16,8 @@ const Admin = { user: 'e2e-docadmin', password: 'E2E-D0cAdm1n-Work-2026!' };
 const Enabled = (process.env['ECR_E2E_DOCUMENT'] ?? '') !== '';
 
 interface Person {
+  /** Id з відповіді створення (лише для людей, створених newPerson). */
+  readonly id?: number;
   readonly user: string;
   readonly password: string;
   readonly name: string;
@@ -62,7 +64,7 @@ async function newPerson(browser: Browser, api: APIRequestContext, tag: string, 
   const stamp = `${tag}-${String(Date.now())}`;
   const issued = randomPassword();
   const person = { user: `test-${stamp}`, password: randomPassword(), name: `Test ${stamp}` };
-  await ok(
+  const created = await ok<{ userId: number }>(
     await api.post('/api/v1/users', {
       data: { userName: person.user, provider: 'Local', sid: null, displayName: person.name, initialPassword: issued, roleCodes: roles },
     }),
@@ -78,7 +80,7 @@ async function newPerson(browser: Browser, api: APIRequestContext, tag: string, 
   );
   await first.close();
 
-  return person;
+  return { ...person, id: created.userId };
 }
 
 function column(ordinal: number): Record<string, unknown> {
@@ -139,10 +141,8 @@ async function arrange(browser: Browser): Promise<World> {
     const supervisor = await newPerson(browser, api, 'sup', ['DocumentSupervisor']);
     // P-1201-DEPUTY: заступник — роль із датами (лише сьогодні) і областю «цей проєкт», як її видає форма користувача.
     const deputy = await newPerson(browser, api, 'dep', []);
-    const deputyId = (await ok<{ id: number; userName: string }[]>(await api.get('/api/v1/users'), 'користувачі'))
-      .find((u) => u.userName === deputy.user)?.id;
     const today = new Date().toISOString().slice(0, 10);
-    await ok(await api.put(`/api/v1/users/${String(deputyId)}/roles`, {
+    await ok(await api.put(`/api/v1/users/${String(deputy.id)}/roles`, {
       data: {
         roleCodes: ['DocumentDeputy'],
         validity: { DocumentDeputy: { validFrom: today, validTo: today } },
