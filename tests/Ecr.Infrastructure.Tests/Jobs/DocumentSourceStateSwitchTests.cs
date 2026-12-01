@@ -231,6 +231,30 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
         Assert.Equal("err.ECR-REQ-0422.sourceFlagsInvalid", refusal.Details!["messageKey"]);
     }
 
+    /// <summary>
+    /// ✎ P4 рев'ю L1: <c>LockAsync</c> бере той самий перелік джерел, що й <c>ListAsync</c>: шаблон, названий лише ребром графа
+    /// (його <c>DOCVALUE</c> читає споживач, а потоку складу в нього немає), екран показує — отже перемикач його й блокує.
+    /// </summary>
+    /// <remarks>Мутація: у <c>LockAsync</c> повернути <c>SourceLinks.LoadAsync(db, ct)</c> без ребер графа — червоний.</remarks>
+    [Fact]
+    public async Task Джерело_назване_лише_ребром_графа_блокується_так_само_як_показується()
+    {
+        var source = await new TestDocumentBuilder(Sql.ConnectionString).BuildAsync(periodKey: (Year * 100) + 1);
+        string code;
+        await using (var db = Sql.CreateContext())
+        {
+            code = await db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
+        }
+
+        await ArrangeDependentAsync(code, status: null);
+
+        await using var host = NewHost();
+        var store = new DocumentSourceStore(host.Db, DependencyGraphTestKit.Provider(host.Db));
+
+        Assert.Contains(await store.ListAsync(CancellationToken.None), s => s.TemplateId == source.TemplateId);
+        Assert.NotNull(await store.LockAsync(source.TemplateId, CancellationToken.None));
+    }
+
     private async Task<SwitchDocumentSourceFlagsResponse> SwitchFlagsAsync(
         Arranged a, SwitchDocumentSourceFlagsRequest request, ISourceBindingGateInvalidation? gate)
     {
