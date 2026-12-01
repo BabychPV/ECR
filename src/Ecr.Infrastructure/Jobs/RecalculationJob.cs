@@ -1298,7 +1298,10 @@ public sealed partial class RecalculationJob(
                && (!coverer.ForeignOwnerPass || candidate.ForeignOwnerPass)
                && coverer.SourceHop <= candidate.SourceHop
                && SameAttribution(coverer.TriggeredByUserId, candidate.TriggeredByUserId)
-               && SameAttribution(coverer.OverrideUserId, candidate.OverrideUserId);
+               && SameAttribution(coverer.OverrideUserId, candidate.OverrideUserId)
+               // ✎ Огляд B26: закритий період задачі рахує лише прогін, якому адміністратор його відкрив; інакше покривна
+               // пропустить закритий якір (формули лише для нього), а запарковану SettleParked закрила б «виконаною».
+               && (candidate.AdminClosedPeriods?.All(coverer.AllowsClosed) ?? true);
     }
 
     /// <summary>

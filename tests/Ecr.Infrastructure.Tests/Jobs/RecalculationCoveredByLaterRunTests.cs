@@ -89,6 +89,22 @@ public sealed class RecalculationCoveredByLaterRunTests(SqlServerFixture sql) : 
         Assert.False(RecalculationJob.Covers(approvedCoverer, 202603, approved with { OverrideUserId = 10 }));
     }
 
+    /// <summary>
+    /// ✎ Огляд B26: задачу з відкритими адміністратором закритими періодами покриває лише прогін, що відкриває їх теж
+    /// (рік-розкладка, закритий якір: звичайний річний прогін -auto січня не покриває).
+    /// </summary>
+    [Fact]
+    public void Задачу_із_закритим_періодом_покриває_лише_прогін_що_його_відкриває()
+    {
+        var candidate = new RecalculationRequest(1, Doc, 202601, null, AdminClosedPeriods: [202601]);
+        var plain = new RecalculationRequest(1, Doc, 202601, null);
+
+        Assert.False(RecalculationJob.Covers(plain, 202601, candidate));
+        Assert.False(RecalculationJob.Covers(plain with { AdminClosedPeriods = [202602] }, 202601, candidate));
+        Assert.True(RecalculationJob.Covers(plain with { AdminClosedPeriods = [202601, 202602] }, 202601, candidate));
+        Assert.True(RecalculationJob.Covers(plain, 202601, plain));
+    }
+
     /// <remarks>
     /// ✎ Огляд M1: <c>Succeeded</c> — лише за періодом, який покривна явно назвала порахованим (<see cref="IJobQueue.SettleParkedAsync"/>);
     /// решту її кінець повертає в чергу — на колишнє місце FIFO (огляд L8).
@@ -283,6 +299,12 @@ public sealed class RecalculationCoveredByLaterRunTests(SqlServerFixture sql) : 
             RecalculateDocumentHandler.TargetOf(document.DocumentId, new PeriodKey(period.Value + 1)),
             new { document.DocumentId, PeriodKey = period.Value + 1 }, CancellationToken.None);
 
+        // Не покрита: -auto із закритим адміністратором періодом (звичайний прогін його не відкриває) — огляд B26.
+        var closed = await scheduler.EnqueueCoalescedAsync<IRecalculationJob>(
+            CalculationTrigger.AutoTargetOf(document.DocumentId, period) + "-closed",
+            new { document.DocumentId, PeriodKey = period.Value, AdminClosedPeriods = new[] { period.Value } },
+            CancellationToken.None);
+
         var atFirstRead = new Dictionary<string, bool>();
         await RunAsync(builder, scheduler, host.Queue, document, period, claim, onFirstInputRead: () =>
         {
@@ -291,7 +313,7 @@ public sealed class RecalculationCoveredByLaterRunTests(SqlServerFixture sql) : 
                 return;
             }
 
-            foreach (var id in new[] { auto, dependents, sheet, approved, otherPeriod, otherUser })
+            foreach (var id in new[] { auto, dependents, sheet, approved, otherPeriod, otherUser, closed })
             {
                 atFirstRead[id] = IsParked(RowAsync(id).GetAwaiter().GetResult(), claim.JobId);
             }
@@ -303,6 +325,7 @@ public sealed class RecalculationCoveredByLaterRunTests(SqlServerFixture sql) : 
         Assert.False(atFirstRead[approved], "«з затвердженими» не покривається звичайним прогоном");
         Assert.False(atFirstRead[otherPeriod], "інший період не покривається");
         Assert.False(atFirstRead[otherUser], "кнопку іншої людини не покриває прогін цієї");
+        Assert.False(atFirstRead[closed], "задачу із закритим періодом не покриває прогін, що його не відкриває");
 
         // Прогін на заглушках падає — виконавець закрив би покривну Failed, і запарковані повертаються.
         Assert.True(await host.Queue.FailAsync(claim, "заглушки", null, CancellationToken.None));
