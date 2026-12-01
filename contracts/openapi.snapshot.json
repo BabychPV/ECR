@@ -21836,7 +21836,7 @@
         "type": "object"
       },
       "ProjectPurgeDependant": {
-        "description": "Документ ІНШОГО проєкту, що читає дані цього (B80: зв'язка документа-джерела).",
+        "description": "Документ ІНШОГО проєкту, що читає дані цього (B80/P4: джерело прямого посилання).",
         "properties": {
           "businessKey": {
             "description": "Його ключ.",
@@ -21852,7 +21852,7 @@
             "type": "string"
           },
           "reason": {
-            "description": "Чим залежить: `SourceBinding:&lt;код зв'язки&gt;:&lt;рік&gt;` або `SourceEventMap`.",
+            "description": "Чим залежить: `Source:&lt;код шаблону-джерела&gt;:&lt;рік&gt;` або `SourceEventMap`.",
             "type": "string"
           }
         },

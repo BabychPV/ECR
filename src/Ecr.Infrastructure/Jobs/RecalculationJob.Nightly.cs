@@ -459,7 +459,7 @@ public sealed partial class RecalculationJob
     }
 
     /// <summary>
-    /// Зв'язки «документ-джерело → споживач» (<c>cfg.DocumentSourceBinding</c>, читання з документа ввімкнене), де шаблон
+    /// Джерела «документ-джерело → споживач» (✎ P4: шаблони-джерела прямого посилання, <c>cfg.Template.Source*</c>), де шаблон
     /// <paramref name="consumerTemplateId"/> — споживач, з документами джерела в поточному році (і попередньому: читання
     /// минулого місяця з січня).
     /// </summary>
