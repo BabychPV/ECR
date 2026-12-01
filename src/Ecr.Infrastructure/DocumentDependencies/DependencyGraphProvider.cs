@@ -41,7 +41,8 @@ public sealed class DependencyGraphProvider(
     IMemoryCache memory,
     IFormulaEngine formulaEngine,
     IMethodologyRegistryEdges methodologies,
-    CacheLifetimes? lifetimes = null) : IDependencyGraphProvider
+    CacheLifetimes? lifetimes = null,
+    FormulaMentionCache? mentions = null) : IDependencyGraphProvider
 {
     /// <summary>Стеля життя збудованого графа.</summary>
     public static readonly TimeSpan GraphLifetime = TimeSpan.FromMinutes(30);
@@ -49,6 +50,18 @@ public sealed class DependencyGraphProvider(
     private const string RevisionKey = "dependency-graph:rev";
 
     private const int MaxBindings = 1000;
+
+    /// <summary>Скільки розборів формул тримати в пам'яті процесу; понад — кеш скидається цілком.</summary>
+    private const int MaxParsedScopes = 50_000;
+
+    private readonly FormulaMentionCache _mentions = mentions ?? new FormulaMentionCache();
+
+    /// <summary>
+    /// b25: обсяги читань за ТЕКСТОМ формули (той самий текст — той самий розбір; рушій без стану): нова ревізія графа не
+    /// розбирає знову тисячі формул незмінних версій. <c>null</c> у значенні — не розібралось.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(ExpressionDialect Dialect, string Expression), IReadOnlyDictionary<string, PeriodScope>?>
+        ParsedScopes = new();
 
     private static readonly SingleFlight<DependencyGraphSnapshot> Flight = new();
 
@@ -60,7 +73,7 @@ public sealed class DependencyGraphProvider(
 
     private async Task<DependencyGraphSnapshot> GetCoreAsync(bool fresh, CancellationToken ct)
     {
-        var revision = await RevisionAsync(fresh, ct).ConfigureAwait(false);
+        var (revision, structure) = await RevisionAsync(fresh, ct).ConfigureAwait(false);
         var key = "dependency-graph:" + revision;
         if (memory.TryGetValue(key, out DependencyGraphSnapshot? cached) && cached is not null)
         {
@@ -71,8 +84,9 @@ public sealed class DependencyGraphProvider(
                 key,
                 async token =>
                 {
-                    var graph = DependencyGraphAssembler.Assemble(await ReadAsync(revision, token).ConfigureAwait(false));
-                    memory.Set(key, graph, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = GraphLifetime });
+                    var (inputs, until) = await ReadAsync(revision, structure, token).ConfigureAwait(false);
+                    var graph = DependencyGraphAssembler.Assemble(inputs);
+                    memory.Set(key, graph, new MemoryCacheEntryOptions { AbsoluteExpiration = until });
                     return graph;
                 },
                 ct)
@@ -88,10 +102,13 @@ public sealed class DependencyGraphProvider(
         => await db.DocumentSourceBindings.AsNoTracking().AnyAsync(b => b.SourceTemplateId == templateId, ct).ConfigureAwait(false)
            || await db.FormulaDependencies.AsNoTracking().AnyAsync(d => d.SourceTemplateId == templateId, ct).ConfigureAwait(false);
 
-    private async Task<string> RevisionAsync(bool fresh, CancellationToken ct)
+    /// <summary>Ревізія графа: повна (ключ графа) і структурна — без документів і періодів (<see cref="ReadAsync"/>).</summary>
+    private sealed record GraphRevision(string Full, string Structure);
+
+    private async Task<GraphRevision> RevisionAsync(bool fresh, CancellationToken ct)
     {
         var window = (lifetimes ?? CacheLifetimes.Default).Revision;
-        if (!fresh && window > TimeSpan.Zero && memory.TryGetValue(RevisionKey, out string? memoized) && memoized is not null)
+        if (!fresh && window > TimeSpan.Zero && memory.TryGetValue(RevisionKey, out GraphRevision? memoized) && memoized is not null)
         {
             return memoized;
         }
@@ -119,11 +136,13 @@ public sealed class DependencyGraphProvider(
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var methodology = await methodologies.RevisionAsync(ct).ConfigureAwait(false);
 
-        var revision = string.Create(
+        var structure = string.Create(
             CultureInfo.InvariantCulture,
-            $"tv{versions?.Count}:{versions?.Published?.Ticks}:{versions?.Deprecated?.Ticks}|d{documents?.Count}:{documents?.Max}:{openPeriods}"
+            $"tv{versions?.Count}:{versions?.Published?.Ticks}:{versions?.Deprecated?.Ticks}"
             + $"|sb{bindings?.Count}:{bindings?.Sum}:{bindings?.Updated?.Ticks}|r{registries?.Count}:{registries?.Definition}:{registries?.Updated?.Ticks}"
             + $"|rr{rules?.Count}:{rules?.Max}|{methodology}");
+        var revision = new GraphRevision(
+            string.Create(CultureInfo.InvariantCulture, $"{structure}|d{documents?.Count}:{documents?.Max}:{openPeriods}"), structure);
 
         if (fresh)
         {
@@ -139,15 +158,44 @@ public sealed class DependencyGraphProvider(
         return revision;
     }
 
-    private async Task<DependencyGraphInputs> ReadAsync(string revision, CancellationToken ct)
+    /// <summary>Входи графа й мить, до якої вони чинні (стеля <see cref="GraphLifetime"/> від читання).</summary>
+    /// <remarks>
+    /// ⚠ b25: новий документ чи відкритий період міняє ревізію, але входи — лише коли змінився набір версій: ті самі версії тієї
+    /// самої структури беруться з пам'яті (наступна правка чи перерахунок не чекає нової збірки). Версія-чернетка незмінною не
+    /// є — з нею входи читаються щоразу, як доти.
+    /// </remarks>
+    private async Task<(DependencyGraphInputs Inputs, DateTimeOffset Until)> ReadAsync(
+        string revision, string structure, CancellationToken ct)
+    {
+        var inUse = await InUseVersionsAsync(db, ct).ConfigureAwait(false);
+        var found = await db.TemplateVersions.AsNoTracking()
+            .Where(v => v.Status == TemplateVersionStatus.Published || inUse.Contains(v.Id))
+            .Select(v => new { v.Id, v.TemplateId, v.Status })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var versions = found.ToDictionary(v => v.Id, v => v.TemplateId);
+        var until = DateTimeOffset.UtcNow + GraphLifetime;
+        if (found.Exists(v => v.Status == TemplateVersionStatus.Draft))
+        {
+            return (await ReadInputsAsync(revision, versions, ct).ConfigureAwait(false), until);
+        }
+
+        var key = string.Create(
+            CultureInfo.InvariantCulture, $"dependency-graph:inputs:{structure}|{string.Join(',', versions.Keys.Order())}");
+        if (memory.TryGetValue(key, out (DependencyGraphInputs Inputs, DateTimeOffset Until)? known) && known is { } cached)
+        {
+            return (cached.Inputs with { Revision = revision }, cached.Until);
+        }
+
+        var inputs = await ReadInputsAsync(revision, versions, ct).ConfigureAwait(false);
+        (DependencyGraphInputs Inputs, DateTimeOffset Until)? entry = (inputs, until);
+        memory.Set(key, entry, new MemoryCacheEntryOptions { AbsoluteExpiration = until });
+        return (inputs, until);
+    }
+
+    private async Task<DependencyGraphInputs> ReadInputsAsync(string revision, Dictionary<int, int> versions, CancellationToken ct)
     {
         var diagnostics = new List<DependencyGraphDiagnostic>();
 
-        var inUse = await InUseVersionsAsync(db, ct).ConfigureAwait(false);
-        var versions = await db.TemplateVersions.AsNoTracking()
-            .Where(v => v.Status == TemplateVersionStatus.Published || inUse.Contains(v.Id))
-            .Select(v => new { v.Id, v.TemplateId })
-            .ToDictionaryAsync(v => v.Id, v => v.TemplateId, ct).ConfigureAwait(false);
         var versionIds = versions.Keys.ToList();
 
         var registries = await db.RegistryDefs.AsNoTracking()
@@ -195,10 +243,10 @@ public sealed class DependencyGraphProvider(
             }
             else if (row.Expression is not null && registries.TryGetValue(row.RegistryDefId, out var code))
             {
-                var parsed = formulaEngine.Parse(row.Expression, ExpressionDialect.Methodology);
-                scope = parsed.Expression is null
+                var parsed = ParsedOf(row.Expression, ExpressionDialect.Methodology);
+                scope = parsed is null
                     ? Failed(diagnostics, $"methodology version {row.MethodologyVersionId} formula {row.FormulaCode}")
-                    : RegistryReadScopes.Collect(parsed.Expression.Root, ExpressionDialect.Methodology).GetValueOrDefault(code, PeriodScope.All);
+                    : parsed.GetValueOrDefault(code, PeriodScope.All);
             }
 
             methodologyReads.Add(new MethodologyScopedRead(row.MethodologyId, row.MethodologyVersionId, row.RegistryDefId, row.FormulaCode, scope));
@@ -360,10 +408,11 @@ public sealed class DependencyGraphProvider(
         var fallbackIds = versionIds.Where(v => !covered.Contains(v)).ToList();
         if (fallbackIds.Count > 0)
         {
-            var candidates = await formulas
-                .Where(f => fallbackIds.Contains(f.TemplateVersionId)
-                            && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%"))
-                .ToListAsync(ct).ConfigureAwait(false);
+            var candidates = (await _mentions
+                    .GetAsync(db, fallbackIds, Ecr.Expressions.Evaluation.SourceDocumentForms.Name, ct).ConfigureAwait(false))
+                .SelectMany(v => v.Value.Select(f => new { f.Id, TemplateVersionId = v.Key, f.TableDefId, f.ColumnDefId, f.Expression, f.Dialect }))
+                .OrderBy(f => f.Id)
+                .ToList();
             var byCode = new List<(int Id, int VersionId, int TableDefId, int? ColumnDefId, string Expression, string Code)>();
             foreach (var f in candidates)
             {
@@ -669,14 +718,31 @@ public sealed class DependencyGraphProvider(
     private IReadOnlyDictionary<string, PeriodScope>? Scopes(
         string expression, ExpressionDialect dialect, int formulaId, List<DependencyGraphDiagnostic> diagnostics)
     {
-        var parsed = formulaEngine.Parse(expression, dialect);
-        if (parsed.Expression is null)
+        var scopes = ParsedOf(expression, dialect);
+        if (scopes is null)
         {
             Failed(diagnostics, $"template formula {formulaId}");
-            return null;
         }
 
-        return RegistryReadScopes.Collect(parsed.Expression.Root, dialect);
+        return scopes;
+    }
+
+    private IReadOnlyDictionary<string, PeriodScope>? ParsedOf(string expression, ExpressionDialect dialect)
+    {
+        if (ParsedScopes.TryGetValue((dialect, expression), out var known))
+        {
+            return known;
+        }
+
+        var parsed = formulaEngine.Parse(expression, dialect);
+        var scopes = parsed.Expression is null ? null : RegistryReadScopes.Collect(parsed.Expression.Root, dialect);
+        if (ParsedScopes.Count >= MaxParsedScopes)
+        {
+            ParsedScopes.Clear();
+        }
+
+        ParsedScopes[(dialect, expression)] = scopes;
+        return scopes;
     }
 
     private static int? Registry(string code, Dictionary<string, int> registryByCode, List<DependencyGraphDiagnostic> diagnostics)

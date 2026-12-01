@@ -2,6 +2,7 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.DocumentDependencies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -33,8 +34,10 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="readOverride">Перекриття для тестів; у DI — <c>null</c>: біт зв'язки (ключ виведено, P-0118-31/33).</param>
 /// <param name="graph">Граф залежностей документів: споживачі зв'язки (B179 L6; ручний перелік не читається).</param>
 /// <param name="emptyMonths">✎ land-gas-silent-zero: місяці джерела без складу; <c>null</c> (тести воріт) — не читаються.</param>
+/// <param name="mentions">b25: кеш формул версій із <c>DOCVALUE</c>; <c>null</c> — без кешу.</param>
 public sealed class DocumentSourceMonthGate(
-    EcrDbContext db, bool? readOverride, IDependencyGraphProvider graph, SourceEmptyMonths? emptyMonths = null)
+    EcrDbContext db, bool? readOverride, IDependencyGraphProvider graph, SourceEmptyMonths? emptyMonths = null,
+    FormulaMentionCache? mentions = null)
     : ISourceMonthApprovalGate, ISourceIssueReader
 {
     /// <inheritdoc />
@@ -49,12 +52,15 @@ public sealed class DocumentSourceMonthGate(
         ArgumentNullException.ThrowIfNull(sp);
         var db = sp.GetRequiredService<EcrDbContext>();
         var graph = sp.GetRequiredService<IDependencyGraphProvider>();
+        var mentions = sp.GetService<FormulaMentionCache>();
         return new DocumentSourceMonthGate(
             db,
             readOverride: null,
             graph,
             new SourceEmptyMonths(
-                db, readOverride: null, graph, sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<Hse400CompositionCache>()));
+                db, readOverride: null, graph, sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<Hse400CompositionCache>(),
+                mentions: mentions),
+            mentions);
     }
 
     /// <inheritdoc />
@@ -64,7 +70,7 @@ public sealed class DocumentSourceMonthGate(
         // ✎ hse400-direct-ref P1 (AC-4, P-1130-HSE400-NOSRC): DOCVALUE без документа-джерела в проєкті — блок подання за
         // будь-якого стану зв'язки (зв'язка для DOCVALUE не потрібна).
         // Власники періоду — тим самим читанням.
-        var (missing, owners) = await DirectSourceProjectCheck.FirstMissingWithOwnersAsync(db, documentId, periodKey, ct).ConfigureAwait(false);
+        var (missing, owners) = await DirectSourceProjectCheck.FirstMissingWithOwnersAsync(db, documentId, periodKey, ct, mentions).ConfigureAwait(false);
         if (missing is not null)
         {
             return missing;
@@ -136,7 +142,7 @@ public sealed class DocumentSourceMonthGate(
     {
         // ✎ hse400-direct-ref P1 (AC-4): «у проєкті немає HSE400» — причина «немає даних» у панелі проблем. Власники періодів —
         // тим самим запитом (стеля звернень submission-target).
-        var (found, owners) = await DirectSourceProjectCheck.ReadAsync(db, documentId, periodKeys, ct).ConfigureAwait(false);
+        var (found, owners) = await DirectSourceProjectCheck.ReadAsync(db, documentId, periodKeys, ct, mentions).ConfigureAwait(false);
         return
         [
             .. DirectSourceProjectCheck.Rows(found, periodKeys),

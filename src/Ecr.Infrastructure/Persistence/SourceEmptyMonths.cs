@@ -40,6 +40,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="cache">Кеш складу; <c>null</c> — без кешу.</param>
 /// <param name="compositionCode">Код довідника складу у формулах.</param>
 /// <param name="streamCode">Код словника потоків (текст → префікс).</param>
+/// <param name="mentions">b25: кеш формул версій, що читають склад; <c>null</c> — без кешу.</param>
 public sealed partial class SourceEmptyMonths(
     EcrDbContext db,
     bool? readOverride,
@@ -47,7 +48,8 @@ public sealed partial class SourceEmptyMonths(
     ICalculationResultStore results,
     Hse400CompositionCache? cache,
     string compositionCode = Hse400CompositionMapping.RegistryCode,
-    string streamCode = SourceEmptyMonths.StreamRegistryCode)
+    string streamCode = SourceEmptyMonths.StreamRegistryCode,
+    FormulaMentionCache? mentions = null)
 {
     /// <summary>Словник потоків Land: текст палива чи потоку → префікс (таблиця) HSE400.</summary>
     public const string StreamRegistryCode = "LAND_HSE400_STREAM";
@@ -286,18 +288,30 @@ public sealed partial class SourceEmptyMonths(
     private async Task<HashSet<(int VersionId, int TableDefId)>> ReadersAsync(
         List<int> versionIds, List<int> tableDefIds, CancellationToken ct)
     {
-        // ⚠ b25: двійковий пошук над UPPER — мовний LIKE по формулах таблиць коштував 0,8 с (8,8 с CPU) на панель проблем.
+        // ⚠ b25: тексти формул опублікованої версії незмінні — з кешу версій (мовний LIKE по формулах таблиць коштував 0,8 с
+        // і 8,8 с CPU на панель проблем).
         var composition = compositionCode.ToUpperInvariant();
         var docValue = SourceDocumentForms.Name.ToUpperInvariant();
-        var bridges = (await (
-                    from f in db.FormulaDefs.AsNoTracking()
-                    where tableDefIds.Contains(f.TableDefId) && !f.IsDeleted && f.ColumnDefId != null
-                          && (EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation).Contains(composition)
-                              || EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation).Contains(docValue))
-                    join c in db.ColumnDefs.AsNoTracking() on f.ColumnDefId equals c.Id
-                    select new { f.TableDefId, c.Code, c.IsMonthColumn })
-                .ToListAsync(ct).ConfigureAwait(false))
-            .GroupBy(b => b.TableDefId)
+        var versions = await (
+                from t in db.TableDefs.AsNoTracking()
+                where tableDefIds.Contains(t.Id)
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                select s.TemplateVersionId)
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        var cached = mentions ?? new FormulaMentionCache();
+        var tables = tableDefIds.ToHashSet();
+        var mentioned = (await cached.GetAsync(db, versions, composition, ct).ConfigureAwait(false)).Values
+            .Concat((await cached.GetAsync(db, versions, docValue, ct).ConfigureAwait(false)).Values)
+            .SelectMany(v => v)
+            .Where(f => f.ColumnDefId is not null && tables.Contains(f.TableDefId))
+            .Select(f => f.ColumnDefId!.Value)
+            .Distinct()
+            .ToList();
+        var bridges = (await db.ColumnDefs.AsNoTracking()
+                .Where(c => mentioned.Contains(c.Id))
+                .Select(c => new { c.TableDefId, c.Code, c.IsMonthColumn })
+                .ToListAsync(ct).ConfigureAwait(false))            .GroupBy(b => b.TableDefId)
             .ToDictionary(
                 g => g.Key,
                 g => g.Select(b => b.IsMonthColumn ? MonthSuffix().Replace(b.Code, string.Empty) : b.Code)

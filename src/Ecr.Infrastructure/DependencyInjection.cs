@@ -218,7 +218,9 @@ public static class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
             sp.GetRequiredService<IFormulaEngine>(),
             sp.GetRequiredService<IMethodologyRegistryEdges>(),
-            sp.GetRequiredService<CacheLifetimes>())); // B179 L1
+            sp.GetRequiredService<CacheLifetimes>(),
+            sp.GetRequiredService<DocumentDependencies.FormulaMentionCache>())); // B179 L1
+        services.AddSingleton<DocumentDependencies.FormulaMentionCache>(); // b25: формули незмінних версій, що згадують DOCVALUE / довідник складу
         services.AddSingleton(new Application.Registries.Nae.NaeTreeSettings(
             configuration["AirLimits:NaeRegistryCode"] is { Length: > 0 } naeTree ? naeTree : Application.Registries.Nae.NaeTreeSettings.Default.RegistryCode,
             configuration["NaeTree:RegionSourceRegistryCode"] is { Length: > 0 } regions ? regions : Application.Registries.Nae.NaeTreeSettings.Default.RegionSourceRegistryCode));

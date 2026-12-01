@@ -61,8 +61,9 @@ internal static partial class DirectSourceProjectCheck
     /// <param name="documentId">Документ-споживач.</param>
     /// <param name="periodKeys">Періоди.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="mentions">Кеш текстів версій; <c>null</c> — без кешу.</param>
     internal static async Task<(Dictionary<int, (string ProjectCode, IReadOnlyList<string> Missing)> Found, List<OwnTemplate> Owners)> ReadAsync(
-        EcrDbContext db, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        EcrDbContext db, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct, FormulaMentionCache? mentions = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(periodKeys);
@@ -95,14 +96,9 @@ internal static partial class DirectSourceProjectCheck
                      where v.Status == TemplateVersionStatus.Published
                      select new { s.TemplateVersionId, v.Id })
             .Distinct();
-        var versionTexts = await (
-                from s in db.SheetDefs.AsNoTracking()
-                where versionIds.Contains(s.TemplateVersionId)
-                join t in db.TableDefs.AsNoTracking() on s.Id equals t.SheetDefId
-                join f in db.FormulaDefs.AsNoTracking() on t.Id equals f.TableDefId
-                where !f.IsDeleted && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%")
-                select new { s.TemplateVersionId, Text = f.Expression })
-            .Concat(
+        var formulaTexts = await (mentions ?? new FormulaMentionCache())
+            .GetAsync(db, versionIds, Ecr.Expressions.Evaluation.SourceDocumentForms.Name, ct).ConfigureAwait(false);
+        var methodologyTexts = await (
                 from b in bound
                 join f in db.MethodologyFormulas.AsNoTracking() on b.Id equals f.MethodologyVersionId
                 where EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%")
@@ -114,6 +110,10 @@ internal static partial class DirectSourceProjectCheck
                       && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%")
                 select new { b.TemplateVersionId, Text = v.ScriptText! })
             .ToListAsync(ct).ConfigureAwait(false);
+        var versionTexts = formulaTexts
+            .SelectMany(v => v.Value.Select(f => (TemplateVersionId: v.Key, Text: f.Expression)))
+            .Concat(methodologyTexts.Select(m => (m.TemplateVersionId, m.Text)))
+            .ToList();
         if (versionTexts.Count == 0)
         {
             return (result, read);
@@ -164,23 +164,13 @@ internal static partial class DirectSourceProjectCheck
 
     /// <summary>Перший рядок «у проєкті немає джерела» разом із власниками періоду (ворота подання читають їх раз).</summary>
     internal static async Task<(UnapprovedSourceMonth? Missing, List<OwnTemplate> Owners)> FirstMissingWithOwnersAsync(
-        EcrDbContext db, long documentId, int periodKey, CancellationToken ct)
+        EcrDbContext db, long documentId, int periodKey, CancellationToken ct, FormulaMentionCache? mentions = null)
     {
-        var (found, owners) = await ReadAsync(db, documentId, [periodKey], ct).ConfigureAwait(false);
+        var (found, owners) = await ReadAsync(db, documentId, [periodKey], ct, mentions).ConfigureAwait(false);
         var (projectCode, missing) = found.GetValueOrDefault(periodKey, (string.Empty, []));
         return (
             missing.Count == 0 ? null : new UnapprovedSourceMonth(0, periodKey, projectCode, missing[0], SourceProjectMissing: true),
             owners);
-    }
-
-    /// <summary>Перший рядок <see cref="UnapprovedSourceMonth"/> «у проєкті немає джерела»; <c>null</c> — перешкоди немає.</summary>
-    public static async Task<UnapprovedSourceMonth?> FirstMissingAsync(
-        EcrDbContext db, long documentId, int periodKey, CancellationToken ct)
-    {
-        var (projectCode, missing) = await FindAsync(db, documentId, periodKey, ct).ConfigureAwait(false);
-        return missing.Count == 0
-            ? null
-            : new UnapprovedSourceMonth(0, periodKey, projectCode, missing[0], SourceProjectMissing: true);
     }
 
     /// <summary>Рядки проблеми <see cref="ISourceIssueReader.SourceProjectMissing"/> за періоди (один на період і шаблон).</summary>
