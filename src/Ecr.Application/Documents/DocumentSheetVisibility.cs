@@ -269,9 +269,9 @@ public static class DocumentSheetVisibility
 
         var narrowedFilter = filter with
         {
-            HiddenSheetDefIds = [.. scopes.OrderBy(s => s.Key).SelectMany(s => s.Value.HiddenSheetIds().Select(id => (s.Key, id)))],
-            HiddenTableDefIds = [.. scopes.OrderBy(s => s.Key).SelectMany(s => s.Value.HiddenTableIds().Select(id => (s.Key, id)))],
-            HiddenColumnDefIds = [.. scopes.OrderBy(s => s.Key).SelectMany(s => s.Value.HiddenColumnIds().Select(id => (s.Key, id)))],
+            HiddenSheetDefIds = new HiddenPairCollection<int>(scopes.OrderBy(s => s.Key).Select(s => (s.Key, s.Value.HiddenSheetIds()))),
+            HiddenTableDefIds = new HiddenPairCollection<int>(scopes.OrderBy(s => s.Key).Select(s => (s.Key, s.Value.HiddenTableIds()))),
+            HiddenColumnDefIds = new HiddenPairCollection<int>(scopes.OrderBy(s => s.Key).Select(s => (s.Key, s.Value.HiddenColumnIds()))),
 
             // ⛔ Фільтр resultsStale не бачить проєктів зі звуженням (та сама межа, що й у зведенні): список
             // потрібен лише йому, тож решту запитів фільтр не обтяжує і не змінює.
@@ -352,9 +352,9 @@ public static class DocumentSheetVisibility
 
         return new DocumentListFilter(
             null, null, null,
-            [.. scope.HiddenSheetIds().Select(id => (projectId, id))],
-            [.. scope.HiddenTableIds().Select(id => (projectId, id))],
-            [.. scope.HiddenColumnIds().Select(id => (projectId, id))]);
+            new HiddenPairCollection<int>([(projectId, scope.HiddenSheetIds())]),
+            new HiddenPairCollection<int>([(projectId, scope.HiddenTableIds())]),
+            new HiddenPairCollection<int>([(projectId, scope.HiddenColumnIds())]));
     }
 
     /// <summary>

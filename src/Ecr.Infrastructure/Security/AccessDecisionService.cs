@@ -965,9 +965,15 @@ public sealed class AccessDecisionService(
 
         var now = clock.UtcNow;
         var result = new Dictionary<long, IReadOnlyList<ParticipationGrant>>(facts.Count);
+
+        // ⚠ b25: проєкти документів — одним запитом, профіль делегатора — раз на виклик, а не на документ (перелік
+        // виконавця з N документами платив N запитів і N збірок профілю). Під блокуванням документ рівно один.
+        var lookup = new DelegatorLookup(
+            [.. facts.Where(f => f.Value.Facts.Any(x => DelegatorCandidate(x, now))).Select(f => f.Key)]);
         foreach (var (documentId, found) in facts)
         {
-            var checkedFacts = await WithDelegatorRightsAsync(documentId, found.OwnerUserId, found.Facts, now, ct)
+            var checkedFacts = await WithDelegatorRightsAsync(
+                    documentId, found.OwnerUserId, found.Facts, now, ct, lookup)
                 .ConfigureAwait(false);
             result[documentId] = DocumentParticipation.Active(checkedFacts, now);
         }
@@ -987,32 +993,25 @@ public sealed class AccessDecisionService(
     /// Запит проєкту/шаблону й профілів делегаторів — лише коли є хоча б одне надання, що ще діє за іншими умовами.
     /// </remarks>
     private async Task<IReadOnlyList<EditAssignmentFact>> WithDelegatorRightsAsync(
-        long documentId, int ownerUserId, IReadOnlyList<EditAssignmentFact> facts, DateTime now, CancellationToken ct)
+        long documentId, int ownerUserId, IReadOnlyList<EditAssignmentFact> facts, DateTime now, CancellationToken ct,
+        DelegatorLookup? lookup = null)
     {
-        static bool Candidate(EditAssignmentFact f, DateTime utcNow)
-            => f.MyProgress is not null && f.DelegatorActive && f.Level != GrantLevel.None
-               && !(f.ExpiresAt is { } until && until <= utcNow);
-
-        if (!facts.Any(f => Candidate(f, now)))
+        if (!facts.Any(f => DelegatorCandidate(f, now)))
         {
             return facts;
         }
 
-        var scope = await db.Documents
-            .AsNoTracking()
-            .Where(d => d.Id == documentId)
-            // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа; без пари — версія проєкту, як доти.
-            .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new { d.ProjectId, TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
+        lookup ??= new DelegatorLookup([documentId]);
+        lookup.Scopes ??= await DelegatorScopesAsync(lookup.DocumentIds, ct).ConfigureAwait(false);
+        var scope = lookup.Scopes.TryGetValue(documentId, out var known) ? known : null;
 
-        var profiles = new Dictionary<int, AccessProfile?>();
+        var profiles = lookup.Profiles;
         TemplateVersionSnapshot? snapshot = null;
         var result = new List<EditAssignmentFact>(facts.Count);
 
         foreach (var fact in facts)
         {
-            if (!Candidate(fact, now))
+            if (!DelegatorCandidate(fact, now))
             {
                 result.Add(fact);
                 continue;
@@ -1059,6 +1058,36 @@ public sealed class AccessDecisionService(
         return result;
     }
 
+    private static bool DelegatorCandidate(EditAssignmentFact f, DateTime utcNow)
+        => f.MyProgress is not null && f.DelegatorActive && f.Level != GrantLevel.None
+           && !(f.ExpiresAt is { } until && until <= utcNow);
+
+    /// <summary>Проєкт і типова версія документа передачі.</summary>
+    private sealed record DelegatorScope(int ProjectId, int TemplateVersionId);
+
+    /// <summary>Спільне для документів одного виклику: проєкти (один запит) і профілі делегаторів (раз на людину).</summary>
+    /// <param name="documentIds">Документи з передачею, що ще діє за іншими умовами.</param>
+    private sealed class DelegatorLookup(IReadOnlyList<long> documentIds)
+    {
+        public IReadOnlyList<long> DocumentIds { get; } = documentIds;
+
+        public Dictionary<long, DelegatorScope>? Scopes { get; set; }
+
+        public Dictionary<int, AccessProfile?> Profiles { get; } = [];
+    }
+
+    private async Task<Dictionary<long, DelegatorScope>> DelegatorScopesAsync(
+        IReadOnlyList<long> documentIds, CancellationToken ct)
+    {
+        var ids = documentIds.ToArray();
+        return await db.Documents
+            .AsNoTracking()
+            .Where(d => ids.Contains(d.Id))
+            // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа; без пари — версія проєкту, як доти.
+            .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new { d.Id, d.ProjectId, TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId })
+            .ToDictionaryAsync(d => d.Id, d => new DelegatorScope(d.ProjectId, d.TemplateVersionId), ct)
+            .ConfigureAwait(false);
+    }
     private static readonly IReadOnlyDictionary<long, IReadOnlyList<ParticipationGrant>> NoGrants =
         new Dictionary<long, IReadOnlyList<ParticipationGrant>>();
 
@@ -1211,6 +1240,7 @@ public sealed class AccessDecisionService(
             .ConfigureAwait(false);
 
         var snapshots = new Dictionary<(int ProjectId, int VersionId), TemplateVersionSnapshot>();
+        var shared = new List<(TemplateVersionSnapshot Snapshot, int ProjectId, int OwnerUserId, IReadOnlyList<ParticipationGrant> Grants, DocumentReadScope Scope)>();
         foreach (var row in rows)
         {
             if (!snapshots.TryGetValue((row.ProjectId, row.TemplateVersionId), out var snapshot))
@@ -1219,9 +1249,18 @@ public sealed class AccessDecisionService(
                 snapshots[(row.ProjectId, row.TemplateVersionId)] = snapshot;
             }
 
-            result[row.Id] = DocumentReadScope.ForParticipant(
-                profile, row.ProjectId, snapshot, grants.TryGetValue(row.Id, out var mine) ? mine : null,
-                row.CreatedByUserId);
+            // ⚠ b25: документи з тими самими межами (проєкт, версії, власник, надання) ділять ОДИН екземпляр — структура
+            // обходиться раз, а не на кожен документ переліку виконавця.
+            var mine = grants.TryGetValue(row.Id, out var own) ? own : [];
+            var same = shared.Find(s => ReferenceEquals(s.Snapshot, snapshot) && s.ProjectId == row.ProjectId
+                                        && s.OwnerUserId == row.CreatedByUserId && s.Grants.SequenceEqual(mine)).Scope;
+            if (same is null)
+            {
+                same = DocumentReadScope.ForParticipant(profile, row.ProjectId, snapshot, mine, row.CreatedByUserId);
+                shared.Add((snapshot, row.ProjectId, row.CreatedByUserId, mine, same));
+            }
+
+            result[row.Id] = same;
         }
 
         return result;

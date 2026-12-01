@@ -401,9 +401,9 @@ public sealed class ListDocumentsHandler(
             {
                 Participation = new DocumentParticipationFilter(
                     profile.UserId, clock!.UtcNow, profile.DeniedProjectIds(),
-                    HiddenSheets: [.. own.SelectMany(s => s.Value.HiddenSheetIds().Select(id => (s.Key, id)))],
-                    HiddenTables: [.. own.SelectMany(s => s.Value.HiddenTableIds().Select(id => (s.Key, id)))],
-                    HiddenColumns: [.. own.SelectMany(s => s.Value.HiddenColumnIds().Select(id => (s.Key, id)))],
+                    HiddenSheets: new HiddenPairCollection<long>(own.Select(s => (s.Key, s.Value.HiddenSheetIds()))),
+                    HiddenTables: new HiddenPairCollection<long>(own.Select(s => (s.Key, s.Value.HiddenTableIds()))),
+                    HiddenColumns: new HiddenPairCollection<long>(own.Select(s => (s.Key, s.Value.HiddenColumnIds()))),
                     NarrowedDocumentIds: filter.ResultsStale is null
                         ? null
                         : [.. own.Where(s => DocumentSheetVisibility.IsProjectNarrowed(s.Value)).Select(s => s.Key)],

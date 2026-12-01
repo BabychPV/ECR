@@ -260,7 +260,18 @@ public sealed class DocumentReadScope
     /// закритим — безпечний бік.
     /// </remarks>
     public DocumentReadScope InPeriod(PeriodKey period)
-        => new(_profile, _projectId, _snapshot, period, _grants, _ownerUserId);
+    {
+        // ⚠ b25: ті самі межі в тому самому періоді — той самий екземпляр (рішення вже в ньому): межі діляться між
+        // документами переліку з однаковими наданнями, і період на кожен документ не множить обходів структури.
+        if (!_inPeriod.TryGetValue(period.Value, out var scope))
+        {
+            _inPeriod[period.Value] = scope = new(_profile, _projectId, _snapshot, period, _grants, _ownerUserId);
+        }
+
+        return scope;
+    }
+
+    private readonly Dictionary<int, DocumentReadScope> _inPeriod = [];
 
     /// <summary>Чи бачить профіль ресурс аркуша — з кодом аркуша й періодом (D-214) і наданнями учасника (D-443).</summary>
     private bool Readable(int sheetDefId, int tableDefId, int columnDefId)
@@ -273,6 +284,12 @@ public sealed class DocumentReadScope
             _profile, _projectId, sheetDefId, sheetCode, tableDefId, columnDefId, period,
             ParticipationAt(sheetCode, tableDefId, columnDefId, period), _ownerUserId);
     }
+
+    // ⚠ b25: рішення меж незмінні, а «що сховано» питають кілька разів за запит (десятки тисяч колонок багатоверсійного
+    // проєкту) — обхід структури один раз.
+    private IReadOnlyList<int>? _hiddenSheets;
+    private IReadOnlyList<int>? _hiddenTables;
+    private IReadOnlyList<int>? _hiddenColumns;
 
     private readonly Dictionary<(int TableDefId, int Period), bool> _tablesInPeriod = [];
 
@@ -557,7 +574,7 @@ public sealed class DocumentReadScope
 
     /// <summary>Ідентифікатори аркушів структури, яких профіль НЕ бачить, — за зростанням (фільтр переліку за станом).</summary>
     public IReadOnlyList<int> HiddenSheetIds()
-        => [.. _sheetCodes.Keys.Where(id => !CanReadSheet(id)).Order()];
+        => _hiddenSheets ??= [.. _sheetCodes.Keys.Where(id => !CanReadSheet(id)).Order()];
 
     /// <summary>Таблиці структури, яких профіль НЕ бачить, — за зростанням.</summary>
     /// <remarks>
@@ -565,11 +582,11 @@ public sealed class DocumentReadScope
     /// в черзі не знає користувача, тож межі їдуть у її завданні списком.
     /// </remarks>
     public IReadOnlyList<int> HiddenTableIds()
-        => [.. _sheetOfTable.Keys.Where(t => !CanReadTable(t)).Order()];
+        => _hiddenTables ??= [.. _sheetOfTable.Keys.Where(t => !CanReadTable(t)).Order()];
 
     /// <summary>Колонки структури, яких профіль НЕ бачить, — за зростанням.</summary>
     public IReadOnlyList<int> HiddenColumnIds()
-        => [.. _tableOfColumn.Keys.Where(c => !CanReadColumn(c)).Order()];
+        => _hiddenColumns ??= [.. _tableOfColumn.Keys.Where(c => !CanReadColumn(c)).Order()];
 
     /// <summary>Колонки структури, які профіль БАЧИТЬ, — за зростанням (фільтр журналу змін у SQL, R-11).</summary>
     public IReadOnlyList<int> VisibleColumnIds()
