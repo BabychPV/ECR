@@ -221,10 +221,13 @@ export function useSubmissionTarget(
   sheetDefId: number,
   periodKey: number,
   sheetCopyId: number | null = null,
+  /** ✎ submitted-months AC-3: річна розкладка — стани ВСІХ місяців перечитуються (опитування стежить лише за якорем). */
+  refetchMs: number | false = false,
 ): UseQueryResult<SubmissionTarget> {
   return useQuery({
     queryKey: submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId),
     queryFn: () => fetchSubmissionTarget(documentId, sheetDefId, periodKey, sheetCopyId),
     placeholderData: keepPreviousData,
+    refetchInterval: refetchMs,
   });
 }

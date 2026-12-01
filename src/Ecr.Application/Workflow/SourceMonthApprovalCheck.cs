@@ -28,21 +28,35 @@ public static class SourceMonthApprovalCheck
     public static async Task EnsureApprovedAsync(
         ISourceMonthApprovalGate? gate, long documentId, int periodKey, string action, CancellationToken ct)
     {
+        var refusal = await FindAsync(gate, documentId, periodKey, action, ct).ConfigureAwait(false);
+        if (refusal is not null)
+        {
+            throw refusal;
+        }
+    }
+
+    /// <summary>
+    /// ✎ validate-submit-parity: та сама відмова, що кидає <see cref="EnsureApprovedAsync"/>, але БЕЗ кидання — «Перевірити»
+    /// показує її знахідкою. <c>null</c> — ворота немає або місяць джерела затверджено.
+    /// </summary>
+    public static async Task<BusinessRuleException?> FindAsync(
+        ISourceMonthApprovalGate? gate, long documentId, int periodKey, string action, CancellationToken ct)
+    {
         if (gate is null)
         {
-            return;
+            return null;
         }
 
         var missing = await gate.FindUnapprovedSourceMonthAsync(documentId, periodKey, ct).ConfigureAwait(false);
         if (missing is null)
         {
-            return;
+            return null;
         }
 
         // ✎ hse400-direct-ref P1 (AC-4, P-1130-HSE400-NOSRC): у проєкті споживача немає HSE400 за рік — блок подання.
         if (missing.SourceProjectMissing)
         {
-            throw new BusinessRuleException(
+            return new BusinessRuleException(
                 ErrorCodes.SubmitBlocked,
                 string.Create(
                     CultureInfo.InvariantCulture,
@@ -56,7 +70,7 @@ public static class SourceMonthApprovalCheck
                 });
         }
 
-        throw new BusinessRuleException(
+        return new BusinessRuleException(
             ErrorCodes.SubmitBlocked,
             string.Create(
                 CultureInfo.InvariantCulture,
