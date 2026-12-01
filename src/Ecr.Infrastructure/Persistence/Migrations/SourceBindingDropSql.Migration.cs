@@ -38,6 +38,18 @@ public static partial class SourceBindingDropSql
         END
         """;
 
+    /// <summary>
+    /// ✎ P4 рев'ю M3: пакет <c>DROP</c> сам повторює перевірку (<see cref="Preflight"/> перед <c>DROP TABLE</c> в одному пакеті):
+    /// накочений без <c>sqlcmd -b</c> чи окремо, він на живій версії відмовляє (<c>THROW</c> обриває пакет), а не знімає таблицю.
+    /// </summary>
+    /// <remarks>
+    /// Копія перевірки з іншими іменами тимчасових таблиць і змінних: у ідемпотентному скрипті обидва тексти — в одному пакеті, а
+    /// повторне оголошення <c>#P4Codes</c>/<c>@p4Count</c> ламає компіляцію пакета (помилка 2714).
+    /// </remarks>
+    public static string DropGuarded
+        => Preflight.Replace("#P4", "#P4D", StringComparison.Ordinal).Replace("@p4", "@p4d", StringComparison.Ordinal)
+           + "\nDROP TABLE IF EXISTS cfg.DocumentSourceBinding;";
+
     /// <summary>Налаштування зв'язки і момент зміни стану → <c>cfg.Template</c> (повторний прогін P2 на останніх значеннях).</summary>
     public const string CopySettings = SourceSettingsMigrationSql.CopyBindingSettings + "\n" + """
         UPDATE t
@@ -52,6 +64,8 @@ public static partial class SourceBindingDropSql
     /// <summary>
     /// Стани джерела, записані прогонами під id зв'язки (<c>{id}:{документ}:{період}</c>), → ключ шаблону <c>t{шаблон}:…</c>.
     /// Без цього кожен затверджений період споживача показав би хибне «джерело змінено після затвердження».
+    /// Кілька зв'язок одного шаблону (✎ рев'ю M4) дають один ключ: лишається значення зв'язки з меншим id — тієї самої, чиї налаштування
+    /// бере <see cref="CopySettings"/> (дублікат ключа в JSON читач мовчки віддав би останньому).
     /// </summary>
     public const string RewriteRunStates = """
         UPDATE r
@@ -66,6 +80,14 @@ public static partial class SourceBindingDropSql
                           LEFT JOIN cfg.DocumentSourceBinding AS b
                             ON CHARINDEX(N':', k.[key]) > 1
                            AND CAST(b.Id AS nvarchar(20)) = LEFT(k.[key], CHARINDEX(N':', k.[key]) - 1) COLLATE DATABASE_DEFAULT
+                         WHERE b.Id IS NULL
+                            OR NOT EXISTS (SELECT 1
+                                             FROM OPENJSON(d.Doc) AS k2
+                                             JOIN cfg.DocumentSourceBinding AS b2
+                                               ON CHARINDEX(N':', k2.[key]) > 1
+                                              AND CAST(b2.Id AS nvarchar(20)) = LEFT(k2.[key], CHARINDEX(N':', k2.[key]) - 1) COLLATE DATABASE_DEFAULT
+                                            WHERE b2.SourceTemplateId = b.SourceTemplateId AND b2.Id < b.Id
+                                              AND SUBSTRING(k2.[key], CHARINDEX(N':', k2.[key]), 4000) = SUBSTRING(k.[key], CHARINDEX(N':', k.[key]), 4000))
                            FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N'}' AS Json) AS j
          WHERE r.SourceStateJson IS NOT NULL
            AND EXISTS (SELECT 1 FROM OPENJSON(d.Doc) AS k

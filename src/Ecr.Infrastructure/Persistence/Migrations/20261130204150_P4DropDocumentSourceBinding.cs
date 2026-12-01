@@ -26,9 +26,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             migrationBuilder.Sql(SourceBindingDropSql.RewriteRunStates);
             migrationBuilder.Sql(SourceBindingDropSql.ArchiveRows);
 
-            migrationBuilder.DropTable(
-                name: "DocumentSourceBinding",
-                schema: "cfg");
+            // DROP TABLE з повтором перевірки в тому самому пакеті (рев'ю M3): накочений окремо чи без `sqlcmd -b`, пакет на живій
+            // версії відмовляє, а не знімає таблицю.
+            migrationBuilder.Sql(SourceBindingDropSql.DropGuarded);
         }
 
         /// <remarks>Відновлює лише порожню таблицю: рядки — в aud.SecurityEvent (DocumentSourceBindingRetired); повний відкат P4 — RESTORE.</remarks>

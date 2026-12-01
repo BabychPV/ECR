@@ -1,4 +1,4 @@
-// tests/Ecr.Infrastructure.Tests/Persistence/SourceBindingDropMigrationTests.cs
+﻿// tests/Ecr.Infrastructure.Tests/Persistence/SourceBindingDropMigrationTests.cs
 using System.Globalization;
 using System.Text;
 using Ecr.Infrastructure.Persistence;
@@ -159,6 +159,100 @@ public sealed class SourceBindingDropMigrationTests(SqlServerFixture sql)
         Assert.False(db.Database.HasPendingModelChanges());
     }
 
+    /// <summary>
+    /// ✎ P4 рев'ю M3: скрипт (ідемпотентний і звичайний), накочений БЕЗ <c>sqlcmd -b</c> (помилка пакета не зупиняє наступні), на живій
+    /// версії таблицю не знімає — перевірку повторює сам пакет <c>DROP</c>.
+    /// </summary>
+    /// <remarks>
+    /// Скрипт EF — один пакет до <c>GO</c>, тож <c>THROW</c> обриває й решту міграції: цей тест зелений і без повтору перевірки
+    /// (захист від зміни форми скрипта); червоним на мутації «<c>DropGuarded</c> без <c>Preflight</c>» стає
+    /// <see cref="Пакет_DROP_сам_відмовляє_на_живій_версії"/>.
+    /// </remarks>
+    [Theory]
+    [InlineData(true, "_P4C")]
+    [InlineData(false, "_P4D")]
+    public async Task Без_sqlcmd_b_відмова_таблицю_не_знімає(bool idempotent, string suffix)
+    {
+        var cs = await CreateDatabaseBeforeMigrationAsync(suffix);
+        await PrepareAsync(cs);
+        var source = await InsertAsync(cs, "cfg.Template", ("Code", "P4_HSE400"));
+        var registry = await InsertAsync(cs, "cfg.RegistryDef", ("Code", Code));
+        await InsertAsync(
+            cs, "cfg.DocumentSourceBinding", ("Code", "HSE400_LAND_COMPOSITION"), ("SourceTemplateId", source), ("RegistryDefId", registry),
+            ("MappingKind", 1), ("Policy", 2), ("SourceState", 1), ("ReadFromDocument", 1), ("RecalculateDependents", 0));
+        await MethodologyAsync(cs, 1, "1.0", "2024-01-04", 1);
+
+        await RunIdempotentScriptAsync(cs, continueOnError: true, idempotent);
+
+        Assert.Equal("1", await ScalarAsync(cs, "SELECT COUNT(*) FROM cfg.DocumentSourceBinding"));
+    }
+
+    /// <summary>
+    /// ✎ P4 рев'ю M3: пакет <c>DROP</c> сам (як його накотив би DBA окремо) на живій версії відмовляє 50584, а на чистій знімає
+    /// таблицю; повтор на вже знятій — без помилки.
+    /// </summary>
+    /// <remarks>Мутація: <c>DropGuarded</c> = лише <c>DROP TABLE</c> — перша перевірка червона (таблицю знято).</remarks>
+    [Fact]
+    public async Task Пакет_DROP_сам_відмовляє_на_живій_версії()
+    {
+        var cs = await CreateDatabaseBeforeMigrationAsync("_P4E");
+        await PrepareAsync(cs);
+        var source = await InsertAsync(cs, "cfg.Template", ("Code", "P4_HSE400"));
+        var registry = await InsertAsync(cs, "cfg.RegistryDef", ("Code", Code));
+        await InsertAsync(
+            cs, "cfg.DocumentSourceBinding", ("Code", "HSE400_LAND_COMPOSITION"), ("SourceTemplateId", source), ("RegistryDefId", registry),
+            ("MappingKind", 1), ("Policy", 2), ("SourceState", 1), ("ReadFromDocument", 1), ("RecalculateDependents", 0));
+        await MethodologyAsync(cs, 1, "1.0", "2024-01-04", 1);
+
+        var error = FindSql(await Record.ExceptionAsync(() => ExecuteAsync(cs, SourceBindingDropSql.DropGuarded)));
+        Assert.Equal(SourceBindingDropSql.RefusalNumber, error?.Number);
+        Assert.Equal("1", await ScalarAsync(cs, "SELECT COUNT(*) FROM cfg.DocumentSourceBinding"));
+
+        await MethodologyAsync(cs, 1, "2.0", "2024-01-05", 1, clean: true);
+        await ExecuteAsync(cs, SourceBindingDropSql.DropGuarded);
+        Assert.Equal(string.Empty, await ScalarAsync(cs, "SELECT OBJECT_ID(N'cfg.DocumentSourceBinding')"));
+        await ExecuteAsync(cs, SourceBindingDropSql.DropGuarded);
+    }
+
+    /// <summary>
+    /// ✎ P4 рев'ю M4: два зв'язки одного шаблону-джерела — налаштування бере зв'язка з меншим id (як <c>SourceLinks</c>), а
+    /// ключі станів прогонів зливаються в один (значення тієї самої зв'язки), без дубля ключа в JSON; ключ лише другої зв'язки
+    /// не втрачається.
+    /// </summary>
+    /// <remarks>Мутація: у <c>RewriteRunStates</c> прибрати <c>NOT EXISTS</c> — рядок прогону має дубль ключа, тест червоний.</remarks>
+    [Fact]
+    public async Task Дві_зв_язки_одного_джерела_дають_один_ключ_стану_й_налаштування_першої()
+    {
+        var cs = await CreateDatabaseBeforeMigrationAsync("_P4F");
+        await PrepareAsync(cs);
+        var source = await InsertAsync(cs, "cfg.Template", ("Code", "P4_HSE400"), ("SourceState", 0), ("SourcePolicy", 0));
+        var registry = await InsertAsync(cs, "cfg.RegistryDef", ("Code", Code));
+        var first = await InsertAsync(
+            cs, "cfg.DocumentSourceBinding", ("Code", "B_FIRST"), ("SourceTemplateId", source), ("RegistryDefId", registry),
+            ("MappingKind", 1), ("Policy", 2), ("SourceState", 1), ("ReadFromDocument", 1), ("RecalculateDependents", 0),
+            ("UpdatedAt", "2026-11-20T08:00:00"));
+        var otherRegistry = await InsertAsync(cs, "cfg.RegistryDef", ("Code", "P4_OTHER_REGISTRY"));
+        var second = await InsertAsync(
+            cs, "cfg.DocumentSourceBinding", ("Code", "B_SECOND"), ("SourceTemplateId", source), ("RegistryDefId", otherRegistry),
+            ("MappingKind", 1), ("Policy", 0), ("SourceState", 0), ("ReadFromDocument", 1), ("RecalculateDependents", 1),
+            ("UpdatedAt", "2026-11-25T08:00:00"));
+        Assert.True(first < second);
+        var run = await InsertAsync(
+            cs, "calc.CalculationRun",
+            ("SourceStateJson", $$"""{"{{second}}:98:202603":"two","{{first}}:98:202603":"one","{{second}}:99:202603":"only-second"}"""));
+
+        await RunIdempotentScriptAsync(cs);
+
+        Assert.Equal(
+            "1|2|0|2026-11-20",
+            await ScalarAsync(cs, $"SELECT CONCAT(SourceState, '|', SourcePolicy, '|', SourceRecalculateDependents, '|', CONVERT(char(10), SourceStateChangedAt, 23)) FROM cfg.Template WHERE Id = {source}"));
+        var json = await ScalarAsync(cs, $"SELECT SourceStateJson FROM calc.CalculationRun WHERE Id = {run}");
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(json, $"\"t{source}:98:202603\""));
+        Assert.Equal(
+            new Dictionary<string, string> { [$"t{source}:98:202603"] = "one", [$"t{source}:99:202603"] = "only-second" },
+            System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(json));
+    }
+
     private static async Task PrepareAsync(string cs)
         => await ExecuteAsync(cs, "DECLARE @s nvarchar(max) = N''; SELECT @s += N'ALTER TABLE ' + QUOTENAME(SCHEMA_NAME(schema_id)) + N'.' + QUOTENAME(name) + N' NOCHECK CONSTRAINT ALL;' FROM sys.tables WHERE schema_id IN (SCHEMA_ID(N'cfg'), SCHEMA_ID(N'calc'), SCHEMA_ID(N'doc')) AND temporal_type = 0; EXEC(@s); DROP INDEX UQ_MV_Effective ON calc.MethodologyVersion;");
 
@@ -289,12 +383,14 @@ public sealed class SourceBindingDropMigrationTests(SqlServerFixture sql)
         return error as SqlException;
     }
 
-    private static async Task RunIdempotentScriptAsync(string connectionString)
+    private static async Task RunIdempotentScriptAsync(string connectionString, bool continueOnError = false, bool idempotent = true)
     {
         string script;
         await using (var db = Context(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = idempotent
+                ? db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent)
+                : db.GetService<IMigrator>().GenerateScript(BeforeMigration, null);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -304,7 +400,14 @@ public sealed class SourceBindingDropMigrationTests(SqlServerFixture sql)
             await using var command = connection.CreateCommand();
             command.CommandText = batch;
             command.CommandTimeout = 300;
-            await command.ExecuteNonQueryAsync();
+            try
+            {
+                await command.ExecuteNonQueryAsync();
+            }
+            catch (SqlException) when (continueOnError)
+            {
+                // sqlcmd без -b: помилка пакета не зупиняє скрипт.
+            }
         }
     }
 
