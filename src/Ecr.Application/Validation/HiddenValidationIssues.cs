@@ -45,6 +45,70 @@ public static class HiddenValidationIssues
         BlocksSave: false);
 
     /// <summary>
+    /// ✎ validate-submit-parity: відмова подання (<c>SubmitBlockChecks</c>, <c>SourceMonthApprovalCheck.FindAsync</c>,
+    /// <c>SourceCascadePendingCheck.FindAsync</c>) як знахідка «Перевірити»: код і текст відмови, <c>messageKey</c> і скалярні
+    /// подробиці — параметри ключа (списки, як <c>rowIds</c>, не переносяться). Рівень — <c>Error</c>: саме ця відмова
+    /// зупинила б «Подати».
+    /// </summary>
+    /// <param name="refusal">Відмова, яку дала б перевірка подання.</param>
+    /// <param name="tableDefId">Таблиця, до якої належить знахідка; <c>0</c> — рівень документа.</param>
+    public static ValidationMessage FromSubmitRefusal(Errors.BusinessRuleException refusal, int tableDefId = 0)
+    {
+        ArgumentNullException.ThrowIfNull(refusal);
+
+        string? key = null;
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, value) in refusal.Details ?? new Dictionary<string, object?>())
+        {
+            switch (value)
+            {
+                case null:
+                    break;
+                case string text when name == "messageKey":
+                    key = text;
+                    break;
+                case string text:
+                    parameters[name] = text;
+                    break;
+                case DateTime moment:
+                    parameters[name] = moment.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+                    break;
+                case System.Collections.IEnumerable:
+                    break;
+                case IFormattable number:
+                    parameters[name] = number.ToString(null, System.Globalization.CultureInfo.InvariantCulture);
+                    break;
+            }
+        }
+
+        return new ValidationMessage(
+            ValidationSeverity.Error,
+            refusal.ErrorCode,
+            refusal.Message,
+            tableDefId,
+            RowKey: null,
+            ColumnCode: null,
+            BlocksSave: false,
+            MessageKey: key,
+            Params: parameters);
+    }
+
+    /// <summary>
+    /// Чи це знахідка рівня документа, яку дала перевірка подання (<see cref="FromSubmitRefusal"/> з <c>tableDefId = 0</c>):
+    /// не належить таблиці, тож не ховається межами читання; знеособлене зауваження (<c>hiddenIssues</c>) — окреме.
+    /// </summary>
+    /// <param name="message">Повідомлення.</param>
+    public static bool IsDocumentGate(ValidationMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        return message.TableDefId == 0
+               && message.RuleCode == ErrorCodes.SubmitBlocked
+               && message.MessageKey is { } key
+               && key != MessageKey
+               && key.StartsWith(string.Concat("err.", ErrorCodes.SubmitBlocked, "."), StringComparison.Ordinal);
+    }
+    /// <summary>
     /// Чи бачить читач повідомлення: місце повідомлення І, для зв'язку Check, місце джерела —
     /// текст містить значення обох сторін (T1-01).
     /// </summary>
@@ -61,6 +125,13 @@ public static class HiddenValidationIssues
             return true;
         }
 
+        // ✎ validate-submit-parity: гейти подання рівня документа (джерело не затверджено, каскад іде, осиротілі рядки) не мають
+        // таблиці — як шапка, вони видимі читачеві, що запустив «Перевірити».
+        if (IsDocumentGate(message))
+        {
+            return true;
+        }
+
         return scope.CanReadAt(message.TableDefId, message.ColumnCode)
                && (message.SourceTableDefId is not { } source || scope.CanReadAt(source, message.SourceColumnCode));
     }
@@ -69,7 +140,8 @@ public static class HiddenValidationIssues
     /// <param name="message">Повідомлення.</param>
     public static bool IsPlaceholder(ValidationMessage message)
         => ReferenceEquals(message, Placeholder)
-           || (message.TableDefId == 0 && message.RuleCode == ErrorCodes.SubmitBlocked);
+           || (message.TableDefId == 0 && message.RuleCode == ErrorCodes.SubmitBlocked
+               && !IsDocumentGate(message));
 
     /// <summary>
     /// Видимі читачеві повідомлення; якщо бодай одна блокувальна помилка

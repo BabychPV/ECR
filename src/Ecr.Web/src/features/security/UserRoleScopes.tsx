@@ -162,7 +162,7 @@ export function RoleDateFields({
         {t('security.roleDates')}
       </Text>
       <Text size="xs" c="dimmed">
-        {t('security.roleDatesHint')}
+        {t('security.roleDatesHint')} {t('security.roleDatesZoneHint')}
       </Text>
       <Suspense fallback={<Skeleton height={60} />}>
         {selected.map((code) => {

@@ -95,7 +95,7 @@ public sealed class RoleAssignment : Entity<int>
     public DateOnly? ValidTo { get; private set; }
 
     /// <summary>Чи діє призначення на вказану дату.</summary>
-    /// <param name="on">Дата у поясі майданчика.</param>
+    /// <param name="on">Місцева дата: у поясі проєкту області або майданчика (P-1201-LIMITS, <c>RoleValidityCalendar</c>).</param>
     /// <returns><c>true</c> — призначення чинне на цю дату.</returns>
     /// <remarks>
     /// ⛔ Це ЄДИНЕ формулювання правила меж дії (<c>H-23a</c>). Копія цієї

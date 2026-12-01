@@ -380,6 +380,40 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ P-1201-LIMITS: автоперерахунок правки адміністратора в закритому місяці — затверджений аркуш того самого документа не
+    /// змінюється (число й результат від попереднього прогону, журнал <c>SkippedApproved</c>, B79), чернетка перераховується.
+    /// </summary>
+    /// <remarks>Мутація (локально): у <c>ApprovedSheetsAsync</c> не пропускати <c>Approved</c> — B|3001, червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task Автоперерахунок_правки_адміністратора_в_закритому_місяці_не_чіпає_затвердженого_аркуша()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        await SubmitSecondSheetAsync(arranged);
+        await ClosePeriodAsync(arranged);
+
+        await using (var auditDb = arranged.Builder.CreateContext())
+        {
+            await RunJobAsync(
+                arranged,
+                SheetRequest(arranged, sheetDefId: null) with
+                {
+                    TriggeredByUserId = null,
+                    RecalculateSubmitted = true,
+                    AdminClosedPeriods = [arranged.Document.PeriodKey.Value],
+                },
+                label: 3_000m,
+                audit: new AuditWriter(auditDb));
+        }
+
+        Assert.Equal(["A|3001", "B|1001"], await ShapeAsync(arranged));
+        Assert.Equal(1, await SheetLogCountAsync(arranged, arranged.SecondSheetId, RecalculationSkips.AuditSkippedApproved));
+    }
+
+    /// <summary>
     /// Y1-02: на 2-му аркуші саме йде подання (<c>EnterEditNoWaitAsync</c> → «аркуш подається») у мить
     /// перемикання — повторюється лише коротка транзакція перемикання, методології не перераховуються.
     /// </summary>

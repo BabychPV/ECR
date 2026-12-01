@@ -262,7 +262,7 @@ public sealed partial class PatchCellsHandler
                 $"Дзеркальне створення: екземпляр запиту {context.Instance.TableInstanceId} уже мав ключ нового рядка.");
         }
 
-        var origin = BatchOrigin(request.Origin, context.ApproverEdit);
+        var origin = request.Origin;
         var correlation = AuditCorrelationId();
         var journal = new List<RowChangeRecord>();
         for (var i = 0; i < batches.Count; i++)
@@ -462,7 +462,6 @@ public sealed partial class PatchCellsHandler
 
         var ownerSets = new List<CellChangeSet>();
         var groups = new List<RecalcGroup>();
-        var approverSheet = context.ApproverEdit ? context.Table.SheetDefId : (int?)null;
 
         // ✎ B131 (D-491): нові рядки екземпляра запиту й тіньові рядки власників — насіння й у колонках із придатним
         // дефолтом (дефолт входить в агрегати свого екземпляра). Таблиця без дефолтів — нічого не додається.
@@ -470,7 +469,7 @@ public sealed partial class PatchCellsHandler
         // а його зріз читає чужі колонки маршрутизовано (власника рядка немає — діє дефолт). Звуження до «своїх» колонок
         // лишило б застарілим, напр., SUM(M9) листопада після тіньового рядка (CrossPeriodRoutedSqlTests.B132_…).
         var defaultColumns = Recalculation.ColumnDefaultValues.SeedColumns(context.Table);
-        var ownNewSeeds = NewRowDefaultSeeds(changes.NewRowIds, defaultColumns, approverSheet).ToList();
+        var ownNewSeeds = NewRowDefaultSeeds(changes.NewRowIds, defaultColumns).ToList();
 
         if (ownUpserts.Count + ownDeletes.Count + ownNewSeeds.Count > 0)
         {
@@ -478,7 +477,7 @@ public sealed partial class PatchCellsHandler
                 context.Instance.TableInstanceId,
                 context.PeriodKey.Value,
                 [.. ownUpserts.Select(u => u.Address).Concat(ownDeletes)
-                    .Select(a => new RecalculationSeed(a.TableRowId, a.ColumnDefId, approverSheet))
+                    .Select(a => new RecalculationSeed(a.TableRowId, a.ColumnDefId))
                     .Concat(ownNewSeeds).Distinct()],
                 [.. ownUpserts.Select(u => u.Address.ColumnDefId).Concat(ownDeletes.Select(d => d.ColumnDefId))
                     .Concat(ownNewSeeds.Select(s => s.ColumnDefId)).Distinct()]));
@@ -500,12 +499,12 @@ public sealed partial class PatchCellsHandler
             ownerSets.Add(new CellChangeSet(
                 instance.TableInstanceId, upserts, deletes, touched, context.UserId, isLateEdit, ExpectedRowVersions: null));
 
-            var shadowSeeds = NewRowDefaultSeeds(shadowRowIds.GetValueOrDefault(period), defaultColumns, approverSheet).ToList();
+            var shadowSeeds = NewRowDefaultSeeds(shadowRowIds.GetValueOrDefault(period), defaultColumns).ToList();
             groups.Add(new RecalcGroup(
                 instance.TableInstanceId,
                 period,
                 [.. upserts.Select(u => u.Address).Concat(deletes)
-                    .Select(a => new RecalculationSeed(a.TableRowId, a.ColumnDefId, approverSheet))
+                    .Select(a => new RecalculationSeed(a.TableRowId, a.ColumnDefId))
                     .Concat(shadowSeeds).Distinct()],
                 [.. upserts.Select(u => u.Address.ColumnDefId).Concat(deletes.Select(d => d.ColumnDefId))
                     .Concat(shadowSeeds.Select(s => s.ColumnDefId)).Distinct()]));

@@ -4,6 +4,7 @@ import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, RegistryTargetDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
+import { useSession } from '@/shared/session/useSession';
 
 /** Вид цілі Lookup, який визначає СЕРВЕР (`RegistryDefDto.kind`); поля немає — звичайний довідник. */
 export type LookupTargetKind = NonNullable<RegistryDefDto['kind']>;
@@ -36,13 +37,42 @@ export function usesDocumentWindow(registry: Pick<RegistryDefDto, 'kind'>): bool
  * Права ті самі: `Registry.View` і заборона на довідник.
  */
 export function lookupTargetsQuery(): {
-  queryKey: ReturnType<typeof queryKeys.registries.lookupTargets>;
+  queryKey: readonly unknown[];
   queryFn: () => Promise<RegistryDefDto[]>;
 } {
   return {
     queryKey: queryKeys.registries.lookupTargets(),
     queryFn: () => apiFetch<RegistryDefDto[]>('/api/v1/registries?includePermitHeaders=true'),
   };
+}
+
+/**
+ * Цілі Lookup одного документа — для читача БЕЗ глобального `Registry.View` (заступник: право з ролі на проєкт документа
+ * сервер знає, а `/me` не показує). Сервер віддає лише довідники цього документа, записи яких читач може обирати.
+ */
+export function documentLookupTargetsQuery(documentId: number): ReturnType<typeof lookupTargetsQuery> {
+  return {
+    queryKey: queryKeys.registries.documentLookupTargets(documentId),
+    queryFn: () => apiFetch<RegistryDefDto[]>(`/api/v1/registries?includePermitHeaders=true&documentId=${String(documentId)}`),
+  };
+}
+
+/**
+ * Джерело цілей Lookup документа. `accessDocumentId` — документ, з проєкту якого береться право: його ж несуть запити
+ * записів (`?accessDocumentId=`); `null` — право глобальне, запити й ключі кешу як були.
+ *
+ * ⚠ Профіль ще не прочитано — як із глобальним правом (колишнє поводження): сторінка документа без профілю не малюється.
+ */
+export function useLookupTargetsSource(documentId: number): {
+  query: ReturnType<typeof lookupTargetsQuery>;
+  accessDocumentId: number | null;
+} {
+  const permissions = useSession().data?.permissions;
+  const scoped = permissions !== undefined && !permissions.includes('Registry.View');
+
+  return scoped
+    ? { query: documentLookupTargetsQuery(documentId), accessDocumentId: documentId }
+    : { query: lookupTargetsQuery(), accessDocumentId: null };
 }
 
 /** Підпис цілі у списку вибору: «Назва (КОД)»; для шапки дозволу — «Permits: Назва (PRM_КОД)». */

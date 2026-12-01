@@ -108,6 +108,9 @@ const registries = {
    */
   lookupTargets: () => ['registries', 'list', 'lookupTargets'] as const,
 
+  /** `GET /api/v1/registries?includePermitHeaders=true&documentId=` — цілі Lookup одного документа (право з ролі на проєкт). */
+  documentLookupTargets: (documentId: number) => ['registries', 'list', 'lookupTargets', 'document', documentId] as const,
+
   /** `GET /api/v1/registries/{code}/entries`. */
   entries: (code: string) => ['registries', 'entries', code] as const,
 

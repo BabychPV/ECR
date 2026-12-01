@@ -198,7 +198,7 @@ public sealed partial class DocumentStaleResultsStoreTests(SqlServerFixture sql)
         foreach (var want in new[] { true, false })
         {
             var narrowed = await ListAsync(
-                db, chain, period, new DocumentListFilter(null, null, ResultsStale: want, NarrowedProjectIds: [chain.ProjectId]));
+                db, chain, period, new DocumentListFilter(null, null, ResultsStale: want, NarrowedSlices: [new(chain.ProjectId, null)]));
             Assert.Empty(narrowed);
         }
     }
@@ -418,7 +418,7 @@ public sealed partial class DocumentStaleResultsStoreTests(SqlServerFixture sql)
 
         // ⛔ Проєкт зі звуженням не рахується: число по всьому документу розкрило б правку схованого входу.
         var narrowed = await store.SummarizeAsync(
-            chain.ProjectId, period, [chain.ProjectId], new SummaryRestrictions([], [chain.ProjectId]), me, CancellationToken.None);
+            chain.ProjectId, period, [chain.ProjectId], new SummaryRestrictions([], [new(chain.ProjectId, null)]), me, CancellationToken.None);
         Assert.Equal(0, narrowed.StaleResultsCount);
         Assert.Equal(0, narrowed.StaleResultsMineCount);
 
@@ -588,7 +588,7 @@ public sealed partial class DocumentStaleResultsStoreTests(SqlServerFixture sql)
         Assert.Equal(2, open.StaleResultsCount);
 
         // ⛔ Звужений (проєкт зі схованим) НЕ отримує числа незвуженого: 0, а не 2.
-        var narrowed = new SummaryRestrictions([(s.Chain.ProjectId, "HID")], [s.Chain.ProjectId]);
+        var narrowed = new SummaryRestrictions([(new(s.Chain.ProjectId, null), "HID")], [new(s.Chain.ProjectId, null)]);
         var closed = await SummaryAsync(store, s, narrowed, Me);
         Assert.Equal(0, closed.StaleResultsCount);
         Assert.Equal(0, closed.StaleResultsMineCount);
@@ -596,7 +596,7 @@ public sealed partial class DocumentStaleResultsStoreTests(SqlServerFixture sql)
         // Інший набір схованого аркуша без звуження проєкту: карта періоду спільна (вона без читача), а ЧИСЛО
         // рахується щоразу по видимих документах - агрегат + відбиток + 2 підрахунки, журнал правок не чіпається.
         // ✎ B147: плюс один запит ключів «без погодження» періоду (`WorkflowNoneScope`) перед агрегатом — разом 5.
-        var otherHidden = new SummaryRestrictions([(s.Chain.ProjectId, "OTHER")], []);
+        var otherHidden = new SummaryRestrictions([(new(s.Chain.ProjectId, null), "OTHER")], []);
         var before = counter.Tally.Snapshot().Total;
         var partial = await SummaryAsync(store, s, otherHidden, Me);
         Assert.Equal(2, partial.StaleResultsCount);

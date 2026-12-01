@@ -154,7 +154,7 @@ public sealed partial class EditAutoRecalculation(
             // документа так довго, що проходи формул після кожної правки відкладались би; там лишається «застаріло» + кнопка.
             periods = await WithoutHeavyAsync(documentId, periods, ct).ConfigureAwait(false);
 
-            return await EnqueueAsync(documentId, periods, edit.ApproverSheets, ct).ConfigureAwait(false);
+            return await EnqueueAsync(documentId, periods, edit, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -358,13 +358,15 @@ public sealed partial class EditAutoRecalculation(
     }
 
     private async Task<int> EnqueueAsync(
-        long documentId, List<int> keys, IReadOnlyDictionary<int, IReadOnlySet<int>>? approverSheets, CancellationToken ct)
+        long documentId, List<int> keys, EditedPeriods edit, CancellationToken ct)
     {
         var enqueued = 0;
         foreach (var key in keys.Order())
         {
-            var approver = approverSheets?.GetValueOrDefault(key);
-            var jobId = approver is { Count: > 0 }
+            var approver = edit.ApproverSheets?.GetValueOrDefault(key);
+            var jobId = edit.AdminClosedPeriods?.Contains(key) == true
+                ? await trigger.RequestAfterClosedEditAsync(documentId, new PeriodKey(key), approver, ct).ConfigureAwait(false)
+                : approver is { Count: > 0 }
                 ? await trigger.RequestAfterEditAsync(documentId, new PeriodKey(key), approver, ct).ConfigureAwait(false)
                 : await trigger.RequestAfterEditAsync(documentId, new PeriodKey(key), ct).ConfigureAwait(false);
             if (jobId is not null)
@@ -443,6 +445,11 @@ public sealed record EditedPeriods(IReadOnlyCollection<int> PeriodKeys)
 
     /// <summary>✎ M5 (D-442): аркуші правки погоджувача за періодом — автоперерахунок не ставить їм позначку «після подання».</summary>
     public IReadOnlyDictionary<int, IReadOnlySet<int>>? ApproverSheets { get; init; }
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS: закриті періоди, які правив адміністратор (AC-45), — лише їх автоперерахунок рахує попри закриття.
+    /// </summary>
+    public IReadOnlySet<int>? AdminClosedPeriods { get; init; }
 
     /// <summary>✎ Огляд H1: періоди, де власний перерахунок уже поставив хук документа-джерела (<see cref="IOwnRecalculationClaims"/>).</summary>
     public IReadOnlySet<int>? Claimed { get; init; }

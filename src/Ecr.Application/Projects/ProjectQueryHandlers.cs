@@ -1110,6 +1110,19 @@ public sealed class ArchiveProjectHandler(
                 });
         }
 
+        // ⛔ P-1201-LIMITS: архівація стосується документів УСІХ власників, тож у режимі власника її робить лише той, хто їх
+        // бачить (`Document.ViewAll` у проєкті або адміністратор усього). Legacy: роль на проєкт бачить усе — як було.
+        if (!profile.SeesDocumentsOf(projectId))
+        {
+            throw new AccessDeniedException(
+                "ECR-AUTH-0403", $"Архівувати проєкт {projectId} може лише той, хто бачить усі його документи.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-AUTH-0403.archiveNeedsViewAll",
+                    ["projectId"] = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
+        }
+
         // ⛔ F-08: стан — на `clock.UtcNow`, а не збережений годинною задачею.
         // Перевідкритий період, чий `ReopenedUntil` минув, ще до години
         // блокував архівацію «незакритим періодом». Переходи, що вже мали

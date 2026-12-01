@@ -57,7 +57,13 @@ import { roleGrantsApply } from '@/features/documents/projectGrant';
 import { t } from '@/shared/i18n';
 import { formatPeriodKey } from '@/shared/format';
 import { DisabledReason } from '@/features/common/DisabledReason';
-import { guardSubmitNeedsInput, isOwnRecalculationPending, showSubmitWaitsRecalc, SubmitWaitsRecalcNoticeId } from './submitGuide';
+import {
+  guardSubmitNeedsInput,
+  isOwnRecalculationPending,
+  isSubmitWrongState,
+  showSubmitWaitsRecalc,
+  SubmitWaitsRecalcNoticeId,
+} from './submitGuide';
 import { withdrawNotice } from '@/features/documents/notices/noticeStore';
 import { isRequiredInputsRefusal, refreshAllRequiredInputs } from '@/features/grid/requiredInputsServer';
 
@@ -481,6 +487,9 @@ export interface DecisionPeriod {
   readonly pick: (periodKey: number) => void;
 }
 
+/** ✎ submitted-months AC-3: як часто річна сторінка перечитує стани всіх місяців (як опитування якоря, `SheetChangesPollMs`). */
+export const YearMonthsPollMs = 30_000;
+
 /**
  * ✎ D-6: місяць річного аркуша — стан і права ЦІЄЇ людини над ним (сервер, `submission-target.monthColumns`: те саме
  * правило, що й дія). Право в річному аркуші своє на кожен місяць: крок маршруту, автор подання.
@@ -654,6 +663,8 @@ export interface SheetActionsModel {
    * (крок для ролі в банері). `null` — поданих/затверджених місяців немає або вони ще невідомі.
    */
   readonly monthBanner: { readonly periodKey: number; readonly state: DecisionKind; readonly canDecide: boolean } | null;
+  /** ✎ submitted-months AC-2: стан КОЖНОГО місяця річного аркуша (`submission-target.monthColumns`); порожньо — не «рік» чи ще невідомо. */
+  readonly monthStates: readonly { readonly periodKey: number; readonly status: string }[];
   readonly dialogs: JSX.Element;
 }
 
@@ -798,6 +809,14 @@ export function useSheetActions({
     // питання, а не відмова, тож замість тосту — діалог із переліком.
     onError: (error, at) => {
       closeSubmitConfirm();
+      // ✎ submitted-months AC-3: інше вікно подало цей місяць раніше — зрозуміле слово замість «лише чернетку…», а стани
+      // (ціль подання, резюме, зрізи) перечитуються самі, без F5.
+      if (isSubmitWrongState(error)) {
+        setWarnings(null);
+        showWarning(t('workflow.submitAlreadySubmitted'));
+        void refresh(at);
+        return;
+      }
       // ✎ DOCUX L9 (Q6): сервер відмовив через порожні обов'язкові входи — не тост, а перехід до першої комірки з поясненням
       // (переліки таблиць перечитуються: сервер знає й рядки, яких людина не правила, і таблиці, яких ще не відкрито).
       // ✎ DOCUX (RC b18): правки щойно збережено, тихий перерахунок ще йде — не тупик і не тост помилки: рядок повідомлень
@@ -953,7 +972,13 @@ export function useSheetActions({
    * ⛔ Поки відповіді немає (перша чи підставна — чужого аркуша, `keepPreviousData`) — дій рішення НЕМАЄ: «Approve» за
    * якорем вирішив би не той місяць. Збій запиту чи відповідь без місяців — стара поведінка за якірним станом.
    */
-  const submissionTarget = useSubmissionTarget(documentId, sheetDefId, periodKey, sheetCopyId);
+  const submissionTarget = useSubmissionTarget(
+    documentId,
+    sheetDefId,
+    periodKey,
+    sheetCopyId,
+    yearLayout ? YearMonthsPollMs : false,
+  );
   const yearPending =
     yearLayout && !submissionTarget.isError && (submissionTarget.isLoading || submissionTarget.isPlaceholderData);
   const months = yearLayout && !yearPending ? monthStatesOf(submissionTarget.data) : [];
@@ -1854,6 +1879,7 @@ export function useSheetActions({
           : [],
     stale: statusStale,
     monthBanner,
+    monthStates: months,
     dialogs,
   };
 }

@@ -39,6 +39,7 @@ import { provenanceFrom, provenanceLines } from './cellProvenance';
 import { NoticeList, useNoticeCount } from '../notices/NoticeLine';
 import { useStatusRequests, type InspectorRequest } from '../notices/useOpenStatus';
 import type { MonthUnmatchedRows } from '../useUnmatchedRows';
+import { issuesOutsideRules, type IssuesOutsideRules } from '../validationToast';
 import { issueTotals, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
 import { IssuesPanel, PermitSplitRule, triggerLabel } from '../issues/IssuesPanel';
 import { useDocumentIssues } from '../issues/useDocumentIssues';
@@ -156,6 +157,11 @@ export interface DocumentInspectorProps {
   readonly onValidate?: (() => void) | undefined;
   /** ✎ D-584: тиха перевірка після збереження (без тосту); не задано — вимкнено. */
   readonly onRevalidate?: (() => Promise<void>) | undefined;
+  /**
+   * ✎ b26: лічильник пунктів Issues, яких немає у відповіді перевірки (розрахунок, обов'язкові, джерело), — для тосту
+   * «Validate», щоб він не суперечив бейджу.
+   */
+  readonly onIssuesOutsideRules?: ((outside: IssuesOutsideRules) => void) | undefined;
   /** Технічні деталі розрахунку (право `Calculation.View`). */
   readonly canViewCalculation?: boolean;
   readonly userId?: number | undefined;
@@ -183,6 +189,7 @@ export function DocumentInspector({
   onOpenSource,
   onValidate,
   onRevalidate,
+  onIssuesOutsideRules,
   canViewCalculation = false,
   userId,
 }: DocumentInspectorProps): JSX.Element {
@@ -201,6 +208,10 @@ export function DocumentInspector({
   const issues = useDocumentIssues({ documentId, periodKey, yearLayout, tables, messages, calc: calcIssues, activeCopyId });
   const totals = useMemo(() => issueTotals(issues, activeSheetKey), [issues, activeSheetKey]);
   useSilentRevalidation(documentId, onRevalidate ?? null);
+  const outsideRules = useMemo(() => issuesOutsideRules(issues), [issues]);
+  useEffect(() => {
+    onIssuesOutsideRules?.(outsideRules);
+  }, [outsideRules, onIssuesOutsideRules]);
 
   // Закриті місяці ЦЬОГО періоду (публікують сітки) — довідка під переліком, не проблема.
   const allAttention = useTableAttention();
@@ -407,6 +418,8 @@ export function DocumentInspector({
     <>
       <InspectorTriggers
         totals={totals}
+        // ✎ submitted-months AC-4: таблиць документа ще немає — «0 on this sheet · 33 in document» було б неправдою.
+        loading={tables.length === 0}
         checked={issues.checked}
         single={single}
         tab={tab}
@@ -540,8 +553,9 @@ export function DocumentInspector({
 
 /** Кнопки над сітками: «3 on this sheet · 12 in document» і «History» (макет: `#doc-issues-btn`, `#doc-history-btn`). */
 function InspectorTriggers({
-  totals,
-  checked,
+  loading,
+  totals: allTotals,
+  checked: allChecked,
   single,
   tab,
   issuesButton,
@@ -549,6 +563,7 @@ function InspectorTriggers({
   onHistory,
   extra,
 }: {
+  loading: boolean;
   totals: IssueTotals;
   checked: boolean;
   single: boolean;
@@ -559,6 +574,9 @@ function InspectorTriggers({
   extra?: ReactNode;
 }): JSX.Element {
   // ✎ D-584: «0» поруч із проблемою деінде в документі не буває — кнопка рахує ВСІ проблеми документа.
+  // ✎ submitted-months AC-4: документ ще вантажиться — нейтральне «Issues» без чисел і без «No issues».
+  const totals: IssueTotals = loading ? { sheet: 0, document: 0, sheetErrors: 0, documentErrors: 0 } : allTotals;
+  const checked = loading ? false : allChecked;
   const tone = totals.document === 0 ? 'gray' : totals.documentErrors > 0 ? 'statusError' : 'statusWarning';
   const label = triggerLabel(totals, checked, single);
 

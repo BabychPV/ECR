@@ -592,6 +592,20 @@ public sealed class DocumentReadScope
     public IReadOnlyList<int> VisibleColumnIds()
         => [.. _tableOfColumn.Keys.Where(CanReadColumn).Order()];
 
+    /// <summary>
+    /// Довідники-цілі Lookup цього документа: колонки, які профіль БАЧИТЬ, і поля шапки (шапку бачить кожен, хто бачить документ).
+    /// </summary>
+    public IReadOnlySet<int> LookupRegistryIds()
+        => _snapshot.Sheets
+            .SelectMany(s => s.Tables)
+            .SelectMany(t => t.Columns)
+            .Where(c => !c.IsDeleted && c.DataType == CellDataType.Lookup && c.LookupRegistryDefId is not null && CanReadColumn(c.Id))
+            .Select(c => c.LookupRegistryDefId!.Value)
+            .Concat(_snapshot.HeaderFields
+                .Where(f => !f.IsDeleted && f.DataType == CellDataType.Lookup && f.LookupRegistryDefId is not null)
+                .Select(f => f.LookupRegistryDefId!.Value))
+            .ToHashSet();
+
     /// <summary>Код аркуша знімка; <c>null</c> — аркуша в знімку немає.</summary>
     /// <param name="sheetDefId">Аркуш версії шаблону.</param>
     public string? SheetCodeOf(int sheetDefId) => _sheetCodes.GetValueOrDefault(sheetDefId);

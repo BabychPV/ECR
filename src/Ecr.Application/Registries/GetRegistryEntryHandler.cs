@@ -43,22 +43,48 @@ public sealed class GetRegistryEntryHandler(
     /// <param name="registryCode">Код довідника.</param>
     /// <param name="entryId">Запис.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="accessDocumentId">
+    /// P-1201-VERIFY-LIVE: документ, у якому показується назва запису (закритий запис комірки чи шапки): достатньо
+    /// <c>Registry.View</c> ролі на його проєкт. ⛔ Тоді без значень полів — перегляду довідників роль на проєкт не дає (P48).
+    /// </param>
     /// <exception cref="NotFoundException">
     /// Довідника немає, запису немає, запис видалено або він належить іншому
     /// довіднику — <c>ECR-REG-0404</c>.
     /// </exception>
     public async Task<RegistryEntryDetailDto> HandleAsync(
-        string registryCode, long entryId, CancellationToken ct)
+        string registryCode, long entryId, CancellationToken ct, long? accessDocumentId = null)
     {
-        await RegistryAccess
-            .RequireAsync(access, currentUser, Permission, GrantLevel.Read, new RegistryLookup(registries, registryCode), ct)
-            .ConfigureAwait(false);
+        Security.AccessProfile? viaDocument = null;
+        int? viewProject = null;
+        try
+        {
+            await RegistryAccess
+                .RequireAsync(access, currentUser, Permission, GrantLevel.Read, new RegistryLookup(registries, registryCode), ct)
+                .ConfigureAwait(false);
+        }
+        catch (AccessDeniedException) when (accessDocumentId is not null)
+        {
+            (viaDocument, viewProject) = await GetRegistryEntriesHandler
+                .ScopedViewerAsync(access, currentUser, accessDocumentId.Value, ct).ConfigureAwait(false);
+            if (viaDocument is null)
+            {
+                throw;
+            }
+
+            await Documents.DocumentVisibility.RequireVisibleAsync(access, viaDocument, accessDocumentId.Value, ct).ConfigureAwait(false);
+        }
 
         var definition = await registries.FindDefinitionAsync(registryCode, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 "ECR-REG-0404",
                 $"Довідника «{registryCode}» не існує.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REG-0404.registry", ["registryCode"] = registryCode });
+
+        // Без View у проєкті документа чи під забороною - як неіснуючий довідник (те саме, що в піцкері).
+        if (viaDocument is not null && !Permits.Groups.LookupTargetMatcher.MayChoose(viaDocument, definition.Id, viewProject))
+        {
+            throw RegistryAccess.NotFound(registryCode);
+        }
 
         var entry = await registries.FindEntryAsync(entryId, ct).ConfigureAwait(false);
 
@@ -72,7 +98,7 @@ public sealed class GetRegistryEntryHandler(
             await groups.EnsureFreshAsync(ct).ConfigureAwait(false);
             var profile = await access.BuildProfileAsync(readerId, ct).ConfigureAwait(false);
             if (groups.MemberRegistryIds(definition.Id).Contains(entry.RegistryDefId)
-                && !RegistryAccess.IsDenied(profile, entry.RegistryDefId))
+                && !RegistryAccess.IsDeniedIn(profile, entry.RegistryDefId, viewProject))
             {
                 entryDefinition = await registries.FindDefinitionByIdAsync(entry.RegistryDefId, ct).ConfigureAwait(false) ?? definition;
             }
@@ -95,7 +121,10 @@ public sealed class GetRegistryEntryHandler(
         var fields = entryDefinition.Fields.ToDictionary(f => f.Id);
         var values = new Dictionary<string, string?>(StringComparer.Ordinal);
 
-        foreach (var value in await registries.ListValuesAsync(entry.Id, ct).ConfigureAwait(false))
+        IReadOnlyList<RegistryValue> stored = viaDocument is null
+            ? await registries.ListValuesAsync(entry.Id, ct).ConfigureAwait(false)
+            : [];
+        foreach (var value in stored)
         {
             // ⚠ Значення поля, якого в описі вже немає, не віддається: форма
             // однаково не має для нього поля, а сервер відхилив би його як

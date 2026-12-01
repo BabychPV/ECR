@@ -271,7 +271,8 @@ public sealed class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDispos
 
         var cells = new MonthRoutedCellStore(new NormalizedCellStore(db), router, metadata, db);
         var rows = new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), clock, monthRouter: router);
-        var uow = new UnitOfWork(db, clock);
+        var uow = new UnitOfWork(
+            db, clock, bypass: new AdminBypassRecorder(_bypass, new AuditWriter(db), clock, Substitute.For<ICurrentUser>()));
         var gate = new RecordingGate(new SheetEditGate(db), seen);
         var registries = new RegistryStore(db);
         var jobs = Substitute.For<IBackgroundJobScheduler>();
@@ -285,7 +286,36 @@ public sealed class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDispos
         return (patch, uow);
     }
 
-    private ExcelImporter Importer(EcrDbContext db, string plan, int projectId, List<(char, int)> seen)
+    private readonly AdminBypassJournal _bypass = new();
+
+    /// <summary>✎ P-1201-LIMITS: позначка закритого періоду — лише в насінні екземпляра, який обійшов адміністратор (M11 → листопад).</summary>
+    /// <remarks>Мутація (локально): у циклі власників <c>ExcelImporter</c> повернути <c>RecalculationSeed.Stamp</c> — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task Насіння_власника_закритого_місяця_несе_позначку_решта_ні()
+    {
+        var world = await ArrangeAsync(closedMonths: []);
+        var plan = await PlanAsync(world, ("M11", 5m), ("PLAIN", 9m));
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        _bypass.Note(new AdminBypassNote(AdminBypassKind.ClosedPeriod, world.Doc.ProjectId, 0, 202611));
+
+        await using var db = CreateContext();
+        await Importer(db, plan, world.Doc.ProjectId, [], jobs).ApplyAsync(world.Doc.DocumentId, Token, CancellationToken.None);
+
+        var marked = jobs.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
+            .Select(c => JsonSerializer.SerializeToElement(c.GetArguments()[1], JsonSerializerOptions.Web))
+            .ToDictionary(
+                p => p.GetProperty("periodKey").GetInt32(),
+                p => p.GetProperty("cells").EnumerateArray().Any(e => e.TryGetProperty("adminClosed", out _)));
+        Assert.True(marked[202611]);
+        Assert.False(marked[202601]);
+    }
+
+    private ExcelImporter Importer(
+        EcrDbContext db, string plan, int projectId, List<(char, int)> seen, IBackgroundJobScheduler? queue = null)
     {
         var clock = new TestClock(Now);
         var configuration = new ConfigurationBuilder()
@@ -336,7 +366,7 @@ public sealed class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDispos
         var cells = new MonthRoutedCellStore(new NormalizedCellStore(db), router, metadata, db);
         var rows = new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), clock, monthRouter: router);
         var gate = new RecordingGate(new SheetEditGate(db), seen);
-        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var jobs = queue ?? Substitute.For<IBackgroundJobScheduler>();
 
         return new ExcelImporter(
             metadata, new RegistryStore(db), access, user, previews, patch, new ImportDiffBuilder(), cells, rows, uow, jobs, gate,

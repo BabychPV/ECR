@@ -101,20 +101,6 @@ public readonly record struct CellAccessContext(
     public bool CellIsComputed { get; init; }
 
     /// <summary>
-    /// D-442: користувач — погоджувач ПОТОЧНОГО кроку маршруту цього аркуша, тобто
-    /// <see cref="EditRules.CanApprove"/> для нього зараз дозволяє (роль кроку, якщо маршрут є,
-    /// плюс грант <see cref="GrantLevel.Approve"/> у видимому проєкті). Рахує служба (вона знає
-    /// маршрут і поточний крок); за замовчуванням — ні.
-    /// </summary>
-    /// <remarks>
-    /// ⛔ Знімає ЛИШЕ заборону <see cref="EditDenyReason.DocumentSubmitted"/> і лише в стані
-    /// <see cref="DocumentStatus.Submitted"/>: архів, симуляція, період, вікно доступу, ознаки
-    /// колонки/рядка/комірки й грант на саму комірку перевіряються далі як для всіх.
-    /// <see cref="DocumentStatus.Approved"/> він не відкриває ніколи.
-    /// </remarks>
-    public bool IsCurrentApprover { get; init; }
-
-    /// <summary>
     /// D-443: рівень, який надання учасника документа (<see cref="DocumentParticipation.LevelAt"/>) дає цьому
     /// користувачеві в області рішення; <see cref="GrantLevel.None"/> — надань немає (за замовчуванням).
     /// Рахує служба з фактів передач документа.
@@ -266,17 +252,10 @@ public static class EditRules
         // подану форму (D-67). Тому стан аркуша перевіряється незалежно від
         // стану періоду.
         //
-        // ✎ D-442: поданий аркуш править ЛИШЕ погоджувач поточного кроку маршруту — без нового
-        // статусу (аркуш лишається Submitted). Автор і решта, як і доти, — DocumentSubmitted.
-        // Погоджувач проходить далі ВСІ перевірки нижче (ознаки колонки, грант на комірку):
-        // роль кроку знімає лише заборону «подано», а не решту правил.
-        var byApprover = false;
+        // ✎ P-1201-SUBMIT-LOCK (людина 01.12; скасовує D-442): подане не править ніхто — ні погоджувач, ні власник, ні
+        // супервізор. Редагувати — після Reject/Recall/Reopen.
         switch (context.SheetStatus)
         {
-            case DocumentStatus.Submitted when context.IsCurrentApprover:
-                byApprover = true;
-                break;
-
             case DocumentStatus.Submitted:
                 return EditDecision.Deny(EditDenyReason.DocumentSubmitted);
 
@@ -335,15 +314,6 @@ public static class EditRules
 
         var effective = Effective(profile, context);
 
-        // ✎ P-1129-ACCESS (B1): у режимі власника поданий аркуш правлять власник і суперкористувач погодження
-        // (`IsCurrentApprover` рахує служба через `IsOwnerModeApprover`). Супервізор може не мати гранта (лише
-        // ViewAll ⇒ Read): правка поданого — його повноваження погоджувача, тож Read → Write лише тут. None (заборона)
-        // не піднімається ніколи.
-        if (byApprover && profile.IsOwnerScoped(context.ProjectId) && effective == GrantLevel.Read)
-        {
-            effective = GrantLevel.Write;
-        }
-
         // ⛔ EA-B (R1): піднімається ЛИШЕ Read → Write, тобто рівно випадок, що
         // без передачі дав би InsufficientGrantLevel (грант є, нижчий за Write,
         // не заборонений, проєкт видимий — усе це вже всередині Effective).
@@ -383,9 +353,7 @@ public static class EditRules
             return EditDecision.Deny(EditDenyReason.LockedByOwner);
         }
 
-        var allowed = lifted
-            ? EditDecision.AllowViaAssignment()
-            : byApprover ? EditDecision.AllowByApprover() : EditDecision.Allow();
+        var allowed = lifted ? EditDecision.AllowViaAssignment() : EditDecision.Allow();
 
         return viaOverride ? allowed with { ViaFormulaOverride = true } : allowed;
     }

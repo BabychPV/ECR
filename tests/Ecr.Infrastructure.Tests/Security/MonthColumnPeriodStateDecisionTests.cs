@@ -218,10 +218,82 @@ public sealed class MonthColumnPeriodStateDecisionTests(SqlServerFixture sql) : 
 
         var decisions = await BatchAsync(w, approver);
 
-        // D-442 (правка погоджувача) діє на періоді екземпляра; на колонку іншого місяця — ні.
         Assert.Equal(EditDenyReason.DocumentSubmitted, decisions[w.M9Submitted].Reason);
         Assert.Equal(EditDenyReason.DocumentApproved, decisions[w.M7Approved].Reason);
-        Assert.False(decisions[w.M9Submitted].ByApprover);
+    }
+
+    /// <summary>
+    /// AC-0 (P-1201-SUBMIT-LOCK): поданий місяць ЯКОРЯ річного зрізу замкнений так само, як будь-який інший поданий місяць, —
+    /// для погоджувача (грант Approve), власника режиму «лише свої» й писача; сітка, PATCH і пакет імпорту однакові.
+    /// Reject відкриває місяць.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ До фіксу якір (жовтень) був редаговний погоджувачеві (D-442), а вересень — ні. Мутація: <c>EditRules.CanEdit</c> без
+    /// <c>case Submitted</c> — червоніє.
+    /// </remarks>
+    [Theory]
+    [InlineData(GrantLevel.Approve, false)]
+    [InlineData(GrantLevel.Manage, false)]
+    [InlineData(GrantLevel.Approve, true)]
+    [InlineData(GrantLevel.Write, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "P-1201-SUBMIT-LOCK")]
+    public async Task Подані_місяці_разом_з_якорем_замкнені_для_всіх_а_відхилення_відкриває(GrantLevel level, bool ownerScoped)
+    {
+        var w = await ArrangeAsync();
+        await using (var db = w.Builder.CreateContext())
+        {
+            var anchor = new ApprovalState(w.Doc.DocumentId, w.Doc.SheetDefId, Oct);
+            anchor.Submit(userId: 1, Now);
+            db.ApprovalStates.Add(anchor);
+
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+
+        var builder = new AccessBuilder
+        {
+            UserId = 9004,
+            OwnerScopedProjects = ownerScoped ? new HashSet<int> { w.Doc.ProjectId } : new HashSet<int>(),
+        };
+        if (ownerScoped)
+        {
+            await Execute("UPDATE doc.Document SET CreatedByUserId = 9004 WHERE Id = @id", ("@id", w.Doc.DocumentId));
+            builder.Permission("Document.View").Permission("Document.Create");
+        }
+
+        var profile = builder.Grant(ResourceKind.Project, w.Doc.ProjectId, level).Build();
+
+        foreach (var decisions in await AllPathsAsync(w, profile))
+        {
+            Assert.Equal(EditDenyReason.DocumentSubmitted, decisions[w.M10Own].Reason);
+            Assert.Equal(EditDenyReason.DocumentSubmitted, decisions[w.M9Submitted].Reason);
+            Assert.True(decisions[w.M11Open].IsAllowed, decisions[w.M11Open].Reason.ToString());
+        }
+
+        await using (var db = w.Builder.CreateContext())
+        {
+            var anchor = await db.ApprovalStates.FirstAsync(
+                a => a.DocumentId == w.Doc.DocumentId && a.PeriodKey == Oct, CancellationToken.None);
+            anchor.Reject(userId: 2, "повернуто", Now);
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+
+        foreach (var decisions in await AllPathsAsync(w, profile))
+        {
+            Assert.True(decisions[w.M10Own].IsAllowed, decisions[w.M10Own].Reason.ToString());
+            Assert.Equal(EditDenyReason.DocumentSubmitted, decisions[w.M9Submitted].Reason);
+        }
+    }
+
+    /// <summary>Рішення PATCH (пакет комірок), сітки (зріз) і перегляду імпорту (пакет зрізів) — три входи одного правила.</summary>
+    private async Task<IReadOnlyList<IReadOnlyDictionary<CellAddress, EditDecision>>> AllPathsAsync(World w, AccessProfile profile)
+    {
+        var patch = await BatchAsync(w, profile);
+        await using var db = w.Builder.CreateContext();
+        var slice = await Service(db).CanEditSliceAsync(profile, w.Doc.TableInstanceId, CancellationToken.None);
+        var import = await Service(db).CanEditSlicesAsync(profile, [w.Doc.TableInstanceId], CancellationToken.None);
+        return [patch, slice, import[w.Doc.TableInstanceId]];
     }
 
     [Fact]

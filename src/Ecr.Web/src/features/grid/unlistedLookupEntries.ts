@@ -82,8 +82,9 @@ function combineLabels(results: UseQueryResult<RegistryEntryDetailDto>[]): (Regi
  */
 export function useUnlistedLookupLabels(
   requests: readonly UnlistedLookupRequest[],
+  accessDocumentId: number | null = null,
 ): ReadonlyMap<number, ReadonlyMap<number, string>> {
-  const details = useUnlistedLookupDetails(requests);
+  const details = useUnlistedLookupDetails(requests, accessDocumentId);
 
   return useMemo(() => unlistedLabelsOf(details), [details]);
 }
@@ -103,9 +104,11 @@ export function unlistedLabelsOf(
 /**
  * Самі записи закритих/позаперелікових значень: `registryId → (id → запис)`. ✎ UAT 08.11 (F13-p209 P2-2): причина
  * червоного рядка називає значення і його чинність (`rowAttention.ts`), а не лише «значення недійсне».
+ * `accessDocumentId` — документ, з проєкту якого береться право (`useLookupTargetsSource`); `null` — право глобальне.
  */
 export function useUnlistedLookupDetails(
   requests: readonly UnlistedLookupRequest[],
+  accessDocumentId: number | null = null,
 ): ReadonlyMap<number, ReadonlyMap<number, RegistryEntryDetailDto>> {
   const flat = useMemo<Flat[]>(
     () =>
@@ -117,11 +120,14 @@ export function useUnlistedLookupDetails(
 
   const details = useQueries({
     queries: flat.map(({ code, id }) => ({
-      queryKey: [...queryKeys.registries.entries(code), 'unlisted', id],
-      queryFn: () =>
-        apiFetch<RegistryEntryDetailDto>(
-          `/api/v1/registries/${encodeURIComponent(code)}/entries/${String(id)}`,
-        ),
+      queryKey: [...queryKeys.registries.entries(code), 'unlisted', id, ...(accessDocumentId === null ? [] : [accessDocumentId])],
+      queryFn: () => {
+        const url = `/api/v1/registries/${encodeURIComponent(code)}/entries/${String(id)}`;
+
+        return apiFetch<RegistryEntryDetailDto>(
+          accessDocumentId === null ? url : `${url}?accessDocumentId=${String(accessDocumentId)}`,
+        );
+      },
       staleTime: StaleTimeMs,
       retry: false,
     })),

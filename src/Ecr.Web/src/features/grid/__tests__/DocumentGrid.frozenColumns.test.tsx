@@ -107,6 +107,19 @@ function mockServer(frozen?: number): void {
         });
       }
 
+      // ⚠ Сітка читає профіль (`useLookupTargetsSource` → `useSession`, staleTime 0): без відповіді `/me` заглушка
+      // віддала б зріз таблиці, `userId` у кеші запитів зник би, і кеш `localStorage` (ключ на користувача) не писався б.
+      if (/\/api\/v1\/me(\?|$)/.test(String(path))) {
+        return new Response(JSON.stringify({ userId: Me, permissions: ['Registry.View'] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (String(path).includes('/api/v1/registries')) {
+        return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
       if (String(path).includes('/me/preferences')) {
         if (init?.method === 'PUT' || init?.method === 'DELETE') {
           preferenceWrites.push({ method: init.method, path: String(path), body: init.body === undefined ? null : JSON.parse(String(init.body)) });

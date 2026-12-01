@@ -5,6 +5,7 @@ import { decisionLabel, RecalculateKbd, submitLabel, useSheetActions, type Sheet
 import { Hint } from '@/shared/ui/Hint';
 import type { DocumentLock } from './documentLock';
 import { DocumentSheetBanner } from './DocumentSheetBanner';
+import { YearMonthsStatus } from './YearMonthsStatus';
 import { DocumentToolbar } from './DocumentToolbar';
 // ⛔ Статично, НЕ `lazy()`: ▾ і «Next to submit: …» розширюють групу дій, і з лінивим чанком вона
 // переносилась на другий рядок через ~0,5 с ПІСЛЯ появи «Подати», зсуваючи «More» під курсором. Клік,
@@ -43,11 +44,6 @@ interface DocumentActionBarProps {
   /** Мова книги експорту. */
   readonly language: string;
   readonly canImport: boolean;
-  /**
-   * ✎ D-445: аркуш поданий і правки в ньому вирішує сервер (погоджувач поточного кроку, без замка й вузького
-   * екрана) — імпорт показується тому, хто може погоджувати, попри `readOnly`.
-   */
-  readonly approverImport?: boolean;
   readonly canExport: boolean;
   /** Числа методологій застаріли: пункт перерахунку в «More» називається «Recalculate calculations». */
   readonly calculationsStale?: boolean;
@@ -63,6 +59,8 @@ interface DocumentActionBarProps {
   readonly resultsStaleSince?: string | null;
   /** ✎ DOCUX: є проблеми розрахунку (рядок повідомлень) — чип «Calculated with issues», а не «✓ Calculated». */
   readonly calcIssues?: boolean;
+  /** ✎ submitted-months AC-4: проблеми розрахунку ще вантажаться — чип розрахунку не каже «Calculated». */
+  readonly calcIssuesPending?: boolean;
   /** Власник нагадування «вихід із застарілим» - сторінка (N3-08); без нього нагадує сам рядок. */
   readonly staleReminderHost?: RefObject<StaleReminderState>;
   /** ✎ UAT-recalc-ux: поданий аркуш перераховано після подання — позначка в банері для погоджувача. */
@@ -102,7 +100,6 @@ export function DocumentActionBar({
   readOnly,
   language,
   canImport,
-  approverImport = false,
   canExport,
   calculationsStale = false,
   recalculatedAfterSubmission = false,
@@ -112,6 +109,7 @@ export function DocumentActionBar({
   resultsStale,
   resultsStaleSince,
   calcIssues = false,
+  calcIssuesPending = false,
   staleReminderHost,
   periodAction = null,
   yearLayout = false,
@@ -147,10 +145,8 @@ export function DocumentActionBar({
   const openImport = useRef<((returnTo?: HTMLElement | null) => void) | null>(null);
   const startExport = useExportStarter();
 
-  // ✎ D-445: поданий аркуш імпортує погоджувач поточного кроку (як править у сітці, D-442). Крок маршруту
-  // знає сервер — `approverImport` приходить із його відповіді (`GET …/approver-edit`, те саме правило, що й запис),
-  // тож погоджувач ІНШОГО кроку пункту не бачить; остаточне «так/ні» однаково дає перегляд імпорту на сервері.
-  const showImport = canImport && (!readOnly || (approverImport && actions.approve !== null));
+  // ✎ P-1201-SUBMIT-LOCK: на поданому аркуші імпорту немає нікому (D-445 скасовано).
+  const showImport = canImport && !readOnly;
 
   // ⚠ «Validate» ховається в меню лише там, де панель зайнята рішенням
   // погоджувача чи поверненням у роботу (макет: «Reject · More · Approve»,
@@ -299,6 +295,7 @@ export function DocumentActionBar({
                 periodKey={periodKey}
                 card={{ resultsStale: resultsStale ?? null, resultsStaleSince: resultsStaleSince ?? null }}
                 issues={calcIssues}
+                issuesPending={calcIssuesPending}
                 local={{
                   running: actions.recalculate?.running === true && actions.recalculate.queued !== true,
                   queued: actions.recalculate?.queued === true,
@@ -327,6 +324,8 @@ export function DocumentActionBar({
                   periodAction={periodAction}
                   yearLayout={yearLayout}
                 />
+            {/* ✎ submitted-months AC-2: річний аркуш — місяці за станами, а не один якір і не найгірший стан року. */}
+            {yearLayout && <YearMonthsStatus months={actions.monthStates} />}
             {/* Задача експорту триває — «Building…» тут, поруч зі станом. */}
             {canExport && startExport.mounted && (
               <Suspense fallback={null}>

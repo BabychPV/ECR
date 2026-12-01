@@ -37,7 +37,7 @@ import { headerFieldRefusal } from './headerFieldRefusal';
 import { HeaderPermitSection } from '@/features/permits/history/HeaderPermitSection';
 import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
 import { entryLabelsOf } from '@/features/registries/lookupEntryLabels';
-import { lookupTargetsQuery, usesDocumentWindow } from '@/features/registries/lookupTargets';
+import { useLookupTargetsSource, usesDocumentWindow } from '@/features/registries/lookupTargets';
 import {
   bilingualLabel,
   ContractOrder,
@@ -417,22 +417,22 @@ export function DocumentHeaderPanel({
     [header.data],
   );
 
-  // ⛔ Довідники читає лише `Registry.View`: без права перелік і записи дають 403 (тост на кожне відкриття
-  // документа), тож запитів немає взагалі, а значення Lookup показується нейтральним текстом без id.
-  // Профіль ще в дорозі — запитів теж немає; профіль не прочитався — поводження як раніше (дозволено).
+  // ⛔ Довідники читає `Registry.View`. Глобального права немає — питаємо цілі САМЕ цього документа: право з ролі на проєкт
+  // (заступник) знає лише сервер. Не дав — значення Lookup показується нейтральним текстом без id і без банера.
+  // Профіль ще в дорозі — запитів немає; профіль не прочитався — поводження як раніше (дозволено).
   const session = useSession();
   const registryAccess: 'pending' | 'yes' | 'no' = session.isPending
     ? 'pending'
     : session.data === undefined || can(session.data, 'Registry.View')
       ? 'yes'
       : 'no';
-  const lookupDenied = registryAccess === 'no';
 
   // ✎ Permits: поле шапки може вказувати на шапку типу дозволу (`PRM_<TYPE>`) — звичайний перелік довідників її
   // ховає, тож id → код резолвиться через цілі Lookup (`includePermitHeaders`).
+  const { query: lookupTargets, accessDocumentId } = useLookupTargetsSource(documentId);
   const registriesList = useQuery({
-    ...lookupTargetsQuery(),
-    enabled: lookupRegistryDefIds.length > 0 && registryAccess === 'yes',
+    ...lookupTargets,
+    enabled: lookupRegistryDefIds.length > 0 && registryAccess !== 'pending',
   });
 
   const lookupRegistryCodes = useMemo(() => {
@@ -454,6 +454,10 @@ export function DocumentHeaderPanel({
           entry.code !== undefined,
       );
   }, [lookupRegistryDefIds, registriesList.data]);
+
+  /** Без права на довідник поля (ні глобального, ні з ролі на проєкт): назви немає, id не показуємо (і доки цілі документа в дорозі). */
+  const lookupDenied = (field: DocumentHeaderField): boolean =>
+    registryAccess === 'no' && !lookupRegistryCodes.some((registry) => registry.id === field.lookupRegistryDefId);
 
   /*
    * ⛔ Дефект живого прогону: `GET …/entries` вимагав `asOf` БЕЗУМОВНО, і цей
@@ -496,13 +500,18 @@ export function DocumentHeaderPanel({
       // бере ВЕСЬ вміст МІЖ парою лапок як адресу — рядок запиту в тому
       // самому літералі виглядав би для неї окремим неіснуючим маршрутом.
       const baseUrl = `/api/v1/registries/${encodeURIComponent(code)}/entries`;
+      const params = new URLSearchParams();
+      if (asOf !== null) params.set('asOf', asOf);
+      if (accessDocumentId !== null) params.set('accessDocumentId', String(accessDocumentId));
+      const query = params.toString();
 
       return {
-        queryKey: [...queryKeys.registries.entries(code), asOf],
-        queryFn: () =>
-          apiFetch<RegistryEntryDto[]>(
-            asOf === null ? baseUrl : `${baseUrl}?asOf=${asOf}`,
-          ),
+        queryKey: [
+          ...queryKeys.registries.entries(code),
+          asOf,
+          ...(accessDocumentId === null ? [] : ['access', accessDocumentId]),
+        ],
+        queryFn: () => apiFetch<RegistryEntryDto[]>(query === '' ? baseUrl : `${baseUrl}?${query}`),
         // ⛔ AN-108 / P2-04: та сама свіжість, що в сітці (один ключ для нетемпорального довідника). Дефолт 30 с
         // цього спостерігача перекачував довідник (до 50 тис. записів) на кожне повернення у вкладку.
         staleTime: LookupEntriesStaleTimeMs,
@@ -541,8 +550,10 @@ export function DocumentHeaderPanel({
    * «довідник порожній» (`gridColumns`-коментар того файлу пояснює чому це
    * дорожчий клас помилки — шапку бачить оператор щодня, а не адміністратор).
    */
+  const lookupTargetsDenied =
+    registryAccess === 'no' && registriesList.error instanceof EcrApiError && registriesList.error.problem.status === 403;
   const lookupError =
-    lookupRegistryDefIds.length > 0 && registryAccess === 'yes'
+    lookupRegistryDefIds.length > 0 && registryAccess !== 'pending' && !lookupTargetsDenied
       ? (registriesList.error ?? lookupEntriesQueries.find((query) => query.error !== null)?.error ?? null)
       : null;
 
@@ -738,7 +749,7 @@ export function DocumentHeaderPanel({
       }),
     [lookupRegistryCodes, seedFields, draft, lookupEntriesByRegistryId],
   );
-  const unlistedLabelsByRegistryId = useUnlistedLookupLabels(unlistedRequests);
+  const unlistedLabelsByRegistryId = useUnlistedLookupLabels(unlistedRequests, accessDocumentId);
 
   // ⚠ Поки триває перший запит — нічого: сторінка вже показує кілька
   // одночасних завантажень (`summary`/`tables`/`validation`), і ще один
@@ -818,7 +829,11 @@ export function DocumentHeaderPanel({
         field.lookupRegistryDefId === null || field.lookupRegistryDefId === undefined
           ? undefined
           : unlistedLabelsByRegistryId.get(field.lookupRegistryDefId),
-        lookupDenied,
+        lookupDenied(field),
+        // ✎ AC-4 (submitted-months-view): поки довідник вантажиться, підсумок не показує id замість назви («Area 442»).
+        field.lookupRegistryDefId !== null &&
+          field.lookupRegistryDefId !== undefined &&
+          (registryAccess === 'pending' || (lookupPendingByRegistryId.get(field.lookupRegistryDefId) ?? registriesList.isPending)),
       );
 
       return shown === null ? null : `${localized(field.label)} ${shown}`;
@@ -905,7 +920,7 @@ export function DocumentHeaderPanel({
           : registryAccess === 'pending' ||
             (lookupPendingByRegistryId.get(field.lookupRegistryDefId) ?? registriesList.isPending)
       }
-      lookupDenied={lookupDenied}
+      lookupDenied={lookupDenied(field)}
       units={units.data ?? null}
       unlistedLabels={
         field.lookupRegistryDefId === null || field.lookupRegistryDefId === undefined
@@ -1095,10 +1110,12 @@ function headerSummaryValue(
   units: readonly UnitRef[] | null,
   unlisted?: ReadonlyMap<number, string>,
   lookupDenied = false,
+  lookupPending = false,
 ): string | null {
   if (isEmptyHeaderValue(value) || field.dataType === 'Bool') return null;
 
   if (field.dataType === 'Lookup' && lookupDenied) return t('document.header.lookupNoAccess');
+  if (field.dataType === 'Lookup' && lookupPending) return t('document.header.lookupLoading');
 
   const id = typeof value === 'string' ? Number(value) : NaN;
 

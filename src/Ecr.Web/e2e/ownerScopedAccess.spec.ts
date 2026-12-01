@@ -95,6 +95,14 @@ async function arrange(browser: Browser): Promise<World> {
   const api = admin.request;
   const stamp = String(Date.now());
   try {
+    // Довідник колонки «Status» (P-1201-VERIFY-LIVE, AC-1): його запис обирає заступник із роллю лише на проєкт.
+    const registryCode = `E2EOWN_${stamp}`;
+    const registry = await ok<{ id: number }>(
+      await api.post('/api/v1/registries', { data: { code: registryCode, nameL10n: { en: 'E2E equipment status' }, isTemporal: false } }), 'довідник');
+    await ok(await api.post(`/api/v1/registries/${registryCode}/entries`, {
+      data: { registryDefId: registry.id, code: 'RUN', display: { values: { en: 'E2E Running' } }, parentEntryId: null, levelCode: null, values: {} },
+    }), 'запис довідника');
+
     const template = await ok<{ templateId: number }>(
       await api.post('/api/v1/templates', { data: { code: `E2EOwner${stamp}`, nameL10n: { en: `E2E owner ${stamp}` } } }), 'шаблон');
     const version = await ok<{ versionId: number }>(
@@ -108,6 +116,13 @@ async function arrange(browser: Browser): Promise<World> {
         data: { nameL10n: { en: `Table ${String(n)}` }, ordinal: 0, layoutKind: 'PerPeriodInstance', rowMode: 'Fixed', maxDynamicRows: null },
       }), `таблиця T${String(n)}`);
       await ok(await api.put(`${base}/tables/${String(table.id)}/columns/C1`, { data: column(1) }), 'колонка');
+      if (n === 1) {
+        await ok(await api.put(`${base}/tables/${String(table.id)}/columns/C2`, {
+          data: {
+            ...column(2), headerL10n: { en: 'Status' }, dataType: 'Lookup', precision: null, scale: null, lookupRegistryDefId: registry.id,
+          },
+        }), 'колонка довідника');
+      }
       await ok(await api.put(`${base}/tables/${String(table.id)}/rows/R1`, {
         data: { labelL10n: { en: 'Row 1' }, ordinal: 1, rowKind: 'Item', parentRowKey: null, isReadOnly: false },
       }), 'рядок');
@@ -258,6 +273,10 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
 
   test('супервізор бачить подане й може погодити, але передач не видає', async ({ browser }) => {
     const page = await signedIn(browser, world.supervisor);
+    // AC-0 (P-1201-VERIFY-LIVE): лише вбудована роль супервізора — документ без банера про право на довідники.
+    await page.goto(documentUrl());
+    await expect(page.locator('revo-grid revogr-header .rgHeaderCell', { hasText: 'Status' }).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/Registry\.View/)).toHaveCount(0);
     await page.goto('/');
     await page.getByRole('button', { name: /My tasks/ }).click();
     await expect(page.getByTestId('my-tasks-validation')).toBeVisible({ timeout: 30_000 });
@@ -337,6 +356,22 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
 
     await page.goto(documentUrl());
     await expect(page.getByRole('button', { name: /^Submit/ }).first()).toBeVisible({ timeout: 30_000 });
+
+    // Роль лише на проєкт, без глобального Registry.View: запис довідника обирається, банера прав і сирих id немає.
+    const head = page.locator('revo-grid revogr-header .rgHeaderCell', { hasText: 'Status' }).first();
+    await expect(head).toBeVisible({ timeout: 60_000 });
+    const index = String(await head.getAttribute('aria-colindex'));
+    const status = page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgrow="0"][aria-colindex="${index}"]`).first();
+    await status.click();
+    await page.keyboard.press('Enter');
+    const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/cells'), { timeout: 30_000 });
+    await page.getByRole('option', { name: /E2E Running/ }).click({ timeout: 20_000 });
+    await expect(status).toContainText('E2E Running', { timeout: 20_000 });
+    expect((await saved).status()).toBe(200);
+    await page.reload();
+    await expect(status).toContainText('E2E Running', { timeout: 60_000 });
+    await expect(page.getByText(/Registry\.View/)).toHaveCount(0);
+    expect((await page.request.get('/api/v1/registries')).status(), 'розділ «Довідники» заступникові закритий').toBe(403);
 
     const tables = await ok<{ sheetCode: string; sheetDefId: number }[]>(
       await page.request.get(`${api}/tables?periodKey=${String(world.periodKey)}`), 'таблиці заступника');

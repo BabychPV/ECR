@@ -23,6 +23,7 @@ import { DocumentGrid } from '@/features/grid/DocumentGrid';
 const StandDocumentId = 9_001;
 const StandTableInstanceId = 9_001;
 const StandPeriodKey = 202_609;
+const StandUserId = 9_001;
 export const StandRowCount = 8;
 
 interface StandPatchRow {
@@ -223,6 +224,23 @@ function installStandServer(): void {
     // ⛔ `/me/preferences` теж свій: у e2e-стенді зі справжнім API сторінка поза сесією отримувала 401 →
     // редірект на /login, і сітка не з'являлась (dev-сервер без API цього не бачив: там 500 без редіректу).
     if (path === '/api/v1/registries' || path === '/api/v1/units' || path === '/api/v1/me/preferences') return json([]);
+
+    // ⛔ `/me` теж свій: `DocumentGrid` читає профіль (`useLookupTargetsSource`, право `Registry.View` → цілі Lookup).
+    // У e2e-стенді зі справжнім API сторінка поза сесією отримувала 401 → редірект на /login, сітка не з'являлась.
+    // Профіль із глобальним `Registry.View` — шлях «як було» (спільні цілі Lookup, без `accessDocumentId`).
+    if (path === '/api/v1/me') {
+      return json({
+        userId: StandUserId,
+        userName: 'stand',
+        language: 'en',
+        permissions: ['Registry.View'],
+        denies: [],
+        grants: {},
+        mustChangePassword: false,
+        isSimulation: false,
+        simulatedForUserId: null,
+      });
+    }
 
     return original(input, init);
   };

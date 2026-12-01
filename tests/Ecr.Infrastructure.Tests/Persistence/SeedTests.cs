@@ -372,14 +372,32 @@ public sealed class SeedTests(SqlServerFixture sql)
     [Trait("Requirement", "P-1129-ACCESS-SUPER")]
     public async Task DocumentSupervisor_має_рівно_явний_перелік_прав()
     {
+        const string SupervisorPermissions =
+            "Document.ApproveAny,Document.Discuss,Document.Export,Document.Reopen,Document.View,Document.ViewAll,Registry.View";
+        const string SupervisorSql = """
+            SELECT STRING_AGG(rp.PermissionCode, N',') WITHIN GROUP (ORDER BY rp.PermissionCode)
+            FROM sec.RolePermission AS rp
+            JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+            WHERE r.Code = N'DocumentSupervisor'
+            """;
+
         Assert.Equal(
-            "Document.ApproveAny,Document.Discuss,Document.Export,Document.Reopen,Document.View,Document.ViewAll",
-            await StringAsync("""
-                SELECT STRING_AGG(rp.PermissionCode, N',') WITHIN GROUP (ORDER BY rp.PermissionCode)
-                FROM sec.RolePermission AS rp
-                JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
-                WHERE r.Code = N'DocumentSupervisor'
-                """));
+            SupervisorPermissions,
+            await StringAsync(SupervisorSql));
+
+        // ✎ P-1201-VERIFY-LIVE (AC-0): наявна база (роль без Registry.View, як на live) отримує право повторним сідом.
+        await ExecuteAsync("""
+            DELETE rp FROM sec.RolePermission AS rp JOIN sec.Role AS r ON r.Id = rp.RoleId
+            WHERE r.Code = N'DocumentSupervisor' AND rp.PermissionCode = N'Registry.View';
+            """);
+        await using (var db = CreateContext())
+        {
+            await new SeedRunner(db).RunAsync(CancellationToken.None);
+        }
+
+        Assert.Equal(SupervisorPermissions, await StringAsync(SupervisorSql));
+        Assert.Equal(0, await ScalarAsync(
+            "SELECT COUNT(*) FROM sec.Permission WHERE Code = N'Registry.View' AND IsDangerous = 1"));
 
         // Жодне з прав режиму власника не небезпечне (інакше сід мовчки не видав би його ролі).
         Assert.Equal(0, await ScalarAsync("""

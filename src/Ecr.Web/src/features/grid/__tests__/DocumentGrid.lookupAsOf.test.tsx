@@ -180,6 +180,60 @@ describe('DocumentGrid: asOf у запиті записів довідника L
 });
 
 /**
+ * P-1201-VERIFY-LIVE (AC-1): читач без глобального `Registry.View` (заступник проєкту) — цілі й записи через документ,
+ * дата та сама. Мутаційний доказ: завжди загальний перелік (`lookupTargetsQuery()`) — банер 403, записів немає.
+ */
+describe('DocumentGrid: право на довідник з ролі на проєкт документа', () => {
+  it('цілі — `?documentId=`, записи — `asOf` і `accessDocumentId`; банера прав немає', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const json = (body: unknown, status = 200): Response =>
+          new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+        if (url.endsWith('/api/v1/me')) return json({ permissions: ['Document.View'] });
+        if (url.includes('/api/v1/registries')) asked.push(url.slice(url.indexOf('/api/v1/registries')));
+        if (url.endsWith('/api/v1/registries?includePermitHeaders=true')) {
+          return json({ title: 'Forbidden', status: 403, errorCode: 'ECR-AUTH-0403', correlationId: 'c' }, 403);
+        }
+        if (url.includes('/api/v1/registries?')) return json([{ id: 42, code: 'SOURCES', nameL10n: { values: {} }, isTemporal: true }]);
+        if (url.includes('/entries')) return json([{ id: 7, code: 'RUN', display: 'Running' }]);
+
+        return json(sliceFixture());
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['me'], { permissions: ['Document.View'] });
+    render(
+      <MantineProvider>
+        <QueryClientProvider client={client}>
+          <DocumentGrid
+            documentId={1}
+            tableInstanceId={1}
+            tableDefId={1}
+            periodKey={PeriodKey}
+            periodEnd={ExpectedPeriodEnd}
+            readOnly={false}
+            allowsDynamicRows={false}
+            maxDynamicRows={null}
+          />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+
+    await screen.findByTestId('revogrid-stub');
+    await waitFor(() =>
+      expect(asked).toEqual([
+        '/api/v1/registries?includePermitHeaders=true&documentId=1',
+        `/api/v1/registries/SOURCES/entries?asOf=${ExpectedPeriodEnd}&accessDocumentId=1`,
+      ]),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+/**
  * D1-06: довідник-ЧАСТИНА композиції з темпоральним батьком сам нетемпоральний, але сервер вимагає `asOf`
  * (`422 err.ECR-REQ-0422.asOfRequired`) — клієнт слав дату лише за `isTemporal`, і пікер лишався порожнім.
  */

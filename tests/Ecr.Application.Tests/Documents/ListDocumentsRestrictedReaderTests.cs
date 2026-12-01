@@ -32,6 +32,9 @@ public sealed class ListDocumentsRestrictedReaderTests
     private readonly SheetDef _sheet;
     private readonly TableDef _table;
     private readonly ColumnDef _column;
+    private readonly TemplateBuilder _second = new() { NextId = 500 };
+    private Func<int, IEnumerable<(DocumentSlice Slice, long Document)>> _samplesOf =
+        p => [(new DocumentSlice(p, null), 1000 + p)];
 
     public ListDocumentsRestrictedReaderTests()
     {
@@ -71,15 +74,16 @@ public sealed class ListDocumentsRestrictedReaderTests
         };
         _access.BuildProfileAsync(7, Arg.Any<CancellationToken>()).Returns(profile);
 
-        _samples.SampleDocumentPerProjectAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns(call => (IReadOnlyDictionary<int, long>)call.Arg<IReadOnlyCollection<int>>()
-                .ToDictionary(p => p, p => (long)(1000 + p)));
-        _access.ReadScopeAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                var project = (int)(call.Arg<long>() - 1000);
-                return DocumentReadScope.For(call.Arg<AccessProfile>(), project, snapshot);
-            });
+        _samples.SampleDocumentPerSliceAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyDictionary<DocumentSlice, long>)call.Arg<IReadOnlyCollection<int>>()
+                .SelectMany(p => _samplesOf(p))
+                .ToDictionary(s => s.Slice, s => s.Document));
+        _access.ReadScopesAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyDictionary<long, DocumentReadScope>)call.Arg<IReadOnlyCollection<long>>()
+                .ToDictionary(
+                    id => id,
+                    id => DocumentReadScope.For(
+                        call.Arg<AccessProfile>(), (int)(id % 1000), id < 2000 ? snapshot : _second.Build())));
     }
 
     [Fact]
@@ -107,9 +111,9 @@ public sealed class ListDocumentsRestrictedReaderTests
 
         // ⛔ N1-02: раніше межі будувались по ВСІХ видимих проєктах (зразок на проєкт + ReadScope на кожен), а потім ще раз
         // по документах сторінки: 2N+1 звернень навіть при заданому projectId.
-        await _samples.Received(1).SampleDocumentPerProjectAsync(
+        await _samples.Received(1).SampleDocumentPerSliceAsync(
             Arg.Is<IReadOnlyCollection<int>>(p => p.Count == 1 && p.Contains(ProjectA)), Arg.Any<CancellationToken>());
-        Assert.Equal(1, ReadScopeCalls());
+        Assert.Equal((1, 0), ScopeCalls());
     }
 
     [Fact]
@@ -120,21 +124,48 @@ public sealed class ListDocumentsRestrictedReaderTests
 
         var result = await Handler().HandleAsync(null, Period, null, false, null, new CursorRequest(50), default);
 
-        // Межі з HiddenFilterAsync (по проєкту) ідуть в ApplyAsync без другого кола ReadScopeAsync: 2 звернення, не 4.
-        Assert.Equal(2, ReadScopeCalls());
+        // Межі з HiddenFilterAsync (усі зрізи одним викликом) ідуть в ApplyAsync без жодного ReadScopeAsync по документах.
+        Assert.Equal((1, 0), ScopeCalls());
 
         // І застосовані правильно: у A аркуш схований, у B - видимий.
         Assert.Equal(0, result.Items.Single(d => d.ProjectId == ProjectA).SheetCount);
         Assert.Equal(1, result.Items.Single(d => d.ProjectId == ProjectB).SheetCount);
     }
 
-    private int ReadScopeCalls()
-        => _access.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IAccessDecisionService.ReadScopeAsync));
+    /// <summary>
+    /// P-1201-VERIFY-LIVE (AC-4): проєкт із двома шаблонами й сторінка на 200 документів — рівно один пакетний виклик меж і
+    /// жодного по документу; межі кожного шаблону — свої (заборона S1 першого шаблону не ховає S1 другого).
+    /// </summary>
+    /// <remarks>Мутація: <c>SliceOf</c> без шаблону (<c>new(ProjectId, null)</c>) — червоне: межі першого шаблону на всіх.</remarks>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(200)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait("Requirement", "P-1201-VERIFY-LIVE")]
+    public async Task Два_шаблони_проєкту_межі_свої_і_кількість_звернень_не_залежить_від_документів(int count)
+    {
+        _second.Column(_second.Table(_second.Sheet("S1"), "T9"), "C9");
+        _samplesOf = p => [(new DocumentSlice(p, 1), 1000 + p), (new DocumentSlice(p, 2), 2000 + p)];
+        Page([.. Enumerable.Range(1, count).Select(i => Doc(i, ProjectA, templateId: (i % 2) + 1))]);
 
-    private static DocumentSummary Doc(long id, int projectId)
+        var result = await Handler().HandleAsync(ProjectA, Period, null, false, null, new CursorRequest(200), default);
+
+        Assert.Equal((1, 0), ScopeCalls());
+        Assert.Equal(count, result.Items.Count);
+        Assert.All(result.Items, d => Assert.Equal(d.TemplateId == 1 ? 0 : 1, d.SheetCount));
+    }
+
+    private (int Batch, int Single) ScopeCalls()
+        => (_access.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IAccessDecisionService.ReadScopesAsync)),
+            _access.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IAccessDecisionService.ReadScopeAsync)));
+
+    private static DocumentSummary Doc(long id, int projectId, int? templateId = null)
         => new(id, projectId, $"DOC-{id}", new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), 1,
             new Dictionary<string, string>(StringComparer.Ordinal) { ["S1"] = "Draft" },
-            IncludedSheetCodes: ["S1"]);
+            IncludedSheetCodes: ["S1"])
+        {
+            TemplateId = templateId,
+        };
 
     // Дерево виразу не бере кортежних літералів, тож порівняння - окремим методом.
     private bool HiddenOnlyInA(DocumentListFilter f)

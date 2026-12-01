@@ -40,6 +40,9 @@ public sealed class UnitOfWork(
     private HashSet<int> ChangedRegistries => RegistryChangesInTransaction.GetValue(db, _ => []);
 
     /// <inheritdoc />
+    public bool BypassedClosedPeriod(int periodKey) => bypass?.Journal.BypassedClosedPeriod(periodKey) == true;
+
+    /// <inheritdoc />
     public void ReleaseSavedRegistryRows()
     {
         foreach (var entry in db.ChangeTracker.Entries().ToList())

@@ -313,6 +313,12 @@ export const router = createBrowserRouter(withRootErrorElement([
         handle: routes.home.handle,
       },
       {
+        // ✎ doc-flow-ui-polish AC-x: `/documents` без id — адресу набирають і діляться нею; без маршруту вона падала в «Page
+        // not found» навіть для акаунта без прав. Тепер — на головну, а охоронець головної скаже «Немає доступу».
+        path: 'documents',
+        element: <Navigate to="/" replace />,
+      },
+      {
         path: childPath(routes.changePassword),
         element: guarded(routes.changePassword.handle, <ChangePasswordPage />),
         handle: routes.changePassword.handle,

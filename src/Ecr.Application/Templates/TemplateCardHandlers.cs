@@ -287,19 +287,29 @@ public sealed class SetTemplateDocumentPolicyHandler(
     }
 
     /// <summary>✎ P-1129-ACCESS (AC-7): новий ліміт менший за наявну кількість документів у якомусь проєкті.</summary>
+    /// <remarks>P-1201-LIMITS: кількість — лише коли викликач бачить УСІ ці документи.</remarks>
     private async Task<DomainException> BelowExistingAsync(
         AccessProfile profile, int templateId, int max, IReadOnlyList<TemplateDuplicateDocument> over, CancellationToken ct)
-        => new(
-            "ECR-TMPL-0409",
-            $"Шаблон {templateId}: у проєктах уже більше документів, ніж {max}; ліміт не задано.",
-            new Dictionary<string, object?>
-            {
-                ["messageKey"] = "err.ECR-TMPL-0409.documentLimitBelowExisting",
-                ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["limit"] = max.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["count"] = over.GroupBy(d => d.ProjectId).Max(g => g.Count()).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["documentIds"] = await VisibleAsync(profile, over, ct).ConfigureAwait(false),
-            });
+    {
+        var visible = await VisibleAsync(profile, over, ct).ConfigureAwait(false);
+        var seesAll = visible.Count == over.Count;
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = seesAll
+                ? "err.ECR-TMPL-0409.documentLimitBelowExisting"
+                : "err.ECR-TMPL-0409.documentLimitBelowExistingHidden",
+            ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["limit"] = max.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["documentIds"] = visible,
+        };
+        if (seesAll)
+        {
+            details["count"] = over.GroupBy(d => d.ProjectId).Max(g => g.Count()).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return new DomainException(
+            "ECR-TMPL-0409", $"Шаблон {templateId}: у проєктах уже більше документів, ніж {max}; ліміт не задано.", details);
+    }
 
     /// <summary>B4: 409 — ліміт потребує проєктів одного року; називаються лише проєкти, відомі викликачеві.</summary>
     private static DomainException MultiYearConflict(AccessProfile profile, int templateId, IReadOnlyList<int> projects)
@@ -314,22 +324,26 @@ public sealed class SetTemplateDocumentPolicyHandler(
                 ["projectIds"] = projects.Where(p => profile.SeesDocumentsOf(p) || profile.MayOwnDocumentsIn(p)).ToList(),
             });
 
-    /// <summary>Відмова з переліком видимих дублікатів і загальною кількістю.</summary>
+    /// <summary>Відмова з переліком видимих дублікатів; загальна кількість — лише коли видно всі.</summary>
     private async Task<DomainException> DuplicatesConflictAsync(
         AccessProfile profile, int templateId, IReadOnlyList<TemplateDuplicateDocument> duplicates, CancellationToken ct)
     {
         var visible = await VisibleAsync(profile, duplicates, ct).ConfigureAwait(false);
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = "err.ECR-TMPL-0409.singleDocumentDuplicates",
+            ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["documentIds"] = visible,
+        };
+
+        // P-1201-LIMITS: загальна кількість — лише коли видно всі дублікати.
+        if (visible.Count == duplicates.Count)
+        {
+            details["duplicateCount"] = duplicates.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
 
         return new DomainException(
-            "ECR-TMPL-0409",
-            $"Шаблон {templateId}: у проєктах уже по кілька документів ({duplicates.Count}); «один документ на проєкт» не вмикається.",
-            new Dictionary<string, object?>
-            {
-                ["messageKey"] = "err.ECR-TMPL-0409.singleDocumentDuplicates",
-                ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["duplicateCount"] = duplicates.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["documentIds"] = visible,
-            });
+            "ECR-TMPL-0409", $"Шаблон {templateId}: у проєктах уже по кілька документів; «один документ на проєкт» не вмикається.", details);
     }
 }
 

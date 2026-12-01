@@ -799,7 +799,8 @@ GO
 -- SEC:document-owner-role ── вбудована роль «Супервізор документів» (✎ 30.11, P-1129-ACCESS-SUPER, QZ2: «суперкористувач =
 -- одна роль: бачить і погоджує все, передачі видає лише власник») ──
 -- Права: `Document.ViewAll` + `Document.ApproveAny` (діють лише в проєктах режиму власника), `Document.View` (вхід у
--- переліки), `Document.Discuss`, `Document.Export`, `Document.Reopen`. Рольового гранта на проєкт роль не потребує:
+-- переліки), `Document.Discuss`, `Document.Export`, `Document.Reopen` і `Registry.View` (✎ 01.12, P-1201-VERIFY-LIVE: без
+-- нього документ показував 403 і сирі id замість назв довідника; безпечне, як у `Viewer`). Рольового гранта на проєкт роль не потребує:
 -- ViewAll дає читання документів проєкту й без нього (дизайн 10-v2.16 B1), тож діє і в нових проєктах.
 -- `Auditor` отримує ЛИШЕ `Document.ViewAll` (читає всі документи, нічого не погоджує; грант Auditor на live знижено
 -- окремо, AC-3). LandOwner — ні (R3). ⚠ MERGE … WHEN NOT MATCHED: правку адміністратора не перезаписує; лише вбудовані
@@ -822,6 +823,7 @@ USING (
         (N'DocumentSupervisor', N'Document.Discuss'),
         (N'DocumentSupervisor', N'Document.Export'),
         (N'DocumentSupervisor', N'Document.Reopen'),
+        (N'DocumentSupervisor', N'Registry.View'),
         (N'Auditor',            N'Document.ViewAll')
     ) AS m (RoleCode, Code)
     JOIN sec.Permission AS p ON p.Code = m.Code AND p.IsDangerous = 0

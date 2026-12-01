@@ -170,7 +170,7 @@ public sealed class GetEffectiveAccessHandler(
             .ListSourcesAsync(
                 userId, groupSids, kind, resourceId,
                 kind == ResourceKind.Registry ? [RegistryView, RegistryEditData] : [],
-                DateOnly.FromDateTime(clock.UtcNow), ct)
+                clock.UtcNow, ct)
             .ConfigureAwait(false);
 
         var denied = profile.Denies.Contains($"{kind}:{resourceId.ToString(CultureInfo.InvariantCulture)}");
@@ -277,7 +277,7 @@ public sealed class GetEffectiveAccessHandler(
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         var own = userId == currentUser.UserId;
         var groupSids = own ? currentUser.GroupSids : [];
-        var asOf = DateOnly.FromDateTime(clock.UtcNow);
+        var asOf = clock.UtcNow;
 
         // Предки від найширшого до найдрібнішого: той самий порядок, що в EditRules.Effective.
         var path = new List<(ResourceKind Kind, int Id)> { (ResourceKind.Project, project), (ResourceKind.Sheet, chain.SheetDefId) };

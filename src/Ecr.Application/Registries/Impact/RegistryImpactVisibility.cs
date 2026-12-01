@@ -38,35 +38,17 @@ internal static class RegistryImpactVisibility
             return rows;
         }
 
-        // Структура шаблону належить проєкту: межі будуються раз на проєкт (як у переліку документів).
-        var scopes = new Dictionary<int, DocumentReadScope>();
-        foreach (var row in rows)
-        {
-            if (!scopes.ContainsKey(row.ProjectId))
-            {
-                scopes[row.ProjectId] = await access.ReadScopeAsync(profile, row.DocumentId, ct).ConfigureAwait(false);
-            }
-        }
+        // ⛔ P-1201-VERIFY-LIVE: межі — документа (його шаблон і власник), не проєкту: проєкт має документи кількох шаблонів.
+        // Одним викликом на всі документи; однакові межі діляться між документами самою службою.
+        var scopes = await access
+            .ReadScopesAsync(profile, [.. rows.Select(r => r.DocumentId).Distinct()], ct).ConfigureAwait(false);
 
-        var narrowed = new Dictionary<(int Project, int Period), bool>();
-        var kept = new List<RegistryImpactRow>(rows.Count);
-        foreach (var row in rows)
-        {
-            var key = (row.ProjectId, row.PeriodKey);
-            if (!narrowed.TryGetValue(key, out var isNarrowed))
-            {
-                var scope = scopes[row.ProjectId];
-                var period = new PeriodKey(row.PeriodKey);
-                isNarrowed = DocumentSheetVisibility.IsProjectNarrowed(period.IsValid ? scope.InPeriod(period) : scope);
-                narrowed[key] = isNarrowed;
-            }
-
-            if (!isNarrowed)
-            {
-                kept.Add(row);
-            }
-        }
-
-        return kept;
+        return
+        [
+            .. rows.Where(row =>
+                scopes.TryGetValue(row.DocumentId, out var scope)
+                && !DocumentSheetVisibility.IsProjectNarrowed(
+                    new PeriodKey(row.PeriodKey) is { IsValid: true } period ? scope.InPeriod(period) : scope)),
+        ];
     }
 }

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+﻿import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -53,14 +53,14 @@ function job(over: Partial<CalcActiveJob> = {}): CalcActiveJob {
 
 const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-function show(responses: DocumentCalcStatus[], local: LocalRecalc = Idle, run = vi.fn(), issues = false): { run: typeof run; calls: () => number } {
+function show(responses: DocumentCalcStatus[], local: LocalRecalc = Idle, run = vi.fn(), issues = false, issuesPending = false): { run: typeof run; calls: () => number } {
   let index = 0;
   const fetchMock = vi.fn(async (_input: RequestInfo | URL) => json(responses[Math.min(index++, responses.length - 1)]));
   vi.stubGlobal('fetch', fetchMock);
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <CalcStatusChip documentId={96} periodKey={202601} card={NoCard} local={local} recalculate={{ run, loading: false, blockedReason: null }} issues={issues} />
+        <CalcStatusChip documentId={96} periodKey={202601} card={NoCard} local={local} recalculate={{ run, loading: false, blockedReason: null }} issues={issues} issuesPending={issuesPending} />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -106,6 +106,14 @@ describe('calcStatusOf', () => {
     );
     expect(view.status.kind).toBe('upToDate');
     expect(view.lockedMonths.map((month) => month.reason)).toEqual(['closed', 'approved', 'notOpen']);
+  });
+
+  it('огляд B26: збій задачі закритого місяця — «збій», не «актуально»; збій при лише approved-довідці — як раніше «актуально»', () => {
+    const failure = { jobId: 'f', failedAt: 'x', errorCode: 'ECR-SYS-0500', correlationId: 'c', kind: 'auto', own: false } as const;
+    const closed = [{ periodKey: 202601, since: null, recalculable: false, lockedReason: 'closed' }] as const;
+    const approved = [{ periodKey: 202602, since: null, recalculable: false, lockedReason: 'approved' }] as const;
+    expect(calcStatusOf(dto({ lastFailure: failure, staleMonths: [...closed] }), NoCard, Idle).status.kind).toBe('failed');
+    expect(calcStatusOf(dto({ lastFailure: failure, staleMonths: [...approved] }), NoCard, Idle).status.kind).toBe('upToDate');
   });
 });
 
@@ -173,6 +181,15 @@ describe('CalcStatusChip', () => {
     expect(screen.queryByTestId('calc-status-action')).toBeNull();
   });
 
+  // ✎ submitted-months AC-4: перелік проблем ще вантажиться — «✓ Calculated» було б неправдою (людина бачила його поруч із проблемами).
+  it('перелік проблем ще в дорозі — чип «Calculated» не показується, поки відповідь не прийшла', async () => {
+    const view = show([dto()], Idle, vi.fn(), false, true);
+    await waitFor(() => expect(view.calls()).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId('calc-status-chip')).toBeNull();
+    expect(document.body.textContent).not.toContain('calcStatus.upToDate');
+  });
+
   it('проблеми розрахунку не перекривають «рахується» / «застаріло» — ті важливіші', async () => {
     show([dto({ resultsStale: true, staleMonths: [{ periodKey: 202601, since: null, recalculable: true, lockedReason: null }] })], Idle, vi.fn(), true);
     await waitFor(() => expect(kind()).toBe('stale'));
@@ -180,3 +197,4 @@ describe('CalcStatusChip', () => {
     expect(screen.getByTestId('calc-status-chip').textContent).toContain('calcStatus.stale');
   });
 });
+

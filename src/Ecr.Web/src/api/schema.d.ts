@@ -7049,9 +7049,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Чи може поточний користувач змінювати значення поданого аркуша (D-442/D-445): лише погоджувач поточного
-         *     кроку маршруту. Рішення сервера для сітки й пункту «Імпорт…»; запис перевіряє те саме правило. Право
-         *     `Document.View`. */
+        /** Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject): лише погоджувач поточного кроку
+         *     маршруту. Правити подане не може ніхто (P-1201-SUBMIT-LOCK). Право `Document.View`. */
         get: {
             parameters: {
                 query?: {
@@ -21106,6 +21105,9 @@ export interface paths {
                     /** @description `true` - додатково віддати реєстри шапок опублікованих типів дозволів (код `PRM_` + код типу) як ціль Lookup
                      *     поля шапки й колонки шаблону. Права ті самі; за замовчуванням ці реєстри приховані. */
                     includePermitHeaders?: boolean;
+                    /** @description Лише цілі Lookup цього документа (колонки й шапка), які читач може обирати: право - `Registry.View` (глобально чи з
+                     *     ролі на проєкт документа) або грант; без полів опису й лічильників. Невидимий документ - 404. */
+                    documentId?: number;
                 };
                 header?: never;
                 path?: never;
@@ -21923,6 +21925,9 @@ export interface paths {
                     documentId?: number;
                     /** @description HSE401: код рівня ієрархічного довідника (`level=` із фільтра колонки) - лише записи цього рівня. */
                     level?: string;
+                    /** @description Документ, у комірку якого обирається запис: право `Registry.View` береться й з ролі на його проєкт. Набір записів
+                     *     не змінює (на відміну від documentId) - діє asOf. Невидимий документ - 404. */
+                    accessDocumentId?: number;
                 };
                 header?: never;
                 path: {
@@ -22268,7 +22273,11 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Документ, у якому показується назва запису: право `Registry.View` береться й з ролі на його проєкт - тоді без значень
+                     *     полів. Невидимий документ - 404. */
+                    accessDocumentId?: number;
+                };
                 header?: never;
                 path: {
                     /** @description Код довідника. */
@@ -33709,11 +33718,10 @@ export interface components {
              */
             sheetDefId: number;
         };
-        /** @description Чи може поточний користувач змінювати значення поданого аркуша (D-442/D-445). */
+        /** @description Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject). */
         ApproverEditAvailabilityDto: {
-            /** @description `true` — аркуш поданий, і користувач — погоджувач ПОТОЧНОГО кроку маршруту: сітка редаговна, імпорт Excel
-             *             доступний. `false` — аркуш не поданий або черга не його (автор, погоджувач іншого кроку). Лише підказка
-             *             інтерфейсу: запис перевіряє те саме правило під блокуванням аркуша. */
+            /** @description `true` — аркуш поданий, і користувач — погоджувач ПОТОЧНОГО кроку маршруту: клієнт показує Approve/Reject.
+             *             Правити подане не може ніхто; назва поля — історична (контракт не змінюється). */
             canApproverEdit: boolean;
         };
         /** @description ✎ B155 (C-7): роль для вибору в кроці маршруту. */
@@ -38770,6 +38778,8 @@ export interface components {
              * @description Кінець дії (включно); `null` — безстроково.
              */
             validTo: null | string;
+            /** @description P-1201-LIMITS: пояси (IANA), за місцевою північчю яких діють дати: майданчика (роль на всі проєкти) або проєктів області. */
+            validityZones?: string[];
         };
         /** @description A group row is a data-area row with no keys whose only content is a label in one column. */
         GroupRowSpec: {
@@ -49904,6 +49914,8 @@ export interface components {
              * @description Кінець дії; `null` — безстроково.
              */
             validTo: null | string;
+            /** @description P-1201-LIMITS: пояси (IANA), за місцевою північчю яких діють дати: майданчика (роль на всі проєкти) або проєктів області. */
+            validityZones?: string[];
         };
         /** @description Обліковий запис у переліку. */
         UserView: {

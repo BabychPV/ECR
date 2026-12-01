@@ -147,19 +147,4 @@ public sealed class EditRulesFormulaOverrideTests
             .Permission(right).Build();
         Assert.Equal(EditDenyReason.InsufficientGrantLevel, EditRules.CanEdit(reader, FormulaCell(true)).Reason);
     }
-
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    [Trait("Decision", "D-461")]
-    public void Погоджувач_поточного_кроку_з_правом_замінює_формулу_на_поданому()
-    {
-        var approverCell = AccessBuilder.Cell(sheet: DocumentStatus.Submitted)
-            with { ColumnIsComputed = true, FormulaOverridable = true, IsCurrentApprover = true };
-
-        var decision = EditRules.CanEdit(Writer(EditRules.OverrideFormulaPermission), approverCell);
-
-        Assert.True(decision.IsAllowed);
-        Assert.True(decision.ByApprover);
-        Assert.True(decision.ViaFormulaOverride);
-    }
 }

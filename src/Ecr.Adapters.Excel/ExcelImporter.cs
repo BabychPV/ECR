@@ -287,9 +287,8 @@ public sealed class ExcelImporter(
         // книгу. Доти `CanEditSliceAsync` на кожну таблицю коштував ~5–7
         // звернень, тобто ~91 × 6 на типовий шаблон; тепер — стала кількість,
         // незалежна від числа таблиць (`ImportPreviewAccessQueryCountTests`).
-        // ✎ D-445 (пряме слово людини 24.10): дозвіл погоджувача поточного кроку на поданий аркуш (`ByApprover`)
-        // діє й для книги — як у сітці (D-442). Застосування під блокуванням аркуша перечитує «чия черга»
-        // (`PatchCellsHandler.EnsureWorkbookSheetsEditableAsync`); автор і сторонні отримують тут `DocumentSubmitted`.
+        // ✎ P-1201-SUBMIT-LOCK: поданий аркуш — `DocumentSubmitted` кожному, і тут, і під блокуванням застосування
+        // (`PatchCellsHandler.EnsureWorkbookSheetsEditableAsync`).
         var decisionsBatch = await access
             .CanEditSlicesAsync(profile, tableInstanceIds, ct)
             .ConfigureAwait(false);
@@ -598,7 +597,7 @@ public sealed class ExcelImporter(
                             DocumentId = documentId,
                             TableInstanceId = seedTableInstanceId,
                             plan.PeriodKey,
-                            Cells = RecalculationSeed.Stamp(seeds, plan.PeriodKey, seedTableInstanceId),
+                            Cells = ClosedPeriodEditSeeds.Cells(seeds, plan.PeriodKey, seedTableInstanceId, uow),
                         },
                         token)
                     .ConfigureAwait(false);
@@ -614,7 +613,7 @@ public sealed class ExcelImporter(
                             DocumentId = documentId,
                             owner.TableInstanceId,
                             owner.PeriodKey,
-                            Cells = RecalculationSeed.Stamp(owner.Seeds, owner.PeriodKey, owner.TableInstanceId),
+                            Cells = ClosedPeriodEditSeeds.Cells(owner.Seeds, owner.PeriodKey, owner.TableInstanceId, uow),
                         },
                         token)
                     .ConfigureAwait(false);

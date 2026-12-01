@@ -103,21 +103,24 @@ public sealed class MissingInputsRowIssueTests
     }
 
     /// <summary>
-    /// ✎ Огляд M3 (D-578): рядок з частиною виходів, де відсутній вихід ще й упав кроком, має ОБИДВІ проблеми — StepError (наявна,
-    /// її тотожність не змінюється) і MissingInputs; рядок без жодного значення — лише MissingInputs, як доти (B66).
+    /// ✎ b26 land-stationary-arg (замінює «M3: обидві проблеми»): рядок з частиною виходів, де відсутній вихід упав ЛИШЕ з
+    /// <c>#ARG</c> (поле порожнє), має одну проблему — MissingInputs з назвою поля; StepError повторював би ту саму причину
+    /// (live doc 96, 3.00 Stationary Equipment: «крок упав» + «бракує входів» на порожні Running hours). Значення рядка без
+    /// змін (Count = 1 є). Рядок без жодного значення — лише MissingInputs, як доти (B66).
     /// </summary>
-    /// <remarks>Мутація (локально): повернути <c>else</c> перед гілкою StepError в оркестраторі — червоний (StepError порожній).</remarks>
+    /// <remarks>
+    /// Мутація (локально): прибрати умову <c>AllMissingArgument</c> в оркестраторі — червоний (з'являється StepError).
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "D-578")]
-    public async Task M3_частковий_рядок_зберігає_StepError_поруч_із_MissingInputs()
+    public async Task Частковий_рядок_з_ARG_через_порожнє_поле_має_одну_проблему_MissingInputs()
     {
         var profile = await RunAsync("@Qty * 2", [5m, null], second: "1");
 
-        var missing = Assert.Single(profile.MissingInputRows);
-        var error = Assert.Single(profile.StepErrorRows);
-        Assert.Equal(missing, error.Row);
-        Assert.Equal("Total", error.StepCode);
+        Assert.Single(profile.MissingInputRows);
+        Assert.Empty(profile.StepErrorRows);
+        Assert.Equal(["Qty"], profile.MissingArgumentsOf(Assert.Single(profile.MissingInputRows)));
 
         // Рядок без жодного значення — лише MissingInputs (B66, як доти).
         var none = await RunAsync("@Qty * 2", [null, 3m]);
@@ -235,6 +238,23 @@ public sealed class MissingInputsRowIssueTests
         Assert.Empty(trace.Steps);
         Assert.Equal(("Total", "#VALUE"), trace.FirstFailure);
         Assert.Equal(2, trace.FailedStepCount);
+        Assert.False(trace.AllFailuresAreMissingArgument);
+    }
+
+    /// <summary>✎ b26: прапорець «усі невдалі виходи — лише #ARG» гасне від будь-якого іншого коду помилки.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Прапорець_усі_невдачі_ARG_гасне_від_іншого_коду()
+    {
+        var onlyArg = new TraceRecorder(TraceLevel.Off);
+        onlyArg.OutputFailed("A", "#ARG");
+        onlyArg.OutputFailed("B", "#ARG");
+        Assert.True(onlyArg.AllFailuresAreMissingArgument);
+
+        var mixed = new TraceRecorder(TraceLevel.Off);
+        mixed.OutputFailed("A", "#ARG");
+        mixed.OutputFailed("B", "#VALUE");
+        Assert.False(mixed.AllFailuresAreMissingArgument);
     }
 
     private static async Task<ModuleProfile> RunAsync(

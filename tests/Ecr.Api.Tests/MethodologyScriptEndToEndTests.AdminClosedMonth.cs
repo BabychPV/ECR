@@ -1,0 +1,189 @@
+// tests/Ecr.Api.Tests/MethodologyScriptEndToEndTests.AdminClosedMonth.cs
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Ecr.Application.Calculations;
+using Ecr.Application.Security;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// ✎ P-1201-LIMITS (рішення людини 01.12): правка АДМІНІСТРАТОРА в закритому місяці сама перераховує методології цього місяця —
+/// наскрізно через HTTP, справжню чергу й SQL Server; решта закритих місяців і правила звичайного користувача — ті самі.
+/// </summary>
+public sealed partial class MethodologyScriptEndToEndTests
+{
+    /// <remarks>
+    /// Мутації (локально): (1) <c>PatchCellsHandler</c> — насіння без позначки (<c>RecalculationSeed.Stamp</c>); (2)
+    /// <c>AdminBypassJournal.Clear</c> чистить і закриті періоди; (3) <c>FormulaRecalculationJob</c> не передає
+    /// <c>AdminClosedPeriods</c>; (4) <c>CalculationTrigger</c> — payload без <c>AdminClosedPeriods</c>; (5) там само закритий
+    /// відмовляє й адміністраторові; (6) <c>UnitOfWork.BypassedClosedPeriod</c> = <c>false</c> — число лишається 20, червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task Правка_адміністратора_в_закритому_місяці_сама_перераховує_лише_цей_місяць()
+    {
+        const int other = 209909;
+        var s = await ArrangeAsync(209910, ["OUT_A"], [("gas", 10m), ("gas", 5m)]).ConfigureAwait(true);
+        var otherInstance = await s.Builder.AddPeriodInstanceAsync(s.Document, new PeriodKey(other)).ConfigureAwait(true);
+
+        // ✎ Огляд B26: інший закритий місяць має ВХІДНІ дані (інакше «не рахувався» ніколи не міг би впасти): помилково
+        // порахований, він дав би прогін і результат OUT_A.
+        await using (var seed = s.Builder.CreateContext())
+        {
+            var columns = await seed.ColumnDefs.AsNoTracking()
+                .Where(c => s.Document.ColumnDefIds.Contains(c.Id))
+                .OrderBy(c => c.Ordinal)
+                .ToListAsync().ConfigureAwait(true);
+            for (var i = 0; i < otherInstance.RowIds.Count; i++)
+            {
+                seed.CellValues.Add(new CellValue(
+                    new CellAddress(otherInstance.PeriodKey, otherInstance.RowIds[i], columns[0].Id),
+                    s.Document.TableDefId, new CellValueData { ValueString = "gas" }));
+                seed.CellValues.Add(new CellValue(
+                    new CellAddress(otherInstance.PeriodKey, otherInstance.RowIds[i], columns[1].Id),
+                    s.Document.TableDefId, new CellValueData { ValueNumeric = 7m }));
+            }
+
+            await seed.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+
+        var a = await CreateScriptVersionAsync(u.Author, "A").ConfigureAwait(true);
+        await SaveTextAsync(u.Author, a, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 2;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, a, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":20}""").ConfigureAwait(true);
+        await PublishAsync(u.Publisher, a).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        Assert.Equal(20m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
+
+        await using (var db = s.Builder.CreateContext())
+        {
+            var now = DateTime.UtcNow;
+            foreach (var period in await db.Periods.Where(p => p.ProjectId == s.Document.ProjectId).ToListAsync().ConfigureAwait(true))
+            {
+                if (period.State == PeriodState.Scheduled)
+                {
+                    period.AdvanceTo(PeriodState.Open, now);
+                }
+
+                period.AdvanceTo(PeriodState.Closed, now);
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        // Звичайний користувач: ні правки, ні перерахунку.
+        using (var denied = await PatchRawAsync(u.Worker, s, 0, 77m).ConfigureAwait(true))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        }
+
+        Assert.Empty(await AutoJobsAsync(s, s.PeriodKey).ConfigureAwait(true));
+
+        var admin = await SignInAsync(app, ["Document.View", "Calculation.View", AccessProfile.AdministerAllPermission], s, grant: null)
+            .ConfigureAwait(true);
+        await PatchCellAsync(app, admin, s, rowIndex: 0, 30m).ConfigureAwait(true);
+
+        // Жодного ручного перерахунку: число методології оновлюється саме (вікно злиття правок — 20 с).
+        var until = DateTime.UtcNow + Deadline;
+        while (await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true) != 60m && DateTime.UtcNow < until)
+        {
+            await Task.Delay(500).ConfigureAwait(true);
+        }
+
+        Assert.Equal(60m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
+        var results = await ResultsAsync(u.Worker, s).ConfigureAwait(true);
+        Assert.Equal(["OUT_A|60", "OUT_A|10"], results.Select(r => $"{r.Output}|{r.Value:0.####}").ToArray());
+        Assert.All(results, r => Assert.False(r.Stale));
+
+        // Журнал: системна задача правки (ціль «-auto» цього місяця), успішна; обхід закриття — подія самої правки.
+        List<(string State, int? CreatedBy)> jobs = [];
+        while (DateTime.UtcNow < until)
+        {
+            jobs = await AutoJobsAsync(s, s.PeriodKey).ConfigureAwait(true);
+            if (jobs.TrueForAll(j => j.State is not ("Queued" or "Running")))
+            {
+                break;
+            }
+
+            await Task.Delay(200).ConfigureAwait(true);
+        }
+
+        Assert.Equal(("Succeeded", (int?)null), Assert.Single(jobs));
+        await using (var db = s.Builder.CreateContext())
+        {
+            var details = await db.Database
+                .SqlQuery<string>($"SELECT DetailsJson AS Value FROM aud.SecurityEvent WHERE EventType = {AdminBypassRecorder.EventType} AND DetailsJson LIKE {"%\"projectId\":" + s.Document.ProjectId.ToString(CultureInfo.InvariantCulture) + ",%"}")
+                .ToListAsync().ConfigureAwait(true);
+            Assert.Contains(details, d => d.Contains("ClosedPeriod", StringComparison.Ordinal)
+                                          && d.Contains(s.PeriodKey.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+
+            // Інший закритий місяць того самого документа не рахувався.
+            Assert.Equal(0, await db.CalculationRuns.AsNoTracking()
+                .CountAsync(r => r.DocumentId == s.Document.DocumentId && r.PeriodKey == other).ConfigureAwait(true));
+        }
+
+        Assert.Empty(await AutoJobsAsync(s, other).ConfigureAwait(true));
+
+        // Чип і позначка «застаріло» узгоджені одразу: місяць більше не «застарілий, перерахувати не можна».
+        var status = await JsonAsync(
+            await u.Worker.GetAsync(new Uri(
+                $"/api/v1/documents/{s.Document.DocumentId}/calc-status?periodKey={s.PeriodKey}", UriKind.Relative)).ConfigureAwait(true),
+            HttpStatusCode.OK).ConfigureAwait(true);
+        Assert.Empty(status.GetProperty("staleMonths").EnumerateArray());
+        Assert.False(status.GetProperty("resultsStale").GetBoolean(), status.ToString());
+        Assert.Empty(status.GetProperty("activeJobs").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("lastFailure").ValueKind);
+    }
+
+    private static async Task<List<(string State, int? CreatedBy)>> AutoJobsAsync(Stand s, int periodKey)
+    {
+        var target = $"IRecalculationJob~{CalculationTrigger.AutoTargetOf(s.Document.DocumentId, new PeriodKey(periodKey))}";
+        await using var db = s.Builder.CreateContext();
+        var rows = await db.JobProgresses.AsNoTracking()
+            .Where(p => p.JobId.StartsWith(target + "~") || p.TargetKey == target)
+            .Select(p => new { p.State, p.CreatedByUserId })
+            .ToListAsync().ConfigureAwait(false);
+        return [.. rows.Select(r => (r.State, r.CreatedByUserId))];
+    }
+
+    private static async Task<HttpResponseMessage> PatchRawAsync(HttpClient client, Stand s, int rowIndex, decimal value)
+    {
+        var table = await JsonAsync(
+            await client.GetAsync(new Uri(
+                $"/api/v1/documents/{s.Document.DocumentId}/tables/{s.Document.TableInstanceId}", UriKind.Relative)).ConfigureAwait(false),
+            HttpStatusCode.OK).ConfigureAwait(false);
+        var key = s.RowKeys[rowIndex];
+        var version = table.GetProperty("rows").EnumerateArray()
+            .Single(r => r.GetProperty("rowKey").GetString() == key).GetProperty("rowVersion").GetString();
+
+        return await client.PatchAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Document.DocumentId}/cells", UriKind.Relative),
+            new
+            {
+                tableInstanceId = s.Document.TableInstanceId,
+                periodKey = s.PeriodKey,
+                origin = "UserEdit",
+                rows = new[]
+                {
+                    new
+                    {
+                        rowKey = key,
+                        baseVersion = version,
+                        cells = new object[] { new { columnCode = s.ValueColumn, value = value.ToString(CultureInfo.InvariantCulture) } },
+                    },
+                },
+            }).ConfigureAwait(false);
+    }
+}

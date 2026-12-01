@@ -59,6 +59,22 @@ public sealed class AggregateFunctionTests
         Assert.Equal(2m, Expr.Number("PRODUCT(1, NULL, 2)"));
     }
 
+    /// <summary>
+    /// ✎ b26 land-t7b-water-sum-blank: формула S3_9 <c>SUM(R7002002, R7002004)</c> дає 0 і на двох порожніх, і на явних нулях.
+    /// Запис для нової версії шаблону Land: <c>COUNT(a, b) = 0 ? NULL : SUM(a, b)</c> — порожні обидві → null («немає даних»),
+    /// явний 0 лишається 0, суміш — як досі SUM. Тут доведено, що діалект так і рахує (шаблон не змінено).
+    /// </summary>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public void Сума_порожніх_як_немає_даних_явний_нуль_лишається_нулем()
+    {
+        const string text = "COUNT(NULL, NULL) = 0 ? NULL : SUM(NULL, NULL)";
+        Assert.Equal(0m, Expr.Number("SUM(NULL, NULL)"));
+        Assert.True(Expr.Eval(text).IsNull);
+        Assert.Equal(0m, Expr.Number("COUNT(0, NULL) = 0 ? NULL : SUM(0, NULL)"));
+        Assert.Equal(5m, Expr.Number("COUNT(5, NULL) = 0 ? NULL : SUM(5, NULL)"));
+        Assert.Equal(7m, Expr.Number("COUNT(5, 2) = 0 ? NULL : SUM(5, 2)"));
+    }
+
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage2)]
     public void Null_поширюється_в_бінарних_операціях()
     {

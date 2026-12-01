@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Security/AccessProfileAssignmentRowsFingerprintTests.cs
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
@@ -83,32 +84,79 @@ public sealed class AccessProfileAssignmentRowsFingerprintTests(SqlServerFixture
     }
 
     /// <summary>
-    /// P-1201-OWNER-REOPEN (AC-5): строкова роль починає й перестає діяти З ПЕРШОГО ЗАПИТУ нової доби (UTC) — рядок не
-    /// змінювався, сеанс той самий, профіль у кеші побудовано, поки роль діяла (чи ще не діяла).
+    /// P-1201-OWNER-REOPEN (AC-5) + P-1201-LIMITS: строкова роль з областю (особиста й групи AD) починає й перестає діяти
+    /// опівночі в поясі ПРОЄКТУ області (Asia/Atyrau, +05:00 → 19:00 UTC), з першого запиту нової доби — рядок не змінювався,
+    /// сеанс той самий, профіль у кеші побудовано, поки роль діяла (чи ще не діяла).
     /// </summary>
-    /// <remarks>⛔ Мутації: прибрати добу з ключа — обидва переходи червоні; <c>IsEffectiveOn</c> → <c>true</c> — теж.</remarks>
-    [Fact]
+    /// <remarks>
+    /// ⛔ До P-1201-LIMITS межа була північчю UTC: роль «до 12.05» діяла до 05:00 13.05 місцевого. Мутації: не відсівати проєкти
+    /// області (<c>EffectiveScope</c>) — червоний кінець; прибрати чинність із ключа кешу — червоні обидва переходи.
+    /// </remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "P-1201-OWNER-REOPEN")]
-    public async Task Строкова_роль_діє_лише_у_свої_доби_попри_кеш_профілю()
+    [Trait("Decision", "P-1201-LIMITS")]
+    public async Task Строкова_роль_з_областю_діє_за_північчю_проєкту_попри_кеш_профілю(bool byGroup)
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
+        var sid = byGroup ? $"S-1-5-21-{Guid.NewGuid():N}"[..40] : null;
+        var (userId, own, group) = await SeedAsync(sid, userAssignment: !byGroup);
+        var assignmentId = byGroup ? group : own;
+        var session = Session(userId, sid is null ? [] : [sid]);
+        var first = new DateTime(2026, 5, 10, 0, 0, 0, DateTimeKind.Utc);
+        var last = new DateTime(2026, 5, 12, 0, 0, 0, DateTimeKind.Utc);
+        var scope = RoleAssignmentScope.Create([doc.ProjectId]).ToJson();
+        await SqlAsync(
+            $"INSERT INTO sec.RolePermission (RoleId, PermissionCode) SELECT RoleId, {"Document.View"} FROM sec.RoleAssignment WHERE Id = {assignmentId}");
+        await SqlAsync($"UPDATE sec.RoleAssignment SET ScopeJson = {scope}, ValidFrom = {first}, ValidTo = {last} WHERE Id = {assignmentId}");
+
+        async Task<bool> ActsAsync(DateTime at)
+            => (await BuildAsync(session, userId, at)).Has("Document.View", doc.ProjectId);
+
+        var midnight = TimeSpan.FromHours(-5);
+        Assert.False(await ActsAsync(first.Add(midnight).AddSeconds(-1)));
+        Assert.True(await ActsAsync(first.Add(midnight)));
+        Assert.True(await ActsAsync(last.AddDays(1).Add(midnight).AddSeconds(-1)));
+        Assert.False(await ActsAsync(last.AddDays(1).Add(midnight)));
+
+        // У межах строку — той самий запис кешу.
+        Assert.Same(await BuildAsync(session, userId, last), await BuildAsync(session, userId, last.AddHours(5)));
+    }
+
+    /// <summary>
+    /// P-1201-LIMITS: роль без області — доба майданчика (<see cref="RoleValidityCalendar"/> над проєктами цієї бази: пояс, спільний
+    /// для всіх, інакше UTC) — і переходи видно попри кеш.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "P-1201-LIMITS")]
+    public async Task Строкова_роль_без_області_діє_за_добою_майданчика()
     {
         var (userId, assignmentId, _) = await SeedAsync(groupSid: null);
         var session = Session(userId, []);
-        var first = new DateTime(2026, 5, 10, 0, 0, 0, DateTimeKind.Utc);
         var last = new DateTime(2026, 5, 12, 0, 0, 0, DateTimeKind.Utc);
-        await SqlAsync($"UPDATE sec.RoleAssignment SET ValidFrom = {first}, ValidTo = {last} WHERE Id = {assignmentId}");
+        await SqlAsync($"UPDATE sec.RoleAssignment SET ValidTo = {last} WHERE Id = {assignmentId}");
 
-        async Task<bool> ActsAsync(DateTime at)
-            => (await BuildAsync(session, userId, at)).Permissions.Contains(Permission);
+        List<RoleValidityProject> projects;
+        RoleAssignment role;
+        await using (var db = sql.CreateContext())
+        {
+            projects = (await db.Projects.AsNoTracking().Select(p => new { p.Id, p.TimeZoneId, p.Status }).ToListAsync())
+                .ConvertAll(p => new RoleValidityProject(p.Id, p.TimeZoneId, p.Status));
+            role = await db.RoleAssignments.AsNoTracking().SingleAsync(a => a.Id == assignmentId);
+        }
 
-        Assert.False(await ActsAsync(first.AddSeconds(-1)));
-        Assert.True(await ActsAsync(first));
-        Assert.True(await ActsAsync(last.AddDays(1).AddSeconds(-1)));
-        Assert.False(await ActsAsync(last.AddDays(1)));
-
-        // У межах однієї доби — той самий запис кешу.
-        Assert.Same(await BuildAsync(session, userId, last), await BuildAsync(session, userId, last.AddHours(5)));
+        foreach (var hour in new[] { 0, 12, 18, 19, 22, 24, 30, 48 })
+        {
+            var at = last.AddHours(hour);
+            var profile = await BuildAsync(session, userId, at);
+            Assert.True(
+                new RoleValidityCalendar(at, projects).IsEffective(role) == profile.Permissions.Contains(Permission), $"+{hour} год");
+        }
     }
 
     [Fact]

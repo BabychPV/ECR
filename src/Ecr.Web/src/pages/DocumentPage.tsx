@@ -3,8 +3,11 @@ import { isPeriodOutsideProject, nearestPeriod } from '@/features/documents/peri
 import { formatPeriodKey } from '@/shared/format';
 import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
+import { validationToastOf, type IssuesOutsideRules } from '@/features/documents/validationToast';
+import { requestIssuesTab } from '@/features/documents/notices/useOpenStatus';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshTableStatus } from '@/features/documents/tableStatusKey';
 import '@/features/documents/docHeadRow.css';
@@ -40,8 +43,8 @@ import { DocumentProgress } from '@/features/documents/DocumentProgress';
 import { yearStateOfPeriods } from '@/features/documents/documentSheets';
 import { permitRowWarningsOf, publishRowFindings } from '@/features/grid/rowAttentionStore';
 import type { HeldEdit } from '@/features/grid/pendingStore';
-import { editsDeferToServer, isEditable } from '@/features/workflow/sheetEditability';
-import { fetchSubmissionTarget, submissionTargetKey, useApproverEditAvailability } from '@/features/workflow/api';
+import { isEditable } from '@/features/workflow/sheetEditability';
+import { fetchSubmissionTarget, submissionTargetKey } from '@/features/workflow/api';
 import {
   hasCalculationIssues,
   hasCalculationProblems,
@@ -418,6 +421,11 @@ export function DocumentPage(): JSX.Element {
   const [headerOpenRequest, setHeaderOpenRequest] = useState(0);
 
   const queryClient = useQueryClient();
+  // ✎ b26: пункти Issues поза правилами (розрахунок, обов'язкові, джерело) — публікує інспектор; тост «Validate» їх звіряє.
+  const issuesOutsideRulesRef = useRef<IssuesOutsideRules>({ errors: 0, warnings: 0 });
+  const onIssuesOutsideRules = useCallback((outside: IssuesOutsideRules): void => {
+    issuesOutsideRulesRef.current = outside;
+  }, []);
   const validate = useMutation({
     // ⛔ N3-01: адреса (`scope`, `documentId`, `periodKey`) - ЗМІННА мутації, знята в мить кліку. Кнопка спершу чекає
     // збереження набраного (до 3 с); період із замикання виконувався б уже ІНШИЙ, якщо за цей час його змінили.
@@ -444,16 +452,40 @@ export function DocumentPage(): JSX.Element {
       }
 
       const errors = result.messages.filter((message) => message.severity === 'Error');
+      const warnings = result.messages.filter((message) => message.severity !== 'Error');
 
       // ⚠ Тост ЛИШАЄТЬСЯ, але тепер він лише повідомляє, що перевірка
       // завершилася: сам перелік — на екрані, під заголовком. Число без
       // переліку не веде до жодної дії (`ФВ-14.24`).
+      // ✎ b26 validate-vs-issues: тост узгоджений з Issues — зелений лише коли в Issues немає ні розрахункових проблем,
+      // ні обов'язкових комірок; інакше називає їх число й веде в Issues.
+      const toast = validationToastOf(errors.length, warnings.length, issuesOutsideRulesRef.current);
+      // ⚠ Ключі — літералами (сторож `EndpointCoverageTests` не знає, які рядки йдуть у змінний ключ).
+      const params = { count: toast.count, issues: toast.issues };
+      const text =
+        toast.key === 'document.validationErrors'
+          ? t('document.validationErrors', params)
+          : toast.key === 'document.validation.errorsIssues'
+            ? t('document.validation.errorsIssues', params)
+            : toast.key === 'document.validation.issuesErrors'
+              ? t('document.validation.issuesErrors', params)
+              : toast.key === 'document.validation.issuesWarnings'
+                ? t('document.validation.issuesWarnings', params)
+                : t('document.validation.clean');
       notifications.show({
-        color: errors.length === 0 ? 'green' : 'statusError',
-        message:
-          errors.length === 0
-            ? t('document.validationClean')
-            : t('document.validationErrors', { count: errors.length }),
+        color: toast.color,
+        message: toast.offerIssues ? (
+          <Group gap="xs" wrap="wrap">
+            <Text size="sm" component="span">
+              {text}
+            </Text>
+            <Button variant="subtle" size="xs" onClick={requestIssuesTab}>
+              {t('document.notices.showIssues')}
+            </Button>
+          </Group>
+        ) : (
+          text
+        ),
       });
     },
     onError: showApiError,
@@ -825,21 +857,8 @@ export function DocumentPage(): JSX.Element {
   // сервер так само. Копія на місяць — як було: стан переглянутого аркуша.
   const sheetLocksEdits = !yearLayout && !isEditable(state);
   const readOnly = sheetLocksEdits || locksDataActions(lock) || narrow;
-  /*
-   * ✎ D-442: значення ПОДАНОГО аркуша править погоджувач поточного кроку — це знає лише сервер, тож сітку
-   * не замикаємо цілком: рішення зрізу дають погоджувачеві редаговні комірки, решті — `DocumentSubmitted`
-   * (штриховка, замок, підказка, як і доти). Дії зі зміни даних (`readOnly` вище) лишаються закриті —
-   * крім імпорту Excel погоджувачем (✎ D-445, `approverImport` у `DocumentActionBar`).
-   *
-   * ✎ борг D-445: «погоджувач ПОТОЧНОГО кроку» — рішення сервера (`GET …/approver-edit`, те саме правило, що й запис).
-   * Доти погоджувач ІНШОГО кроку бачив «Імпорт…» і редаговну сітку, а сервер відмовляв. Поки відповіді немає —
-   * лише читання: відкрити сітку через невідомість означало б показати дію, якої може не бути.
-   */
-  const deferredToServer = editsDeferToServer(state) && active !== undefined;
-  const approverEdit = useApproverEditAvailability(documentId, active?.sheetDefId ?? 0, periodKey, deferredToServer, active?.sheetCopyId ?? null);
-  const approverEditable =
-    deferredToServer && approverEdit.data?.canApproverEdit === true && !locksDataActions(lock) && !narrow;
-  const gridReadOnly = readOnly && !approverEditable;
+  // ✎ P-1201-SUBMIT-LOCK (людина 01.12; скасовує D-442/D-445): поданий аркуш не править ніхто, тож сітка й «Імпорт…»
+  // закриті й погоджувачеві. Виняток AN-142 (текст якоря року) — у `gridReadOnlyFor` за рішеннями зрізу.
 
   // ⚠ Викликається БЕЗУМОВНО і до будь-якого розгалуження показу: правило
   // хуків не знає про `AsyncBoundary` нижче.
@@ -924,6 +943,9 @@ export function DocumentPage(): JSX.Element {
     () => yearMonths.filter((period) => period.state !== 'Scheduled').map((period) => period.periodKey),
     [yearMonths],
   );
+  // ✎ speed-first-open: другорядні читання року (проблеми всіх місяців, стани вкладок) — після першого зрізу таблиці.
+  // Сітка кладе `true` у `first-slice`, щойно прийшов перший зріз; зрізу може не бути (порожній аркуш, відмова) — тоді 8 с.
+  const afterFirstSlice = useAfterFirstSlice(documentId, periodKey);
   const yearIssues = useYearUnmatchedRows(
     documentId,
     periodKey,
@@ -931,6 +953,7 @@ export function DocumentPage(): JSX.Element {
     yearLayout && yearAnchor === periodKey,
     unmatchedRows.finishedAt,
     openYearMonths,
+    afterFirstSlice,
   );
   const issuePanels: readonly MonthUnmatchedRows[] =
     yearLayout && yearAnchor !== null && !yearIssues.failed
@@ -1009,6 +1032,8 @@ export function DocumentPage(): JSX.Element {
       queryKey: submissionTargetKey(documentId, group.sheetDefId, periodKey, group.sheetCopyId),
       queryFn: () => fetchSubmissionTarget(documentId, group.sheetDefId, periodKey, group.sheetCopyId),
       retry: false,
+      // ✎ speed-first-open: активний аркуш — одразу (той самий ключ, що в рядку дій), решта вкладок — після першого зрізу.
+      enabled: afterFirstSlice || group.key === active?.key,
     })),
   });
   const startedYearMonths = useMemo(() => new Set(openYearMonths), [openYearMonths]);
@@ -1016,7 +1041,7 @@ export function DocumentPage(): JSX.Element {
   if (yearTargetsOn && calendar.data !== undefined) {
     sheets.forEach((group, index) => {
       const columns = yearSheetTargets[index]?.data?.monthColumns;
-      if (!Array.isArray(columns) || columns.length === 0) return;
+      if (!columns?.length) return;
       const byKey = new Map<number, string>();
       for (const column of columns) if (!byKey.has(column.periodKey)) byKey.set(column.periodKey, column.sheetStatus);
       yearStateByTab.set(group.key, yearStateOfPeriods([...byKey].map(([key, value]) => ({ periodKey: key, state: value })), startedYearMonths));
@@ -1188,10 +1213,8 @@ export function DocumentPage(): JSX.Element {
             // ✎ UAT-recalc-ux, F13 p218 #788: позначка «перераховано після подання» — за ключем стану вкладки (копія — свій ключ).
             recalculatedAfterSubmission={recalculatedAfterSubmissionOf(active, summary.data?.sheets ?? [])}
             language={session.data?.language ?? 'en'}
-            // ⛔ Імпорт лише туди, куди можна писати (`ФВ-5.20a`). ✎ D-445: поданий аркуш імпортує погоджувач
-            // поточного кроку — як править його в сітці; хто саме — вирішує сервер (перегляд покаже відмову решті).
+            // ⛔ Імпорт лише туди, куди можна писати (`ФВ-5.20a`); поданий аркуш — нікому.
             canImport={can(session.data, 'Document.Import')}
-            approverImport={approverEditable}
             canExport={can(session.data, 'Document.Export')}
             validate={{
               loading: validateLoading || validateAction.settling,
@@ -1203,6 +1226,10 @@ export function DocumentPage(): JSX.Element {
             resultsStaleSince={document.resultsStaleSince ?? null}
             // ✎ DOCUX: проблеми розрахунку в рядку повідомлень — чип розрахунку каже те саме («with issues»).
             calcIssues={issuePanels.some((month) => hasCalculationProblems(month.rows))}
+            // ✎ submitted-months AC-4: перелік проблем ще вантажиться — чип «Calculated» не стверджує чистоти.
+            calcIssuesPending={
+              yearLayout && yearAnchor !== null && !yearIssues.failed ? yearIssues.pending : unmatchedRows.pending === true
+            }
             staleReminderHost={staleReminderHost}
             periodAction={periodReopen.lockAction}
             yearLayout={yearLayout}
@@ -1227,7 +1254,7 @@ export function DocumentPage(): JSX.Element {
                   stateScope={sheetStateScope}
                   stateOverride={sheetYearState}
                 />
-                <DocumentSaveState readOnly={gridReadOnly} periodKey={periodKey} />
+                <DocumentSaveState readOnly={readOnly} periodKey={periodKey} />
                 {/* ✎ DOCUX L8 (№9): копія на місяць — «Reopened until …» чипом у рядку стану (рік — `ReopenedMonthsChip` у шапці). */}
                 {yearLayout ? null : periodReopen.banner}
                 {/* PM-11 → ✎ DOCUX L8 (№11): «з дозволу» — чип у рядку стану (одна таблиця — чип і «Refresh»; кілька — перелік
@@ -1410,6 +1437,7 @@ export function DocumentPage(): JSX.Element {
           userId={session.data?.userId}
           onValidate={() => void validateAction.run(() => validate.mutateAsync({ scope, documentId, periodKey }), { readOnly: true })}
           onRevalidate={revalidateSilently}
+          onIssuesOutsideRules={onIssuesOutsideRules}
           extraTriggers={
             <Suspense fallback={null}>
               <TableChatButton documentId={documentId} />
@@ -1566,7 +1594,7 @@ export function DocumentPage(): JSX.Element {
                   documentId={documentId}
                   periodKey={periodKey}
                   periodEnd={periodEnd}
-                  readOnly={gridReadOnly}
+                  readOnly={readOnly}
                   sheetState={state}
                   tables={active.tables}
                   tableBarEnd={

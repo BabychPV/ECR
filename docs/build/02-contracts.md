@@ -4669,7 +4669,7 @@ public interface IWorkflowStore
 
 Перерахунок формул шаблону (`RecalculationService`, обидва входи — `FormulaRecalculationJob` і `RecalculationJob`) бере спільні блокування ВСІХ аркушів, у які пише, першою дією своєї транзакції запису, у порядку ключа «документ × аркуш × період» (у межах прогону — `SheetDefId` за зростанням), і не пише в аркуш, стан якого під блокуванням `Submitted`/`Approved` (ФВ-9.17: подане змінює лише Reopen). Закриває стан «зріз подання каже одне обчислене число, жива комірка поданого аркуша — інше» (`SubmitRecalculationRaceTests`).
 
-✎ D-442 (борг AN-129): виняток один — правка погоджувача поточного кроку (`Origin = ApproverEdit`). Її насіння в задачі `FormulaRecalculationJob` несе `approverSheetDefId` (поле `cells[]`, лише для такої правки), і `FormulaRecalculationJob` пише в САМЕ цей аркуш, поки він під блокуванням `Submitted` (не `Approved`): погоджувач бачить свіжі формули до затвердження. Інші подані/затверджені аркуші каскад і далі пропускає; затвердження, як і доти, перераховує аркуш під своїм винятковим блокуванням і знімає новий зріз, якщо комірки змінилися. Excel-імпорт поданий аркуш не пише: перегляд показує погоджувачеві такі комірки відмовою `deny.DocumentSubmitted` — тією самою, що й застосування.
+✎ 2026-12-01 (D-NEW, P-1201-SUBMIT-LOCK): правку погоджувача скасовано — подане не править ніхто, тож винятку нижче в нових задачах немає (поле `approverSheetDefId` читається лише зі старих тіл черги). ✎ D-442 (борг AN-129): виняток один — правка погоджувача поточного кроку (`Origin = ApproverEdit`). Її насіння в задачі `FormulaRecalculationJob` несе `approverSheetDefId` (поле `cells[]`, лише для такої правки), і `FormulaRecalculationJob` пише в САМЕ цей аркуш, поки він під блокуванням `Submitted` (не `Approved`): погоджувач бачить свіжі формули до затвердження. Інші подані/затверджені аркуші каскад і далі пропускає; затвердження, як і доти, перераховує аркуш під своїм винятковим блокуванням і знімає новий зріз, якщо комірки змінилися. Excel-імпорт поданий аркуш не пише: перегляд показує погоджувачеві такі комірки відмовою `deny.DocumentSubmitted` — тією самою, що й застосування.
 
 Подання саме перераховує формули шаблону СВОГО аркуша (`ISubmitRecalculation`, той самий `RecalculationService`, звужений до аркуша × періоду) під своїм винятковим блокуванням, до валідації й зрізу: каскадна задача після правки могла ще стояти в черзі, а після подання поданий аркуш вона пропускає. Спільного блокування свого аркуша цей прогін не бере (той самий власник); інші аркуші документа, які читають його формули, читаються в останньому зафіксованому стані без блокувань.
 
@@ -5310,8 +5310,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/export/{exportId}` | `Document.Export` | 5 |
 | `POST` | `/api/v1/documents/{id}/import/preview` | `Document.Import` | 5 |
 | `POST` | `/api/v1/documents/{id}/import/apply` | `Document.Import` | 5 |
-| `GET` | `/api/v1/registries?includePermitHeaders=` | `Registry.View` | 4 |
-| `GET` | `/api/v1/registries/{code}/entries?asOf=&parentEntryId=&documentId=` | `Registry.View` | 4 |
+| `GET` | `/api/v1/registries?includePermitHeaders=&documentId=` | `Registry.View`; з `documentId` — лише цілі Lookup цього документа, які читач може обирати: `Document.View` у ньому і `Registry.View` глобально, з ролі на проєкт документа або грант (P-1201-VERIFY-LIVE); без полів і лічильників; нема чого обирати — 403, документ невидимий — 404 | 4 |
+| `GET` | `/api/v1/registries/{code}/entries?asOf=&parentEntryId=&documentId=&accessDocumentId=` | `Registry.View`; з `documentId` (вікно проєкту документа) або `accessDocumentId` (набір — за `asOf`) — і з ролі на проєкт цього документа | 4 |
 | `POST` | `/api/v1/registries/{code}/entries` | `Registry.EditData` | 4 |
 | `PUT` | `/api/v1/registries/source-kind` | `Integration.Manage` | 4 |
 | `GET` | `/api/v1/users/{id}/roles` | `Security.ManageUsers` | 3 |
@@ -5526,7 +5526,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/notifications/rules` | `System.ManageNotifications` | 7 |
 | `GET` | `/api/v1/notifications/deliveries` | `System.ManageNotifications` | 7 |
 | `POST` | `/api/v1/auth/change-password` | — (власний пароль) | 3 |
-| `GET` | `/api/v1/registries/{code}/entries/{id}` | `Registry.View` | 4 |
+| `GET` | `/api/v1/registries/{code}/entries/{id}?accessDocumentId=` | `Registry.View`; з `accessDocumentId` — і з ролі на проєкт документа, тоді без значень полів | 4 |
 | `POST` | `/api/v1/registries/{code}/entries/{id}/validity` | `Registry.EditData` | 4 |
 | `DELETE` | `/api/v1/registries/{code}/entries/{id}` | `Registry.EditData` | 4 |
 | `GET` | `/api/v1/registries/by-id/{id}` | `Registry.View` або грант `Read` на довідник | 8 |

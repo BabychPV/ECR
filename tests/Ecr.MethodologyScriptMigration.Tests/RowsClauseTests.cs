@@ -89,6 +89,47 @@ public sealed class RowsClauseTests
         Assert.IsType<MatchAnd>(CompileRows(text).Active);
     }
 
+    /// <summary>
+    /// ✎ b26 ms-status-dedup: <c>active when</c> обчислюється ДО <c>where</c> (<c>ScriptRowActivity.Classify</c>), тож умова
+    /// <c>where</c>, що дослівно повторює умову <c>active when</c>, завжди істинна й не друкується. Колонки статусу лишаються в
+    /// <c>active when</c> — набір колонок і записів для обов'язкових входів, покриття й перевірки середовища не змінюється.
+    /// </summary>
+    /// <remarks>Мутація: прибрати відсів у <c>RowsClauseWriter.Write</c> — тест червоний (статус повторюється в where).</remarks>
+    [Fact]
+    public void Умова_where_що_повторює_active_when_не_друкується()
+    {
+        var active = new SourceActiveColumn("Land_Status", "STATUS", "Running");
+        var text = RowsClauseWriter.Write(new SourceRowsClause(
+            ["T1"],
+            [
+                Rule(("Land_Type", Text("Pump")), ("Land_Status", Entry("STATUS", "Running"))),
+                Rule(("Land_Status", Entry("STATUS", "Running")), ("Land_Type", Text("Fan"))),
+            ],
+            [active]));
+
+        Assert.Equal(
+            "rows from T1\n    where (row.Land_Type == \"Pump\")\n       || (row.Land_Type == \"Fan\")\n"
+            + "    active when row.Land_Status == entry(\"STATUS\", \"Running\");\n",
+            text);
+        Assert.NotNull(CompileRows(text).Active);
+    }
+
+    [Fact]
+    public void Where_лише_зі_статусу_зникає_а_інший_статус_лишається()
+    {
+        var active = new SourceActiveColumn("Land_Status", "STATUS", "Running");
+
+        // Єдина умова правила — той самий статус: де немає чого відбирати, where відсутній (усі активні рядки).
+        var same = RowsClauseWriter.Write(new SourceRowsClause(
+            ["T1"], [Rule(("Land_Status", Entry("STATUS", "Running")))], [active]));
+        Assert.Equal("rows from T1\n    active when row.Land_Status == entry(\"STATUS\", \"Running\");\n", same);
+
+        // Інше значення того самого стовпця (чи інший довідник) — окрема умова: не повтор, лишається.
+        var other = RowsClauseWriter.Write(new SourceRowsClause(
+            ["T1"], [Rule(("Land_Status", Entry("STATUS", "Stopped")))], [active]));
+        Assert.Contains("where row.Land_Status == entry(\"STATUS\", \"Stopped\")", other);
+    }
+
     [Fact]
     public void Таблиця_без_статус_колонки_дає_окреме_речення_без_active()
     {

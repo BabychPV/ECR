@@ -29,7 +29,7 @@ namespace Ecr.Api.Tests;
 /// червоніє на результатах. Періоди — 2099xx.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class MethodologyScriptEndToEndTests(SqlServerFixture sql)
+public sealed partial class MethodologyScriptEndToEndTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Script-E2E-2026!";
 

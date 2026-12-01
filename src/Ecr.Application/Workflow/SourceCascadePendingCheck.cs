@@ -34,15 +34,29 @@ public static class SourceCascadePendingCheck
     public static async Task EnsureNotPendingAsync(
         ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct)
     {
+        var refusal = await FindAsync(gate, documentId, periodKey, action, ct).ConfigureAwait(false);
+        if (refusal is not null)
+        {
+            throw refusal;
+        }
+    }
+
+    /// <summary>
+    /// ✎ validate-submit-parity: та сама відмова, що кидає <see cref="EnsureNotPendingAsync"/>, але БЕЗ кидання — «Перевірити»
+    /// показує її знахідкою. <c>null</c> — ворота немає або перерахунок не йде.
+    /// </summary>
+    public static async Task<BusinessRuleException?> FindAsync(
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct)
+    {
         if (gate is null)
         {
-            return;
+            return null;
         }
 
         var reason = await gate.GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false);
         if (reason == CascadePendingReason.None)
         {
-            return;
+            return null;
         }
 
         var own = reason == CascadePendingReason.OwnRecalculation;
@@ -53,7 +67,7 @@ public static class SourceCascadePendingCheck
             : string.Create(
                 CultureInfo.InvariantCulture,
                 $"{action} неможливе: період {periodKey} документа {documentId} ще перераховується після зміни документа-джерела.");
-        throw new BusinessRuleException(
+        return new BusinessRuleException(
             ErrorCodes.SubmitBlocked,
             message,
             new Dictionary<string, object?>

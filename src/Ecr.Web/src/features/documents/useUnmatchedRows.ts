@@ -31,6 +31,8 @@ export interface UnmatchedRows {
    * (лічильники — нижня межа, «N+»). Без поля — рішення за `formulaErrorTotal` (один період).
    */
   readonly truncatedFormulaErrors?: boolean;
+  /** ✎ submitted-months AC-4: відповідь `calculation-issues` ще в дорозі (не відмова) — порожній перелік тоді не доказ чистоти. */
+  readonly pending?: boolean;
 }
 
 const Empty: readonly CalculationIssue[] = [];
@@ -104,6 +106,8 @@ export function useUnmatchedRows(
     formulaErrorTotal: Math.max(formulaErrorTotal, formulaErrors.length),
     // ✎ B80 N4: проблеми джерела — рівня документа-місяця, тож лише з запиту оригіналу (копія дала б ті самі).
     sourceIssues: originals.data?.sourceIssues ?? NoSourceIssues,
+    // ✎ submitted-months AC-4: перелік ще не прийшов — «без проблем» тут ще не факт.
+    pending: originals.data === undefined && !originals.isError,
   };
 }
 
@@ -245,9 +249,15 @@ export function useYearUnmatchedRows(
   enabled: boolean,
   anchorFinishedAt: string | null,
   yearMonths: readonly number[] = [],
+  /**
+   * ✎ speed-first-open: запит року — найважчий на сервері (≈ 4 с) — не стартує, доки `false`; `pending` лишається
+   * `true`, тож панель не показує «проблем немає», поки відповідь ще не просили.
+   */
+  fetchNow: boolean = true,
 ): YearUnmatchedRows {
-  const originals = useYearCalculationIssues(documentId, anchorPeriodKey, null, enabled);
-  const copy = useYearCalculationIssues(documentId, anchorPeriodKey, activeCopyId, enabled);
+  const now = enabled && fetchNow;
+  const originals = useYearCalculationIssues(documentId, anchorPeriodKey, null, now);
+  const copy = useYearCalculationIssues(documentId, anchorPeriodKey, activeCopyId, now);
   // ✎ Огляд b11 (G): стеля записів року — місяць зрізу й пізніші (з календаря року) читаються кожен окремо.
   const cutFrom = enabled ? yearTruncatedFrom(anchorPeriodKey, originals.data) : null;
   const tailMonths = cutFrom === null ? [] : yearMonths.filter((periodKey) => periodKey >= cutFrom);
@@ -278,7 +288,11 @@ export function useYearUnmatchedRows(
   // ✎ Огляд M4 (1): відмова запиту року — сторінка повертається до панелі одного періоду (не ховає проблем).
   // Збій фонового перезапиту (дані вже є) — не відмова: лишаємо панелі місяців.
   const failedQuery = (query: typeof originals): boolean => query.isError && query.data === undefined;
-  return { months, failed: enabled && (failedQuery(originals) || (activeCopyId !== null && failedQuery(copy))) };
+  return {
+    months,
+    failed: enabled && (failedQuery(originals) || (activeCopyId !== null && failedQuery(copy))),
+    pending: enabled && originals.data === undefined && !originals.isError,
+  };
 }
 
 /** Дані запитів місяців за стелею року (`useQueries.combine`): модульна функція — стабільне посилання. */
@@ -290,4 +304,6 @@ function dataOfResults(results: readonly { readonly data?: CalculationIssues | u
 export interface YearUnmatchedRows {
   readonly months: readonly MonthUnmatchedRows[];
   readonly failed: boolean;
+  /** ✎ submitted-months AC-4: запит року ще в дорозі. */
+  readonly pending: boolean;
 }

@@ -240,7 +240,7 @@ import './gridToolbar.css';
 export const NarrowToolbarQuery = '(max-width: 1100px)';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
-import { isPermitTarget, lookupTargetsQuery } from '@/features/registries/lookupTargets';
+import { isPermitTarget, useLookupTargetsSource } from '@/features/registries/lookupTargets';
 import { splitTargetOfEditStart, withPermitMarks } from '@/features/permits/history/gridPermitMarks';
 import { NoPermitMarks, permitGridMarksOf, splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitModel';
 import { requestCellSplit } from '@/features/permits/history/splitRequest';
@@ -551,6 +551,10 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   );
 
   const queryClient = useQueryClient();
+  // ✎ speed-first-open: перший зріз прийшов — сторінка пускає другу чергу читань (`DocumentPage`, ключ `first-slice`).
+  useEffect(() => {
+    if (slice.isSuccess) queryClient.setQueryData(['first-slice', documentId, periodKey], true);
+  }, [slice.isSuccess, queryClient, documentId, periodKey]);
 
   // C1-01: прихована сітка не бере участі в перезапитах після перерахунку (`invalidateSlices`).
   useEffect(
@@ -1188,8 +1192,9 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // ✎ Permits: колонка Lookup може вказувати на шапку типу дозволу (`PRM_<TYPE>`) — звичайний перелік довідників
   // її ховає, тож id → код резолвиться через цілі Lookup (`includePermitHeaders`). Записи читає той самий
   // `GET …/entries?asOf=` на кінець періоду: сервер віддає лише активні й чинні на цю дату дозволи.
+  const { query: lookupTargets, accessDocumentId } = useLookupTargetsSource(documentId);
   const registriesList = useQuery({
-    ...lookupTargetsQuery(),
+    ...lookupTargets,
     enabled: lookupRegistryDefIds.length > 0,
 
     // ⚠ Перелік довідників міняється рідко (адміністративна дія, не робота
@@ -1252,12 +1257,19 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       const baseUrl = `/api/v1/registries/${encodeURIComponent(code)}/entries`;
 
       return {
-        queryKey: level === null ? [...queryKeys.registries.entries(code), asOf] : [...queryKeys.registries.entries(code), asOf, level],
+        queryKey: [
+          ...queryKeys.registries.entries(code),
+          asOf,
+          ...(level === null ? [] : [level]),
+          // Право з ролі на проєкт — перелік лише цього документа, а не спільний.
+          ...(accessDocumentId === null ? [] : ['access', accessDocumentId]),
+        ],
         queryFn: async () => {
           try {
             const params = new URLSearchParams();
             if (asOf !== null) params.set('asOf', asOf);
             if (level !== null) params.set('level', level);
+            if (accessDocumentId !== null) params.set('accessDocumentId', String(accessDocumentId));
             const query = params.toString();
 
             return await apiFetch<RegistryEntryDto[]>(query === '' ? baseUrl : `${baseUrl}?${query}`);
@@ -1325,7 +1337,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     });
   }, [data, lookupRegistryCodes, lookupEntriesByRegistryId]);
 
-  const unlistedDetailsByRegistryId = useUnlistedLookupDetails(unlistedRequests);
+  const unlistedDetailsByRegistryId = useUnlistedLookupDetails(unlistedRequests, accessDocumentId);
   const unlistedLabelsByRegistryId = useMemo(
     () => unlistedLabelsOf(unlistedDetailsByRegistryId),
     [unlistedDetailsByRegistryId],
@@ -2756,6 +2768,9 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     }
 
     setOpenConflict(null);
+    // ✎ AC-2 (doc-flow-ui-polish): відмова конфлікту поставила банер «не збережено»; правку відкинуто — банер більше ні до чого.
+    setSaveError(null);
+    setSaveErrorReasons([]);
     void slice.refetch();
   }, [shownConflict, pending, tableInstanceId, periodKey, slice]);
 
@@ -3162,6 +3177,11 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
 
             return row === undefined ? rowKey : rowLabelOf(row);
           }}
+          rowOrdinal={(rowKey) => {
+            const index = data.rows.findIndex((candidate) => candidate.rowKey === rowKey);
+
+            return index < 0 ? null : index + 1;
+          }}
           columnHeader={(code) => data.columns.find((column) => column.code === code)?.header ?? code}
           busy={isPending}
           onKeepMine={() => void keepMine()}
@@ -3245,10 +3265,21 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
        */}
       <div className="ecr-grid-toolbar" data-grid-toolbar="" key={historyRevision}>
       <Group gap="xs" className="ecr-grid-toolbar-zone" data-grid-toolbar-zone="edit">
-        <Button variant="default" disabled={readOnly || !history.current.canUndo} onClick={() => applyHistory(history.current.undo())}>
+        {/* ✎ AC-5 (doc-flow-ui-polish): кнопка вимкнена — коротке пояснення чому (лист лише для читання / нема що скасовувати). */}
+        <Button
+          variant="default"
+          disabled={readOnly || !history.current.canUndo}
+          title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canUndo ? undefined : t('grid.undo.empty')}
+          onClick={() => applyHistory(history.current.undo())}
+        >
           {t('grid.undo')}
         </Button>
-        <Button variant="default" disabled={readOnly || !history.current.canRedo} onClick={() => applyHistory(history.current.redo())}>
+        <Button
+          variant="default"
+          disabled={readOnly || !history.current.canRedo}
+          title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canRedo ? undefined : t('grid.redo.empty')}
+          onClick={() => applyHistory(history.current.redo())}
+        >
           {t('grid.redo')}
         </Button>
         <CellColorMenu

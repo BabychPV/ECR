@@ -147,4 +147,14 @@ describe('useUnlistedLookupLabels', () => {
     await waitFor(() => expect(result.current.get(7)?.get(5)).toBe('⟦grid.lookupClosedEntry (name=Старий)⟧'));
     expect(apiFetch).toHaveBeenCalledWith('/api/v1/registries/COUNTRY/entries/5');
   });
+
+  it('право з ролі на проєкт документа — запит несе accessDocumentId', async () => {
+    apiFetch.mockResolvedValue(detail(5, 'Старий', '2026-01-01'));
+    const requests = [{ registryId: 7, code: 'COUNTRY', ids: [5] }];
+
+    const { result } = renderHook(() => useUnlistedLookupLabels(requests, 96), { wrapper });
+
+    await waitFor(() => expect(result.current.get(7)?.get(5)).toBe('⟦grid.lookupClosedEntry (name=Старий)⟧'));
+    expect(apiFetch).toHaveBeenCalledWith('/api/v1/registries/COUNTRY/entries/5?accessDocumentId=96');
+  });
 });

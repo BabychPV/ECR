@@ -443,6 +443,30 @@ Assert.Equal(
             _ = _gate.EnterSubmitAsync(700, 1, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
         });
     }
+
+    /// <summary>✎ P-1201-LIMITS: видалення рядка адміністратором у закритому періоді — насіння несе позначку; звичайне — ні.</summary>
+    /// <remarks>Мутація (локально): у <c>DeleteRowHandler</c> повернути <c>RecalculationSeed.Stamp</c> — червоний.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task Видалення_адміністратором_у_закритому_періоді_несе_позначку(bool bypassed)
+    {
+        Arrange();
+        _uow.BypassedClosedPeriod(Period).Returns(bypassed);
+
+        await Run();
+
+        var payload = _jobs.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
+            .GetArguments()[1];
+        Assert.Equal(
+            bypassed,
+            System.Text.Json.JsonSerializer.Serialize(payload, System.Text.Json.JsonSerializerOptions.Web)
+                .Contains("\"adminClosed\":true", StringComparison.Ordinal));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     public async Task Черга_в_базі_ставить_перерахунок_усередині_транзакції_Quartz_після_коміту()

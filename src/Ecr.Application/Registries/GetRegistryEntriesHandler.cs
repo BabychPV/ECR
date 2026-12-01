@@ -71,9 +71,16 @@ public sealed class GetRegistryEntriesHandler(
     /// Невідомий рівень і плоский довідник дають порожній перелік. Фільтр застосовується ПІСЛЯ кешу переліку.
     /// </param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="accessDocumentId">
+    /// P-1201-VERIFY-LIVE: документ, у комірку якого обирається запис, — лише для ПРАВА (View ролі на його проєкт); набір
+    /// записів - за <paramref name="asOf"/>. Задано <paramref name="documentId"/> - діє він.
+    /// </param>
     public async Task<IReadOnlyList<RegistryEntryDto>> HandleAsync(
-        string registryCode, DateOnly asOf, long? parentEntryId, long? documentId, string? levelCode, CancellationToken ct)
+        string registryCode, DateOnly asOf, long? parentEntryId, long? documentId, string? levelCode, CancellationToken ct,
+        long? accessDocumentId = null)
     {
+        var rightsDocumentId = documentId ?? accessDocumentId;
+
         // ⚠ Глобальне право АБО ресурсний грант рівня Read на ЦЕЙ довідник
         // (A7-58). Всередині `RegistryAccess.RequireAsync` довідник з коду
         // (`RegistryLookup`) резолвиться ЛИШЕ тоді, коли глобального
@@ -102,12 +109,18 @@ public sealed class GetRegistryEntriesHandler(
                 .RequireAsync(access, currentUser, Permission, GrantLevel.Read, new RegistryLookup(registries, registryCode), ct)
                 .ConfigureAwait(false);
         }
-        catch (AccessDeniedException) when (documentId is not null)
+        catch (AccessDeniedException) when (rightsDocumentId is not null)
         {
-            (viewer, viewerProject) = await ScopedViewerAsync(documentId.Value, ct).ConfigureAwait(false);
+            (viewer, viewerProject) = await ScopedViewerAsync(access, currentUser, rightsDocumentId.Value, ct).ConfigureAwait(false);
             if (viewer is null)
             {
                 throw;
+            }
+
+            // ⛔ Право з проєкту документа - лише тому, хто цей документ бачить (у вікні документа - `ResolveWindowAsync`).
+            if (documentId is null)
+            {
+                await Documents.DocumentVisibility.RequireVisibleAsync(access, viewer, rightsDocumentId.Value, ct).ConfigureAwait(false);
             }
 
             viaScoped = true;
@@ -116,9 +129,9 @@ public sealed class GetRegistryEntriesHandler(
         // P52 (Аудит-2 W14h): запит проєкту документа для профілю зі scoped/narrowed Deny виконується ДО рішення про
         // існування реєстру - Deny-реєстр і неіснуючий мають однаковий шлях і кількість запитів (без часового оракула).
         int? denyProject = null;
-        if (!viaScoped && documentId is not null && Permits.Groups.LookupTargetMatcher.ViewProjectNeeded(viewer))
+        if (!viaScoped && rightsDocumentId is not null && Permits.Groups.LookupTargetMatcher.ViewProjectNeeded(viewer))
         {
-            denyProject = await access.DocumentProjectIdAsync(documentId.Value, ct).ConfigureAwait(false);
+            denyProject = await access.DocumentProjectIdAsync(rightsDocumentId.Value, ct).ConfigureAwait(false);
         }
 
         var definition = await registries.FindDefinitionAsync(registryCode, ct).ConfigureAwait(false)
@@ -138,7 +151,7 @@ public sealed class GetRegistryEntriesHandler(
                 throw RegistryAccess.NotFound(registryCode);
             }
         }
-        else if (denyProject is not null || (documentId is not null && Permits.Groups.LookupTargetMatcher.ViewProjectNeeded(viewer)))
+        else if (denyProject is not null || (rightsDocumentId is not null && Permits.Groups.LookupTargetMatcher.ViewProjectNeeded(viewer)))
         {
             if (RegistryAccess.IsDeniedIn(viewer!, definition.Id, denyProject))
             {
@@ -174,7 +187,7 @@ public sealed class GetRegistryEntriesHandler(
         // PRMG: піклер групи типів дозволів - обʼєднання дозволів типів складу, а не записи самого (порожнього) реєстру групи.
         if (Permits.Groups.PermitGroupRegistryGuard.IsGroupRegistry(definition.Code) && groups is not null && groupStore is not null)
         {
-            return await GroupEntriesAsync(definition, asOf, window, ct).ConfigureAwait(false);
+            return await GroupEntriesAsync(definition, asOf, window, viewerProject ?? denyProject, ct).ConfigureAwait(false);
         }
 
         // ⚠ Дата потрібна й тоді, коли темпоральний не сам довідник, а його батько композиції:
@@ -272,7 +285,7 @@ public sealed class GetRegistryEntriesHandler(
     /// порожній перелік. Група з дозволом на реєстр групи, але без глобального права, бачить усіх не заборонених членів.
     /// </remarks>
     private async Task<IReadOnlyList<RegistryEntryDto>> GroupEntriesAsync(
-        RegistryDef group, DateOnly asOf, (DateOnly Start, DateOnly End)? window, CancellationToken ct)
+        RegistryDef group, DateOnly asOf, (DateOnly Start, DateOnly End)? window, int? project, CancellationToken ct)
     {
         if (window is null && asOf == default)
         {
@@ -294,7 +307,7 @@ public sealed class GetRegistryEntriesHandler(
         await groups!.EnsureFreshAsync(ct).ConfigureAwait(false);
         var profile = await access.BuildProfileAsync(currentUser.UserId!.Value, ct).ConfigureAwait(false);
 
-        var members = groups.MemberRegistryIds(group.Id).Where(id => !RegistryAccess.IsDenied(profile, id)).ToList();
+        var members = groups.MemberRegistryIds(group.Id).Where(id => !RegistryAccess.IsDeniedIn(profile, id, project)).ToList();
         if (members.Count == 0)
         {
             return [];
@@ -349,7 +362,8 @@ public sealed class GetRegistryEntriesHandler(
     /// <summary>
     /// Профіль і проєкт документа, коли профіль має ролі з областю (їхній View/гранти/Deny рахує <c>MayChoose</c>); інакше <c>null</c>.
     /// </summary>
-    private async Task<(Security.AccessProfile? Profile, int? ProjectId)> ScopedViewerAsync(long documentId, CancellationToken ct)
+    internal static async Task<(Security.AccessProfile? Profile, int? ProjectId)> ScopedViewerAsync(
+        Security.IAccessDecisionService access, ICurrentUser currentUser, long documentId, CancellationToken ct)
     {
         if (currentUser.UserId is not { } userId)
         {

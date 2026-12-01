@@ -80,15 +80,11 @@ public static class CellChangeOrigins
     public const string ImportOverwrite = "ImportOverwrite";
 
     /// <summary>
-    /// «Правка погоджувача» (D-442): правка в сітці ПОДАНОГО аркуша, яку зробив погоджувач
-    /// поточного кроку маршруту до погодження (аркуш лишається <c>Submitted</c>). ✎ D-445: так само —
-    /// застосування імпорту Excel погоджувачем поточного кроку в поданий аркуш (замість <see cref="Import"/>).
+    /// «Правка погоджувача» (D-442/D-445) — ІСТОРИЧНЕ походження: з P-1201-SUBMIT-LOCK (людина 01.12) подане не править
+    /// ніхто, тож нових таких рядків не пишеться. Рядки, записані до того, лишаються читабельними (журнал, фільтр, підпис).
     /// </summary>
     /// <remarks>
-    /// ⚠ Позначка — власним походженням у <c>aud.CellChange.Origin</c> (<c>nvarchar(32)</c>), без
-    /// міграції — так само, як <see cref="ImportOverwrite"/>. Ставить її СЕРВЕР під блокуванням аркуша
-    /// (<c>PatchCellsHandler</c>), коли рішення дозволило запис саме роллю погоджувача; клієнт заявити
-    /// її не може (<see cref="RequireClientOrigin"/>). Для сторожів «правка людини» — людина
+    /// ⚠ Клієнт заявити його не може (<see cref="RequireClientOrigin"/>). Для сторожів «правка людини» — людина
     /// (<see cref="HumanOriginsSql"/>, <see cref="IsHuman"/>).
     /// </remarks>
     public const string ApproverEdit = "ApproverEdit";
@@ -100,7 +96,7 @@ public static class CellChangeOrigins
     /// <remarks>
     /// ⚠ Ставить СЕРВЕР (<c>PatchCellsHandler</c>), коли запис іде в обчислювану комірку; клієнт заявити його не може
     /// (<see cref="RequireClientOrigin"/>). Людина (<see cref="HumanOriginsSql"/>, <see cref="IsHuman"/>).
-    /// ⛔ Перемагає <see cref="ApproverEdit"/> і <see cref="Import"/>: «замінено формулу» — головний зміст рядка
+    /// ⛔ Перемагає <see cref="Import"/>: «замінено формулу» — головний зміст рядка
     /// (з причиною); погоджувача видно за автором і станом аркуша.
     /// </remarks>
     public const string FormulaOverride = "FormulaOverride";

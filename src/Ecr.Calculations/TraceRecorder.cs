@@ -126,12 +126,26 @@ public sealed class TraceRecorder(TraceLevel level)
             return;
         }
 
+        if (!string.Equals(error, ArgumentErrorCode, StringComparison.Ordinal))
+        {
+            AllFailuresAreMissingArgument = false;
+        }
+
         _failedOutputs ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (_failedOutputs.Add(outputCode) && FirstFailure is null)
         {
             FirstFailure = (outputCode, error);
         }
     }
+
+    /// <summary>Код помилки «аргументу немає» (<c>ExpressionErrors.ArgumentNotFound</c>).</summary>
+    private const string ArgumentErrorCode = "#ARG";
+
+    /// <summary>
+    /// ✎ b26 land-stationary-arg: усі невдалі виходи прогону впали саме з <c>#ARG</c> («аргументу немає») — тоді, коли рядок
+    /// ще й названий у MissingInputs, StepError лише повторює ту саму причину (немає входів, дія одна: заповнити комірки).
+    /// </summary>
+    public bool AllFailuresAreMissingArgument { get; private set; } = true;
 
     /// <summary>B66: перший вихід без результату через помилку і її код; <c>null</c> — таких немає.</summary>
     public (string Code, string Error)? FirstFailure { get; private set; }

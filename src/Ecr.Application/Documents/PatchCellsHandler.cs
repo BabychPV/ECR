@@ -271,8 +271,7 @@ public sealed partial class PatchCellsHandler(
             var seeds = WithoutAnnualText(
                 context,
                 BuildRecalculationSeeds(
-                    SeedSource(request, applied, previous), context.ApproverEdit ? context.Table.SheetDefId : null,
-                    Recalculation.ColumnDefaultValues.SeedColumns(context.Table)));
+                    SeedSource(request, applied, previous), Recalculation.ColumnDefaultValues.SeedColumns(context.Table)));
             if (seeds.Count == 0)
             {
                 return; // AN-142: лише текст якоря - задачі немає, recalculationJobId лишається null
@@ -463,19 +462,6 @@ public sealed partial class PatchCellsHandler(
         /// передач, повторного читання немає.
         /// </summary>
         public bool AssignmentsPresent { get; set; }
-
-        /// <summary>
-        /// D-442: запис дозволило рішення погоджувача поточного кроку (<see cref="EditDecision.ByApprover"/>) —
-        /// під блокуванням аркуша погоджувач перевіряється знову (<see cref="EnsureSheetStillEditableAsync"/>).
-        /// </summary>
-        public bool ByApprover { get; set; }
-
-        /// <summary>
-        /// D-442: під блокуванням аркуш виявився <c>Submitted</c>, а користувач — і далі погоджувач поточного
-        /// кроку: журнал пише <see cref="CellChangeOrigins.ApproverEdit"/> замість <c>UserEdit</c>.
-        /// Ставиться ЛИШЕ під блокуванням (скидається на кожній спробі транзакції).
-        /// </summary>
-        public bool ApproverEdit { get; set; }
 
         /// <summary>
         /// P2-A: ключі періодів, ІНШИХ ніж період екземпляра, стан яких керує дозволеними комірками батчу (місячні
@@ -1369,11 +1355,6 @@ public sealed partial class PatchCellsHandler(
                     context.AssignmentsPresent = true;
                 }
 
-                if (decision.IsAllowed && decision.ByApprover)
-                {
-                    context.ByApprover = true;
-                }
-
                 if (decision.IsAllowed && decision.ViaFormulaOverride)
                 {
                     rowKeyById ??= context.RowIds.ToDictionary(p => p.Value, p => p.Key);
@@ -1703,12 +1684,11 @@ public sealed partial class PatchCellsHandler(
                 [.. context.Creations.Select(row => RowKey.Create(row.RowKey))], ordinal: 0, ct)
             .ConfigureAwait(false);
 
-        // ⛔ Журнал рядків — у ЦІЙ транзакції (відкат батчу забирає й «додано рядок»); `ApproverEdit` уже
-        // вирішено під блокуванням аркуша (`EnsureSheetStillEditableAsync` іде раніше).
+        // ⛔ Журнал рядків — у ЦІЙ транзакції (відкат батчу забирає й «додано рядок»).
         await WriteRowAuditAsync(
             RowAddedRecords(
                 request, context.Instance, context.PeriodKey, context.Creations, newIds, context.UserId, now,
-                context.ApproverEdit, AuditCorrelationId()),
+                AuditCorrelationId()),
             ct).ConfigureAwait(false);
 
         return WithRealRowIds(context, planned, newIds);
@@ -3034,28 +3014,12 @@ public sealed partial class PatchCellsHandler(
 
         var status = lockedStatuses[context.PeriodKey.Value];
 
-        // ✎ D-442: поданий аркуш править лише погоджувач ПОТОЧНОГО кроку. Рішення поза транзакцією
-        // бачило крок N; затвердження бере ВИНЯТКОВЕ блокування цього самого ключа
-        // (`ApproveSheetHandler`), тож тут або воно ще не почалося, або вже зафіксоване — і рішення
-        // «чия черга» читається заново (`CanApproveAsync`): крок N+1 чи `Approved` правку відхиляють.
-        // ⚠ Позначка скидається на кожній спробі: стратегія повторів виконує тіло транзакції вдруге.
-        context.ApproverEdit = false;
-
         // ✎ P2-A: стан аркуша ПЕРІОДУ ЕКЗЕМПЛЯРА керує записом, лише коли в батчі є його комірка; комірки місячних
         // колонок інших місяців підлягають станам своїх періодів (нижче). Блокування періоду екземпляра береться
         // завжди — порядок блокувань незмінний.
         if (context.InstancePeriodGoverns)
         {
-            if (status == DocumentStatus.Submitted
-                && context.ByApprover
-                && await StillCurrentApproverAsync(context, ct).ConfigureAwait(false))
-            {
-                context.ApproverEdit = true;
-            }
-            else
-            {
-                CheckSheetStatus(status, changes);
-            }
+            CheckSheetStatus(status, changes);
         }
 
         CheckLockedColumnPeriods(
@@ -3128,10 +3092,6 @@ public sealed partial class PatchCellsHandler(
     /// ✎ P2-A: стан аркуша кожного періоду місячних колонок батчу — під ЙОГО спільним блокуванням, за зростанням ключа.
     /// <c>Submitted</c>/<c>Approved</c> → та сама відмова, що й у <see cref="CheckSheetStatus"/>.
     /// </summary>
-    /// <remarks>
-    /// ⚠ Правка погоджувача (D-442) на інший місяць не поширюється: рішення для колонки іншого періоду
-    /// <see cref="EditDecision.ByApprover"/> не ставить, тож поданий місяць тут відмовляє всім.
-    /// </remarks>
     private async Task EnsureColumnPeriodsEditableAsync(
         long documentId, int sheetDefId, IEnumerable<int> columnPeriods, CellChangeLists changes, CancellationToken ct,
         IReadOnlyCollection<int>? annualPeriods = null,
@@ -3161,16 +3121,6 @@ public sealed partial class PatchCellsHandler(
         DependentReaderLocks.ThrowIfLocked(
             readers, annual, readerStatuses, changes.Upserts.Count + changes.Deletes.Count);
     }
-
-    /// <summary>D-442: користувач і далі погоджувач поточного кроку цього аркуша — під блокуванням.</summary>
-    /// <remarks>
-    /// ✎ Борг D-445: правило — <see cref="ApproverEditRule"/>, спільне з підказкою клієнту
-    /// (<see cref="GetApproverEditAvailabilityHandler"/>): сітка й «Імпорт…» відкриті рівно тоді, коли запис пропустить.
-    /// </remarks>
-    private Task<bool> StillCurrentApproverAsync(RequestContext context, CancellationToken ct)
-        => ApproverEditRule.IsCurrentStepApproverAsync(
-            access, context.Profile, context.Instance.DocumentId, context.Table.SheetDefId, context.PeriodKey, ct,
-            context.Instance.SheetCopyId);
 
     /// <summary>
     /// EA-B: передача зрізу повторно — під блокуванням аркуша, у транзакції запису.
@@ -3416,7 +3366,7 @@ public sealed partial class PatchCellsHandler(
             BuildAuditRecords(
                 request, changes.Upserts, changes.Deletes, context.UserId, now, context.Instance.DocumentId,
                 changes.RowKeyById, previous, isLateEdit, AuditCorrelationId(), context.OutOfWindow,
-                approverEdit: context.ApproverEdit, overrideReasons: overrideReasons, restored: restored),
+                overrideReasons: overrideReasons, restored: restored),
             ct).ConfigureAwait(false);
     }
 
@@ -3495,7 +3445,7 @@ public sealed partial class PatchCellsHandler(
                 DocumentId = documentId,
                 TableInstanceId = instanceId,
                 PeriodKey = period,
-                Cells = RecalculationSeed.Stamp(seeds, period, instanceId),
+                Cells = ClosedPeriodEditSeeds.Cells(seeds, period, instanceId, uow), // P-1201-LIMITS
             },
             ct,
             createdByUserId: editorUserId)
@@ -3510,31 +3460,27 @@ public sealed partial class PatchCellsHandler(
     /// Два обчислення того самого переліку — це два переліки, які колись розійдуться.
     /// </remarks>
     /// <param name="changes">Застосовані зміни.</param>
-    /// <param name="approverSheetDefId">
-    /// ✎ D-442: аркуш правки погоджувача (<see cref="RequestContext.ApproverEdit"/>) — позначка, з якою каскад
-    /// перераховує саме цей поданий аркуш; <c>null</c> — звичайна правка.
-    /// </param>
     /// <param name="defaultColumns">
     /// ✎ B131 (D-491): колонки таблиці з придатним дефолтом (<see cref="Recalculation.ColumnDefaultValues.SeedColumns"/>).
     /// Новий рядок батчу (<see cref="CellChangeLists.NewRowIds"/>) дає насіння і в них, навіть незаписаних: дефолт
     /// входить в агрегати. Без дефолтів — лише записані/стерті комірки, як і доти.
     /// </param>
     private static List<RecalculationSeed> BuildRecalculationSeeds(
-        CellChangeLists changes, int? approverSheetDefId = null, IReadOnlyList<int>? defaultColumns = null)
+        CellChangeLists changes, IReadOnlyList<int>? defaultColumns = null)
         => changes.Upserts
             .Select(u => u.Address)
             .Concat(changes.Deletes)
-            .Select(a => new RecalculationSeed(a.TableRowId, a.ColumnDefId, approverSheetDefId))
-            .Concat(NewRowDefaultSeeds(changes.NewRowIds, defaultColumns, approverSheetDefId))
+            .Select(a => new RecalculationSeed(a.TableRowId, a.ColumnDefId))
+            .Concat(NewRowDefaultSeeds(changes.NewRowIds, defaultColumns))
             .Distinct()
             .ToList();
 
     /// <summary>✎ B131: насіння «новий рядок × колонка з придатним дефолтом» (D-491); без нових рядків чи дефолтів — порожньо.</summary>
     private static IEnumerable<RecalculationSeed> NewRowDefaultSeeds(
-        IReadOnlyList<long>? newRowIds, IReadOnlyList<int>? defaultColumns, int? approverSheetDefId)
+        IReadOnlyList<long>? newRowIds, IReadOnlyList<int>? defaultColumns)
         => newRowIds is not { Count: > 0 } || defaultColumns is not { Count: > 0 }
             ? []
-            : newRowIds.SelectMany(rowId => defaultColumns.Select(c => new RecalculationSeed(rowId, c, approverSheetDefId)));
+            : newRowIds.SelectMany(rowId => defaultColumns.Select(c => new RecalculationSeed(rowId, c)));
 
     /// <summary>Підсумкова відповідь: застосовані комірки, нові версії рядків, повідомлення валідації.</summary>
     /// <remarks>
@@ -3862,31 +3808,19 @@ public sealed partial class PatchCellsHandler(
                 });
 
     /// <summary>
-    /// Походження батчу в журналі: D-442/D-445 — правка або імпорт погоджувача на поданому аркуші пишеться як
-    /// <see cref="CellChangeOrigins.ApproverEdit"/>; інакше — походження запиту.
-    /// </summary>
-    internal static string BatchOrigin(string requestOrigin, bool approverEdit)
-        => approverEdit
-           && (string.Equals(requestOrigin, UserEditOrigin, StringComparison.Ordinal)
-               || string.Equals(requestOrigin, CellChangeOrigins.Import, StringComparison.Ordinal))
-            ? CellChangeOrigins.ApproverEdit
-            : requestOrigin;
-
-    /// <summary>
     /// Записи журналу рядків (<c>aud.RowChange</c>) для нових рядків батчу: по одному на створений рядок, з тим самим
-    /// походженням, що й значення цих рядків у <c>aud.CellChange</c> (<see cref="BatchOrigin"/>).
+    /// походженням, що й значення цих рядків у <c>aud.CellChange</c>.
     /// </summary>
     internal static List<RowChangeRecord> RowAddedRecords(
         PatchCellsRequest request, TableInstanceRef instance, PeriodKey periodKey, IReadOnlyList<PatchRow> creations,
-        IReadOnlyList<long> newIds, int userId, DateTime now, bool approverEdit, string? correlationId)
+        IReadOnlyList<long> newIds, int userId, DateTime now, string? correlationId)
     {
-        var origin = BatchOrigin(request.Origin, approverEdit);
         var records = new List<RowChangeRecord>(creations.Count);
         for (var i = 0; i < creations.Count; i++)
         {
             records.Add(new RowChangeRecord(
                 now, instance.DocumentId, periodKey.Value, instance.TableInstanceId, instance.TableDefId, newIds[i],
-                creations[i].RowKey, RowChangeAction.Added, userId, origin, correlationId));
+                creations[i].RowKey, RowChangeAction.Added, userId, request.Origin, correlationId));
         }
 
         return records;
@@ -3924,32 +3858,20 @@ public sealed partial class PatchCellsHandler(
         string? correlationId,
         HashSet<CellAddress>? outOfWindow = null,
         IReadOnlySet<string>? overwrittenRowKeys = null,
-        bool approverEdit = false,
         IReadOnlyDictionary<CellAddress, string>? overrideReasons = null,
         IReadOnlySet<CellAddress>? restored = null)
     {
         var records = new List<CellChangeRecord>(upserts.Count + deletes.Count);
 
-        // ✎ D-442: правка погоджувача на поданому аркуші — позначка «правка погоджувача» в журналі
-        // (`Origin = ApproverEdit`). Замість `UserEdit` (сітка) і, ✎ D-445, замість `Import` (книга Excel):
-        // D-442 вимагає позначки на КОЖНІЙ правці погоджувача, хоч би яким шляхом вона прийшла.
-        var batchOrigin = BatchOrigin(request.Origin, approverEdit);
-
         // ✎ AN-114 (D-338): свідомий перезапис чужої правки (рядок змінено після
         // експорту книги, людина позначила «перезаписати») — власним походженням
         // у журналі, щоб «хто затер чуже число і чи знав про це» читалося з
         // `aud.CellChange.Origin` без міграції (nvarchar(32) його вміщує).
-        // ⚠ D-445: на поданому аркуші погоджувача перемагає `ApproverEdit` — одна колонка `Origin` не вміщує
-        // обидві позначки, а «правка погоджувача» — вимога D-442 до кожної правки поданого аркуша.
-        // ✎ D-447: тому факт перезапису чужої правки несе ОКРЕМИЙ прапорець `aud.CellChange.IsOverwrite`
-        // (див. `IsOverwriteOf`), а `Origin` лишається як був: `ImportOverwrite` для звичайного перезапису
-        // (фільтри й читачі журналу не ламаються), `ApproverEdit` — для погоджувача.
+        // ✎ D-447: факт перезапису чужої правки несе ще й ОКРЕМИЙ прапорець `aud.CellChange.IsOverwrite`.
         string OriginOf(string rowKey) =>
-            !approverEdit && IsOverwriteOf(rowKey)
-                ? CellChangeOrigins.ImportOverwrite
-                : batchOrigin;
+            IsOverwriteOf(rowKey) ? CellChangeOrigins.ImportOverwrite : request.Origin;
 
-        // ✎ D-447: «перезаписав чужу правку» — на КОЖНОМУ перезаписаному рядку, і звичайному, і погоджувача.
+        // ✎ D-447: «перезаписав чужу правку» — на КОЖНОМУ перезаписаному рядку.
         bool IsOverwriteOf(string rowKey) =>
             overwrittenRowKeys is not null && overwrittenRowKeys.Contains(rowKey);
 
@@ -3979,7 +3901,7 @@ public sealed partial class PatchCellsHandler(
                 continue;
             }
 
-            // ✎ D-461: ручне значення замість формули — власне походження й причина (перемагає ApproverEdit/Import).
+            // ✎ D-461: ручне значення замість формули — власне походження й причина (перемагає Import).
             var overrideReason = overrideReasons?.GetValueOrDefault(u.Address);
             records.Add(new CellChangeRecord(
                 now, u.Address, DocumentId: documentId,
@@ -4077,20 +3999,12 @@ public sealed partial class PatchCellsHandler(
 /// ОДНУ задачу на книгу після коміту. Форма серіалізації не змінилася
 /// (<c>{ rowId, columnDefId }</c>), тож <c>DirtyCell</c> у
 /// <c>FormulaRecalculationJob</c> читає її так само, як читав анонімний тип.
-///
-/// ✎ D-442 (борг AN-129): <paramref name="ApproverSheetDefId"/> — аркуш, на якому правку зробив погоджувач
-/// поточного кроку (<c>Origin = ApproverEdit</c>, перевірено під блокуванням аркуша). Лише цей поданий аркуш
-/// каскад має право перерахувати; без позначки (<c>null</c>) — поле в JSON не пишеться, форма та сама.
 /// </remarks>
-/// <param name="ApproverSheetDefId">Аркуш правки погоджувача; <c>null</c> — звичайна правка.</param>
 /// <param name="PeriodKey">L2: період комірки (задача формул одна на документ); <c>null</c> — період тіла задачі.</param>
 /// <param name="TableInstanceId">L2: екземпляр таблиці комірки; <c>null</c> — екземпляр тіла задачі.</param>
 public sealed record RecalculationSeed(
     long RowId,
     int ColumnDefId,
-    [property: System.Text.Json.Serialization.JsonIgnore(
-        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    int? ApproverSheetDefId = null,
     [property: System.Text.Json.Serialization.JsonIgnore(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     int? PeriodKey = null,

@@ -184,9 +184,9 @@ public sealed class WindowsFirstLoginRaceTests(SqlServerFixture sql)
         store.When(s => s.Add(Arg.Any<User>())).Do(ci => real.Add(ci.ArgAt<User>(0)));
         store.When(s => s.ForgetAdded(Arg.Any<User>())).Do(ci => real.ForgetAdded(ci.ArgAt<User>(0)));
         store.When(s => s.RecordAttempt(Arg.Any<LoginAttempt>())).Do(ci => real.RecordAttempt(ci.ArgAt<LoginAttempt>(0)));
-        store.ListAssignmentsAsync(Arg.Any<int>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+        store.ListAssignmentsAsync(Arg.Any<int>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(ci => real.ListAssignmentsAsync(
-                ci.ArgAt<int>(0), ci.ArgAt<IReadOnlyList<string>>(1), ci.ArgAt<DateOnly>(2), ci.ArgAt<CancellationToken>(3)));
+                ci.ArgAt<int>(0), ci.ArgAt<IReadOnlyList<string>>(1), ci.ArgAt<DateTime>(2), ci.ArgAt<CancellationToken>(3)));
         return store;
     }
 
