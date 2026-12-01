@@ -54,13 +54,39 @@ public static class ProjectVisibility
     }
 
     /// <summary>
+    /// ✎ b25: проєкт ВІДОМИЙ за роллю — для керування САМИМ проєктом (активація, архів, пояс, поточний період, маршрути,
+    /// шаблони, режим доступу, клон налаштувань, видалення порожньої чернетки): видимий або, у режимі власника, роль на
+    /// проєкт без заборони. Далі обробник питає право й грант <c>Manage</c>, тож рівень — <c>403</c>, а не <c>404</c>.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Новий проєкт — одразу в режимі власника (AC-35): через <see cref="RequireVisible"/> його творець із грантом
+    /// <c>Manage</c> діставав <c>404</c> на власну активацію. Документів ці дії не відкривають: клон їх не копіює,
+    /// видаляється лише проєкт без документів. Очищення й відкриття періоду — і далі <see cref="IsVisible"/>.
+    /// </remarks>
+    /// <param name="profile">Профіль користувача.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <exception cref="NotFoundException"><c>ECR-PRJ-0404</c> — проєкт невідомий.</exception>
+    public static void RequireKnownByRole(AccessProfile profile, int projectId)
+    {
+        if (!IsKnownByRole(profile, projectId))
+        {
+            throw NotFound(projectId);
+        }
+    }
+
+    private static bool IsKnownByRole(AccessProfile profile, int projectId)
+        => IsVisible(profile, projectId)
+           || (profile.IsOwnerScoped(projectId) && !profile.DeniesProject(projectId) && profile.MayOwnDocumentsIn(projectId));
+
+    /// <summary>
     /// ✎ P-1129-ACCESS (3c): проєкт ВІДОМИЙ користувачеві — для ЧИТАНЬ без чужих документів (календар, шкала версій, поточний
     /// період, шаблони проєкту, винятки з фільтром по документу): видимий (<see cref="IsVisible"/>) або, у режимі власника, роль
     /// на проєкт (<see cref="AccessProfile.MayOwnDocumentsIn"/>) чи діюче надання учасника в документі проєкту.
     /// </summary>
     /// <remarks>
-    /// ⛔ <see cref="IsVisible"/> НЕ розширено: його питають видалення, очищення, клонування проєкту й відкриття періоду — дії
-    /// над документами ВСІХ власників (у режимі власника — лише <c>Document.ViewAll</c>). Legacy: рівно
+    /// ⛔ <see cref="IsVisible"/> НЕ розширено: його питають очищення проєкту й документа та відкриття періоду — дії
+    /// над документами ВСІХ власників (у режимі власника — лише <c>Document.ViewAll</c>). ✎ b25: дії над самим ПРОЄКТОМ —
+    /// <see cref="RequireKnownByRole"/>. Legacy: рівно
     /// <see cref="RequireVisible"/> (роль на проєкт ⇔ видимий; надання тут не питається, без запиту).
     /// </remarks>
     /// <param name="access">Служба доступу (надання учасника).</param>
@@ -88,7 +114,7 @@ public static class ProjectVisibility
             return true;
         }
 
-        return profile.IsOwnerScoped(projectId) && !profile.DeniesProject(projectId) && profile.MayOwnDocumentsIn(projectId)
+        return IsKnownByRole(profile, projectId)
             ? false
             : throw NotFound(projectId);
     }

@@ -619,7 +619,7 @@ public sealed partial class PatchCellsHandler(
         // (409 `ECR-ROW-0409` із кодом таблиці й RowMode, період екземпляра, версії).
         await DocumentVisibility
             .RequireTableVisibleAsync(
-                access, profile, instance.DocumentId, instance.TableInstanceId, instance.TableDefId, instance.PeriodKey, ct)
+                access, profile, instance, ct)
             .ConfigureAwait(false);
         EnsurePeriodMatches(request, instance);
 

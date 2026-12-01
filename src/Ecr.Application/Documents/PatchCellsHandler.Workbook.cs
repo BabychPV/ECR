@@ -133,8 +133,7 @@ public sealed partial class PatchCellsHandler
             await BlamedAsync(request.TableInstanceId, async () =>
             {
                 await DocumentVisibility.RequireTableVisibleAsync(
-                    access, profile, instance.DocumentId, instance.TableInstanceId, instance.TableDefId,
-                    instance.PeriodKey, ct).ConfigureAwait(false);
+                    access, profile, instance, ct).ConfigureAwait(false);
                 return true;
             }).ConfigureAwait(false);
         }

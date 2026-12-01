@@ -864,7 +864,7 @@ public sealed class ActivateProjectHandler(
         // й неіснуючий (`ProjectVisibility`). Доти існування перевірялося ДО
         // гранта, і різниця 404/403 розповідала, які id проєктів існують.
         // `403` нижче — лише для ВИДИМОГО проєкту, якому бракує рівня.
-        ProjectVisibility.RequireVisible(profile, projectId);
+        ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
             ?? throw ProjectVisibility.NotFound(projectId);
@@ -1089,7 +1089,7 @@ public sealed class ArchiveProjectHandler(
             .ConfigureAwait(false);
 
         // ⛔ S17: невидимий проєкт — як неіснуючий (див. `ActivateProjectHandler`).
-        ProjectVisibility.RequireVisible(profile, projectId);
+        ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
             ?? throw ProjectVisibility.NotFound(projectId);
@@ -1258,7 +1258,7 @@ public sealed class ChangeProjectTimeZoneHandler(
             .ConfigureAwait(false);
 
         // ⛔ S17: невидимий проєкт — як неіснуючий (див. `ActivateProjectHandler`).
-        ProjectVisibility.RequireVisible(profile, projectId);
+        ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
             ?? throw ProjectVisibility.NotFound(projectId);

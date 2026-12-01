@@ -276,6 +276,27 @@ public static class DocumentVisibility
         }
     }
 
+    /// <summary>
+    /// ✎ b25: те саме для ВЖЕ РОЗВ'ЯЗАНОГО екземпляра: його проєкт і власник документа відомі з того ж читання, тож
+    /// профіль, чиї рольові гранти в документі діють і нижче проєкту не звужені, не платить запитом меж (PATCH).
+    /// </summary>
+    /// <param name="access">Служба доступу.</param>
+    /// <param name="profile">Профіль користувача (видимість документа викликач уже перевірив).</param>
+    /// <param name="instance">Екземпляр таблиці.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <exception cref="NotFoundException"><c>ECR-DOC-0404</c> — таблиця схована від читача.</exception>
+    public static Task RequireTableVisibleAsync(
+        IAccessDecisionService access, AccessProfile profile, TableInstanceRef instance, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+
+        return instance.ProjectId is { } projectId
+               && !DocumentSheetVisibility.HasRestrictionsIn(profile, projectId, instance.DocumentOwnerUserId)
+            ? Task.CompletedTask
+            : RequireTableVisibleAsync(
+                access, profile, instance.DocumentId, instance.TableInstanceId, instance.TableDefId, instance.PeriodKey, ct);
+    }
+
     /// <summary>Відповідь «аркуша немає в складі документа» — однакова для відсутнього й схованого.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="sheetDefId">Аркуш.</param>

@@ -38,7 +38,7 @@ public sealed class GetApprovalRouteHandler(
 
         // ⛔ S17: невидимий проєкт — `404 ECR-PRJ-0404`, як неіснуючий, і ДО
         // перевірок права/рівня: інакше відмова розповідала б про чужий проєкт.
-        Projects.ProjectVisibility.RequireVisible(profile, projectId);
+        Projects.ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         // ⛔ ФВ-6.14: право — у ЦЬОМУ проєкті.
         PermissionCheck.RequireIn(profile, Permission, projectId);
@@ -106,7 +106,7 @@ public sealed class ReplaceApprovalRouteHandler(
                                             .ConfigureAwait(false);
 
         // ⛔ S17: невидимий проєкт — як неіснуючий (див. `GetApprovalRouteHandler`).
-        Projects.ProjectVisibility.RequireVisible(profile, projectId);
+        Projects.ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         // ⛔ ФВ-6.14: право — у ЦЬОМУ проєкті.
         PermissionCheck.RequireIn(profile, Permission, projectId);

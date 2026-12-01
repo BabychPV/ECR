@@ -42,9 +42,98 @@ public static class DocumentSheetVisibility
                && (profile.HasDocumentParticipations
                    // ✎ P-1129-ACCESS: у проєкті режиму власника межі залежать від власника документа — без обмежень не буває.
                    || profile.OwnerScopedProjectIds.Count > 0
-                   || AnyBelowProject(profile.Denies) || AnyBelowProject(profile.Grants.Keys)
-                   || profile.Scoped.Values.Any(s => s.Narrowed.Count > 0
-                                                    || AnyBelowProject(s.Denies) || AnyBelowProject(s.Grants.Keys)));
+                   || HasRoleRestrictions(profile));
+    }
+
+    /// <summary>
+    /// ✎ b25: <see cref="HasRestrictions"/> для ДОКУМЕНТА, чиї проєкт і власник уже відомі (без бази): режим власника
+    /// звужує лише там, де рольові гранти в цьому документі не діють (<see cref="AccessProfile.RoleGrantsApplyIn"/>).
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Гарячий шлях PATCH: за ознакою профілю кожен запис у кожному проєкті платив зайвим читанням меж, щойно в базі
+    /// з'являвся один проєкт режиму власника (<c>PatchCellsQueryCountTests</c>).
+    /// </remarks>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="ownerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — звуження).</param>
+    public static bool HasRestrictionsIn(AccessProfile profile, int projectId, int? ownerUserId)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        return !profile.IsIntegrationWriter
+               && (profile.HasDocumentParticipations
+                   || !profile.RoleGrantsApplyIn(projectId, ownerUserId)
+                   || HasRoleRestrictions(profile));
+    }
+
+    /// <summary>Обмеження нижче проєкту від самих ролей (без режиму власника й надань).</summary>
+    private static bool HasRoleRestrictions(AccessProfile profile)
+        => AnyBelowProject(profile.Denies) || AnyBelowProject(profile.Grants.Keys)
+           || profile.Scoped.Values.Any(s => s.Narrowed.Count > 0
+                                            || AnyBelowProject(s.Denies) || AnyBelowProject(s.Grants.Keys));
+
+    /// <summary>
+    /// ✎ b25: межі читача, які справді ЗВУЖУЮТЬ цей документ; <c>null</c> — документ (період) видно цілком, і стан, що
+    /// рахується по всьому документу (свіжість результатів, рядки без категорії), віддається.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ <see cref="HasRestrictions"/> — ознака ПРОФІЛЮ («межі треба порахувати»), не документа: досить одного проєкту
+    /// режиму власника, і вона істинна для всіх, зокрема для власника у своєму документі, читача Legacy й адміністратора.
+    /// Хто за нею ХОВАВ стан, ховав «результат застарів» від усіх. Обмеження самих ролей — як і раніше, звуження без меж.
+    /// </remarks>
+    /// <param name="access">Служба доступу.</param>
+    /// <param name="profile">Профіль читача.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період; недійсний — межі без періоду.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <param name="values">
+    /// Шлях показує значення входів розрахунку, а вони бувають і з інших документів: у режимі власника — лише тому, хто
+    /// бачить усі документи проєкту.
+    /// </param>
+    public static async Task<DocumentReadScope?> RestrictingScopeAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, CancellationToken ct,
+        bool values = false)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+
+        if (!HasRestrictions(profile))
+        {
+            return null;
+        }
+
+        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var key = new PeriodKey(periodKey);
+        if (key.IsValid)
+        {
+            scope = scope.InPeriod(key);
+        }
+
+        return Restricts(profile, scope) || (values && !profile.SeesDocumentsOf(scope.ProjectId)) ? scope : null;
+    }
+
+    /// <summary>Чи звужено читача в документі (період) — <see cref="RestrictingScopeAsync"/> без самих меж: обмеження ролей видно без бази.</summary>
+    /// <param name="access">Служба доступу.</param>
+    /// <param name="profile">Профіль читача.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період; недійсний — межі без періоду.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <param name="values">Шлях показує значення входів розрахунку (<see cref="RestrictingScopeAsync"/>).</param>
+    public static async Task<bool> IsRestrictedInAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, CancellationToken ct,
+        bool values = false)
+        => HasRestrictions(profile)
+           && (HasRoleRestrictions(profile)
+               || await RestrictingScopeAsync(access, profile, documentId, periodKey, ct, values).ConfigureAwait(false) is not null);
+
+    /// <summary>Чи звужують межі читача документ (період) — правило <see cref="RestrictingScopeAsync"/> для готових меж.</summary>
+    /// <param name="profile">Профіль читача.</param>
+    /// <param name="scope">Межі читання документа в періоді.</param>
+    public static bool Restricts(AccessProfile profile, DocumentReadScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+
+        return HasRestrictions(profile)
+               && (HasRoleRestrictions(profile) || scope.HasParticipation || IsProjectNarrowed(scope));
     }
 
     private static bool AnyBelowProject(IEnumerable<string> keys)

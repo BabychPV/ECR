@@ -313,7 +313,8 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
                             ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, t.PeriodKey) END AS TemplateVersionId,
                        t.PeriodKey, t.SheetCopyId,
                        -- ✎ C-1: архівний період стану помилок формул не має (затверджений аркуш помилок не тримає).
-                       CAST(0 AS bit) AS HasFormulaErrors
+                       CAST(0 AS bit) AS HasFormulaErrors,
+                       d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId
                 FROM arc.TableInstance t
                 JOIN doc.Document d ON d.Id = t.DocumentId
                 WHERE t.DocumentId = {documentId} AND t.PeriodKey = {periodKey.Value}

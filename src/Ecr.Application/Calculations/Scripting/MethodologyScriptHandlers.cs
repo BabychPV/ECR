@@ -391,7 +391,9 @@ public sealed class PreviewMethodologyScriptHandler(
             .ConfigureAwait(false);
 
         // ⛔ Перегляд показує значення входів рядків: читач із вужчим доступом до колонок їх бачити не може.
-        if (DocumentSheetVisibility.HasRestrictions(profile))
+        if (await DocumentSheetVisibility
+                .IsRestrictedInAsync(access, profile, request.DocumentId, request.PeriodKey, ct, values: true)
+                .ConfigureAwait(false))
         {
             throw new AccessDeniedException(
                 "ECR-AUTH-0403",
@@ -528,7 +530,9 @@ public sealed class ParityMethodologyScriptHandler(
             .ConfigureAwait(false);
 
         // ⛔ Розбіжності показують значення входів рядків: читач із вужчим доступом до колонок їх бачити не може.
-        if (DocumentSheetVisibility.HasRestrictions(profile))
+        if (await DocumentSheetVisibility
+                .IsRestrictedInAsync(access, profile, request.DocumentId, request.PeriodKey, ct, values: true)
+                .ConfigureAwait(false))
         {
             throw new AccessDeniedException(
                 "ECR-AUTH-0403",

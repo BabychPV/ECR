@@ -52,7 +52,7 @@ public sealed class SetCurrentPeriodHandler(
         // ⛔ S17: невидимий проєкт — та сама відповідь, що й неіснуючий
         // (`ECR-PRJ-0404`, `ProjectVisibility`). Доти існування перевірялося
         // ДО гранта, і різниця 404/403 розповідала, які id проєктів існують.
-        Projects.ProjectVisibility.RequireVisible(profile, projectId);
+        Projects.ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
                       ?? throw Projects.ProjectVisibility.NotFound(projectId);

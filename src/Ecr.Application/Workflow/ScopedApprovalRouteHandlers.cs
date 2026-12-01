@@ -221,7 +221,7 @@ public static class ApprovalRouteScopeAccess
             .ConfigureAwait(false);
 
         // ⛔ S17: невидимий проєкт — `404 ECR-PRJ-0404`, як неіснуючий, і ДО права в проєкті й гранта.
-        Projects.ProjectVisibility.RequireVisible(profile, projectId);
+        Projects.ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         // ⛔ ФВ-6.14: право — у ЦЬОМУ проєкті.
         PermissionCheck.RequireIn(profile, permission, projectId);

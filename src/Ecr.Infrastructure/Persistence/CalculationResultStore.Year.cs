@@ -245,7 +245,8 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                    CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, x.PeriodKey)
                         ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, x.PeriodKey) END AS TemplateVersionId,
                    x.PeriodKey, x.SheetCopyId,
-                   x.HasFormulaErrors
+                   x.HasFormulaErrors,
+                   d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId
               FROM (SELECT ti.Id AS TableInstanceId, ti.DocumentId, ti.TableDefId, ti.PeriodKey, ti.SheetCopyId,
                            -- ✎ C-1: той самий прапорець, що й у RowStore (EXISTS у calc.FormulaError).
                            CAST(CASE WHEN EXISTS (SELECT 1

@@ -62,7 +62,7 @@ public sealed class CloneProjectHandler(
         // ⛔ S17: невидимий проєкт-джерело — та сама відповідь, що й неіснуючий
         // (`ProjectVisibility`). Доти існування перевірялося ДО гранта, і
         // різниця 404/403 розповідала, які id проєктів існують.
-        ProjectVisibility.RequireVisible(profile, sourceProjectId);
+        ProjectVisibility.RequireKnownByRole(profile, sourceProjectId);
 
         var source = await periods.FindProjectAsync(sourceProjectId, ct).ConfigureAwait(false)
                      ?? throw ProjectVisibility.NotFound(sourceProjectId);

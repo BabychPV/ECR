@@ -128,7 +128,7 @@ public sealed class CalculationYearViewBuilder(
             hostRows = await reader.ReadRowsAsync(keyValues, readableInstances, ct).ConfigureAwait(false);
         }
 
-        var narrowed = DocumentSheetVisibility.HasRestrictions(profile);
+        var narrowed = monthScopes.Values.Any(s => DocumentSheetVisibility.Restricts(profile, s));
         IReadOnlyList<YearResult> results = facts.Results;
         IReadOnlyList<YearResultMonths> resultMonths = facts.ResultMonths;
         IReadOnlySet<int>? visibleRunMonths = null;

@@ -82,7 +82,7 @@ public sealed class CurrentPeriodSettingHandlers(
         var profile = await Security.PermissionCheck
             .RequireInAnyProjectAsync(access, currentUser, ConfigurePermission, ct)
             .ConfigureAwait(false);
-        Projects.ProjectVisibility.RequireVisible(profile, projectId);
+        Projects.ProjectVisibility.RequireKnownByRole(profile, projectId);
         Security.PermissionCheck.RequireIn(profile, ConfigurePermission, projectId);
 
         await set
