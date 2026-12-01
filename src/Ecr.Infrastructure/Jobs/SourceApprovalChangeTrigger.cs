@@ -67,20 +67,15 @@ public sealed partial class SourceApprovalChangeTrigger(
                 return;
             }
 
-            var monthly = await (
-                    from d in db.Documents.AsNoTracking()
-                    where d.Id == documentId
-                    join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                    select p.PeriodKind == PeriodKind.Monthly)
-                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            var (monthly, projectId) = await DocumentFactsAsync(documentId, ct).ConfigureAwait(false);
 
             var verb = change == SourceApprovalChange.Approved ? "approved" : "reopened";
             foreach (var binding in matching)
             {
                 await EnqueueAsync(
                         binding, periodKey / 100, monthly ? periodKey % 100 : null,
-                        string.Create(CultureInfo.InvariantCulture, $"source binding {binding.Id}: {periodKey} {verb}"),
-                        userId, ct, approvedOverride)
+                        string.Create(CultureInfo.InvariantCulture, $"{binding.Describe}: {periodKey} {verb}"),
+                        userId, ct, approvedOverride, projectId)
                     .ConfigureAwait(false);
             }
         }
@@ -114,12 +109,7 @@ public sealed partial class SourceApprovalChangeTrigger(
             return 0;
         }
 
-        var monthly = await (
-                from d in db.Documents.AsNoTracking()
-                where d.Id == documentId
-                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                select p.PeriodKind == PeriodKind.Monthly)
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var (monthly, projectId) = await DocumentFactsAsync(documentId, ct).ConfigureAwait(false);
 
         // ✎ Річне/квартальне джерело з місяцями, які показала оцінка впливу (людина підтверджувала саме їх), — задача на місяць.
         IReadOnlyList<int?> months = monthly
@@ -131,8 +121,8 @@ public sealed partial class SourceApprovalChangeTrigger(
             {
                 await EnqueueAsync(
                         binding, periodKey / 100, month,
-                        string.Create(CultureInfo.InvariantCulture, $"source binding {binding.Id}: {periodKey} approved dependents (admin)"),
-                        approvedOverride.UserId, ct, approvedOverride)
+                        string.Create(CultureInfo.InvariantCulture, $"{binding.Describe}: {periodKey} approved dependents (admin)"),
+                        approvedOverride.UserId, ct, approvedOverride, projectId)
                     .ConfigureAwait(false);
             }
         }
@@ -163,13 +153,20 @@ public sealed partial class SourceApprovalChangeTrigger(
                 .Distinct()
                 .ToListAsync(ct).ConfigureAwait(false);
 
-            var bindingIds = bindings
-                .Where(b => found.Any(f => f.TemplateId == b.SourceTemplateId))
-                .Select(b => b.Id)
-                .Order()
-                .ToList();
+            var sources = bindings.Where(b => found.Any(f => f.TemplateId == b.SourceTemplateId)).ToList();
             var years = found.Select(f => f.PeriodKeyValue / 100).Distinct().Order().ToList();
-            return bindingIds.Count == 0 || years.Count == 0 ? null : new SourceDocumentDeletion(documentId, bindingIds, years);
+            if (sources.Count == 0 || years.Count == 0)
+            {
+                return null;
+            }
+
+            var (_, projectId) = await DocumentFactsAsync(documentId, ct).ConfigureAwait(false);
+            return new SourceDocumentDeletion(
+                documentId,
+                [.. sources.Where(s => s.BindingId is not null).Select(s => s.BindingId!.Value).Order()],
+                years,
+                projectId,
+                [.. sources.Where(s => s.BindingId is null).Select(s => s.SourceTemplateId).Order()]);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -185,7 +182,9 @@ public sealed partial class SourceApprovalChangeTrigger(
         try
         {
             var bindings = (await ActiveBindingsAsync(ct).ConfigureAwait(false))
-                .Where(b => deletion.BindingIds.Contains(b.Id))
+                .Where(b => b.BindingId is { } id
+                    ? deletion.BindingIds.Contains(id)
+                    : deletion.DirectTemplateIds?.Contains(b.SourceTemplateId) == true)
                 .ToList();
             foreach (var binding in bindings)
             {
@@ -193,8 +192,8 @@ public sealed partial class SourceApprovalChangeTrigger(
                 {
                     await EnqueueAsync(
                             binding, year, null,
-                            string.Create(CultureInfo.InvariantCulture, $"source binding {binding.Id}: document deleted"),
-                            userId, ct)
+                            string.Create(CultureInfo.InvariantCulture, $"{binding.Describe}: document deleted"),
+                            userId, ct, sourceProjectId: deletion.ProjectId)
                         .ConfigureAwait(false);
                 }
             }
@@ -205,25 +204,33 @@ public sealed partial class SourceApprovalChangeTrigger(
         }
     }
 
-    /// <summary>Зв'язки в стані <c>ApprovedOnly</c> з бітом перерахунку й читанням з документа.</summary>
-    private async Task<List<ActiveBinding>> ActiveBindingsAsync(CancellationToken ct, bool anyState = false)
-        => [.. (await db.DocumentSourceBindings.AsNoTracking()
-                .Where(b => (anyState || b.SourceState == DocumentSourceState.ApprovedOnly) && b.RecalculateDependents)
-                .Select(b => new { b.Id, b.SourceTemplateId, b.RegistryDefId, b.ReadFromDocument })
-                .ToListAsync(ct).ConfigureAwait(false))
-            .Where(b => overrides?.ReadFromDocument ?? b.ReadFromDocument)
-            .Select(b => new ActiveBinding(b.Id, b.SourceTemplateId, b.RegistryDefId))];
+    /// <summary>
+    /// Джерела в стані <c>ApprovedOnly</c> з бітом перерахунку й читанням з документа. ✎ hse400-direct-ref P2: джерело —
+    /// шаблон (зв'язка B80 до P4 і пряме посилання <c>DOCVALUE</c>, <see cref="SourceLinks"/>).
+    /// </summary>
+    private async Task<List<SourceLink>> ActiveBindingsAsync(CancellationToken ct, bool anyState = false)
+        => [.. (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
+            .Where(l => (anyState || l.State == DocumentSourceState.ApprovedOnly) && l.RecalculateDependents
+                        && l.Reads(overrides?.ReadFromDocument))];
+
+    /// <summary>Чи проєкт документа місячний і сам проєкт (споживачі прямого посилання — лише його).</summary>
+    private async Task<(bool Monthly, int? ProjectId)> DocumentFactsAsync(long documentId, CancellationToken ct)
+    {
+        var facts = await (
+                from d in db.Documents.AsNoTracking()
+                where d.Id == documentId
+                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                select new { Monthly = p.PeriodKind == PeriodKind.Monthly, d.ProjectId })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        return (facts?.Monthly ?? false, facts?.ProjectId);
+    }
 
     private Task<string> EnqueueAsync(
-        ActiveBinding binding, int year, int? month, string reason, int? userId, CancellationToken ct,
-        ApprovedRecalculationOverride? approvedOverride = null)
+        SourceLink binding, int year, int? month, string reason, int? userId, CancellationToken ct,
+        ApprovedRecalculationOverride? approvedOverride = null, int? sourceProjectId = null)
         => jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
-            RegistryImpactRecalculationTarget.ForSourceChange(binding.Id, year, month, includeApproved: approvedOverride is not null),
-            new RegistryImpactRecalculationRequest(
-                binding.RegistryDefId, [], reason, year, binding.Id, month,
-                IncludeApproved: approvedOverride is not null,
-                OverrideUserId: approvedOverride?.UserId,
-                OverrideReason: approvedOverride?.Reason),
+            binding.Target(year, month, includeApproved: approvedOverride is not null, sourceProjectId),
+            binding.Request(reason, year, month, hop: 0, sourceProjectId, approvedOverride),
             ct,
             createdByUserId: userId);
 
@@ -231,6 +238,4 @@ public sealed partial class SourceApprovalChangeTrigger(
         Level = LogLevel.Error,
         Message = "B179: не вдалось поставити перерахунок залежних після дії з документом-джерелом {DocumentId}.")]
     private static partial void LogEnqueueFailed(ILogger logger, long documentId, Exception exception);
-
-    private sealed record ActiveBinding(int Id, int SourceTemplateId, int RegistryDefId);
 }

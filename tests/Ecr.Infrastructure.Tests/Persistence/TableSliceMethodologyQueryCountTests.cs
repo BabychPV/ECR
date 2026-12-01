@@ -310,6 +310,7 @@ public sealed class TableSliceMethodologyQueryCountTests(SqlServerFixture sql)
 
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "rd04",
         UserId = 9,
         SecurityStamp = "s",

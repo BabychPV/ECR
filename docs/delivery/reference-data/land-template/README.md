@@ -123,10 +123,9 @@ Methodologies) PUT-ить `/methodologies/{m}/bindings/{colId}/{output}` для 
 по речовині), `DaysInCalcMonth` (правило 7.7 доведено лише для 3-5), `Land_Measure_OperatingTime` та ін.
 
 Склад газу HSE400 (`Density20`, `Density0`, `Density`, `Vddg`, `Vwdg`, `TotalSulphurContent`, `MercaptanSulphurContent`,
-`FuelLowerHeating`, `H2Smass`) мостить `model-gen/hse400_bridges.py` (LP-10): довідники `LAND_HSE400_STREAM` (текст палива ->
-префікс потоку) і `LAND_HSE400_COMPOSITION` (рік, місяць, потік, показник -> значення; у моделі порожній, значення вантажить
-`tools/land/Import-LandHse400Composition.ps1` з локальної копії прода) і Formula-міст
-`REGFIELD(REGFIND('LAND_HSE400_COMPOSITION', [Period].Year, [Period].Sequence, <потік>, '<показник>'), 'VALUE')`. Колонка-
+`FuelLowerHeating`, `H2Smass`) мостить `model-gen/hse400_bridges.py` (LP-10): словник `LAND_HSE400_STREAM` (текст палива ->
+префікс потоку) і Formula-міст `DOCVALUE('HSE400', <потік>, '<показник>')` - пряме читання документа HSE400 свого проєкту
+(✎ hse400-direct-ref; рік - період, місяць - колонка; довідника складу в моделі немає). Колонка-
 джерело потоку - лише однозначна (`TypeOfFuel` аркуша 9; `Land_TypeFuel` у 10_01/11_01): ключ `argumentBridges.hse400`.
 На T3_00 (C05_05, `ECW_C05_05.cs:73-130`) чотири наявні ручні колонки `Density`, `FuelLowerHeating`,
 `MercaptanSulphurContent`, `H2Smass` перетипуються на місці `Decimal` -> `Formula` з тим самим мостом

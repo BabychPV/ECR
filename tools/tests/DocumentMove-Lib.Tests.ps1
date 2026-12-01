@@ -74,4 +74,37 @@ Describe 'DocumentMove library' {
         if ($text -notmatch '@MvLockTimeout\s+int\s+= 500') { throw 'тайм-аут замків не передано' }
         if ($moveSql -notmatch "ecr:doc-structure:" -or $moveSql -notmatch "ecr:sheet-edit:") { throw 'немає замків продукту (SheetEditGate)' }
     }
+
+    It 'AC-31: Reverse - один документ за виклик, AcceptLoss лише з причиною й числом (відмова ДО підключення)' {
+        $script = Join-Path $root 'tools/document-move/Move-Document.ps1'
+        $common = @{ Server = 'no-such-server-b14'; Database = 'EcrLandB14Reh'; Mode = 'Reverse'; CorrelationId = 'b14move-1'; UserId = 3 }
+        $msg = Get-Rejection { & $script @common -Documents 98, 93 -ReversePreview }
+        if ($msg -notlike '*exactly one document*') { throw "два документи за виклик: $msg" }
+        $msg = Get-Rejection { & $script @common -Documents 98 -AcceptLoss -Reason 'b14: accept the loss' }
+        if ($msg -notlike '*-ExpectedLostChanges*') { throw "AcceptLoss без числа: $msg" }
+        $msg = Get-Rejection { & $script @common -Documents 98 -AcceptLoss -ExpectedLostChanges 2 -Reason 'short' }
+        if ($msg -notlike '*needs -Reason*') { throw "AcceptLoss без причини: $msg" }
+        $msg = Get-Rejection { & $script @common -Documents 98 -ExpectedLostChanges 2 }
+        if ($msg -notlike '*only for -AcceptLoss*') { throw "число без AcceptLoss: $msg" }
+    }
+
+    It 'AC-31: число очікуваних втрат іде в SQL, без нього - NULL' {
+        $reverse = [IO.File]::ReadAllText((Join-Path $root 'tools/document-move/Reverse-Move.sql'))
+        $call = @{ ReverseSql = $reverse; Mode = 'Apply'; DocumentId = 98; CorrelationId = 'b14move-1'; UserId = 3 }
+        $with = New-ReverseScript @call -AcceptLoss -Reason 'b14: accept the loss' -ExpectedLostChanges 2
+        if ($with -notmatch '@RvExpectedLost\s+int\s+= 2;') { throw 'число не передано' }
+        $without = New-ReverseScript @call
+        if ($without -notmatch '@RvExpectedLost\s+int\s+= NULL;') { throw 'без числа має бути NULL' }
+        $viaNull = New-ReverseScript @call -ExpectedLostChanges $null
+        if ($viaNull -notmatch '@RvExpectedLost\s+int\s+= NULL;') { throw 'обгортка передає $null' }
+    }
+
+    It 'AC-28: кожну таблицю, яку Move записує в післяпереносний стан, Reverse звіряє' {
+        $reverse = [IO.File]::ReadAllText((Join-Path $root 'tools/document-move/Reverse-Move.sql'))
+        $recorded = @([regex]::Matches($moveSql.Substring($moveSql.IndexOf('INSERT @MvPost')), "\(N'([a-z]+)\.([A-Za-z]+)', ") | ForEach-Object { , @($_.Groups[1].Value, $_.Groups[2].Value) })
+        if ($recorded.Count -ne 18) { throw "розбір переліку Move: $($recorded.Count)" }
+        foreach ($r in $recorded) {
+            if (-not ($reverse.Contains("(N'$($r[0])_$($r[1])')") -or $reverse.Contains("(N'$($r[0]).$($r[1])', N'"))) { throw "Reverse не звіряє $($r -join '.')" }
+        }
+    }
 }

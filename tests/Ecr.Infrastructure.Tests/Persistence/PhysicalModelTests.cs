@@ -253,7 +253,7 @@ public sealed class PhysicalModelTests(SqlServerFixture sql)
             """);
 
         Assert.Equal(
-            "FormulaDefId,SortOrder|BindingId,ColumnDefId,DependsOnKind,FilterJson,PeriodOffset,RowKey,SourceKind,TableDefId",
+            "FormulaDefId,SortOrder|BindingId,ColumnDefId,DependsOnKind,FilterJson,PeriodOffset,RowKey,SourceKind,SourceTemplateId,TableDefId",
             shape);
     }
 

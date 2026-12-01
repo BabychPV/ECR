@@ -17,6 +17,11 @@ namespace Ecr.Application.Security;
 /// <param name="SimulatedForUserId">Кого симулюють; <c>null</c> — не симуляція.</param>
 /// <param name="SimulatedForUserName">Ім'я того, кого симулюють (V-06): банер «Viewing as …» з номером не читається.</param>
 /// <param name="SimulationSessionId">Сеанс симуляції цього входу; <c>null</c> — не симуляція.</param>
+/// <param name="OwnsDocumentsIn">
+/// ✎ P-1129-ACCESS (10-v2.8): проєкти режиму власника, де користувач бачить лише ВЛАСНІ документи (роль на проєкт є,
+/// <c>Document.ViewAll</c> немає): рівень <c>Project:{id}</c> з <paramref name="Grants"/> діє там на проєктні дії й на
+/// власні документи, але не на чужі. Порожньо — жодного.
+/// </param>
 public sealed record CurrentUserView(
     int UserId,
     string? UserName,
@@ -27,7 +32,8 @@ public sealed record CurrentUserView(
     bool IsSimulation,
     int? SimulatedForUserId,
     string? SimulatedForUserName = null,
-    long? SimulationSessionId = null);
+    long? SimulationSessionId = null,
+    IReadOnlyList<int>? OwnsDocumentsIn = null);
 
 /// <summary>
 /// Компактна проєкція профілю доступу для клієнта.
@@ -71,7 +77,13 @@ public sealed class GetCurrentUserHandler(
             currentUser.UserName,
             currentUser.Language,
             [.. profile.Permissions.OrderBy(p => p, StringComparer.Ordinal)],
-            profile.Grants.ToDictionary(g => g.Key, g => g.Value.ToString(), StringComparer.Ordinal),
+            // ✎ AC-45: адміністратор усього — Manage у кожному проєкті й без гранта; клієнт читає рівень звідси.
+            profile.Grants
+                .Where(g => !profile.AdministeredProjectIds.Any(id => g.Key == $"{ResourceKind.Project}:{id}"))
+                .Select(g => (g.Key, Level: g.Value))
+                .Concat(profile.AdministeredProjectIds.Select(id =>
+                    (Key: $"{ResourceKind.Project}:{id}", Level: profile.LevelFor(ResourceKind.Project, id))))
+                .ToDictionary(g => g.Key, g => g.Level.ToString(), StringComparer.Ordinal),
             [.. profile.Denies.OrderBy(d => d, StringComparer.Ordinal)],
 
             // ⚠ Ознака симуляції йде клієнтові ОБОВ'ЯЗКОВО. Адміністратор,
@@ -80,7 +92,11 @@ public sealed class GetCurrentUserHandler(
             profile.IsSimulation,
             profile.SimulatedForUserId,
             subjectName,
-            profile.IsSimulation ? currentUser.SimulationSessionId : null);
+            profile.IsSimulation ? currentUser.SimulationSessionId : null,
+
+            // ⚠ Рівень проєкту з `Grants` НЕ ховається: з нього клієнт бере проєктні дії (періоди, налаштування) і власні
+            // документи; чужий документ відсікає ця ознака, а рішення — картка документа (`myAccess`) і сервер.
+            [.. profile.OwnerScopedProjectIds.Where(profile.SeesOnlyOwnDocumentsIn).Order()]);
     }
 
     /// <summary>Рівень гранта на проєкт — для швидкої перевірки на клієнті.</summary>

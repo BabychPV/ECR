@@ -52,6 +52,7 @@ public sealed class ListDocumentsRestrictedReaderTests
             .Build();
         var profile = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = plain.CacheKey,
             UserId = plain.UserId,
             SecurityStamp = plain.SecurityStamp,

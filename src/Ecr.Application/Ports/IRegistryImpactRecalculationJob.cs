@@ -50,6 +50,14 @@ public interface IRegistryImpactRecalculationJob : IBackgroundJob;
 /// бере ОБ'ЄДНАННЯ залежних документів усіх довідників, і кожен документ × період ставиться РАЗ (раніше — дві задачі на рік, і
 /// документ, що читає обидва довідники, перераховувався двічі). <c>null</c>/порожньо — лише <paramref name="RegistryDefId"/>.
 /// </param>
+/// <param name="SourceTemplateId">
+/// ✎ hse400-direct-ref P2 (DESIGN §3): шаблон-джерело, документ якого змінився — ключ споживачів у графі (зв'язка й пряме
+/// посилання <c>DOCVALUE</c>). <c>null</c> — старі payload (лише <paramref name="BindingId"/>: шаблон — шаблон зв'язки).
+/// </param>
+/// <param name="SourceProjectId">
+/// ✎ hse400-direct-ref P2 (P-1130-HSE400-PROJ): проєкт документа-джерела — ребра лише прямого посилання будять споживачів
+/// лише цього проєкту; <c>null</c> — усі проєкти (зміна налаштувань джерела, старі payload).
+/// </param>
 public sealed record RegistryImpactRecalculationRequest(
     int RegistryDefId,
     IReadOnlyList<long> DocumentIds,
@@ -61,7 +69,9 @@ public sealed record RegistryImpactRecalculationRequest(
     bool IncludeApproved = false,
     int? OverrideUserId = null,
     string? OverrideReason = null,
-    IReadOnlyList<int>? AlsoRegistryDefIds = null)
+    IReadOnlyList<int>? AlsoRegistryDefIds = null,
+    int? SourceTemplateId = null,
+    int? SourceProjectId = null)
 {
     /// <summary>✎ SGF-flaring AC-3: усі довідники постановки — <see cref="RegistryDefId"/> і <see cref="AlsoRegistryDefIds"/>, без дублів.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -77,9 +87,12 @@ public sealed record RegistryImpactRecalculationRequest(
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsSourceChange => Year is > 0;
 
-    /// <summary>B179 L2: змінився документ-джерело зв'язки <see cref="BindingId"/> (споживачі — з графа).</summary>
+    /// <summary>
+    /// B179 L2: змінився документ-джерело зв'язки <see cref="BindingId"/> (споживачі — з графа). ✎ hse400-direct-ref P2: або
+    /// шаблону-джерела <see cref="SourceTemplateId"/> (пряме посилання, зв'язки може не бути).
+    /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsSourceDocumentChange => IsSourceChange && BindingId is > 0;
+    public bool IsSourceDocumentChange => IsSourceChange && (BindingId is > 0 || SourceTemplateId is > 0);
 
     /// <summary>Розбирає завдання черги: типізоване або JSON.</summary>
     /// <param name="payload">Завдання.</param>
@@ -101,8 +114,10 @@ public sealed record RegistryImpactRecalculationRequest(
 
     // ⛔ Порожній перелік — не «усі зачеплені»: задача без адресатів мовчки не робила б нічого. Виняток — зміна
     // документа-джерела (HSE400 3b): там адресатів визначає рік, а не перелік.
+    // ✎ hse400-direct-ref P2: зміна документа-джерела прямого посилання довідника не має (RegistryDefId = 0).
     private static RegistryImpactRecalculationRequest Validate(RegistryImpactRecalculationRequest request)
-        => request.RegistryDefId > 0 && (request.DocumentIds is { Count: > 0 } || request.IsSourceChange)
+        => (request.RegistryDefId > 0 || request.IsSourceDocumentChange)
+           && (request.DocumentIds is { Count: > 0 } || request.IsSourceChange)
             ? request
             : throw new InvalidOperationException(
                 "Завдання перерахунку зачеплених не називає довідника чи документів: рахувати нічого.");
@@ -178,4 +193,24 @@ public static class RegistryImpactRecalculationTarget
             : string.Create(CultureInfo.InvariantCulture, $"source-change-b{bindingId}-y{year}");
         return includeApproved ? key + "-approved" : key;
     }
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P2: ціль прямого посилання <c>DOCVALUE</c> — «шаблон-джерело × рік × місяць × проєкт документа».
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Коротка форма (<c>src-…</c>, <c>-appr</c>): у Quartz ціль лежить у <c>itg.JobProgress.JobId nvarchar(100)</c> разом із
+    /// типом задачі й guid — довга форма з проєктом не вміщалась (500).
+    /// </remarks>
+    /// <param name="sourceTemplateId">Шаблон-джерело.</param>
+    /// <param name="year">Рік.</param>
+    /// <param name="month">Місяць; <c>null</c> — увесь рік.</param>
+    /// <param name="sourceProjectId">Проєкт документа-джерела; <c>null</c> — усі.</param>
+    /// <param name="includeApproved">Перекриття адміністратора («й затверджені»).</param>
+    /// <returns>Ключ цілі.</returns>
+    public static string ForDirectSourceChange(
+        int sourceTemplateId, int year, int? month, int? sourceProjectId, bool includeApproved = false)
+        => string.Create(CultureInfo.InvariantCulture, $"src-t{sourceTemplateId}-y{year}")
+           + (month is { } m ? string.Create(CultureInfo.InvariantCulture, $"-m{m}") : string.Empty)
+           + (sourceProjectId is { } p ? string.Create(CultureInfo.InvariantCulture, $"-p{p}") : string.Empty)
+           + (includeApproved ? "-appr" : string.Empty);
 }

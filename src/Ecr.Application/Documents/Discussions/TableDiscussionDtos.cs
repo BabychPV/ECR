@@ -66,10 +66,14 @@ public sealed record TableDiscussionPageDto(
 /// Опитування порівнює її з попередньою і перечитує сторінку лише тоді, коли вона змінилась.
 /// </param>
 /// <param name="SheetCopyId">TC02: чат копії аркуша (<c>doc.DocumentSheet.Id</c> копії); <c>null</c> — чат оригінала.</param>
-/// <param name="Key">TC02: ключ рядка — «КОД» для оригінала, «КОД#sheetCopyId» для копії (як <c>sheetStates</c> у <c>GET documents/{id}/tables</c>).</param>
+/// <param name="Key">
+/// TC02: ключ рядка — «КОД» для оригінала, «КОД#sheetCopyId» для копії (як <c>sheetStates</c> у <c>GET documents/{id}/tables</c>).
+/// ✎ P-1129-ACCESS (порція 6): код, що є в кількох аркушах, — «КОД@АРКУШ» («КОД@АРКУШ#sheetCopyId»).
+/// </param>
+/// <param name="SheetCode">✎ Порція 6: аркуш — лише для неоднозначного коду таблиці; інакше <c>null</c>.</param>
 public sealed record TableDiscussionSummaryItemDto(
     string TableCode, int Total, int Unread, DateTime? LastAt, long LastMessageId, bool MentionedMe, long Revision,
-    long? SheetCopyId, string Key);
+    long? SheetCopyId, string Key, string? SheetCode = null);
 
 /// <summary>Підсумок чатів усіх таблиць документа, які бачить користувач; таблиці без розмов — відсутні.</summary>
 /// <param name="Items">Таблиці з хоча б одним повідомленням.</param>
@@ -112,9 +116,10 @@ public sealed record TableDiscussionMentionCandidateDto(int UserId, string Name)
 /// <param name="Snippet">Початок тексту (до 160 символів).</param>
 /// <param name="CreatedAt">Коли написано (UTC).</param>
 /// <param name="SheetCopyId">TC02: згадка в чаті копії аркуша (<c>doc.DocumentSheet.Id</c> копії); <c>null</c> — в чаті оригінала.</param>
+/// <param name="SheetCode">✎ Порція 6: аркуш таблиці — посилання веде саме на неї.</param>
 public sealed record TableDiscussionMentionTaskDto(
     long MessageId, long DocumentId, string TableCode, int PeriodKey, int AuthorUserId, string AuthorName,
-    string Snippet, DateTime CreatedAt, long? SheetCopyId = null);
+    string Snippet, DateTime CreatedAt, long? SheetCopyId = null, string? SheetCode = null);
 
 /// <summary>Непрочитані згадки поточного користувача, найновіші першими.</summary>
 /// <param name="Items">Згадки в таблицях, які користувач досі бачить.</param>

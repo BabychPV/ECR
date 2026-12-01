@@ -313,14 +313,16 @@ public sealed class DocumentSheetCopyHandler(
 
         // Чужий документ = неіснуючий: 403 сам по собі видав би, що такий документ є.
         var document = await documents.FindAsync(documentId, new PeriodKeyFilter(null), ct).ConfigureAwait(false);
-        if (document is null || profile.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Read)
+        // ✎ P-1129-ACCESS (3b, AC-14): рівень ролі — за правилом власника (режим власника: лише власний документ або
+        // ViewAll; Legacy — рівень проєкту, як було).
+        if (document is null || profile.ProjectLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Read)
         {
             throw DocumentNotFound(documentId);
         }
 
         // ⛔ ФВ-6.14: право — у проєкті ЦЬОГО документа, і грант запису в нього.
         PermissionCheck.RequireIn(profile, Permission, document.ProjectId);
-        if (profile.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Write)
+        if (profile.ProjectLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
                 "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {document.ProjectId}.",

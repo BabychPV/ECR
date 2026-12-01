@@ -97,6 +97,7 @@ vi.mock('@/features/expressions/api', async (importOriginal) => {
       formulas: [],
       arguments: [],
       headers: [],
+      sources: [],
     }),
     validateExpression: (...args: Parameters<typeof actual.validateExpression>) =>
       validateMock(...args) as ReturnType<typeof actual.validateExpression>,

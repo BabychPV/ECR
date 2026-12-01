@@ -31,8 +31,12 @@ Describe 'HSE401 v14 year length' {
         # окремого списку formulas у TableDto НЕМАЄ - звіряємо зі знімком контракту.
         $snap = [IO.File]::ReadAllText((Join-Path $root 'contracts/openapi.snapshot.json')) | ConvertFrom-Json
         $schemas = $snap.components.schemas
-        if (-not $schemas.ColumnDto.properties.PSObject.Properties['expression']) { throw 'ColumnDto без expression - форма змінилась' }
-        if ($schemas.TableDto.properties.PSObject.Properties['formulas']) { throw 'TableDto отримав formulas - перегляньте Get-HseTemplateDiff' }
+        # ✎ v2 AC-9 (репетиція 30.11): структура версії = TemplateStructureDto → TemplateColumnDto.formulaExpression (не
+        # ColumnDto.expression — за ним різниця Formula на живій відповіді не бачилась). Мутація: читати лише expression —
+        # червоний цей тест (колонки нижче мають лише formulaExpression).
+        $structRef = [string]$snap.paths.'/api/v1/template-versions/{id}/structure'.get.responses.'200'.content.'application/json'.schema.'$ref'
+        if ($structRef -notlike '*TemplateStructureDto') { throw "структура версії не TemplateStructureDto: $structRef" }
+        if (-not $schemas.TemplateColumnDto.properties.PSObject.Properties['formulaExpression']) { throw 'TemplateColumnDto без formulaExpression - форма змінилась' }
 
         $rate = @($model | Where-Object { $_.Code -eq 'H_RATE' })[0]
         $i = 0
@@ -40,15 +44,38 @@ Describe 'HSE401 v14 year length' {
                 $i++
                 $expr = if ($_.Code -eq 'H_RATE') { '[H_LIMIT_T] / IF([H_BASIS] = NULL, [Period].Days, [H_BASIS])' } elseif ($_.Expr) { $_.Expr } else { $null }
                 [pscustomobject]@{ id = $i; code = $_.Code; ordinal = $i; dataType = [string]$_.Type; displayFormat = $_.DisplayFormat
-                    expression = $expr; headerL10n = [pscustomobject]@{ en = $_.En; ru = $_.Ru }; isHidden = $false }
+                    formulaExpression = $expr; headerL10n = [pscustomobject]@{ en = $_.En; ru = $_.Ru }; isHidden = $false }
             })
         $diff = @(Get-HseTemplateDiff -LiveColumns $live -ModelColumns $model)
         $formula = @($diff | Where-Object { $_.Kind -eq 'Formula' })
         if ($formula.Count -ne 1 -or $formula[0].Code -ne 'H_RATE' -or $formula[0].To -ne $rate.Expr) { throw "diff Formula: $($diff | Out-String)" }
 
-        foreach ($c in $live) { if ($c.code -eq 'H_RATE') { $c.expression = $rate.Expr } }
+        foreach ($c in $live) { if ($c.code -eq 'H_RATE') { $c.formulaExpression = $rate.Expr } }
         if (@(Get-HseTemplateDiff -LiveColumns $live -ModelColumns $model | Where-Object { $_.Kind -eq 'Formula' }).Count) { throw 'v14 вже опубліковано - Formula diff має бути порожнім' }
     }
+    It 'v2 AC-8: опублікована версія з погодженням (v13 SubmitApprove) дає різницю WorkflowMode -> None, None - порожньо' {
+        # Мутація (локально, 30.11): Get-HseWorkflowDiff завжди @() - червоний цей тест.
+        $d = @(Get-HseWorkflowDiff -PublishedMode 'SubmitApprove')
+        if ($d.Count -ne 1 -or $d[0].Kind -ne 'WorkflowMode' -or $d[0].To -ne 'None') { throw "SubmitApprove: $($d | Out-String)" }
+        if (@(Get-HseWorkflowDiff -PublishedMode '').Count -ne 1) { throw 'невідомий режим має теж давати різницю' }
+        if (@(Get-HseWorkflowDiff -PublishedMode 'None').Count -ne 0) { throw 'None - різниці немає (повтор no-op)' }
+        if ($src -notmatch 'workflow-mode" @\{ workflowMode = ''None'' \}') { throw 'оновлювач не ставить workflow-mode None у чернетці' }
+        if ($src.IndexOf('workflow-mode') -gt $src.IndexOf('/publish"')) { throw 'режим має ставитись ДО publish' }
+    }
+
+    It 'v2 AC-12: будівник не відтворює HSE401_2026 на live і коли документ HSE401 уже є в LANDUI2026' {
+        # Мутація (локально, 30.11): Get-Hse401ProjectCreateRefusal завжди $null - червоний цей тест.
+        $b = [IO.File]::ReadAllText((Join-Path $root 'tools/hse401/Build-Hse401Template.ps1'), [Text.Encoding]::UTF8)
+        $s = $b.IndexOf('function Get-Hse401ProjectCreateRefusal'); $e = $b.IndexOf('# B140:', $s)
+        . ([scriptblock]::Create($b.Substring($s, $e - $s)))
+        if (-not (Get-Hse401ProjectCreateRefusal -Target 'Live' -LandDocumentId $null)) { throw 'Live: має відмовити' }
+        if (-not (Get-Hse401ProjectCreateRefusal -Target 'Scratch' -LandDocumentId 93)) { throw 'документ у LANDUI2026: має відмовити' }
+        if (Get-Hse401ProjectCreateRefusal -Target 'Scratch' -LandDocumentId $null) { throw 'scratch без документа в LANDUI2026: створення дозволене' }
+        $create = $b.IndexOf("POST '/api/v1/projects' @{ code = 'HSE401_2026'")
+        $guard = $b.IndexOf('Get-Hse401ProjectCreateRefusal -Target $Target')
+        if ($guard -lt 0 -or $guard -gt $create) { throw 'перевірка має стояти перед POST /projects HSE401_2026' }
+    }
+
     It 'оновлювач переносить лише документ HSE401 і бере проєкт з -ProjectCode' {
         if ($src -notmatch '\[string\]\$ProjectCode') { throw 'немає параметра -ProjectCode' }
         if ($src -notmatch "Find-Hse401Document -ProjectCode \`$ProjectCode") { throw 'Find-Hse401Document без -ProjectCode' }

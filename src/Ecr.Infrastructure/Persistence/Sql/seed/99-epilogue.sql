@@ -380,7 +380,9 @@ USING (
         (N'Integration.Manage'), (N'System.ManageNotifications'), (N'System.RunJob'),
         (N'Report.ViewCampaign'), (N'Calculation.Publish'),
         -- ✎ 2026-10-12 (рішення людини, квіз 12.10, №1; D-388 доповнено): ще два, у ТІЙ САМІЙ секції.
-        (N'Period.Reopen'), (N'Document.ChangeKey')
+        (N'Period.Reopen'), (N'Document.ChangeKey'),
+        -- ✎ P-1130-ADMIN-ALL (людина 30.11: «Адміністратор має права на все!!»): адміністратор документів (режим власника).
+        (N'Document.AdministerAll')
     ) AS m (Code)
     JOIN sec.Permission AS p ON p.Code = m.Code
     CROSS JOIN sec.Role AS r

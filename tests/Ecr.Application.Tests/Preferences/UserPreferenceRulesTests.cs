@@ -14,6 +14,7 @@ public sealed class UserPreferenceRulesTests
     [Theory]
     [InlineData("theme")]
     [InlineData("density")]
+    [InlineData("textSize")]
     [InlineData("language")]
     [InlineData("navbarCollapsed")]
     [InlineData("grid.columnWidths.42")]

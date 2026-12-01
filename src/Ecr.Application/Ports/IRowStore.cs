@@ -354,9 +354,11 @@ public interface IRowStore
 /// ✎ C-1: в екземплярі є рядки <c>calc.FormulaError</c> (EXISTS у тому самому запиті екземплярів); <c>false</c> — читати
 /// стан не треба.
 /// </param>
+/// <param name="ProjectId">✎ b25: проєкт документа — з того ж читання (<see cref="IRowStore.ResolveTableInstancesAsync"/>); <c>null</c> — не читався.</param>
+/// <param name="DocumentOwnerUserId">✎ b25: власник документа, так само.</param>
 public sealed record TableInstanceRef(
     long TableInstanceId, long DocumentId, int TableDefId, int TemplateVersionId, int PeriodKey, long? SheetCopyId = null,
-    bool HasFormulaErrors = false);
+    bool HasFormulaErrors = false, int? ProjectId = null, int? DocumentOwnerUserId = null);
 
 /// <summary>Живий рядок екземпляра для видалення (D3).</summary>
 /// <param name="Id"><c>TableRow.Id</c>.</param>

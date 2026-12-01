@@ -70,7 +70,7 @@ public sealed partial class PatchCellsHandler(
 
     // ⛔ D-425: фільтр активності рядків методології («лише Running» для Land). Gate обов'язкових входів не
     // вимагає входів від рядків, яких прогін не рахує. `null` — фільтра немає (прямий конструктор у тестах).
-    IRowActivityFilterSource? rowActivity = null,
+    IRowExclusion? rowExclusion = null,
 
     // ⛔ PA2-S-02: ключ рядка дозволу (роль RowKey) людина не править; `null` (прямий конструктор у тестах) - без цієї перевірки.
     IPermitBindingStore? permitBindings = null,
@@ -224,7 +224,8 @@ public sealed partial class PatchCellsHandler(
                 context.Instance.DocumentId, [context.Table.SheetDefId], request.PeriodKey, ct,
                 context.ColumnPeriods, context.InstancePeriodGoverns, context.AnnualPeriods,
                 includesOriginal: context.Instance.SheetCopyId is null,
-                sheetCopyIds: context.Instance.SheetCopyId is { } copy ? [copy] : null)
+                sheetCopyIds: context.Instance.SheetCopyId is { } copy ? [copy] : null,
+                profile: context.Profile)
             .ConfigureAwait(false);
 
         // ⚠ `BE-05`: ідентифікатор поставленої задачі їде клієнтові у відповіді.
@@ -618,7 +619,7 @@ public sealed partial class PatchCellsHandler(
         // (409 `ECR-ROW-0409` із кодом таблиці й RowMode, період екземпляра, версії).
         await DocumentVisibility
             .RequireTableVisibleAsync(
-                access, profile, instance.DocumentId, instance.TableInstanceId, instance.TableDefId, instance.PeriodKey, ct)
+                access, profile, instance, ct)
             .ConfigureAwait(false);
         EnsurePeriodMatches(request, instance);
 
@@ -1790,42 +1791,56 @@ public sealed partial class PatchCellsHandler(
             .GetMethodologyIdsBoundToTableAsync(context.Instance.TableDefId, ct)
             .ConfigureAwait(false);
 
-        if (methodologyIds.Count == 0)
+        // ✎ R3 F2 (AC-6/AC-5): правило таблиці з обов'язковим статусом — відповідь PATCH несе позначку «Required» статусу
+        // рядка з даними одразу (без Refresh); подання блокує, збереження — ні.
+        var statusRule = rowExclusion is null
+            ? null
+            : await rowExclusion.TableRuleAsync(context.Instance.TemplateVersionId, context.Instance.TableDefId, ct).ConfigureAwait(false)
+                is { StatusRequired: true } required ? required : null;
+
+        if (methodologyIds.Count == 0 && statusRule is null)
         {
             return messages;
         }
 
-        var bounds = await periods
-            .FindPeriodBoundsAsync(context.Instance.DocumentId, context.PeriodKey.Value, ct)
-            .ConfigureAwait(false);
-
-        if (bounds is null)
-        {
-            return messages;
-        }
+        var bounds = methodologyIds.Count == 0
+            ? null
+            : await periods
+                .FindPeriodBoundsAsync(context.Instance.DocumentId, context.PeriodKey.Value, ct)
+                .ConfigureAwait(false);
 
         // ⚡ Усі прив'язані методології — пакетом (≤ 4 звернення на запис), а не 3-5 звернень на КОЖНУ методологію
         // (Land, T3_00: 15 із ~36 звернень одного PATCH). Вибір версії й порядок — ті самі.
-        var applicable = await ResolveApplicableAsync(
-                methodologyIds, bounds.PeriodEnd, context.Instance.TemplateVersionId, context.Instance.TableDefId, ct)
-            .ConfigureAwait(false);
+        var applicable = bounds is null
+            ? []
+            : await ResolveApplicableAsync(
+                    methodologyIds, bounds.PeriodEnd, context.Instance.TemplateVersionId, context.Instance.TableDefId, ct)
+                .ConfigureAwait(false);
 
-        if (applicable.Count == 0)
+        if (applicable.Count == 0 && statusRule is null)
         {
             return messages;
         }
 
-        var addresses = RequiredInputAddresses(context, changes, applicable);
+        var dataColumns = statusRule is null ? [] : RowStatusRequirement.DataColumns(context.Table, statusRule.StatusColumnDefId);
+        List<int> neededColumnIds =
+        [
+            .. RequiredInputColumnIds(applicable)
+                .Concat(statusRule is null ? [] : [statusRule.StatusColumnDefId, .. dataColumns])
+                .Distinct(),
+        ];
+        var addresses = RequiredInputAddresses(context, changes, neededColumnIds);
 
         // ✎ Q-17: таблиця «місяці в колонках» у не-власному періоді — базовий стан ЛОГІЧНИЙ (як у сітці); адреси
         // власників читаються тим самим пакетним запитом. Маршрутизація вимкнена — план null, читання як було.
         var ownerPlan = await PlanOwnerBaselineAsync(
-                [(context, changes, RequiredInputColumnIds(applicable))], ct)
+                [(context, changes, neededColumnIds)], ct)
             .ConfigureAwait(false);
 
         var baseline = await ReadRequiredInputBaselineAsync(addresses, ownerPlan, ct).ConfigureAwait(false);
 
-        return EvaluateRequiredInputs(context, changes, applicable, baseline, origin, currentUser.Language);
+        return EvaluateRequiredInputs(
+            context, changes, applicable, baseline, origin, currentUser.Language, statusRule, dataColumns);
     }
 
     /// <summary>
@@ -1837,10 +1852,8 @@ public sealed partial class PatchCellsHandler(
 
     /// <summary>Збережені комірки, без яких не видно, чи заповнено вхід методології.</summary>
     private static List<CellAddress> RequiredInputAddresses(
-        RequestContext context, CellChangeLists changes, IReadOnlyList<ApplicableMethodology> applicable)
+        RequestContext context, CellChangeLists changes, IReadOnlyList<int> neededColumnIds)
     {
-        var neededColumnIds = RequiredInputColumnIds(applicable);
-
         // ⚠ Нові рядки (тимчасові від'ємні адреси, `DAT-04` п. 1) у базі ще не
         // існують — питати про них сховище нема сенсу: їхній стан — це рівно
         // те, що несе сам батч.
@@ -1862,7 +1875,9 @@ public sealed partial class PatchCellsHandler(
         IReadOnlyList<ApplicableMethodology> applicable,
         IReadOnlyDictionary<CellAddress, CellValueData> baseline,
         string? origin,
-        string? language)
+        string? language,
+        TableRowExclusionRule? statusRule = null,
+        IReadOnlyList<int>? dataColumns = null)
     {
         // ⛔ F1-01 (аудит 9): вимога методології — вимога до ЛЮДИНИ, яка зберігає рядок.
         // Інтеграція ручних входів не заповнює й не заповнить; блок на її батчі
@@ -1913,7 +1928,30 @@ public sealed partial class PatchCellsHandler(
                        && !(patchByRow.TryGetValue(rowId, out var written) && written.ContainsKey(columnId))
                        && !baseline.ContainsKey(new CellAddress(context.PeriodKey, rowId, columnId))
                        && Recalculation.ColumnDefaultValues.HasEffectiveDefault(context.Table, rowKey, columnId));
-            var missing = MethodologyRequiredInputs.EvaluateRow(applicable, neededColumnIds, ValueOf, IsFilled, humanBatch);
+            // ✎ R3 F1 (Q1): запис комірки є (у батчі записано або в базі) — дефолт статусу (B175) не підставляється.
+            // ✎ R3 F2 (AC-11): стирання в цьому батчі (value = null → DELETE рядка doc.CellValue) = «запису немає»: після
+            // коміту читання зрізу розрахунку підставить дефолт (RUNNING), тож ворота бачать те саме.
+            bool IsStored(int columnId)
+                => !(deletedByRow.TryGetValue(rowId, out var erased) && erased.Contains(columnId))
+                   && ((patchByRow.TryGetValue(rowId, out var put) && put.ContainsKey(columnId))
+                       || baseline.ContainsKey(new CellAddress(context.PeriodKey, rowId, columnId)));
+            var missing = MethodologyRequiredInputs.EvaluateRow(
+                applicable, neededColumnIds, ValueOf, IsFilled, humanBatch, rowKey: rowKey, isStored: IsStored);
+
+            // ✎ R3 F2 (AC-6/AC-5): статус правила таблиці обов'язковий у рядку з ВВЕДЕНИМИ даними — позначка у відповіді PATCH.
+            if (statusRule is not null
+                && RowStatusRequirement.IsMissing(
+                    statusRule, context.Table, rowKey, dataColumns ?? [],
+                    c => ValueOf(c) is not null && !IsCalculatedValue(c),
+                    ValueOf(statusRule.StatusColumnDefId),
+                    IsStored(statusRule.StatusColumnDefId)))
+            {
+                missing.StatusMissing = (statusRule.StatusColumnDefId, humanBatch);
+            }
+
+            bool IsCalculatedValue(int columnId)
+                => !(patchByRow.TryGetValue(rowId, out var p) && p.ContainsKey(columnId))
+                   && baseline.TryGetValue(new CellAddress(context.PeriodKey, rowId, columnId), out var b) && b.IsCalculated;
             messages.AddRange(missing.Messages(context.Instance.TableDefId, context.Snapshot.ColumnsById, rowKey, language));
         }
 
@@ -1933,7 +1971,7 @@ public sealed partial class PatchCellsHandler(
         // ✎ Рішення координатора 27.11: вимоги лише до колонок цієї таблиці (знімок версії — з пам'яті, без звернення до бази).
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
         var table = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == tableDefId);
-        return await new MethodologyRequiredInputs(methodologies, columnMapper, rowActivity)
+        return await new MethodologyRequiredInputs(methodologies, columnMapper, rowExclusion)
             .ResolveAsync(
                 methodologyIds, onDate, templateVersionId, tableDefId, ct,
                 tableColumns: table?.Columns.Select(c => c.Id).ToHashSet())
@@ -2537,10 +2575,11 @@ public sealed partial class PatchCellsHandler(
         bool instancePeriodGoverns = true,
         SortedSet<int>? annualPeriods = null,
         bool includesOriginal = true,
-        IReadOnlyCollection<long>? sheetCopyIds = null)
+        IReadOnlyCollection<long>? sheetCopyIds = null,
+        AccessProfile? profile = null)
     {
         if (instancePeriodGoverns
-            && await IsLateEditInPeriodAsync(documentId, sheetDefIds, periodKeyValue, ct, includesOriginal, sheetCopyIds)
+            && await IsLateEditInPeriodAsync(documentId, sheetDefIds, periodKeyValue, ct, includesOriginal, sheetCopyIds, profile)
                 .ConfigureAwait(false))
         {
             return true;
@@ -2566,7 +2605,7 @@ public sealed partial class PatchCellsHandler(
 
         foreach (var columnPeriod in columnPeriods ?? [])
         {
-            if (await IsLateEditInPeriodAsync(documentId, sheetDefIds, columnPeriod, ct, includesOriginal, sheetCopyIds)
+            if (await IsLateEditInPeriodAsync(documentId, sheetDefIds, columnPeriod, ct, includesOriginal, sheetCopyIds, profile)
                     .ConfigureAwait(false))
             {
                 return true;
@@ -2578,12 +2617,16 @@ public sealed partial class PatchCellsHandler(
 
     private async Task<bool> IsLateEditInPeriodAsync(
         long documentId, IReadOnlyCollection<int> sheetDefIds, int periodKeyValue, CancellationToken ct,
-        bool includesOriginal = true, IReadOnlyCollection<long>? sheetCopyIds = null)
+        bool includesOriginal = true, IReadOnlyCollection<long>? sheetCopyIds = null, AccessProfile? profile = null)
     {
         var periodState = await periods
             .FindPeriodStateAsync(documentId, periodKeyValue, ct)
             .ConfigureAwait(false);
-        if (periodState == PeriodState.Grace)
+        // ✎ AC-45: у закритий період пише лише адміністратор усього — така правка теж пізня. ✎ access-med AC-3: «закритий» —
+        // лише коли обхід закритого періоду справді спрацював (слід у журналі запиту); решті Closed — як на main (не пізня).
+        if (periodState == PeriodState.Grace
+            || (periodState == PeriodState.Closed
+                && profile?.BypassJournal?.Pending.Any(n => n.Kind == AdminBypassKind.ClosedPeriod && n.PeriodKey == periodKeyValue) == true))
         {
             return true;
         }
@@ -3229,7 +3272,7 @@ public sealed partial class PatchCellsHandler(
                 gate.Facts,
                 new EditSliceFacts(
                     sheetCode, context.Table.Code, context.PeriodKey, column.IsMonthColumn, column.MonthNumber),
-                utcNow);
+                utcNow, context.Instance.ProjectId is { } projectId && profile.ActsAsDeputyIn(projectId));
 
             if (facts.Lock != EditDenyReason.None)
             {

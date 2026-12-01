@@ -333,7 +333,10 @@ public sealed partial class EditPathWarmer(IServiceScopeFactory scopes, ILogger<
             using (var wait = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
                 wait.CancelAfter(QuartzStartWait);
-                while (!scheduler.IsStarted && !scheduler.IsShutdown && !wait.IsCancellationRequested)
+                // ✎ flaky-editpath-warmer: `IsStarted` у Quartz стає `true` ДО того, як потік планувальника знято з паузи
+                // (між ними плагіни й `JobStore.SchedulerStarted`), тож у цьому вікні `InStandbyMode` ще `true` — раніше
+                // прогрів бачив «не запущено» й пропускав Quartz. Чекаємо, доки планувальник справді виконує задачі.
+                while ((!scheduler.IsStarted || scheduler.InStandbyMode) && !scheduler.IsShutdown && !wait.IsCancellationRequested)
                 {
                     try
                     {

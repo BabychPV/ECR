@@ -177,6 +177,10 @@ public sealed partial class SheetWorkflowNotifier(
         candidates.UnionWith(await store
             .ParticipantsAsync(documentId, facts.SheetCode, periodKey, [GrantLevel.Approve], ct)
             .ConfigureAwait(false));
+
+        // ✎ P-1129-ACCESS (3a): у режимі власника погоджує власник документа і суперкористувач (роль кроку не діє) —
+        // вони кандидати; рішення нижче те саме. Legacy — порожньо.
+        candidates.UnionWith(await store.OwnerModeApproversAsync(documentId, ct).ConfigureAwait(false) ?? []);
         candidates.Remove(submitterId);
 
         var recipients = new List<int>();

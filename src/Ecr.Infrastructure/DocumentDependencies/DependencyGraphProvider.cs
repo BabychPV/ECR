@@ -41,7 +41,8 @@ public sealed class DependencyGraphProvider(
     IMemoryCache memory,
     IFormulaEngine formulaEngine,
     IMethodologyRegistryEdges methodologies,
-    CacheLifetimes? lifetimes = null) : IDependencyGraphProvider
+    CacheLifetimes? lifetimes = null,
+    FormulaMentionCache? mentions = null) : IDependencyGraphProvider
 {
     /// <summary>Стеля життя збудованого графа.</summary>
     public static readonly TimeSpan GraphLifetime = TimeSpan.FromMinutes(30);
@@ -49,6 +50,18 @@ public sealed class DependencyGraphProvider(
     private const string RevisionKey = "dependency-graph:rev";
 
     private const int MaxBindings = 1000;
+
+    /// <summary>Скільки розборів формул тримати в пам'яті процесу; понад — кеш скидається цілком.</summary>
+    private const int MaxParsedScopes = 50_000;
+
+    private readonly FormulaMentionCache _mentions = mentions ?? new FormulaMentionCache();
+
+    /// <summary>
+    /// b25: обсяги читань за ТЕКСТОМ формули (той самий текст — той самий розбір; рушій без стану): нова ревізія графа не
+    /// розбирає знову тисячі формул незмінних версій. <c>null</c> у значенні — не розібралось.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(ExpressionDialect Dialect, string Expression), IReadOnlyDictionary<string, PeriodScope>?>
+        ParsedScopes = new();
 
     private static readonly SingleFlight<DependencyGraphSnapshot> Flight = new();
 
@@ -60,7 +73,7 @@ public sealed class DependencyGraphProvider(
 
     private async Task<DependencyGraphSnapshot> GetCoreAsync(bool fresh, CancellationToken ct)
     {
-        var revision = await RevisionAsync(fresh, ct).ConfigureAwait(false);
+        var (revision, structure) = await RevisionAsync(fresh, ct).ConfigureAwait(false);
         var key = "dependency-graph:" + revision;
         if (memory.TryGetValue(key, out DependencyGraphSnapshot? cached) && cached is not null)
         {
@@ -71,8 +84,9 @@ public sealed class DependencyGraphProvider(
                 key,
                 async token =>
                 {
-                    var graph = DependencyGraphAssembler.Assemble(await ReadAsync(revision, token).ConfigureAwait(false));
-                    memory.Set(key, graph, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = GraphLifetime });
+                    var (inputs, until) = await ReadAsync(revision, structure, token).ConfigureAwait(false);
+                    var graph = DependencyGraphAssembler.Assemble(inputs);
+                    memory.Set(key, graph, new MemoryCacheEntryOptions { AbsoluteExpiration = until });
                     return graph;
                 },
                 ct)
@@ -80,13 +94,21 @@ public sealed class DependencyGraphProvider(
     }
 
     /// <inheritdoc />
-    public Task<bool> FillsRegistryAsync(int templateId, CancellationToken ct)
-        => db.DocumentSourceBindings.AsNoTracking().AnyAsync(b => b.SourceTemplateId == templateId, ct);
+    /// <remarks>
+    /// ✎ hse400-direct-ref P2: і шаблон, документ якого формули інших шаблонів читають напряму (<c>DOCVALUE</c>, ребро виду 6
+    /// за фільтрованим індексом) — у нього теж є вихідні ребра.
+    /// </remarks>
+    public async Task<bool> FillsRegistryAsync(int templateId, CancellationToken ct)
+        => await db.DocumentSourceBindings.AsNoTracking().AnyAsync(b => b.SourceTemplateId == templateId, ct).ConfigureAwait(false)
+           || await db.FormulaDependencies.AsNoTracking().AnyAsync(d => d.SourceTemplateId == templateId, ct).ConfigureAwait(false);
 
-    private async Task<string> RevisionAsync(bool fresh, CancellationToken ct)
+    /// <summary>Ревізія графа: повна (ключ графа) і структурна — без документів і періодів (<see cref="ReadAsync"/>).</summary>
+    private sealed record GraphRevision(string Full, string Structure);
+
+    private async Task<GraphRevision> RevisionAsync(bool fresh, CancellationToken ct)
     {
         var window = (lifetimes ?? CacheLifetimes.Default).Revision;
-        if (!fresh && window > TimeSpan.Zero && memory.TryGetValue(RevisionKey, out string? memoized) && memoized is not null)
+        if (!fresh && window > TimeSpan.Zero && memory.TryGetValue(RevisionKey, out GraphRevision? memoized) && memoized is not null)
         {
             return memoized;
         }
@@ -114,11 +136,13 @@ public sealed class DependencyGraphProvider(
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var methodology = await methodologies.RevisionAsync(ct).ConfigureAwait(false);
 
-        var revision = string.Create(
+        var structure = string.Create(
             CultureInfo.InvariantCulture,
-            $"tv{versions?.Count}:{versions?.Published?.Ticks}:{versions?.Deprecated?.Ticks}|d{documents?.Count}:{documents?.Max}:{openPeriods}"
+            $"tv{versions?.Count}:{versions?.Published?.Ticks}:{versions?.Deprecated?.Ticks}"
             + $"|sb{bindings?.Count}:{bindings?.Sum}:{bindings?.Updated?.Ticks}|r{registries?.Count}:{registries?.Definition}:{registries?.Updated?.Ticks}"
             + $"|rr{rules?.Count}:{rules?.Max}|{methodology}");
+        var revision = new GraphRevision(
+            string.Create(CultureInfo.InvariantCulture, $"{structure}|d{documents?.Count}:{documents?.Max}:{openPeriods}"), structure);
 
         if (fresh)
         {
@@ -134,23 +158,44 @@ public sealed class DependencyGraphProvider(
         return revision;
     }
 
-    private async Task<DependencyGraphInputs> ReadAsync(string revision, CancellationToken ct)
+    /// <summary>Входи графа й мить, до якої вони чинні (стеля <see cref="GraphLifetime"/> від читання).</summary>
+    /// <remarks>
+    /// ⚠ b25: новий документ чи відкритий період міняє ревізію, але входи — лише коли змінився набір версій: ті самі версії тієї
+    /// самої структури беруться з пам'яті (наступна правка чи перерахунок не чекає нової збірки). Версія-чернетка незмінною не
+    /// є — з нею входи читаються щоразу, як доти.
+    /// </remarks>
+    private async Task<(DependencyGraphInputs Inputs, DateTimeOffset Until)> ReadAsync(
+        string revision, string structure, CancellationToken ct)
+    {
+        var inUse = await InUseVersionsAsync(db, ct).ConfigureAwait(false);
+        var found = await db.TemplateVersions.AsNoTracking()
+            .Where(v => v.Status == TemplateVersionStatus.Published || inUse.Contains(v.Id))
+            .Select(v => new { v.Id, v.TemplateId, v.Status })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var versions = found.ToDictionary(v => v.Id, v => v.TemplateId);
+        var until = DateTimeOffset.UtcNow + GraphLifetime;
+        if (found.Exists(v => v.Status == TemplateVersionStatus.Draft))
+        {
+            return (await ReadInputsAsync(revision, versions, ct).ConfigureAwait(false), until);
+        }
+
+        var key = string.Create(
+            CultureInfo.InvariantCulture, $"dependency-graph:inputs:{structure}|{string.Join(',', versions.Keys.Order())}");
+        if (memory.TryGetValue(key, out (DependencyGraphInputs Inputs, DateTimeOffset Until)? known) && known is { } cached)
+        {
+            return (cached.Inputs with { Revision = revision }, cached.Until);
+        }
+
+        var inputs = await ReadInputsAsync(revision, versions, ct).ConfigureAwait(false);
+        (DependencyGraphInputs Inputs, DateTimeOffset Until)? entry = (inputs, until);
+        memory.Set(key, entry, new MemoryCacheEntryOptions { AbsoluteExpiration = until });
+        return (inputs, until);
+    }
+
+    private async Task<DependencyGraphInputs> ReadInputsAsync(string revision, Dictionary<int, int> versions, CancellationToken ct)
     {
         var diagnostics = new List<DependencyGraphDiagnostic>();
 
-        var inUse = await (
-                from document in db.Documents.AsNoTracking()
-                join period in db.Periods.AsNoTracking() on document.ProjectId equals period.ProjectId
-                where period.State != PeriodState.Closed
-                select document.TemplateId == null
-                    ? EcrDbContext.VersionOf(document.ProjectId, period.PeriodKeyValue)
-                    : EcrDbContext.TemplateVersionOf(document.ProjectId, document.TemplateId.Value, period.PeriodKeyValue))
-            .Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
-        var versions = await db.TemplateVersions.AsNoTracking()
-            .Where(v => v.Status == TemplateVersionStatus.Published || inUse.Contains(v.Id))
-            .Select(v => new { v.Id, v.TemplateId })
-            .ToDictionaryAsync(v => v.Id, v => v.TemplateId, ct).ConfigureAwait(false);
         var versionIds = versions.Keys.ToList();
 
         var registries = await db.RegistryDefs.AsNoTracking()
@@ -198,10 +243,10 @@ public sealed class DependencyGraphProvider(
             }
             else if (row.Expression is not null && registries.TryGetValue(row.RegistryDefId, out var code))
             {
-                var parsed = formulaEngine.Parse(row.Expression, ExpressionDialect.Methodology);
-                scope = parsed.Expression is null
+                var parsed = ParsedOf(row.Expression, ExpressionDialect.Methodology);
+                scope = parsed is null
                     ? Failed(diagnostics, $"methodology version {row.MethodologyVersionId} formula {row.FormulaCode}")
-                    : RegistryReadScopes.Collect(parsed.Expression.Root, ExpressionDialect.Methodology).GetValueOrDefault(code, PeriodScope.All);
+                    : parsed.GetValueOrDefault(code, PeriodScope.All);
             }
 
             methodologyReads.Add(new MethodologyScopedRead(row.MethodologyId, row.MethodologyVersionId, row.RegistryDefId, row.FormulaCode, scope));
@@ -234,7 +279,16 @@ public sealed class DependencyGraphProvider(
                 $"table {binding.TableDefId} column {binding.ColumnDefId} output {binding.OutputCode}"));
         }
 
-        var templateIds = versions.Values.Concat(bindings.Select(b => b.SourceTemplateId)).Distinct().ToList();
+        // ✎ hse400-direct-ref P2: пряме посилання DOCVALUE — формули шаблонів (ребро виду 6, AST-запасний шлях) і методології.
+        var templateDocumentReads = await TemplateDocumentReadsAsync(versions, versionIds, diagnostics, ct).ConfigureAwait(false);
+        var methodologyDocumentReads = await MethodologyDocumentReadsAsync(methodologyCodes, diagnostics, ct).ConfigureAwait(false);
+
+        var templateIds = versions.Values
+            .Concat(bindings.Select(b => b.SourceTemplateId))
+            .Concat(templateDocumentReads.Select(r => r.SourceTemplateId))
+            .Concat(methodologyDocumentReads.Select(r => r.SourceTemplateId))
+            .Distinct()
+            .ToList();
         var templateCodes = await db.Templates.AsNoTracking()
             .Where(t => templateIds.Contains(t.Id))
             .Select(t => new { t.Id, t.Code })
@@ -244,7 +298,238 @@ public sealed class DependencyGraphProvider(
             revision, templateCodes, registries, methodologyCodes, bindings, templateReads, methodologyReads, writes, rules, diagnostics)
         {
             MethodologyResultReads = resultReads,
+            TemplateDocumentReads = templateDocumentReads,
+            MethodologyDocumentReads = methodologyDocumentReads,
         };
+    }
+
+    /// <summary>
+    /// Версії шаблонів, що діють хоч за одним незакритим періодом проєктів із документами (правило <c>doc.fn_VersionOf</c> /
+    /// <c>doc.fn_TemplateVersionOf</c>), — множинами: кроки шкали проєкту перетинаються з незакритими періодами в пам'яті.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Доти запит обчислював функцію на КОЖНУ пару «документ × період» і брав DISTINCT: 1 540 документів × 13 211 періодів —
+    /// 2,2 с CPU (22,8 с під навантаженням). Тепер — п'ять вибірок, функція — щонайбільше раз на проєкт; рівність наборів —
+    /// <c>DependencyGraphInUseVersionsTests</c>.
+    /// </remarks>
+    internal static async Task<List<int>> InUseVersionsAsync(EcrDbContext db, CancellationToken ct)
+    {
+        var open = (await db.Periods.AsNoTracking()
+                .Where(p => p.State != PeriodState.Closed)
+                .Select(p => new { p.ProjectId, p.PeriodKeyValue })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(p => p.ProjectId, p => p.PeriodKeyValue);
+        var pairs = await db.Documents.AsNoTracking()
+            .Where(d => db.Periods.Any(p => p.ProjectId == d.ProjectId && p.State != PeriodState.Closed))
+            .GroupBy(d => new { d.ProjectId, d.TemplateId })
+            .Select(g => new { g.Key.ProjectId, g.Key.TemplateId })
+            .ToListAsync(ct).ConfigureAwait(false);
+        // Основний шаблон проєкту (документи без власного) і запасна версія пари без кроку й чинної — функцією ОДИН раз на
+        // такий проєкт, без періодів (за періодом 0 діє найперший крок — того самого шаблону).
+        var owners = db.Documents
+            .Where(d => d.TemplateId == null
+                        || !db.ProjectTemplates.Any(x => x.ProjectId == d.ProjectId && x.TemplateId == d.TemplateId))
+            .Select(d => d.ProjectId)
+            .Distinct();
+        var main = await (
+                from owner in owners
+                join version in db.TemplateVersions.AsNoTracking() on EcrDbContext.VersionOf(owner, 0) equals version.Id
+                select new { Id = owner, VersionId = version.Id, version.TemplateId })
+            .ToDictionaryAsync(x => x.Id, ct).ConfigureAwait(false);
+        var steps = (await db.ProjectTemplateVersions.AsNoTracking()
+                .Where(s => db.Periods.Any(p => p.ProjectId == s.ProjectId && p.State != PeriodState.Closed))
+                .Select(s => new { s.ProjectId, s.TemplateId, s.FromPeriodKey, s.TemplateVersionId })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(s => (s.ProjectId, s.TemplateId));
+        var current = await db.ProjectTemplates.AsNoTracking()
+            .Select(t => new { t.ProjectId, t.TemplateId, t.CurrentTemplateVersionId })
+            .ToDictionaryAsync(t => (t.ProjectId, t.TemplateId), t => t.CurrentTemplateVersionId, ct).ConfigureAwait(false);
+
+        var result = new HashSet<int>();
+        foreach (var pair in pairs.Where(p => open.Contains(p.ProjectId)))
+        {
+            var own = main.GetValueOrDefault(pair.ProjectId);
+            if ((pair.TemplateId ?? own?.TemplateId) is not { } template)
+            {
+                continue;
+            }
+
+            var key = (pair.ProjectId, template);
+            var timeline = steps[key].OrderBy(s => s.FromPeriodKey).ToList();
+            if (timeline.Count > 0)
+            {
+                // Крок діє від свого першого періоду до наступного кроку; найперший — і для періодів до нього.
+                foreach (var period in open[pair.ProjectId])
+                {
+                    result.Add((timeline.FindLast(s => s.FromPeriodKey <= period) ?? timeline[0]).TemplateVersionId);
+                }
+            }
+            else if (current.TryGetValue(key, out var version))
+            {
+                result.Add(version);
+            }
+            else if (own is not null && own.TemplateId == template)
+            {
+                result.Add(own.VersionId);
+            }
+        }
+
+        return [.. result];
+    }
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P2: формули версій графа, що читають документ-джерело напряму (<c>DOCVALUE</c>): ребра
+    /// <c>cfg.FormulaDependency</c> виду 6 (публікація P2+), а для версії без жодного такого ребра — AST формул, текст яких
+    /// згадує <c>DOCVALUE</c> (без регістру). Обсяг — місяць колонки формули (<see cref="PeriodScope.FixedMonth"/>) або місяць
+    /// періоду (<see cref="PeriodScope.Month"/>); власник місяця — те саме правило, що для довідника (PERF-06b).
+    /// </summary>
+    private async Task<List<TemplateDocumentRead>> TemplateDocumentReadsAsync(
+        Dictionary<int, int> versions, List<int> versionIds, List<DependencyGraphDiagnostic> diagnostics, CancellationToken ct)
+    {
+        var formulas = from formula in db.FormulaDefs.AsNoTracking()
+                       where !formula.IsDeleted
+                       join table in db.TableDefs.AsNoTracking() on formula.TableDefId equals table.Id
+                       join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                       where versionIds.Contains(sheet.TemplateVersionId)
+                       select new { formula.Id, sheet.TemplateVersionId, formula.TableDefId, formula.ColumnDefId, formula.Expression, formula.Dialect };
+
+        var persisted = await (
+                from dependency in db.FormulaDependencies.AsNoTracking()
+                where dependency.DependsOnKind == FormulaDependency.SourceDocumentKind && dependency.SourceTemplateId != null
+                join formula in formulas on dependency.FormulaDefId equals (int?)formula.Id
+                select new { formula.Id, formula.TemplateVersionId, formula.TableDefId, formula.ColumnDefId, formula.Expression, Source = dependency.SourceTemplateId!.Value })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var found = persisted
+            .Select(row => (row.Id, VersionId: row.TemplateVersionId, row.TableDefId, row.ColumnDefId, row.Expression, SourceTemplateId: row.Source, Evidence: "formulaDependency"))
+            .ToList();
+
+        var covered = persisted.Select(row => row.TemplateVersionId).ToHashSet();
+        var fallbackIds = versionIds.Where(v => !covered.Contains(v)).ToList();
+        if (fallbackIds.Count > 0)
+        {
+            var candidates = (await _mentions
+                    .GetAsync(db, fallbackIds, Ecr.Expressions.Evaluation.SourceDocumentForms.Name, ct).ConfigureAwait(false))
+                .SelectMany(v => v.Value.Select(f => new { f.Id, TemplateVersionId = v.Key, f.TableDefId, f.ColumnDefId, f.Expression, f.Dialect }))
+                .OrderBy(f => f.Id)
+                .ToList();
+            var byCode = new List<(int Id, int VersionId, int TableDefId, int? ColumnDefId, string Expression, string Code)>();
+            foreach (var f in candidates)
+            {
+                var parsed = formulaEngine.Parse(f.Expression, f.Dialect);
+                if (parsed.Expression is null)
+                {
+                    Failed(diagnostics, $"template formula {f.Id}");
+                    continue;
+                }
+
+                byCode.AddRange(Ecr.Expressions.Evaluation.SourceDocumentForms.TemplateCodes(parsed.Expression.Root)
+                    .Select(code => (f.Id, f.TemplateVersionId, f.TableDefId, f.ColumnDefId, f.Expression, code)));
+            }
+
+            var ids = await TemplateIdsAsync([.. byCode.Select(b => b.Code)], diagnostics, ct).ConfigureAwait(false);
+            found.AddRange(byCode
+                .Where(b => ids.ContainsKey(b.Code))
+                .Select(b => (b.Id, b.VersionId, b.TableDefId, b.ColumnDefId, b.Expression, ids[b.Code], "ast")));
+        }
+
+        if (found.Count == 0)
+        {
+            return [];
+        }
+
+        var columnIds = found.Where(f => f.ColumnDefId is not null).Select(f => f.ColumnDefId!.Value).Distinct().ToList();
+        var columns = await db.ColumnDefs.AsNoTracking()
+            .Where(c => columnIds.Contains(c.Id))
+            .Select(c => new { c.Id, c.Code, c.IsMonthColumn, c.MonthNumber })
+            .ToDictionaryAsync(c => c.Id, ct).ConfigureAwait(false);
+        var tableIds = found.Select(f => f.TableDefId).Distinct().ToList();
+        var tableCodes = await db.TableDefs.AsNoTracking()
+            .Where(t => tableIds.Contains(t.Id))
+            .Select(t => new { t.Id, t.Code })
+            .ToDictionaryAsync(t => t.Id, t => t.Code, ct).ConfigureAwait(false);
+        var monthFormulas = found
+            .Where(f => f.ColumnDefId is { } c && columns.TryGetValue(c, out var col) && col.IsMonthColumn && col.MonthNumber is not null)
+            .Select(f => f.Id)
+            .Distinct()
+            .ToList();
+        var owners = await MonthOwnerShapesAsync(monthFormulas, ct).ConfigureAwait(false);
+
+        var reads = new List<TemplateDocumentRead>();
+        foreach (var f in found.DistinctBy(f => (f.Id, f.SourceTemplateId)))
+        {
+            var column = f.ColumnDefId is { } c ? columns.GetValueOrDefault(c) : null;
+            int? month = column is { IsMonthColumn: true, MonthNumber: { } m } ? m : null;
+            var scope = month is { } fixedMonth ? PeriodScope.FixedMonth(fixedMonth) : PeriodScope.Month;
+            var owned = month is { } owner && owners.TryGetValue(f.Id, out var shape) && shape == owner;
+            reads.Add(new TemplateDocumentRead(
+                versions[f.VersionId], f.VersionId, f.SourceTemplateId, scope, f.Id, f.Evidence,
+                FormulaEvidenceDetail(tableCodes.GetValueOrDefault(f.TableDefId), column?.Code, f.Expression), owned));
+        }
+
+        return reads;
+    }
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P2: методології, формули чи скрипт опублікованої версії яких читають документ-джерело напряму
+    /// (<c>DOCVALUE</c>); обсяг — місяць періоду (методологія бере місяць періоду, що рахується).
+    /// </summary>
+    private async Task<List<MethodologyDocumentRead>> MethodologyDocumentReadsAsync(
+        Dictionary<int, string> methodologyCodes, List<DependencyGraphDiagnostic> diagnostics, CancellationToken ct)
+    {
+        var byCode = new List<(MethodologyRegistryReadRow Row, string Code)>();
+        foreach (var row in await methodologies.ListSourceDocumentCandidatesAsync(ct).ConfigureAwait(false))
+        {
+            IEnumerable<string> codes;
+            if (row.ScriptText is not null)
+            {
+                codes = Ecr.Application.Calculations.Scripting.ScriptRegistryScopeReader.SourceTemplates(
+                    row.ScriptText, row.NumericMode, row.IsLibrary, row.IsModuleLevel);
+            }
+            else
+            {
+                var parsed = row.Expression is null ? null : formulaEngine.Parse(row.Expression, ExpressionDialect.Methodology);
+                if (parsed?.Expression is null)
+                {
+                    Failed(diagnostics, $"methodology version {row.MethodologyVersionId} formula {row.FormulaCode}");
+                    continue;
+                }
+
+                codes = Ecr.Expressions.Evaluation.SourceDocumentForms.TemplateCodes(parsed.Expression.Root);
+            }
+
+            byCode.AddRange(codes.Select(code => (row, code)));
+        }
+
+        if (byCode.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = await TemplateIdsAsync([.. byCode.Select(b => b.Code)], diagnostics, ct).ConfigureAwait(false);
+        var reads = new List<MethodologyDocumentRead>();
+        foreach (var (row, code) in byCode.Where(b => ids.ContainsKey(b.Code)))
+        {
+            methodologyCodes[row.MethodologyId] = row.MethodologyCode;
+            reads.Add(new MethodologyDocumentRead(row.MethodologyId, row.MethodologyVersionId, ids[code], row.FormulaCode, PeriodScope.Month));
+        }
+
+        return [.. reads.Distinct()];
+    }
+
+    /// <summary>Id шаблонів за кодами (без регістру); невідомий код — зауваження <c>unknownTemplate</c>.</summary>
+    private async Task<Dictionary<string, int>> TemplateIdsAsync(
+        List<string> codes, List<DependencyGraphDiagnostic> diagnostics, CancellationToken ct)
+    {
+        var wanted = codes.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var ids = (await db.Templates.AsNoTracking()
+                .Where(t => wanted.Contains(t.Code))
+                .Select(t => new { t.Id, t.Code })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .GroupBy(t => t.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Min(t => t.Id), StringComparer.OrdinalIgnoreCase);
+        diagnostics.AddRange(wanted.Where(c => !ids.ContainsKey(c)).Select(c => new DependencyGraphDiagnostic("unknownTemplate", c)));
+        return ids;
     }
 
     private async Task<List<TemplateRegistryRead>> TemplateReadsAsync(
@@ -362,9 +647,29 @@ public sealed class DependencyGraphProvider(
             return reads;
         }
 
-        var shapes = await (
+        var shapes = await MonthOwnerShapesAsync(candidates, ct).ConfigureAwait(false);
+
+        return [.. reads.Select(r => SingleFixedMonth(r.Scope) is { } month
+                                     && r.Source != "lookupColumn"
+                                     && shapes.TryGetValue(r.FormulaDefId, out var owner) && owner == month
+            ? r with { MonthOwned = true }
+            : r)];
+    }
+
+    /// <summary>
+    /// Формули з <paramref name="formulaIds"/>, чию комірку рахує лише період-власник місяця (колонкова формула ОБЧИСЛЮВАНОЇ
+    /// місячної колонки таблиці «місяці в колонках» версії <c>YearWithMonthColumns</c>) → номер місяця колонки. Одне звернення.
+    /// </summary>
+    private async Task<Dictionary<int, int?>> MonthOwnerShapesAsync(List<int> formulaIds, CancellationToken ct)
+    {
+        if (formulaIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await (
                 from formula in db.FormulaDefs.AsNoTracking()
-                where candidates.Contains(formula.Id) && formula.Scope == FormulaScope.Column && formula.RowDefId == null
+                where formulaIds.Contains(formula.Id) && formula.Scope == FormulaScope.Column && formula.RowDefId == null
                 join column in db.ColumnDefs.AsNoTracking() on formula.ColumnDefId equals (int?)column.Id
                 join table in db.TableDefs.AsNoTracking() on formula.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
@@ -373,15 +678,9 @@ public sealed class DependencyGraphProvider(
                       && (column.DataType == CellDataType.Formula || column.DataType == CellDataType.Calculated)
                       && table.LayoutKind == TableLayoutKind.MonthsInColumns
                       && version.Layout == TemplateLayout.YearWithMonthColumns
-                select new { formula.Id, column.MonthNumber })
-            .ToDictionaryAsync(s => s.Id, s => s.MonthNumber, ct)
+                select new { formula.Id, Month = (int?)column.MonthNumber })
+            .ToDictionaryAsync(s => s.Id, s => s.Month, ct)
             .ConfigureAwait(false);
-
-        return [.. reads.Select(r => SingleFixedMonth(r.Scope) is { } month
-                                     && r.Source != "lookupColumn"
-                                     && shapes.TryGetValue(r.FormulaDefId, out var owner) && owner == month
-            ? r with { MonthOwned = true }
-            : r)];
     }
 
     /// <summary>Довжина уривка формули в доказі.</summary>
@@ -419,14 +718,31 @@ public sealed class DependencyGraphProvider(
     private IReadOnlyDictionary<string, PeriodScope>? Scopes(
         string expression, ExpressionDialect dialect, int formulaId, List<DependencyGraphDiagnostic> diagnostics)
     {
-        var parsed = formulaEngine.Parse(expression, dialect);
-        if (parsed.Expression is null)
+        var scopes = ParsedOf(expression, dialect);
+        if (scopes is null)
         {
             Failed(diagnostics, $"template formula {formulaId}");
-            return null;
         }
 
-        return RegistryReadScopes.Collect(parsed.Expression.Root, dialect);
+        return scopes;
+    }
+
+    private IReadOnlyDictionary<string, PeriodScope>? ParsedOf(string expression, ExpressionDialect dialect)
+    {
+        if (ParsedScopes.TryGetValue((dialect, expression), out var known))
+        {
+            return known;
+        }
+
+        var parsed = formulaEngine.Parse(expression, dialect);
+        var scopes = parsed.Expression is null ? null : RegistryReadScopes.Collect(parsed.Expression.Root, dialect);
+        if (ParsedScopes.Count >= MaxParsedScopes)
+        {
+            ParsedScopes.Clear();
+        }
+
+        ParsedScopes[(dialect, expression)] = scopes;
+        return scopes;
     }
 
     private static int? Registry(string code, Dictionary<string, int> registryByCode, List<DependencyGraphDiagnostic> diagnostics)

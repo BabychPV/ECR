@@ -29,7 +29,8 @@ public sealed class CloneProjectHandler(
     ICurrentUser currentUser,
     IClock clock,
     Security.IAccessDecisionService access,
-    IUserStore users)
+    IUserStore users,
+    ITemplateVersionStore? templateStore = null)
 {
     /// <summary>Створює проєкт-копію з новим кодом.</summary>
     /// <param name="sourceProjectId">Проєкт-джерело.</param>
@@ -61,7 +62,7 @@ public sealed class CloneProjectHandler(
         // ⛔ S17: невидимий проєкт-джерело — та сама відповідь, що й неіснуючий
         // (`ProjectVisibility`). Доти існування перевірялося ДО гранта, і
         // різниця 404/403 розповідала, які id проєктів існують.
-        ProjectVisibility.RequireVisible(profile, sourceProjectId);
+        ProjectVisibility.RequireKnownByRole(profile, sourceProjectId);
 
         var source = await periods.FindProjectAsync(sourceProjectId, ct).ConfigureAwait(false)
                      ?? throw ProjectVisibility.NotFound(sourceProjectId);
@@ -106,6 +107,19 @@ public sealed class CloneProjectHandler(
             source.YearGraceOffsetDays,
             source.CustomPeriodCount);
 
+        // ✎ access-med AC-4: клон бере ті самі шаблони й той самий (зсунутий) період — шаблон з лімітом на рік у багаторічному
+        // проєкті відхиляється так само, як у приєднанні (AttachProjectTemplateHandler).
+        if (templateStore is not null && source.PeriodStart.Year != source.PeriodEnd.Year)
+        {
+            foreach (var attached in source.Templates)
+            {
+                if (await templateStore.FindTemplateOfVersionAsync(attached.CurrentTemplateVersionId, ct).ConfigureAwait(false) is { } found)
+                {
+                    AttachProjectTemplateHandler.EnsureLimitFitsYears(spansMultipleYears: true, found, sourceProjectId);
+                }
+            }
+        }
+
         // ⚠ Помилка введення (код) — до транзакції, а не всередині неї.
         _ = Build();
 
@@ -140,6 +154,9 @@ public sealed class CloneProjectHandler(
                 {
                     clone.AttachTemplate(template.TemplateId, template.CurrentTemplateVersionId);
                 }
+
+                // ✎ AC-35: новий проєкт — у режимі власника; режим джерела (Legacy) не копіюється.
+                clone.ChangeDocumentAccessMode(DocumentAccessMode.OwnerScoped);
 
                 // ⚠ Періоди НЕ копіюються: їх будує PeriodCalendar за датами нового
                 // проєкту. Скопійовані, вони принесли б із собою стани і межі старого

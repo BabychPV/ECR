@@ -146,6 +146,35 @@ public sealed class DocumentOpenWarmerTests : IDisposable
         }
     }
 
+    /// <summary>b25: граф залежностей гріється після старту й не затримує решти; збій — не збій служби.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Граф_залежностей_гріється_у_фоні(bool fails)
+    {
+        var graph = Substitute.For<IDependencyGraphProvider>();
+        var calls = 0;
+        graph.GetAsync(Arg.Any<CancellationToken>()).Returns<Task<Ecr.Application.DocumentDependencies.DependencyGraphSnapshot>>(_ =>
+        {
+            calls++;
+            return fails
+                ? Task.FromException<Ecr.Application.DocumentDependencies.DependencyGraphSnapshot>(new InvalidOperationException("db"))
+                : Task.FromResult<Ecr.Application.DocumentDependencies.DependencyGraphSnapshot>(null!);
+        });
+        using var services = new ServiceCollection().AddScoped(_ => graph).BuildServiceProvider();
+        using var lifetime = new TestLifetime();
+        var service = new EditPathWarmupService(
+            services.GetRequiredService<IServiceScopeFactory>(), lifetime, new EditPathWarmupOptions(true, 1, WarmQuartz: false),
+            NullLogger<EditPathWarmupService>.Instance, NullLogger<EditPathWarmer>.Instance);
+
+        await service.StartAsync(CancellationToken.None);
+        Assert.Equal(0, calls);
+        lifetime.NotifyStarted();
+        await service.Completion!;
+
+        Assert.Equal(1, calls);
+    }
+
     private static IConfiguration Config(Dictionary<string, string?> values)
         => new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 

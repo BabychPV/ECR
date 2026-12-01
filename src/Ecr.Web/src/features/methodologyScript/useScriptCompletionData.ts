@@ -116,6 +116,9 @@ export function useScriptCompletionData(
   const functions = metadata.data?.functions;
   const headers = metadata.data?.headers;
 
+  // ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела DOCVALUE — з тих самих метаданих.
+  const sourceTemplates = metadata.data?.sources;
+
   return useMemo(
     () =>
       assembleCompletionBase({
@@ -124,7 +127,8 @@ export function useScriptCompletionData(
         functions: functions ?? [],
         headerFields: (headers ?? []).map((header) => header.name),
         liveTables,
+        sourceTemplates: sourceTemplates ?? [],
       }),
-    [outline, sources, functions, headers, liveTables],
+    [outline, sources, functions, headers, liveTables, sourceTemplates],
   );
 }

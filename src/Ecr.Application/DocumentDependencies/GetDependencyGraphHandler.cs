@@ -24,7 +24,10 @@ public sealed record DependencyNodeDto(string Kind, int Id, string Code);
 public sealed record DependencyEvidenceDto(string Source, int Id, int? VersionId, string? Detail);
 
 /// <summary>Ребро графа: дані течуть від <c>From</c> до <c>To</c>.</summary>
-/// <param name="Kind"><c>fills</c>, <c>templateFormula</c>, <c>methodology</c>, <c>writesInto</c>, <c>registryRule</c>, <c>methodologyResult</c>.</param>
+/// <param name="Kind">
+/// <c>fills</c>, <c>templateFormula</c>, <c>methodology</c>, <c>writesInto</c>, <c>registryRule</c>, <c>methodologyResult</c>,
+/// <c>documentReference</c> (✎ hse400-direct-ref P2: <c>DOCVALUE</c>, шаблон-джерело → шаблон чи методологія).
+/// </param>
 /// <param name="FromKind">Вид вузла-початку.</param>
 /// <param name="FromId">Id вузла-початку.</param>
 /// <param name="ToKind">Вид вузла-кінця.</param>
@@ -53,15 +56,21 @@ public sealed record DependencyEdgeDto(
 /// <param name="MonthMask">Для <c>year</c>: біти літеральних місяців; 0 — увесь рік.</param>
 /// <param name="ViaTemplateFormula">Споживача знайдено за формулою шаблону.</param>
 /// <param name="ViaMethodology">Споживача знайдено за методологією.</param>
+/// <param name="Direct">✎ hse400-direct-ref P2: споживач читає документ-джерело напряму (<c>DOCVALUE</c>).</param>
+/// <remarks>
+/// ✎ hse400-direct-ref P2: <paramref name="BindingId"/> і <paramref name="RegistryDefId"/> — <c>null</c>, коли ребро лише
+/// пряме (зв'язки B80 немає).
+/// </remarks>
 public sealed record DependencyTemplateLinkDto(
     int SourceTemplateId,
     int ConsumerTemplateId,
-    int BindingId,
-    int RegistryDefId,
+    int? BindingId,
+    int? RegistryDefId,
     string Scope,
     int MonthMask,
     bool ViaTemplateFormula,
-    bool ViaMethodology);
+    bool ViaMethodology,
+    bool Direct);
 
 /// <summary>Рівень графа шаблонів: усі шаблони рівня обчислюються після шаблонів нижчих рівнів.</summary>
 /// <param name="Level">Номер рівня з 0 (без вхідних ребер).</param>
@@ -171,7 +180,8 @@ public sealed class GetDependencyGraphHandler(
                     ScopeName(d.Scope),
                     d.Scope.MonthMask,
                     d.ViaTemplateFormula,
-                    d.ViaMethodology))],
+                    d.ViaMethodology,
+                    d.Direct))],
             [.. snapshot.Levels.Select((ids, i) => new DependencyLevelDto(i, ids))],
             [.. snapshot.Cycles.Select(ids => new DependencyCycleDto(ids))],
             [.. snapshot.Diagnostics.Select(d => new DependencyDiagnosticDto(d.Key, d.Detail))],
@@ -196,6 +206,7 @@ public sealed class GetDependencyGraphHandler(
             DependencyEdgeKind.WritesInto => "writesInto",
             DependencyEdgeKind.RegistryRule => "registryRule",
             DependencyEdgeKind.MethodologyResult => "methodologyResult",
+            DependencyEdgeKind.DocumentReference => "documentReference",
             _ => kind.ToString(),
         };
 

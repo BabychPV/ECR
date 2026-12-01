@@ -158,6 +158,12 @@ public sealed partial class SqlDataSource(
                     ["dataSource"] = source.Code,
                 });
         }
+        catch (SqlException ex) when (ex.Number == QueryTimeoutError)
+        {
+            // ✎ source-test-categories: тайм-аут запиту каталогу (SqlClient -2) — «timeout», а не «unreachable»: сирий SqlException
+            // проба зараховувала до DbException. Сирий текст джерела — лише в InnerException (журнал), не в повідомленні.
+            throw new TimeoutException($"Запит каталогу SQL-джерела {source.Code} не вклався в час очікування.", ex);
+        }
     }
 
     /// <summary>Номер «час очікування вичерпано» клієнта SqlClient — тайм-аут, не помилка запиту.</summary>

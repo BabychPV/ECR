@@ -17,7 +17,7 @@ type ProjectStatus = components['schemas']['ProjectStatus'];
  * Показується одна причина: друга під першою нічого б не додала — редагувати
  * однаково не можна.
  */
-export type DocumentLock = 'projectArchived' | 'periodClosed' | 'periodNotOpen' | 'sheetSubmitted' | 'sheetApproved';
+export type DocumentLock = 'projectArchived' | 'periodClosed' | 'periodNotOpen' | 'sheetSubmitted' | 'sheetApproved' | 'periodClosedAdmin';
 
 /** Що відомо про документ для рішення. `undefined` — ще не прочитано. */
 interface DocumentLockFacts {
@@ -25,16 +25,21 @@ interface DocumentLockFacts {
   readonly projectStatus: ProjectStatus | string | null | undefined;
   readonly periodState: PeriodState | undefined;
   readonly sheetState: string;
+  /**
+   * ✎ P-1130-ADMIN-ALL (AC-45): рішення картки (`administersAll`) — закритий період цю людину не спиняє (сервер пише слід);
+   * `periodClosedAdmin` — лише довідка, дій не замикає.
+   */
+  readonly administersAll?: boolean | null | undefined;
 }
 
 export function documentLockOf(facts: DocumentLockFacts): DocumentLock | null {
   if (facts.projectStatus === 'Archived') return 'projectArchived';
-  if (facts.periodState === 'Closed') return 'periodClosed';
+  if (facts.periodState === 'Closed' && facts.administersAll !== true) return 'periodClosed';
   if (facts.periodState === 'Scheduled') return 'periodNotOpen';
   if (facts.sheetState === 'Submitted') return 'sheetSubmitted';
   if (facts.sheetState === 'Approved') return 'sheetApproved';
 
-  return null;
+  return facts.periodState === 'Closed' ? 'periodClosedAdmin' : null;
 }
 
 /**

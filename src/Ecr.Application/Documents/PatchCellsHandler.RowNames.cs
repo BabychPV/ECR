@@ -29,7 +29,7 @@ public sealed partial class PatchCellsHandler
         var profile = await EnsureDocumentReadableAsync(userId, instance.DocumentId, ct).ConfigureAwait(false);
         await DocumentVisibility
             .RequireTableVisibleAsync(
-                access, profile, instance.DocumentId, instance.TableInstanceId, instance.TableDefId, instance.PeriodKey, ct)
+                access, profile, instance, ct)
             .ConfigureAwait(false);
 
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);

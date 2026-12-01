@@ -1,3 +1,4 @@
+using Ecr.Application.Ports;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -92,6 +93,33 @@ public sealed partial class EditPathWarmupService(
     public Func<IServiceScopeFactory, DocumentOpenWarmer> CreateDocumentOpenWarmer { get; init; }
         = factory => new DocumentOpenWarmer(factory, documentOpenLogger ?? NullLogger<DocumentOpenWarmer>.Instance);
 
+    /// <summary>✎ b25: прогрів графа залежностей; тести підміняють. Лише читання, не кидає нічого, крім скасування.</summary>
+    public Func<IServiceScopeFactory, CancellationToken, Task> WarmGraph { get; init; }
+        = (factory, ct) => WarmDependencyGraphAsync(factory, logger, ct);
+
+    private static async Task WarmDependencyGraphAsync(
+        IServiceScopeFactory factory, ILogger<EditPathWarmupService> log, CancellationToken ct)
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var scope = factory.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
+            {
+                // Процес без графа (складання тестів) — нічого гріти.
+                if (scope.ServiceProvider.GetService<IDependencyGraphProvider>() is { } graph)
+                {
+                    _ = await graph.GetAsync(ct).ConfigureAwait(false);
+                    LogGraphWarmed(log, timer.ElapsedMilliseconds);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            LogGraphFailed(log, ex.GetType().Name);
+        }
+    }
+
     /// <summary>Реєструє службу і її налаштування.</summary>
     /// <param name="services">Колекція сервісів.</param>
     /// <param name="configuration">Конфігурація процесу.</param>
@@ -152,6 +180,10 @@ public sealed partial class EditPathWarmupService(
                 _ = await CreateDocumentOpenWarmer(scopes).WarmAsync(ct).ConfigureAwait(false);
             }
 
+            // ✎ b25: граф залежностей документів (перша збірка на Land — секунди: розбір формул і скриптів) — ПОРУЧ із рештою,
+            // нічого не відсуває: перша панель проблем, правка джерела чи перерахунок чекали б саме його.
+            var graph = options.Enabled ? WarmGraph(scopes, ct) : Task.CompletedTask;
+
             IReadOnlyList<int> versions = [];
             var warmer = options.Enabled ? CreateWarmer(scopes, warmerLogger) : null;
             if (warmer is not null)
@@ -173,6 +205,8 @@ public sealed partial class EditPathWarmupService(
             {
                 _ = await warmer.WarmReadScopeVersionsAsync(options.MaxVersions, versions, ct).ConfigureAwait(false);
             }
+
+            await graph.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -183,6 +217,12 @@ public sealed partial class EditPathWarmupService(
             LogWarmupFailed(logger, ex.GetType().Name);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів графа залежностей: {ElapsedMs} мс.")]
+    private static partial void LogGraphWarmed(ILogger logger, long elapsedMs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Прогрів графа залежностей не вдався ({ExceptionType}); перший споживач збудує його сам.")]
+    private static partial void LogGraphFailed(ILogger logger, string exceptionType);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Прогрів шляху правки не вдався ({ExceptionType}).")]
     private static partial void LogWarmupFailed(ILogger logger, string exceptionType);

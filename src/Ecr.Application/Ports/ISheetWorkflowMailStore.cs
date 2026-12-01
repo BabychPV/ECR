@@ -83,6 +83,15 @@ public interface ISheetWorkflowMailStore
     public Task<IReadOnlyList<SheetMailbox>> MailboxesAsync(IReadOnlyCollection<int> userIds, CancellationToken ct);
 
     /// <summary>
+    /// ✎ P-1129-ACCESS (3a): документ проєкту в режимі власника — кандидати «подано»: власник документа і носії ролей
+    /// з <c>Document.ApproveAny</c> та <c>Document.ViewAll</c> (суперкористувач погодження); Legacy — порожньо. Лише
+    /// передфільтр: рішення — <c>CanApproveAsync</c>.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<int[]> OwnerModeApproversAsync(long documentId, CancellationToken ct);
+
+    /// <summary>
     /// Посилання на аркуш за період (<c>/documents/{id}?periodKey=…&amp;sheet=…</c>, як у черзі погодження),
     /// абсолютне — коли задано <c>Notifications:PublicBaseUrl</c>; інакше — шлях без хоста.
     /// </summary>

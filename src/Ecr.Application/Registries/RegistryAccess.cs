@@ -51,7 +51,15 @@ public static class RegistryAccess
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        return profile.Denies.Contains(KeyPrefix + registryDefId.ToString(CultureInfo.InvariantCulture));
+        var key = KeyPrefix + registryDefId.ToString(CultureInfo.InvariantCulture);
+        if (profile.Denies.Contains(key))
+        {
+            return true;
+        }
+
+        // ✎ access-med AC-1: заборона, знята з адміністратора усього, лишає слід в AdminBypass (інші — без змін).
+        profile.NoteBypassedDeny(0, [key]);
+        return false;
     }
 
     /// <summary>
@@ -62,10 +70,23 @@ public static class RegistryAccess
     /// <param name="registryDefId">Довідник.</param>
     /// <param name="projectId">Проєкт документа; <c>null</c> - лише спільні заборони.</param>
     public static bool IsDeniedIn(AccessProfile profile, int registryDefId, int? projectId)
-        => IsDenied(profile, registryDefId)
-           || (projectId is { } project
-               && profile.Scoped.TryGetValue(project, out var scoped)
-               && scoped.RegistryDenies.Contains(registryDefId));
+    {
+        if (IsDenied(profile, registryDefId)
+            || (projectId is { } project
+                && profile.Scoped.TryGetValue(project, out var scoped)
+                && scoped.RegistryDenies.Contains(registryDefId)))
+        {
+            return true;
+        }
+
+        // ✎ access-med AC-1: заборона довідника ролі з областю, знята з адміністратора усього, — слід у проєкті документа.
+        if (projectId is { } own)
+        {
+            profile.NoteBypassedDeny(own, [KeyPrefix + registryDefId.ToString(CultureInfo.InvariantCulture)]);
+        }
+
+        return false;
+    }
 
     /// <summary>Довідники, на які профіль має явну заборону; порожньо — заборон немає.</summary>
     /// <param name="profile">Профіль користувача.</param>
@@ -80,6 +101,15 @@ public static class RegistryAccess
                 && int.TryParse(key.AsSpan(KeyPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var id))
             {
                 ids.Add(id);
+            }
+        }
+
+        if (ids.Count == 0)
+        {
+            // ✎ access-med AC-1: адміністратор усього — заборони знято, слід лишається (решті профілів — без дії).
+            foreach (var key in profile.DeclaredDenies.Where(k => k.StartsWith(KeyPrefix, StringComparison.Ordinal)))
+            {
+                profile.NoteBypassedDeny(0, [key]);
             }
         }
 
@@ -229,6 +259,15 @@ public static class RegistryAccess
 
         if (PermissionCheck.IsGranted(profile, permission))
         {
+            // ✎ access-med AC-1: адміністратор усього обходить заборону довідника — слід (резолвер лише коли такі заборони є).
+            // (заборони є в оголошених, а чинних немає — це й є адміністратор усього; сам обхід підтверджує NoteBypassedDeny)
+            if (profile.Denies.Count == 0
+                && profile.DeclaredDenies.Any(k => k.StartsWith(KeyPrefix, StringComparison.Ordinal))
+                && await resolveRegistryDefId(ct).ConfigureAwait(false) is { } bypassedId)
+            {
+                profile.NoteBypassedDeny(0, [KeyPrefix + bypassedId.ToString(CultureInfo.InvariantCulture)]);
+            }
+
             // ⛔ S18: глобальне право НЕ перекриває заборону на довідник. Резолвер
             // питається лише коли заборони на довідники в профілі взагалі є: решта
             // користувачів не платить зайвим походом у базу.

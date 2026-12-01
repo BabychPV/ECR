@@ -96,7 +96,7 @@ describe('EditAssignmentsDrawer — учасники документа (D-443)'
       level: 'Read',
       scope: 'Sheet',
     });
-    show({ list: { ownerDisplayName: 'Owner Olena', canManage: true, assignments: [January, reader] } });
+    show({ list: { ownerDisplayName: 'Owner Olena', canManage: true, canReview: true, canTransferOwner: true, assignments: [January, reader] } });
 
     const levels = await screen.findAllByTestId('assignment-level');
     expect(levels.map((l) => l.getAttribute('data-level')).sort()).toEqual(['Read', 'Write']);

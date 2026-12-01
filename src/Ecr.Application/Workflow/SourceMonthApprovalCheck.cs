@@ -16,6 +16,9 @@ public static class SourceMonthApprovalCheck
     /// <summary>Ключ каталогу відмови.</summary>
     public const string MessageKey = "err.ECR-SUB-4221.sourceMonthNotApproved";
 
+    /// <summary>✎ hse400-direct-ref P1 (AC-4): ключ каталогу «у проєкті немає документа-джерела (HSE400)».</summary>
+    public const string ProjectMissingMessageKey = "err.ECR-SUB-4221.sourceProjectMissing";
+
     /// <summary>Кидає <see cref="BusinessRuleException"/>, якщо ворота називають незатверджений місяць джерела.</summary>
     /// <param name="gate">Ворота; <c>null</c> (тестові фабрики обробників) — перевірки немає.</param>
     /// <param name="documentId">Документ-споживач.</param>
@@ -34,6 +37,23 @@ public static class SourceMonthApprovalCheck
         if (missing is null)
         {
             return;
+        }
+
+        // ✎ hse400-direct-ref P1 (AC-4, P-1130-HSE400-NOSRC): у проєкті споживача немає HSE400 за рік — блок подання.
+        if (missing.SourceProjectMissing)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.SubmitBlocked,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{action} неможливе: у проєкті {missing.SourceProjectCode} немає документа {missing.SourceDocumentKey} за {missing.SourcePeriodKey / 100} рік."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = ProjectMissingMessageKey,
+                    ["projectCode"] = missing.SourceProjectCode,
+                    ["template"] = missing.SourceDocumentKey,
+                    ["year"] = (missing.SourcePeriodKey / 100).ToString(CultureInfo.InvariantCulture),
+                });
         }
 
         throw new BusinessRuleException(

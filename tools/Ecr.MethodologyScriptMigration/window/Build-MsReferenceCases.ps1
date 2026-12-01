@@ -15,6 +15,7 @@
 .PARAMETER ReferenceDatabase  База старої системи з еталонними даними (ECR).
 .PARAMETER Database           Цільова база (копія live), звідки версії, прив'язки й Id записів довідників.
 .PARAMETER Out                Файл cases.json.
+.PARAMETER CompositionRegistry  Довідник цільової бази зі старим складом газу HSE400 (рік, місяць, потік, показник) для мостів DOCVALUE; без нього мости порожні.
 #>
 param(
     [string]$Server = 'localhost',
@@ -25,7 +26,8 @@ param(
     [long]$DocumentId = 0,
     [int]$PeriodKey = 0,
     [string[]]$OnlyMethodology = @(),
-    [string]$ModelPath
+    [string]$ModelPath,
+    [string]$CompositionRegistry
 )
 # Бібліотеки Land (LandLegacy*.Lib.ps1) читають необов'язкові властивості моделі без перевірки — як і в Build-LandTemplate.ps1.
 Set-StrictMode -Off
@@ -103,9 +105,10 @@ foreach ($s in (Read-Rows $tgtCs "SELECT e.Id, f.Code, v.ValueString FROM dic.Re
 $prefixOfStream = @{}
 foreach ($s in $streamRows.Values) { if ($s['TEXT'] -and $s['PREFIX']) { $prefixOfStream[(ConvertTo-LandLegacyNorm $s['TEXT'])] = $s['PREFIX'] } }
 $composition = @{}
-foreach ($c in (Read-Rows $tgtCs "SELECT e.Code, v.ValueNumeric FROM dic.RegistryEntry e JOIN cfg.RegistryDef d ON d.Id = e.RegistryDefId AND d.Code = 'LAND_HSE400_COMPOSITION' JOIN dic.RegistryValue v ON v.RegistryEntryId = e.Id JOIN cfg.RegistryFieldDef f ON f.Id = v.RegistryFieldDefId AND f.Code = 'VALUE' WHERE e.IsDeleted = 0 AND v.ValueNumeric IS NOT NULL")) {
+if ($CompositionRegistry) { foreach ($c in (Read-Rows $tgtCs "SELECT e.Code, v.ValueNumeric FROM dic.RegistryEntry e JOIN cfg.RegistryDef d ON d.Id = e.RegistryDefId AND d.Code = @r JOIN dic.RegistryValue v ON v.RegistryEntryId = e.Id JOIN cfg.RegistryFieldDef f ON f.Id = v.RegistryFieldDefId AND f.Code = 'VALUE' WHERE e.IsDeleted = 0 AND v.ValueNumeric IS NOT NULL" @{ '@r' = $CompositionRegistry })) {
     $composition[[string]$c['Code']] = [decimal]$c['ValueNumeric']
-}
+} }
+else { Write-Host 'склад газу HSE400: -CompositionRegistry не задано, мости складу лишаються порожніми' }
 function Resolve-TemplateDerived([string]$code, $tb, [hashtable]$row) {
     $col = @($tb.columns | Where-Object { [string]$_.code -eq $code }) | Select-Object -First 1
     if ($null -eq $col -or -not $row.ContainsKey('Time')) { return $null }
@@ -116,8 +119,8 @@ function Resolve-TemplateDerived([string]$code, $tb, [hashtable]$row) {
     # вибір місячної колонки [X_Mnn] за [Period].Sequence: у рядку старої системи — сама величина X за місяць рядка.
     $mm = [regex]::Match($expr, '^\s*\[Period\]\.Sequence = 1 \? \[(?<b>[A-Za-z0-9_]+)_M01\]')
     if ($mm.Success -and $row.ContainsKey($mm.Groups['b'].Value) -and $row[$mm.Groups['b'].Value] -isnot [string]) { return [decimal]$row[$mm.Groups['b'].Value] }
-    # склад газу HSE400: REGFIND('LAND_HSE400_COMPOSITION', рік, місяць, PREFIX потоку, '<показник>') -> VALUE
-    $ci = [regex]::Match($expr, "LAND_HSE400_COMPOSITION'.*?'PREFIX'\),\s*'(?<ind>[A-Za-z0-9_]+)'\),\s*'VALUE'\)")
+    # склад газу HSE400: DOCVALUE('HSE400', PREFIX потоку, '<показник>')
+    $ci = [regex]::Match($expr, "DOCVALUE\s*\(\s*'HSE400'.*?'PREFIX'\),\s*'(?<ind>[A-Za-z0-9_]+)'\)")
     if (-not $ci.Success) { return $null }
     $stream = $null
     if ($expr -match "REGFIELD\(\[Land_TypeFuel\], 'NAME'\)") {

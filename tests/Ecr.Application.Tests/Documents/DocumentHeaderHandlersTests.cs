@@ -443,6 +443,7 @@ public sealed class DocumentHeaderHandlersTests
 
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "hdr-view", UserId = 9, SecurityStamp = "s",
             Permissions = new HashSet<string>(["Document.View", .. globalPermissions ?? []]),
             Grants = grants,

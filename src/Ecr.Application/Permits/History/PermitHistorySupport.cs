@@ -119,7 +119,7 @@ internal sealed record PermitHistoryHeader(
     {
         var profile = await Periods.OpenDocumentPeriodReopenHandler.ProfileAsync(access, currentUser, ct).ConfigureAwait(false);
         var document = await documents.FindAsync(documentId, new PeriodKeyFilter(null), ct).ConfigureAwait(false);
-        if (document is null || !profile.SeesDocumentsOf(document.ProjectId))
+        if (document is null || !profile.SeesDocument(document.ProjectId, document.OwnerUserId))
         {
             throw DocumentVisibility.NotFound(documentId);
         }
@@ -128,7 +128,7 @@ internal sealed record PermitHistoryHeader(
         await DocumentVisibility.RequireInDocumentAsync(access, profile, documentId, document.ProjectId, "Document.View", ct)
             .ConfigureAwait(false);
 
-        if (profile.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Write)
+        if (profile.FillLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
                 "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {document.ProjectId}.",
@@ -141,7 +141,7 @@ internal sealed record PermitHistoryHeader(
 
         var project = await periods.FindProjectAsync(document.ProjectId, ct).ConfigureAwait(false)
                       ?? throw DocumentVisibility.NotFound(documentId);
-        PatchDocumentHeaderHandler.EnsureEditable(profile, project, DocumentStatus.Draft);
+        PatchDocumentHeaderHandler.EnsureEditable(profile, project, DocumentStatus.Draft, document.OwnerUserId);
 
         var templateVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);

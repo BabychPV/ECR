@@ -82,6 +82,35 @@ public sealed class AccessProfileAssignmentRowsFingerprintTests(SqlServerFixture
         Assert.DoesNotContain(Permission, after.Permissions);
     }
 
+    /// <summary>
+    /// P-1201-OWNER-REOPEN (AC-5): строкова роль починає й перестає діяти З ПЕРШОГО ЗАПИТУ нової доби (UTC) — рядок не
+    /// змінювався, сеанс той самий, профіль у кеші побудовано, поки роль діяла (чи ще не діяла).
+    /// </summary>
+    /// <remarks>⛔ Мутації: прибрати добу з ключа — обидва переходи червоні; <c>IsEffectiveOn</c> → <c>true</c> — теж.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-OWNER-REOPEN")]
+    public async Task Строкова_роль_діє_лише_у_свої_доби_попри_кеш_профілю()
+    {
+        var (userId, assignmentId, _) = await SeedAsync(groupSid: null);
+        var session = Session(userId, []);
+        var first = new DateTime(2026, 5, 10, 0, 0, 0, DateTimeKind.Utc);
+        var last = new DateTime(2026, 5, 12, 0, 0, 0, DateTimeKind.Utc);
+        await SqlAsync($"UPDATE sec.RoleAssignment SET ValidFrom = {first}, ValidTo = {last} WHERE Id = {assignmentId}");
+
+        async Task<bool> ActsAsync(DateTime at)
+            => (await BuildAsync(session, userId, at)).Permissions.Contains(Permission);
+
+        Assert.False(await ActsAsync(first.AddSeconds(-1)));
+        Assert.True(await ActsAsync(first));
+        Assert.True(await ActsAsync(last.AddDays(1).AddSeconds(-1)));
+        Assert.False(await ActsAsync(last.AddDays(1)));
+
+        // У межах однієї доби — той самий запис кешу.
+        Assert.Same(await BuildAsync(session, userId, last), await BuildAsync(session, userId, last.AddHours(5)));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -169,14 +198,15 @@ public sealed class AccessProfileAssignmentRowsFingerprintTests(SqlServerFixture
         return session;
     }
 
-    private async Task<Ecr.Application.Security.AccessProfile> BuildAsync(ICurrentUser session, int userId)
+    private async Task<Ecr.Application.Security.AccessProfile> BuildAsync(
+        ICurrentUser session, int userId, DateTime? at = null)
     {
         await using var db = sql.CreateContext();
         return await new AccessDecisionService(
                 db,
                 Substitute.For<IMetadataCache>(),
                 new AccessProfileCache(_memory),
-                new TestClock(DateTime.UtcNow),
+                new TestClock(at ?? DateTime.UtcNow),
                 session,
                 Substitute.For<IWorkflowStore>())
             .BuildProfileAsync(userId, CancellationToken.None);

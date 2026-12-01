@@ -794,3 +794,18 @@ export type TemplateHeaderGroupDto = Schemas['TemplateHeaderGroupDto'];
 export type ProjectPurgePreviewDto = Schemas['ProjectPurgePreviewDto'];
 /** ✎ 25.11: тіло `POST /api/v1/projects/{id}/purge` — набраний код і причина. */
 export type PurgeProjectRequest = Schemas['PurgeProjectRequest'];
+
+/** ✎ 29.11: попередній перегляд архіву й видалення довідника (`GET /api/v1/registries/{code}/deletion-preview`). */
+export type RegistryDeletionPreviewDto = Schemas['RegistryDeletionPreviewDto'];
+/** ✎ 29.11: посилання, що не дає архівувати чи видалити довідник. */
+export type RegistryDeletionBlocker = Schemas['RegistryDeletionBlocker'];
+/** ✎ 29.11: тіло `POST /api/v1/registries/{code}/purge` — набраний код і причина. */
+export type PurgeRegistryRequest = Schemas['PurgeRegistryRequest'];
+/** ✎ 29.11: тіло `POST /api/v1/registries/{code}/archive` і `…/restore` — причина. */
+export type RegistryArchiveRequest = Schemas['RegistryArchiveRequest'];
+/** ✎ 29.11: архівований довідник (`GET /api/v1/registries/archived`). */
+export type ArchivedRegistryDto = Schemas['ArchivedRegistryDto'];
+/** ✎ 29.11: попередній перегляд видалення документа з даними (`GET /api/v1/documents/{id}/deletion-preview`). */
+export type DocumentPurgePreviewDto = Schemas['DocumentPurgePreviewDto'];
+/** ✎ 29.11: тіло `POST /api/v1/documents/{id}/purge` — набраний ключ документа і причина. */
+export type PurgeDocumentRequest = Schemas['PurgeDocumentRequest'];

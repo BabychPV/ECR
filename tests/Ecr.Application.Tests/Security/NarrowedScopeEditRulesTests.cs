@@ -204,6 +204,7 @@ public sealed class NarrowedScopeEditRulesTests
 
         return new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = baseline.CacheKey,
             UserId = baseline.UserId,
             SecurityStamp = baseline.SecurityStamp,

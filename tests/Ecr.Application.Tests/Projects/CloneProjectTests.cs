@@ -122,6 +122,10 @@ public sealed class CloneProjectTests
         // ⚠ Пояс — майданчика, а не сервера: межі періоду рахуються в ньому
         // (`D-6`), і клон, який втратив би пояс, зсунув би кінець місяця.
         Assert.Equal("Asia/Atyrau", clone.TimeZoneId);
+
+        // ✎ AC-35: джерело — Legacy, клон — у режимі власника.
+        Assert.Equal(DocumentAccessMode.Legacy, _source.DocumentAccessMode);
+        Assert.Equal(DocumentAccessMode.OwnerScoped, clone.DocumentAccessMode);
     }
 
     [Fact]

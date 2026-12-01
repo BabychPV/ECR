@@ -410,6 +410,19 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                         FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N']'));
                     SET @rewrite = 1;
                 END
+                IF JSON_QUERY(@payload, '$.adminClosedPeriods') IS NOT NULL
+                   AND EXISTS (SELECT [value] FROM OPENJSON(@payload, '$.adminClosedPeriods')
+                               EXCEPT SELECT [value] FROM OPENJSON(@existing, '$.adminClosedPeriods'))
+                BEGIN
+                    -- SQL Server 2016: без STRING_AGG — склейка FOR XML PATH (значення — числа ключів періодів).
+                    SET @existing = JSON_MODIFY(@existing, '$.adminClosedPeriods', JSON_QUERY(N'[' + STUFF((
+                        SELECT N',' + u.v
+                        FROM (SELECT [value] AS v FROM OPENJSON(@existing, '$.adminClosedPeriods')
+                              UNION SELECT [value] FROM OPENJSON(@payload, '$.adminClosedPeriods')) AS u
+                        ORDER BY TRY_CAST(u.v AS int)
+                        FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N']'));
+                    SET @rewrite = 1;
+                END
                 IF JSON_QUERY(@payload, '$.cascadePeriods') IS NOT NULL
                    AND EXISTS (SELECT [value] FROM OPENJSON(@payload, '$.cascadePeriods')
                                EXCEPT SELECT [value] FROM OPENJSON(@existing, '$.cascadePeriods'))

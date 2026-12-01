@@ -108,6 +108,19 @@ public interface IEvaluationContext
     /// </remarks>
     public string? SheetName => null;
 
+    /// <summary>
+    /// ✎ hse400-direct-ref P1: значення документів-джерел ПРОЄКТУ документа прогону для <c>DOCVALUE</c>
+    /// (<see cref="SourceDocumentForms"/>); <c>null</c> — прогін без документа (тест-кейс, симуляція): «немає проєкту».
+    /// </summary>
+    /// <remarks>⚠ Замовчування — <c>null</c>, як у <see cref="Registries"/>: контекст без документа джерела не бачить.</remarks>
+    public ISourceDocumentLookup? SourceDocuments => null;
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P1 (AC-6): місяць колонки, у якій рахується формула (<c>ColumnDef.MonthNumber</c> місячної
+    /// колонки); <c>null</c> — не місячна колонка або контекст колонок не має: тоді <c>DOCVALUE</c> бере місяць періоду.
+    /// </summary>
+    public int? SourceMonth => null;
+
     /// <summary>Календарний контекст. Значення залежать від <c>CalendarMode</c> (D-78).</summary>
     public PeriodContext Period { get; }
 

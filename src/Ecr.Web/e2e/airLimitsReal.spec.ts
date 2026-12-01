@@ -94,7 +94,9 @@ function importUrl(permitId: number, action: 'preview' | 'apply'): string {
 }
 
 /** Імпорт через API (для великих даних): preview -> усі відсутні НАЕ створити під вузлом -> apply. */
-async function importViaApi(api: APIRequestContext, permitId: number, file: Buffer): Promise<{ sources: number; substances: number }> {
+async function importViaApi(
+  api: APIRequestContext, permitId: number, file: Buffer, skipCodes: readonly string[] = [],
+): Promise<{ sources: number; substances: number }> {
   // AIR-ON-AIR: the scope travels as form fields (Registry: regionEntryId/areaEntryId; Text/List: region/area).
   const multipart = (request: object): Record<string, string | { name: string; mimeType: string; buffer: Buffer }> => ({
     file: { name: 'air.xlsx', mimeType: Xlsx, buffer: file },
@@ -106,7 +108,9 @@ async function importViaApi(api: APIRequestContext, permitId: number, file: Buff
     await api.post(importUrl(permitId, 'preview'), { multipart: multipart(base), timeout: 300_000 }),
     'preview через API',
   );
-  const resolutions = preview.preview.missing.map((m) => ({ kind: m.kind, code: m.code, action: 'create', createUnder: String(ids.siteId) }));
+  const resolutions = preview.preview.missing.map((m) =>
+    skipCodes.includes(m.code) ? { kind: m.kind, code: m.code, action: 'skip' } : { kind: m.kind, code: m.code, action: 'create', createUnder: String(ids.siteId) },
+  );
   const again = await ok<{ preview: { fingerprint: string } }>(
     await api.post(importUrl(permitId, 'preview'), { multipart: multipart({ ...base, resolutions }), timeout: 300_000 }),
     'другий preview через API',
@@ -123,6 +127,18 @@ async function ensureCardData(api: APIRequestContext): Promise<void> {
   const card = await ok<{ sources: unknown[] }>(await api.get(`/api/v1/permits/${String(ids.p2)}/air-limits`), 'картка P2');
   if (card.sources.length === 0) {
     await importViaApi(api, ids.p2, workbook(SmallSources));
+  }
+}
+
+/**
+ * ✎ e2e-airlimits-isolation: стан, який лишає тест «wizard end to end» — НАЕ 0001 і 0002 у дереві, 0003 немає, а holder
+ * тримає два джерела (3 рядки речовин). Тест, що його потребує, сам готує його, коли серійні попередники не бігли
+ * (`--grep`), і нічого не робить, коли вони вже його лишили.
+ */
+async function ensureHolds(api: APIRequestContext, holder: number): Promise<void> {
+  const card = await ok<{ sources: unknown[] }>(await api.get(`/api/v1/permits/${String(holder)}/air-limits`), 'картка власника НАЕ');
+  if (card.sources.length === 0) {
+    await importViaApi(api, holder, workbook(SmallSources), ['0003']);
   }
 }
 
@@ -481,6 +497,8 @@ test.describe('Air limits real', () => {
   });
 
   test('Air limits real: rows of another permit need an explicit confirmation', async ({ page }) => {
+    // Self-sufficient under `-Grep`: P1 must already hold NAE 0001-0002 (the wizard test leaves it so).
+    await ensureHolds(admin, ids.p1);
     await signIn(page, Admin);
     await page.goto(`/admin/permits/${String(ids.p2)}/import`);
     await toPreview(page, workbook(SmallSources));
@@ -511,6 +529,8 @@ test.describe('Air limits real', () => {
   });
 
   test('Air limits real: a plan that changed after the preview is refused and needs a new preview', async ({ page }) => {
+    // Self-sufficient under `-Grep`: P2 holds NAE 0001-0002 (the previous test leaves it so); P1 stays empty.
+    await ensureHolds(admin, ids.p2);
     await signIn(page, Admin);
     await page.goto(`/admin/permits/${String(ids.p2)}/import`);
     await toPreview(page, workbook(SmallSources));

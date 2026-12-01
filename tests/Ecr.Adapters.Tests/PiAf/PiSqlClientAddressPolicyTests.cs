@@ -30,7 +30,7 @@ public sealed class PiSqlClientAddressPolicyTests
     {
         var adapter = new PiSqlClientDataSource(StoreWith(endpoint), Substitute.For<ISecretProvider>());
 
-        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+        var error = await Assert.ThrowsAsync<SourceNotConfiguredException>(
             () => adapter.DiscoverAsync(1, CancellationToken.None));
 
         Assert.Equal("ECR-INT-0503", error.ErrorCode);

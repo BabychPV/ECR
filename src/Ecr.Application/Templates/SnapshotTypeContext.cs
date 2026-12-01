@@ -18,6 +18,10 @@ namespace Ecr.Application.Templates;
 public sealed class SnapshotTypeContext(TemplateVersionSnapshot snapshot) : ITypeContext
 {
     /// <inheritdoc />
+    /// <remarks>✎ hse400-direct-ref P1: шаблони-джерела для перевірки <c>DOCVALUE</c>; <c>null</c> — перевірки структури немає.</remarks>
+    public ISourceTemplateShapes? SourceTemplates { get; init; }
+
+    /// <inheritdoc />
     public ExpressionValueType GetReferenceType(CellReferenceNode reference)
     {
         ArgumentNullException.ThrowIfNull(reference);

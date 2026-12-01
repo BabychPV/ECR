@@ -837,7 +837,7 @@ public sealed partial class RecalculationJob
         foreach (var (consumerTemplateId, source) in sources)
         {
             var edges = snapshot?.TemplateDependencies
-                .Where(d => d.BindingId == source.BindingId && d.ConsumerTemplateId == consumerTemplateId)
+                .Where(d => d.EdgeKey == source.EdgeKey && d.ConsumerTemplateId == consumerTemplateId)
                 .Select(d => d.Scope)
                 .ToList();
             Ecr.Expressions.Binding.PeriodScope? scope = edges is { Count: > 0 } ? edges.Aggregate((a, b) => a.Join(b)) : null;

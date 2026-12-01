@@ -35,15 +35,18 @@ public sealed class RptCalculationViewsTests(SqlServerFixture sql)
             "TemplateCode", "CreatedAt", "ModifiedAt"] },
         { "v_MethodologyVersion", ["MethodologyId", "MethodologyCode", "Name_en", "Name_ru", "Name_kz", "MethodologyGroup",
             "IsActive", "MethodologyVersionId", "Version", "EffectiveFrom", "PublishedAt", "Status", "StatusName", "Engine",
-            "EngineName", "IsLatestPublished"] },
+            "EngineName", "IsLatestPublished", "ProjectId", "ProjectCode"] },
         { "v_MethodologyOutput", ["MethodologyId", "MethodologyCode", "MethodologyVersionId", "MethodologyVersion",
-            "OutputCode", "Ordinal", "IsPerSubstance", "UnitId", "UnitCode"] },
+            "OutputCode", "Ordinal", "IsPerSubstance", "UnitId", "UnitCode", "ProjectId", "ProjectCode"] },
         { "v_CalculationResult", ["ResultId", "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey",
             "MethodologyId", "MethodologyCode", "MethodologyVersionId", "MethodologyVersion", "OutputCode", "SourceRowKey",
             "SubstanceEntryId", "Value", "UnitId", "UnitCode", "Kind", "KindName", "CalculationRunId", "RunFinishedAt"] },
         { "v_CalculationIssue", ["IssueId", "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "TableCode",
             "SheetCopyId", "RowKey", "RowNumber", "Kind", "MethodologyId", "MethodologyCode", "ErrorCode", "StepCode",
             "AffectedCount", "DetectedAt", "CalculationRunId"] },
+        { "v_CalculationRowStatus", ["ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "Year", "Month", "SheetCode",
+            "TableCode", "SheetCopyId", "SheetCopyOrdinal", "TableInstanceId", "RowKey", "RowId", "CalculationStatus", "CountedBy",
+            "NotCountedBy", "CalculationRunId"] },
     };
 
     [Theory]

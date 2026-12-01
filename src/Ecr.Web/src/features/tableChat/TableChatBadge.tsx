@@ -17,14 +17,17 @@ export function TableChatBadge({
   documentId,
   tableCode,
   sheetCopyId = null,
+  sheetCode = null,
 }: {
   readonly documentId: number;
   readonly tableCode: string;
   /** TC02: the copy of the sheet the table belongs to; `null` — the original (its counters are NOT the copy's). */
   readonly sheetCopyId?: number | null;
+  /** Portion 6: the sheet of the table — the same code on another sheet has its own discussion. */
+  readonly sheetCode?: string | null;
 }): JSX.Element | null {
-  const key = chatKey(tableCode, sheetCopyId);
-  const item = useTableSummaryItem(documentId, tableCode, sheetCopyId);
+  const key = chatKey(tableCode, sheetCopyId, sheetCode);
+  const item = useTableSummaryItem(documentId, tableCode, sheetCopyId, sheetCode);
 
   if (item === undefined || item.total === 0) return null;
 
@@ -35,7 +38,7 @@ export function TableChatBadge({
       type="button"
       className="ecr-chat-badge"
       data-unread={item.unread > 0 ? '' : undefined}
-      data-chat-badge={key}
+      data-chat-badge={chatKey(tableCode, sheetCopyId)}
       aria-label={label}
       title={label}
       onClick={() => {

@@ -27,12 +27,18 @@ export function refreshRequiredInputsAfterSave(
   documentId: number,
   tableInstanceId: number,
   rowKeys: readonly string[],
+  columnCodes: readonly string[] = [],
 ): void {
   const key = requiredInputsKey(documentId, tableInstanceId);
   const cached = queryClient.getQueryData<RequiredInputs>(key);
   if (cached === undefined) return;
   const saved = new Set(rowKeys);
-  if (cached.cells.some((cell) => saved.has(cell.rowKey))) void queryClient.invalidateQueries({ queryKey: key, exact: true });
+  // ✎ R3 row-active-condition F2 (AC-5): зміна статусу (Running ↔ Inactive) змінює, ЧИ рядок рахується, — перелік
+  // перечитується одразу, навіть якщо рядка в ньому не було (Inactive → Running повертає «Required» без ручного Refresh).
+  const exclusion = new Set(cached.exclusionColumns ?? []);
+  if (cached.cells.some((cell) => saved.has(cell.rowKey)) || columnCodes.some((code) => exclusion.has(code))) {
+    void queryClient.invalidateQueries({ queryKey: key, exact: true });
+  }
 }
 
 /** Відмова подання через порожні обов'язкові входи (`ECR-SUB-4221` validationBlocked / `ECR-CALC-0437`). */

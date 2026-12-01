@@ -108,8 +108,8 @@ public sealed class ProjectPurgeStore(
 
         // ✎ R3 C2-b: мапи подій на ВЛАСНІ документи — окремий перелік (інша причина й інший вихід: прибрати в Sources),
         // а не «залежні інших проєктів».
-        var eventMaps = await EventMapDependantsAsync(row.Code, docIds, ct).ConfigureAwait(false);
-        var dependants = await SourceBindingDependantsAsync(projectId, row.Code, docIds, ct).ConfigureAwait(false);
+        var eventMaps = await EventMapDependantsAsync(db, row.Code, docIds, ct).ConfigureAwait(false);
+        var dependants = await SourceBindingDependantsAsync(db, graph, projectId, row.Code, docIds, ct).ConfigureAwait(false);
 
         // ✎ R3 C2-f: місяці із затвердженими аркушами — видаляються без повернення; у перегляд і журнал.
         var approvedMonths = await db.ApprovalStates.AsNoTracking()
@@ -250,7 +250,7 @@ public sealed class ProjectPurgeStore(
     }
 
     /// <summary>Мапа подій джерела на документ проєкту — налаштована інтеграція (L10-06): мовчки не видаляється.</summary>
-    private async Task<List<ProjectPurgeDependant>> EventMapDependantsAsync(string projectCode, List<long> docIds, CancellationToken ct)
+    internal static async Task<List<ProjectPurgeDependant>> EventMapDependantsAsync(EcrDbContext db, string projectCode, List<long> docIds, CancellationToken ct)
     {
         var mapped = await db.SourceEventMaps.AsNoTracking()
             .Where(m => docIds.Contains(m.DocumentId))
@@ -271,11 +271,26 @@ public sealed class ProjectPurgeStore(
 
     /// <summary>
     /// B80: документ цього проєкту — ОБРАНЕ джерело зв'язки за рік (той самий вибір, що в завантажувачі:
-    /// <see cref="DocumentSourceBindingStore.ChosenSourceDocumentAsync(IReadOnlyCollection{int}, int, CancellationToken)"/>),
+    /// <see cref="DocumentSourceBindingStore.ChosenSourceDocumentAsync(IReadOnlyCollection{int}, int, CancellationToken, int?)"/>),
     /// і за той рік є документи-споживачі в інших проєктах (шаблон-споживач — з графа залежностей).
     /// </summary>
-    private async Task<List<ProjectPurgeDependant>> SourceBindingDependantsAsync(
-        int projectId, string projectCode, List<long> docIds, CancellationToken ct)
+    /// <remarks>
+    /// ✎ hse400-direct-ref P2: ключ — шаблон-джерело; споживач лише прямого посилання (<c>DOCVALUE</c>) читає документ СВОГО
+    /// проєкту — видалення ПРОЄКТУ прибирає його разом із джерелом, тож не блокує. ✎ AC-22: видалення ДОКУМЕНТА
+    /// (<paramref name="excludeProjectId"/> = <c>null</c>) лишає такого споживача без джерела — залежні й документи ТОГО САМОГО
+    /// проєкту з прямим посиланням (і коли зв'язка B80 теж є); документ-джерело обирається в межах цього проєкту.
+    /// </remarks>
+    /// <param name="db">Контекст.</param>
+    /// <param name="graph">Граф залежностей.</param>
+    /// <param name="excludeProjectId">
+    /// Видалення проєкту: споживачі ЦЬОГО проєкту зникають разом із ним, тож не залежні. <c>null</c> — видалення документа
+    /// (✎ 29.11, document-purge): залежний будь-який ІНШИЙ документ, зокрема того самого проєкту.
+    /// </param>
+    /// <param name="projectCode">Код проєкту документів-джерел.</param>
+    /// <param name="docIds">Документи, що видаляються.</param>
+    /// <param name="ct">Скасування.</param>
+    internal static async Task<List<ProjectPurgeDependant>> SourceBindingDependantsAsync(
+        EcrDbContext db, IDependencyGraphProvider graph, int? excludeProjectId, string projectCode, List<long> docIds, CancellationToken ct)
     {
         // ⚠ Проєкт золотих тестів джерелом не обирається ніколи (синтетичний ввід) — залежних у нього немає.
         if (docIds.Count == 0 || string.Equals(projectCode, Hse400CompositionMapping.GoldProjectCode, StringComparison.Ordinal))
@@ -283,10 +298,10 @@ public sealed class ProjectPurgeStore(
             return [];
         }
 
-        var bindings = await db.DocumentSourceBindings.AsNoTracking()
-            .Where(b => b.ReadFromDocument)
-            .Select(b => new { b.Id, b.Code })
-            .ToListAsync(ct).ConfigureAwait(false);
+        var bindings = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
+            .Where(l => l.ReadFromDocument)
+            .Select(l => new { Id = l.SourceTemplateId, l.EdgeKey, Direct = l.BindingId is null, l.Code })
+            .ToList();
         if (bindings.Count == 0)
         {
             return [];
@@ -297,13 +312,16 @@ public sealed class ProjectPurgeStore(
         var result = new List<ProjectPurgeDependant>();
         foreach (var binding in bindings)
         {
-            var consumers = dependencies.Where(d => d.BindingId == binding.Id).Select(d => d.ConsumerTemplateId).Distinct().ToList();
+            // Пряме посилання залежить лише від документа СВОГО проєкту: видалення проєкту прибирає обох, видалення документа — ні.
+            var consumers = binding.Direct && excludeProjectId is not null
+                ? []
+                : dependencies.Where(d => d.EdgeKey == binding.EdgeKey).Select(d => d.ConsumerTemplateId).Distinct().ToList();
             if (consumers.Count == 0)
             {
                 continue;
             }
 
-            var tableIds = await store.BoundTableIdsAsync(binding.Id, ct).ConfigureAwait(false);
+            var tableIds = await SourceLinks.TableIdsAsync(db, binding.Id, ct).ConfigureAwait(false);
             if (tableIds.Count == 0)
             {
                 continue;
@@ -316,9 +334,14 @@ public sealed class ProjectPurgeStore(
                     .ToListAsync(ct).ConfigureAwait(false))
                 .Order();
 
-            foreach (var year in years)
+            // Зв'язка — обране джерело в усіх проєктах; пряме посилання — у проєкті документа, що видаляється.
+            List<int?> projects = binding.Direct
+                ? await db.Documents.AsNoTracking().Where(d => docIds.Contains(d.Id)).Select(d => (int?)d.ProjectId).Distinct()
+                    .ToListAsync(ct).ConfigureAwait(false)
+                : [null];
+            foreach (var (year, sourceProject) in years.SelectMany(y => projects.Select(project => (y, project))))
             {
-                var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct).ConfigureAwait(false);
+                var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct, sourceProject).ConfigureAwait(false);
                 if (chosen is null || !docIds.Contains(chosen.DocumentId))
                 {
                     continue;
@@ -326,17 +349,20 @@ public sealed class ProjectPurgeStore(
 
                 var yearStart = year * 100;
                 var yearEnd = (year + 1) * 100;
-                var found = await (
-                        from i in db.TableInstances.AsNoTracking()
-                        where i.PeriodKeyValue >= yearStart && i.PeriodKeyValue < yearEnd
-                        join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                        join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                        join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                        where consumers.Contains(v.TemplateId)
-                        join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
-                        where d.ProjectId != projectId
-                        join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                        select new { d.Id, d.BusinessKey, ProjectCode = p.Code })
+                var candidates =
+                    from i in db.TableInstances.AsNoTracking()
+                    where i.PeriodKeyValue >= yearStart && i.PeriodKeyValue < yearEnd
+                    join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                    join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                    join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                    where consumers.Contains(v.TemplateId)
+                    join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+                    join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                    select new { d.Id, d.ProjectId, d.BusinessKey, ProjectCode = p.Code };
+                candidates = excludeProjectId is { } projectId
+                    ? candidates.Where(c => c.ProjectId != projectId)
+                    : candidates.Where(c => !docIds.Contains(c.Id) && (sourceProject == null || c.ProjectId == sourceProject));
+                var found = await candidates
                     .Distinct()
                     .ToListAsync(ct).ConfigureAwait(false);
 

@@ -41,12 +41,12 @@ public sealed class TableDiscussionCommands(
     /// повідомлення, друге не створювалося, зведення не змінювалось.
     /// </summary>
     public async Task<(TableDiscussionMessageDto Message, bool Created)> PostAsync(
-        long documentId, string tableCode, PostTableDiscussionMessageRequest request, long? sheetCopyId, CancellationToken ct)
+        long documentId, string tableCode, PostTableDiscussionMessageRequest request, long? sheetCopyId, string? sheetCode, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var chat = await TableDiscussionAccess
-            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, ct).ConfigureAwait(false);
+            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, sheetCode, ct).ConfigureAwait(false);
         await DocumentVisibility
             .RequireVisibleAsync(access, chat.Profile, documentId, "Document.Discuss", ct).ConfigureAwait(false);
 
@@ -72,7 +72,7 @@ public sealed class TableDiscussionCommands(
         if (clientId is { } known)
         {
             var existing = await store
-                .FindByClientIdAsync(documentId, tableCode, chat.SheetCopyKey, chat.UserId, known, ct).ConfigureAwait(false);
+                .FindByClientIdAsync(documentId, chat.Key, chat.SheetCopyKey, chat.UserId, known, ct).ConfigureAwait(false);
             if (existing is not null)
             {
                 return (await MapRowAsync(existing, chat, documentId, ct).ConfigureAwait(false), false);
@@ -80,12 +80,12 @@ public sealed class TableDiscussionCommands(
         }
 
         var mentions = await TableDiscussionAccess
-            .FilterMentionsAsync(access, documentId, tableCode, request.PeriodKey, request.MentionUserIds, chat.UserId, ct)
+            .FilterMentionsAsync(access, documentId, tableCode, chat.SheetCode, request.PeriodKey, request.MentionUserIds, chat.UserId, ct)
             .ConfigureAwait(false);
 
         var now = clock.UtcNow;
         var message = new TableDiscussionMessage(
-            documentId, tableCode, request.PeriodKey, chat.UserId, body, now, clientId, chat.SheetCopyKey);
+            documentId, tableCode, request.PeriodKey, chat.UserId, body, now, clientId, chat.SheetCopyKey, chat.SheetCode);
         TableDiscussionMessageRow? duplicate = null;
 
         try
@@ -93,12 +93,12 @@ public sealed class TableDiscussionCommands(
             await uow.ExecuteInTransactionAsync(async innerCt =>
             {
                 // Блокування зведення серіалізує паралельні повтори: другий побачить уже збережене й нічого не пише.
-                var state = await store.LockStateAsync(documentId, tableCode, chat.SheetCopyKey, innerCt).ConfigureAwait(false);
+                var state = await store.LockStateAsync(documentId, chat.Key, chat.SheetCopyKey, innerCt).ConfigureAwait(false);
 
                 if (clientId is { } id)
                 {
                     duplicate = await store
-                        .FindByClientIdAsync(documentId, tableCode, chat.SheetCopyKey, chat.UserId, id, innerCt).ConfigureAwait(false);
+                        .FindByClientIdAsync(documentId, chat.Key, chat.SheetCopyKey, chat.UserId, id, innerCt).ConfigureAwait(false);
                     if (duplicate is not null)
                     {
                         return;
@@ -116,7 +116,7 @@ public sealed class TableDiscussionCommands(
                         now, PostedEvent, null, null,
                         JsonSerializer.Serialize(new
                         {
-                            documentId, tableCode, sheetCopyId = chat.SheetCopyKey, messageId = message.Id, periodKey = request.PeriodKey,
+                            documentId, tableCode, sheetCode = chat.SheetCode, sheetCopyId = chat.SheetCopyKey, messageId = message.Id, periodKey = request.PeriodKey,
                             length = body.Length, mentions,
                         }),
                         chat.UserId, currentUser.CorrelationId),
@@ -129,7 +129,7 @@ public sealed class TableDiscussionCommands(
         {
             // Паралельний дублікат проскочив повз перевірку: транзакцію відкотило, віддаємо те, що збереглось.
             duplicate = await store
-                .FindByClientIdAsync(documentId, tableCode, chat.SheetCopyKey, chat.UserId, clientId.Value, ct).ConfigureAwait(false);
+                .FindByClientIdAsync(documentId, chat.Key, chat.SheetCopyKey, chat.UserId, clientId.Value, ct).ConfigureAwait(false);
             if (duplicate is null)
             {
                 throw;
@@ -148,12 +148,12 @@ public sealed class TableDiscussionCommands(
 
     /// <summary>Правка свого повідомлення в межах вікна.</summary>
     public async Task<TableDiscussionMessageDto> EditAsync(
-        long documentId, string tableCode, long messageId, EditTableDiscussionMessageRequest request, long? sheetCopyId, CancellationToken ct)
+        long documentId, string tableCode, long messageId, EditTableDiscussionMessageRequest request, long? sheetCopyId, string? sheetCode, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var chat = await TableDiscussionAccess
-            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, ct).ConfigureAwait(false);
+            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, sheetCode, ct).ConfigureAwait(false);
         await DocumentVisibility
             .RequireVisibleAsync(access, chat.Profile, documentId, "Document.Discuss", ct).ConfigureAwait(false);
 
@@ -167,7 +167,7 @@ public sealed class TableDiscussionCommands(
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            var message = await store.FindMessageForUpdateAsync(documentId, tableCode, chat.SheetCopyKey, messageId, innerCt).ConfigureAwait(false);
+            var message = await store.FindMessageForUpdateAsync(documentId, chat.Key, chat.SheetCopyKey, messageId, innerCt).ConfigureAwait(false);
             if (message is null || !chat.CanSeePeriod(message.PeriodKey))
             {
                 throw TableDiscussionAccess.MessageNotFound(documentId);
@@ -201,7 +201,7 @@ public sealed class TableDiscussionCommands(
                 throw TableDiscussionAccess.BodyInvalid("Текст повідомлення або згадки недійсні.");
             }
 
-            var state = await store.LockStateAsync(documentId, tableCode, chat.SheetCopyKey, innerCt).ConfigureAwait(false);
+            var state = await store.LockStateAsync(documentId, chat.Key, chat.SheetCopyKey, innerCt).ConfigureAwait(false);
             var oldBody = message.Body;
             message.Edit(body, now);
             state.OnEdited();
@@ -210,7 +210,7 @@ public sealed class TableDiscussionCommands(
             if (request.MentionUserIds is not null)
             {
                 mentions = await TableDiscussionAccess
-                    .FilterMentionsAsync(access, documentId, tableCode, message.PeriodKey, request.MentionUserIds, chat.UserId, innerCt)
+                    .FilterMentionsAsync(access, documentId, tableCode, chat.SheetCode, message.PeriodKey, request.MentionUserIds, chat.UserId, innerCt)
                     .ConfigureAwait(false);
                 await store.ReplaceMentionsAsync(message, mentions, innerCt).ConfigureAwait(false);
             }
@@ -218,7 +218,7 @@ public sealed class TableDiscussionCommands(
             await audit.WriteSecurityEventAsync(
                 new SecurityEventRecord(
                     now, EditedEvent, null, null,
-                    JsonSerializer.Serialize(new { documentId, tableCode, sheetCopyId = chat.SheetCopyKey, messageId, oldBody, newBody = body, mentions }),
+                    JsonSerializer.Serialize(new { documentId, tableCode, sheetCode = chat.SheetCode, sheetCopyId = chat.SheetCopyKey, messageId, oldBody, newBody = body, mentions }),
                     chat.UserId, currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
 
@@ -231,10 +231,10 @@ public sealed class TableDiscussionCommands(
 
     /// <summary>М'яке видалення (автор або модератор); повторне — без змін.</summary>
     public async Task DeleteAsync(
-        long documentId, string tableCode, long messageId, long? sheetCopyId, CancellationToken ct)
+        long documentId, string tableCode, long messageId, long? sheetCopyId, string? sheetCode, CancellationToken ct)
     {
         var chat = await TableDiscussionAccess
-            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, ct).ConfigureAwait(false);
+            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, sheetCode, ct).ConfigureAwait(false);
 
         if (await TableDiscussionAccess.IsReadOnlyAsync(documents, documentId, ct).ConfigureAwait(false))
         {
@@ -250,7 +250,7 @@ public sealed class TableDiscussionCommands(
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            var message = await store.FindMessageForUpdateAsync(documentId, tableCode, chat.SheetCopyKey, messageId, innerCt).ConfigureAwait(false);
+            var message = await store.FindMessageForUpdateAsync(documentId, chat.Key, chat.SheetCopyKey, messageId, innerCt).ConfigureAwait(false);
             if (message is null || !chat.CanSeePeriod(message.PeriodKey))
             {
                 throw TableDiscussionAccess.MessageNotFound(documentId);
@@ -268,19 +268,19 @@ public sealed class TableDiscussionCommands(
                     "err.ECR-ACCS-0403.discussionDeleteForbidden", "Видалити може автор або модератор.");
             }
 
-            var state = await store.LockStateAsync(documentId, tableCode, chat.SheetCopyKey, innerCt).ConfigureAwait(false);
+            var state = await store.LockStateAsync(documentId, chat.Key, chat.SheetCopyKey, innerCt).ConfigureAwait(false);
             message.SoftDelete(chat.UserId, now);
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
             await store.RemoveMentionsAsync(messageId, innerCt).ConfigureAwait(false);
-            state.OnDeleted(await store.LastLiveAtAsync(documentId, tableCode, chat.SheetCopyKey, innerCt).ConfigureAwait(false));
+            state.OnDeleted(await store.LastLiveAtAsync(documentId, chat.Key, chat.SheetCopyKey, innerCt).ConfigureAwait(false));
 
             await audit.WriteSecurityEventAsync(
                 new SecurityEventRecord(
                     now, DeletedEvent, message.AuthorUserId, null,
                     JsonSerializer.Serialize(new
                     {
-                        documentId, tableCode, sheetCopyId = chat.SheetCopyKey, messageId, periodKey = message.PeriodKey, body = message.Body,
+                        documentId, tableCode, sheetCode = chat.SheetCode, sheetCopyId = chat.SheetCopyKey, messageId, periodKey = message.PeriodKey, body = message.Body,
                         byModerator = !own,
                     }),
                     chat.UserId, currentUser.CorrelationId),
@@ -295,12 +295,12 @@ public sealed class TableDiscussionCommands(
     /// інакше роль, звужена періодами, «прочитала» б повідомлення, яких не бачить, і розкрила б їх існування.
     /// </summary>
     public async Task MarkReadAsync(
-        long documentId, string tableCode, MarkTableDiscussionReadRequest request, long? sheetCopyId, CancellationToken ct)
+        long documentId, string tableCode, MarkTableDiscussionReadRequest request, long? sheetCopyId, string? sheetCode, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var chat = await TableDiscussionAccess
-            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, ct).ConfigureAwait(false);
+            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, sheetCode, ct).ConfigureAwait(false);
 
         if (request.LastReadMessageId < 0)
         {
@@ -308,7 +308,7 @@ public sealed class TableDiscussionCommands(
         }
 
         var visibleMax = await store
-            .MaxVisibleIdAsync(documentId, tableCode, chat.SheetCopyKey, chat.AllowedPeriods, ct).ConfigureAwait(false);
+            .MaxVisibleIdAsync(documentId, chat.Key, chat.SheetCopyKey, chat.AllowedPeriods, ct).ConfigureAwait(false);
         var upTo = Math.Min(request.LastReadMessageId, visibleMax);
         if (upTo == 0)
         {
@@ -317,7 +317,7 @@ public sealed class TableDiscussionCommands(
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            await store.MarkReadAsync(chat.UserId, documentId, tableCode, chat.SheetCopyKey, upTo, innerCt).ConfigureAwait(false);
+            await store.MarkReadAsync(chat.UserId, documentId, chat.Key, chat.SheetCopyKey, upTo, innerCt).ConfigureAwait(false);
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
     }

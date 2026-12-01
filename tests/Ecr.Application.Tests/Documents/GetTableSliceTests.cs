@@ -93,6 +93,7 @@ public sealed class GetTableSliceTests
 
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p", UserId = 9, SecurityStamp = "s",
         Permissions = new HashSet<string>(StringComparer.Ordinal) { "Document.View" },
         Grants = new Dictionary<string, GrantLevel>(),
@@ -173,6 +174,7 @@ public sealed class GetTableSliceTests
 
         var stranger = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "s", UserId = 42, SecurityStamp = "s",
             Permissions = new HashSet<string>(StringComparer.Ordinal),
             Grants = new Dictionary<string, GrantLevel>(),

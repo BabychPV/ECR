@@ -228,17 +228,13 @@ test.describe('Pass2 (людський прохід 07.11)', () => {
     // Крок Template: у проєкту один шаблон (обраний сам), і документ цього шаблону вже є.
     await dialog.getByRole('button', { name: /^Next$/ }).click();
     await expect(dialog.getByRole('textbox', { name: /^Template/ })).not.toHaveValue('', { timeout: 60_000 });
-    await expect(banner).toBeVisible({ timeout: 60_000 });
-    await expect(banner).toContainText('This template already has a document in this project');
-    await expect(banner).toContainText(card.businessKey);
-    await expect(banner).not.toContainText(/press Next|create another/);
-    // Шаблон без прапорця «один документ на проєкт» — другий документ сервер дозволяє, Next доступний.
+    // ✎ b74-no-advisory (людина 25.11): шаблон без прапорця «один документ на проєкт» — жодної плашки, Next доступний.
     await expect(dialog.getByRole('button', { name: /^Next$/ })).toBeEnabled({ timeout: 60_000 });
-
-    await banner.getByRole('button', { name: `Open ${card.businessKey}` }).click();
-    await expect(page).toHaveURL(new RegExp(`/documents/${String(id)}(\\?|$)`), { timeout: 60_000 });
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(banner).toHaveCount(0);
+    await expect(dialog.getByText('This template already has a document in this project')).toHaveCount(0);
     expect(posts, 'документ не мав створюватися').toBe(0);
+    expect(id).toBeGreaterThan(0);
+    expect(card.businessKey).not.toBe('');
   });
 
   /*
@@ -347,6 +343,7 @@ test.describe('Pass2 (людський прохід 07.11)', () => {
     const created = await ok<{ projectId: number }>(
       await page.request.post('/api/v1/projects', {
         data: {
+          documentAccessMode: 'Legacy', // AC-35: a new project starts in owner mode; this world relies on role grants
           code: `E2EPass2Draft${stamp}`,
           nameL10n: { en: `E2E pass2 draft ${stamp}` },
           periodKind: 'Monthly',

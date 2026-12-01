@@ -97,6 +97,66 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
         return ToRows(await fullQuery.Concat(narrowedQuery).ToListAsync(ct).ConfigureAwait(false));
     }
 
+    /// <summary>Повідомлення чату: код таблиці, копія і — для неоднозначного коду — аркуш.</summary>
+    private IQueryable<TableDiscussionMessage> Messages(long documentId, TableChatKey chat, long sheetCopyKey)
+        => db.TableDiscussionMessages.AsNoTracking()
+            .Where(m => m.DocumentId == documentId && m.TableDefCode == chat.TableCode && m.SheetCopyKey == sheetCopyKey)
+            .Where(OfSheet(chat));
+
+    /// <summary>
+    /// ⛔ Порція 6 (AC-2): неоднозначний код — лише повідомлення СВОГО аркуша; рядок без аркуша (до міграції, бекфіл не
+    /// визначив) у такому чаті не показується (закрито). Однозначний код — усі, як доти.
+    /// </summary>
+    private static System.Linq.Expressions.Expression<Func<TableDiscussionMessage, bool>> OfSheet(TableChatKey chat)
+        => chat.SheetCode is { } sheet ? m => m.SheetCode == sheet : m => true;
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TableDiscussionSummaryRow>> AmbiguousSummaryAsync(
+        long documentId, IReadOnlyDictionary<TableChatKey, IReadOnlyCollection<int>?> chats, int userId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(chats);
+
+        var codes = chats.Keys.Select(k => k.TableCode).Distinct(StringComparer.Ordinal).ToArray();
+        var messages = await db.TableDiscussionMessages.AsNoTracking()
+            .Where(m => m.DocumentId == documentId && codes.Contains(m.TableDefCode) && m.SheetCode != null && m.DeletedAt == null)
+            .Select(m => new { m.Id, m.TableDefCode, m.SheetCode, m.SheetCopyKey, m.PeriodKey, m.AuthorUserId, m.CreatedAt })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        // Пара за порівнянням коду БЕЗ урахування регістру бази не потрібна: код аркуша в повідомленні — той, що в шаблоні.
+        var visible = messages
+            .Where(m => chats.TryGetValue(new TableChatKey(m.TableDefCode, m.SheetCode), out var periods)
+                        && (periods is null || periods.Contains(m.PeriodKey)))
+            .ToList();
+        if (visible.Count == 0)
+        {
+            return [];
+        }
+
+        var stateCodes = chats.Keys.Select(k => k.StateCode).ToArray();
+        var reads = await db.TableDiscussionReads.AsNoTracking()
+            .Where(r => r.UserId == userId && r.DocumentId == documentId && stateCodes.Contains(r.TableDefCode))
+            .ToDictionaryAsync(r => (r.TableDefCode, r.SheetCopyKey), r => r.LastReadMessageId, ct).ConfigureAwait(false);
+        var revisions = await db.TableDiscussions.AsNoTracking()
+            .Where(s => s.DocumentId == documentId && stateCodes.Contains(s.TableDefCode))
+            .ToDictionaryAsync(s => (s.TableDefCode, s.SheetCopyKey), s => s.Revision, ct).ConfigureAwait(false);
+        var mentioned = (await db.TableDiscussionMentions.AsNoTracking()
+            .Where(x => x.UserId == userId && x.DocumentId == documentId && codes.Contains(x.TableDefCode))
+            .Select(x => x.MessageId)
+            .ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+
+        return [.. visible
+            .GroupBy(m => (Key: new TableChatKey(m.TableDefCode, m.SheetCode), m.SheetCopyKey))
+            .Select(g =>
+            {
+                var state = (g.Key.Key.StateCode, g.Key.SheetCopyKey);
+                var lastRead = reads.GetValueOrDefault(state);
+                return new TableDiscussionSummaryRow(
+                    g.Key.Key.TableCode, g.Count(), g.Count(m => m.Id > lastRead && m.AuthorUserId != userId),
+                    g.Max(m => m.CreatedAt), g.Max(m => m.Id), g.Any(m => mentioned.Contains(m.Id)),
+                    revisions.GetValueOrDefault(state), g.Key.SheetCopyKey, g.Key.Key.SheetCode);
+            })];
+    }
+
     private static List<TableDiscussionSummaryRow> ToRows(List<SummaryShape> shapes)
         => [.. shapes.Select(s => new TableDiscussionSummaryRow(s.Code, s.Total, s.Unread, s.LastAt, s.LastId, s.Mentioned, s.Revision, s.CopyKey))];
 
@@ -129,32 +189,42 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
-    public async Task<TableDiscussionStateRow> GetStateAsync(long documentId, string tableCode, long sheetCopyKey, CancellationToken ct)
+    public async Task<TableDiscussionStateRow> GetStateAsync(long documentId, TableChatKey chat, long sheetCopyKey, CancellationToken ct)
     {
+        var code = chat.StateCode;
         var row = await db.TableDiscussions.AsNoTracking()
-            .Where(s => s.DocumentId == documentId && s.TableDefCode == tableCode && s.SheetCopyKey == sheetCopyKey)
+            .Where(s => s.DocumentId == documentId && s.TableDefCode == code && s.SheetCopyKey == sheetCopyKey)
             .Select(s => new TableDiscussionStateRow(s.Revision, s.LastMessageId))
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (row is not null || chat.SheetCode is null)
+        {
+            return row ?? new TableDiscussionStateRow(0, 0);
+        }
 
-        return row ?? new TableDiscussionStateRow(0, 0);
+        // ✎ Порція 6: код став неоднозначним після переносу версії — зведення пари ще немає, а повідомлення вже є.
+        var last = await Messages(documentId, chat, sheetCopyKey)
+            .Select(m => (long?)m.Id).MaxAsync(ct).ConfigureAwait(false) ?? 0;
+        return new TableDiscussionStateRow(0, last);
     }
 
     /// <inheritdoc />
     public async Task<long> GetLastReadAsync(
-        int userId, long documentId, string tableCode, long sheetCopyKey, CancellationToken ct)
-        => await db.TableDiscussionReads.AsNoTracking()
-            .Where(r => r.UserId == userId && r.DocumentId == documentId && r.TableDefCode == tableCode
+        int userId, long documentId, TableChatKey chat, long sheetCopyKey, CancellationToken ct)
+    {
+        var code = chat.StateCode;
+        return await db.TableDiscussionReads.AsNoTracking()
+            .Where(r => r.UserId == userId && r.DocumentId == documentId && r.TableDefCode == code
                         && r.SheetCopyKey == sheetCopyKey)
             .Select(r => r.LastReadMessageId)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<TableDiscussionMessageRow>> ListAsync(
-        long documentId, string tableCode, long sheetCopyKey, long? before, long? after, int? periodKey,
+        long documentId, TableChatKey chat, long sheetCopyKey, long? before, long? after, int? periodKey,
         IReadOnlyCollection<int>? allowedPeriods, int take, CancellationToken ct)
     {
-        var query = db.TableDiscussionMessages.AsNoTracking()
-            .Where(m => m.DocumentId == documentId && m.TableDefCode == tableCode && m.SheetCopyKey == sheetCopyKey);
+        var query = Messages(documentId, chat, sheetCopyKey);
 
         if (allowedPeriods is not null)
         {
@@ -182,11 +252,10 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
 
     /// <inheritdoc />
     public async Task<TableDiscussionMessageRow?> FindByClientIdAsync(
-        long documentId, string tableCode, long sheetCopyKey, int authorUserId, Guid clientMessageId, CancellationToken ct)
+        long documentId, TableChatKey chat, long sheetCopyKey, int authorUserId, Guid clientMessageId, CancellationToken ct)
         => await (
-            from m in db.TableDiscussionMessages.AsNoTracking()
-            where m.DocumentId == documentId && m.TableDefCode == tableCode && m.SheetCopyKey == sheetCopyKey
-                  && m.AuthorUserId == authorUserId
+            from m in Messages(documentId, chat, sheetCopyKey)
+            where m.AuthorUserId == authorUserId
                   && m.ClientMessageId == clientMessageId
             join u in db.Users.AsNoTracking() on m.AuthorUserId equals u.Id
             select new TableDiscussionMessageRow(
@@ -196,10 +265,9 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
 
     /// <inheritdoc />
     public async Task<long> MaxVisibleIdAsync(
-        long documentId, string tableCode, long sheetCopyKey, IReadOnlyCollection<int>? allowedPeriods, CancellationToken ct)
+        long documentId, TableChatKey chat, long sheetCopyKey, IReadOnlyCollection<int>? allowedPeriods, CancellationToken ct)
     {
-        var query = db.TableDiscussionMessages.AsNoTracking()
-            .Where(m => m.DocumentId == documentId && m.TableDefCode == tableCode && m.SheetCopyKey == sheetCopyKey);
+        var query = Messages(documentId, chat, sheetCopyKey);
 
         if (allowedPeriods is not null)
         {
@@ -256,20 +324,39 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
             orderby m.Id descending
             select new TableDiscussionMentionRow(
                 m.Id, m.DocumentId, m.TableDefCode, m.PeriodKey, m.AuthorUserId, u.DisplayName, m.Body, m.CreatedAt,
-                m.SheetCopyKey))
+                m.SheetCopyKey, m.SheetCode))
             .Take(take)
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
-    public async Task<TableDiscussionState> LockStateAsync(long documentId, string tableCode, long sheetCopyKey, CancellationToken ct)
+    public async Task<TableDiscussionState> LockStateAsync(long documentId, TableChatKey chat, long sheetCopyKey, CancellationToken ct)
     {
+        var code = chat.StateCode;
         var state = await db.TableDiscussions
-            .FromSql($"SELECT * FROM doc.TableDiscussion WITH (UPDLOCK, HOLDLOCK) WHERE DocumentId = {documentId} AND TableDefCode = {tableCode} AND SheetCopyKey = {sheetCopyKey}")
+            .FromSql($"SELECT * FROM doc.TableDiscussion WITH (UPDLOCK, HOLDLOCK) WHERE DocumentId = {documentId} AND TableDefCode = {code} AND SheetCopyKey = {sheetCopyKey}")
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
         if (state is null)
         {
-            state = new TableDiscussionState(documentId, tableCode, sheetCopyKey);
+            state = new TableDiscussionState(documentId, code, sheetCopyKey);
+            if (chat.SheetCode is not null)
+            {
+                // ✎ Порція 6: перший рядок пари — з уже наявних повідомлень (код став неоднозначним після переносу версії).
+                var known = await Messages(documentId, chat, sheetCopyKey)
+                    .GroupBy(m => 1)
+                    .Select(g => new
+                    {
+                        Live = g.Count(m => m.DeletedAt == null),
+                        LastId = g.Max(m => m.Id),
+                        LastAt = g.Max(m => m.DeletedAt == null ? (DateTime?)m.CreatedAt : null),
+                    })
+                    .ToListAsync(ct).ConfigureAwait(false);
+                if (known is [var k])
+                {
+                    state.StartFrom(k.Live, k.LastId, k.LastAt);
+                }
+            }
+
             db.TableDiscussions.Add(state);
         }
 
@@ -278,9 +365,11 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
 
     /// <inheritdoc />
     public Task<TableDiscussionMessage?> FindMessageForUpdateAsync(
-        long documentId, string tableCode, long sheetCopyKey, long messageId, CancellationToken ct)
+        long documentId, TableChatKey chat, long sheetCopyKey, long messageId, CancellationToken ct)
         => db.TableDiscussionMessages
-            .FromSql($"SELECT * FROM doc.TableDiscussionMessage WITH (UPDLOCK, ROWLOCK) WHERE Id = {messageId} AND DocumentId = {documentId} AND TableDefCode = {tableCode} AND SheetCopyKey = {sheetCopyKey}")
+            .FromSql($"SELECT * FROM doc.TableDiscussionMessage WITH (UPDLOCK, ROWLOCK) WHERE Id = {messageId} AND DocumentId = {documentId} AND TableDefCode = {chat.TableCode} AND SheetCopyKey = {sheetCopyKey}")
+            .Where(OfSheet(chat))
+            .OrderBy(m => m.Id)
             .FirstOrDefaultAsync(ct);
 
     /// <inheritdoc />
@@ -317,34 +406,40 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
         => db.TableDiscussionMentions.Where(x => x.MessageId == messageId).ExecuteDeleteAsync(ct);
 
     /// <inheritdoc />
-    public Task<DateTime?> LastLiveAtAsync(long documentId, string tableCode, long sheetCopyKey, CancellationToken ct)
-        => db.TableDiscussionMessages.AsNoTracking()
-            .Where(m => m.DocumentId == documentId && m.TableDefCode == tableCode && m.SheetCopyKey == sheetCopyKey
-                        && m.DeletedAt == null)
+    public Task<DateTime?> LastLiveAtAsync(long documentId, TableChatKey chat, long sheetCopyKey, CancellationToken ct)
+        => Messages(documentId, chat, sheetCopyKey)
+            .Where(m => m.DeletedAt == null)
             .OrderByDescending(m => m.Id)
             .Select(m => (DateTime?)m.CreatedAt)
             .FirstOrDefaultAsync(ct);
 
     /// <inheritdoc />
     public async Task MarkReadAsync(
-        int userId, long documentId, string tableCode, long sheetCopyKey, long upTo, CancellationToken ct)
+        int userId, long documentId, TableChatKey chat, long sheetCopyKey, long upTo, CancellationToken ct)
     {
+        var code = chat.StateCode;
         var read = await db.TableDiscussionReads
-            .FromSql($"SELECT * FROM doc.TableDiscussionRead WITH (UPDLOCK, HOLDLOCK) WHERE UserId = {userId} AND DocumentId = {documentId} AND TableDefCode = {tableCode} AND SheetCopyKey = {sheetCopyKey}")
+            .FromSql($"SELECT * FROM doc.TableDiscussionRead WITH (UPDLOCK, HOLDLOCK) WHERE UserId = {userId} AND DocumentId = {documentId} AND TableDefCode = {code} AND SheetCopyKey = {sheetCopyKey}")
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
         if (read is null)
         {
-            db.TableDiscussionReads.Add(new TableDiscussionRead(userId, documentId, tableCode, upTo, sheetCopyKey));
+            db.TableDiscussionReads.Add(new TableDiscussionRead(userId, documentId, code, upTo, sheetCopyKey));
         }
         else
         {
             read.Advance(upTo);
         }
 
-        await db.TableDiscussionMentions
-            .Where(x => x.UserId == userId && x.DocumentId == documentId && x.TableDefCode == tableCode
-                        && x.SheetCopyKey == sheetCopyKey && x.MessageId <= upTo)
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        var mentions = db.TableDiscussionMentions
+            .Where(x => x.UserId == userId && x.DocumentId == documentId && x.TableDefCode == chat.TableCode
+                        && x.SheetCopyKey == sheetCopyKey && x.MessageId <= upTo);
+        if (chat.SheetCode is { } sheet)
+        {
+            // Згадка несе лише код таблиці: у неоднозначного коду аркуш — з повідомлення.
+            mentions = mentions.Where(x => db.TableDiscussionMessages.Any(m => m.Id == x.MessageId && m.SheetCode == sheet));
+        }
+
+        await mentions.ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 }

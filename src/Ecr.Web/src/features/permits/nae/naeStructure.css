@@ -61,7 +61,7 @@
 .nae-used-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
 }
 
 .nae-used-table th {
@@ -85,7 +85,7 @@
 .nae-import-issues {
   margin: 4px 0 0;
   padding-left: 18px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
   max-height: 14rem;
   overflow-y: auto;
 }

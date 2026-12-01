@@ -228,9 +228,9 @@ public sealed class DocumentParticipationRulesTests
         var manager = new AccessBuilder().Grant(ResourceKind.Project, Project, GrantLevel.Manage).Build();
         var sheetA = EditAssignmentSlice.Create("SA", null, null, null);
 
-        Assert.Equal(GrantLevel.Write, EditAssignmentAccess.OwnLevelOver(writer, Project, Snapshot, sheetA));
-        Assert.True(EditAssignmentAccess.OwnLevelOver(writer, Project, Snapshot, sheetA) < GrantLevel.Approve);
-        Assert.True(EditAssignmentAccess.OwnLevelOver(manager, Project, Snapshot, sheetA) >= GrantLevel.Approve);
+        Assert.Equal(GrantLevel.Write, EditAssignmentAccess.OwnLevelOver(writer, Project, Snapshot, sheetA, null));
+        Assert.True(EditAssignmentAccess.OwnLevelOver(writer, Project, Snapshot, sheetA, null) < GrantLevel.Approve);
+        Assert.True(EditAssignmentAccess.OwnLevelOver(manager, Project, Snapshot, sheetA, null) >= GrantLevel.Approve);
 
         var denied = EditAssignmentAccess.LevelAboveOwn(GrantLevel.Approve, GrantLevel.Write);
         Assert.Equal("err.ECR-ACCS-0403.editAssignmentLevelAboveOwn", denied.Details!["messageKey"]);
@@ -247,11 +247,11 @@ public sealed class DocumentParticipationRulesTests
             .Build();
 
         Assert.Equal(GrantLevel.None, EditAssignmentAccess.OwnLevelOver(
-            manager, Project, Snapshot, EditAssignmentSlice.Create("SA", null, null, null)));
+            manager, Project, Snapshot, EditAssignmentSlice.Create("SA", null, null, null), null));
         Assert.Equal(GrantLevel.Manage, EditAssignmentAccess.OwnLevelOver(
-            manager, Project, Snapshot, EditAssignmentSlice.Create("SA", "T201", null, null)));
+            manager, Project, Snapshot, EditAssignmentSlice.Create("SA", "T201", null, null), null));
         Assert.Throws<BusinessRuleException>(() => EditAssignmentAccess.OwnLevelOver(
-            manager, Project, Snapshot, EditAssignmentSlice.Create("SZ", null, null, null)));
+            manager, Project, Snapshot, EditAssignmentSlice.Create("SZ", null, null, null), null));
     }
 
     /// <summary>
@@ -271,15 +271,15 @@ public sealed class DocumentParticipationRulesTests
 
         // Колонка Col1 — у таблиці T201 аркуша SA: і аркуш, і сама таблиця для делегатора неповні.
         Assert.Equal(GrantLevel.None, EditAssignmentAccess.OwnLevelOver(
-            denied, Project, Snapshot, EditAssignmentSlice.Create("SA", null, null, null)));
+            denied, Project, Snapshot, EditAssignmentSlice.Create("SA", null, null, null), null));
         Assert.Equal(GrantLevel.None, EditAssignmentAccess.OwnLevelOver(
-            denied, Project, Snapshot, EditAssignmentSlice.Create("SA", "T201", null, null)));
+            denied, Project, Snapshot, EditAssignmentSlice.Create("SA", "T201", null, null), null));
 
         // Контроль: інша таблиця того самого аркуша і чужий аркуш — без заборони, рівень повний.
         Assert.Equal(GrantLevel.Manage, EditAssignmentAccess.OwnLevelOver(
-            denied, Project, Snapshot, EditAssignmentSlice.Create("SA", "T202", null, null)));
+            denied, Project, Snapshot, EditAssignmentSlice.Create("SA", "T202", null, null), null));
         Assert.Equal(GrantLevel.Manage, EditAssignmentAccess.OwnLevelOver(
-            denied, Project, Snapshot, EditAssignmentSlice.Create("SB", null, null, null)));
+            denied, Project, Snapshot, EditAssignmentSlice.Create("SB", null, null, null), null));
 
         // Контроль: заборона колонки, якої в області немає, нічого не змінює; без заборони рівень повний.
         var unrelated = new AccessBuilder()
@@ -287,15 +287,15 @@ public sealed class DocumentParticipationRulesTests
             .Deny(ResourceKind.Column, 999_999)
             .Build();
         Assert.Equal(GrantLevel.Manage, EditAssignmentAccess.OwnLevelOver(
-            unrelated, Project, Snapshot, EditAssignmentSlice.Create("SA", null, null, null)));
+            unrelated, Project, Snapshot, EditAssignmentSlice.Create("SA", null, null, null), null));
 
         // Усі три рівні, що йдуть шляхом OwnLevelOver, видає лише той, чий власний рівень їх сягає.
         foreach (var level in new[] { GrantLevel.Read, GrantLevel.Submit, GrantLevel.Approve })
         {
             Assert.True(
-                EditAssignmentAccess.OwnLevelOver(denied, Project, Snapshot, EditAssignmentSlice.Create("SA", null, null, null)) < level);
+                EditAssignmentAccess.OwnLevelOver(denied, Project, Snapshot, EditAssignmentSlice.Create("SA", null, null, null), null) < level);
             Assert.True(
-                EditAssignmentAccess.OwnLevelOver(unrelated, Project, Snapshot, EditAssignmentSlice.Create("SA", null, null, null)) >= level);
+                EditAssignmentAccess.OwnLevelOver(unrelated, Project, Snapshot, EditAssignmentSlice.Create("SA", null, null, null), null) >= level);
         }
     }
 

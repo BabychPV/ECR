@@ -135,8 +135,35 @@ public sealed class SetTemplateDocumentPolicyHandler(
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="NotFoundException"><c>ECR-TMPL-0404</c> — шаблону немає.</exception>
     /// <exception cref="DomainException"><c>ECR-TMPL-0409</c> — у проєктах уже є кілька документів шаблону.</exception>
-    public async Task<TemplateCard> HandleAsync(int templateId, bool single, bool? yearEditWindow, CancellationToken ct)
+    public Task<TemplateCard> HandleAsync(int templateId, bool single, bool? yearEditWindow, CancellationToken ct)
+        => HandleAsync(templateId, TemplateDocumentLimit.FromSingle(single), yearEditWindow, ct);
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (AC-7, порція 4): задає ліміт документів шаблону на проєкт (<c>null</c> — без ліміту) і вікно року.
+    /// </summary>
+    /// <param name="templateId">Шаблон.</param>
+    /// <param name="limit">Ліміт числом або старим перемикачем.</param>
+    /// <param name="yearEditWindow">Вікно року; <c>null</c> — без змін.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <exception cref="BusinessRuleException"><c>ECR-TMPL-0422</c> — ліміт менший за 1.</exception>
+    /// <exception cref="DomainException"><c>ECR-TMPL-0409</c> — у проєктах документів уже більше за ліміт.</exception>
+    public async Task<TemplateCard> HandleAsync(
+        int templateId, TemplateDocumentLimit limit, bool? yearEditWindow, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(limit);
+
+        if (limit.Max is < 1 or > MaxLimit)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.TemplateInvalid,
+                $"Ліміт документів на проєкт — ціле число 1..{MaxLimit} або порожньо.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-TMPL-0422.documentLimitInvalid",
+                    ["max"] = MaxLimit.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
+        }
+
         var profile = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
 
         var userId = currentUser.UserId
@@ -144,7 +171,10 @@ public sealed class SetTemplateDocumentPolicyHandler(
                          ErrorCodes.Unauthorized, "Потрібна автентифікація.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
+        int? limitBefore = null;
+        int? limitAfter = null;
         var before = false;
+        var single = false;
         var windowBefore = false;
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
@@ -154,19 +184,54 @@ public sealed class SetTemplateDocumentPolicyHandler(
 
                 before = template.SingleDocumentPerProject;
                 windowBefore = template.YearEditWindow;
-                template.SetSingleDocumentPerProject(single);
+                limitBefore = template.MaxDocumentsPerProject ?? (before ? 1 : null);
+                single = limit.Keep ? before : limit.IsNumber ? limit.Max == 1 : limit.Single;
+
+                // ✎ P-1129-ACCESS (3b, AC-7): ліміт (його читає правило створення) іде в ногу з перемикачем — лише коли перемикач
+                // ЗМІНЕНО: збереження самого вікна року (single = false) не стирає ліміту 3 (HSE401).
+                // ✎ Порція 4: ліміт числом задає обидва (булеве — похідне).
+                if (limit.Keep)
+                {
+                    // ✎ access-med AC-5: ліміт не чіпаємо.
+                }
+                else if (limit.IsNumber)
+                {
+                    template.SetMaxDocumentsPerProject(limit.Max);
+                }
+                else
+                {
+                    template.SetSingleDocumentPerProject(single);
+                    if (single != before)
+                    {
+                        template.SetMaxDocumentsPerProject(single ? 1 : null);
+                    }
+                }
+
+                limitAfter = template.MaxDocumentsPerProject ?? (single ? 1 : null);
+
                 if (yearEditWindow is { } window)
                 {
                     template.SetYearEditWindow(window);
                 }
                 await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
-                if (single && !before)
+                // ✎ Порція 4: ліміт з'явився або знизився — документів у жодному проєкті не має бути більше за нього. Ліміт 1 —
+                // рівно колишня відмова B151 (той самий ключ і деталі).
+                if (limitAfter is { } max && (limitBefore is null || max < limitBefore))
                 {
-                    var duplicates = await templates.FindDuplicateDocumentsAsync(templateId, innerCt).ConfigureAwait(false);
-                    if (duplicates.Count > 0)
+                    // ✎ P-1129-ACCESS (3c, B4): ліміт «на рік» — лише коли всі проєкти шаблону охоплюють один рік.
+                    var multiYear = await templates.FindMultiYearProjectsAsync(templateId, innerCt).ConfigureAwait(false);
+                    if (multiYear.Count > 0)
                     {
-                        throw await DuplicatesConflictAsync(profile, templateId, duplicates, innerCt).ConfigureAwait(false);
+                        throw MultiYearConflict(profile, templateId, multiYear);
+                    }
+
+                    var over = await templates.FindDocumentsOverLimitAsync(templateId, max, innerCt).ConfigureAwait(false);
+                    if (over.Count > 0)
+                    {
+                        throw max == 1
+                            ? await DuplicatesConflictAsync(profile, templateId, over, innerCt).ConfigureAwait(false)
+                            : await BelowExistingAsync(profile, templateId, max, over, innerCt).ConfigureAwait(false);
                     }
                 }
             },
@@ -175,7 +240,7 @@ public sealed class SetTemplateDocumentPolicyHandler(
         var card = await templates.FindCardAsync(templateId, ct).ConfigureAwait(false)
                    ?? throw GetTemplateCardHandler.NotFound(templateId);
 
-        if (before != single || windowBefore != card.YearEditWindow)
+        if (before != single || limitBefore != limitAfter || windowBefore != card.YearEditWindow)
         {
             // ⚠ Після коміту — як в архівування: журнал пише власним підключенням і не відкочується.
             await audit.WriteSecurityEventAsync(
@@ -189,6 +254,8 @@ public sealed class SetTemplateDocumentPolicyHandler(
                         templateId,
                         code = card.Code,
                         singleDocumentPerProject = single,
+                        maxDocumentsPerProject = limitAfter,
+                        maxDocumentsPerProjectBefore = limitBefore,
                         yearEditWindow = card.YearEditWindow,
                         yearEditWindowBefore = windowBefore,
                     }),
@@ -200,19 +267,58 @@ public sealed class SetTemplateDocumentPolicyHandler(
         return card;
     }
 
+    /// <summary>Найбільший ліміт, який приймає налаштування.</summary>
+    public const int MaxLimit = 10_000;
+
+    /// <summary>Номери лише видимих документів: перелік чужих розкривав би, що в невидимих проєктах є документи.</summary>
+    private async Task<List<long>> VisibleAsync(
+        AccessProfile profile, IReadOnlyList<TemplateDuplicateDocument> documents, CancellationToken ct)
+    {
+        var visible = new List<long>();
+        foreach (var document in documents)
+        {
+            if ((await access.CanReadDocumentAsync(profile, document.DocumentId, ct).ConfigureAwait(false)).IsAllowed)
+            {
+                visible.Add(document.DocumentId);
+            }
+        }
+
+        return visible;
+    }
+
+    /// <summary>✎ P-1129-ACCESS (AC-7): новий ліміт менший за наявну кількість документів у якомусь проєкті.</summary>
+    private async Task<DomainException> BelowExistingAsync(
+        AccessProfile profile, int templateId, int max, IReadOnlyList<TemplateDuplicateDocument> over, CancellationToken ct)
+        => new(
+            "ECR-TMPL-0409",
+            $"Шаблон {templateId}: у проєктах уже більше документів, ніж {max}; ліміт не задано.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-TMPL-0409.documentLimitBelowExisting",
+                ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["limit"] = max.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["count"] = over.GroupBy(d => d.ProjectId).Max(g => g.Count()).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["documentIds"] = await VisibleAsync(profile, over, ct).ConfigureAwait(false),
+            });
+
+    /// <summary>B4: 409 — ліміт потребує проєктів одного року; називаються лише проєкти, відомі викликачеві.</summary>
+    private static DomainException MultiYearConflict(AccessProfile profile, int templateId, IReadOnlyList<int> projects)
+        => new(
+            "ECR-TMPL-0409",
+            $"Шаблон {templateId}: ліміт документів на рік не вмикається — проєктів, що охоплюють більше одного року: {projects.Count}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-TMPL-0409.templateLimitNeedsSingleYearProject",
+                ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["projectCount"] = projects.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["projectIds"] = projects.Where(p => profile.SeesDocumentsOf(p) || profile.MayOwnDocumentsIn(p)).ToList(),
+            });
+
     /// <summary>Відмова з переліком видимих дублікатів і загальною кількістю.</summary>
     private async Task<DomainException> DuplicatesConflictAsync(
         AccessProfile profile, int templateId, IReadOnlyList<TemplateDuplicateDocument> duplicates, CancellationToken ct)
     {
-        // ⛔ Номери лише видимих документів: перелік чужих розкривав би, що в невидимих проєктах є документи.
-        var visible = new List<long>();
-        foreach (var duplicate in duplicates)
-        {
-            if ((await access.CanReadDocumentAsync(profile, duplicate.DocumentId, ct).ConfigureAwait(false)).IsAllowed)
-            {
-                visible.Add(duplicate.DocumentId);
-            }
-        }
+        var visible = await VisibleAsync(profile, duplicates, ct).ConfigureAwait(false);
 
         return new DomainException(
             "ECR-TMPL-0409",
@@ -225,6 +331,39 @@ public sealed class SetTemplateDocumentPolicyHandler(
                 ["documentIds"] = visible,
             });
     }
+}
+
+/// <summary>✎ P-1129-ACCESS (AC-7): ліміт документів шаблону на проєкт — числом або старим перемикачем «один».</summary>
+/// <param name="IsNumber"><c>true</c> — задано числом (<paramref name="Max"/>).</param>
+/// <param name="Max">Ліміт; <c>null</c> — без ліміту.</param>
+/// <param name="Single">Старий перемикач; діє, коли <paramref name="IsNumber"/> = <c>false</c>.</param>
+/// <param name="Keep">✎ access-med AC-5: поля ліміту не передано (змінюється лише вікно року) — ліміт лишається як був.</param>
+public sealed record TemplateDocumentLimit(bool IsNumber, int? Max, bool Single, bool Keep = false)
+{
+    /// <summary>Ліміт числом; <c>null</c> — без ліміту.</summary>
+    /// <param name="max">Ліміт.</param>
+    public static TemplateDocumentLimit Of(int? max) => new(true, max, max == 1);
+
+    /// <summary>Старий перемикач «один документ на проєкт» (приймається ще один реліз).</summary>
+    /// <param name="single">Перемикач.</param>
+    public static TemplateDocumentLimit FromSingle(bool single) => new(false, null, single);
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (AC-7): старе булеве — лише коли передано саме його й без числа (один реліз сумісності). ✎ access-med AC-5:
+    /// лише вікно року (полів ліміту немає) — ліміт не стирається; очистити ліміт — запит без вікна року (<c>null</c>).
+    /// </summary>
+    /// <param name="single">Старе булеве.</param>
+    /// <param name="max">Ліміт числом.</param>
+    /// <param name="yearEditWindow">Вікно року.</param>
+    public static TemplateDocumentLimit FromRequest(bool? single, int? max, bool? yearEditWindow)
+        => single is { } legacy && max is null
+            ? FromSingle(legacy)
+            : single is null && max is null && yearEditWindow is not null
+                ? Unchanged
+                : Of(max);
+
+    /// <summary>✎ access-med AC-5: ліміт не змінюється (зберігається лише вікно року).</summary>
+    public static TemplateDocumentLimit Unchanged { get; } = new(false, null, false, Keep: true);
 }
 
 /// <summary>

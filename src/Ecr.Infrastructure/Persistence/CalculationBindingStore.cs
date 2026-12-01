@@ -19,10 +19,25 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     private const int MaxBindings = 5_000;
 
     /// <summary>
+    /// ✎ calc-speedup-2 AC-2: стеля РІЗНИХ пар «вихід × масштаб» на методологію. Більше — відмова, а не мовчазне
+    /// обрізання. Задається лише тестом.
+    /// </summary>
+    internal int OutputScalePairsCap { get; init; } = MaxBindings;
+
+    /// <summary>
     /// ✎ D-571: стеля імен аргументів (колонки + псевдоніми місяців) живих таблиць прив'язок: шаблон Land — 83 таблиці, річні до
     /// ~600 колонок, тобто до ~50 тис. імен; запас удвічі.
     /// </summary>
     private const int MaxColumnNames = 100_000;
+
+    /// <summary>
+    /// ✎ DESIGN-calc-speedup P1: мітка SQL-команди довідників lookup-колонок (поодинокої й пакетної) — за нею стелю
+    /// «≤ 1 на задачу» міряють тести й DMV (<c>sys.dm_exec_query_stats</c>).
+    /// </summary>
+    public const string LookupRegistryIdsTag = "ECR calc: lookup registry ids";
+
+    /// <summary>✎ DESIGN-calc-speedup P1: мітка SQL-команди масштабів виходів (поодинокої й пакетної).</summary>
+    public const string OutputScalesTag = "ECR calc: output scales";
 
     /// <inheritdoc />
     /// <remarks>
@@ -265,6 +280,12 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ calc-speedup-2 AC-2: читаються РІЗНІ пари «вихід × масштаб», а не рядки прив'язок. Рядки обрізались на
+    /// <c>TOP(5000)</c> за <c>Id</c>, і масштаб виходу міг мовчки зникнути (на Land методологія 17 має 5 796 активних
+    /// рядків і лише 18 пар, тож відмова за рядками зупинила б її розрахунок).
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Різних пар більше за стелю.</exception>
     public async Task<IReadOnlyDictionary<string, byte?>> ListOutputScalesAsync(
         int methodologyId, CancellationToken ct)
     {
@@ -274,11 +295,18 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 join column in db.ColumnDefs.AsNoTracking()
                     on binding.ColumnDefId equals column.Id
                 where !column.IsDeleted
-                orderby binding.Id
                 select new { binding.OutputCode, column.Scale })
-            .Take(MaxBindings)
+            .Distinct()
+            .OrderBy(r => r.OutputCode).ThenBy(r => r.Scale)
+            .Take(OutputScalePairsCap + 1)
+            .TagWith(OutputScalesTag)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        if (rows.Count > OutputScalePairsCap)
+        {
+            throw TooManyOutputScales(methodologyId);
+        }
 
         // ⚠ Порівняння кодів — без урахування регістру: `MethodologyOutput.Code`
         // і `CalculationBinding.OutputCode` — це той самий `EcrCode`, який
@@ -294,6 +322,10 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 StringComparer.OrdinalIgnoreCase);
     }
 
+    private InvalidOperationException TooManyOutputScales(int methodologyId)
+        => new($"Методологія {methodologyId}: різних пар «вихід × масштаб» більше за {OutputScalePairsCap} — "
+               + "масштаби виходів не обрізаються мовчки.");
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<int>> ListLookupRegistryIdsAsync(int methodologyId, CancellationToken ct)
         => await (
@@ -307,8 +339,104 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 select column.LookupRegistryDefId!.Value)
             .Distinct()
             .OrderBy(id => id)
+            .TagWith(LookupRegistryIdsTag)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ⚠ Семантика поодинокого виклику без звуження: усі прив'язки методології (і неактивні, D-556), усі версії шаблону,
+    /// таблиця цільової колонки → її lookup-колонки, не видалені. Спершу DISTINCT (методологія, таблиця), потім колонки —
+    /// так розгортання тисяч прив'язок однієї методології не множиться на колонки таблиці (замір DESIGN-calc-speedup §3.3:
+    /// 45 поодиноких викликів 11,7 с → один пакет 0,74 с, той самий результат).
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListLookupRegistryIdsForMethodologiesAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyIds);
+        if (methodologyIds.Count == 0)
+        {
+            return new Dictionary<int, IReadOnlyList<int>>();
+        }
+
+        var ids = methodologyIds.Distinct().ToList();
+        var tables = (
+                from binding in db.CalculationBindings.AsNoTracking()
+                where ids.Contains(binding.MethodologyId)
+                join target in db.ColumnDefs.AsNoTracking()
+                    on binding.ColumnDefId equals target.Id
+                select new { binding.MethodologyId, target.TableDefId })
+            .Distinct();
+
+        var rows = await (
+                from table in tables
+                join column in db.ColumnDefs.AsNoTracking()
+                    on table.TableDefId equals column.TableDefId
+                where !column.IsDeleted && column.LookupRegistryDefId != null
+                select new { table.MethodologyId, RegistryId = column.LookupRegistryDefId!.Value })
+            .Distinct()
+            .TagWith(LookupRegistryIdsTag + " (batch)")
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows
+            .GroupBy(r => r.MethodologyId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<int>)[.. g.Select(r => r.RegistryId).Distinct().Order()]);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ calc-speedup-2 AC-2: ті самі РІЗНІ пари, що й поодинокий виклик, і та сама стеля на КОЖНУ методологію. Пакет бере
+    /// на рядок більше за <c>стеля × кількість</c>: якщо він повний, щонайменше одна методологія понад стелю.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Різних пар якоїсь методології більше за стелю.</exception>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyDictionary<string, byte?>>> ListOutputScalesForMethodologiesAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyIds);
+        var ids = methodologyIds.Distinct().Order().ToList();
+        var result = new Dictionary<int, IReadOnlyDictionary<string, byte?>>();
+        if (ids.Count == 0)
+        {
+            return result;
+        }
+
+        var ceiling = (OutputScalePairsCap * ids.Count) + 1;
+        var rows = await (
+                from binding in db.CalculationBindings.AsNoTracking()
+                where ids.Contains(binding.MethodologyId) && binding.IsActive
+                join column in db.ColumnDefs.AsNoTracking()
+                    on binding.ColumnDefId equals column.Id
+                where !column.IsDeleted
+                select new { binding.MethodologyId, binding.OutputCode, column.Scale })
+            .Distinct()
+            .OrderBy(r => r.MethodologyId).ThenBy(r => r.OutputCode).ThenBy(r => r.Scale)
+            .Take(ceiling)
+            .TagWith(OutputScalesTag + " (batch)")
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var methodology in rows.GroupBy(r => r.MethodologyId))
+        {
+            if (methodology.Count() > OutputScalePairsCap)
+            {
+                throw TooManyOutputScales(methodology.Key);
+            }
+
+            result[methodology.Key] = methodology
+                .GroupBy(r => r.OutputCode, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(
+                    g => g.Key,
+
+                    // Колонка без масштабу просить усі знаки — вона й перемагає (як у поодинокому виклику).
+                    g => g.Any(r => r.Scale is null) ? (byte?)null : g.Max(r => r.Scale),
+                    StringComparer.OrdinalIgnoreCase);
+        }
+
+        return result;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ActiveColumnBinding>> ListActiveBindingsAsync(

@@ -620,6 +620,16 @@ public sealed class Hse301GoldenTests(Xunit.Abstractions.ITestOutputHelper log)
                 Cells.ReadSliceAsync(table, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(EventCells(table * 10));
             }
 
+            // calc-speedup-2: фаза методологій читає зрізи прив'язок пакетом — той самий зміст, що й поодинці.
+            Rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+                .Returns(call => (IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>)call.ArgAt<IReadOnlyList<long>>(0)
+                    .Where(id => id is TableInstance or SecondTableInstance)
+                    .ToDictionary(id => id, id => (IReadOnlyDictionary<string, long>)new Dictionary<string, long> { ["R1"] = id * 10 }));
+            Cells.ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+                 .Returns(call => (IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>)call.ArgAt<IReadOnlyList<long>>(0)
+                     .Where(id => id is TableInstance or SecondTableInstance)
+                     .ToDictionary(id => id, id => (IReadOnlyList<CellRecord>)EventCells(id * 10)));
+
             Metadata.GetAsync(TemplateVersion, Arg.Any<CancellationToken>()).Returns(
                 new TemplateVersionSnapshot(
                     TemplateVersion,

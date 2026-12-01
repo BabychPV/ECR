@@ -70,9 +70,13 @@ function Get-HseTemplateDiff {
         $wantF = if ($m.DisplayFormat) { [string]$m.DisplayFormat } else { '' }
         $haveF = if ($l.displayFormat) { [string]$l.displayFormat } else { '' }
         if ($haveF -cne $wantF) { $diff.Add([pscustomobject]@{ Kind = 'DisplayFormat'; Code = $m.Code; Field = 'displayFormat'; From = $haveF; To = $wantF }) }
-        $haveX = if ($l.PSObject.Properties['expression'] -and $l.expression) { [string]$l.expression } else { '' }
-        if ($l.PSObject.Properties['expression'] -and $m.Expr -and $haveX -cne [string]$m.Expr) {
-            $diff.Add([pscustomobject]@{ Kind = 'Formula'; Code = $m.Code; Field = 'expression'; From = $haveX; To = [string]$m.Expr })
+        # ✎ v2 AC-9 (репетиція 30.11 на EcrLandB22Reh): GET /template-versions/{id}/structure віддає TemplateColumnDto з полем
+        # formulaExpression, а не ColumnDto.expression — за старою назвою різниця Formula НЕ бачилась, і v14 публікувалась би
+        # зі старими [Period].Days (×11,8 у LANDUI2026). Читаємо formulaExpression; expression — лише запасне.
+        $exprProp = if ($l.PSObject.Properties['formulaExpression']) { 'formulaExpression' } elseif ($l.PSObject.Properties['expression']) { 'expression' } else { $null }
+        $haveX = if ($exprProp -and $l.$exprProp) { [string]$l.$exprProp } else { '' }
+        if ($exprProp -and $m.Expr -and $haveX -cne [string]$m.Expr) {
+            $diff.Add([pscustomobject]@{ Kind = 'Formula'; Code = $m.Code; Field = $exprProp; From = $haveX; To = [string]$m.Expr })
         }
     }
     # колонки, яких у моделі більше немає (H_MPE): видалити (чернетка, м'яко) або сховати
@@ -87,6 +91,15 @@ function Get-HseTemplateDiff {
     $modelOrder = @($modelCodes | Where-Object { $live.ContainsKey($_) })
     if (($liveOrder -join ',') -ne ($modelOrder -join ',')) { $diff.Add([pscustomobject]@{ Kind = 'Reorder'; Code = '*'; Field = 'ordinal'; From = ($liveOrder -join ','); To = ($modelOrder -join ',') }) }
     return $diff.ToArray()   # викликати як @(Get-HseTemplateDiff ...)
+}
+
+function Get-HseWorkflowDiff {
+    <# ✎ v2 AC-8 (D-579; людина 13.11/25.11: HSE401 - таблиця без подання й погодження): опублікована версія з режимом,
+       відмінним від None (v13 на live = SubmitApprove), дає пункт різниці WorkflowMode -> нова версія отримує None ДО publish.
+       Режим читається з GET /template-versions/{id}/structure (поле workflowMode). Порожній режим = невідомо = теж міняємо. #>
+    param([AllowNull()][string]$PublishedMode)
+    if ([string]$PublishedMode -ceq 'None') { return @() }
+    return @([pscustomobject]@{ Kind = 'WorkflowMode'; Code = '*'; Field = 'workflowMode'; From = [string]$PublishedMode; To = 'None' })
 }
 
 function Get-HseNextVersion {
@@ -170,6 +183,9 @@ function Get-TableOf($vid) {
 }
 $liveTable = Get-TableOf $pubId
 $diff = @(Get-HseTemplateDiff -LiveColumns $liveTable.columns -ModelColumns $model -DeleteRemoved:$DeleteRemovedColumns)
+# ✎ v2 AC-8: режим погодження опублікованої версії (HSE401 - без подання й погодження)
+$pubMode = [string](Invoke-HseOk GET "/api/v1/template-versions/$pubId/structure").Json.workflowMode
+$diff = @($diff) + @(Get-HseWorkflowDiff -PublishedMode $pubMode)
 if ($HideInsteadOfDelete) { Write-HseLog '  -HideInsteadOfDelete застаріло: приховування тепер типове, ключ нічого не змінює.' }
 
 # 2. документи проєкту і чи всі вже на останній версії (GET /documents/{id} віддає лише рядок templateVersion, напр. "1.0.0.3")
@@ -264,6 +280,13 @@ if ($diff.Count -gt 0) {
     $draftTable = Get-TableOf $newVid
     $left = @(Get-HseTemplateDiff -LiveColumns $draftTable.columns -ModelColumns $model -DeleteRemoved:$DeleteRemovedColumns)
     if ($left.Count -gt 0) { throw ("Після змін чернетка id $newVid ще відрізняється від моделі: " + (($left | ForEach-Object { "$($_.Kind) $($_.Code)" }) -join '; ') + '. Publish не виконано.') }
+    # ✎ v2 AC-8: режим None - у чернетці, до publish (той самий PUT, що Build-Hse401Template -Stage WorkflowNone); перечитати
+    if (@($diff | Where-Object { $_.Kind -eq 'WorkflowMode' }).Count -gt 0) {
+        $null = Invoke-HseOk PUT "/api/v1/template-versions/$newVid/workflow-mode" @{ workflowMode = 'None' }
+        $gotMode = [string](Invoke-HseOk GET "/api/v1/template-versions/$newVid/structure").Json.workflowMode
+        if ($gotMode -cne 'None') { throw "Після PUT workflow-mode чернетка id $newVid має режим '$gotMode', очікували 'None'. Publish не виконано." }
+        Write-HseLog '  режим погодження чернетки: None (без подання й погодження)'
+    }
     $p = Invoke-Hse POST "/api/v1/template-versions/$newVid/publish" @{ reason = "HSE401: оновлення з моделі ($((@($diff | ForEach-Object { $_.Kind }) | Sort-Object -Unique) -join ', '))" }
     if ($p.Status -notin 200, 201, 202, 204) { throw "publish -> $($p.Status) $(Get-EcrErrorCode $p) $($p.Text)" }
     Write-HseLog "  опубліковано версію $NewVersion (id $newVid)"

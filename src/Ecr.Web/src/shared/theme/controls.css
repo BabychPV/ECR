@@ -37,11 +37,11 @@
  */
 
 .mantine-Button-root {
-  --button-height-xs: 24px;
+  --button-height-xs: calc(24px * var(--ecr-fs, 1));
   --button-height-sm: var(--ecr-ctl-height);
   --button-height-md: 36px;
 
-  --button-padding-x-xs: 8px;
+  --button-padding-x-xs: calc(8px * var(--ecr-fs, 1));
   --button-padding-x-sm: 12px;
   --button-padding-x-md: 16px;
 
@@ -64,16 +64,17 @@
   font-size: var(--mantine-font-size-md);
 }
 
+/* A+/A++: фіксовані 24 px малих кнопок множаться на `--ecr-fs` (на A = 1), інакше текст росте, а кнопка ні (e2e textSize). */
 /* Іконка-кнопка: типовий `md` — висота контролу; `sm` — малий, як кнопка `xs`. */
 /* CL-18 (B-3, WCAG 2.5.8): кнопка очищення поля (Clear from/to) була 18 px (xs) / 22 px (sm) - мінімум 24 px. */
 .mantine-CloseButton-root {
-  --cb-size-xs: 24px;
-  --cb-size-sm: 24px;
+  --cb-size-xs: calc(24px * var(--ecr-fs, 1));
+  --cb-size-sm: calc(24px * var(--ecr-fs, 1));
 }
 
 .mantine-ActionIcon-root {
-  --ai-size-xs: 24px;
-  --ai-size-sm: 24px;
+  --ai-size-xs: calc(24px * var(--ecr-fs, 1));
+  --ai-size-sm: calc(24px * var(--ecr-fs, 1));
   --ai-size-md: var(--ecr-ctl-height);
   --ai-size-input-xs: var(--ecr-ctl-height);
   --ai-size-input-sm: var(--ecr-ctl-height);
@@ -105,7 +106,7 @@
 .mantine-SegmentedControl-root[data-size='xs'] .mantine-SegmentedControl-label {
   padding: 0 8px;
   font-size: var(--mantine-font-size-xs);
-  line-height: 20px;
+  line-height: calc(20px * var(--ecr-fs, 1));
 }
 
 /*

@@ -806,7 +806,8 @@ Server Agent немає — завдання обслуговування НЕ �
 Рішення людини 20.11 (`D-560`, аудит PSS-01): для кожного «документ × період» лишається лише ОСТАННІЙ ланцюг —
 актуальний (`Current`) прогін з його результатами, кроками й входами; прогони, що ще рахуються (`Running`), не
 чіпаються. Витіснені (`Superseded`) і невдалі (`Failed`) прогони видаляються **повністю**: рядки
-`calc.CalculationResult`, `calc.CalculationStep`, `calc.CalculationInput` і сам рядок `calc.CalculationRun`. Зміна
+`calc.CalculationResult`, `calc.CalculationStep`, `calc.CalculationInput` і сам рядок `calc.CalculationRun` (✎ R3 F2: статуси
+рядків `calc.CalculationRowStatus` — разом із результатами, незалежно від `IncludeTrace`; читає їх `rpt.v_CalculationRowStatus`). Зміна
 **незворотна**: старі числа показати знову не можна (лишаються зрізи подання з комірками, `aud.CellChange` і поточний
 результат). Увімкнено за замовчуванням (ключ, якого немає, — увімкнено; так само в `EcrWorker`).
 
@@ -2132,6 +2133,7 @@ Enterprise; Standard і Express переписують таблицю. Коже�
 | `IX_CalculationResult_DocRun`, ключ CRY01 (✎ 2026-11-12) | `07-partition-tables.sql` | `DROP_EXISTING` у `(PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)`, INCLUDE без `TableInstanceId`: **перебудова** наявного індексу — один раз на кожній базі, оновлюваній з версії до CRY01 (заміняє перебудову D-401) | **офлайн** | офлайн |
 | `IX_CalculationResult_Version` (`f7eda9da`, є в RC16) | `07-partition-tables.sql` | `(MethodologyVersionId, PeriodKey)` з INCLUDE (`CalculationRunId`, `DocumentId`), вирівняний по `ps_ByPeriodKey` | **офлайн** | офлайн |
 | `IX_CalculationResult_Run`, `IX_CalculationStep_Run`, `IX_CalculationInput_Run` (✎ 2026-11-20, `D-560`, PSS-01) | `07-partition-tables.sql` | `(CalculationRunId)` на трьох таблицях, вирівняні по `ps_ByPeriodKey`, PAGE: видалення прогону й перевірка FK при видаленні рядка `calc.CalculationRun` (п. 4.2). Вузькі (~20 байт на рядок), але побудова читає всю таблицю: стенд Land — `calc.CalculationStep` 45,9 ГБ / 11,7 млн рядків | `ONLINE = ON` (гілка за `EngineEdition` 3, 5, 8) | офлайн: запис у таблицю чекає до кінця побудови |
+| `IX_CalculationResult_Substance`, `IX_CalculationStep_Substance` (✎ 2026-11-30, calc-speedup-2 AC-3) | `07-partition-tables.sql` | `(SubstanceEntryId)` з фільтром `SubstanceEntryId IS NOT NULL`, вирівняні по `ps_ByPeriodKey`, PAGE: перевірка посилань при видаленні довідника. Побудова один раз читає всю таблицю (на стенді Land `calc.CalculationStep` — найбільша таблиця бази). Фільтрований індекс: запис у ці таблиці з `sqlcmd` — лише з `-I` | `ONLINE = ON` (гілка за `EngineEdition` 3, 5, 8) | офлайн: запис у таблицю чекає до кінця побудови |
 | PAGE-стиснення порожніх партицій `calc.CalculationResult/Step/Input` (✎ 2026-11-20, `D-560`) | `07-partition-tables.sql` | `ALTER INDEX ALL … REBUILD PARTITION = n WITH (DATA_COMPRESSION = PAGE)` лише для партицій без рядків (метадані, мілісекунди; `LOCK_TIMEOUT` 30 с — зайняту пропускає з PRINT). Непорожні не чіпає — PRINT їх переліку, крок DBA (п. 4.2) | те саме | те саме |
 | `IX_arc_CellValue_Row` (✎ 2026-11-14, R-1 аудиту 2026-11, `D-498`, #898) | `12-archive-tables.sql` | `(PeriodKey, TableRowId, ColumnDefId)` на `arc.CellValue`, файлова група `DATA_ARCHIVE`: seek архівної гілки вʼюх SSRS | **офлайн** | офлайн |
 | `IX_arc_TableRow_Instance` (✎ 2026-11-14, R-1, `D-498`, #898) | `12-archive-tables.sql` | `(PeriodKey, TableInstanceId)` на `arc.TableRow`, `DATA_ARCHIVE` | **офлайн** | офлайн |

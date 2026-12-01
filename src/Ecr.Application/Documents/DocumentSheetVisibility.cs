@@ -40,9 +40,110 @@ public static class DocumentSheetVisibility
 
         return !profile.IsIntegrationWriter
                && (profile.HasDocumentParticipations
-                   || AnyBelowProject(profile.Denies) || AnyBelowProject(profile.Grants.Keys)
-                   || profile.Scoped.Values.Any(s => s.Narrowed.Count > 0
-                                                    || AnyBelowProject(s.Denies) || AnyBelowProject(s.Grants.Keys)));
+                   // ✎ P-1129-ACCESS: у проєкті режиму власника межі залежать від власника документа — без обмежень не буває.
+                   || profile.OwnerScopedProjectIds.Count > 0
+                   || HasRoleRestrictions(profile));
+    }
+
+    /// <summary>
+    /// ✎ b25: <see cref="HasRestrictions"/> для ДОКУМЕНТА, чиї проєкт і власник уже відомі (без бази): режим власника
+    /// звужує лише там, де рольові гранти в цьому документі не діють (<see cref="AccessProfile.RoleGrantsApplyIn"/>).
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Гарячий шлях PATCH: за ознакою профілю кожен запис у кожному проєкті платив зайвим читанням меж, щойно в базі
+    /// з'являвся один проєкт режиму власника (<c>PatchCellsQueryCountTests</c>).
+    /// </remarks>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="ownerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — звуження).</param>
+    public static bool HasRestrictionsIn(AccessProfile profile, int projectId, int? ownerUserId)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        return !profile.IsIntegrationWriter
+               && (!profile.RoleGrantsApplyIn(projectId, ownerUserId) || HasRestrictionsWhereGrantsApply(profile));
+    }
+
+    /// <summary>✎ b25: <see cref="HasRestrictions"/> без режиму власника — для документів, де рольові гранти діють.</summary>
+    /// <param name="profile">Профіль прав.</param>
+    public static bool HasRestrictionsWhereGrantsApply(AccessProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        return !profile.IsIntegrationWriter && (profile.HasDocumentParticipations || HasRoleRestrictions(profile));
+    }
+
+    /// <summary>Обмеження нижче проєкту від самих ролей (без режиму власника й надань).</summary>
+    private static bool HasRoleRestrictions(AccessProfile profile)
+        // ✎ b25a L5 (слово людини: «Роль адміністратора може буквально все»): адміністратора всього (AdministersAll) роль не
+        // обмежує — додатковий грант чи звуження нижче проєкту нічого не ховає, тож «обмеження ролі» для нього немає.
+        => !profile.AdministersAll
+           && (AnyBelowProject(profile.Denies) || AnyBelowProject(profile.Grants.Keys)
+               || profile.Scoped.Values.Any(s => s.Narrowed.Count > 0
+                                                || AnyBelowProject(s.Denies) || AnyBelowProject(s.Grants.Keys)));
+
+    /// <summary>
+    /// ✎ b25: межі читача, які справді ЗВУЖУЮТЬ цей документ; <c>null</c> — документ (період) видно цілком, і стан, що
+    /// рахується по всьому документу (свіжість результатів, рядки без категорії), віддається.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ <see cref="HasRestrictions"/> — ознака ПРОФІЛЮ («межі треба порахувати»), не документа: досить одного проєкту
+    /// режиму власника, і вона істинна для всіх, зокрема для власника у своєму документі, читача Legacy й адміністратора.
+    /// Хто за нею ХОВАВ стан, ховав «результат застарів» від усіх. Обмеження самих ролей — як і раніше, звуження без меж.
+    /// </remarks>
+    /// <param name="access">Служба доступу.</param>
+    /// <param name="profile">Профіль читача.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період; недійсний — межі без періоду.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <param name="values">
+    /// Шлях показує значення входів розрахунку, а вони бувають і з інших документів: у режимі власника — лише тому, хто
+    /// бачить усі документи проєкту.
+    /// </param>
+    public static async Task<DocumentReadScope?> RestrictingScopeAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, CancellationToken ct,
+        bool values = false)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+
+        if (!HasRestrictions(profile))
+        {
+            return null;
+        }
+
+        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var key = new PeriodKey(periodKey);
+        if (key.IsValid)
+        {
+            scope = scope.InPeriod(key);
+        }
+
+        return Restricts(profile, scope) || (values && !profile.SeesDocumentsOf(scope.ProjectId)) ? scope : null;
+    }
+
+    /// <summary>Чи звужено читача в документі (період) — <see cref="RestrictingScopeAsync"/> без самих меж: обмеження ролей видно без бази.</summary>
+    /// <param name="access">Служба доступу.</param>
+    /// <param name="profile">Профіль читача.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період; недійсний — межі без періоду.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <param name="values">Шлях показує значення входів розрахунку (<see cref="RestrictingScopeAsync"/>).</param>
+    public static async Task<bool> IsRestrictedInAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, CancellationToken ct,
+        bool values = false)
+        => HasRestrictions(profile)
+           && (HasRoleRestrictions(profile)
+               || await RestrictingScopeAsync(access, profile, documentId, periodKey, ct, values).ConfigureAwait(false) is not null);
+
+    /// <summary>Чи звужують межі читача документ (період) — правило <see cref="RestrictingScopeAsync"/> для готових меж.</summary>
+    /// <param name="profile">Профіль читача.</param>
+    /// <param name="scope">Межі читання документа в періоді.</param>
+    public static bool Restricts(AccessProfile profile, DocumentReadScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+
+        return HasRestrictions(profile)
+               && (HasRoleRestrictions(profile) || scope.HasParticipation || IsProjectNarrowed(scope));
     }
 
     private static bool AnyBelowProject(IEnumerable<string> keys)
@@ -86,7 +187,7 @@ public static class DocumentSheetVisibility
     /// D-444 (AN-131): межі КОЖНОГО документа, відкритого читачеві наданням учасника (з наданнями саме в ньому), у
     /// періоді — для зведення переліку й фільтра стану (✎ D-446: і для позначки/фільтра пізніх правок та фільтра й
     /// лічильника застарілих результатів). Межі документа-надання власні: ділити їх між документами
-    /// проєкту не можна (<see cref="DocumentReadScope.ForParticipant"/>).
+    /// проєкту не можна (<c>DocumentReadScope.ForParticipant</c>).
     /// </summary>
     /// <param name="access">Служба доступу.</param>
     /// <param name="profile">Профіль читача.</param>
@@ -131,6 +232,9 @@ public static class DocumentSheetVisibility
     /// <param name="access">Служба доступу.</param>
     /// <param name="profile">Профіль читача.</param>
     /// <param name="projects">Проєкти, документи яких перелічуються.</param>
+    /// <param name="ownedProjects">
+    /// ✎ P-1129-ACCESS (3a): проєкти режиму власника «лише власні документи» — межі за ВЛАСНИМ документом читача (B2).
+    /// </param>
     /// <param name="projectId">Фільтр запиту за проєктом: межі рахуються лише для нього (N1-02); <c>null</c> — усі <paramref name="projects"/>.</param>
     /// <param name="periodKey">Період запиту; <c>null</c> — без періоду.</param>
     /// <param name="filter">Фільтр, який доповнюється.</param>
@@ -148,28 +252,26 @@ public static class DocumentSheetVisibility
     public static async Task<(DocumentListFilter Filter, IReadOnlyDictionary<int, DocumentReadScope>? Scopes)>
         HiddenFilterAsync(
             IDocumentListSummaryStore samples, IAccessDecisionService access, AccessProfile profile,
-            IReadOnlyCollection<int> projects, int? projectId, int? periodKey, DocumentListFilter filter,
-            CancellationToken ct)
+            IReadOnlyCollection<int> projects, IReadOnlyCollection<int> ownedProjects, int? projectId, int? periodKey,
+            DocumentListFilter filter, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(samples);
         ArgumentNullException.ThrowIfNull(projects);
+        ArgumentNullException.ThrowIfNull(ownedProjects);
 
         if (!HasRestrictions(profile))
         {
             return (filter, null);
         }
 
-        // ⛔ N1-02: запит звужений до одного проєкту — межі інших проєктів не потрібні ні фільтру, ні сторінці.
-        IReadOnlyCollection<int> scoped = projectId is { } only ? [.. projects.Where(p => p == only)] : projects;
-        var sample = await samples.SampleDocumentPerProjectAsync(scoped, ct).ConfigureAwait(false);
-        var scopes = await ScopesAsync(access, profile, sample.Select(s => (s.Key, s.Value)), periodKey, ct)
+        var scopes = await ProjectScopesAsync(samples, access, profile, projects, ownedProjects, projectId, periodKey, ct)
             .ConfigureAwait(false);
 
         var narrowedFilter = filter with
         {
-            HiddenSheetDefIds = [.. scopes.OrderBy(s => s.Key).SelectMany(s => s.Value.HiddenSheetIds().Select(id => (s.Key, id)))],
-            HiddenTableDefIds = [.. scopes.OrderBy(s => s.Key).SelectMany(s => s.Value.HiddenTableIds().Select(id => (s.Key, id)))],
-            HiddenColumnDefIds = [.. scopes.OrderBy(s => s.Key).SelectMany(s => s.Value.HiddenColumnIds().Select(id => (s.Key, id)))],
+            HiddenSheetDefIds = new HiddenPairCollection<int>(scopes.OrderBy(s => s.Key).Select(s => (s.Key, s.Value.HiddenSheetIds()))),
+            HiddenTableDefIds = new HiddenPairCollection<int>(scopes.OrderBy(s => s.Key).Select(s => (s.Key, s.Value.HiddenTableIds()))),
+            HiddenColumnDefIds = new HiddenPairCollection<int>(scopes.OrderBy(s => s.Key).Select(s => (s.Key, s.Value.HiddenColumnIds()))),
 
             // ⛔ Фільтр resultsStale не бачить проєктів зі звуженням (та сама межа, що й у зведенні): список
             // потрібен лише йому, тож решту запитів фільтр не обтяжує і не змінює.
@@ -179,6 +281,54 @@ public static class DocumentSheetVisibility
         };
 
         return (narrowedFilter, scopes);
+    }
+
+    /// <summary>
+    /// Межі ролі для кожного проєкту переліку (по одному зразку документа на проєкт) — «повні» проєкти за будь-яким своїм
+    /// документом, проєкти режиму власника «лише власні документи» — за ВЛАСНИМ документом читача (B2, P-1129-ACCESS 3a).
+    /// </summary>
+    /// <param name="samples">Порт зразків.</param>
+    /// <param name="access">Служба доступу.</param>
+    /// <param name="profile">Профіль читача (лише ролі).</param>
+    /// <param name="projects">«Повні» проєкти.</param>
+    /// <param name="ownedProjects">Проєкти «лише власні документи»; порожньо — Legacy, без запиту.</param>
+    /// <param name="projectId">Фільтр запиту за проєктом (N1-02).</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ⛔ B2: межі проєкту за ПЕРШИМ документом проєкту в режиму власника були б межами чужого документа (закриті) або,
+    /// гірше, документа з іншими наданнями. Зразок для такого проєкту — лише власний документ читача; немає власного —
+    /// меж немає, і документів цього проєкту в переліку теж немає (предикат власника).
+    /// </remarks>
+    public static async Task<Dictionary<int, DocumentReadScope>> ProjectScopesAsync(
+        IDocumentListSummaryStore samples, IAccessDecisionService access, AccessProfile profile,
+        IReadOnlyCollection<int> projects, IReadOnlyCollection<int> ownedProjects, int? projectId, int? periodKey,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        ArgumentNullException.ThrowIfNull(projects);
+        ArgumentNullException.ThrowIfNull(ownedProjects);
+
+        // ⛔ N1-02: запит звужений до одного проєкту — межі інших проєктів не потрібні ні фільтру, ні сторінці.
+        IReadOnlyCollection<int> scoped = projectId is { } only ? [.. projects.Where(p => p == only)] : projects;
+        var sample = await samples.SampleDocumentPerProjectAsync(scoped, ct).ConfigureAwait(false);
+        var scopes = new Dictionary<int, DocumentReadScope>(
+            await ScopesAsync(access, profile, sample.Select(s => (s.Key, s.Value)), periodKey, ct).ConfigureAwait(false));
+
+        IReadOnlyCollection<int> owned = projectId is { } single
+            ? [.. ownedProjects.Where(p => p == single)]
+            : ownedProjects;
+        if (owned.Count > 0)
+        {
+            var own = await samples.SampleOwnDocumentPerProjectAsync(owned, profile.UserId, ct).ConfigureAwait(false);
+            foreach (var (project, scope) in await ScopesAsync(
+                         access, profile, own.Select(s => (s.Key, s.Value)), periodKey, ct).ConfigureAwait(false))
+            {
+                scopes[project] = scope;
+            }
+        }
+
+        return scopes;
     }
 
     /// <summary>
@@ -202,9 +352,9 @@ public static class DocumentSheetVisibility
 
         return new DocumentListFilter(
             null, null, null,
-            [.. scope.HiddenSheetIds().Select(id => (projectId, id))],
-            [.. scope.HiddenTableIds().Select(id => (projectId, id))],
-            [.. scope.HiddenColumnIds().Select(id => (projectId, id))]);
+            new HiddenPairCollection<int>([(projectId, scope.HiddenSheetIds())]),
+            new HiddenPairCollection<int>([(projectId, scope.HiddenTableIds())]),
+            new HiddenPairCollection<int>([(projectId, scope.HiddenColumnIds())]));
     }
 
     /// <summary>
@@ -354,10 +504,28 @@ public static class DocumentSheetVisibility
             return [.. documents.Where(d => own.ContainsKey(d.Id)).Select(d => For(d, own[d.Id], profile.UserId))];
         }
 
+        // ⛔ B2 (P-1129-ACCESS 3a): межі ділиться на проєкт лише там, де діють рольові гранти (Legacy, ViewAll, власний
+        // документ) — тоді вони однакові для всіх документів проєкту. Документ, де гранти не діють, — власні межі
+        // (ключ — документ), без кешу проєкту: межі чужого документа не дістаються іншому, і навпаки.
+        var perDocument = documents
+            .Where(d => !profile.RoleGrantsApplyIn(d.ProjectId, d.OwnerUserId))
+            .Select(d => d.Id)
+            .ToHashSet();
+        IReadOnlyDictionary<long, DocumentReadScope> ownScopes = perDocument.Count == 0
+            ? new Dictionary<long, DocumentReadScope>()
+            : await access.ReadScopesAsync(profile, [.. perDocument.Order()], ct).ConfigureAwait(false);
+        if (ownScopes.Count > 0 && periodKey is { } ownPeriod && new PeriodKey(ownPeriod).IsValid)
+        {
+            ownScopes = ownScopes.ToDictionary(p => p.Key, p => p.Value.InPeriod(new PeriodKey(ownPeriod)));
+        }
+
         var scopes = known is null
             ? new Dictionary<int, DocumentReadScope>()
             : new Dictionary<int, DocumentReadScope>(known);
-        var missing = documents.Where(d => !scopes.ContainsKey(d.ProjectId)).Select(d => (d.ProjectId, d.Id)).ToList();
+        var missing = documents
+            .Where(d => !perDocument.Contains(d.Id) && !scopes.ContainsKey(d.ProjectId))
+            .Select(d => (d.ProjectId, d.Id))
+            .ToList();
         if (missing.Count > 0)
         {
             foreach (var (project, scope) in await ScopesAsync(access, profile, missing, periodKey, ct).ConfigureAwait(false))
@@ -366,6 +534,12 @@ public static class DocumentSheetVisibility
             }
         }
 
-        return [.. documents.Select(d => For(d, scopes[d.ProjectId], profile.UserId))];
+        // Документ, межі якого служба не дала (невидимий), — поза сторінкою (закрито).
+        return
+        [
+            .. documents
+                .Where(d => !perDocument.Contains(d.Id) || ownScopes.ContainsKey(d.Id))
+                .Select(d => For(d, perDocument.Contains(d.Id) ? ownScopes[d.Id] : scopes[d.ProjectId], profile.UserId)),
+        ];
     }
 }

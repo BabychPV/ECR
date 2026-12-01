@@ -10,27 +10,42 @@ namespace Ecr.Infrastructure.Jobs;
 public sealed record SourceGateBinding(int Id, int SourceTemplateId, int RegistryDefId, bool ReadFromDocument);
 
 /// <summary>
-/// Ворота хука джерела: активні зв'язки, версії шаблонів-джерел (версія → шаблон) і найбільший Id версії на момент
-/// читання (новіша версія — ознака, що знімок треба перечитати).
+/// Ворота хука джерела: активні джерела (<see cref="SourceLink"/>, стан Any, біт RecalculateDependents; біт ReadFromDocument —
+/// сирий, без ключа), версії шаблонів-джерел (версія → шаблон) і найбільший Id версії на момент читання (новіша версія —
+/// ознака, що знімок треба перечитати).
 /// </summary>
+/// <remarks>
+/// ✎ hse400-direct-ref P2 (DESIGN §3): ключ — шаблон-джерело (зв'язка B80 і пряме посилання <c>DOCVALUE</c>), а не зв'язка.
+/// </remarks>
+/// <param name="Links">Активні джерела.</param>
+/// <param name="SourceTemplateOfVersion">Версія шаблону-джерела → шаблон.</param>
+/// <param name="MaxVersionId">Найбільший Id версії на момент читання.</param>
 public sealed record SourceBindingGate(
-    IReadOnlyList<SourceGateBinding> Bindings, IReadOnlyDictionary<int, int> SourceTemplateOfVersion, int MaxVersionId)
+    IReadOnlyList<SourceLink> Links, IReadOnlyDictionary<int, int> SourceTemplateOfVersion, int MaxVersionId)
 {
-    /// <summary>Ворота з бази: 1 звернення без активних зв'язок, інакше 3.</summary>
+    /// <summary>Зв'язки серед активних джерел.</summary>
+    public IReadOnlyList<SourceGateBinding> Bindings => [.. Links
+        .Where(l => l.BindingId is not null)
+        .Select(l => new SourceGateBinding(l.BindingId!.Value, l.SourceTemplateId, l.RegistryDefId!.Value, l.ReadFromDocument))];
+
+    /// <summary>
+    /// Ворота з бази: джерела (<see cref="SourceLinks"/>, один запит без графа), без
+    /// активних — більше нічого, інакше версії джерел і найбільший Id версії.
+    /// </summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="ct">Токен скасування.</param>
     public static async Task<SourceBindingGate> LoadAsync(EcrDbContext db, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var bindings = await db.DocumentSourceBindings.AsNoTracking()
-            .Where(b => b.SourceState == DocumentSourceState.Any && b.RecalculateDependents)
-            .Select(b => new SourceGateBinding(b.Id, b.SourceTemplateId, b.RegistryDefId, b.ReadFromDocument))
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        if (bindings.Count == 0)
+        var links = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
+            .Where(l => l.State == DocumentSourceState.Any && l.RecalculateDependents)
+            .ToList();
+        if (links.Count == 0)
         {
-            return new SourceBindingGate(bindings, new Dictionary<int, int>(), int.MaxValue);
+            return new SourceBindingGate(links, new Dictionary<int, int>(), int.MaxValue);
         }
 
-        var templates = bindings.Select(b => b.SourceTemplateId).Distinct().ToList();
+        var templates = links.Select(b => b.SourceTemplateId).Distinct().ToList();
         var versions = await db.TemplateVersions.AsNoTracking()
             .Where(v => templates.Contains(v.TemplateId))
             .Select(v => new { v.Id, v.TemplateId })
@@ -38,19 +53,19 @@ public sealed record SourceBindingGate(
             .ConfigureAwait(false);
         var maxVersion = await db.TemplateVersions.AsNoTracking().MaxAsync(v => (int?)v.Id, ct).ConfigureAwait(false) ?? 0;
 
-        return new SourceBindingGate(bindings, versions, maxVersion);
+        return new SourceBindingGate(links, versions, maxVersion);
     }
 }
 
 /// <summary>
 /// B179 L2 (perf, «perf max»): процесний кеш <see cref="SourceBindingGate"/>. Задача формул НЕ-джерела не звертається до
-/// бази взагалі: зв'язки й версії шаблонів-джерел — з кешу, версії документа — з уже прочитаних екземплярів проходу.
+/// бази взагалі: джерела й версії шаблонів-джерел — з кешу, версії документа — з уже прочитаних екземплярів проходу.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Інвалідація: явна — <see cref="ISourceBindingGateInvalidation.Invalidate"/> (перемикач стану зв'язки,
 /// <c>SwitchDocumentSourceStateHandler</c>); версія новіша за <see cref="SourceBindingGate.MaxVersionId"/> — перечитування
-/// (нова версія шаблону-джерела); страховка — <see cref="Lifetime"/>.
+/// (нова версія шаблону-джерела чи споживача з новим <c>DOCVALUE</c>); страховка — <see cref="Lifetime"/>.
 /// </para>
 /// <para>
 /// ⚠ Кілька процесів (Api + Ecr.Worker, кілька вузлів): явне скидання діє лише в процесі перемикача; решта бачать зміну
@@ -72,6 +87,8 @@ public sealed class SourceBindingGateCache : ISourceBindingGateInvalidation
     private int _loads;
 
     /// <summary>Знімок воріт: з кешу, або з бази, якщо кеш порожній, скинутий чи старший за <see cref="Lifetime"/>.</summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="ct">Токен скасування.</param>
     public async Task<SourceBindingGate> GetAsync(EcrDbContext db, CancellationToken ct)
     {
         var entry = _entry;
@@ -84,6 +101,8 @@ public sealed class SourceBindingGateCache : ISourceBindingGateInvalidation
     }
 
     /// <summary>Перечитує знімок примусово (новіша версія шаблону, ніж відома знімку).</summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="ct">Токен скасування.</param>
     public async Task<SourceBindingGate> ReloadAsync(EcrDbContext db, CancellationToken ct)
     {
         var started = Environment.TickCount64;

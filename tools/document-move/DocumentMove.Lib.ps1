@@ -1,4 +1,4 @@
-﻿# b14 document-move (D-579): composition of the move / pre-image / reverse SQL. ONE place that builds the text
+# b14 document-move (D-579): composition of the move / pre-image / reverse SQL. ONE place that builds the text
 # executed by Move-Document.ps1; tests/Ecr.Infrastructure.Tests/Persistence/DocumentMoveSqlTests.cs mirrors it
 # (same markers, same substitution) and DocumentMove-Lib Pester tests pin it.
 
@@ -110,11 +110,17 @@ function New-ReverseScript {
         [Parameter(Mandatory = $true)][long]$DocumentId,
         [Parameter(Mandatory = $true)][string]$CorrelationId,
         [Parameter(Mandatory = $true)][int]$UserId,
-        [switch]$AllowLive
+        [switch]$AllowLive,
+        [switch]$AcceptLoss,
+        [string]$Reason,
+        [Nullable[int]]$ExpectedLostChanges
     )
 
     $header = @"
-DECLARE @RvMode          varchar(10)  = '$Mode';
+DECLARE @RvAcceptLoss    bit          = $(if ($AcceptLoss) { 1 } else { 0 });
+DECLARE @RvExpectedLost  int          = $(ConvertTo-SqlLiteral $ExpectedLostChanges);
+DECLARE @RvReason        nvarchar(1000) = $(ConvertTo-SqlLiteral $(if ([string]::IsNullOrWhiteSpace($Reason)) { $null } else { $Reason }));
+DECLARE @RvMode         varchar(10)  = '$Mode';
 DECLARE @RvDocumentId    bigint       = $DocumentId;
 DECLARE @RvPreImage      sysname      = $(ConvertTo-SqlLiteral (Get-PreImageDatabaseName $CorrelationId));
 DECLARE @RvCorrelationId nvarchar(64) = $(ConvertTo-SqlLiteral $CorrelationId);

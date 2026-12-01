@@ -30,8 +30,12 @@ public static class SubmissionPeriodSelector
 
     /// <summary>Цільовий період, наступний і перелік відкритих періодів.</summary>
     /// <param name="calendar">Календар подання аркуша.</param>
+    /// <param name="includeClosed">
+    /// ✎ AC-45: адміністратор усього подає й закритий період — він у переліку; цільовим і наступним лишається лише відкритий
+    /// (кнопка за замовчуванням закритого не подає).
+    /// </param>
     /// <returns>Відкриті (<c>Open</c>/<c>Grace</c>) періоди за зростанням з ознакою «можна подати».</returns>
-    public static SubmissionChoice Choose(SubmissionCalendar calendar)
+    public static SubmissionChoice Choose(SubmissionCalendar calendar, bool includeClosed = false)
     {
         ArgumentNullException.ThrowIfNull(calendar);
 
@@ -39,13 +43,13 @@ public static class SubmissionPeriodSelector
         var projectAccepts = calendar.ProjectStatus != ProjectStatus.Archived && !calendar.IsArchiving;
 
         var open = calendar.Periods
-            .Where(p => AcceptsSubmission(p.State))
+            .Where(p => AcceptsSubmission(p.State) || (includeClosed && p.State == PeriodState.Closed))
             .OrderBy(p => p.PeriodKey)
             .Select(p => new SubmissionPeriodDto(
                 p.PeriodKey, p.State, p.SheetStatus, projectAccepts && IsUnsubmitted(p.SheetStatus)))
             .ToList();
 
-        var submittable = open.Where(p => p.Submittable).Select(p => p.PeriodKey).ToList();
+        var submittable = open.Where(p => p.Submittable && AcceptsSubmission(p.State)).Select(p => p.PeriodKey).ToList();
 
         return new SubmissionChoice(
             submittable.Count > 0 ? submittable[0] : null,

@@ -157,8 +157,28 @@ USING (VALUES
   -- Глобальне (`PermissionScopes.Global`), не небезпечне (0) — як `Calculation.RecalculateApprovedDependents`: з вбудованих
   -- ролей його бере лише `SystemAdministrator` шаблоном `%` (небезпечні сід не дає ЖОДНІЙ вбудованій ролі). Кожне
   -- застосування — набраний код проєкту, обов'язкова причина, подія `ProjectDeletedWithData` у журналі безпеки.
-  (N'Project.DeleteWithData',   N'Project',     0)
+  (N'Project.DeleteWithData',   N'Project',     0),
   -- PURGE:project ── кінець секції ──
+  -- REG:delete ── право «Архівувати й видалити довідник» (✎ 29.11, P-1129-REGDEL: «функція видалення довідника, але безпечна») ──
+  -- Глобальне (`PermissionScopes.Global`), не небезпечне (0) — як `Project.DeleteWithData`: з вбудованих ролей його бере
+  -- лише `SystemAdministrator` шаблоном `%`. Кожне застосування — причина й подія `RegistryArchived`/`RegistryRestored`/
+  -- `RegistryDeleted` у журналі безпеки; остаточне видалення — лише архівованого невикористаного, з набраним кодом.
+  (N'Registry.Delete',          N'Registry',    0),
+  -- REG:delete ── кінець секції ──
+  -- SEC:document-owner ── права режиму власника документа (✎ 30.11, P-1129-ACCESS-A/-SUPER) ──
+  -- Проєктні (не `PermissionScopes.Global`, не звужувані) і діють ЛИШЕ в проєкті з режимом власника (`DocumentAccessMode`);
+  -- у Legacy нічого не змінюють. `Document.ViewAll` — рольові гранти діють у ВСІХ документах проєкту (як сьогодні);
+  -- `Document.ApproveAny` — суперкористувач погодження (лише разом із ViewAll). Не небезпечні (0): `SystemAdministrator`
+  -- бере обидва шаблоном `%`; роль `DocumentSupervisor` і `Auditor` (лише ViewAll) — секція `SEC:document-owner-role` нижче.
+  (N'Document.ViewAll',         N'Document',    0),
+  (N'Document.ApproveAny',      N'Document',    0),
+  -- ✎ P-1201-DEPUTY: заступник власника — заповнює й подає будь-який документ проєкту режиму власника (лише разом із ViewAll);
+  -- проєктне, не звужуване, не небезпечне (0); у Legacy нічого не змінює.
+  (N'Document.ActAsDeputy',     N'Document',    0),
+  -- ✎ P-1130-ADMIN-ALL (AC-44): «адміністратор документів» — у режимі власника все в будь-якому документі без гранта. Глобальне
+  -- (`PermissionScopes.Global`) і НЕБЕЗПЕЧНЕ (1): шаблон `%` його не бере, єдиний носій — SystemAdministrator (FP:sysadmin-rights).
+  (N'Document.AdministerAll',   N'Document',    1)
+  -- SEC:document-owner ── кінець секції ──
 ) AS s (Code, [Group], IsDangerous)
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT (Code, [Group], NameL10n, IsDangerous)
@@ -747,6 +767,105 @@ WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.Permis
 GO
 
 -- SEC:RPT ── кінець секції ───────────────────────────────────────────────────
+
+-- REG:delete-role ── вбудована роль «Видалення довідників» (✎ 29.11, P-1129-REGDEL-ROLE; людина: «має бути окрема роль на
+-- це щоб іх можна було давати іншим користувачам») ──
+-- Права: `Registry.Delete` (перегляд наслідків, архів, повернення, остаточне видалення) і `Registry.View` (щоб дійти до
+-- Configure → Registries і сторінки опису довідника). `Registry.EditDefinition` НЕ дається: архів і видалення його не
+-- вимагають (обробник перевіряє лише `Registry.Delete`), а правка опису — інша відповідальність.
+-- `SystemAdministrator` має `Registry.Delete` і так (шаблон `%`). ⚠ MERGE … WHEN NOT MATCHED: правку адміністратора не
+-- перезаписує; права — лише вбудованій ролі (U1-04: `IsBuiltIn = 1`).
+MERGE sec.Role AS t
+USING (VALUES (N'RegistryDeleter',
+               N'{"en":"Registry deletion","ru":"Удаление справочников","kz":"Анықтамалықтарды жою"}')) AS s (Code, NameL10n)
+ON t.Code = s.Code
+WHEN NOT MATCHED THEN INSERT (Code, NameL10n, IsBuiltIn)
+     VALUES (s.Code, s.NameL10n, 1);
+GO
+
+MERGE sec.RolePermission AS t
+USING (
+    SELECT r.Id AS RoleId, p.Code AS PermissionCode
+    FROM (VALUES (N'Registry.Delete'), (N'Registry.View')) AS m (Code)
+    JOIN sec.Permission AS p ON p.Code = m.Code AND p.IsDangerous = 0
+    CROSS JOIN sec.Role AS r
+    WHERE r.Code = N'RegistryDeleter' AND r.IsBuiltIn = 1 -- U1-04
+) AS s
+ON t.RoleId = s.RoleId AND t.PermissionCode = s.PermissionCode
+WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.PermissionCode);
+GO
+-- REG:delete-role ── кінець секції ── (у prelude, бо файл фічі лише наповнює тимчасові таблиці — SeedSplitLayoutTests)
+
+-- SEC:document-owner-role ── вбудована роль «Супервізор документів» (✎ 30.11, P-1129-ACCESS-SUPER, QZ2: «суперкористувач =
+-- одна роль: бачить і погоджує все, передачі видає лише власник») ──
+-- Права: `Document.ViewAll` + `Document.ApproveAny` (діють лише в проєктах режиму власника), `Document.View` (вхід у
+-- переліки), `Document.Discuss`, `Document.Export`, `Document.Reopen`. Рольового гранта на проєкт роль не потребує:
+-- ViewAll дає читання документів проєкту й без нього (дизайн 10-v2.16 B1), тож діє і в нових проєктах.
+-- `Auditor` отримує ЛИШЕ `Document.ViewAll` (читає всі документи, нічого не погоджує; грант Auditor на live знижено
+-- окремо, AC-3). LandOwner — ні (R3). ⚠ MERGE … WHEN NOT MATCHED: правку адміністратора не перезаписує; лише вбудовані
+-- ролі (U1-04: `IsBuiltIn = 1`); право, зняте адміністратором, повторний сід поверне (як решта вбудованих пар).
+MERGE sec.Role AS t
+USING (VALUES (N'DocumentSupervisor',
+               N'{"en":"Document supervisor","ru":"Супервизор документов","kz":"Құжаттар супервайзері"}')) AS s (Code, NameL10n)
+ON t.Code = s.Code
+WHEN NOT MATCHED THEN INSERT (Code, NameL10n, IsBuiltIn)
+     VALUES (s.Code, s.NameL10n, 1);
+GO
+
+MERGE sec.RolePermission AS t
+USING (
+    SELECT r.Id AS RoleId, p.Code AS PermissionCode
+    FROM (VALUES
+        (N'DocumentSupervisor', N'Document.ViewAll'),
+        (N'DocumentSupervisor', N'Document.ApproveAny'),
+        (N'DocumentSupervisor', N'Document.View'),
+        (N'DocumentSupervisor', N'Document.Discuss'),
+        (N'DocumentSupervisor', N'Document.Export'),
+        (N'DocumentSupervisor', N'Document.Reopen'),
+        (N'Auditor',            N'Document.ViewAll')
+    ) AS m (RoleCode, Code)
+    JOIN sec.Permission AS p ON p.Code = m.Code AND p.IsDangerous = 0
+    JOIN sec.Role       AS r ON r.Code = m.RoleCode AND r.IsBuiltIn = 1 -- U1-04
+) AS s
+ON t.RoleId = s.RoleId AND t.PermissionCode = s.PermissionCode
+WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.PermissionCode);
+GO
+-- SEC:document-owner-role ── кінець секції ──
+
+-- SEC:document-deputy-role ── вбудована роль «Заступник власника документа» (✎ 01.12, P-1201-DEPUTY: «так має також і
+-- заповнювати та подавати дані замість власника») ──
+-- Усе, що супервізор, + `Document.ActAsDeputy` (заповнення й подання), `Document.Import` (книга Excel) і `Registry.View`
+-- (вибір запису довідника в комірці; глобальне — призначення на проєкт дає лише вибір у документах проєкту, P48).
+-- Рольового гранта на проєкт не потребує; видається на проєкт і на строк. Правила MERGE — як у секції вище.
+MERGE sec.Role AS t
+USING (VALUES (N'DocumentDeputy',
+               N'{"en":"Document owner deputy","ru":"Заместитель владельца документа","kz":"Құжат иесінің орынбасары"}')) AS s (Code, NameL10n)
+ON t.Code = s.Code
+WHEN NOT MATCHED THEN INSERT (Code, NameL10n, IsBuiltIn)
+     VALUES (s.Code, s.NameL10n, 1);
+GO
+
+MERGE sec.RolePermission AS t
+USING (
+    SELECT r.Id AS RoleId, p.Code AS PermissionCode
+    FROM (VALUES
+        (N'Document.ActAsDeputy'),
+        (N'Document.ViewAll'),
+        (N'Document.ApproveAny'),
+        (N'Document.View'),
+        (N'Document.Discuss'),
+        (N'Document.Export'),
+        (N'Document.Import'),
+        (N'Document.Reopen'),
+        (N'Registry.View')
+    ) AS m (Code)
+    JOIN sec.Permission AS p ON p.Code = m.Code AND p.IsDangerous = 0
+    JOIN sec.Role       AS r ON r.Code = N'DocumentDeputy' AND r.IsBuiltIn = 1 -- U1-04
+) AS s
+ON t.RoleId = s.RoleId AND t.PermissionCode = s.PermissionCode
+WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.PermissionCode);
+GO
+-- SEC:document-deputy-role ── кінець секції ──
 
 -- SEC:SUBMIT ── DataEntry подає свої форми (D-285, рішення людини 2026-10-05) ─
 -- ✎ Варіант B′: рівень Write подання НЕ дає; його дає рівень Submit АБО

@@ -9,6 +9,14 @@ import {
   storedDensity,
 } from '@/shared/theme/preferences';
 import {
+  applyTextSize,
+  isTextSize,
+  onTextSizeChosen,
+  setTextSize,
+  storedTextSize,
+  TextSizePreferenceKey,
+} from '@/shared/theme/textSize';
+import {
   NavbarCollapsedPreferenceKey,
   onNavbarCollapsedChosen,
   setNavbarCollapsed,
@@ -81,6 +89,16 @@ export function usePreferenceSync(enabled: boolean, loginLanguage: string | null
         },
       },
       {
+        key: TextSizePreferenceKey,
+        stored: () => storedTextSize() ?? undefined,
+        apply: (value) => {
+          if (!isTextSize(value)) return false;
+          setTextSize(value);
+          applyTextSize(value);
+          return true;
+        },
+      },
+      {
         key: 'language',
         stored: () => storedLanguage() ?? undefined,
         apply: (value) => {
@@ -129,6 +147,9 @@ export function usePreferenceSync(enabled: boolean, loginLanguage: string | null
     const offDensity = onDensityChosen((value) => {
       sync.changed('density', value);
     });
+    const offTextSize = onTextSizeChosen((value) => {
+      sync.changed(TextSizePreferenceKey, value);
+    });
     const offLanguage = onLanguageChosen((value) => {
       sync.changed('language', value);
     });
@@ -138,6 +159,7 @@ export function usePreferenceSync(enabled: boolean, loginLanguage: string | null
 
     return () => {
       offDensity();
+      offTextSize();
       offLanguage();
       offNavbar();
     };

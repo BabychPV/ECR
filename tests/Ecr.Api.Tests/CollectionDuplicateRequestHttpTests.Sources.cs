@@ -228,7 +228,8 @@ public sealed partial class CollectionDuplicateRequestHttpTests
             var replies = await RaceAsync(
                 "event-map-default-schedule",
                 (first, HttpMethod.Post, url, Body(raced, standA)),
-                (second, HttpMethod.Post, url, Body(raced, standB))).ConfigureAwait(true);
+                (second, HttpMethod.Post, url, Body(raced, standB)),
+                meetAtSchedule: true).ConfigureAwait(true);
 
             AssertNoServerError(replies);
             var loser = Array.FindIndex(replies, r => r.Status != HttpStatusCode.OK);

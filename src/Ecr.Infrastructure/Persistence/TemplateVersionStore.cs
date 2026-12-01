@@ -2,6 +2,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -1247,12 +1248,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         // існує. Без нього числа були б загальними по базі: адміністратор
         // побачив би «документів 4 812» на шаблоні, де їх нуль, і не
         // заархівував би нічого й ніколи.
-        var projects = await db.Projects
-            .AsNoTracking()
-            // ✎ B74 P3 (D-576): і проєкти, куди шаблон ПРИЄДНАНО (doc.ProjectTemplate), не лише основний.
-            .CountAsync(p => versionIds.Contains(p.TemplateVersionId)
-                             || db.ProjectTemplates.Any(pt => pt.ProjectId == p.Id && versionIds.Contains(pt.CurrentTemplateVersionId)), ct)
-            .ConfigureAwait(false);
+        var projects = await ProjectsOn(versionIds).CountAsync(ct).ConfigureAwait(false);
 
         // Документ прив'язаний до ПРОЄКТУ, а версію шаблону тримає проєкт —
         // той самий шлях, що вже ходить `HasDocumentsAsync` вище.
@@ -1278,11 +1274,18 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
                 projects,
                 documents),
             template.SingleDocumentPerProject,
-            template.YearEditWindow);
+            template.YearEditWindow,
+            // ✎ P-1129-ACCESS (AC-7): рядок без ліміту з булевим B151 — ліміт 1 (те саме правило, що при створенні).
+            template.MaxDocumentsPerProject ?? (template.SingleDocumentPerProject ? 1 : null));
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<TemplateDuplicateDocument>> FindDuplicateDocumentsAsync(int templateId, CancellationToken ct)
+    public Task<IReadOnlyList<TemplateDuplicateDocument>> FindDuplicateDocumentsAsync(int templateId, CancellationToken ct)
+        => FindDocumentsOverLimitAsync(templateId, 1, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TemplateDuplicateDocument>> FindDocumentsOverLimitAsync(
+        int templateId, int limit, CancellationToken ct)
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
@@ -1300,7 +1303,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
                                        FROM   doc.Document x WITH (READCOMMITTEDLOCK)
                                        WHERE  x.TemplateId = {templateId}
                                        GROUP BY x.ProjectId
-                                       HAVING COUNT(*) > 1)
+                                       HAVING COUNT(*) > {limit})
                 """)
             .OrderBy(r => r.ProjectId)
             .ThenBy(r => r.DocumentId)
@@ -1310,6 +1313,30 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
 
         return [.. rows.Select(r => new TemplateDuplicateDocument(r.ProjectId, r.DocumentId))];
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> FindMultiYearProjectsAsync(int templateId, CancellationToken ct)
+    {
+        var versionIds = await db.TemplateVersions.AsNoTracking()
+            .Where(v => v.TemplateId == templateId)
+            .Select(v => v.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return await ProjectsOn(versionIds)
+            .Where(p => p.PeriodStart.Year != p.PeriodEnd.Year)
+            .OrderBy(p => p.Id)
+            .Select(p => p.Id)
+            .Take(MaxDuplicateDocuments)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Проєкти шаблону: основний або приєднаний (✎ B74 P3, D-576: <c>doc.ProjectTemplate</c>).</summary>
+    private IQueryable<Project> ProjectsOn(List<int> versionIds)
+        => db.Projects
+            .AsNoTracking()
+            .Where(p => versionIds.Contains(p.TemplateVersionId)
+                        || db.ProjectTemplates.Any(pt => pt.ProjectId == p.Id && versionIds.Contains(pt.CurrentTemplateVersionId)));
 
     /// <summary>Скільки дублікатів найбільше повертає <see cref="FindDuplicateDocumentsAsync"/> (B151).</summary>
     internal const int MaxDuplicateDocuments = 500;
@@ -1360,10 +1387,35 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        db.FormulaDependencies.RemoveRange(stale);
-        await db.FormulaDependencies.AddRangeAsync(dependencies, ct).ConfigureAwait(false);
+        // ✎ hse400-direct-ref P2: ребро DOCVALUE несе код шаблону-джерела (видобувач бази не бачить) — id ставиться тут, одним
+        // запитом на версію. Невідомий код (публікацію такого виразу вже відхиляє перевірка DOCVALUE) — ребра немає: CHECK
+        // CK_FDep_SourceDocument не пустив би його без шаблону.
+        var kept = dependencies.ToList();
+        var sourceCodes = kept
+            .Where(d => d.DependsOnKind == FormulaDependency.SourceDocumentKind && d.RowKey is not null)
+            .Select(d => d.RowKey!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (sourceCodes.Count > 0)
+        {
+            var templateIds = (await db.Templates.AsNoTracking()
+                    .Where(t => sourceCodes.Contains(t.Code))
+                    .Select(t => new { t.Id, t.Code })
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .ToDictionary(t => t.Code, t => t.Id, StringComparer.OrdinalIgnoreCase);
+            kept.RemoveAll(d => d.DependsOnKind == FormulaDependency.SourceDocumentKind
+                                && (d.RowKey is null || !templateIds.ContainsKey(d.RowKey)));
+            foreach (var dependency in kept.Where(d => d.DependsOnKind == FormulaDependency.SourceDocumentKind))
+            {
+                dependency.BindSourceTemplate(templateIds[dependency.RowKey!]);
+            }
+        }
 
-        return dependencies.Count;
+        db.FormulaDependencies.RemoveRange(stale);
+        await db.FormulaDependencies.AddRangeAsync(kept, ct).ConfigureAwait(false);
+
+        return kept.Count;
     }
 
     /// <inheritdoc />

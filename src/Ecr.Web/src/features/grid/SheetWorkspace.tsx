@@ -12,7 +12,9 @@ import { GridKeyHint } from './GridKeyHint';
 import { useSheetLiveRefresh } from './liveRefresh/SheetLiveRefresh';
 import { SheetTables, type SheetTablesProps } from './SheetTables';
 import { Icon, TableNavigator, tableName } from './TableNavigator';
-import { buildTableTree, resolveTable, tableUrlKey } from './tableTreeModel';
+import { buildTableTree, findByKey, lastTableStorageKey, resolveTable, tableUrlKey } from './tableTreeModel';
+import type { DocumentTableDto } from '@/api/types';
+import { publishShownTable } from './shownTable';
 
 /** Ширина, з якої дерево — шар поверх таблиці (макет: `@media (max-width:900px)`). */
 export const NarrowNavigatorQuery = '(max-width: 900px)';
@@ -107,8 +109,6 @@ export function SheetWorkspace({
   const navigatorOpen = narrow ? openNarrow : !hiddenWide;
   const full = fullParam === '1' && view !== 'all';
 
-  const selected = resolveTable(tableKey, tables);
-  const selectedId = selected?.tableInstanceId;
   const items = useMemo(() => buildTableTree(tables, status.data), [tables, status.data]);
 
   // AN-69: позначки «рядки без правила» в дереві. Аркуш - оригінал або одна копія, тож копія береться з таблиць;
@@ -119,6 +119,33 @@ export function SheetWorkspace({
     () => countByTable(issuesOfSheet(issuesQuery.data, tables, sheetCopyId)),
     [issuesQuery.data, tables, sheetCopyId],
   );
+
+  /*
+   * ✎ integ-sheet-open-table AC-2: без адреси — остання переглянута таблиця аркуша > перша з проблемами > перша з даними >
+   * перша. Щойно відомі статуси й проблеми, вибір закріплюється (`pinned`) — далі він не «стрибає» від нових лічильників
+   * після збереження; адреса не змінюється (посилання й `focusMonth` інших частин сторінки лишаються як є). Показану
+   * таблицю бачить і чат (`shownTable`), і пам'ять аркуша.
+   */
+  const sheetIdentity = `${String(documentId)}|${tables[0]?.sheetCode ?? ''}|${String(tables[0]?.sheetCopyId ?? '')}`;
+  const [pinned, setPinned] = useState<{ readonly sheet: string; readonly key: string } | null>(null);
+  const remembered = useMemo(() => (tables[0] === undefined ? null : readLastTable(documentId, tables[0])), [documentId, tables]);
+  const selected = resolveTable(tableKey, tables, {
+    remembered: pinned?.sheet === sheetIdentity ? pinned.key : remembered,
+    issueCounts,
+    statuses: status.data,
+  });
+  const selectedId = selected?.tableInstanceId;
+  const hintsReady = !status.isPending && !issuesQuery.isPending;
+  const selectedKey = selected === undefined ? null : tableUrlKey(selected, tables);
+  useEffect(() => {
+    if (selected === undefined || selectedKey === null || view === 'all') return;
+    if (hintsReady && pinned?.sheet !== sheetIdentity && findByKey(tableKey, tables) === undefined) {
+      setPinned({ sheet: sheetIdentity, key: selectedKey });
+    }
+    writeLastTable(documentId, selected, selectedKey);
+    publishShownTable(selectedKey);
+  }, [selected, selectedKey, tableKey, tables, hintsReady, view, documentId, pinned, sheetIdentity]);
+  useEffect(() => () => publishShownTable(null), []);
 
   const work = useRef<HTMLDivElement>(null);
   // Рамка панелі таблиці (сітки + нижній рядок) і слот, на якому останнім був фокус (режим «усі таблиці»).
@@ -409,6 +436,23 @@ export function SheetWorkspace({
       </div>
     </div>
   );
+}
+
+/** ✎ integ-sheet-open-table: остання переглянута таблиця аркуша (ключ адреси); недоступне сховище — `null`. */
+function readLastTable(documentId: number, table: DocumentTableDto): string | null {
+  try {
+    return window.localStorage.getItem(lastTableStorageKey(documentId, table));
+  } catch {
+    return null;
+  }
+}
+
+function writeLastTable(documentId: number, table: DocumentTableDto, key: string): void {
+  try {
+    window.localStorage.setItem(lastTableStorageKey(documentId, table), key);
+  } catch {
+    // Сховище недоступне (приватний режим) — аркуш просто відкриється за рештою правил.
+  }
 }
 
 function readHidden(): boolean | null {

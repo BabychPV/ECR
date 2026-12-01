@@ -247,6 +247,7 @@ public sealed class RecalculateImpactedHandlerTests
             .Build();
         var scoped = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = basic.CacheKey,
             UserId = UserId,
             SecurityStamp = basic.SecurityStamp,

@@ -1009,4 +1009,11 @@ public static class ErrorCodes
     /// не змінить — треба відкрити наявний документ (аудит F13). 409 — явним армом в <c>ExceptionHandlingMiddleware</c>.
     /// </remarks>
     public const string DocumentExistsForTemplate = "ECR-DOC-4092";
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (<c>ECR-PRJ-4091</c>): режим власника документа в проєкті зараз не вмикається — є подані аркуші,
+    /// надіслані власникові передачі або передачі від не-власника; ключ — <c>accessModeBusy</c>, деталі — кількості й
+    /// <c>items</c>. 409 — явним армом в <c>ExceptionHandlingMiddleware</c>.
+    /// </summary>
+    public const string ProjectAccessModeBusy = "ECR-PRJ-4091";
 }

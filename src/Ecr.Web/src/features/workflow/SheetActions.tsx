@@ -53,6 +53,7 @@ import { isAllowed, type WorkflowAction } from './transitions';
 import { clearDecisionTarget, pickDecisionMonth, publishDecisionView, useDecisionPicks, type DecisionKind } from './decisionTarget';
 import { editsDeferToServer, isEditable } from './sheetEditability';
 import { GrantOrder, meetsGrant, type GrantLevelName } from './grantLevels';
+import { roleGrantsApply } from '@/features/documents/projectGrant';
 import { t } from '@/shared/i18n';
 import { formatPeriodKey } from '@/shared/format';
 import { DisabledReason } from '@/features/common/DisabledReason';
@@ -212,11 +213,13 @@ export { meetsGrant, type GrantLevelName } from './grantLevels';
  * @param me Профіль із `/api/v1/me`.
  * @param projectId Проєкт документа; `null` — ще невідомий.
  * @param sheetDefId Аркуш.
+ * @param actsAsDeputy Картка: заступник власника (`DocumentSummary.actsAsDeputy`, рішення сервера).
  */
 export function effectiveGrant(
   me: MeDto | undefined,
   projectId: number | null,
   sheetDefId: number,
+  actsAsDeputy = false,
 ): GrantLevelName {
   if (me === undefined || projectId === null) return 'None';
 
@@ -245,7 +248,8 @@ export function effectiveGrant(
    */
   const projectLevel = grants[`Project:${projectId}`];
   if (projectLevel === undefined || (GrantOrder as readonly string[]).indexOf(projectLevel) < GrantOrder.indexOf('Read')) {
-    return 'None';
+    // ✎ P-1201-DEPUTY: заступник без гранта на проєкт — рівно Submit (гранти на аркуш тут не діють, S2).
+    return actsAsDeputy ? 'Submit' : 'None';
   }
 
   // Дозвіл — з найдрібнішого ОГОЛОШЕНОГО рівня: грант на аркуш перекриває
@@ -254,7 +258,9 @@ export function effectiveGrant(
     const level: string | undefined = grants[scopes[i] ?? ''];
     if (level === undefined) continue;
 
-    return (GrantOrder as readonly string[]).includes(level) ? (level as GrantLevelName) : 'None';
+    const known = (GrantOrder as readonly string[]).includes(level) ? (level as GrantLevelName) : 'None';
+    // ✎ P-1201-DEPUTY: на рівні ПРОЄКТУ (i = 0) — щонайменше Submit; дрібніший грант і далі точково звужує.
+    return actsAsDeputy && i === 0 && !meetsGrant(known, 'Submit') ? 'Submit' : known;
   }
 
   return 'None';
@@ -1320,7 +1326,14 @@ export function useSheetActions({
     periodKey,
   ]);
 
-  const grant = effectiveGrant(me, summary?.projectId ?? null, sheetDefId);
+  // ✎ P-1129-ACCESS: режим власника — роль у ЧУЖОМУ документі прав не дає (`myAccess` картки — рішення сервера).
+  // ✎ P-1130-ADMIN-ALL: адміністратор документів (рішення картки) — Manage скрізь; звуження на аркуш його не знижує.
+  const grant =
+    summary?.administersAll === true
+      ? 'Manage'
+      : summary !== undefined && !roleGrantsApply(summary)
+        ? 'None'
+        : effectiveGrant(me, summary?.projectId ?? null, sheetDefId, summary?.actsAsDeputy === true);
 
   /**
    * ✎ B139 (B75): версія шаблону «без подання й затвердження» (`DocumentSummary.workflowMode = 'None'`) — подання,
@@ -1350,7 +1363,12 @@ export function useSheetActions({
   const mayWorkflow = (action: 'submit' | 'approve' | 'reject'): boolean =>
     me !== undefined &&
     !me.isSimulation &&
-    meetsGrant(grant, action === 'submit' ? 'Write' : RequiredGrant[action]);
+    // ✎ P-1129-ACCESS: режим власника — затверджує власник чи суперкористувач, без порога Approve й маршруту; заборона
+    // аркуша (Deny) сильніша й тут.
+    (action !== 'submit' && summary?.documentAccessMode === 'OwnerScoped' && summary.administersAll !== true
+      ? summary.canApproveSheets === true &&
+        ![`Project:${String(summary.projectId)}`, `Sheet:${String(sheetDefId)}`].some((scope) => (me.denies ?? []).includes(scope))
+      : meetsGrant(grant, action === 'submit' ? 'Write' : RequiredGrant[action]));
 
   // ⛔ `F-18`: архівний проєкт, закритий чи ще не відкритий період — подання й
   // перерахунок сервер однаково відхилить. Кнопка, яка гарантовано дасть
@@ -1560,13 +1578,18 @@ export function useSheetActions({
    * Тому для Submitted — відповідь сервера `approver-edit` (`mayDecide`, роль кроку + грант Approve) разом із правом
    * `Document.Reopen`. Для Approved (крок — останній маршруту) `approver-edit` не відповідає — лишається грант.
    */
-  // ✎ D-6: річна розкладка — `canReturn` місяця (сервер: `Document.Reopen` + `CanReopenOfAsync`, як `POST …/reopen`).
+  // ✎ D-6: річна розкладка — `canReturn` місяця (сервер: `Document.Reopen` або власник + `CanReopenOfAsync`, як `POST …/reopen`).
   // Повернення ПОДАНОГО місяця там — «Reject» (свідома відмінність, D-559): «Return for edits» лише над затвердженими.
   const canReopen = monthly
     ? reopenMonthKey !== null && notSimulating
     : anchorMode &&
       isAllowed('reopen', state) &&
-      can(me, 'Document.Reopen') &&
+      // ✎ P-1129-ACCESS (AC-38), P-1201-OWNER-REOPEN: у режимі власника ВЛАСНИК повертає поданий і затверджений аркуш і без права.
+      (can(me, 'Document.Reopen') ||
+        summary?.administersAll === true ||
+        // ✎ P-1201-DEPUTY: заступник і супервізор із роллю НА ПРОЄКТ — рішення картки (`/me` прав з області не показує).
+        (summary?.documentAccessMode === 'OwnerScoped' &&
+          (summary.myAccess === 'Owner' || summary.canReopenSheets === true))) &&
       (editsDeferToServer(state) ? mayDecide : mayWorkflow('approve'));
 
   /*

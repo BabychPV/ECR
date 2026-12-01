@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, apiFetchIfChanged, BACKGROUND_HEADER, EcrApiError, type Conditional } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
-import { chatKey, copyParam } from './chatKey';
+import { chatKey, chatParams, sheetCodeOf, tableCodeOf } from './chatKey';
 import type {
   DiscussionMessage,
   DiscussionPage,
@@ -18,6 +18,11 @@ import type {
  * `method: '…'` next to it: `EndpointCoverageTests` reads the code with a regular expression and does not see
  * addresses assembled by helpers. The schema conformity of every call (method, path, body) is guarded by
  * `__tests__/api.contract.test.ts`.
+ */
+
+/*
+ * ✎ P-1129-ACCESS (portion 6): `tableCode` of every call below is a `tableRef` (`КОД` or `КОД@АРКУШ`): the path takes the
+ * code, the sheet travels as `?sheetCode=`.
  */
 
 /** The server caps `limit` at 100. */
@@ -65,8 +70,10 @@ export interface MessagesQuery {
   readonly sheetCopyId?: number | null;
 }
 
-function queryString(query: MessagesQuery): string {
+function queryString(ref: string, query: MessagesQuery): string {
   const params = new URLSearchParams();
+  const sheet = sheetCodeOf(ref);
+  if (sheet !== null) params.set('sheetCode', sheet);
   if (query.before !== undefined) params.set('before', String(query.before));
   if (query.after !== undefined) params.set('after', String(query.after));
   if (query.limit !== undefined) params.set('limit', String(query.limit));
@@ -131,7 +138,7 @@ export function getMessages(
   etag: string | null,
 ): Promise<Conditional<DiscussionPage> | null> {
   return apiFetchIfChanged<DiscussionPage>(
-    `/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCode)}/messages?${queryString(query)}`,
+    `/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCodeOf(tableCode))}/messages?${queryString(tableCode, query)}`,
     etag,
   );
 }
@@ -144,7 +151,7 @@ export function postMessage(
   sheetCopyId: number | null = null,
 ): Promise<DiscussionMessage> {
   return apiFetch<DiscussionMessage>(
-    `/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCode)}/messages?${copyParam(sheetCopyId)}`,
+    `/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCodeOf(tableCode))}/messages?${chatParams(tableCode, sheetCopyId)}`,
     { method: 'POST', body: JSON.stringify(request) },
   );
 }
@@ -157,7 +164,7 @@ export function editMessage(
   sheetCopyId: number | null = null,
 ): Promise<DiscussionMessage> {
   return apiFetch<DiscussionMessage>(
-    `/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCode)}/messages/${String(messageId)}?${copyParam(sheetCopyId)}`,
+    `/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCodeOf(tableCode))}/messages/${String(messageId)}?${chatParams(tableCode, sheetCopyId)}`,
     { method: 'PATCH', body: JSON.stringify(request) },
   );
 }
@@ -170,7 +177,7 @@ export function deleteMessage(
   sheetCopyId: number | null = null,
 ): Promise<void> {
   return apiFetch<void>(
-    `/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCode)}/messages/${String(messageId)}?${copyParam(sheetCopyId)}`,
+    `/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCodeOf(tableCode))}/messages/${String(messageId)}?${chatParams(tableCode, sheetCopyId)}`,
     { method: 'DELETE' },
   );
 }
@@ -184,7 +191,7 @@ export function markRead(
 ): Promise<void> {
   const body: MarkReadRequest = { lastReadMessageId };
 
-  return apiFetch<void>(`/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCode)}/read?${copyParam(sheetCopyId)}`, {
+  return apiFetch<void>(`/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCodeOf(tableCode))}/read?${chatParams(tableCode, sheetCopyId)}`, {
     method: 'PUT',
     body: JSON.stringify(body),
     // D-471: позначка «прочитано» йде й тоді, коли нові повідомлення приїхали опитуванням — не дія людини.
@@ -200,7 +207,7 @@ export function getMentionCandidates(
   sheetCopyId: number | null = null,
 ): Promise<readonly MentionCandidate[]> {
   return apiFetch<readonly MentionCandidate[]>(
-    `/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCode)}/mention-candidates?q=${encodeURIComponent(q)}&periodKey=${String(periodKey)}&${copyParam(sheetCopyId)}`,
+    `/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCodeOf(tableCode))}/mention-candidates?q=${encodeURIComponent(q)}&periodKey=${String(periodKey)}&${chatParams(tableCode, sheetCopyId)}`,
   );
 }
 

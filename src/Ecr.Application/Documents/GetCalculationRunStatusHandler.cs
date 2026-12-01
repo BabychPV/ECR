@@ -48,7 +48,7 @@ public sealed class GetCalculationRunStatusHandler(
             return new CalculationRunStatusDto(null, null, null);
         }
 
-        if (DocumentSheetVisibility.HasRestrictions(profile))
+        if (await DocumentSheetVisibility.IsRestrictedInAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false))
         {
             return new CalculationRunStatusDto(run.RunId, run.FinishedAt, null);
         }

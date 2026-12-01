@@ -260,6 +260,7 @@ public sealed class ImportAtomicityScenarios(SqlServerFixture sql)
         Assert.True(createProject.StatusCode == HttpStatusCode.Created, $"проєкт: {createProject.StatusCode}: {app.ErrorsText}");
         var projectId = (await createProject.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("projectId").GetInt32();
+        await Provisioning.UseLegacyAccessAsync(app, projectId);
 
         admin = await ProjectAndPeriodScenarios.ActivateProjectAsync(admin, projectId);
 

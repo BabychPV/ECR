@@ -74,15 +74,10 @@ public sealed class GetCalculationResultsHandler(
         // ⛔ Число методології належить колонці, в яку воно прив'язане (`CalculationBinding`), тож
         // читач бачить його лише тоді, коли бачить цю колонку (як зріз таблиці). Вихід без прив'язки
         // для обмеженого читача невизначений — не показується (закрито за замовчуванням).
-        var narrowed = DocumentSheetVisibility.HasRestrictions(profile);
-        if (narrowed)
+        var scope = await DocumentSheetVisibility.RestrictingScopeAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false);
+        var narrowed = scope is not null;
+        if (scope is not null)
         {
-            var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-            if (new Ecr.Domain.ValueObjects.PeriodKey(periodKey).IsValid)
-            {
-                scope = scope.InPeriod(new Ecr.Domain.ValueObjects.PeriodKey(periodKey));
-            }
-
             var bindings = await methodologies.GetColumnResultBindingsAsync(scope.TableIds(), ct).ConfigureAwait(false);
 
             // ⛔ D-401: результат з екземпляром таблиці відсікається точно — прив'язки лише ТІЄЇ таблиці,

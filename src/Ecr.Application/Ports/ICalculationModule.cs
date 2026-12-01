@@ -168,6 +168,10 @@ public interface ICalculationModule
 /// категорії, якого серед них немає (ні точно, ні префіксом <c>{ключ}_</c>), відхиляє рядок, а не дає мовчки
 /// порожній результат. <c>null</c> — правила немає або категорій лише <c>Common</c>: перевірки немає.
 /// </param>
+/// <param name="SourceDocuments">
+/// ✎ hse400-direct-ref P1: значення документа-джерела ПРОЄКТУ документа прив'язки для <c>DOCVALUE</c>; <c>null</c> —
+/// версія <c>DOCVALUE</c> не кличе або прогін без документа (тест-кейс): «немає проєкту» (AC-10).
+/// </param>
 public sealed record CalculationBindingContext(
     MethodologyDescriptor Methodology,
     long DocumentId,
@@ -186,7 +190,8 @@ public sealed record CalculationBindingContext(
     Ecr.Scripting.CompiledScript? Script = null,
     IReadOnlyDictionary<string, long>? SubstanceIds = null,
     object? ScriptRuntime = null,
-    IReadOnlyDictionary<string, IReadOnlyList<string>>? StepDependencies = null);
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? StepDependencies = null,
+    Ecr.Expressions.Evaluation.ISourceDocumentLookup? SourceDocuments = null);
 
 /// <summary>
 /// Замикання бібліотечних формул версії (HSE301 L): що з імпортованих методологій
@@ -291,7 +296,14 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(resolve);
 
-        var entry = _registryIds.GetOrAdd(key, _ => new Lazy<Task<IReadOnlyList<int>>>(resolve));
+        // ✎ DESIGN-calc-speedup P4: у задачі перерахунку перелік — раз на ЗАДАЧУ (він не залежить від періоду: методологія,
+        // коди довідників формул, lookup-колонки її прив'язок), а не на кожен прогін-період.
+        var job = CalculationJobCache.Current;
+        var entry = _registryIds.GetOrAdd(
+            key,
+            _ => new Lazy<Task<IReadOnlyList<int>>>(job is null
+                ? resolve
+                : () => job.GetOrAddAsync("registryIds|" + key, resolve)));
         try
         {
             return await entry.Value.ConfigureAwait(false);
@@ -323,8 +335,11 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
 
         var entry = _snapshots.GetOrAdd(
             key,
-            _ => new Lazy<Task<Ecr.Expressions.Evaluation.IRegistrySnapshot>>(
-                () => loader.LoadAsync(ids, businessDate, RegistryAsOfUtc, ct)));
+            _ => new Lazy<Task<Ecr.Expressions.Evaluation.IRegistrySnapshot>>(CalculationJobCache.Current is { } job
+                // ✎ DESIGN-calc-speedup P2-fix: у задачі — знімок на дату з джерела задачі (одне читання БД на набір
+                // довідників і момент для всіх дат і прогонів), LoadAsync ≡ LoadSourceAsync + Build(date).
+                ? () => job.GetOrLoadSnapshotAsync(ids, businessDate, RegistryAsOfUtc, loader, ct)
+                : () => loader.LoadAsync(ids, businessDate, RegistryAsOfUtc, ct)));
 
         return AwaitAsync(key, entry);
     }
@@ -357,8 +372,9 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
 
         var entry = _sources.GetOrAdd(
             key,
-            _ => new Lazy<Task<Registries.DatedRegistrySnapshots>>(
-                async () => new Registries.DatedRegistrySnapshots(
+            _ => new Lazy<Task<Registries.DatedRegistrySnapshots>>(CalculationJobCache.Current is { } job
+                ? () => job.GetOrLoadDatedAsync(ids, RegistryAsOfUtc, loader, ct)
+                : async () => new Registries.DatedRegistrySnapshots(
                     await loader.LoadSourceAsync(ids, RegistryAsOfUtc, ct).ConfigureAwait(false))));
 
         return AwaitSourceAsync(key, entry);

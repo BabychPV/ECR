@@ -56,7 +56,7 @@ public sealed class DeleteProjectHandler(
             .ConfigureAwait(false);
 
         // ⛔ S17: невидимий проєкт — як неіснуючий.
-        ProjectVisibility.RequireVisible(profile, projectId);
+        ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(

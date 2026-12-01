@@ -33,12 +33,14 @@ public static class DelegatorAuthority
     /// <param name="snapshot">Знімок шаблону документа.</param>
     /// <param name="slice">Область надання.</param>
     /// <param name="level">Виданий рівень.</param>
+    /// <param name="ownerUserId">✎ P-1129-ACCESS: власник документа (режим власника — гранти лише у власному документі).</param>
     public static bool OwnLevelReaches(
-        AccessProfile delegator, int projectId, TemplateVersionSnapshot snapshot, EditAssignmentSlice slice, GrantLevel level)
+        AccessProfile delegator, int projectId, TemplateVersionSnapshot snapshot, EditAssignmentSlice slice, GrantLevel level,
+        int ownerUserId)
     {
         try
         {
-            return EditAssignmentAccess.OwnLevelOver(delegator, projectId, snapshot, slice) >= level;
+            return EditAssignmentAccess.OwnLevelOver(delegator, projectId, snapshot, slice, ownerUserId) >= level;
         }
         catch (BusinessRuleException)
         {
@@ -54,12 +56,13 @@ public static class DelegatorAuthority
     /// <param name="projectId">Проєкт документа.</param>
     /// <param name="snapshot">Знімок шаблону документа.</param>
     /// <param name="slice">Область передачі.</param>
+    /// <param name="ownerUserId">✎ P-1129-ACCESS: власник документа.</param>
     public static bool WriteWithinOwnRights(
-        AccessProfile delegator, int projectId, TemplateVersionSnapshot snapshot, EditAssignmentSlice slice)
+        AccessProfile delegator, int projectId, TemplateVersionSnapshot snapshot, EditAssignmentSlice slice, int ownerUserId)
     {
         try
         {
-            return !EditAssignmentAccess.SheetsBeyondOwnRights(delegator, projectId, snapshot, slice).Exceeds;
+            return !EditAssignmentAccess.SheetsBeyondOwnRights(delegator, projectId, snapshot, slice, ownerUserId).Exceeds;
         }
         catch (BusinessRuleException)
         {

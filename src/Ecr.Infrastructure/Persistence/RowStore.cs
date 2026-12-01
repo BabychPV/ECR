@@ -92,7 +92,9 @@ public sealed class RowStore(
                         instance.SheetCopyId,
 
                         // ✎ C-1: прапорець «є стан помилок формул» — EXISTS у тій самій команді (нуль нових звернень).
-                        db.FormulaErrors.Any(e => e.PeriodKey == instance.PeriodKeyValue && e.TableInstanceId == instance.Id)),
+                        db.FormulaErrors.Any(e => e.PeriodKey == instance.PeriodKeyValue && e.TableInstanceId == instance.Id),
+                        document.ProjectId,
+                        document.CreatedByUserId),
                 r => r.TableInstanceId,
                 ct).ConfigureAwait(false))
             .ToDictionary(r => r.TableInstanceId);
@@ -799,7 +801,7 @@ public sealed class RowStore(
         var hot = await TableInstancesQuery(db, documentId, periodKey)
             .OrderBy(t => t.SheetCopyId)
             .ThenBy(t => t.Id)
-            .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new { t, d.ProjectId, d.TemplateId })
+            .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new { t, d.ProjectId, d.TemplateId, d.CreatedByUserId })
             .Join(db.Projects, x => x.ProjectId, p => p.Id,
                   (x, p) => new TableInstanceRef(
                       x.t.Id, x.t.DocumentId, x.t.TableDefId,
@@ -811,7 +813,9 @@ public sealed class RowStore(
                       x.t.SheetCopyId,
 
                       // ✎ C-1: прапорець «є стан помилок формул» — EXISTS у тій самій команді.
-                      db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id)))
+                      db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
+                      x.ProjectId,
+                      x.CreatedByUserId))
             .Take(MaxTableInstances)
             .ToListAsync(ct)
             .ConfigureAwait(false);

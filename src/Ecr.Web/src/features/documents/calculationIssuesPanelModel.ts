@@ -18,8 +18,15 @@ import { groupRowCount, groupUnmatchedRows } from './unmatchedRowsModel';
  *   (D-425), лише кількістю.
  * - ✎ B80 N4: `sourceNotApproved` / `sourceChanged` / `sourceOther` — місяці джерела HSE400 (`sourceIssues`): не
  *   затверджено, змінено після затвердження цього місяця, інший (невідомий клієнту) вид.
+ * - ✎ hse400-direct-ref AC-4 (P-1130-HSE400-NOSRC): `sourceProjectMissing` — Land читає HSE400 напряму (`DOCVALUE`), а в
+ *   його проєкті HSE400 за рік немає (`SourceProjectMissing`): даних немає,
+ *   подання заблоковано.
+ * - ✎ land-gas-silent-zero: `sourceEmptyMonth` — у HSE400 за місяць введено самі нулі (складу газу немає), а рядки
+ *   пораховано на ньому (`SourceMonthEmpty`); подання не блокує, рядки — у `cells`.
  */
 export type IssueCauseKind =
+  | 'sourceProjectMissing'
+  | 'sourceEmptyMonth'
   | 'sourceNotApproved'
   | 'sourceChanged'
   | 'sourceOther'
@@ -91,7 +98,7 @@ export interface IssueCause {
   readonly target: IssueTarget | null;
   /** ✎ B80 N4: лише для `source*`. */
   readonly source?: IssueSource;
-  /** ✎ D-584: комірки/рядки причини (без повторів, у порядку появи); `source*` — порожньо. */
+  /** ✎ D-584: комірки/рядки причини (без повторів, у порядку появи); `source*` — порожньо, крім `sourceEmptyMonth`. */
   readonly cells?: readonly IssueCauseCell[];
 }
 
@@ -281,28 +288,32 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
 
   // ✎ B80 N4: причини джерела — ПЕРШИМИ: вони пояснюють причину `hse400` (складу газу немає, бо місяць не затверджено).
   const order: Record<IssueCauseKind, number> = {
+    sourceProjectMissing: -1,
     sourceNotApproved: 0,
     sourceChanged: 1,
-    sourceOther: 2,
-    hse400: 3,
-    formula: 4,
-    blocked: 5,
-    stepError: 6,
-    missingInputs: 7,
-    rejected: 8,
-    unmatched: 9,
-    inactive: 10,
+    sourceEmptyMonth: 2,
+    sourceOther: 3,
+    hse400: 4,
+    formula: 5,
+    blocked: 6,
+    stepError: 7,
+    missingInputs: 8,
+    rejected: 9,
+    unmatched: 10,
+    inactive: 11,
   };
 
-  return [...sourceCauses(rows.sourceIssues ?? []), ...[...causes.values()].map(freeze)].sort(
+  return [...sourceCauses(rows.sourceIssues ?? [], index), ...[...causes.values()].map(freeze)].sort(
     (a, b) => order[a.kind] - order[b.kind],
   );
 }
 
 /** Вид причини за `SourceIssueDto.kind`; невідомий вид — загальна причина джерела (новий вид сервера не ламає панель). */
 export function sourceKindOf(kind: string): IssueCauseKind {
+  if (kind === 'SourceProjectMissing') return 'sourceProjectMissing';
   if (kind === 'SourceMonthNotApproved') return 'sourceNotApproved';
   if (kind === 'SourceChangedAfterApproval') return 'sourceChanged';
+  if (kind === 'SourceMonthEmpty') return 'sourceEmptyMonth';
 
   return 'sourceOther';
 }
@@ -312,7 +323,7 @@ export function sourceKindOf(kind: string): IssueCauseKind {
  * назви — місяці джерела за зростанням. Недоступне читачеві джерело (усі поля джерела `null`) — окрема причина без
  * назви, посилання й дати джерела.
  */
-function sourceCauses(issues: readonly SourceIssue[]): IssueCause[] {
+function sourceCauses(issues: readonly SourceIssue[], index: ReadonlyMap<string, DocumentTableDto>): IssueCause[] {
   const groups = new Map<string, SourceIssue[]>();
   for (const issue of issues) {
     // ✎ F5-R: «дані джерела змінено» (Any, `sourceChangedAt`) — окрема причина від «затвердження джерела змінилось».
@@ -325,6 +336,7 @@ function sourceCauses(issues: readonly SourceIssue[]): IssueCause[] {
     const sorted = [...group].sort((a, b) => a.sourcePeriodKey - b.sourcePeriodKey);
     const first = sorted[0]!;
     const visible = first.sourceDocumentId !== null;
+    const cells = sourceRowCells(sorted, index);
     const label =
       visible && first.sourceDocumentKey !== null
         ? [first.sourceProjectCode, first.sourceDocumentKey].filter((part) => part !== null && part !== '').join(' · ')
@@ -338,8 +350,9 @@ function sourceCauses(issues: readonly SourceIssue[]): IssueCause[] {
       errorCode: null,
       subjects: [...new Set(sorted.map((issue) => formatPeriodKey(issue.sourcePeriodKey) || String(issue.sourcePeriodKey)))],
       indicators: [],
-      tables: [],
-      target: null,
+      tables: [...new Set(cells.map(({ table }) => tableTitle(table, table.tableCode)))],
+      target: cells[0] === undefined ? null : { tableInstanceId: cells[0].table.tableInstanceId, rowKey: cells[0].rowKey, columnCode: null },
+      cells: cells.map(({ table, rowKey }) => ({ tableInstanceId: table.tableInstanceId, rowKey, rowNumber: null, columnCode: null })),
       source: {
         documentId: visible ? first.sourceDocumentId : null,
         periodKey: first.sourcePeriodKey,
@@ -350,6 +363,22 @@ function sourceCauses(issues: readonly SourceIssue[]): IssueCause[] {
       },
     };
   });
+}
+
+/** ✎ land-gas-silent-zero: рядки `SourceMonthEmpty` у таблицях сторінки — без повторів (рядок кількох місяців — один). */
+function sourceRowCells(
+  issues: readonly SourceIssue[],
+  index: ReadonlyMap<string, DocumentTableDto>,
+): { readonly table: DocumentTableDto; readonly rowKey: string }[] {
+  const cells = new Map<string, { table: DocumentTableDto; rowKey: string }>();
+  for (const issue of issues) {
+    for (const row of issue.rows ?? []) {
+      const table = index.get(tableKey(row.tableCode, row.sheetCopyId ?? null));
+      if (table !== undefined) cells.set(`${String(table.tableInstanceId)}|${row.rowKey}`, { table, rowKey: row.rowKey });
+    }
+  }
+
+  return [...cells.values()];
 }
 
 /** ✎ F5-R (D-570): найпізніша зміна даних джерела серед рядків групи (ISO UTC однакової форми — порівняння рядків). */

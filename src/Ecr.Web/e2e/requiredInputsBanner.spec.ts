@@ -168,6 +168,7 @@ async function arrange(request: APIRequestContext, editor: APIRequestContext): P
   const project = await ok<{ projectId: number }>(
     await request.post('/api/v1/projects', {
       data: {
+        documentAccessMode: 'Legacy', // AC-35: a new project starts in owner mode; this world relies on role grants
         code: `E2ERqPrj${stamp}`, nameL10n: { en: `E2E required ${stamp}` }, periodKind: 'Monthly', timeZoneId: 'UTC',
         templateVersionId: version.versionId, periodPolicyId: policy.id, year,
       },
@@ -418,6 +419,8 @@ test('required cells (DOCUX L2): word in the cell, cell counter, F8, live, named
     items = await openList(page);
     expect(items).toHaveLength(3);
     await page.keyboard.press('Escape');
+    // ✎ AC-A12b: як людина — після Escape зі списку лічильника справжній клік по комірці + Enter (у `type`) мають відкрити
+    // редактор; для цього клік по сітці забирає фокус із кнопки-лічильника (`DocumentGrid`, onPointerDownCapture).
     await savedPatches(page, 1, () => type(page, Headers.KIND, 1, 'Gas'));
     items = await openList(page);
     expect(items.every((item) => item.startsWith(`${Headers.A} · `))).toBe(true);

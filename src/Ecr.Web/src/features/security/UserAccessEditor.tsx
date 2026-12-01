@@ -8,7 +8,18 @@ import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { notificationCloseButtonProps, showApiError, showDone } from '@/shared/ui/notify';
 import { logSuppressedDetail, problemText } from '@/shared/ui/problemText';
 import { t } from '@/shared/i18n';
-import { RoleScopeFields, scopesToSend, scopesValid, useUserRoleScopes, type ScopeDraft } from './UserRoleScopes';
+import {
+  RoleDateFields,
+  RoleScopeFields,
+  datesValid,
+  scopesToSend,
+  scopesValid,
+  useUserRoleScopes,
+  validityToSend,
+  type DatesDraft,
+  type ScopeDraft,
+} from './UserRoleScopes';
+import { roleIsWholeProjectOnly } from './roleScope';
 import { scopeProblem } from './roleScope';
 import { DatedRoleNotices } from './DatedRoleNotices';
 import { roleLabel } from './roleLabel';
@@ -109,6 +120,7 @@ export function UserAccessEditor({
   useEffect(() => {
     if (assigned.data !== undefined) {
       setSelected(assigned.data);
+      setDatesDraft({});
     }
   }, [assigned.data]);
 
@@ -119,6 +131,8 @@ export function UserAccessEditor({
   // ФВ-6.14: області дії ролей — чернетка поверх збережених.
   const scopes = useUserRoleScopes(user?.id ?? null);
   const [scopeDraft, setScopeDraft] = useState<ScopeDraft>({});
+  // ✎ P-1201-DEPUTY (AC-7): строк дії обраних ролей; збережені безстрокові — без дат.
+  const [datesDraft, setDatesDraft] = useState<DatesDraft>({});
   const [scopeError, setScopeError] = useState<{ code: string; text: string } | null>(null);
   // `409 lastAdministrator` (захист останнього адміністратора при заміні ролей): текст — ще й під
   // полем ролей, а не лише в тості, що зникає; поле отримує `aria-invalid` і опис помилки.
@@ -157,11 +171,16 @@ export function UserAccessEditor({
         scopes.baseline,
         scopes.state,
       );
+      const validity = validityToSend(selected, datesDraft);
       const result = await apiFetch<AffectedRolesResponse>(
         `/api/v1/users/${user?.id ?? 0}/roles`,
         {
           method: 'PUT',
-          body: JSON.stringify({ roleCodes: selected, ...(scopesBody !== undefined && { scopes: scopesBody }) }),
+          body: JSON.stringify({
+            roleCodes: selected,
+            ...(validity !== undefined && { validity }),
+            ...(scopesBody !== undefined && { scopes: scopesBody }),
+          }),
         },
       );
 
@@ -344,6 +363,14 @@ export function UserAccessEditor({
                 setRolesError(null);
                 setSelected((current) => (current.includes(code) ? current : [...current, code]));
               }}
+              onChangeDates={(row) => {
+                setRolesError(null);
+                setSelected((current) => (current.includes(row.roleCode) ? current : [...current, row.roleCode]));
+                setDatesDraft((draft) => ({
+                  ...draft,
+                  [row.roleCode]: { from: row.validFrom?.slice(0, 10) ?? null, to: row.validTo?.slice(0, 10) ?? null },
+                }));
+              }}
             />
 
             {/*
@@ -380,8 +407,14 @@ export function UserAccessEditor({
               </Stack>
             )}
 
+            <RoleDateFields
+              selected={selected}
+              draft={datesDraft}
+              onChange={(code, dates) => setDatesDraft((draft) => ({ ...draft, [code]: dates }))}
+            />
             <RoleScopeFields
               selected={selected}
+              wholeProjectOnly={(code) => roleIsWholeProjectOnly(roles.find((r) => r.code === code))}
               draft={scopeDraft}
               state={scopes.state}
               error={scopeError}
@@ -426,7 +459,7 @@ export function UserAccessEditor({
           loading={save.isPending}
           // D-214: межа періоду, що не є періодом, — поле вже каже про це;
           // надіслати її було б нічим (сервер відповів би 422).
-          disabled={assigned.isPending || Boolean(assigned.error) || !scopesValid(selected, scopeDraft)}
+          disabled={assigned.isPending || Boolean(assigned.error) || !scopesValid(selected, scopeDraft) || !datesValid(selected, datesDraft)}
           onClick={() => save.mutate()}
         >
           {t('common.save')}

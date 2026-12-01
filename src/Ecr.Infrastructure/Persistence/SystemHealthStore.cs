@@ -143,11 +143,20 @@ public sealed partial class SystemHealthStore(
     /// </summary>
     private async Task<HealthHse400SourceFacts?> Hse400SourceAsync(int year, CancellationToken ct)
     {
+        // ✎ hse400-direct-ref P2 (AC-8): джерело — шаблон HSE400: зв'язка B80 (до P4), інакше налаштування шаблону, коли його
+        // документ читають напряму (DOCVALUE, ребра виду 6). Ні того, ні іншого — фактів джерела немає, як доти без зв'язки.
         var binding = await DocumentSourceGate.FindBindingAsync(db, hse400TemplateCode, hse400RegistryCode, ct)
             .ConfigureAwait(false);
         if (binding is null)
         {
-            return null;
+            var link = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
+                .Find(l => l.BindingId is null && string.Equals(l.TemplateCode, hse400TemplateCode, StringComparison.OrdinalIgnoreCase));
+            if (link is null)
+            {
+                return null;
+            }
+
+            binding = new DocumentSourceBindingRow(0, 0, link.State, link.ReadFromDocument, link.RecalculateDependents);
         }
 
         var approvedOnly = binding.SourceState == Domain.Entities.Configuration.DocumentSourceState.ApprovedOnly;

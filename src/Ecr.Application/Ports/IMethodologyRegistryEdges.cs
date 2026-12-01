@@ -32,6 +32,15 @@ public interface IMethodologyRegistryEdges
     /// </summary>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<MethodologyResultReadRow>> ListResultReadsAsync(CancellationToken ct);
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P2: формули й скрипти ОПУБЛІКОВАНИХ версій, текст яких згадує <c>DOCVALUE</c> (без регістру) —
+    /// кандидати прямого читання документа-джерела; шаблони-джерела граф бере з AST (текстова ознака — лише відбір).
+    /// </summary>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Порожньо за умовчанням (адаптери тестів без методологій).</returns>
+    public Task<IReadOnlyList<MethodologyRegistryReadRow>> ListSourceDocumentCandidatesAsync(CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<MethodologyRegistryReadRow>>([]);
 }
 
 /// <summary>Методологія-читач залежить від результатів методології-джерела (ребро рівня методологій, не версій).</summary>

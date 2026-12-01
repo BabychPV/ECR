@@ -136,6 +136,7 @@ public sealed class GetTemplateStructureHandler(
                     .Select(g => new TemplateHeaderGroupDto(g.Id, g.Code, g.ParentGroupId, g.Ordinal, g.HeaderL10n)),
             ],
             CellFormulas = [.. CellFormulasOf(table)],
+            RowExclusion = TableRowExclusionDto.Of(table),
         };
     }
 
@@ -188,6 +189,7 @@ public sealed class GetTemplateStructureHandler(
         {
             FormulaId = formula?.Id,
             AllowManualOverride = formula?.AllowManualOverride == true,
+            LookupRegistryDefId = column.LookupRegistryDefId,
         };
     }
 

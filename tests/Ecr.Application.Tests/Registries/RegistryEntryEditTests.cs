@@ -48,6 +48,7 @@ public sealed class RegistryEntryEditTests
 
     private static AccessProfile Profile(params string[] permissions) => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = 9,
         SecurityStamp = "s",

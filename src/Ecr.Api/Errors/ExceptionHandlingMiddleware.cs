@@ -768,6 +768,10 @@ public sealed partial class ExceptionHandlingMiddleware(
         DomainException e when e.ErrorCode == ErrorCodes.DocumentExistsForTemplate =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
+        // ⛔ P-1129-ACCESS: режим власника не вмикається, поки є подане чи передане (`ECR-PRJ-4091`) — стан проєкту.
+        DomainException e when e.ErrorCode == ErrorCodes.ProjectAccessModeBusy =>
+            (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
+
         // ⛔ Правило, а не арм на код: сутності `Ecr.Domain` кидають голий
         // `DomainException`, і кожен `…-0409` (`DOC`, `TMPL`, `CALC`, `PRD`, `RPT`)
         // без власного арма доїжджав як 422 — «дані невірні» там, де вводити

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState, type JSX } from 'react';
-import { Button, Group, Modal, Stack } from '@mantine/core';
+import { Button, Group, Modal, NumberInput, Stack } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { queryKeys } from '@/api/queryKeys';
@@ -9,9 +9,10 @@ import {
   dependentWorkCount,
   renameTemplate,
   restoreTemplate,
-  setTemplateDocumentPolicy,
+  setTemplateDocumentLimit,
   setTemplateYearEditWindow,
 } from '@/features/templates/templateApi';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { templateCardKey, useTemplateCard } from '@/features/templates/templateCardQuery';
 import { toTemplateListRow } from '@/features/templates/templateListModel';
 import { TemplateVersionsSection, useTemplateVersions } from '@/features/templates/TemplateVersionsSection';
@@ -86,6 +87,8 @@ export function TemplateCardPage(): JSX.Element {
    * просто пішов за посиланням.
    */
   const [draft, setDraft] = useState<LocalizedValue | null>(null);
+  // P-1129-ACCESS (AC-7): чернетка ліміту документів; '' — без ліміту.
+  const [limitDraft, setLimitDraft] = useState<number | ''>('');
 
   const editable = can(session.data, 'Template.Edit');
 
@@ -142,13 +145,14 @@ export function TemplateCardPage(): JSX.Element {
   });
 
   /*
-   * B151: «один документ на проєкт». Відмову (`409 ECR-TMPL-0409 singleDocumentDuplicates` — у якомусь проєкті
-   * документів уже кілька) несе тост із текстом сервера; прапорець тоді не змінено, картка лишається як була.
+   * ✎ P-1129-ACCESS (AC-7): ліміт документів на проєкт числом. Відмову (`409 ECR-TMPL-0409` — у якомусь проєкті документів
+   * уже більше) несе тост із текстом сервера; діалог лишається відкритим — число можна виправити.
    */
   const documentPolicy = useMutation({
-    mutationFn: (single: boolean) => setTemplateDocumentPolicy(templateId, single),
+    mutationFn: (limit: number | null) => setTemplateDocumentLimit(templateId, limit),
     onSuccess: async (updated) => {
       await applyCard(updated);
+      setDialog(null);
       showDone(t('templates.documentPolicySaved'));
     },
     onError: showApiError,
@@ -224,6 +228,7 @@ export function TemplateCardPage(): JSX.Element {
           versionItems,
         ).state;
 
+  const documentPolicyLoading = usePendingLoading(documentPolicy.isPending);
   const showActions = data !== undefined && editable;
 
   const isActive = data?.isActive ?? true;
@@ -245,19 +250,13 @@ export function TemplateCardPage(): JSX.Element {
             setDialog('rename');
           },
         },
-        data?.singleDocumentPerProject === true
-          ? {
-              label: t('templates.allowManyDocuments'),
-              onClick: () => {
-                documentPolicy.mutate(false);
-              },
-            }
-          : {
-              label: t('templates.allowOneDocument'),
-              onClick: () => {
-                documentPolicy.mutate(true);
-              },
-            },
+        {
+          label: t('templates.documentLimit'),
+          onClick: () => {
+            setLimitDraft(data?.maxDocumentsPerProject ?? '');
+            setDialog('limit');
+          },
+        },
         {
           label: data?.yearEditWindow === true ? t('templates.yearEditWindowOff') : t('templates.yearEditWindowOn'),
           onClick: () => {
@@ -345,11 +344,12 @@ export function TemplateCardPage(): JSX.Element {
                   }),
                 },
                 {
-                  // B151: скільки документів шаблону може бути в одному проєкті (= рік проєкту).
+                  // B151 / P-1129-ACCESS (AC-7): скільки документів шаблону може бути в одному проєкті (= рік проєкту).
                   label: t('templates.documentsPerProject'),
-                  value: loaded.singleDocumentPerProject
-                    ? t('templates.documentsPerProjectOne')
-                    : t('templates.documentsPerProjectMany'),
+                  value:
+                    loaded.maxDocumentsPerProject == null
+                      ? t('templates.documentsPerProjectMany')
+                      : t('templates.documentsPerProjectLimit', { limit: loaded.maxDocumentsPerProject }),
                   hint: t('templates.documentsPerProjectHint'),
                 },
                 {
@@ -404,6 +404,36 @@ export function TemplateCardPage(): JSX.Element {
           onClose={() => setDialog(null)}
         />
       )}
+
+      <Modal opened={dialog === 'limit'} onClose={() => setDialog(null)} title={t('templates.documentLimit')}>
+        <NumberInput
+          label={t('templates.documentLimitLabel')}
+          description={t('templates.documentLimitHint')}
+          value={limitDraft}
+          onChange={(value) => setLimitDraft(typeof value === 'number' ? value : '')}
+          min={1}
+          max={10_000}
+          allowDecimal={false}
+          allowNegative={false}
+          data-autofocus
+        />
+        <Group justify="flex-end" mt="md" gap="xs">
+          <Button variant="default" onClick={() => setDialog(null)}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            loading={documentPolicyLoading}
+            disabled={limitDraft !== '' && limitDraft < 1}
+            onClick={() => {
+              if (dialog !== 'limit' || documentPolicy.isPending) return;
+
+              documentPolicy.mutate(limitDraft === '' ? null : limitDraft);
+            }}
+          >
+            {t('common.save')}
+          </Button>
+        </Group>
+      </Modal>
 
       <Modal
         opened={dialog === 'rename'}

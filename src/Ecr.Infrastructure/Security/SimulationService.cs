@@ -122,7 +122,7 @@ public sealed class SimulationService(
             SecurityStamp = subject.SecurityStamp,
             Permissions = subject.Permissions,
             Grants = subject.Grants,
-            Denies = subject.Denies,
+            Denies = subject.DeclaredDenies,
 
             // ⚠ Ролі беруться від СУБ'ЄКТА, а не від того, хто симулює:
             // інакше правило, обмежене роллю, показувало б не ті комірки —
@@ -133,14 +133,15 @@ public sealed class SimulationService(
             // ⛔ Області дії (ФВ-6.14) — теж від суб'єкта: без них симуляція
             // не бачила б прав, які роль з областю дає в своїх проєктах.
             UnscopedRoleIds = subject.UnscopedRoleIds,
-            Scoped = subject.Scoped,
+            Scoped = subject.DeclaredScoped,
+            OwnerScopedProjectIds = subject.OwnerScopedProjectIds,
             IsSimulation = true,
             SimulatedForUserId = subjectUserId,
 
             // Автором дій лишається той, хто симулює (D-86): у аудиті має
             // стояти людина, а не роль, яку вона приміряла.
             SimulationActorUserId = actorUserId,
-        };
+        }.ForAdministrator(subject.AdministeredProjectIds, journal: null);
     }
 
     /// <summary>

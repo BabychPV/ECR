@@ -72,6 +72,10 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         // всіх переліків із DEFAULT, щоб наступна зміна DEFAULT не відкрила її.
         builder.Property(x => x.CurrentPeriodMode).HasDefaultValueSql("0", "DF_Project_CPMode").ValueGeneratedNever();
         builder.Property(x => x.IsArchiving).HasDefaultValue(false, "DF_Project_Arch");
+
+        // ✎ P-1129-ACCESS: режим доступу до документів; 0 = Legacy (міграція поведінку не змінює). Той самий прийом, що й
+        // CurrentPeriodMode: DEFAULT схеми з іменем, значення CLR завжди надсилається.
+        builder.Property(x => x.DocumentAccessMode).HasDefaultValueSql("0", "DF_Project_DocAccessMode").ValueGeneratedNever();
         builder.Navigation(x => x.Periods).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(x => x.Templates).UsePropertyAccessMode(PropertyAccessMode.Field);
 

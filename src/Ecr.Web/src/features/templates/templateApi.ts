@@ -50,27 +50,27 @@ export function restoreTemplate(templateId: number): Promise<TemplateCard> {
 }
 
 /**
- * B151: «один документ на проєкт» (`true`) або скільки завгодно (`false`); повертає оновлену картку.
+ * ✎ P-1129-ACCESS (AC-7): ліміт документів шаблону на проєкт (`null` — без ліміту); повертає оновлену картку.
  *
- * ⚠ Увімкнення, коли в якомусь проєкті документів шаблону вже кілька, сервер відхиляє з
- * `409 ECR-TMPL-0409` (`singleDocumentDuplicates`) і прапорця не змінює.
+ * ⚠ Ліміт, менший за наявну кількість документів у якомусь проєкті, сервер відхиляє з `409 ECR-TMPL-0409`
+ * (`documentLimitBelowExisting`, для 1 — `singleDocumentDuplicates`) і нічого не змінює.
  */
-export function setTemplateDocumentPolicy(templateId: number, singleDocumentPerProject: boolean): Promise<TemplateCard> {
+export function setTemplateDocumentLimit(templateId: number, maxDocumentsPerProject: number | null): Promise<TemplateCard> {
   return apiFetch<TemplateCard>(`/api/v1/templates/${String(templateId)}/document-policy`, {
     method: 'PUT',
-    body: JSON.stringify({ singleDocumentPerProject } satisfies SetTemplateDocumentPolicyRequest),
+    body: JSON.stringify({ maxDocumentsPerProject } satisfies SetTemplateDocumentPolicyRequest),
   });
 }
 
 /**
  * ✎ b14 (D-579): «вікно редагування = рік проєкту + зміщення» для річних даних шаблону (`true`) або стан періоду
- * (`false`). Правило «один документ на проєкт» передається поточним — той самий ендпоінт, без зміни прапорця B151.
+ * (`false`). Ліміт документів передається поточним — той самий ендпоінт, без зміни ліміту.
  */
 export function setTemplateYearEditWindow(card: TemplateCard, yearEditWindow: boolean): Promise<TemplateCard> {
   return apiFetch<TemplateCard>(`/api/v1/templates/${String(card.id)}/document-policy`, {
     method: 'PUT',
     body: JSON.stringify({
-      singleDocumentPerProject: card.singleDocumentPerProject,
+      maxDocumentsPerProject: card.maxDocumentsPerProject ?? null,
       yearEditWindow,
     } satisfies SetTemplateDocumentPolicyRequest),
   });

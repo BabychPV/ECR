@@ -5,7 +5,7 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { useSession } from '@/shared/session/useSession';
 import { showApiError } from '@/shared/ui/notify';
-import { useFillEditAssignment, useMyEditAssignments } from './api';
+import { useFillEditAssignment, useMyEditAssignments, useRecallEditAssignment } from './api';
 import { sliceLabel } from './model';
 import type { MyEditAssignment } from './types';
 
@@ -36,11 +36,17 @@ export function ExecutorStrip({ documentId, periodKey }: ExecutorStripProps): JS
   const simulating = useSession().data?.isSimulation === true;
   const fill = useFillEditAssignment(documentId, periodKey);
   const fillLoading = usePendingLoading(fill.isPending);
+  // ✎ P-1129-ACCESS (AC-9): «Відкликати» надіслане — доки власник не погодив.
+  const recall = useRecallEditAssignment(documentId, periodKey);
+  const recallLoading = usePendingLoading(recall.isPending);
   const host = useRef<HTMLDivElement>(null);
   const [confirming, setConfirming] = useState<number | null>(null);
 
   // Одна форма відповіді на всіх (шухляда «My tasks» читає той самий запит): документ вибирається тут, на клієнті.
-  const items = (mine.data?.assignedToMe ?? []).filter((item) => item.documentId === documentId);
+  // ✎ AC-12: прострочене - лише в «My tasks» (надіслати вже не можна: сервер відмовить).
+  const items = [...(mine.data?.assignedToMe ?? []), ...(mine.data?.sentByMe ?? [])].filter(
+    (item) => item.documentId === documentId && item.isOverdue !== true,
+  );
   if (items.length === 0) return null;
 
   const markFilled = (assignment: MyEditAssignment): void => {
@@ -80,6 +86,7 @@ export function ExecutorStrip({ documentId, periodKey }: ExecutorStripProps): JS
         {items.map((item) => {
           const label = sliceLabel(item.slice);
           const canFill = item.status !== 'Filled' && !simulating;
+          const canRecall = item.status === 'Filled' && !simulating;
 
           return (
             <Group
@@ -101,6 +108,23 @@ export function ExecutorStrip({ documentId, periodKey }: ExecutorStripProps): JS
                   </Text>
                 )}
               </Stack>
+              {canRecall && (
+                <Button
+                  variant="default"
+                  size="xs"
+                  loading={recallLoading && recall.variables === item.assignmentId}
+                  onClick={() => {
+                    if (recall.isPending) return;
+                    recall.mutate(item.assignmentId, {
+                      onSuccess: () => host.current?.focus(),
+                      onError: showApiError,
+                    });
+                  }}
+                  data-testid="executor-strip-recall"
+                >
+                  {t('editAssign.bar.recall')}
+                </Button>
+              )}
               {canFill && (
                 <Popover
                   opened={confirming === item.assignmentId}

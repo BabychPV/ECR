@@ -4608,6 +4608,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ✎ P-1129-ACCESS: відкликати надіслане власникові — лише сам виконавець, поки зріз не погоджено.
+         * @description Повтор — 200 без змін; уже погоджено — `409 editAssignmentState`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: number;
+                    assignmentId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditAssignmentDto"];
+                        "text/json": components["schemas"]["EditAssignmentDto"];
+                        "text/plain": components["schemas"]["EditAssignmentDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/return": {
         parameters: {
             query?: never;
@@ -5901,6 +5978,7 @@ export interface paths {
                     q?: string;
                     periodKey?: number;
                     sheetCopyId?: number;
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -5980,6 +6058,8 @@ export interface paths {
                     periodKey?: number;
                     /** @description TC02: копія аркуша (`sheetCopyId` з `GET …/tables`); немає — оригінал. */
                     sheetCopyId?: number;
+                    /** @description ✎ P-1129-ACCESS: код аркуша таблиці; обов'язковий, коли код таблиці є в кількох аркушах. */
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -6047,6 +6127,7 @@ export interface paths {
             parameters: {
                 query?: {
                     sheetCopyId?: number;
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -6156,6 +6237,7 @@ export interface paths {
             parameters: {
                 query?: {
                     sheetCopyId?: number;
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -6210,6 +6292,7 @@ export interface paths {
             parameters: {
                 query?: {
                     sheetCopyId?: number;
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -6291,6 +6374,7 @@ export interface paths {
             parameters: {
                 query?: {
                     sheetCopyId?: number;
+                    sheetCode?: string;
                 };
                 header?: never;
                 path: {
@@ -6871,7 +6955,9 @@ export interface paths {
          */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    confirmLostData?: boolean;
+                };
                 header?: never;
                 path: {
                     id: number;
@@ -7478,6 +7564,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/calculation-row-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Calculation status of one row in the current run. Right `Calculation.View`. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Period. */
+                    periodKey?: number;
+                    /** @description Table instance of the row. */
+                    tableInstanceId?: number;
+                    /** @description Row key. */
+                    rowKey?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RowCalculationStatusDto"];
+                        "text/json": components["schemas"]["RowCalculationStatusDto"];
+                        "text/plain": components["schemas"]["RowCalculationStatusDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/calculation-run": {
         parameters: {
             query?: never;
@@ -7631,6 +7776,71 @@ export interface paths {
                 };
                 /** @description Unprocessable Entity */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Попередній перегляд видалення документа З ДАНИМИ — кількості комірок, результатів, прогонів, проблем, погоджень,
+         *     повідомлень чату, місяці; заархівовані періоди (B69), мапи подій джерела і документи, що читають цей (B80), — тоді
+         *     `blocker` називає причину. Право `Project.DeleteWithData` (глобальне, лише SystemAdministrator). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Документ. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentPurgePreviewDto"];
+                        "text/json": components["schemas"]["DocumentPurgePreviewDto"];
+                        "text/plain": components["schemas"]["DocumentPurgePreviewDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8111,6 +8321,100 @@ export interface paths {
                         "application/json": components["schemas"]["MigrationAcceptedResponse"];
                         "text/json": components["schemas"]["MigrationAcceptedResponse"];
                         "text/plain": components["schemas"]["MigrationAcceptedResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Видаляє документ будь-якого стану з УСІМА даними — незворотно. Право `Project.DeleteWithData`.
+         * @description Тіло — набраний ключ документа (точний збіг) і обов'язкова причина (`422 ECR-DOC-0422`: `purgeCodeMismatch`,
+         *     `purgeReasonRequired`). Відмова `409 ECR-DOC-0409`: `purgeArchived` (B69), `purgeHasEventMap`,
+         *     `purgeHasDependants` (B80). Одна транзакція; подія журналу безпеки `DocumentDeletedWithData` з причиною й
+         *     підсумком. Проєкт і сусідні документи лишаються.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Документ. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["PurgeDocumentRequest"];
+                    "application/json": components["schemas"]["PurgeDocumentRequest"];
+                    "text/json": components["schemas"]["PurgeDocumentRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
                 /** @description Not Found */
@@ -19542,6 +19846,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/document-access-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * ✎ P-1129-ACCESS: перемикає режим доступу до документів проєкту. Права `Project.Manage` (і грант Manage) та
+         *     `Security.ManageRoles`.
+         * @description `OwnerScoped`: ролі діють лише у власних документах, чужі — за передачами чи `Document.ViewAll`; погоджує
+         *     власник або носій `Document.ApproveAny`. Увімкнення відмовляє `409 ECR-PRJ-4091 accessModeBusy` з причинами
+         *     (`items`), поки є подані аркуші, надіслані власникові передачі чи передачі від не-власника. Діє з наступного запиту.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ChangeDocumentAccessModeRequest"];
+                    "application/json": components["schemas"]["ChangeDocumentAccessModeRequest"];
+                    "text/json": components["schemas"]["ChangeDocumentAccessModeRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectDocumentAccessModeDto"];
+                        "text/json": components["schemas"]["ProjectDocumentAccessModeDto"];
+                        "text/plain": components["schemas"]["ProjectDocumentAccessModeDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/document-template": {
         parameters: {
             query?: never;
@@ -20792,6 +21194,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Архівовані довідники (їх немає в загальному переліку). Право `Registry.Delete`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ArchivedRegistryDto"][];
+                        "text/json": components["schemas"]["ArchivedRegistryDto"][];
+                        "text/plain": components["schemas"]["ArchivedRegistryDto"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registries/by-id/{id}": {
         parameters: {
             query?: never;
@@ -20919,6 +21370,96 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/{code}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Крок 1: архівує невикористаний довідник — зникає з переліків вибору й редакторів, нові прив'язки відмовляють,
+         *     дані й історія лишаються. Причина обов'язкова (`422 ECR-REG-0422`); відмова `409 ECR-REG-0409`:
+         *     `registryAlreadyArchived`, `registrySystem`, `registryInUse`. Подія безпеки `RegistryArchived`. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код довідника. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RegistryArchiveRequest"];
+                    "application/json": components["schemas"]["RegistryArchiveRequest"];
+                    "text/json": components["schemas"]["RegistryArchiveRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -21297,6 +21838,72 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/{code}/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Попередній перегляд архівування й видалення: власні рядки довідника (записи, значення, ключі, зв'язки, поля,
+         *     правила, чернетка, історія) і посилання, що заважають (колонки шаблонів будь-якої версії, поля шапки, поля інших
+         *     довідників, ребра використання, скрипти методологій за компільованими кодами, вирази, зв'язки документа-джерела,
+         *     зовнішні джерела й ключі, дозволи, дані документів, системні довідники). Право `Registry.Delete`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код довідника. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryDeletionPreviewDto"];
+                        "text/json": components["schemas"]["RegistryDeletionPreviewDto"];
+                        "text/plain": components["schemas"]["RegistryDeletionPreviewDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -22933,6 +23540,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/{code}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Крок 2: видаляє АРХІВОВАНИЙ невикористаний довідник остаточно — незворотно. Тіло — набраний код (точний збіг) і
+         *     причина (`422 ECR-REG-0422`: `purgeCodeMismatch`, `deletionReasonRequired`). Блокери перевіряються
+         *     знову в транзакції видалення; відмова `409 ECR-REG-0409`: `registryNotArchived`, `registrySystem`,
+         *     `registryInUse`, `registryChangedDuringPurge`. Історія темпоральних таблиць і журнали лишаються.
+         *     Подія безпеки `RegistryDeleted`. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код довідника. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["PurgeRegistryRequest"];
+                    "application/json": components["schemas"]["PurgeRegistryRequest"];
+                    "text/json": components["schemas"]["PurgeRegistryRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registries/{code}/recalculate-impacted": {
         parameters: {
             query?: never;
@@ -22990,6 +23689,95 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/{code}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Повертає довідник з архіву. Причина обов'язкова; відмова `409`: `registryNotArchived`,
+         *     `registrySystem`. Подія безпеки `RegistryRestored`. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код довідника. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RegistryArchiveRequest"];
+                    "application/json": components["schemas"]["RegistryArchiveRequest"];
+                    "text/json": components["schemas"]["RegistryArchiveRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -28472,6 +29260,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/template-versions/{id}/sheets/{sheetCode}/tables/{code}/row-exclusion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** ✎ R3 row-active-condition F2 (AC-1): правило таблиці «Rows excluded when» у ЧЕРНЕТЦІ версії шаблону — колонка статусу,
+         *     значення, при яких рядок рахується, «порожньо = не рахується», «статус обов'язковий». Право `Template.Edit`.
+         *     Опублікована версія — 409 `ECR-TMPL-0409` (зміна — новою версією, AC-4). */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Версія-чернетка. */
+                    id: number;
+                    /** @description Код аркуша. */
+                    sheetCode: string;
+                    /** @description Код таблиці. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveTableRowExclusionRequest"];
+                    "application/json": components["schemas"]["SaveTableRowExclusionRequest"];
+                    "text/json": components["schemas"]["SaveTableRowExclusionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableRowExclusionStateDto"];
+                        "text/json": components["schemas"]["TableRowExclusionStateDto"];
+                        "text/plain": components["schemas"]["TableRowExclusionStateDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/template-versions/{id}/structure": {
         parameters: {
             query?: never;
@@ -30292,6 +31167,8 @@ export interface paths {
          * ✎ B151: скільки документів шаблону дозволено в проєкті — один чи скільки завгодно. Право `Template.Edit`.
          * @description Увімкнення «один документ на проєкт», коли в якомусь проєкті документів шаблону вже кілька, —
          *     `409 ECR-TMPL-0409` (`singleDocumentDuplicates`) з переліком видимих дублікатів.
+         *     ✎ P-1129-ACCESS (AC-7): `maxDocumentsPerProject` — ліміт числом (без обох полів — без ліміту); менший за наявну
+         *     кількість документів у проєкті — `409 ECR-TMPL-0409` (`documentLimitBelowExisting`).
          *     ✎ b14 (D-579): `yearEditWindow` — «вікно редагування = рік проєкту + зміщення» (не передано — без змін).
          */
         put: {
@@ -32867,6 +33744,18 @@ export interface components {
             isGeneralApprover: boolean;
             nameL10n: null | components["schemas"]["LocalizedText"];
         };
+        /** @description Архівований довідник у переліку. */
+        ArchivedRegistryDto: {
+            /** @description Код. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Довідник.
+             */
+            id: number;
+            /** @description Назва. */
+            nameL10n: components["schemas"]["LocalizedText"];
+        };
         /** @description Тіло призначення ролі групі. */
         AssignGroupRoleRequest: {
             /** @description Підтвердження видачі ролі з небезпечними правами. */
@@ -34231,6 +35120,10 @@ export interface components {
          * @enum {unknown}
          */
         ChangeClass: "Presentation" | "Safe" | "Guarded" | "Breaking";
+        /** @description ✎ P-1129-ACCESS: запит на режим доступу до документів. */
+        ChangeDocumentAccessModeRequest: {
+            mode: null | components["schemas"]["DocumentAccessMode"];
+        };
         /** @description Запит на зміну бізнес-ключа документа (ФВ-3.9). */
         ChangeDocumentKeyRequest: {
             /** @description Новий ключ. */
@@ -35080,6 +35973,7 @@ export interface components {
              *     `ECR-PRD-4224`.
              */
             customPeriodCount?: null | number;
+            documentAccessMode?: null | components["schemas"]["DocumentAccessMode"];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -35406,6 +36300,8 @@ export interface components {
             language: string;
             /** @description Разовий пароль: доки не змінено, доступні лише зміна і вихід (ФВ-6.18). */
             mustChangePassword: boolean;
+            /** @description P-1129-ACCESS: owner-mode projects where the user sees only own documents (role on the project, no Document.ViewAll). */
+            ownsDocumentsIn?: null | number[];
             /** @description Функціональні права; за ними ховаються кнопки. */
             permissions: string[];
             /**
@@ -35508,7 +36404,8 @@ export interface components {
             fromId: number;
             /** @description Вид вузла-початку. */
             fromKind: string;
-            /** @description `fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`. */
+            /** @description `fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`,
+             *             `documentReference` (✎ hse400-direct-ref P2: `DOCVALUE`, шаблон-джерело → шаблон чи методологія). */
             kind: string;
             /**
              * Format: int32
@@ -35590,12 +36487,14 @@ export interface components {
              * Format: int32
              * @description Зв'язка джерела (`/document-source-bindings`).
              */
-            bindingId: number;
+            bindingId: null | number;
             /**
              * Format: int32
              * @description Шаблон-споживач.
              */
             consumerTemplateId: number;
+            /** @description ✎ hse400-direct-ref P2: споживач читає документ-джерело напряму (`DOCVALUE`). */
+            direct: boolean;
             /**
              * Format: int32
              * @description Для `year`: біти літеральних місяців; 0 — увесь рік.
@@ -35605,7 +36504,7 @@ export interface components {
              * Format: int32
              * @description Довідник зв'язки.
              */
-            registryDefId: number;
+            registryDefId: null | number;
             /** @description Обсяг за періодом: `month`, `year` або `all`. */
             scope: string;
             /**
@@ -35680,6 +36579,12 @@ export interface components {
              */
             position: number;
         };
+        /**
+         * @description ✎ P-1129-ACCESS: режим доступу до документів проєкту (`doc.Project.DocumentAccessMode`).
+         * @default Legacy
+         * @enum {unknown}
+         */
+        DocumentAccessMode: "Legacy" | "OwnerScoped";
         /** @description ✎ D-577 (UX-огляд екрана документа, L3): стан розрахунку документа за період — один об'єкт для чипа «Calculated / Out of
          *     date / Queued / Recalculating / Failed» (`GET /documents/{id}/calc-status`). Стан береться із сервера, тож
          *     переживає перезавантаження сторінки й показує чужі, нічні та автоматичні перерахунки. */
@@ -35991,6 +36896,82 @@ export interface components {
             /** @description Rows with history (only those the reader can see). */
             rows: components["schemas"]["RowPermitHistoryDto"][];
         };
+        /** @description Кількості рядків, що зникнуть разом із документом. */
+        DocumentPurgeCounts: {
+            /**
+             * Format: int64
+             * @description Події погодження.
+             */
+            approvalEvents: number;
+            /**
+             * Format: int64
+             * @description Стани аркуш × період.
+             */
+            approvalStates: number;
+            /**
+             * Format: int64
+             * @description Проблеми розрахунків документа.
+             */
+            calculationIssues: number;
+            /**
+             * Format: int64
+             * @description Результати розрахунків документа (і прогонів документа).
+             */
+            calculationResults: number;
+            /**
+             * Format: int64
+             * @description Прогони САМЕ документа (прогони проєкту лишаються).
+             */
+            calculationRuns: number;
+            /**
+             * Format: int64
+             * @description Комірки.
+             */
+            cells: number;
+            /**
+             * Format: int64
+             * @description Повідомлення чату таблиць.
+             */
+            chatMessages: number;
+            /**
+             * Format: int64
+             * @description Зрізи подання.
+             */
+            submissionSnapshots: number;
+        };
+        /** @description Попередній перегляд видалення документа з даними — що зникне і що заважає. */
+        DocumentPurgePreviewDto: {
+            /** @description Періоди із затвердженими аркушами — видаляються без повернення (у журнал). */
+            approvedMonths: number[];
+            /** @description Заархівовані періоди (B69) — видалення заборонене. */
+            archivedPeriodKeys: number[];
+            /** @description Чому видалити не можна: `null` — можна; інакше ключ каталогу причини (той самий, що у 409). */
+            blocker: null | string;
+            /** @description Ключ документа (людина набирає його для підтвердження). */
+            code: string;
+            /** @description Кількості рядків. */
+            counts: components["schemas"]["DocumentPurgeCounts"];
+            /** @description Місяці з даними (`yyyyMM`). */
+            dataMonths: number[];
+            /** @description Інші документи, що читають цей (B80) — видалення заборонене. */
+            dependants: components["schemas"]["ProjectPurgeDependant"][];
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: number;
+            /** @description Мапи подій джерела на документ — прибрати в Sources. */
+            eventMaps: components["schemas"]["ProjectPurgeDependant"][];
+            /** @description Код проєкту. */
+            projectCode: string;
+            /**
+             * Format: int32
+             * @description Його проєкт (лишається).
+             */
+            projectId: number;
+            /** @description Код шаблону. */
+            templateCode: null | string;
+        };
         /** @enum {unknown} */
         DocumentReopenDenial: "NoPermission" | "PeriodNotClosed" | "ProjectArchived" | "PeriodMissing" | null;
         /** @description ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа
@@ -36072,6 +37053,12 @@ export interface components {
         DocumentStatus: "Draft" | "Submitted" | "Approved" | "Rejected";
         /** @description Документ у переліку. */
         DocumentSummary: {
+            /** @description ✎ P-1201-DEPUTY: читач — заступник власника в цьому проєкті (режим власника): заповнює й подає аркуші замість власника.
+             *     Рішення СЕРВЕРА; симуляція, архівний проєкт і Legacy — `false`. Лише картка. */
+            actsAsDeputy?: null | boolean;
+            /** @description ✎ P-1130-ADMIN-ALL (AC-44, AC-45): читач — адміністратор документів, якого тут не обмежують ні власник, ні закритий період,
+             *     ні заборона; клієнт показує йому всі дії. Симуляція — `false`. Лише картка. */
+            administersAll?: null | boolean;
             /** @description К6: «хто затвердив» — відображуване ім'я (`D-86`) того, хто останнім затвердив аркуш документа
              *     (остання подія `Approve`/`ApproveStep` журналу, інакше `ApprovalState.ApprovedByUserId`);
              *     `null` — затвердження ще не було. Це те саме розкриття, що й `GET /workflow/history`; складу
@@ -36079,6 +37066,12 @@ export interface components {
             approverDisplayName?: null | string;
             /** @description Бізнес-ключ, унікальний у межах проєкту. */
             businessKey: string;
+            /** @description ✎ P-1129-ACCESS: режим власника — чи затверджує й повертає аркуші цей читач (власник або суперкористувач погодження);
+             *     Legacy — `null`: рішення за маршрутом і рівнем, як доти. Лише картка. */
+            canApproveSheets?: null | boolean;
+            /** @description ✎ P-1129-ACCESS: чи показувати «Видалити» — рішення СЕРВЕРА за правом (власник з `Document.Create` чи носій
+             *     `Document.Delete`); стан документа перевіряє сама дія. Лише картка. */
+            canDelete?: null | boolean;
             /** @description ✎ B143 (D-538): чи може поточний користувач блокувати рядки документа за запитаний період — рішення СЕРВЕРА, те саме, що
              *     приймає `POST /documents/{id}/row-locks` (`RowLockRules.LockDenial`: носій права `Document.RowLock`
              *     або власник документа з рівнем Write на таблицю; архів, архівація й закритий період — ні). `true` — є хоч одна
@@ -36088,11 +37081,20 @@ export interface components {
             /** @description EA-C: чи може поточний користувач керувати передачами місяця — рішення СЕРВЕРА (автор ∨ `Manage` проєкту,
              *     та сама функція, що в обробниках `edit-assignments`). Клієнт показує пункт меню лише за ним. Лише картка. */
             canManageEditAccess?: null | boolean;
+            /** @description ✎ P-1201-DEPUTY: режим власника — чи повертає цей читач подані й затверджені аркуші в роботу (власник або погоджувач із
+             *     `Document.Reopen` у ЦЬОМУ проєкті: право з ролі з областю `/me` не показує); Legacy — `null`. Лише картка. */
+            canReopenSheets?: null | boolean;
+            /** @description ✎ P-1129-ACCESS: погоджувати й повертати надіслане за передачами — рішення СЕРВЕРА (власник або суперкористувач; та
+             *     сама функція, що в `validate`/`return`). Лише картка. */
+            canReviewEditAccess?: null | boolean;
             /**
              * Format: date-time
              * @description Момент створення.
              */
             createdAt: string;
+            /** @description ✎ P-1129-ACCESS (порція 4): режим доступу проєкту документа (`Legacy` | `OwnerScoped`) — рядком, як
+             *     PeriodKind. Лише картка (`GET /documents/{id}`); перелік — `null`. */
+            documentAccessMode?: null | string;
             /**
              * Format: int32
              * @description Помилки з ОСТАННЬОГО збереженого підсумку перевірки за період (`BE-09`).
@@ -36119,6 +37121,9 @@ export interface components {
             modifiedAt?: null | string;
             /** @description Хто змінив; `null` — користувача вже немає. */
             modifiedByDisplayName?: null | string;
+            /** @description ✎ P-1129-ACCESS: за що читач бачить документ — `Owner`, `ViewAll`, `Participant` (передачі) або `Role`
+             *     (Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка. */
+            myAccess?: null | string;
             nameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Автор документа (`CreatedBy`): відображуване ім'я, не логін (`D-86`); `null` — автора
              *     вже немає. ⛔ Для читача, чий доступ звужено нижче проєкту, — `null` (`DocumentSheetVisibility.For`):
@@ -36265,6 +37270,7 @@ export interface components {
              */
             maxDynamicRows: null | number;
             permitBinding?: null | components["schemas"]["DocumentTablePermitBindingDto"];
+            rowExclusion?: null | components["schemas"]["TableRowExclusionDto"];
             /** @description Код аркуша; він же ключ у `DocumentSummary.SheetStates`. */
             sheetCode: string;
             /**
@@ -36731,8 +37737,18 @@ export interface components {
         EditAssignmentListDto: {
             /** @description Передачі (без аркушів, схованих від викликача). */
             assignments: components["schemas"]["EditAssignmentDto"][];
-            /** @description Викликач може керувати (завжди `true` для 200). */
+            /** @description Викликач видає й знімає передачі. ✎ P-1129-ACCESS: у режимі власника — лише власник; погоджувач отримує 200 із `false`. */
             canManage: boolean;
+            /**
+             * @description ✎ P-1129-ACCESS: викликач погоджує й повертає надіслане (власник або суперкористувач); власну роботу — ні (сервер 403).
+             * @default false
+             */
+            canReview: boolean;
+            /**
+             * @description ✎ P-1129-ACCESS: викликач може передати власність — власник, а в режимі власника ще й `Document.ViewAll` ∧ Manage.
+             * @default false
+             */
+            canTransferOwner: boolean;
             /** @description Автор документа. */
             ownerDisplayName: string;
         };
@@ -36862,6 +37878,8 @@ export interface components {
         };
         /** @description Розріз «ресурс → підсумковий рівень → який грант якої ролі його дав» (ФВ-6.16, D-220). */
         EffectiveAccessView: {
+            /** @description Погоджує дані будь-якого документа (`ApproveAny` ∧ `ViewAll`); довідник — `null`. */
+            approvesAnyDocument?: null | boolean;
             /** @description string EffectiveAccessView.DocumentStateNotConsidered для аркуша, таблиці й колонки: розріз не знає стану документа
              *             й звужень області періодами; для довідника й проєкту — `null`. */
             caveat?: null | string;
@@ -36869,6 +37887,9 @@ export interface components {
             contributions: components["schemas"]["EffectiveAccessContribution"][];
             /** @description `ExplicitDeny` або `NoGrant`; `null` — рівень є. */
             denyReason: null | string;
+            /** @description ✎ P-1129-ACCESS: режим доступу проєкту, у якому дивляться (`Legacy` | `OwnerScoped`); довідник — `null`.
+             *     У `OwnerScoped` показаний рівень діє лише у ВЛАСНИХ документах людини, якщо SeesAllDocuments = false. */
+            documentAccessMode?: null | string;
             /** @description Чи враховані групи сесії; для чужого запису — ні (`P-02`). */
             groupsFromTicket: boolean;
             /** @description Чи є явна заборона, що перекриває все. */
@@ -36889,6 +37910,8 @@ export interface components {
             projectId?: null | number;
             /** @description Ресурс у формі запиту: `Registry:5`. */
             resource: string;
+            /** @description Бачить усі документи проєкту (у режимі власника — `Document.ViewAll`); довідник — `null`. */
+            seesAllDocuments?: null | boolean;
             /**
              * Format: int32
              * @description Людина.
@@ -37010,6 +38033,23 @@ export interface components {
             functions: components["schemas"]["ExpressionFunctionDto"][];
             /** @description Поля шапки документа — префікс `HDR.`. */
             headers: components["schemas"]["ExpressionSymbolDto"][];
+            /** @description ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела `DOCVALUE` (один документ на проєкт) з таблицями й рядками
+             *     поточної версії — вибір у редакторі; порожньо — джерел немає. */
+            sources: components["schemas"]["ExpressionSourceTemplateDto"][];
+        };
+        /** @description ✎ hse400-direct-ref P1: таблиця шаблону-джерела. */
+        ExpressionSourceTableDto: {
+            /** @description Код таблиці. */
+            code: string;
+            /** @description Рядки (показники), які читає `DOCVALUE`. */
+            rows: string[];
+        };
+        /** @description ✎ hse400-direct-ref P1: шаблон-джерело `DOCVALUE`. */
+        ExpressionSourceTemplateDto: {
+            /** @description Код шаблону (перший аргумент). */
+            code: string;
+            /** @description Таблиці поточної версії (другий аргумент) з рядками (третій). */
+            tables: components["schemas"]["ExpressionSourceTableDto"][];
         };
         /** @description Символ, на який може посилатися вираз. */
         ExpressionSymbolDto: {
@@ -39778,10 +40818,20 @@ export interface components {
             /** @description Бізнес-ключ документа. */
             documentKey: string;
             /**
+             * Format: date-time
+             * @description ✎ P-1129-ACCESS (AC-12): строк дії (UTC); `null` — безстроково.
+             */
+            expiresAt?: null | string;
+            /**
              * Format: int32
              * @description Скільки заповнили.
              */
             filledCount: number;
+            /**
+             * @description ✎ Строк минув, а роботу не надіслано (режим власника): передача вже не відкриває документ.
+             * @default false
+             */
+            isOverdue: boolean;
             /** @description Інструкція власника. */
             note: null | string;
             /**
@@ -39807,8 +40857,11 @@ export interface components {
         MyEditAssignmentsDto: {
             /** @description Виконати: `Assigned` і `Returned`. */
             assignedToMe: components["schemas"]["MyEditAssignmentDto"][];
-            /** @description Усі виконавці заповнили — чекає валідації мною. */
+            /** @description Усі виконавці заповнили — чекає валідації мною (✎ P-1129-ACCESS: суперкористувачеві — у будь-якому документі). */
             awaitingMyValidation: components["schemas"]["MyEditAssignmentDto"][];
+            /** @description ✎ P-1129-ACCESS (AC-9): надіслане мною власникові й ще не погоджене — можна відкликати (`…/recall`). Не задача:
+             *     у лічильник «Мої задачі» не входить. */
+            sentByMe?: null | components["schemas"]["MyEditAssignmentDto"][];
         };
         /** @description Result of `POST /api/v1/nae-tree/af-import`. */
         NaeAfImportReport: {
@@ -42040,6 +43093,16 @@ export interface components {
             title?: null | string;
             type?: null | string;
         };
+        /** @description Режим доступу до документів проєкту після зміни. */
+        ProjectDocumentAccessModeDto: {
+            /** @description Режим. */
+            mode: components["schemas"]["DocumentAccessMode"];
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+        };
         /** @description Діючий виняток документа проєкту — рядок вкладки Periods (приймальна i4). */
         ProjectDocumentReopenItem: {
             /**
@@ -42233,11 +43296,14 @@ export interface components {
              * @description Поточний період — підказка UI, не правило доступу (D-77).
              */
             currentPeriodId: null | number;
+            /** @description ✎ P-1129-ACCESS: режим доступу до документів проєкту. */
+            documentAccessMode?: components["schemas"]["DocumentAccessMode"];
             /**
              * Format: int32
              * @description ✎ UAT 08.11 (P2 живого проходу): скільки документів у проєкті — діалог «Recalculate the whole project?» називає
              *     область числом («92 documents»), а не «Every document of every period». Перерахунок проєкту однаково йде по всіх
              *     документах проєкту, тож число — та сама область, яку запускає людина з цим проєктом у переліку.
+             *     ✎ P-1129-ACCESS: читачеві, що в режимі власника бачить лише власні документи, — кількість ВЛАСНИХ.
              * @default 0
              */
             documentCount: number;
@@ -42274,6 +43340,12 @@ export interface components {
             isPrimary: boolean;
             /** @description Розкладка чинної версії. */
             layout: string;
+            /**
+             * Format: int32
+             * @description ✎ P-1129-ACCESS (AC-7): ліміт документів шаблону в проєкті; `null` — без ліміту. `DocumentCount` читача, що
+             *     бачить лише власні документи, — кількість ВЛАСНИХ, тож «ліміт вичерпано» остаточно каже сервер (409).
+             */
+            maxDocumentsPerProject?: null | number;
             /**
              * Format: int32
              * @description Рядок `doc.ProjectTemplate`.
@@ -42389,9 +43461,23 @@ export interface components {
              *     публікації. */
             reason: string;
         };
+        /** @description Тіло запиту видалення документа з даними. */
+        PurgeDocumentRequest: {
+            /** @description Ключ документа, набраний людиною (має збігтися точно). */
+            code: null | string;
+            /** @description Причина (обов'язкова; іде в журнал безпеки). */
+            reason: null | string;
+        };
         /** @description Тіло запиту видалення проєкту з даними. */
         PurgeProjectRequest: {
             /** @description Код проєкту, набраний людиною (має збігтися точно). */
+            code: null | string;
+            /** @description Причина (обов'язкова; іде в журнал безпеки). */
+            reason: null | string;
+        };
+        /** @description Тіло остаточного видалення довідника. */
+        PurgeRegistryRequest: {
+            /** @description Код довідника, набраний людиною (точний збіг, з урахуванням регістру). */
             code: null | string;
             /** @description Причина (обов'язкова; іде в журнал безпеки). */
             reason: null | string;
@@ -42700,6 +43786,11 @@ export interface components {
          * @enum {unknown}
          */
         RecipientVisibility: "Unknown" | "Visible" | "NotVisible";
+        /** @description Тіло архівування чи повернення довідника. */
+        RegistryArchiveRequest: {
+            /** @description Причина (обов'язкова; іде в журнал безпеки). */
+            reason: null | string;
+        };
         /** @description Один рядок пакета. */
         RegistryBatchItemDto: {
             /** @description `version` рядка з `GET …/rows` (`D-166`); не збігся — помилка рядка `entryChanged`.
@@ -42966,6 +44057,112 @@ export interface components {
              * @description Версія опису; росте від зміни складу полів і правил.
              */
             definitionVersion: number;
+        };
+        /** @description Посилання на довідник, яке не дає архівувати чи видалити його. */
+        RegistryDeletionBlocker: {
+            /**
+             * Format: int64
+             * @description Скільки рядків (стеля — 1000, для переліку досить).
+             */
+            count: number;
+            /** @description Вид (`templateColumn`, `headerField`, `registryField`, `registryUse`,
+             *                 `methodologyScript`, `expression`, `sourceBinding`, `externalSource`, `externalKey`,
+             *                 `permit`, `documentData`, `methodology`, `registryLink`, `system`, `foreignKey`). */
+            kind: string;
+            /** @description Де саме: `схема.таблиця.стовпець`, методологія з версією тощо. */
+            location: string;
+        };
+        /** @description Власні рядки довідника — те, що зникне при видаленні. */
+        RegistryDeletionCounts: {
+            /**
+             * Format: int64
+             * @description Чернетка опису (0 або 1).
+             */
+            drafts: number;
+            /**
+             * Format: int64
+             * @description Записи.
+             */
+            entries: number;
+            /**
+             * Format: int64
+             * @description Рядки ключів записів.
+             */
+            entryKeys: number;
+            /**
+             * Format: int64
+             * @description Зв'язки M:N між записами довідника.
+             */
+            entryLinks: number;
+            /**
+             * Format: int64
+             * @description Поля опису.
+             */
+            fields: number;
+            /**
+             * Format: int64
+             * @description Гранти/заборони ролей на цей довідник.
+             */
+            grants: number;
+            /**
+             * Format: int64
+             * @description Рядки історії записів і значень (лишаються в темпоральній історії).
+             */
+            historyRows: number;
+            /**
+             * Format: int64
+             * @description Профілі імпорту.
+             */
+            importProfiles: number;
+            /**
+             * Format: int64
+             * @description Ключі опису.
+             */
+            keyDefs: number;
+            /**
+             * Format: int64
+             * @description Рівні ієрархії.
+             */
+            levels: number;
+            /**
+             * Format: int64
+             * @description Ребра використання (власні правила, що читають довідники).
+             */
+            registryUses: number;
+            /**
+             * Format: int64
+             * @description Правила.
+             */
+            rules: number;
+            /**
+             * Format: int64
+             * @description Значення полів записів.
+             */
+            values: number;
+        };
+        /** @description Попередній перегляд архівування й видалення довідника. */
+        RegistryDeletionPreviewDto: {
+            /** @description Ключ причини, чому не можна архівувати; `null` — можна. */
+            archiveBlocker: null | string;
+            /** @description Посилання, що не дають архівувати чи видалити (порожньо — немає). */
+            blockers: components["schemas"]["RegistryDeletionBlocker"][];
+            /** @description Код (людина набирає його для остаточного видалення). */
+            code: string;
+            /** @description Власні рядки, що зникнуть при видаленні. */
+            counts: components["schemas"]["RegistryDeletionCounts"];
+            /** @description Довідник у архіві. */
+            isArchived: boolean;
+            /** @description Назва. */
+            nameL10n: components["schemas"]["LocalizedText"];
+            /** @description Ключ причини, чому не можна видалити остаточно; `null` — можна. */
+            purgeBlocker: null | string;
+            /**
+             * Format: int32
+             * @description Довідник.
+             */
+            registryDefId: number;
+            /** @description Ключ причини, чому не можна повернути з архіву; `null` — можна. */
+            restoreBlocker: null | string;
         };
         /** @description Один запис довідника цілком — для форми правки (X-03, R-04). */
         RegistryEntryDetailDto: {
@@ -44006,6 +45203,7 @@ export interface components {
         RequiredInputsDto: {
             /** @description Комірки (рядки за порядком на екрані, до int GetRequiredInputsHandler.MaxCells). */
             cells: components["schemas"]["RequiredInputCellDto"][];
+            exclusionColumns?: string[];
             /**
              * Format: int64
              * @description Екземпляр.
@@ -44288,6 +45486,30 @@ export interface components {
             nameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Права ролі. */
             permissions: string[];
+        };
+        /** @description ✎ R3 F2 (AC-8): a methodology in «counted by / not counted by». */
+        RowCalculationMethodologyDto: {
+            /** @description Its code. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Methodology.
+             */
+            methodologyId: number;
+            /** @description `null` — counted; `inactive` / `emptyStatus` — why not. */
+            reason: null | string;
+        };
+        /** @description ✎ R3 F2 (AC-8): calculation status of a row in the current run. */
+        RowCalculationStatusDto: {
+            /** @description Methodologies that counted the row. */
+            countedBy: components["schemas"]["RowCalculationMethodologyDto"][];
+            /** @description Methodologies that excluded it, with the reason (`inactive` / `emptyStatus`). */
+            notCountedBy: components["schemas"]["RowCalculationMethodologyDto"][];
+            /** @description `Calculated`, `NotCalculatedInactive`, `NotCalculatedEmptyStatus`, `Partly`; `null` — no
+             *             methodology looked at the row (no rule) or the period was not calculated. */
+            status: null | string;
+            /** @description English label («Calculated», «Not calculated — inactive», …); empty for `null`. */
+            statusLabel: string;
         };
         /** @description Доданий або видалений рядок. */
         RowChangeDto: {
@@ -45204,6 +46426,23 @@ export interface components {
              */
             targetTableDefId: number;
         };
+        /** @description ✎ R3 F2 (AC-1): тіло `PUT …/tables/{code}/row-exclusion`. */
+        SaveTableRowExclusionRequest: {
+            /** @description Записи довідника колонки, при яких рядок рахується. */
+            countedEntryIds: null | number[];
+            /**
+             * @description Порожній статус — рядок не рахується (за замовчуванням так).
+             * @default true
+             */
+            emptyIsExcluded: boolean;
+            /** @description Код колонки статусу (Lookup); `null` — прибрати правило. */
+            statusColumnCode: null | string;
+            /**
+             * @description Статус обов'язковий у рядку з даними (блокує подання).
+             * @default false
+             */
+            statusRequired: boolean;
+        };
         /** @description Налаштування правила валідації (`ФВ-2.1`, продовжено на `ValidationRule`). */
         SaveValidationRuleRequest: {
             /**
@@ -45766,10 +47005,16 @@ export interface components {
             /** @description `КОД_ДОВІДНИКА:КОД_ЗАПИСУ`, наприклад `LAND_GENERIC_EQUIPSTATUS:Running`; `null` — зняти. */
             filter: null | string;
         };
-        /** @description ✎ B151: запит на правило «один документ на проєкт». */
+        /** @description ✎ B151 / P-1129-ACCESS (AC-7): запит на ліміт документів шаблону на проєкт. */
         SetTemplateDocumentPolicyRequest: {
-            /** @description `true` — один документ шаблону на проєкт; `false` — скільки завгодно. */
-            singleDocumentPerProject: boolean;
+            /**
+             * Format: int32
+             * @description Ліміт ≥ 1; `null` (не передано, разом із булевим) — без ліміту.
+             */
+            maxDocumentsPerProject?: null | number;
+            /** @description ⚠ ЗАСТАРІЛО (ще один реліз): `true` — один документ шаблону на проєкт; `false` — без ліміту. Діє, лише коли
+             *     MaxDocumentsPerProject не передано. */
+            singleDocumentPerProject?: null | boolean;
             /** @description ✎ b14 (D-579): `true` — річні дані правляться у вікні «рік проєкту + зміщення»; `false` — за станом періоду;
              *     `null` (не передано) — без змін. */
             yearEditWindow?: null | boolean;
@@ -46775,13 +48020,16 @@ export interface components {
             /** @description `SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й
              *             затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача
              *             затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,
-             *             коли числа ті самі). */
+             *             коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу
+             *             немає), а рядки (`Rows`) пораховано на ньому; подання не блокує. */
             kind: string;
             /**
              * Format: int32
              * @description Місяць (1–12) документа-споживача, який читає місяць джерела.
              */
             monthNumber: number;
+            /** @description ✎ Лише `SourceMonthEmpty`: зачеплені рядки видимих читачеві таблиць; інакше `null`. */
+            rows?: null | components["schemas"]["SourceIssueRowDto"][];
             /**
              * Format: date-time
              * @description Коли затверджено місяць джерела (UTC); `null` — зараз не затверджено або читач не може відкрити документ-джерело.
@@ -46808,6 +48056,20 @@ export interface components {
             sourcePeriodKey: number;
             /** @description Код проєкту документа-джерела; `null` — читач не може відкрити документ-джерело. */
             sourceProjectCode: null | string;
+            /** @description ✎ Лише `SourceMonthEmpty`: потоки без складу; `null` — читач не може відкрити джерело. */
+            streams?: null | string[];
+        };
+        /** @description ✎ land-gas-silent-zero: рядок документа-споживача, порахований на місяці джерела без складу. */
+        SourceIssueRowDto: {
+            /** @description Ключ рядка. */
+            rowKey: string;
+            /**
+             * Format: int64
+             * @description Копія аркуша; `null` — оригінал.
+             */
+            sheetCopyId: null | number;
+            /** @description Код таблиці. */
+            tableCode: string;
         };
         /** @description Наслідок пробного читання одного значення мапінгу (ФВ-13.17). */
         SourcePathProbeResult: {
@@ -47209,6 +48471,8 @@ export interface components {
              * @description Період повідомлення.
              */
             periodKey: number;
+            /** @description ✎ Порція 6: аркуш таблиці — посилання веде саме на неї. */
+            sheetCode?: null | string;
             /**
              * Format: int64
              * @description TC02: згадка в чаті копії аркуша (`doc.DocumentSheet.Id` копії); `null` — в чаті оригінала.
@@ -47311,7 +48575,8 @@ export interface components {
         };
         /** @description Підсумок чату однієї таблиці. */
         TableDiscussionSummaryItemDto: {
-            /** @description TC02: ключ рядка — «КОД» для оригінала, «КОД#sheetCopyId» для копії (як `sheetStates` у `GET documents/{id}/tables`). */
+            /** @description TC02: ключ рядка — «КОД» для оригінала, «КОД#sheetCopyId» для копії (як `sheetStates` у `GET documents/{id}/tables`).
+             *     ✎ P-1129-ACCESS (порція 6): код, що є в кількох аркушах, — «КОД@АРКУШ» («КОД@АРКУШ#sheetCopyId»). */
             key: string;
             /**
              * Format: date-time
@@ -47331,6 +48596,8 @@ export interface components {
              *     Опитування порівнює її з попередньою і перечитує сторінку лише тоді, коли вона змінилась.
              */
             revision: number;
+            /** @description ✎ Порція 6: аркуш — лише для неоднозначного коду таблиці; інакше `null`. */
+            sheetCode?: null | string;
             /**
              * Format: int64
              * @description TC02: чат копії аркуша (`doc.DocumentSheet.Id` копії); `null` — чат оригінала.
@@ -47381,6 +48648,7 @@ export interface components {
              * @description Порядок відображення на аркуші; не ідентичність.
              */
             ordinal: number;
+            rowExclusion?: null | components["schemas"]["TableRowExclusionDto"];
             /** @description Спосіб формування рядків. */
             rowMode: components["schemas"]["TableRowMode"];
             /** @description Рядки таблиці в порядку `Ordinal`. */
@@ -47440,6 +48708,26 @@ export interface components {
             isEditable: boolean;
             /** @description Зв'язки в порядку коду; порожньо — таблиці незалежні. */
             relations: components["schemas"]["TableRelationDto"][];
+        };
+        /** @description ✎ R3 F2 (AC-1): правило таблиці «рядок не рахується, коли статус не з переліку» — у версії шаблону. */
+        TableRowExclusionDto: {
+            /** @description Записи довідника, при яких рядок РАХУЄТЬСЯ. */
+            countedEntryIds: number[];
+            /** @description Порожній статус — рядок не рахується. */
+            emptyIsExcluded: boolean;
+            /** @description Код колонки статусу (Lookup). */
+            statusColumnCode: string;
+            /**
+             * Format: int32
+             * @description Колонка статусу цієї версії; `null` — колонки з таким кодом у таблиці немає (правило не діє).
+             */
+            statusColumnDefId: null | number;
+            /** @description Статус обов'язковий у рядку з даними (блокує подання). */
+            statusRequired: boolean;
+        };
+        /** @description ✎ R3 F2: відповідь — збережене правило таблиці. */
+        TableRowExclusionStateDto: {
+            rowExclusion: null | components["schemas"]["TableRowExclusionDto"];
         };
         /**
          * @description Спосіб формування рядків таблиці.
@@ -47591,6 +48879,11 @@ export interface components {
             /** @description `false` — шаблон архівований: для нових документів не пропонується,
              *             наявні працюють далі. */
             isActive: boolean;
+            /**
+             * Format: int32
+             * @description ✎ P-1129-ACCESS (AC-7): ліміт документів шаблону на проєкт (на рік); `null` — без ліміту.
+             */
+            maxDocumentsPerProject?: null | number;
             /** @description Назва мовами каталогу. */
             nameL10n: components["schemas"]["LocalizedText"];
             /**
@@ -47685,6 +48978,8 @@ export interface components {
             isReadOnly: boolean;
             /** @description Колонка обов'язкова. */
             isRequired: boolean;
+            /** Format: int32 */
+            lookupRegistryDefId?: null | number;
             /**
              * Format: uint8
              * @description ✎ D-474: місяць 1..12 місячної колонки; `null` — не місячна. Разом з IsMonthColumn

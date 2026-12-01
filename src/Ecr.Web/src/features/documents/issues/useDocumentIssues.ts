@@ -10,13 +10,21 @@ import {
 } from '@/features/calculationIssues/api';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
 import { calcStatusKey, getCalcStatus } from '../calcStatus/useDocumentCalcStatus';
+import type { DocumentCalcStatus } from '../calcStatus/calcStatusModel';
 import { useNeedsInputTables } from '@/features/grid/needsInputState';
 import { rowLabelsOf, useTableAttention } from '@/features/grid/rowAttentionStore';
 import { rowKeyText } from '@/features/grid/rowKeyText';
 import { t } from '@/shared/i18n';
 import { splitIssuesByMonth, type MonthUnmatchedRows } from '../useUnmatchedRows';
-import { buildDocumentIssues, editedCellKey, type DocumentIssues, type IssueNames } from './documentIssuesModel';
-import { useSavedCells } from './savedEdits';
+import {
+  buildDocumentIssues,
+  calcFreshnessOf,
+  calcSavedCellKey,
+  editedCellKey,
+  type DocumentIssues,
+  type IssueNames,
+} from './documentIssuesModel';
+import { clearCalcSavedCells, lastSavedSeq, useCalcSavedCells, useSavedCells } from './savedEdits';
 
 export interface DocumentIssuesArgs {
   readonly documentId: number;
@@ -47,10 +55,16 @@ export function useDocumentIssues({
   activeCopyId,
 }: DocumentIssuesArgs): DocumentIssues {
   const queryClient = useQueryClient();
-  useRefreshAfterRecalculation(queryClient, documentId, periodKey);
+  const calcStatus = useRefreshAfterRecalculation(queryClient, documentId, periodKey);
   const needsInput = useNeedsInputTables();
   const attention = useTableAttention();
   const saved = useSavedCells(documentId);
+  const savedSinceRun = useCalcSavedCells(documentId);
+  const calcSaved = useMemo(
+    () => new Set(savedSinceRun.cells.map((cell) => calcSavedCellKey(cell.tableInstanceId, cell.rowKey, cell.columnCode))),
+    [savedSinceRun],
+  );
+  const calcState = calcFreshnessOf(calcStatus, savedSinceRun.cells.length);
 
   const copyIds = useMemo(
     () =>
@@ -85,8 +99,8 @@ export function useDocumentIssues({
   }, [saved, tables]);
 
   return useMemo(
-    () =>
-      buildDocumentIssues({
+    () => ({
+      ...buildDocumentIssues({
         tables,
         periodKey,
         yearLayout,
@@ -96,9 +110,12 @@ export function useDocumentIssues({
         attention,
         edited,
         names: namesFrom(queryClient, periodKey, rowLabelsOf(attention), tables),
+        calcSaved,
       }),
+      calcState,
+    }),
     // `needsInput` змінюється й тоді, коли сітка прочитала зріз, — назви рядків із кешу зрізів тоді вже є.
-    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient],
+    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState],
   );
 }
 
@@ -110,7 +127,7 @@ export function useDocumentIssues({
  *
  * ⚠ Спостерігач без власного опитування (`enabled: false`): опитує чип; тут лише читається той самий ключ кешу.
  */
-function useRefreshAfterRecalculation(queryClient: QueryClient, documentId: number, periodKey: number): void {
+function useRefreshAfterRecalculation(queryClient: QueryClient, documentId: number, periodKey: number): DocumentCalcStatus | undefined {
   const status = useQuery({
     queryKey: calcStatusKey(documentId, periodKey),
     queryFn: () => getCalcStatus(documentId, periodKey),
@@ -122,13 +139,26 @@ function useRefreshAfterRecalculation(queryClient: QueryClient, documentId: numb
   const running = data?.activeJobs.length ?? 0;
   const signal = data === undefined ? null : `${data.calculatedAt ?? ''}|${String(running)}`;
   const last = useRef<{ documentId: number; signal: string | null }>({ documentId, signal });
+  /*
+   * ✎ integ-issues-freshness AC-0: номер збереження, з яким почався прогін, — після його кінця «збережене після прогону»
+   * знімається лише до цього номера: правка, зроблена ПІД ЧАС прогону, ним не врахована й чекає наступного.
+   */
+  const runFrom = useRef<number | null>(null);
   useEffect(() => {
     const before = last.current;
     last.current = { documentId, signal };
+    if (before.documentId !== documentId) runFrom.current = null;
+    if (running > 0 && runFrom.current === null) runFrom.current = lastSavedSeq();
     if (before.documentId !== documentId || before.signal === null || signal === null || before.signal === signal) return;
     // Лише завершення: задач не лишилось (новий прогін чи зникла задача).
-    if (running === 0) refreshCalcIssues(queryClient, documentId);
+    if (running === 0) {
+      clearCalcSavedCells(documentId, runFrom.current ?? lastSavedSeq());
+      runFrom.current = null;
+      refreshCalcIssues(queryClient, documentId);
+    }
   }, [queryClient, documentId, signal, running]);
+
+  return data;
 }
 
 /** Дані запитів копій (`useQueries.combine`): модульна функція — стабільне посилання. */

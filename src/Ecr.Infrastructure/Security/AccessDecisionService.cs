@@ -28,7 +28,8 @@ public sealed class AccessDecisionService(
     IClock clock,
     Application.Common.ICurrentUser currentUser,
     Application.Ports.IWorkflowStore workflow,
-    Application.Ports.IMonthColumnRouter? monthRouter = null) : IAccessDecisionService
+    Application.Ports.IMonthColumnRouter? monthRouter = null,
+    AdminBypassJournal? bypassJournal = null) : IAccessDecisionService
 {
     // ⚠ Q-17: `monthRouter` необов'язковий (тести будують службу напряму); `null` або вимкнений прапор
     // `Collection:MonthColumnRouting` = річних рішень немає, поведінка до Q-17.
@@ -63,6 +64,14 @@ public sealed class AccessDecisionService(
                     .Take(MaxRoleAssignments)
                     .Select(x => new AssignmentRow(x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))
                     .ToList(),
+
+                // ✎ P-1129-ACCESS: проєкти режиму власника — у тому самому зверненні, що й штамп (одиниці рядків); набір іде
+                // в ключ кешу, тож перемикання режиму діє з наступного запиту на будь-якому вузлі без скидання сесій.
+                OwnerScoped = db.Projects
+                    .Where(p => p.DocumentAccessMode == DocumentAccessMode.OwnerScoped)
+                    .OrderBy(p => p.Id)
+                    .Select(p => p.Id)
+                    .ToList(),
             })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -91,13 +100,15 @@ public sealed class AccessDecisionService(
 
         // ⛔ AN-138: відбиток вмісту рядків призначень (ScopeJson, межі дії) — у той самий третій компонент ключа.
         // Лічильники/Id вище не бачать прямої SQL-правки наявного рядка; без цього застарілі межі жили до TTL.
-        var assignmentsFingerprint = AssignmentRowsFingerprint(account.Rows);
-        var cacheVariant = ParticipationKeyed(groupsFingerprint + assignmentsFingerprint, participates);
+        var assignmentsFingerprint = AssignmentRowsFingerprint(account.Rows, Today());
+        var ownerScoped = account.OwnerScoped.ToHashSet();
+        var cacheVariant = OwnerScopedKeyed(
+            ParticipationKeyed(groupsFingerprint + assignmentsFingerprint, participates), ownerScoped);
 
         var profile = await profileCache
             .GetOrCreateAsync(
                 userId, account.SecurityStamp, cacheVariant,
-                token => LoadAsync(userId, account.SecurityStamp, groupSids, cacheVariant, participates, token), ct)
+                token => LoadAsync(userId, account.SecurityStamp, groupSids, cacheVariant, participates, ownerScoped, token), ct)
             .ConfigureAwait(false);
 
         // ⛔ Право запису інтеграції — ПОВЕРХ кешованого профілю, на кожен
@@ -107,7 +118,32 @@ public sealed class AccessDecisionService(
         // зігрів кеш (HTTP-запит чи задача), визначає права іншого.
         return currentUser.IsIntegrationJob && currentUser.UserId == userId
             ? IntegrationWriter(profile)
-            : profile;
+            : await AdministratorAsync(profile, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Стеля проєктів у профілі адміністратора всього: проєктів — одиниці-сотні (захист від зіпсованих даних).</summary>
+    private const int MaxAdministeredProjects = 10_000;
+
+    /// <summary>
+    /// ✎ AC-45: профіль адміністратора всього на цей запит — з усіма проєктами й журналом обходів (лише власний профіль
+    /// автора дії). Решті — той самий об'єкт, без жодного звернення до бази.
+    /// </summary>
+    private async Task<AccessProfile> AdministratorAsync(AccessProfile profile, CancellationToken ct)
+    {
+        if (!profile.AdministersAll)
+        {
+            return profile;
+        }
+
+        var projects = await db.Projects
+            .AsNoTracking()
+            .OrderByDescending(p => p.Id)
+            .Select(p => p.Id)
+            .Take(MaxAdministeredProjects)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return profile.ForAdministrator(
+            projects.ToHashSet(), currentUser.UserId == profile.UserId && !currentUser.IsIntegrationJob ? bypassJournal : null);
     }
 
     /// <summary>Профіль автора задачі інтеграції поверх його звичайного профілю.</summary>
@@ -133,13 +169,14 @@ public sealed class AccessDecisionService(
             SecurityStamp = own.SecurityStamp,
             Permissions = new HashSet<string>(StringComparer.Ordinal),
             Grants = new Dictionary<string, GrantLevel>(StringComparer.Ordinal),
-            Denies = own.Denies,
+            // ⛔ AC-45: саме ОГОЛОШЕНІ: у технічного запису з правом адміністратора `Denies` порожні, а запис збору вони тримають.
+            Denies = own.DeclaredDenies,
             RoleIds = new HashSet<int>(),
             UnscopedRoleIds = new HashSet<int>(),
 
             // ⚠ Заборони ролей з областю дії (ФВ-6.14) лишаються в своїх
             // проєктах; гранти й ролі — порожні з тієї ж причини, що вище.
-            Scoped = own.Scoped.ToDictionary(
+            Scoped = own.DeclaredScoped.ToDictionary(
                 s => s.Key,
                 s => s.Value with
                 {
@@ -156,6 +193,10 @@ public sealed class AccessDecisionService(
                     })],
                 }),
             IsIntegrationWriter = true,
+
+            // ⚠ Режим власника інтеграції не стосується (`EditRules.Effective`: запис збору — до правила власника), але
+            // множина лишається від профілю: «забув» = Legacy = дозвіл, тож порожньою вона не підміняється.
+            OwnerScopedProjectIds = own.OwnerScopedProjectIds,
         };
 
     /// <summary>Відбиток груп сесії РАЗОМ із ревізією призначень на них.</summary>
@@ -238,6 +279,9 @@ public sealed class AccessDecisionService(
         return $"{Fingerprint(groupSids)}.{revision.Assignments}.{revision.LastAssignment}.{revision.Grants}.{revision.LastGrant}.{permissionHash}";
     }
 
+    /// <summary>Доба строкових призначень (UTC — див. <see cref="LoadAsync"/>); одна для ключа кешу й побудови профілю.</summary>
+    private DateOnly Today() => DateOnly.FromDateTime(clock.UtcNow);
+
     /// <summary>Рядок призначення для відбитка вмісту (AN-138).</summary>
     private sealed record AssignmentRow(
         int Id, int RoleId, int? UserId, string? PrincipalSid, string? ScopeJson, DateOnly? ValidFrom, DateOnly? ValidTo);
@@ -249,11 +293,18 @@ public sealed class AccessDecisionService(
     /// вузьких рядків, ті самі, що читає <see cref="LoadAsync"/>), тому SHA-256 рахується в застосунку: сталий між
     /// вузлами, без схеми/міграції/SQL-функцій, 128 біт у ключі. Хешуються Id, роль, субʼєкт, ScopeJson,
     /// ValidFrom/ValidTo; вставка/видалення рядка змінює набір. Один індексований запит (без груп — по UserId).
-    /// Не покриває ПЕРЕХІД часу (ValidTo минає опівночі UTC) — це досі TTL профілю, як і було.
+    /// ✎ P-1201-OWNER-REOPEN (AC-5): ПЕРЕХІД часу теж покрито — доба (UTC, та сама, що в <see cref="AssembleProfileAsync"/>) входить
+    /// у ключ, щойно є бодай одне строкове призначення: підміна починає й перестає діяти з першого запиту нової доби,
+    /// без повторного входу й без чекання TTL (доти — до 60 хв). Профіль без строкових призначень не перебудовується.
     /// </remarks>
-    private static string AssignmentRowsFingerprint(IReadOnlyList<AssignmentRow> rows)
+    private static string AssignmentRowsFingerprint(IReadOnlyList<AssignmentRow> rows, DateOnly today)
     {
         var text = new System.Text.StringBuilder();
+        if (rows.Any(r => r.ValidFrom is not null || r.ValidTo is not null))
+        {
+            text.Append(today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Append('\u001d');
+        }
+
         foreach (var r in rows)
         {
             text.Append(System.Globalization.CultureInfo.InvariantCulture,
@@ -280,6 +331,25 @@ public sealed class AccessDecisionService(
     /// </remarks>
     private static string ParticipationKeyed(string groupsFingerprint, bool participates)
         => participates ? groupsFingerprint + "|participant" : groupsFingerprint;
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS: набір проєктів режиму власника — у той самий третій компонент ключа кешу (порожній — ключ без
+    /// змін, тож наявні записи не зсуваються).
+    /// </summary>
+    private static string OwnerScopedKeyed(string variant, IReadOnlySet<int> ownerScoped)
+        => ownerScoped.Count == 0
+            ? variant
+            : variant + "|o" + string.Join(',', ownerScoped.Order().Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    /// <summary>✎ P-1129-ACCESS: проєкти режиму власника одним запитом (пакетний шлях профілів).</summary>
+    private async Task<IReadOnlySet<int>> OwnerScopedProjectsAsync(CancellationToken ct)
+        => (await db.Projects
+                .AsNoTracking()
+                .Where(p => p.DocumentAccessMode == DocumentAccessMode.OwnerScoped)
+                .Select(p => p.Id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToHashSet();
 
     /// <inheritdoc />
     public Task InvalidateProfileAsync(int userId, CancellationToken ct)
@@ -348,10 +418,11 @@ public sealed class AccessDecisionService(
     /// <param name="participates">
     /// Ознака учасника, прочитана разом зі штампом (<see cref="BuildProfileAsync"/>) — та сама, що в ключі кешу.
     /// </param>
+    /// <param name="ownerScoped">✎ P-1129-ACCESS: проєкти режиму власника — той самий набір, що в ключі кешу.</param>
     /// <param name="ct">Токен скасування.</param>
     private async Task<AccessProfile> LoadAsync(
         int userId, string securityStamp, IReadOnlyList<string> groupSids, string groupsFingerprint,
-        bool participates, CancellationToken ct)
+        bool participates, IReadOnlySet<int> ownerScoped, CancellationToken ct)
     {
         // ⚠ «Сьогодні» тут — у UTC, і це СВІДОМО, а не забутий переклад у пояс
         // майданчика (`H-13`, `D2-78`). Строкове призначення ролі належить
@@ -390,7 +461,7 @@ public sealed class AccessDecisionService(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return await AssembleProfileAsync(userId, securityStamp, groupsFingerprint, participates, assignments, null, null, ct)
+        return await AssembleProfileAsync(userId, securityStamp, groupsFingerprint, participates, ownerScoped, assignments, null, null, ct)
             .ConfigureAwait(false);
     }
 
@@ -408,16 +479,17 @@ public sealed class AccessDecisionService(
     /// <param name="securityStamp">Штамп безпеки.</param>
     /// <param name="groupsFingerprint">Третій компонент ключа кешу.</param>
     /// <param name="participates">Ознака учасника документа.</param>
+    /// <param name="ownerScoped">✎ P-1129-ACCESS: проєкти режиму власника.</param>
     /// <param name="assignments">Призначення (до 200, найновіші першими).</param>
     /// <param name="preloadedPermissions">Права ролей (надмножина; відбирається за ролями користувача) або <c>null</c> — з бази.</param>
     /// <param name="preloadedGrants">Гранти ролей (надмножина) або <c>null</c> — з бази.</param>
     /// <param name="ct">Токен скасування.</param>
     private async Task<AccessProfile> AssembleProfileAsync(
-        int userId, string securityStamp, string groupsFingerprint, bool participates,
+        int userId, string securityStamp, string groupsFingerprint, bool participates, IReadOnlySet<int> ownerScoped,
         List<RoleAssignment> assignments, IReadOnlyList<PermissionRow>? preloadedPermissions,
         IReadOnlyList<GrantRow>? preloadedGrants, CancellationToken ct)
     {
-        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var today = Today();
         var effective = assignments.Where(a => a.IsEffectiveOn(today)).ToList();
 
         // ⛔ ФВ-6.14: призначення з областю дії дає свої права ЛИШЕ в
@@ -649,6 +721,7 @@ public sealed class AccessDecisionService(
             UnscopedRoleIds = scopedProjects.Count == 0 && narrowedScopes.Count == 0 ? null : unscopedRoleIds,
             Scoped = scoped,
             HasDocumentParticipations = participates,
+            OwnerScopedProjectIds = ownerScoped,
         };
     }
 
@@ -768,9 +841,10 @@ public sealed class AccessDecisionService(
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        var projectId = await ProjectIdAsync(documentId, ct).ConfigureAwait(false);
+        // ✎ P-1129-ACCESS: власник документа — у тому самому запиті, що й проєкт (+1 колонка, 0 нових звернень).
+        var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
 
-        var byRoles = ReadDecision(profile, projectId, participates: false);
+        var byRoles = ReadDecision(profile, projectId, ownerUserId, participates: false);
         if (byRoles.IsAllowed || !profile.HasDocumentParticipations || profile.DeniesProject(projectId))
         {
             return byRoles;
@@ -901,9 +975,15 @@ public sealed class AccessDecisionService(
 
         var now = clock.UtcNow;
         var result = new Dictionary<long, IReadOnlyList<ParticipationGrant>>(facts.Count);
+
+        // ⚠ b25: проєкти документів — одним запитом, профіль делегатора — раз на виклик, а не на документ (перелік
+        // виконавця з N документами платив N запитів і N збірок профілю). Під блокуванням документ рівно один.
+        var lookup = new DelegatorLookup(
+            [.. facts.Where(f => f.Value.Facts.Any(x => DelegatorCandidate(x, now))).Select(f => f.Key)]);
         foreach (var (documentId, found) in facts)
         {
-            var checkedFacts = await WithDelegatorRightsAsync(documentId, found.OwnerUserId, found.Facts, now, ct)
+            var checkedFacts = await WithDelegatorRightsAsync(
+                    documentId, found.OwnerUserId, found.Facts, now, ct, lookup)
                 .ConfigureAwait(false);
             result[documentId] = DocumentParticipation.Active(checkedFacts, now);
         }
@@ -923,32 +1003,25 @@ public sealed class AccessDecisionService(
     /// Запит проєкту/шаблону й профілів делегаторів — лише коли є хоча б одне надання, що ще діє за іншими умовами.
     /// </remarks>
     private async Task<IReadOnlyList<EditAssignmentFact>> WithDelegatorRightsAsync(
-        long documentId, int ownerUserId, IReadOnlyList<EditAssignmentFact> facts, DateTime now, CancellationToken ct)
+        long documentId, int ownerUserId, IReadOnlyList<EditAssignmentFact> facts, DateTime now, CancellationToken ct,
+        DelegatorLookup? lookup = null)
     {
-        static bool Candidate(EditAssignmentFact f, DateTime utcNow)
-            => f.MyProgress is not null && f.DelegatorActive && f.Level != GrantLevel.None
-               && !(f.ExpiresAt is { } until && until <= utcNow);
-
-        if (!facts.Any(f => Candidate(f, now)))
+        if (!facts.Any(f => DelegatorCandidate(f, now)))
         {
             return facts;
         }
 
-        var scope = await db.Documents
-            .AsNoTracking()
-            .Where(d => d.Id == documentId)
-            // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа; без пари — версія проєкту, як доти.
-            .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new { d.ProjectId, TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
+        lookup ??= new DelegatorLookup([documentId]);
+        lookup.Scopes ??= await DelegatorScopesAsync(lookup.DocumentIds, ct).ConfigureAwait(false);
+        var scope = lookup.Scopes.TryGetValue(documentId, out var known) ? known : null;
 
-        var profiles = new Dictionary<int, AccessProfile?>();
+        var profiles = lookup.Profiles;
         TemplateVersionSnapshot? snapshot = null;
         var result = new List<EditAssignmentFact>(facts.Count);
 
         foreach (var fact in facts)
         {
-            if (!Candidate(fact, now))
+            if (!DelegatorCandidate(fact, now))
             {
                 result.Add(fact);
                 continue;
@@ -983,9 +1056,9 @@ public sealed class AccessDecisionService(
                     // області (як під час видачі); інші рівні — поки власний рівень делегатора їх сягає.
                     valid = fact.Level == GrantLevel.Write
                         ? Application.Documents.EditAssignments.DelegatorAuthority.WriteWithinOwnRights(
-                            delegator, scope.ProjectId, snapshot, slice)
+                            delegator, scope.ProjectId, snapshot, slice, ownerUserId)
                         : Application.Documents.EditAssignments.DelegatorAuthority.OwnLevelReaches(
-                            delegator, scope.ProjectId, snapshot, slice, fact.Level);
+                            delegator, scope.ProjectId, snapshot, slice, fact.Level, ownerUserId);
                 }
             }
 
@@ -995,6 +1068,36 @@ public sealed class AccessDecisionService(
         return result;
     }
 
+    private static bool DelegatorCandidate(EditAssignmentFact f, DateTime utcNow)
+        => f.MyProgress is not null && f.DelegatorActive && f.Level != GrantLevel.None
+           && !(f.ExpiresAt is { } until && until <= utcNow);
+
+    /// <summary>Проєкт і типова версія документа передачі.</summary>
+    private sealed record DelegatorScope(int ProjectId, int TemplateVersionId);
+
+    /// <summary>Спільне для документів одного виклику: проєкти (один запит) і профілі делегаторів (раз на людину).</summary>
+    /// <param name="documentIds">Документи з передачею, що ще діє за іншими умовами.</param>
+    private sealed class DelegatorLookup(IReadOnlyList<long> documentIds)
+    {
+        public IReadOnlyList<long> DocumentIds { get; } = documentIds;
+
+        public Dictionary<long, DelegatorScope>? Scopes { get; set; }
+
+        public Dictionary<int, AccessProfile?> Profiles { get; } = [];
+    }
+
+    private async Task<Dictionary<long, DelegatorScope>> DelegatorScopesAsync(
+        IReadOnlyList<long> documentIds, CancellationToken ct)
+    {
+        var ids = documentIds.ToArray();
+        return await db.Documents
+            .AsNoTracking()
+            .Where(d => ids.Contains(d.Id))
+            // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа; без пари — версія проєкту, як доти.
+            .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new { d.Id, d.ProjectId, TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId })
+            .ToDictionaryAsync(d => d.Id, d => new DelegatorScope(d.ProjectId, d.TemplateVersionId), ct)
+            .ConfigureAwait(false);
+    }
     private static readonly IReadOnlyDictionary<long, IReadOnlyList<ParticipationGrant>> NoGrants =
         new Dictionary<long, IReadOnlyList<ParticipationGrant>>();
 
@@ -1036,6 +1139,7 @@ public sealed class AccessDecisionService(
             .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new
             {
                 d.ProjectId,
+                d.CreatedByUserId,
                 TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId,
                 Multi = db.ProjectTemplateVersions.Any(t => t.ProjectId == p.Id
                     && (d.TemplateId == null || t.TemplateId == d.TemplateId)
@@ -1061,7 +1165,8 @@ public sealed class AccessDecisionService(
             : await ParticipationGrantsAsync(profile, [documentId], ct).ConfigureAwait(false);
 
         return DocumentReadScope.ForParticipant(
-            profile, scope.ProjectId, snapshot, grants.TryGetValue(documentId, out var mine) ? mine : null);
+            profile, scope.ProjectId, snapshot, grants.TryGetValue(documentId, out var mine) ? mine : null,
+            scope.CreatedByUserId);
     }
 
     /// <summary>
@@ -1131,6 +1236,7 @@ public sealed class AccessDecisionService(
             {
                 d.Id,
                 d.ProjectId,
+                d.CreatedByUserId,
                 TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId,
                 Multi = db.ProjectTemplateVersions.Any(t => t.ProjectId == p.Id
                     && (d.TemplateId == null || t.TemplateId == d.TemplateId)
@@ -1144,6 +1250,7 @@ public sealed class AccessDecisionService(
             .ConfigureAwait(false);
 
         var snapshots = new Dictionary<(int ProjectId, int VersionId), TemplateVersionSnapshot>();
+        var shared = new List<(TemplateVersionSnapshot Snapshot, int ProjectId, int OwnerUserId, IReadOnlyList<ParticipationGrant> Grants, DocumentReadScope Scope)>();
         foreach (var row in rows)
         {
             if (!snapshots.TryGetValue((row.ProjectId, row.TemplateVersionId), out var snapshot))
@@ -1152,8 +1259,18 @@ public sealed class AccessDecisionService(
                 snapshots[(row.ProjectId, row.TemplateVersionId)] = snapshot;
             }
 
-            result[row.Id] = DocumentReadScope.ForParticipant(
-                profile, row.ProjectId, snapshot, grants.TryGetValue(row.Id, out var mine) ? mine : null);
+            // ⚠ b25: документи з тими самими межами (проєкт, версії, власник, надання) ділять ОДИН екземпляр — структура
+            // обходиться раз, а не на кожен документ переліку виконавця.
+            var mine = grants.TryGetValue(row.Id, out var own) ? own : [];
+            var same = shared.Find(s => ReferenceEquals(s.Snapshot, snapshot) && s.ProjectId == row.ProjectId
+                                        && s.OwnerUserId == row.CreatedByUserId && s.Grants.SequenceEqual(mine)).Scope;
+            if (same is null)
+            {
+                same = DocumentReadScope.ForParticipant(profile, row.ProjectId, snapshot, mine, row.CreatedByUserId);
+                shared.Add((snapshot, row.ProjectId, row.CreatedByUserId, mine, same));
+            }
+
+            result[row.Id] = same;
         }
 
         return result;
@@ -1173,7 +1290,11 @@ public sealed class AccessDecisionService(
     /// D-443: у користувача є діюче надання учасника в документі (<see cref="CellAccessContext.ParticipatesInDocument"/>).
     /// Відкриває документ лише профілю-учаснику й лише без заборони проєкту.
     /// </param>
-    private static EditDecision ReadDecision(AccessProfile profile, int projectId, bool participates)
+    /// <param name="ownerUserId">
+    /// ✎ P-1129-ACCESS: власник документа; у проєкті режиму власника ролі відкривають лише власний документ (або
+    /// <c>Document.ViewAll</c>), невідомий власник — закрито (<see cref="AccessProfile.SeesDocument"/>).
+    /// </param>
+    private static EditDecision ReadDecision(AccessProfile profile, int projectId, int? ownerUserId, bool participates)
     {
         // Читання не залежить ні від стану періоду, ні від статусу аркуша:
         // закритий період і подана форма лишаються видимими — інакше звіт
@@ -1192,7 +1313,7 @@ public sealed class AccessDecisionService(
                               && !profile.IsIntegrationWriter
                               && !profile.DeniesProject(projectId);
 
-        return integrationReads || profile.SeesDocumentsOf(projectId) || byParticipation
+        return integrationReads || profile.SeesDocument(projectId, ownerUserId) || byParticipation
             ? EditDecision.Allow()
             : EditDecision.Deny(EditDenyReason.NoGrant);
     }
@@ -1218,7 +1339,7 @@ public sealed class AccessDecisionService(
     /// </remarks>
     private static EditDecision? DenyIfInvisible(AccessProfile profile, CellAccessContext context)
     {
-        var read = ReadDecision(profile, context.ProjectId, context.ParticipatesInDocument);
+        var read = ReadDecision(profile, context.ProjectId, context.DocumentOwnerUserId, context.ParticipatesInDocument);
         return read.IsAllowed ? null : read;
     }
 
@@ -1727,7 +1848,7 @@ public sealed class AccessDecisionService(
                     new EditSliceFacts(
                         slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                         ColumnIsMonth: false, ColumnMonthNumber: null, IsRowLevel: true),
-                    delegation.UtcNow);
+                    delegation.UtcNow, profile.ActsAsDeputyIn(slice.Shared.ProjectId));
 
                 rowContext = rowContext with { AssignmentLock = facts.Lock, IsAssignmentExecutor = facts.IsExecutor };
             }
@@ -1894,7 +2015,7 @@ public sealed class AccessDecisionService(
                 new EditSliceFacts(
                     slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                     column.IsMonthColumn, column.MonthNumber),
-                delegation.UtcNow);
+                delegation.UtcNow, profile.ActsAsDeputyIn(slice.Shared.ProjectId));
 
             context = context with
             {
@@ -1933,7 +2054,11 @@ public sealed class AccessDecisionService(
                 facts,
                 profile.RoleIdsAt(shared.ProjectId, shared.SheetCode, shared.Period));
 
-            if (outcome.Blocks)
+            // ✎ AC-45: вікно доступу адміністратора всього не зупиняє (зі слідом); решта причин правил періоду (напр.
+            // чинність дозволу) — як для всіх.
+            if (outcome.Blocks
+                && !(outcome.Reason == EditDenyReason.OutOfAccessWindow
+                     && profile.Bypasses(AdminBypassKind.AccessWindow, shared.ProjectId, shared.SheetDefId, shared.Period)))
             {
                 decision = EditDecision.Deny(outcome.Reason, outcome.Detail);
             }
@@ -3109,9 +3234,15 @@ public sealed class AccessDecisionService(
 
         var sheetContext = shared with { TableDefId = 0, ColumnDefId = 0 };
         if (DenyIfInvisible(profile, sheetContext) is not null
-            || EditRules.Effective(profile, sheetContext) < GrantLevel.Approve)
+            || !EditRules.ReachesApproval(profile, sheetContext))
         {
             return false;
+        }
+
+        // ✎ P-1129-ACCESS (10-v2.3): у режимі власника погоджувач — власник або суперкористувач; маршрут не читається.
+        if (profile.IsOwnerScoped(sheetContext.ProjectId))
+        {
+            return EditRules.CanApprove(profile, sheetContext).IsAllowed;
         }
 
         var step = await CurrentApprovalStepCoreAsync(
@@ -3240,6 +3371,7 @@ public sealed class AccessDecisionService(
         }
 
         await ParticipationContextsAsync(profiles, documentId, contexts, ct).ConfigureAwait(false);
+        await WithOwnWorkAsync(profiles, documentId, contexts, ct).ConfigureAwait(false);
 
         var decisions = new EditDecision[profiles.Count];
         int? stepRoleId = knownStep?.RoleId;
@@ -3255,7 +3387,8 @@ public sealed class AccessDecisionService(
 
             // ⚠ Маршрут читається ЛИШЕ при затвердженні, а не в кожному рішенні
             // про доступ: затверджують рідко, а комірки читають тисячами.
-            if (!stepRead)
+            // ✎ P-1129-ACCESS: у режимі власника крок маршруту рішення не змінює (`EditRules.CanApprove`) — не читається.
+            if (!stepRead && !profiles[i].IsOwnerScoped(contexts[i].ProjectId))
             {
                 var step = await CurrentApprovalStepCoreAsync(documentId, sheetDefId, periodKey, sheetCopyId, ct)
                     .ConfigureAwait(false);
@@ -3316,6 +3449,7 @@ public sealed class AccessDecisionService(
         }
 
         var byUser = accounts.ToDictionary(a => a.Id, a => a.Assignments);
+        var ownerScoped = await OwnerScopedProjectsAsync(ct).ConfigureAwait(false);
         var today = DateOnly.FromDateTime(clock.UtcNow);
         var roleIds = byUser.Values.SelectMany(l => l).Where(a => a.IsEffectiveOn(today)).Select(a => a.RoleId).Distinct().ToList();
         IReadOnlyList<PermissionRow> permissions = [];
@@ -3340,21 +3474,21 @@ public sealed class AccessDecisionService(
             var assignments = byUser.GetValueOrDefault(userId) ?? [];
 
             // Той самий ключ кешу, що й у BuildProfileAsync (без груп: відбиток груп порожній).
-            var variant = ParticipationKeyed(
+            var variant = OwnerScopedKeyed(ParticipationKeyed(
                 AssignmentRowsFingerprint([.. assignments.Select(x => new AssignmentRow(
-                    x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))]),
-                participates);
+                    x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))], today),
+                participates), ownerScoped);
 
             var profile = await profileCache
                 .GetOrCreateAsync(
                     userId, stamp, variant,
-                    token => AssembleProfileAsync(userId, stamp, variant, participates, assignments, permissions, grants, token),
+                    token => AssembleProfileAsync(userId, stamp, variant, participates, ownerScoped, assignments, permissions, grants, token),
                     ct)
                 .ConfigureAwait(false);
 
             result[userId] = currentUser.IsIntegrationJob && currentUser.UserId == userId
                 ? IntegrationWriter(profile)
-                : profile;
+                : await AdministratorAsync(profile, ct).ConfigureAwait(false);
         }
 
         return result;
@@ -3387,13 +3521,20 @@ public sealed class AccessDecisionService(
             return invisible;
         }
 
+        CellAccessContext[] own = [context];
+        await WithOwnWorkAsync([profile], documentId, own, ct).ConfigureAwait(false);
+        context = own[0];
+
         // ⛔ P2-4: роль кроку маршруту, як при затвердженні. Submitted — поточний крок; Approved — останній крок
         // (CurrentStepId після затвердження порожній). Маршруту немає — перевірки немає. Маршрут читається лише коли
         // стан дозволяє повернення й грант сягає Approve (чиста перевірка без бази) — решта не платить запитом.
         int? requiredRoleId = null;
         int? alternativeRoleId = null;
+        // ✎ P-1129-ACCESS (10-v2.3): у режимі власника передумова — `IsOwnerModeApprover` (власник із Submit повертає),
+        // а маршрут не читається (`EditRules.CanReopen` його ігнорує).
         if (context.SheetStatus is DocumentStatus.Submitted or DocumentStatus.Approved
-            && EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }) >= GrantLevel.Approve)
+            && !profile.IsOwnerScoped(context.ProjectId)
+            && EditRules.ReachesApproval(profile, context))
         {
             if (context.SheetStatus == DocumentStatus.Submitted)
             {
@@ -3577,7 +3718,8 @@ public sealed class AccessDecisionService(
             int? requiredRoleId = null;
             int? alternativeRoleId = null;
             if (context.SheetStatus is DocumentStatus.Submitted or DocumentStatus.Approved
-                && EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }) >= GrantLevel.Approve)
+                && !profile.IsOwnerScoped(context.ProjectId)
+                && EditRules.ReachesApproval(profile, context))
             {
                 if (context.SheetStatus == DocumentStatus.Submitted)
                 {
@@ -3621,6 +3763,7 @@ public sealed class AccessDecisionService(
                 select new
                 {
                     d.ProjectId,
+                    d.CreatedByUserId,
                     d.TemplateId,
                     p.Status,
                     p.IsArchiving,
@@ -3700,6 +3843,7 @@ public sealed class AccessDecisionService(
                 HasEditAssignments = document.HasAssignments,
                 HasRowLocks = row.RowLocks,
                 SheetCopyId = sheetCopyId,
+                DocumentOwnerUserId = document.CreatedByUserId,
             };
 
             result[row.Period.PeriodKeyValue] = new PeriodFacts(context, row.TemplateVersionId, row.Sheet?.CurrentStepId);
@@ -3867,6 +4011,7 @@ public sealed class AccessDecisionService(
                 select new
                 {
                     d.ProjectId,
+                    d.CreatedByUserId,
                     p.Status,
                     p.IsArchiving,
 
@@ -3974,6 +4119,9 @@ public sealed class AccessDecisionService(
             HasEditAssignments = state.HasAssignments,
             HasRowLocks = state.HasRowLocks,
             SheetCopyId = sheetCopyId,
+
+            // ✎ P-1129-ACCESS: власник — з того самого рядка документа; усі похідні умови (`with`) його несуть.
+            DocumentOwnerUserId = state.CreatedByUserId,
         };
     }
 
@@ -4054,6 +4202,79 @@ public sealed class AccessDecisionService(
             ParticipatesInDocument = true,
             ParticipationLevel = DocumentParticipation.LevelAt(grants, sheetCode, null, context.Period),
         };
+    }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3b, AC-17): ознака «виконавець цього аркуша» для рішень погодження в режимі власника — зі СИРИХ
+    /// фактів передач (рядок виконавця є), а не з ДІЮЧИХ надань.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Прострочена передача, делегатор без прав чи передана власність (B3) не скасовують того, що людина цю роботу
+    /// зробила: за діючими наданнями вона могла б погодити власне подане. Ознака профілю
+    /// <see cref="AccessProfile.HasDocumentParticipations"/> тут теж не питається. Невідомий код аркуша — закрито.
+    /// ⚠ Legacy — жодного запиту; режим власника — лише документ із передачами і лише не-власник-суперкористувач. У транзакції
+    /// дії — під тими самими спільними блокуваннями, що й <see cref="WithParticipationAsync"/>.
+    /// </remarks>
+    private async Task WithOwnWorkAsync(
+        IReadOnlyList<AccessProfile> profiles, long documentId, CellAccessContext[] contexts, CancellationToken ct)
+    {
+        var eligible = new List<int>();
+        for (var i = 0; i < profiles.Count; i++)
+        {
+            if (contexts[i].HasEditAssignments
+                && profiles[i].ApprovesAnyIn(contexts[i].ProjectId)
+                && contexts[i].DocumentOwnerUserId != profiles[i].UserId)
+            {
+                eligible.Add(i);
+            }
+        }
+
+        if (eligible.Count == 0)
+        {
+            return;
+        }
+
+        var now = clock.UtcNow;
+        var facts = new Dictionary<int, IReadOnlyList<EditAssignmentFact>>();
+        if (db.Database.CurrentTransaction is not null)
+        {
+            foreach (var userId in eligible.Select(i => profiles[i].UserId).Distinct())
+            {
+                var locked = await EditAssignmentFactsReader
+                    .LoadAsync(db, [documentId], userId, forUpdate: true, ct, now)
+                    .ConfigureAwait(false);
+                facts[userId] = locked.TryGetValue(documentId, out var found) ? found.Facts : [];
+            }
+        }
+        else if (await EditAssignmentFactsReader
+                     .LoadManyAsync(db, documentId, [.. eligible.Select(i => profiles[i].UserId)], now, ct)
+                     .ConfigureAwait(false) is { } many)
+        {
+            foreach (var (userId, own) in many.ByUser)
+            {
+                facts[userId] = own;
+            }
+        }
+
+        foreach (var i in eligible)
+        {
+            var work = (facts.TryGetValue(profiles[i].UserId, out var own) ? own : [])
+                .Where(f => f.MyProgress is not null && f.Level >= GrantLevel.Write)
+                .Select(f => new ParticipationGrant(f.Level, f.SheetCode, f.TableCode, f.Period, f.MonthNumber))
+                .ToList();
+            if (work.Count == 0)
+            {
+                continue;
+            }
+
+            var sheetCode = contexts[i].SheetCode
+                            ?? SheetCodeOf(await SnapshotAsync(documentId, ct).ConfigureAwait(false), contexts[i].SheetDefId);
+            contexts[i] = contexts[i] with
+            {
+                WorksOnSheetAsParticipant = sheetCode is null
+                                            || DocumentParticipation.WorksOnSheet(work, sheetCode, contexts[i].Period),
+            };
+        }
     }
 
     /// <summary>
@@ -4147,6 +4368,27 @@ public sealed class AccessDecisionService(
             .Where(d => d.Id == documentId)
             .Select(d => (int?)d.ProjectId)
             .FirstOrDefaultAsync(ct);
+
+    /// <summary>Проєкт і власник документа одним запитом (✎ P-1129-ACCESS).</summary>
+    private async Task<(int ProjectId, int OwnerUserId)> ProjectAndOwnerAsync(long documentId, CancellationToken ct)
+    {
+        var row = await db.Documents
+            .AsNoTracking()
+            .Where(d => d.Id == documentId)
+            .Select(d => new { d.ProjectId, d.CreatedByUserId })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false)
+            ?? throw new NotFoundException(
+                "ECR-DOC-0404",
+                $"Документ {documentId} не знайдено.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-DOC-0404.document",
+                    ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
+
+        return (row.ProjectId, row.CreatedByUserId);
+    }
 
     private async Task<int> ProjectIdAsync(long documentId, CancellationToken ct)
         => await db.Documents

@@ -38,6 +38,9 @@ public sealed class AccessBuilder
     /// <summary>D-443: профіль — учасник якогось документа (<see cref="AccessProfile.HasDocumentParticipations"/>).</summary>
     public bool Participant { get; init; }
 
+    /// <summary>✎ P-1129-ACCESS: проєкти режиму власника (<see cref="AccessProfile.OwnerScopedProjectIds"/>).</summary>
+    public IReadOnlySet<int> OwnerScopedProjects { get; init; } = new HashSet<int>();
+
     /// <summary>Дає грант на ресурс.</summary>
     public AccessBuilder Grant(ResourceKind kind, int id, GrantLevel level)
     {
@@ -95,6 +98,7 @@ public sealed class AccessBuilder
             SimulatedForUserId = simulatedFor,
             SimulationActorUserId = simulation ? UserId : null,
             HasDocumentParticipations = Participant,
+            OwnerScopedProjectIds = OwnerScopedProjects,
         };
 
     /// <summary>Умови комірки; за замовчуванням усе дозволяє.</summary>

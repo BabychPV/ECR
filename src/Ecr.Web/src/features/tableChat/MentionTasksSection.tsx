@@ -17,8 +17,13 @@ import type { MentionTask } from './types';
  * `MyTasksDrawer.myTaskDocumentHref`). A divergence from the route registry is caught by
  * `__tests__/MentionTasksSection.test.tsx`.
  */
-export function mentionTaskHref(task: Pick<MentionTask, 'documentId' | 'periodKey' | 'tableCode' | 'sheetCopyId'>): string {
+export function mentionTaskHref(
+  task: Pick<MentionTask, 'documentId' | 'periodKey' | 'tableCode' | 'sheetCopyId'> & Partial<Pick<MentionTask, 'sheetCode'>>,
+): string {
+  // Portion 6: the same code on several sheets — the link opens the sheet of the mention (a copy names itself below).
+  const sheet = task.sheetCopyId == null ? (task.sheetCode ?? null) : null;
   const query = new URLSearchParams({
+    ...(sheet === null ? {} : { sheet }),
     periodKey: String(task.periodKey),
     // TC02: a mention in a copy's chat leads to THAT copy (`КОД#sheetCopyId`; `DocumentPage` opens its sheet).
     table: chatKey(task.tableCode, task.sheetCopyId),

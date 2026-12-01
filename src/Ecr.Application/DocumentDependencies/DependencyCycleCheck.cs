@@ -25,9 +25,13 @@ public static class DependencyCycleCheck
     /// <param name="graph">Поточний граф.</param>
     /// <param name="templateId">Шаблон, версія якого публікується.</param>
     /// <param name="registryReads">Довідники, які читають формули нової версії.</param>
+    /// <param name="sourceTemplateReads">
+    /// ✎ hse400-direct-ref P2: шаблони-джерела, документ яких формули нової версії читають напряму (<c>DOCVALUE</c>); <c>null</c> —
+    /// жодного. Ребра <see cref="DependencyEdgeKind.DocumentReference"/> до шаблону замінюються так само, як ребра формул.
+    /// </param>
     /// <returns>Шлях нового циклу (від шаблону назад до нього) або <c>null</c>.</returns>
     public static IReadOnlyList<DependencyNodeRef>? ForTemplatePublish(
-        DependencyGraphSnapshot graph, int templateId, IEnumerable<int> registryReads)
+        DependencyGraphSnapshot graph, int templateId, IEnumerable<int> registryReads, IEnumerable<int>? sourceTemplateReads = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(registryReads);
@@ -40,9 +44,10 @@ public static class DependencyCycleCheck
         }
 
         var after = graph.Edges
-            .Where(e => !(e.Kind == DependencyEdgeKind.TemplateFormula && e.To == template))
+            .Where(e => !(e.To == template && e.Kind is DependencyEdgeKind.TemplateFormula or DependencyEdgeKind.DocumentReference))
             .Select(e => (e.From, e.To))
             .Concat(registryReads.Distinct().Select(r => (new DependencyNodeRef(DependencyNodeKind.Registry, r), template)))
+            .Concat((sourceTemplateReads ?? []).Distinct().Select(s => (new DependencyNodeRef(DependencyNodeKind.Template, s), template)))
             .ToList();
         return CycleThrough(after, template);
     }

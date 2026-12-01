@@ -26,6 +26,10 @@ namespace Ecr.Application.Projects;
 /// ✎ B74 (24.11): шаблон дозволяє щонайбільше один документ у проєкті (B151); з <c>DocumentCount</c> &gt; 0 майстер
 /// нового документа замість Next пропонує відкрити наявний — створення однаково дало б <c>409 ECR-DOC-4092</c>.
 /// </param>
+/// <param name="MaxDocumentsPerProject">
+/// ✎ P-1129-ACCESS (AC-7): ліміт документів шаблону в проєкті; <c>null</c> — без ліміту. <c>DocumentCount</c> читача, що
+/// бачить лише власні документи, — кількість ВЛАСНИХ, тож «ліміт вичерпано» остаточно каже сервер (409).
+/// </param>
 public sealed record ProjectTemplateDto(
     int ProjectTemplateId,
     int TemplateId,
@@ -36,11 +40,13 @@ public sealed record ProjectTemplateDto(
     string Layout,
     bool IsPrimary,
     int DocumentCount,
-    bool SingleDocumentPerProject)
+    bool SingleDocumentPerProject,
+    int? MaxDocumentsPerProject = null)
 {
     internal static ProjectTemplateDto From(ProjectTemplateRow row) => new(
         row.ProjectTemplateId, row.TemplateId, row.TemplateCode, row.TemplateNameL10n, row.CurrentTemplateVersionId,
-        row.Version, row.Layout.ToString(), row.IsPrimary, row.DocumentCount, row.SingleDocumentPerProject);
+        row.Version, row.Layout.ToString(), row.IsPrimary, row.DocumentCount, row.SingleDocumentPerProject,
+        row.MaxDocumentsPerProject);
 }
 
 /// <summary>
@@ -60,10 +66,17 @@ public sealed class ListProjectTemplatesHandler(
     {
         var profile = await PermissionCheck.RequireInAnyProjectAsync(access, currentUser, Permission, ct)
             .ConfigureAwait(false);
-        ProjectVisibility.RequireVisible(profile, projectId);
-        PermissionCheck.RequireIn(profile, Permission, projectId);
 
-        var rows = await store.ListAsync(projectId, ct).ConfigureAwait(false);
+        // ✎ P-1129-ACCESS (3c): власникові без ViewAll («Створити документ») і виконавцеві — у режимі власника; Legacy — як було.
+        if (!await ProjectVisibility.RequireKnownAsync(access, profile, projectId, ct).ConfigureAwait(false))
+        {
+            PermissionCheck.RequireIn(profile, Permission, projectId);
+        }
+
+        // ✎ P-1129-ACCESS (дизайн §2): лічильник усіх документів проєкту — лише тому, хто бачить усі; решті — власні.
+        var rows = profile.SeesDocumentsOf(projectId)
+            ? await store.ListAsync(projectId, ct).ConfigureAwait(false)
+            : await store.ListAsync(projectId, profile.UserId, ct).ConfigureAwait(false);
         return [.. rows.Select(ProjectTemplateDto.From)];
     }
 }
@@ -131,6 +144,10 @@ public sealed class AttachProjectTemplateHandler(
                     });
             }
 
+            // ✎ P-1129-ACCESS (3c, AC-7, B4): ліміт «на рік» рахується на ПРОЄКТ (R2), тож шаблон з лімітом — лише в проєкті
+            // одного року.
+            EnsureLimitFitsYears(facts.SpansMultipleYears, template, projectId);
+
             if (await store.FindAsync(projectId, template.Id, innerCt).ConfigureAwait(false) is not null)
             {
                 throw new DomainException(
@@ -159,6 +176,29 @@ public sealed class AttachProjectTemplateHandler(
         var row = await store.FindAsync(projectId, template.Id, ct).ConfigureAwait(false)
                   ?? throw ProjectVisibility.NotFound(projectId);
         return ProjectTemplateDto.From(row);
+    }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3c, AC-7, B4) + access-med AC-4: шаблон з лімітом документів на рік — лише в проєкті одного року; спільне
+    /// правило приєднання й клонування проєкту.
+    /// </summary>
+    /// <param name="spansMultipleYears">Період проєкту охоплює більше одного календарного року.</param>
+    /// <param name="template">Шаблон.</param>
+    /// <param name="projectId">Проєкт (для відповіді).</param>
+    internal static void EnsureLimitFitsYears(bool spansMultipleYears, Template template, int projectId)
+    {
+        if (spansMultipleYears && (template.MaxDocumentsPerProject is not null || template.SingleDocumentPerProject))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.TemplateInvalid,
+                $"Шаблон {template.Code} має ліміт документів на рік: проєкт {projectId} охоплює більше одного року.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-TMPL-0422.templateLimitNeedsSingleYearProject",
+                    ["templateCode"] = template.Code,
+                    ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                });
+        }
     }
 
     internal static void EnsureProjectOpen(ProjectTemplateLockFacts facts, int projectId)

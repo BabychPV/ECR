@@ -78,6 +78,7 @@ public sealed class RegistryEntriesScopedViewTests
 
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "scoped-pick", UserId = UserId, SecurityStamp = "s",
             Permissions = new HashSet<string>(globalView ? ["Registry.View"] : []),
             Grants = grants,

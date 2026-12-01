@@ -49,6 +49,7 @@ public sealed class ResourceGrantTests
 
         return new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "k",
             UserId = 1,
             SecurityStamp = "s",

@@ -1,4 +1,4 @@
-﻿using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Entities.Notifications;
@@ -106,6 +106,14 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <param name="periodKey">Період.</param>
     public static int VersionOf(int projectId, int periodKey)
         => throw new NotSupportedException("EcrDbContext.VersionOf можна викликати лише всередині LINQ-запиту.");
+
+    /// <summary>
+    /// Текст великими літерами (SQL: <c>UPPER</c>) — для двійкового пошуку ASCII-назви без регістру (b25: мовний
+    /// <c>LIKE '%…%'</c> по формулах у 14 разів дорожчий). Поза запитом кидає.
+    /// </summary>
+    /// <param name="text">Текст.</param>
+    public static string SqlUpper(string text)
+        => throw new NotSupportedException("EcrDbContext.SqlUpper можна викликати лише всередині LINQ-запиту.");
 
     /// <summary>Шаблони проєкту з чинною версією кожного (B74 PT01).</summary>
     public DbSet<ProjectTemplate> ProjectTemplates => Set<ProjectTemplate>();
@@ -234,6 +242,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>Поточні проблеми розрахунку (AN-69): лише останній прохід.</summary>
     public DbSet<CalculationIssue> CalculationIssues => Set<CalculationIssue>();
 
+    /// <summary>✎ R3 F2 (AC-8, AC-9): what each run did with each row per methodology (counted / excluded and why).</summary>
+    public DbSet<CalculationRowStatus> CalculationRowStatuses => Set<CalculationRowStatus>();
+
     /// <summary>✎ C-1: поточний стан помилок формул.</summary>
     public DbSet<FormulaError> FormulaErrors => Set<FormulaError>();
 
@@ -318,6 +329,8 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
         // (скалярна функція, створена міграцією; паритет зі C# доводить `ProjectVersionTimelineTests`).
         modelBuilder.HasDbFunction(typeof(EcrDbContext).GetMethod(nameof(VersionOf), [typeof(int), typeof(int)])!)
             .HasSchema("doc").HasName("fn_VersionOf");
+        modelBuilder.HasDbFunction(typeof(EcrDbContext).GetMethod(nameof(SqlUpper), [typeof(string)])!)
+            .HasName("UPPER").IsBuiltIn();
 
         // ✎ B74 PT01: та сама шкала, але для пари (проєкт, шаблон); doc.fn_VersionOf — шлях сумісності через неї.
         modelBuilder.HasDbFunction(typeof(EcrDbContext).GetMethod(nameof(TemplateVersionOf), [typeof(int), typeof(int), typeof(int)])!)

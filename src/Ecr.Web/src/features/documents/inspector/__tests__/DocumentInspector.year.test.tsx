@@ -210,3 +210,15 @@ describe('Info документа «рік»', () => {
     expect(document.querySelector('[data-inspector-info]')?.textContent).not.toContain('inspector.info.period');
   });
 });
+
+describe('Info: статус розрахунку рядка в документі «рік» (R3 F2, AC-8)', () => {
+  it('місячна колонка питає прогін СВОГО місяця, а не якоря', async () => {
+    show('info', true);
+    act(() => publishInspectedCell(Cell));
+
+    await waitFor(() => expect(urls.some((url) => url.includes('/calculation-row-status?'))).toBe(true));
+    const asked = urls.find((url) => url.includes('/calculation-row-status?')) ?? '';
+    expect(asked).toContain('periodKey=209910');
+    expect(asked).toContain('tableInstanceId=10');
+  });
+});

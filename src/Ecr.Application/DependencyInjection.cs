@@ -110,6 +110,7 @@ public static class DependencyInjection
         // Другий вертикальний зріз — таблиця на аркуші (W5.1), той самий патерн.
         services.AddScoped<SaveTableDefHandler>();
         services.AddScoped<DeleteTableDefHandler>();
+        services.AddScoped<SaveTableRowExclusionHandler>(); // ✎ R3 F2: «Rows excluded when»
 
         // Третій і четвертий зрізи — колонка й рядок таблиці (ФВ-2.1..ФВ-2.5,
         // W5.2), за зразком аркуша й таблиці вище.
@@ -173,7 +174,10 @@ public static class DependencyInjection
         services.AddScoped<Projects.ArchiveProjectHandler>();
         services.AddScoped<Projects.DeleteProjectHandler>();
         services.AddScoped<Projects.PurgeProjectHandler>(); // ✎ 25.11: видалення проєкту з даними (Project.DeleteWithData)
+        services.AddScoped<Registries.Deletion.RegistryDeletionHandler>(); // ✎ 29.11: архів і видалення довідника (Registry.Delete)
+        services.AddScoped<Documents.PurgeDocumentHandler>(); // ✎ 29.11: видалення документа з даними (Project.DeleteWithData)
         services.AddScoped<Projects.ChangeProjectTimeZoneHandler>();
+        services.AddScoped<Projects.ChangeDocumentAccessModeHandler>(); // P-1129-ACCESS (порція 4)
 
         // Документи і комірки (модуль 1.8)
         services.AddScoped<CreateDocumentHandler>();
@@ -188,6 +192,7 @@ public static class DependencyInjection
         services.AddScoped<GetDocumentHandler>();
         services.AddScoped<Documents.CalcStatus.DocumentStaleMonths>();               // D-577 (L3)
         services.AddScoped<Documents.CalcStatus.GetDocumentCalcStatusHandler>();      // D-577 (L3)
+        services.AddScoped<Ports.IRowExclusion, Calculations.RowExclusion.RowExclusionProvider>(); // R3 F1
         services.AddScoped<Documents.RequiredInputs.RequiredInputsScanner>();         // D-577 (L6)
         services.AddScoped<Documents.RequiredInputs.GetRequiredInputsHandler>();      // D-577 (L6)
         services.AddScoped<GetTableSliceHandler>();
@@ -314,6 +319,7 @@ public static class DependencyInjection
         services.AddScoped<Documents.EditAssignments.UpsertEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.DeleteEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.FillEditAssignmentHandler>();
+        services.AddScoped<Documents.EditAssignments.RecallEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.ValidateEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.ReturnEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.ListEditAssignmentCandidatesHandler>();
@@ -534,6 +540,8 @@ public static class DependencyInjection
         services.AddScoped<Documents.GetCalculationRunStatusHandler>();
         services.AddScoped<Documents.GetCalculationIssuesHandler>();
         services.AddScoped<Documents.GetCalculationStepsHandler>();
+        services.AddScoped<Documents.RowStatusVisibility>(); // ✎ R3 F2: narrowed readers of row statuses
+        services.AddScoped<Documents.GetRowCalculationStatusHandler>(); // ✎ R3 F2 (AC-8)
         services.AddScoped<Calculations.RunCalculationHandler>();
         services.AddScoped<Localization.SetUiStringHandler>();
         services.AddScoped<Localization.GetUiStringCoverageHandler>();

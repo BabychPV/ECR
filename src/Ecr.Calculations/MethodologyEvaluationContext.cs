@@ -72,6 +72,10 @@ public sealed class MethodologyEvaluationContext(
     /// </remarks>
     public IRegistrySnapshot? Registries { get; } = registries;
 
+    /// <inheritdoc />
+    /// <remarks>✎ hse400-direct-ref P1: значення документа-джерела проєкту документа прив'язки (<c>DOCVALUE</c>).</remarks>
+    public ISourceDocumentLookup? SourceDocuments { get; init; }
+
     /// <summary>Записує результат формули, доступний далі як <c>!Code</c>.</summary>
     /// <param name="code">Код формули.</param>
     /// <param name="value">Обчислене значення.</param>

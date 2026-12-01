@@ -208,6 +208,7 @@ public sealed class MethodologyDependencyGraphTests
     /// <summary>Профіль із небезпечним правом публікації методології.</summary>
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = Reviewer,
         SecurityStamp = "s",

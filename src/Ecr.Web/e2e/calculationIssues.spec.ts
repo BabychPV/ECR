@@ -187,6 +187,7 @@ async function arrange(page: Page, editor: APIRequestContext): Promise<Arranged>
   const project = await ok<{ projectId: number }>(
     await page.request.post('/api/v1/projects', {
       data: {
+        documentAccessMode: 'Legacy', // AC-35: a new project starts in owner mode; this world relies on role grants
         code: `E2ECiPrj${stamp}`,
         nameL10n: { en: `E2E calc issues ${stamp}` },
         periodKind: 'Monthly',
@@ -382,7 +383,7 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
   await expect(calcItem, 'таблиця з методологією в дереві').toBeVisible({ timeout: 60_000 });
   await expect(calcItem.getByTestId('table-no-rule-badge')).toHaveText('1');
   await expect(calcItem.locator('.ecr-tnav-norule')).toHaveCount(1);
-  await expect(calcItem).toHaveAttribute('aria-label', /Rows without a calculation rule: 1/);
+  await expect(calcItem).toHaveAttribute('aria-label', /Calculation issues: 1/);
   await expect(page.getByTestId('table-no-rule-badge'), 'позначка лише на одній таблиці').toHaveCount(1);
 
   // 3. ✎ B78 (людина 13.11): ОДНА панель «Проблеми розрахунку» замість банера «Some rows are not included» — рядок

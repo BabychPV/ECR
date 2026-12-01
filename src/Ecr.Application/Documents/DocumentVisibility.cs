@@ -173,6 +173,14 @@ public static class DocumentVisibility
             return;
         }
 
+        // ✎ b25: режим власника деінде не звужує документ, який читач бачить цілком: поведінка — як без обмежень.
+        if (!DocumentSheetVisibility.HasRestrictionsWhereGrantsApply(profile)
+            && !await DocumentSheetVisibility
+                .IsRestrictedInAsync(access, profile, documentId, period.Value, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
         if (!await documents.HasSheetAsync(documentId, sheetDefId, ct).ConfigureAwait(false)
             || !(await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false))
                 .InPeriod(period).CanReadSheet(sheetDefId))
@@ -274,6 +282,27 @@ public static class DocumentVisibility
             // P2-B: ТА САМА відповідь, що й для відсутнього/чужого екземпляра (`DocumentNotFound`), - без оракула схованих таблиць.
             throw DocumentNotFound(documentId);
         }
+    }
+
+    /// <summary>
+    /// ✎ b25: те саме для ВЖЕ РОЗВ'ЯЗАНОГО екземпляра: його проєкт і власник документа відомі з того ж читання, тож
+    /// профіль, чиї рольові гранти в документі діють і нижче проєкту не звужені, не платить запитом меж (PATCH).
+    /// </summary>
+    /// <param name="access">Служба доступу.</param>
+    /// <param name="profile">Профіль користувача (видимість документа викликач уже перевірив).</param>
+    /// <param name="instance">Екземпляр таблиці.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <exception cref="NotFoundException"><c>ECR-DOC-0404</c> — таблиця схована від читача.</exception>
+    public static Task RequireTableVisibleAsync(
+        IAccessDecisionService access, AccessProfile profile, TableInstanceRef instance, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+
+        return instance.ProjectId is { } projectId
+               && !DocumentSheetVisibility.HasRestrictionsIn(profile, projectId, instance.DocumentOwnerUserId)
+            ? Task.CompletedTask
+            : RequireTableVisibleAsync(
+                access, profile, instance.DocumentId, instance.TableInstanceId, instance.TableDefId, instance.PeriodKey, ct);
     }
 
     /// <summary>Відповідь «аркуша немає в складі документа» — однакова для відсутнього й схованого.</summary>

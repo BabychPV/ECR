@@ -133,8 +133,7 @@ public sealed partial class PatchCellsHandler
             await BlamedAsync(request.TableInstanceId, async () =>
             {
                 await DocumentVisibility.RequireTableVisibleAsync(
-                    access, profile, instance.DocumentId, instance.TableInstanceId, instance.TableDefId,
-                    instance.PeriodKey, ct).ConfigureAwait(false);
+                    access, profile, instance, ct).ConfigureAwait(false);
                 return true;
             }).ConfigureAwait(false);
         }
@@ -350,7 +349,8 @@ public sealed partial class PatchCellsHandler
                 active.Exists(x => x.Context.InstancePeriodGoverns),
                 [.. active.SelectMany(x => x.Context.AnnualPeriods).Distinct()],
                 includesOriginal: active.Exists(x => x.Context.Instance.SheetCopyId is null),
-                sheetCopyIds: [.. active.Select(x => x.Context.Instance.SheetCopyId).OfType<long>().Distinct()])
+                sheetCopyIds: [.. active.Select(x => x.Context.Instance.SheetCopyId).OfType<long>().Distinct()],
+                profile: active[0].Context.Profile)
             .ConfigureAwait(false);
 
         await uow.ExecuteInTransactionAsync(
@@ -454,7 +454,7 @@ public sealed partial class PatchCellsHandler
         }
 
         var gated = touched.Where(x => x.Applicable.Count > 0).ToList();
-        var addresses = gated.SelectMany(x => RequiredInputAddresses(x.Context, x.Planned, x.Applicable)).ToList();
+        var addresses = gated.SelectMany(x => RequiredInputAddresses(x.Context, x.Planned, RequiredInputColumnIds(x.Applicable))).ToList();
 
         // ✎ Q-17: логічний базовий стан для таблиць «місяці в колонках» (див. PlanOwnerBaselineAsync).
         var ownerPlan = await PlanOwnerBaselineAsync(

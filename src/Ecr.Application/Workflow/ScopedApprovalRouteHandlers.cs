@@ -221,7 +221,7 @@ public static class ApprovalRouteScopeAccess
             .ConfigureAwait(false);
 
         // ⛔ S17: невидимий проєкт — `404 ECR-PRJ-0404`, як неіснуючий, і ДО права в проєкті й гранта.
-        Projects.ProjectVisibility.RequireVisible(profile, projectId);
+        Projects.ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         // ⛔ ФВ-6.14: право — у ЦЬОМУ проєкті.
         PermissionCheck.RequireIn(profile, permission, projectId);
@@ -566,6 +566,22 @@ public sealed class ReplaceScopedApprovalRouteHandler(
 
             // ⚠ Аркуші — ДО зміни: множина «для кого область вирішує» від кроків не залежить (ScopeGoverns).
             affected = await ApprovalRouteImpact.AffectedAsync(workflow, scope, innerCt).ConfigureAwait(false);
+
+            // ✎ b25a M2 (fail-closed): у проєкті режиму власника зміна маршруту повертає на перший крок і ЧУЖІ подані аркуші;
+            // хто не бачить усіх документів проєкту (немає ViewAll і не адміністратор усього), цього не робить — до будь-якої зміни.
+            var hidden = affected.Select(s => s.ProjectId).Distinct()
+                .FirstOrDefault(p => profile.IsOwnerScoped(p) && !profile.SeesDocumentsOf(p));
+            if (hidden != 0)
+            {
+                throw new AccessDeniedException(
+                    "ECR-AUTH-0403", $"Зміна маршруту торкається поданих документів проєкту {hidden}, яких немає в доступі.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-AUTH-0403.noProjectManageGrant",
+                        ["projectId"] = hidden.ToString(CultureInfo.InvariantCulture),
+                    });
+            }
+
             IReadOnlyList<int> oldRoles = [.. ApprovalRouteSteps.Of(existing).Select(s => s.RoleId)];
 
             var routeId = existing?.Id ?? 0;

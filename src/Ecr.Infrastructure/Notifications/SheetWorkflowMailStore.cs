@@ -99,6 +99,36 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
     }
 
     /// <inheritdoc />
+    public async Task<int[]> OwnerModeApproversAsync(long documentId, CancellationToken ct)
+    {
+        var document = await (
+                from d in db.Documents.AsNoTracking()
+                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                where d.Id == documentId
+                select new { d.CreatedByUserId, p.DocumentAccessMode })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (document is null || document.DocumentAccessMode != DocumentAccessMode.OwnerScoped)
+        {
+            return [];
+        }
+
+        var owner = document.CreatedByUserId;
+        var supervisorRoles = db.RolePermissions.AsNoTracking()
+            .Where(rp => rp.PermissionCode == Application.Security.AccessProfile.ApproveAnyPermission
+                         && db.RolePermissions.Any(v => v.RoleId == rp.RoleId
+                                                        && v.PermissionCode == Application.Security.AccessProfile.ViewAllPermission))
+            .Select(rp => rp.RoleId);
+
+        return await (
+                from u in db.Users.AsNoTracking()
+                where u.IsActive && u.Email != null
+                      && (u.Id == owner
+                          || db.RoleAssignments.Any(a => a.UserId == u.Id && supervisorRoles.Contains(a.RoleId)))
+                select u.Id)
+            .Distinct().OrderBy(id => id).ToArrayAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<int>> ParticipantsAsync(
         long documentId, string sheetCode, PeriodKey periodKey, IReadOnlyCollection<GrantLevel> levels,
         CancellationToken ct)

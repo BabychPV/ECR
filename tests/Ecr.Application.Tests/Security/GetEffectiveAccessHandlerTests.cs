@@ -344,6 +344,7 @@ public sealed class GetEffectiveAccessHandlerTests
         var baseline = new AccessBuilder { UserId = Target }.Grant(ResourceKind.Project, Project, GrantLevel.Write).Build();
         var scoped = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = baseline.CacheKey,
             UserId = Target,
             SecurityStamp = baseline.SecurityStamp,
@@ -444,6 +445,7 @@ public sealed class GetEffectiveAccessHandlerTests
 
         return new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = baseline.CacheKey,
             UserId = Target,
             SecurityStamp = baseline.SecurityStamp,

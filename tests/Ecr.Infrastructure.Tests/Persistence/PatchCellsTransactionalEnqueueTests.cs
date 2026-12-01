@@ -251,6 +251,7 @@ public sealed class PatchCellsTransactionalEnqueueTests(SqlServerFixture sql, IT
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(1, Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p", UserId = 1, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Document.View" /* PT-8 */ }, Grants = new Dictionary<string, GrantLevel>(),
             Denies = new HashSet<string>(), RoleIds = new HashSet<int>(),

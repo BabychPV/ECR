@@ -31,7 +31,8 @@ public sealed class ValidateExpressionHandler(
     IUnitCatalog unitCatalog,
     IFormulaEngine formulaEngine,
     Security.IAccessDecisionService access,
-    Common.ICurrentUser currentUser)
+    Common.ICurrentUser currentUser,
+    ISourceDocumentValues? sourceDocuments = null)
 {
     /// <summary>
     /// Право на перевірку виразу (<c>02-contracts.md</c> §9).
@@ -72,7 +73,7 @@ public sealed class ValidateExpressionHandler(
         var skipped = new List<string>();
 
         var scope = request.TemplateVersionId is { } versionId
-            ? await StructuredScopeAsync(versionId, ct).ConfigureAwait(false)
+            ? await StructuredScopeAsync(versionId, request.Expression, ct).ConfigureAwait(false)
             : SyntaxOnlyScope(skipped);
 
         var result = PublishChecks.CheckExpression(
@@ -81,6 +82,17 @@ public sealed class ValidateExpressionHandler(
             new ExpressionSite(request.TableDefId, request.RowKey, request.ColumnDefId),
             scope,
             diagnostics);
+
+        // ✎ AC-15 (b25): посилання DOCVALUE від версії шаблону не залежать (шаблони-джерела спільні, їх же дають метадані
+        // редактора), тож без версії вони перевіряються так само, як у публікації методології; решта — пропущена, як і була.
+        if (request.TemplateVersionId is null
+            && result is not null
+            && await SourcesAsync(request.Expression, ct).ConfigureAwait(false) is { } sources)
+        {
+            diagnostics.AddRange(Calculations.MethodologySourceChecks
+                .Find([(string.Empty, result.Expression.Root)], sources)
+                .Select(found => found.Diagnostic));
+        }
 
         // ⛔ Названо ЗАВЖДИ, навіть за повного оточення: цикл є властивістю
         // версії, а не виразу, і жодна перевірка одного тексту на нього не
@@ -151,7 +163,7 @@ public sealed class ValidateExpressionHandler(
     /// коштувала вона більше, ніж давала: структуру однаково читає
     /// <see cref="PublishChecks.Snapshot"/> цілком.
     /// </remarks>
-    private async Task<ExpressionScope> StructuredScopeAsync(int templateVersionId, CancellationToken ct)
+    private async Task<ExpressionScope> StructuredScopeAsync(int templateVersionId, string expression, CancellationToken ct)
     {
         await Security.PermissionCheck
             .RequireAsync(access, currentUser, "Template.View", ct)
@@ -166,12 +178,23 @@ public sealed class ValidateExpressionHandler(
         var snapshot = PublishChecks.Snapshot(version);
         var catalogue = await unitCatalog.GetAsync(ct).ConfigureAwait(false);
 
+        var sources = await SourcesAsync(expression, ct).ConfigureAwait(false);
+
         return new ExpressionScope(
             formulaEngine,
             snapshot,
-            new SnapshotTypeContext(snapshot),
+            new SnapshotTypeContext(snapshot) { SourceTemplates = sources },
             new SnapshotUnitContext(snapshot, catalogue));
     }
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P1 (AC-5): DOCVALUE — невідомий шаблон-джерело, таблиця чи рядок — помилка в редакторі (ті самі
+    /// правила, що в публікації); шаблони-джерела читаються лише для виразу з DOCVALUE.
+    /// </summary>
+    private async Task<SourceTemplateCatalog?> SourcesAsync(string expression, CancellationToken ct)
+        => sourceDocuments is not null && Ecr.Expressions.Evaluation.SourceDocumentForms.MayUse(expression)
+            ? new SourceTemplateCatalog(await sourceDocuments.ListSourceTemplatesAsync(ct).ConfigureAwait(false))
+            : null;
 }
 
 /// <summary>Запит на перевірку виразу.</summary>

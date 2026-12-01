@@ -235,12 +235,16 @@ public sealed class CreateDocumentHandler(
                         // ⛔ B151 (рішення людини 16.11): шаблон «один документ на проєкт» (HSE400, HSE401) —
                         // другий документ у тому самому проєкті не заводиться. Під блоком рядка проєкту вище два
                         // одночасні створення йдуть по черзі, тож друге бачить перше (409, а не дублікат).
+                        // ✎ P-1129-ACCESS (3b, AC-7): ліміт — число шаблону (MaxDocumentsPerProject; HSE401 = 3), «один
+                        // проєкт = один рік» (R2). Ліміт 1 — рівно колишня відмова B151 (той самий ключ і деталі).
                         if (documentTemplateId is { } tid
-                            && await documents.FindDocumentBlockingSingleTemplateAsync(projectId, tid, innerCt)
-                                .ConfigureAwait(false) is { } existingId)
+                            && await documents.FindTemplateLimitBlockAsync(projectId, tid, innerCt)
+                                .ConfigureAwait(false) is { } block)
                         {
-                            throw await SingleDocumentConflictAsync(profile, projectId, tid, existingId, innerCt)
-                                .ConfigureAwait(false);
+                            throw block.Limit == 1
+                                ? await SingleDocumentConflictAsync(profile, projectId, tid, block.ExistingDocumentIds[0], innerCt)
+                                    .ConfigureAwait(false)
+                                : await LimitConflictAsync(profile, projectId, tid, block, innerCt).ConfigureAwait(false);
                         }
 
                         document = new Document(projectId, businessKey, userId, now, documentTemplateId);
@@ -326,6 +330,37 @@ public sealed class CreateDocumentHandler(
             Ecr.Domain.Errors.ErrorCodes.DocumentExistsForTemplate,
             $"У проєкті {projectId} документ шаблону {templateId} уже є: шаблон дозволяє один документ на проєкт.",
             details);
+    }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3b, AC-7): ліміт документів шаблону на проєкт (&gt; 1) вичерпано — <c>409 ECR-DOC-4092</c>
+    /// <c>documentLimitReached</c> з <c>limit</c>, <c>count</c> і <c>existingDocumentIds</c> — ЛИШЕ видимими читачеві
+    /// (у режимі власника — свої й надані; чужих номерів відмова не розкриває).
+    /// </summary>
+    private async Task<DomainException> LimitConflictAsync(
+        Security.AccessProfile profile, int projectId, int templateId, TemplateLimitBlock block, CancellationToken ct)
+    {
+        var visible = new List<string>();
+        foreach (var id in block.ExistingDocumentIds)
+        {
+            if ((await access.CanReadDocumentAsync(profile, id, ct).ConfigureAwait(false)).IsAllowed)
+            {
+                visible.Add(id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        return new DomainException(
+            Ecr.Domain.Errors.ErrorCodes.DocumentExistsForTemplate,
+            $"У проєкті {projectId} документів шаблону {templateId} уже {block.ExistingDocumentIds.Count}: ліміт шаблону — {block.Limit} на проєкт.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-DOC-4092.documentLimitReached",
+                ["projectId"] = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["limit"] = block.Limit.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["count"] = block.ExistingDocumentIds.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["existingDocumentIds"] = visible,
+            });
     }
 
     /// <summary>

@@ -415,6 +415,7 @@ public sealed class EditAssignmentAccessDecisionTests(SqlServerFixture sql) : ID
             .Build(simulation: true, simulatedFor: w.ExecutorUserId);
         var integration = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "integration-ea-b",
             UserId = w.StrangerUserId,
             SecurityStamp = "s",

@@ -12,7 +12,9 @@ public sealed class TemplateConfiguration : IEntityTypeConfiguration<Template>
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("Template", "cfg");
+        // ✎ P-1129-ACCESS-QZ (AC-7): ліміт документів на проєкт — щонайменше 1; NULL — без ліміту.
+        builder.ToTable("Template", "cfg", t => t.HasCheckConstraint(
+            "CK_Template_MaxDocumentsPerProject", "MaxDocumentsPerProject IS NULL OR MaxDocumentsPerProject >= 1"));
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(64).IsRequired();
         builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("UQ_Template_Code");
@@ -28,6 +30,21 @@ public sealed class TemplateConfiguration : IEntityTypeConfiguration<Template>
 
         // ✎ b14 (D-579): типово — стан періоду, як доти (Land, HSE400); HSE401 вмикає міграція B14.
         builder.Property(x => x.YearEditWindow).HasDefaultValue(false, "DF_Template_YearEditWindow");
+
+        // ✎ hse400-direct-ref P2 (DESIGN §3, AC-12): налаштування шаблону як джерела DOCVALUE — умовчання зв'язки B80 (Any,
+        // запит із причиною, перераховувати залежних); дані наявної зв'язки переносить міграція P2. ⚠ ValueGeneratedNever:
+        // EF завжди пише значення сутності (умовчання схеми — лише для рядків, вставлених поза EF).
+        builder.Property(x => x.SourceState).HasConversion<byte>()
+               .HasDefaultValue(DocumentSourceState.Any, "DF_Template_SourceState").ValueGeneratedNever();
+        builder.Property(x => x.SourcePolicy).HasConversion<byte>()
+               .HasDefaultValue(DocumentSourcePolicy.ConfirmWithReason, "DF_Template_SourcePolicy").ValueGeneratedNever();
+        builder.Property(x => x.SourceRecalculateDependents)
+               .HasDefaultValue(true, "DF_Template_SourceRecalculateDependents").ValueGeneratedNever();
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_Template_SourceState", "[SourceState] IN (0, 1)");
+            t.HasCheckConstraint("CK_Template_SourcePolicy", "[SourcePolicy] BETWEEN 0 AND 3");
+        });
         builder.LocalizedText(x => x.NameL10n);
         builder.Property(x => x.ArchivedAt).HasColumnType("datetime2(3)");
         builder.Navigation(x => x.Versions).UsePropertyAccessMode(PropertyAccessMode.Field);
@@ -83,6 +100,10 @@ public sealed class TableDefConfiguration : IEntityTypeConfiguration<TableDef>
         builder.Property(x => x.LayoutKind).HasConversion<byte>();
         builder.Property(x => x.RowMode).HasConversion<byte>();
         builder.Property(x => x.StorageMode).HasConversion<byte>();
+
+        // ✎ R3 row-active-condition F2 (AC-1): правило «рядок не рахується» — JSON у версії шаблону.
+        builder.Property(x => x.RowExclusionJson).HasColumnName("RowExclusionJson");
+        builder.Ignore(x => x.RowExclusion);
 
         // DEFAULT-и з іменами за 02a-db-schema.md: безіменне обмеження
         // неможливо прибрати скриптом, не з'ясувавши спершу його

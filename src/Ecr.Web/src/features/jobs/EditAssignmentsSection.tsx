@@ -55,6 +55,14 @@ export function EditAssignmentsSection({
         validate
         onNavigate={onNavigate}
       />
+      {/* ✎ P-1129-ACCESS (AC-9): надіслане власникові — довідка (відкликати можна в документі); у лічильник не входить. */}
+      <AssignmentGroup
+        id="my-tasks-sent"
+        title={t('myTasks.sentToOwner')}
+        items={data.sentByMe ?? []}
+        validate={false}
+        onNavigate={onNavigate}
+      />
     </>
   );
 }
@@ -90,10 +98,22 @@ function AssignmentGroup({
                     && ` · ${t('myTasks.edit.filledAt', { date: formatDateTime(item.statusChangedAt) })}`}
                 </Text>
               </div>
-              <Badge variant={item.status === 'Returned' ? 'filled' : 'light'} color={statusColor(item.status)}>
-                {statusLabel(item.status)}
-              </Badge>
+              {/* ✎ P-1129-ACCESS (AC-12): строк минув - передача вже не відкриває документ; позначка текстом, не лише кольором. */}
+              {item.isOverdue === true ? (
+                <Badge variant="light" color="statusError" data-testid="edit-assignment-overdue">
+                  {t('myTasks.edit.status.Overdue')}
+                </Badge>
+              ) : (
+                <Badge variant={item.status === 'Returned' ? 'filled' : 'light'} color={statusColor(item.status)}>
+                  {statusLabel(item.status)}
+                </Badge>
+              )}
             </Group>
+            {item.isOverdue === true && item.expiresAt != null && (
+              <Text size="xs" data-testid="edit-assignment-overdue-text">
+                {t('myTasks.edit.overdueText', { date: formatDateTime(item.expiresAt), owner: item.delegatedByDisplayName })}
+              </Text>
+            )}
             {item.status === 'Returned' && item.returnReason != null && item.returnReason !== '' && (
               <Text size="xs" data-testid="edit-assignment-return-reason">
                 {t('myTasks.edit.returnedBy', { reason: item.returnReason })}
@@ -110,9 +130,11 @@ function AssignmentGroup({
                   {t('myTasks.edit.validate')}
                 </Anchor>
               )}
-              <Anchor component={Link} to={editAssignmentHref(item.documentId, false)} size="sm" data-action="open" onClick={onNavigate}>
-                {t('myTasks.edit.open')}
-              </Anchor>
+              {item.isOverdue !== true && (
+                <Anchor component={Link} to={editAssignmentHref(item.documentId, false)} size="sm" data-action="open" onClick={onNavigate}>
+                  {t('myTasks.edit.open')}
+                </Anchor>
+              )}
             </Group>
           </Stack>
         </Card>

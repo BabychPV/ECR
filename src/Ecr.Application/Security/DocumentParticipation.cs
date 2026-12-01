@@ -11,7 +11,12 @@ namespace Ecr.Application.Security;
 /// <param name="SheetCode">Аркуш; <c>null</c> — увесь документ.</param>
 /// <param name="TableCode">Таблиця аркуша; <c>null</c> — усі таблиці.</param>
 /// <param name="Period">Період (лише передача місяця <c>Write</c>); <c>null</c> — будь-який.</param>
-public sealed record ParticipationGrant(GrantLevel Level, string? SheetCode, string? TableCode, PeriodKey? Period);
+/// <param name="MonthNumber">
+/// ✎ P-1129-ACCESS (10-v2.10): місяць передачі (місячна колонка 1..12, лише <c>Write</c>); <c>null</c> — усі колонки. Виконавець
+/// «березня» бачить лише колонку березня, а не всі 12 (людина: «бачать лише те, що мають заповнити»).
+/// </param>
+public sealed record ParticipationGrant(
+    GrantLevel Level, string? SheetCode, string? TableCode, PeriodKey? Period, byte? MonthNumber = null);
 
 /// <summary>
 /// Чисті правила «учасника документа» (D-443, AN-130): що надання дає в рішенні про доступ.
@@ -58,7 +63,7 @@ public static class DocumentParticipation
                 continue;
             }
 
-            result.Add(new ParticipationGrant(fact.Level, fact.SheetCode, fact.TableCode, fact.Period));
+            result.Add(new ParticipationGrant(fact.Level, fact.SheetCode, fact.TableCode, fact.Period, fact.MonthNumber));
         }
 
         return result;
@@ -77,6 +82,19 @@ public static class DocumentParticipation
     /// </remarks>
     public static GrantLevel LevelAt(
         IReadOnlyList<ParticipationGrant> grants, string? sheetCode, string? tableCode, PeriodKey? period)
+        => LevelAtColumn(grants, sheetCode, tableCode, period, columnMonth: null);
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (10-v2.10): те саме для КОЛОНКИ — надання з місяцем діє на місячну колонку лише свого номера;
+    /// немісячні колонки (ключі, назви рядків) і рішення про таблицю цілком воно відкриває як і доти.
+    /// </summary>
+    /// <param name="grants">Діючі надання користувача в документі.</param>
+    /// <param name="sheetCode">Код аркуша рішення; <c>null</c> — невідомий.</param>
+    /// <param name="tableCode">Код таблиці; <c>null</c> — рішення про аркуш цілком.</param>
+    /// <param name="period">Період рішення; <c>null</c> — невідомий.</param>
+    /// <param name="columnMonth">Номер місяця МІСЯЧНОЇ колонки; <c>null</c> — колонка не місячна (або рішення не про колонку).</param>
+    public static GrantLevel LevelAtColumn(
+        IReadOnlyList<ParticipationGrant> grants, string? sheetCode, string? tableCode, PeriodKey? period, byte? columnMonth)
     {
         ArgumentNullException.ThrowIfNull(grants);
 
@@ -85,6 +103,7 @@ public static class DocumentParticipation
         {
             if (!SheetMatches(grant, sheetCode)
                 || !PeriodMatches(grant, period)
+                || (grant.MonthNumber is { } month && columnMonth is { } m && m != month)
                 || (grant.TableCode is not null
                     && (tableCode is null || !string.Equals(grant.TableCode, tableCode, StringComparison.OrdinalIgnoreCase))))
             {

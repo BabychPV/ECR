@@ -43,7 +43,8 @@ export function canOpenEditAssignments(me: MeDto | undefined, document: Document
   if (document === undefined || me === undefined) return false;
   if (me.isSimulation || !can(me, 'Document.View')) return false;
 
-  return document.canManageEditAccess === true;
+  // ✎ P-1129-ACCESS: погоджувач (власник або суперкористувач) відкриває ту саму шторку — без видачі передач.
+  return document.canManageEditAccess === true || document.canReviewEditAccess === true;
 }
 
 /**

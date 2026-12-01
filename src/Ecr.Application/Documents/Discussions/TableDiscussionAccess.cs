@@ -20,8 +20,11 @@ namespace Ecr.Application.Documents.Discussions;
 /// <c>null</c> — таблиця читається в УСІХ періодах; інакше — лише ці періоди (роль, звужена періодами, D-214).
 /// </param>
 /// <param name="SheetCopyKey">TC02: чат копії аркуша — <c>doc.DocumentSheet.Id</c> копії; <c>0</c> — оригінал.</param>
+/// <param name="Key">✎ Порція 6: адреса чату (аркуш — лише для неоднозначного коду).</param>
+/// <param name="SheetCode">✎ Порція 6: аркуш таблиці — пишеться в повідомлення завжди.</param>
 internal sealed record TableChatAccess(
-    AccessProfile Profile, int UserId, DocumentReadScope Scope, IReadOnlyCollection<int>? AllowedPeriods, long SheetCopyKey = 0)
+    AccessProfile Profile, int UserId, DocumentReadScope Scope, IReadOnlyCollection<int>? AllowedPeriods, long SheetCopyKey,
+    TableChatKey Key, string SheetCode)
 {
     /// <summary>Чи видимий період.</summary>
     public bool CanSeePeriod(int periodKey) => AllowedPeriods is null || AllowedPeriods.Contains(periodKey);
@@ -44,7 +47,8 @@ internal static class TableDiscussionAccess
     /// <summary>Читає доступ до чату таблиці; кидає 404 для невидимого документа/таблиці.</summary>
     public static async Task<TableChatAccess> ResolveAsync(
         IAccessDecisionService access, ICurrentUser currentUser, ITableDiscussionStore store,
-        IDocumentSheetCopyStore sheetCopies, long documentId, string tableCode, long? sheetCopyId, CancellationToken ct)
+        IDocumentSheetCopyStore sheetCopies, long documentId, string tableCode, long? sheetCopyId, string? sheetCode,
+        CancellationToken ct)
     {
         var profile = await PermissionCheck
             .RequireInAnyProjectAsync(access, currentUser, "Document.View", ct).ConfigureAwait(false);
@@ -57,6 +61,31 @@ internal static class TableDiscussionAccess
             throw DocumentVisibility.DocumentNotFound(documentId);
         }
 
+        // ✎ P-1129-ACCESS (порція 6, AC-2): аркуш таблиці. Неоднозначний код (таблиці в різних аркушах) без `sheetCode` —
+        // 422, але лише тому, хто бачить УСІ таблиці з цим кодом; решті — та сама 404, що й на сховану таблицю.
+        var sheets = scope.SheetCodesOfTableCode(tableCode);
+        if (sheets.Count == 0)
+        {
+            throw DocumentVisibility.DocumentNotFound(documentId);
+        }
+
+        var requestedSheet = string.IsNullOrWhiteSpace(sheetCode) ? null : sheetCode.Trim();
+        if (requestedSheet is null && sheets.Count > 1)
+        {
+            throw scope.CanReadTableCode(tableCode)
+                ? EditAssignmentAccess.Invalid(
+                    "err.ECR-REQ-0422.discussionSheetRequired", "Код таблиці є в кількох аркушах: вкажіть sheetCode.")
+                : DocumentVisibility.DocumentNotFound(documentId);
+        }
+
+        var sheet = requestedSheet ?? sheets[0];
+        if (!sheets.Contains(sheet, StringComparer.Ordinal))
+        {
+            throw DocumentVisibility.DocumentNotFound(documentId);
+        }
+
+        var key = new TableChatKey(tableCode, sheets.Count > 1 ? sheet : null);
+
         // TC02: копія мусить бути копією аркуша, якому належить ця таблиця; інакше — та сама 404, що й схована таблиця.
         var copyKey = 0L;
         if (sheetCopyId is { } requested)
@@ -64,7 +93,7 @@ internal static class TableDiscussionAccess
             var copy = requested > 0
                 ? await sheetCopies.FindAsync(documentId, requested, ct).ConfigureAwait(false)
                 : null;
-            if (copy is not { IsCopy: true } || scope.SheetDefIdOfTableCode(tableCode) != copy.SheetDefId)
+            if (copy is not { IsCopy: true } || scope.SheetDefIdOfTableCode(tableCode, sheet) != copy.SheetDefId)
             {
                 throw DocumentVisibility.DocumentNotFound(documentId);
             }
@@ -72,14 +101,10 @@ internal static class TableDiscussionAccess
             copyKey = copy.Id;
         }
 
-        if (scope.CanReadTableCode(tableCode))
+        // ⛔ Видимість — САМЕ цієї таблиці (код + аркуш): схована таблиця з тим самим кодом чату не відкриває й не закриває.
+        if (scope.CanReadTableCode(tableCode, sheet))
         {
-            return new TableChatAccess(profile, currentUser.UserId!.Value, scope, null, copyKey);
-        }
-
-        if (!scope.KnowsTableCode(tableCode))
-        {
-            throw DocumentVisibility.DocumentNotFound(documentId);
+            return new TableChatAccess(profile, currentUser.UserId!.Value, scope, null, copyKey, key, sheet);
         }
 
         // Роль, звужена періодами: таблиця видима лише в частині періодів документа. Профіль без такого звуження
@@ -91,12 +116,12 @@ internal static class TableDiscussionAccess
 
         var periods = await store.DocumentPeriodsAsync(documentId, ct).ConfigureAwait(false);
         var allowed = periods
-            .Where(p => new PeriodKey(p).IsValid && scope.CanReadTableCodeIn(tableCode, new PeriodKey(p)))
+            .Where(p => new PeriodKey(p).IsValid && scope.CanReadTableCodeIn(tableCode, sheet, new PeriodKey(p)))
             .ToList();
 
         return allowed.Count == 0
             ? throw DocumentVisibility.DocumentNotFound(documentId)
-            : new TableChatAccess(profile, currentUser.UserId!.Value, scope, allowed, copyKey);
+            : new TableChatAccess(profile, currentUser.UserId!.Value, scope, allowed, copyKey, key, sheet);
     }
 
     /// <summary>Чи може профіль бути обмежений ПЕРІОДОМ (звужена роль D-214 або надання учасника документа).</summary>
@@ -139,7 +164,7 @@ internal static class TableDiscussionAccess
     /// відкидаються — відповідь не відрізняє «немає такого» від «не бачить таблицю».
     /// </summary>
     public static async Task<IReadOnlyList<int>> FilterMentionsAsync(
-        IAccessDecisionService access, long documentId, string tableCode, int periodKey,
+        IAccessDecisionService access, long documentId, string tableCode, string sheetCode, int periodKey,
         IReadOnlyCollection<int>? requested, int authorUserId, CancellationToken ct)
     {
         if (requested is null || requested.Count == 0)
@@ -152,7 +177,7 @@ internal static class TableDiscussionAccess
 
         foreach (var userId in requested.Where(u => u > 0 && u != authorUserId).Distinct().Take(MaxMentions))
         {
-            if (await CanSeeAsync(access, userId, documentId, tableCode, period, ct).ConfigureAwait(false))
+            if (await CanSeeAsync(access, userId, documentId, tableCode, sheetCode, period, ct).ConfigureAwait(false))
             {
                 result.Add(userId);
             }
@@ -163,7 +188,8 @@ internal static class TableDiscussionAccess
 
     /// <summary>Чи бачить користувач таблицю в періоді (документ видимий, межа читання).</summary>
     public static async Task<bool> CanSeeAsync(
-        IAccessDecisionService access, int userId, long documentId, string tableCode, PeriodKey? period, CancellationToken ct)
+        IAccessDecisionService access, int userId, long documentId, string tableCode, string sheetCode, PeriodKey? period,
+        CancellationToken ct)
     {
         var profile = await EditAssignmentAccess.TryBuildProfileAsync(access, userId, ct).ConfigureAwait(false);
         if (profile is null)
@@ -181,7 +207,9 @@ internal static class TableDiscussionAccess
         }
 
         var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        return period is { } p ? scope.CanReadTableCodeIn(tableCode, p) : scope.CanReadTableCode(tableCode);
+        return period is { } p
+            ? scope.CanReadTableCodeIn(tableCode, sheetCode, p)
+            : scope.CanReadTableCode(tableCode, sheetCode);
     }
 
     public static NotFoundException MessageNotFound(long documentId) => DocumentVisibility.DocumentNotFound(documentId);

@@ -88,8 +88,8 @@ public sealed partial class PatchCellsTests
     {
         // Дві методології таблиці: A відбирає рядки за Category (12), B — за Stream (16). Рядок B (Stream = Gas) з порожньою
         // Category порахує B — попередження про ключ A було б хибним. Рядок без жодного збігу — попередження про обидва ключі.
-        var a = new ApplicableMethodology("A", [new LocalizedRule("a", 1, """{"12":"Engine"}""", [])], [], [], null);
-        var b = new ApplicableMethodology("B", [new LocalizedRule("b", 1, """{"16":"Gas"}""", [])], [], [], null);
+        var a = new ApplicableMethodology("A", [new LocalizedRule("a", 1, """{"12":"Engine"}""", [])], [], null);
+        var b = new ApplicableMethodology("B", [new LocalizedRule("b", 1, """{"16":"Gas"}""", [])], [], null);
         List<int> needed = [12, 16];
 
         List<string> Warned(string? stream)

@@ -126,6 +126,11 @@ function mockServer(frozen?: number): void {
   );
 }
 
+/** ✎ AC-5 п.3: закріплення колонок / «Скинути ширину» / «лише ручні» — у меню «View ▾»: спершу відкрити його. */
+async function openViewMenu(): Promise<void> {
+  fireEvent.click((await screen.findByText('⟦grid.toolbar.view⟧')).closest('button') as HTMLElement);
+}
+
 function show(navigateTo?: CellNavigationRequest): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(MeQueryKey, { userId: Me });
@@ -201,6 +206,7 @@ describe('DocumentGrid: закріплені колонки', () => {
     expect(pinnedProps()).toEqual([undefined, undefined, undefined, undefined, undefined]);
     expect(lastColumns.map((c) => c.prop)).toEqual(['__rowLabel', 'C1', 'C2', 'C3', 'C4']);
 
+    await openViewMenu();
     const select = await screen.findByRole('combobox', { name: /grid\.frozenColumns\.label/ });
     fireEvent.change(select, { target: { value: '3' } });
 
@@ -263,6 +269,7 @@ describe('DocumentGrid: закріплені колонки', () => {
     await waitFor(() => expect(lastColumns).toHaveLength(5));
     await waitFor(() => expect(pinnedProps()[2]).toBe('colPinStart'));
 
+    await openViewMenu();
     const select = await screen.findByRole('combobox', { name: /grid\.frozenColumns\.label/ });
     fireEvent.change(select, { target: { value: '0' } });
 
@@ -287,6 +294,7 @@ describe('DocumentGrid: закріплені колонки', () => {
     await waitFor(() => expect(lastColumns).toHaveLength(5));
     await waitFor(() => expect(pinnedProps()[2]).toBe('colPinStart'));
 
+    await openViewMenu();
     const select = await screen.findByRole('combobox', { name: /grid\.frozenColumns\.label/ });
     fireEvent.change(select, { target: { value: '4' } });
     await waitFor(() => expect(pinnedProps()).toEqual(['colPinStart', 'colPinStart', 'colPinStart', 'colPinStart', undefined]));
@@ -319,6 +327,7 @@ describe('DocumentGrid: закріплені колонки', () => {
     show();
     await screen.findByTestId('revogrid-stub');
 
+    await openViewMenu();
     const select = await screen.findByRole('combobox', { name: /grid\.frozenColumns\.label/ });
     const options = Array.from(select.querySelectorAll('option')).map((o) => o.value);
 

@@ -88,6 +88,23 @@ describe('EditAssignmentsSection', () => {
     expect(calls).toEqual(['/api/v1/me/edit-assignments']);
   });
 
+  it('прострочене: позначка текстом, строк і хто передав; посилання «Open» немає (документ уже закритий), рядок рахується', async () => {
+    const overdue: MyEditAssignmentsView = {
+      assignedToMe: [
+        myAssignment({ assignmentId: 8, documentId: 18, isOverdue: true, expiresAt: '2026-10-07T09:30:00Z' }),
+        myAssignment({ assignmentId: 9, documentId: 19, expiresAt: '2099-10-07T09:30:00Z' }),
+      ],
+      awaitingMyValidation: [],
+    };
+    show(overdue);
+
+    const section = await screen.findByTestId('my-tasks-assigned');
+    expect(screen.getByTestId('edit-assignment-overdue').textContent).toContain('Overdue');
+    expect(screen.getByTestId('edit-assignment-overdue-text').textContent).toContain('Owner Olena');
+    expect(Array.from(section.querySelectorAll('a[data-action="open"]')).map((a) => a.getAttribute('href'))).toEqual(['/documents/19']);
+    expect(pendingEditAssignmentCount(overdue)).toBe(2);
+  });
+
   it('«Awaiting my validation»: Open і Validate… ведуть у шторку передач документа', async () => {
     show(payload);
 

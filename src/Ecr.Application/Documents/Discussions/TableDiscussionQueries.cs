@@ -37,15 +37,36 @@ public sealed class TableDiscussionQueries(
         var userId = currentUser.UserId!.Value;
 
         var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        var codes = scope.TableCodes();
+        // ✎ P-1129-ACCESS (порція 6): неоднозначні коди — окремим підсумком за парою «аркуш, таблиця»; решта — як доти.
+        var all = scope.TableCodes();
+        var sheetsOf = all.ToDictionary(c => c, scope.SheetCodesOfTableCode, StringComparer.Ordinal);
+        var codes = all.Where(c => sheetsOf[c].Count == 1).ToList();
         var full = codes.Where(scope.CanReadTableCode).ToList();
         var restricted = new Dictionary<string, IReadOnlyCollection<int>>(StringComparer.Ordinal);
 
+        var pairs = all.Where(c => sheetsOf[c].Count > 1)
+            .SelectMany(c => sheetsOf[c].Select(s => new TableChatKey(c, s)))
+            .ToList();
+        var ambiguous = pairs
+            .Where(k => scope.CanReadTableCode(k.TableCode, k.SheetCode!))
+            .ToDictionary(k => k, _ => (IReadOnlyCollection<int>?)null);
+        var hiddenPairs = pairs.Where(k => !ambiguous.ContainsKey(k)).ToList();
+
         var hidden = codes.Except(full, StringComparer.Ordinal).ToList();
-        if (hidden.Count > 0 && TableDiscussionAccess.MayBePeriodRestricted(profile))
+        if ((hidden.Count > 0 || hiddenPairs.Count > 0) && TableDiscussionAccess.MayBePeriodRestricted(profile))
         {
             var periods = (await store.DocumentPeriodsAsync(documentId, ct).ConfigureAwait(false))
                 .Where(p => new PeriodKey(p).IsValid).ToList();
+
+            foreach (var pair in hiddenPairs)
+            {
+                var allowed = periods
+                    .Where(p => scope.CanReadTableCodeIn(pair.TableCode, pair.SheetCode!, new PeriodKey(p))).ToList();
+                if (allowed.Count > 0)
+                {
+                    ambiguous[pair] = allowed;
+                }
+            }
 
             foreach (var code in hidden)
             {
@@ -60,14 +81,20 @@ public sealed class TableDiscussionQueries(
         var rows = full.Count == 0 && restricted.Count == 0
             ? []
             : await store.SummaryAsync(documentId, full, restricted, userId, ct).ConfigureAwait(false);
+        if (ambiguous.Count > 0)
+        {
+            rows = [.. rows, .. await store.AmbiguousSummaryAsync(documentId, ambiguous, userId, ct).ConfigureAwait(false)];
+        }
 
         var canWrite = await TableDiscussionAccess.CanDiscussAsync(access, profile, documentId, ct).ConfigureAwait(false)
             && !await TableDiscussionAccess.IsReadOnlyAsync(candidateSource, documentId, ct).ConfigureAwait(false);
 
         return new TableDiscussionSummaryDto(
-            [.. rows.OrderBy(r => r.TableCode, StringComparer.Ordinal).ThenBy(r => r.SheetCopyKey).Select(r => new TableDiscussionSummaryItemDto(
+            [.. rows.OrderBy(r => r.TableCode, StringComparer.Ordinal).ThenBy(r => r.SheetCode, StringComparer.Ordinal).ThenBy(r => r.SheetCopyKey).Select(r => new TableDiscussionSummaryItemDto(
                 r.TableCode, r.Total, r.Unread, r.LastAt, r.LastMessageId, r.MentionedMe, r.Revision,
-                r.SheetCopyKey == 0 ? null : r.SheetCopyKey, SummaryKey(r.TableCode, r.SheetCopyKey)))],
+                r.SheetCopyKey == 0 ? null : r.SheetCopyKey,
+                SummaryKey(r.SheetCode is null ? r.TableCode : r.TableCode + "@" + r.SheetCode, r.SheetCopyKey),
+                r.SheetCode))],
             canWrite);
     }
 
@@ -114,10 +141,10 @@ public sealed class TableDiscussionQueries(
     /// </summary>
     public async Task<(TableDiscussionPageDto? Page, string ETag)> ListMessagesAsync(
         long documentId, string tableCode, long? before, long? after, int? limit, int? periodKey,
-        string? ifNoneMatch, long? sheetCopyId, CancellationToken ct)
+        string? ifNoneMatch, long? sheetCopyId, string? sheetCode, CancellationToken ct)
     {
         var chat = await TableDiscussionAccess
-            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, ct).ConfigureAwait(false);
+            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, sheetCode, ct).ConfigureAwait(false);
 
         if ((before is not null && after is not null)
             || (before is < 0) || (after is < 0)
@@ -126,8 +153,8 @@ public sealed class TableDiscussionQueries(
             throw TableDiscussionAccess.BodyInvalid("Недійсні межі сторінки чату.");
         }
 
-        var state = await store.GetStateAsync(documentId, tableCode, chat.SheetCopyKey, ct).ConfigureAwait(false);
-        var lastRead = await store.GetLastReadAsync(chat.UserId, documentId, tableCode, chat.SheetCopyKey, ct).ConfigureAwait(false);
+        var state = await store.GetStateAsync(documentId, chat.Key, chat.SheetCopyKey, ct).ConfigureAwait(false);
+        var lastRead = await store.GetLastReadAsync(chat.UserId, documentId, chat.Key, chat.SheetCopyKey, ct).ConfigureAwait(false);
         var canWrite = await TableDiscussionAccess.CanDiscussAsync(access, chat.Profile, documentId, ct).ConfigureAwait(false);
         var canModerate = await TableDiscussionAccess.CanModerateAsync(access, chat.Profile, documentId, ct).ConfigureAwait(false);
 
@@ -141,7 +168,7 @@ public sealed class TableDiscussionQueries(
         var size = TableDiscussionRules.PageSize(limit);
         var etag = string.Create(
             CultureInfo.InvariantCulture,
-            $"\"tc-{state.Revision}-{lastRead}-{(canWrite ? 'w' : '-')}{(canModerate ? 'm' : '-')}-{before}-{after}-{size}-{periodKey}-{chat.SheetCopyKey}\"");
+            $"\"tc-{state.Revision}-{lastRead}-{(canWrite ? 'w' : '-')}{(canModerate ? 'm' : '-')}-{before}-{after}-{size}-{periodKey}-{chat.SheetCopyKey}-{chat.Key.StateCode}\"");
 
         if (IsNotModified(ifNoneMatch, etag))
         {
@@ -149,7 +176,7 @@ public sealed class TableDiscussionQueries(
         }
 
         var rows = await store
-            .ListAsync(documentId, tableCode, chat.SheetCopyKey, before, after, periodKey, chat.AllowedPeriods,
+            .ListAsync(documentId, chat.Key, chat.SheetCopyKey, before, after, periodKey, chat.AllowedPeriods,
                 after is null ? size + 1 : size, ct)
             .ConfigureAwait(false);
 
@@ -168,10 +195,10 @@ public sealed class TableDiscussionQueries(
 
     /// <summary>Кандидати у згадки: лише користувачі, які бачать таблицю (в періоді, якщо заданий).</summary>
     public async Task<IReadOnlyList<TableDiscussionMentionCandidateDto>> MentionCandidatesAsync(
-        long documentId, string tableCode, string? q, int? periodKey, long? sheetCopyId, CancellationToken ct)
+        long documentId, string tableCode, string? q, int? periodKey, long? sheetCopyId, string? sheetCode, CancellationToken ct)
     {
         var chat = await TableDiscussionAccess
-            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, ct).ConfigureAwait(false);
+            .ResolveAsync(access, currentUser, store, sheetCopies, documentId, tableCode, sheetCopyId, sheetCode, ct).ConfigureAwait(false);
         await DocumentVisibility
             .RequireVisibleAsync(access, chat.Profile, documentId, "Document.Discuss", ct).ConfigureAwait(false);
 
@@ -207,7 +234,7 @@ public sealed class TableDiscussionQueries(
                 }
 
                 if (await TableDiscussionAccess
-                        .CanSeeAsync(access, candidate.Id, documentId, tableCode, period, ct).ConfigureAwait(false))
+                        .CanSeeAsync(access, candidate.Id, documentId, tableCode, chat.SheetCode, period, ct).ConfigureAwait(false))
                 {
                     result.Add(new TableDiscussionMentionCandidateDto(candidate.Id, candidate.DisplayName));
                 }
@@ -254,14 +281,17 @@ public sealed class TableDiscussionQueries(
             }
 
             var period = new PeriodKey(row.PeriodKey);
-            if (scope is null || !period.IsValid || !scope.CanReadTableCodeIn(row.TableCode, period))
+            // ✎ Порція 6: аркуш — з повідомлення; без нього (до міграції) — лише однозначний код, а неоднозначний закрито.
+            var sheets = scope?.SheetCodesOfTableCode(row.TableCode) ?? [];
+            var sheet = sheets.Count > 1 ? row.SheetCode : sheets.Count == 1 ? sheets[0] : null;
+            if (scope is null || sheet is null || !period.IsValid || !scope.CanReadTableCodeIn(row.TableCode, sheet, period))
             {
                 continue;
             }
 
             items.Add(new TableDiscussionMentionTaskDto(
                 row.MessageId, row.DocumentId, row.TableCode, row.PeriodKey, row.AuthorUserId, row.AuthorName,
-                Snippet(row.Body), Utc(row.CreatedAt), row.SheetCopyKey == 0 ? null : row.SheetCopyKey));
+                Snippet(row.Body), Utc(row.CreatedAt), row.SheetCopyKey == 0 ? null : row.SheetCopyKey, sheet));
         }
 
         return new TableDiscussionMentionTasksDto(items);

@@ -104,6 +104,7 @@ public sealed class ExcelImporterPermitGroupPreviewTests
         _user.UserId.Returns(9);
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p1", UserId = 9, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Registry.View", "Document.View" /* PT-8 */ }, Grants = new Dictionary<string, GrantLevel>(),
             Denies = new HashSet<string> { "Registry:" + TypeDenied }, RoleIds = new HashSet<int>(),
@@ -190,6 +191,7 @@ public sealed class ExcelImporterPermitGroupPreviewTests
     {
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p-group-deny", UserId = 9, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Registry.View" }, Grants = new Dictionary<string, GrantLevel>(),
             Denies = new HashSet<string> { "Registry:" + Group }, RoleIds = new HashSet<int>(),

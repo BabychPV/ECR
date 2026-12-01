@@ -25,6 +25,7 @@ public sealed class PermitGroupResolverTests
 
     private static AccessProfile Profile(params string[] denies) => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "k",
         UserId = 1,
         SecurityStamp = "s",

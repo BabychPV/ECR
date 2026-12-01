@@ -11,11 +11,25 @@
        deleted; cells and styles of the pre-image rows are replaced by the pre-image; row attributes restored;
     4. doc.DocumentPeriodReopen rows created after the move are deleted; doc.CellFormulaOverride is restored like cells;
        approvals, row locks, edit assignments, permit parts/segments, discussions, source links and row windows are NOT
-       restored - Reverse REFUSES (51839) when any of them changed since the pre-image (Manifest.SideRows, review M-7);
+       restored - Reverse REFUSES (51839) when any of them changed since the pre-image (Manifest.SideRows, review M-7)
+       or differs by content from the post-move state (AC-28);
     5. pre-image calc.FormulaError re-inserted; doc.Document ProjectId / TemplateId back to the pre-image;
     6. checks against dbo.Manifest of the pre-image (cells, cell checksum, runs, results; projectMismatch 0) - any
        difference aborts; aud.SecurityEvent DocumentMoveReversed; report;
     -> COMMIT (Apply) | ROLLBACK (Preview, always).
+  Before anything is touched (AC-27, AC-28): the latest move event of the document must be the Apply of this CorrelationId
+  (else 51842), and the current state is compared with the post-move state that Apply recorded in the pre-image database
+  (Post<doc>_*). Time of the audit rows does not matter (AC-29): whatever differs is work done after the move and would be
+  erased - Apply refuses (51840); Preview reports it (ReverseLoss, LostChanges). Per table written here:
+    doc.CellValue            input cells (IsCalculated = 0, not empty). A formula output over an input is not user work, unless
+                             an input-origin aud.CellChange of that cell was written after the move (AC-30)
+    doc.TableRow             removed / changed rows; new live rows, except template rows (RowDefId) and year-table mirrors
+                             of a key that was live after the move (both are created by opening a table or recalculating)
+    doc.TableInstance        removed / re-pointed; a new one is created by opening a table and carries user work only as rows
+    doc.CellStyle, doc.CellFormulaOverride    any difference of content
+    doc.DocumentPeriodReopen new reopens whose reason does not start with the W-5 reason (README)
+    doc.Document             ProjectId / TemplateId must be those set by the move (51842)
+    calc.* (runs, results, steps, inputs, row statuses, issues, FormulaError)   outputs: not compared, recalculated after Reverse
   aud.* rows written by the move stay (immutable journal). Land 96/100 runs superseded after the move are NOT in the
   pre-image: after Reverse recalculate Land 96/100 for 202610/202611 and compare with the baseline (README, R-4).
   ASCII only on purpose.
@@ -28,6 +42,9 @@ DECLARE @RvCorrelationId nvarchar(64) = NULL;
 DECLARE @RvUserId        int          = NULL;
 DECLARE @RvAllowLive     bit          = 0;
 DECLARE @RvApplyToken    varchar(40)  = NULL;
+DECLARE @RvAcceptLoss    bit          = 0;           -- AC-24: knowingly overwrite cell changes made after the move
+DECLARE @RvReason        nvarchar(1000) = NULL;      -- AC-24: mandatory (>= 10 chars) with @RvAcceptLoss
+DECLARE @RvExpectedLost  int          = NULL;        -- AC-31: LostChanges of the Preview; mandatory with @RvAcceptLoss
 -- END PARAMS
 
 SET NOCOUNT ON;
@@ -41,6 +58,12 @@ IF @RvMode = 'Apply' AND DB_NAME() = N'EcrLandUi' AND @RvAllowLive = 0
     THROW 51833, 'Reverse: refusing to write into the live EcrLandUi without -AllowLive.', 1;
 IF @RvDocumentId IS NULL OR @RvUserId IS NULL OR @RvCorrelationId IS NULL
     THROW 51834, 'Reverse: @RvDocumentId, @RvUserId and @RvCorrelationId are required.', 1;
+IF @RvAcceptLoss = 1 AND LEN(LTRIM(RTRIM(ISNULL(@RvReason, N'')))) < 10
+    THROW 51841, 'Reverse: -AcceptLoss needs a reason (at least 10 characters).', 1;
+-- AC-32: the same role as the move itself
+IF NOT EXISTS (SELECT 1 FROM sec.RoleAssignment ra JOIN sec.Role r ON r.Id = ra.RoleId
+               WHERE ra.UserId = @RvUserId AND r.Code = N'SystemAdministrator' AND (ra.ValidTo IS NULL OR ra.ValidTo > SYSUTCDATETIME()))
+    THROW 51817, 'Reverse: @RvUserId must hold the SystemAdministrator role.', 1;
 IF @RvPreImage IS NULL OR @RvPreImage NOT LIKE N'EcrMovePre[_]%' OR @RvPreImage LIKE N'%[^A-Za-z0-9_-]%' OR DB_ID(@RvPreImage) IS NULL
     THROW 51835, 'Reverse: pre-image database not found.', 1;
 
@@ -93,6 +116,37 @@ BEGIN
 END;
 CLOSE lk; DEALLOCATE lk;
 
+-- AC-43: the same queue refusals as Move - a recalculation running or waiting would write into the document while (or right
+-- after) Reverse puts the pre-image back. Drain with the worker running, then stop the worker (README).
+DECLARE @RvJobs nvarchar(max), @RvJobsN int, @RvDelayed nvarchar(max), @RvDelayedN int = 0;
+SELECT @RvJobsN = COUNT(*), @RvJobs = STRING_AGG(CAST(CONCAT(JobId, N' [', State, N', heartbeat ', CONVERT(nvarchar(23), HeartbeatAt, 126), N']') AS nvarchar(max)), N'; ')
+FROM itg.JobProgress WHERE State IN (N'Queued', N'Running');
+IF OBJECT_ID(N'itg.PendingDelayedJob', N'U') IS NOT NULL
+    EXEC sp_executesql N'SELECT @n = COUNT(*), @ids = STRING_AGG(CAST(JobId AS nvarchar(max)), N''; '') FROM itg.PendingDelayedJob;',
+         N'@n int OUTPUT, @ids nvarchar(max) OUTPUT', @n = @RvDelayedN OUTPUT, @ids = @RvDelayed OUTPUT;
+IF @RvJobsN > 0 OR @RvDelayedN > 0
+BEGIN
+    SET @RvMsg = LEFT(CONCAT(N'Reverse refused:', CASE WHEN @RvJobsN > 0 THEN CONCAT(N' jobsRunning (', @RvJobsN, N' queued/running job(s): ', LEFT(@RvJobs, 900), N')') END,
+                             CASE WHEN @RvDelayedN > 0 THEN CONCAT(N' pendingDelayed (', @RvDelayedN, N' delayed job(s): ', LEFT(@RvDelayed, 900), N')') END), 2000);
+    THROW 51810, @RvMsg, 1;
+END;
+
+-- AC-27: only a document that IS moved now, by the Apply of this CorrelationId, with its recorded post-move state
+DECLARE @RvPost nvarchar(300) = CONCAT(@P, N'Post', @RvDocumentId, N'_'), @RvPostEvent bigint, @RvPostProject int, @RvPostTemplate int, @RvPostCellChange bigint;
+IF OBJECT_ID(@RvPost + N'Manifest', N'U') IS NULL
+    THROW 51842, 'Reverse refused: the document was not moved with this CorrelationId (no post-move state in the pre-image database).', 1;
+SET @sql = N'SELECT @e = EventId, @p = ProjectId, @t = TemplateId, @c = CellChangeId FROM ' + @RvPost + N'Manifest;';
+EXEC sp_executesql @sql, N'@e bigint OUTPUT, @p int OUTPUT, @t int OUTPUT, @c bigint OUTPUT',
+     @e = @RvPostEvent OUTPUT, @p = @RvPostProject OUTPUT, @t = @RvPostTemplate OUTPUT, @c = @RvPostCellChange OUTPUT;
+IF NOT EXISTS (SELECT 1 FROM (
+        SELECT TOP (1) e.Id, e.EventType, e.CorrelationId FROM aud.SecurityEvent e
+        WHERE e.EventType IN (N'DocumentMovedToProject', N'DocumentMoveReversed')
+          AND TRY_CONVERT(bigint, CASE WHEN e.EventType IN (N'DocumentMovedToProject', N'DocumentMoveReversed') THEN JSON_VALUE(e.DetailsJson, '$.documentId') END) = @RvDocumentId
+        ORDER BY e.Id DESC) x
+    WHERE x.EventType = N'DocumentMovedToProject' AND x.CorrelationId = @RvCorrelationId AND x.Id = @RvPostEvent)
+   OR NOT EXISTS (SELECT 1 FROM doc.Document WHERE Id = @RvDocumentId AND ProjectId = @RvPostProject AND TemplateId = @RvPostTemplate)
+    THROW 51842, 'Reverse refused: the latest move of the document is not the Apply of this CorrelationId (not moved, already reversed or moved again).', 1;
+
 -- review M-7: rows Reverse does not restore (locks, assignments, permit parts/segments, discussions, source links, row
 -- windows, approvals) must be exactly as in the pre-image; any change since the move -> refuse (decide by hand / RESTORE)
 DECLARE @SideNow nvarchar(400) = CONCAT(
@@ -115,6 +169,124 @@ BEGIN
     THROW 51839, @RvMsg, 1;
 END;
 
+-- AC-28: the same tables by CONTENT against the post-move state (in-place changes keep the counts above)
+DECLARE @Side TABLE (Ord int IDENTITY, Src nvarchar(128), Doc nvarchar(400));
+INSERT @Side (Src, Doc) VALUES
+    (N'wf.ApprovalState', N's.DocumentId = @d'), (N'wf.ApprovalEvent', N's.DocumentId = @d'), (N'doc.EditAssignment', N's.DocumentId = @d'),
+    (N'doc.EditAssignmentRecipient', N'EXISTS (SELECT 1 FROM doc.EditAssignment a WHERE a.Id = s.AssignmentId AND a.DocumentId = @d)'),
+    (N'doc.RowLock', N's.DocumentId = @d'), (N'doc.CellPermitPart', N's.DocumentId = @d'), (N'doc.PermitSegment', N's.DocumentId = @d'),
+    (N'doc.TableDiscussion', N's.DocumentId = @d'), (N'doc.TableDiscussionMessage', N's.DocumentId = @d'),
+    (N'doc.TableDiscussionMention', N's.DocumentId = @d'), (N'doc.DocumentSheet', N's.DocumentId = @d'), (N'calc.SubmissionSnapshot', N's.DocumentId = @d');
+
+-- names and columns of the recorded post-move state; every recorded table must be compared below and vice versa
+CREATE TABLE #RvPostCols (Tbl nvarchar(128) COLLATE DATABASE_DEFAULT NOT NULL, Name nvarchar(128) COLLATE DATABASE_DEFAULT NOT NULL);
+SET @sql = N'INSERT #RvPostCols (Tbl, Name) SELECT SUBSTRING(o.name, LEN(@pfx) + 1, 128), c.name FROM ' + QUOTENAME(@RvPreImage) + N'.sys.columns c JOIN '
+         + QUOTENAME(@RvPreImage) + N'.sys.objects o ON o.object_id = c.object_id WHERE o.type = ''U'' AND LEFT(o.name, LEN(@pfx)) = @pfx;';
+DECLARE @RvPfx nvarchar(60) = CONCAT(N'Post', @RvDocumentId, N'_');
+EXEC sp_executesql @sql, N'@pfx nvarchar(60)', @pfx = @RvPfx;
+DECLARE @RvCompared TABLE (Tbl nvarchar(128) COLLATE DATABASE_DEFAULT PRIMARY KEY);
+INSERT @RvCompared SELECT REPLACE(Src, N'.', N'_') FROM @Side;
+INSERT @RvCompared VALUES (N'doc_TableInstance'), (N'doc_TableRow'), (N'doc_CellValue'), (N'doc_CellStyle'), (N'doc_CellFormulaOverride'),
+                          (N'doc_DocumentPeriodReopen'), (N'Manifest');
+IF EXISTS (SELECT Tbl FROM #RvPostCols EXCEPT SELECT Tbl FROM @RvCompared) OR EXISTS (SELECT Tbl FROM @RvCompared EXCEPT SELECT Tbl FROM #RvPostCols)
+    THROW 51842, 'Reverse refused: the recorded post-move state does not hold exactly the tables Reverse compares.', 1;
+
+DECLARE @sOrd int = 1, @sMax int = (SELECT MAX(Ord) FROM @Side), @sSrc nvarchar(128), @sDoc nvarchar(400), @sCols nvarchar(max), @sDiff int, @sAll nvarchar(1500) = N'';
+WHILE @sOrd <= @sMax
+BEGIN
+    SELECT @sSrc = Src, @sDoc = Doc FROM @Side WHERE Ord = @sOrd;
+    SELECT @sCols = STRING_AGG(CAST(N's.' + QUOTENAME(c.name) AS nvarchar(max)), N', ') WITHIN GROUP (ORDER BY c.column_id)
+    FROM sys.columns c WHERE c.object_id = OBJECT_ID(@sSrc) AND c.name IN (SELECT Name FROM #RvPostCols WHERE Tbl = REPLACE(@sSrc, N'.', N'_'));
+    SET @sql = N'SELECT @n = (SELECT COUNT(*) FROM (SELECT ' + @sCols + N' FROM ' + @sSrc + N' s WHERE ' + @sDoc + N' EXCEPT SELECT ' + @sCols + N' FROM ' + @RvPost + REPLACE(@sSrc, N'.', N'_') + N' s) a)'
+             + N' + (SELECT COUNT(*) FROM (SELECT ' + @sCols + N' FROM ' + @RvPost + REPLACE(@sSrc, N'.', N'_') + N' s EXCEPT SELECT ' + @sCols + N' FROM ' + @sSrc + N' s WHERE ' + @sDoc + N') b);';
+    EXEC sp_executesql @sql, N'@d bigint, @n int OUTPUT', @d = @RvDocumentId, @n = @sDiff OUTPUT;
+    IF @sDiff > 0 SET @sAll = CONCAT(@sAll, CASE WHEN @sAll = N'' THEN N'' ELSE N', ' END, @sSrc, N' ', @sDiff);
+    SET @sOrd += 1;
+END;
+IF @sAll <> N''
+BEGIN
+    SET @RvMsg = CONCAT(N'Reverse refused: changed in place since the move: ', @sAll, N'. Decide by hand or RESTORE (separate human word).');
+    THROW 51839, @RvMsg, 1;
+END;
+
+-- AC-24, AC-28..AC-31: what Reverse would erase = current state against the post-move state
+CREATE TABLE #RvLoss (Kind varchar(20) COLLATE DATABASE_DEFAULT NOT NULL, PeriodKey int NULL, TableRowId bigint NULL, ColumnDefId int NULL, Detail nvarchar(400) COLLATE DATABASE_DEFAULT NULL);
+DECLARE @RvNowRow nvarchar(400) = N'EXISTS (SELECT 1 FROM doc.TableRow r JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE r.PeriodKey = s.PeriodKey AND r.Id = s.TableRowId AND i.DocumentId = @d)',
+        @RvVals nvarchar(400) = N'{x}.ValueString, {x}.ValueNumeric, {x}.ValueDate, {x}.ValueBool, {x}.ValueRegistryEntryId, {x}.ValueUnitId';
+
+-- cells (a blank cell in a row added and deleted again after the move is not work)
+SET @sql = N'
+INSERT #RvLoss (Kind, PeriodKey, TableRowId, ColumnDefId)
+SELECT CASE WHEN p.TableRowId IS NULL THEN ''cellAdded'' WHEN n.TableRowId IS NULL THEN ''cellRemoved'' ELSE ''cellChanged'' END,
+       COALESCE(n.PeriodKey, p.PeriodKey), COALESCE(n.TableRowId, p.TableRowId), COALESCE(n.ColumnDefId, p.ColumnDefId)
+FROM (SELECT * FROM ' + @RvPost + N'doc_CellValue WHERE IsCalculated = 0 AND IsEmpty = 0) p
+FULL JOIN (SELECT s.* FROM doc.CellValue s WHERE s.IsCalculated = 0 AND s.IsEmpty = 0 AND ' + @RvNowRow + N') n
+       ON n.PeriodKey = p.PeriodKey AND n.TableRowId = p.TableRowId AND n.ColumnDefId = p.ColumnDefId
+WHERE (p.TableRowId IS NULL AND EXISTS (SELECT 1 FROM doc.TableRow r WHERE r.PeriodKey = n.PeriodKey AND r.Id = n.TableRowId AND r.IsDeleted = 0))
+   OR (p.TableRowId IS NOT NULL AND n.TableRowId IS NOT NULL AND NOT EXISTS (SELECT ' + REPLACE(@RvVals, N'{x}', N'p') + N' INTERSECT SELECT ' + REPLACE(@RvVals, N'{x}', N'n') + N'))
+   OR (n.TableRowId IS NULL AND NOT (EXISTS (SELECT 1 FROM doc.CellValue c WHERE c.PeriodKey = p.PeriodKey AND c.TableRowId = p.TableRowId AND c.ColumnDefId = p.ColumnDefId AND c.IsCalculated = 1)
+         AND NOT EXISTS (SELECT 1 FROM aud.CellChange a WHERE a.DocumentId = @d AND a.Id > @w AND a.PeriodKey = p.PeriodKey AND a.TableRowId = p.TableRowId
+                         AND a.ColumnDefId = p.ColumnDefId AND a.Origin NOT IN (N''Recalculation'', N''CalcError'', N''CalcErrorResolved''))));';
+EXEC sp_executesql @sql, N'@d bigint, @w bigint', @d = @RvDocumentId, @w = @RvPostCellChange;
+
+-- rows
+SET @sql = N'
+INSERT #RvLoss (Kind, PeriodKey, TableRowId, Detail)
+SELECT CASE WHEN n.Id IS NULL THEN ''rowRemoved'' ELSE ''rowChanged'' END, p.PeriodKey, p.Id, p.RowKey
+FROM ' + @RvPost + N'doc_TableRow p LEFT JOIN doc.TableRow n ON n.PeriodKey = p.PeriodKey AND n.Id = p.Id
+WHERE n.Id IS NULL OR NOT EXISTS (SELECT p.TableInstanceId, p.RowKey, p.RowDefId, p.Ordinal, p.IsDeleted, p.IsOrphaned, p.OrphanedAt
+                                  INTERSECT SELECT n.TableInstanceId, n.RowKey, n.RowDefId, n.Ordinal, n.IsDeleted, n.IsOrphaned, n.OrphanedAt);
+INSERT #RvLoss (Kind, PeriodKey, TableRowId, Detail)
+SELECT ''rowAdded'', n.PeriodKey, n.Id, n.RowKey
+FROM doc.TableRow n JOIN doc.TableInstance i ON i.PeriodKey = n.PeriodKey AND i.Id = n.TableInstanceId
+JOIN cfg.TableDef td ON td.Id = i.TableDefId JOIN cfg.SheetDef sd ON sd.Id = td.SheetDefId JOIN cfg.TemplateVersion tv ON tv.Id = sd.TemplateVersionId
+WHERE i.DocumentId = @d AND n.IsDeleted = 0 AND n.RowDefId IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ' + @RvPost + N'doc_TableRow p WHERE p.PeriodKey = n.PeriodKey AND p.Id = n.Id)
+  AND NOT ((td.LayoutKind = 0 OR tv.Layout = 1) AND i.SheetCopyId IS NULL
+           AND EXISTS (SELECT 1 FROM ' + @RvPost + N'doc_TableRow p JOIN ' + @RvPost + N'doc_TableInstance pi ON pi.PeriodKey = p.PeriodKey AND pi.Id = p.TableInstanceId
+                       WHERE pi.TableDefId = i.TableDefId AND pi.SheetCopyId IS NULL AND p.PeriodKey / 100 = n.PeriodKey / 100 AND p.RowKey = n.RowKey AND p.IsDeleted = 0));
+INSERT #RvLoss (Kind, PeriodKey, Detail)
+SELECT CASE WHEN n.Id IS NULL THEN ''instanceRemoved'' ELSE ''instanceChanged'' END, p.PeriodKey, CONCAT(N''table '', p.TableDefId)
+FROM ' + @RvPost + N'doc_TableInstance p LEFT JOIN doc.TableInstance n ON n.PeriodKey = p.PeriodKey AND n.Id = p.Id
+WHERE n.Id IS NULL OR NOT EXISTS (SELECT p.DocumentId, p.TableDefId, p.SheetCopyId INTERSECT SELECT n.DocumentId, n.TableDefId, n.SheetCopyId);';
+EXEC sp_executesql @sql, N'@d bigint', @d = @RvDocumentId;
+
+-- cell styles and manual values instead of a formula
+SET @sql = N'
+INSERT #RvLoss (Kind, PeriodKey, TableRowId, ColumnDefId)
+SELECT ''style'', COALESCE(n.PeriodKey, p.PeriodKey), COALESCE(n.TableRowId, p.TableRowId), COALESCE(n.ColumnDefId, p.ColumnDefId)
+FROM ' + @RvPost + N'doc_CellStyle p FULL JOIN (SELECT s.* FROM doc.CellStyle s WHERE ' + @RvNowRow + N') n
+  ON n.PeriodKey = p.PeriodKey AND n.TableRowId = p.TableRowId AND n.ColumnDefId = p.ColumnDefId
+WHERE p.TableRowId IS NULL OR n.TableRowId IS NULL
+   OR NOT EXISTS (SELECT p.BackgroundHex, p.ForegroundHex, p.IsBold INTERSECT SELECT n.BackgroundHex, n.ForegroundHex, n.IsBold);
+INSERT #RvLoss (Kind, PeriodKey, TableRowId, ColumnDefId)
+SELECT ''formulaOverride'', COALESCE(n.PeriodKey, p.PeriodKey), COALESCE(n.TableRowId, p.TableRowId), COALESCE(n.ColumnDefId, p.ColumnDefId)
+FROM ' + @RvPost + N'doc_CellFormulaOverride p
+FULL JOIN (SELECT o.* FROM doc.CellFormulaOverride o JOIN doc.TableInstance i ON i.PeriodKey = o.PeriodKey AND i.Id = o.TableInstanceId WHERE i.DocumentId = @d) n
+  ON n.PeriodKey = p.PeriodKey AND n.TableRowId = p.TableRowId AND n.ColumnDefId = p.ColumnDefId
+WHERE p.TableRowId IS NULL OR n.TableRowId IS NULL
+   OR NOT EXISTS (SELECT p.TableInstanceId, p.Reason, p.SetByUserId, p.SetAt INTERSECT SELECT n.TableInstanceId, n.Reason, n.SetByUserId, n.SetAt);
+INSERT #RvLoss (Kind, PeriodKey, Detail)
+SELECT ''reopen'', n.PeriodKey, LEFT(n.Reason, 400) FROM doc.DocumentPeriodReopen n
+WHERE n.DocumentId = @d AND n.Reason NOT LIKE N''b14 move: recalc%'' AND NOT EXISTS (SELECT 1 FROM ' + @RvPost + N'doc_DocumentPeriodReopen p WHERE p.Id = n.Id);';
+EXEC sp_executesql @sql, N'@d bigint', @d = @RvDocumentId;
+
+DECLARE @RvLost int = (SELECT COUNT(*) FROM #RvLoss), @RvLostKinds nvarchar(400), @RvLostFirst nvarchar(1000);
+SELECT @RvLostKinds = STRING_AGG(CONCAT(x.Kind, N' ', x.N), N', ') WITHIN GROUP (ORDER BY x.Kind) FROM (SELECT Kind, COUNT(*) AS N FROM #RvLoss GROUP BY Kind) x;
+IF @RvMode = 'Apply' AND @RvLost > 0 AND @RvAcceptLoss = 0
+BEGIN
+    SELECT @RvLostFirst = STRING_AGG(CONCAT(x.Kind, N' ', x.PeriodKey, N'/', x.TableRowId, N'/', x.ColumnDefId, N' ', LEFT(x.Detail, 60)), N'; ')
+    FROM (SELECT TOP (5) * FROM #RvLoss ORDER BY Kind, PeriodKey, TableRowId, ColumnDefId) x;
+    SET @RvMsg = CONCAT(N'Reverse refused: ', @RvLost, N' change(s) made after the move would be erased (', @RvLostKinds, N'): ', @RvLostFirst,
+                        N'. Review them in -ReversePreview (ReverseLoss), or pass -AcceptLoss -ExpectedLostChanges ', @RvLost, N' -Reason.');
+    THROW 51840, @RvMsg, 1;
+END;
+IF @RvMode = 'Apply' AND @RvAcceptLoss = 1 AND ISNULL(@RvExpectedLost, -1) <> @RvLost
+BEGIN
+    SET @RvMsg = CONCAT(N'Reverse refused: ', @RvLost, N' change(s) would be erased (', @RvLostKinds, N'), -ExpectedLostChanges is ',
+                        ISNULL(CONVERT(nvarchar(20), @RvExpectedLost), N'not given'), N' - run -ReversePreview again.');
+    THROW 51843, @RvMsg, 1;
+END;
 -- 1. formula errors of the document (re-inserted from the pre-image in step 5)
 DELETE FROM calc.FormulaError WHERE DocumentId = @RvDocumentId;
 
@@ -123,6 +295,7 @@ DECLARE @Post TABLE (Id bigint PRIMARY KEY);
 INSERT @Post SELECT r.Id FROM calc.CalculationRun r WHERE r.DocumentId = @RvDocumentId AND NOT EXISTS (SELECT 1 FROM #RvRun x WHERE x.Id = r.Id);
 DELETE FROM calc.CalculationStep WHERE CalculationRunId IN (SELECT Id FROM @Post);
 DELETE FROM calc.CalculationInput WHERE CalculationRunId IN (SELECT Id FROM @Post);
+DELETE FROM calc.CalculationRowStatus WHERE CalculationRunId IN (SELECT Id FROM @Post);
 DELETE FROM calc.CalculationIssue WHERE CalculationRunId IN (SELECT Id FROM @Post);
 DELETE FROM calc.CalculationResult WHERE CalculationRunId IN (SELECT Id FROM @Post);
 DELETE FROM calc.CalculationRun WHERE Id IN (SELECT Id FROM @Post);
@@ -138,6 +311,7 @@ INSERT @Plan (Tgt, Pre, KeyJoin, HasIdentity) VALUES
     (N'calc.CalculationResult', N'calc_CalculationResult', N't.PeriodKey = p.PeriodKey AND t.Id = p.Id', 0),
     (N'calc.CalculationStep',   N'calc_CalculationStep',   N't.PeriodKey = p.PeriodKey AND t.Id = p.Id', 0),
     (N'calc.CalculationInput',  N'calc_CalculationInput',  N't.PeriodKey = p.PeriodKey AND t.Id = p.Id', 0),
+    (N'calc.CalculationRowStatus', N'calc_CalculationRowStatus', N't.CalculationRunId = p.CalculationRunId AND t.TableInstanceId = p.TableInstanceId AND t.RowKey = p.RowKey AND t.MethodologyId = p.MethodologyId', 0),
     (N'calc.CalculationIssue',  N'calc_CalculationIssue',  N't.Id = p.Id', 1);
 
 DECLARE @ord int = 1, @max int, @tgt nvarchar(128), @pre nvarchar(128), @key nvarchar(400), @ident bit, @cols nvarchar(max);
@@ -220,12 +394,15 @@ FROM doc.CellValue cv JOIN doc.TableRow r ON r.PeriodKey = cv.PeriodKey AND r.Id
 JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.DocumentId = @RvDocumentId;
 SELECT @Runs = COUNT(*) FROM calc.CalculationRun WHERE DocumentId = @RvDocumentId;
 SELECT @Results = COUNT(*) FROM calc.CalculationResult x JOIN calc.CalculationRun r ON r.Id = x.CalculationRunId WHERE r.DocumentId = @RvDocumentId;
+DECLARE @RvStatuses int, @RvStatusesNow int = (SELECT COUNT(*) FROM calc.CalculationRowStatus x JOIN calc.CalculationRun r ON r.Id = x.CalculationRunId WHERE r.DocumentId = @RvDocumentId);
+SET @sql = N'SELECT @n = RowStatuses FROM ' + @P + N'Manifest WHERE DocumentId = @d;';
+EXEC sp_executesql @sql, N'@d bigint, @n int OUTPUT', @d = @RvDocumentId, @n = @RvStatuses OUTPUT;
 SELECT @Mismatch = COUNT(*) FROM calc.CalculationRun r JOIN doc.Document d ON d.Id = r.DocumentId WHERE r.ProjectId <> d.ProjectId;
 
-IF @Cells <> @RvCells OR @Sum <> @RvSum OR @Runs <> @RvRuns OR @Results <> @RvResults OR @Mismatch <> 0
+IF @Cells <> @RvCells OR @Sum <> @RvSum OR @Runs <> @RvRuns OR @Results <> @RvResults OR @RvStatusesNow <> ISNULL(@RvStatuses, -1) OR @Mismatch <> 0
 BEGIN
     SET @RvMsg = CONCAT(N'Reverse: state differs from the pre-image (cells ', @Cells, N'/', @RvCells, N', checksum ', @Sum, N'/', @RvSum,
-                        N', runs ', @Runs, N'/', @RvRuns, N', results ', @Results, N'/', @RvResults, N', projectMismatch ', @Mismatch, N'); nothing changed.');
+                        N', runs ', @Runs, N'/', @RvRuns, N', results ', @Results, N'/', @RvResults, N', rowStatuses ', @RvStatusesNow, N'/', @RvStatuses, N', projectMismatch ', @Mismatch, N'); nothing changed.');
     THROW 51838, @RvMsg, 1;
 END;
 
@@ -233,12 +410,19 @@ INSERT aud.SecurityEvent (ChangedAt, EventType, TargetUserId, TargetRoleId, Deta
 SELECT CONVERT(datetime2(3), SYSUTCDATETIME()), N'DocumentMoveReversed', NULL, NULL,
        (SELECT documentId = @RvDocumentId, toProjectId = @RvProject, preImage = @RvPreImage, deletedRuns = @RvDeletedRuns,
                restoredRuns = @RvRestoredRuns, deletedInstances = @RvDeletedInstances, deletedRows = @RvDeletedRows,
-               deletedReopens = @RvDeletedReopens, correlationId = @RvCorrelationId FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+               deletedReopens = @RvDeletedReopens, correlationId = @RvCorrelationId,
+               acceptLoss = @RvAcceptLoss, acceptLossReason = CASE WHEN @RvAcceptLoss = 1 THEN @RvReason END,
+               lostChanges = @RvLost, lostKinds = @RvLostKinds
+               FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
        @RvUserId, @RvCorrelationId;
+
+SELECT TOP (500) ReverseLoss = Kind, PeriodKey, TableRowId, ColumnDefId, Detail FROM #RvLoss ORDER BY Kind, PeriodKey, TableRowId, ColumnDefId;
 
 SELECT ReverseReport = @RvMode, DocumentId = @RvDocumentId, ProjectId = @RvProject, TemplateId = @RvTemplate,
        DeletedRuns = @RvDeletedRuns, RestoredRuns = @RvRestoredRuns, DeletedInstances = @RvDeletedInstances, DeletedRows = @RvDeletedRows,
        DeletedReopens = @RvDeletedReopens, ApprovalsSinceMove = @RvApprovals, Cells = @Cells, CellChecksum = @Sum, Runs = @Runs,
-       Results = @Results, ProjectMismatch = @Mismatch;
+       Results = @Results, ProjectMismatch = @Mismatch, LostChanges = @RvLost, LostKinds = @RvLostKinds,
+       Verdict = CASE WHEN @RvLost = 0 THEN N'no user work after the move' WHEN @RvMode = 'Apply' THEN N'user work erased (accepted)'
+                      ELSE N'Apply REFUSES (51840) without -AcceptLoss -ExpectedLostChanges -Reason' END;
 
 IF @RvMode = 'Apply' COMMIT; ELSE ROLLBACK;

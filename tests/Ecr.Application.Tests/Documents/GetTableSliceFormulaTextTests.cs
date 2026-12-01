@@ -78,6 +78,7 @@ public sealed class GetTableSliceFormulaTextTests
 
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p", UserId = 9, SecurityStamp = "s",
         Permissions = new HashSet<string>(StringComparer.Ordinal) { "Document.View" },
         Grants = new Dictionary<string, GrantLevel>(),

@@ -107,10 +107,19 @@ public sealed record EditAssignmentDto(
 
 /// <summary>Перелік передач документа для менеджера.</summary>
 /// <param name="OwnerDisplayName">Автор документа.</param>
-/// <param name="CanManage">Викликач може керувати (завжди <c>true</c> для 200).</param>
+/// <param name="CanManage">
+/// Викликач видає й знімає передачі. ✎ P-1129-ACCESS: у режимі власника — лише власник; погоджувач отримує 200 із <c>false</c>.
+/// </param>
 /// <param name="Assignments">Передачі (без аркушів, схованих від викликача).</param>
+/// <param name="CanReview">
+/// ✎ P-1129-ACCESS: викликач погоджує й повертає надіслане (власник або суперкористувач); власну роботу — ні (сервер 403).
+/// </param>
+/// <param name="CanTransferOwner">
+/// ✎ P-1129-ACCESS: викликач може передати власність — власник, а в режимі власника ще й <c>Document.ViewAll</c> ∧ Manage.
+/// </param>
 public sealed record EditAssignmentListDto(
-    string OwnerDisplayName, bool CanManage, IReadOnlyList<EditAssignmentDto> Assignments);
+    string OwnerDisplayName, bool CanManage, IReadOnlyList<EditAssignmentDto> Assignments, bool CanReview = false,
+    bool CanTransferOwner = false);
 
 /// <summary>Тіло створення/зміни передачі (upsert за зрізом).</summary>
 /// <param name="Slice">Зріз.</param>
@@ -201,6 +210,8 @@ public sealed record EditAssignmentCandidateDto(int UserId, string DisplayName);
 /// <param name="FilledCount">Скільки заповнили.</param>
 /// <param name="StatusChangedAt">Коли змінився стан.</param>
 /// <param name="Version">Версія для <c>baseVersion</c>.</param>
+/// <param name="ExpiresAt">✎ P-1129-ACCESS (AC-12): строк дії (UTC); <c>null</c> — безстроково.</param>
+/// <param name="IsOverdue">✎ Строк минув, а роботу не надіслано (режим власника): передача вже не відкриває документ.</param>
 public sealed record MyEditAssignmentDto(
     long AssignmentId,
     long DocumentId,
@@ -213,14 +224,23 @@ public sealed record MyEditAssignmentDto(
     int RecipientCount,
     int FilledCount,
     DateTime? StatusChangedAt,
-    string Version);
+    string Version,
+    DateTime? ExpiresAt = null,
+    bool IsOverdue = false);
 
 /// <summary>Відповідь «Мої задачі» за передачами.</summary>
 /// <param name="AssignedToMe">Виконати: <c>Assigned</c> і <c>Returned</c>.</param>
-/// <param name="AwaitingMyValidation">Усі виконавці заповнили — чекає валідації мною.</param>
+/// <param name="AwaitingMyValidation">
+/// Усі виконавці заповнили — чекає валідації мною (✎ P-1129-ACCESS: суперкористувачеві — у будь-якому документі).
+/// </param>
+/// <param name="SentByMe">
+/// ✎ P-1129-ACCESS (AC-9): надіслане мною власникові й ще не погоджене — можна відкликати (<c>…/recall</c>). Не задача:
+/// у лічильник «Мої задачі» не входить.
+/// </param>
 public sealed record MyEditAssignmentsDto(
     IReadOnlyList<MyEditAssignmentDto> AssignedToMe,
-    IReadOnlyList<MyEditAssignmentDto> AwaitingMyValidation);
+    IReadOnlyList<MyEditAssignmentDto> AwaitingMyValidation,
+    IReadOnlyList<MyEditAssignmentDto>? SentByMe = null);
 
 /// <summary>Версія передачі: <c>baseVersion</c> клієнта звіряється з нею.</summary>
 /// <remarks>

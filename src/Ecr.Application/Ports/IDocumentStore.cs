@@ -168,6 +168,38 @@ namespace Ecr.Application.Ports;
 /// проєкті «рік · об'єкт» документи різних шаблонів. <c>null</c> — документ без шаблону (до ремонту 99-epilogue).
 /// Метадані шаблону не секрет — звуження читача не знімає.
 /// </param>
+/// <param name="DocumentAccessMode">
+/// ✎ P-1129-ACCESS (порція 4): режим доступу проєкту документа (<c>Legacy</c> | <c>OwnerScoped</c>) — рядком, як
+/// <paramref name="PeriodKind"/>. Лише картка (<c>GET /documents/{id}</c>); перелік — <c>null</c>.
+/// </param>
+/// <param name="MyAccess">
+/// ✎ P-1129-ACCESS: за що читач бачить документ — <c>Owner</c>, <c>ViewAll</c>, <c>Participant</c> (передачі) або <c>Role</c>
+/// (Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка.
+/// </param>
+/// <param name="CanReviewEditAccess">
+/// ✎ P-1129-ACCESS: погоджувати й повертати надіслане за передачами — рішення СЕРВЕРА (власник або суперкористувач; та
+/// сама функція, що в <c>validate</c>/<c>return</c>). Лише картка.
+/// </param>
+/// <param name="CanApproveSheets">
+/// ✎ P-1129-ACCESS: режим власника — чи затверджує й повертає аркуші цей читач (власник або суперкористувач погодження);
+/// Legacy — <c>null</c>: рішення за маршрутом і рівнем, як доти. Лише картка.
+/// </param>
+/// <param name="CanDelete">
+/// ✎ P-1129-ACCESS: чи показувати «Видалити» — рішення СЕРВЕРА за правом (власник з <c>Document.Create</c> чи носій
+/// <c>Document.Delete</c>); стан документа перевіряє сама дія. Лише картка.
+/// </param>
+/// <param name="AdministersAll">
+/// ✎ P-1130-ADMIN-ALL (AC-44, AC-45): читач — адміністратор документів, якого тут не обмежують ні власник, ні закритий період,
+/// ні заборона; клієнт показує йому всі дії. Симуляція — <c>false</c>. Лише картка.
+/// </param>
+/// <param name="ActsAsDeputy">
+/// ✎ P-1201-DEPUTY: читач — заступник власника в цьому проєкті (режим власника): заповнює й подає аркуші замість власника.
+/// Рішення СЕРВЕРА; симуляція, архівний проєкт і Legacy — <c>false</c>. Лише картка.
+/// </param>
+/// <param name="CanReopenSheets">
+/// ✎ P-1201-DEPUTY: режим власника — чи повертає цей читач подані й затверджені аркуші в роботу (власник або погоджувач із
+/// <c>Document.Reopen</c> у ЦЬОМУ проєкті: право з ролі з областю <c>/me</c> не показує); Legacy — <c>null</c>. Лише картка.
+/// </param>
 public sealed record DocumentSummary(
     long Id,
     int ProjectId,
@@ -203,7 +235,15 @@ public sealed record DocumentSummary(
     bool? CanLockRows = null,
     string? ProjectStatus = null,
     IReadOnlyList<int>? SourceChangedPeriods = null,
-    string? TemplateCode = null);
+    string? TemplateCode = null,
+    string? DocumentAccessMode = null,
+    string? MyAccess = null,
+    bool? CanReviewEditAccess = null,
+    bool? CanApproveSheets = null,
+    bool? CanDelete = null,
+    bool? AdministersAll = null,
+    bool? ActsAsDeputy = null,
+    bool? CanReopenSheets = null);
 
 /// <summary>
 /// ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа
@@ -347,6 +387,11 @@ public sealed record DocumentSheetState(
 /// <paramref name="State"/> і <paramref name="PartlySubmitted"/> не задається. Такий документ у жоден із п'яти станів
 /// (<paramref name="State"/>, <paramref name="PartlySubmitted"/>) не потрапляє — те саме правило, що в смузі лічильників.
 /// </param>
+/// <param name="OwnedProjectIds">
+/// ✎ P-1129-ACCESS (3a): проєкти режиму власника, де читач бачить лише ВЛАСНІ документи — у межі видимості вони входять
+/// парою «проєкт з переліку ∧ <c>CreatedByUserId</c> = <paramref name="ReaderUserId"/>» (без читача — нічого). <c>null</c>
+/// чи порожньо — запит рівно попередній (Legacy).
+/// </param>
 public readonly record struct DocumentListFilter(
     DocumentStatus? State, int? MineUserId, bool? HasLateEdits = null,
     IReadOnlyCollection<(int ProjectId, int Id)>? HiddenSheetDefIds = null,
@@ -366,7 +411,8 @@ public readonly record struct DocumentListFilter(
     bool? HasReopenedMonths = null,
     DateTime? AsOfUtc = null,
     string? TemplateCode = null,
-    bool NoApproval = false);
+    bool NoApproval = false,
+    IReadOnlyCollection<int>? OwnedProjectIds = null);
 
 /// <summary>Напрямок сортування переліку документів за версією шаблону.</summary>
 public enum DocumentVersionSort
@@ -711,6 +757,16 @@ public interface IDocumentStore
     public Task<long?> FindDocumentBlockingSingleTemplateAsync(int projectId, int templateId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ P-1129-ACCESS (3b, AC-7): ліміт документів шаблону на проєкт (<c>MaxDocumentsPerProject</c>; без нього — булеве
+    /// B151 = 1) досягнуто — ліміт і наявні документи (не більше ліміту); <c>null</c> — ліміту немає або він не досягнутий.
+    /// </summary>
+    /// <remarks>Лише в транзакції, після блоку рядка проєкту (<see cref="LockProjectTemplateVersionAsync"/>).</remarks>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="templateId">Шаблон документа, що створюється.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<TemplateLimitBlock?> FindTemplateLimitBlockAsync(int projectId, int templateId, CancellationToken ct);
+
+    /// <summary>
     /// Версія шаблону ПРОЄКТУ, прочитана ПІД блоком його рядка до кінця транзакції; <c>null</c> —
     /// проєкту немає.
     /// </summary>
@@ -757,3 +813,8 @@ public interface IDocumentStore
 /// <summary>Період, за який показувати стан аркушів; <c>null</c> — не показувати.</summary>
 /// <param name="Value">Ключ періоду.</param>
 public readonly record struct PeriodKeyFilter(int? Value);
+
+/// <summary>✎ P-1129-ACCESS (3b, AC-7): ліміт документів шаблону на проєкт досягнуто.</summary>
+/// <param name="Limit">Ліміт (<c>MaxDocumentsPerProject</c>, або 1 за булевим B151).</param>
+/// <param name="ExistingDocumentIds">Наявні документи шаблону в проєкті (не більше ліміту, за зростанням Id).</param>
+public sealed record TemplateLimitBlock(int Limit, IReadOnlyList<long> ExistingDocumentIds);

@@ -168,7 +168,7 @@ public sealed class ValidateDocumentHandler(
                 var tablesById = snapshot.Sheets.SelectMany(s => s.Tables).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
                 var versionTables = byVersion.Select(i => tablesById.GetValueOrDefault(i.TableDefId)).OfType<TableDef>().Distinct().ToList();
                 var plans = await requiredInputs
-                    .PlanManyAsync(documentId, periodKey.Value, byVersion.Key, versionTables, ct)
+                    .PlanManyAsync(documentId, periodKey.Value, byVersion.Key, versionTables, ct, snapshot)
                     .ConfigureAwait(false);
                 foreach (var instance in byVersion)
                 {

@@ -33,7 +33,7 @@ public sealed class RuleCoverageHandler(
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IColumnPathMapper? columnMapper = null,
-    IRowActivityFilterSource? rowActivity = null)
+    IRowExclusion? rowExclusion = null)
 {
     /// <summary>Право — як у симуляції: перегляд, не публікація.</summary>
     public const string Permission = "Calculation.View";
@@ -106,9 +106,27 @@ public sealed class RuleCoverageHandler(
         var projects = ListDocumentsHandler.ReadableProjects(profile);
         // ⛔ D-425: фільтр активності рядків — той самий, що в прогоні (`MethodologyResolver`): рядок, який прогін
         // не рахує, не повинен виглядати «непокритим» тут. Відсіяне лишається у лічильнику `ExcludedRows`.
-        var activity = rowActivity is null || tables.Count == 0
-            ? null
-            : await rowActivity.ResolveForVersionAsync(methodologyVersionId, tables, ct).ConfigureAwait(false);
+        // ✎ R3 F1: правило — ЛИШЕ через провайдер (IRowExclusion); матриця покриття — про правила відбору (MatchJson), тобто
+        // legacy-версію: її правило — прапорець D-425, як і доти.
+        Dictionary<int, RowExclusionRule>? activity = null;
+        if (rowExclusion is not null)
+        {
+            activity = [];
+
+            // ✎ R3 F2 (AC-10): версія шаблону таблиці — щоб правило несло дефолти статусу (B175), як у зрізі розрахунку.
+            IReadOnlyDictionary<int, int> templateVersions = columnMapper is null || tables.Count == 0
+                ? new Dictionary<int, int>()
+                : await columnMapper.GetTemplateVersionsOfTablesAsync(tables, ct).ConfigureAwait(false);
+            foreach (var table in tables)
+            {
+                var resolved = await rowExclusion
+                    .ForVersionsAsync(
+                        templateVersions.GetValueOrDefault(table), table,
+                        [new RowExclusionVersion(methodologyVersionId, Engine: Domain.Enums.MethodologyEngine.Formulas)], ct)
+                    .ConfigureAwait(false);
+                activity[table] = resolved[methodologyVersionId];
+            }
+        }
 
         IReadOnlyList<RuleCoverageCombination> read = [];
         long excludedRows = 0;
@@ -152,10 +170,10 @@ public sealed class RuleCoverageHandler(
         IReadOnlyCollection<int> projects,
         int from,
         int to,
-        RowActivityFilterResolution? activity,
+        Dictionary<int, RowExclusionRule>? activity,
         CancellationToken ct)
     {
-        var filtered = activity is null ? [] : tables.Where(t => activity.ColumnsOf(t).Count > 0).ToList();
+        var filtered = activity is null ? [] : tables.Where(t => activity[t].HasActivity).ToList();
         if (filtered.Count == 0)
         {
             return (await ReadLocalizedAsync(tables, columns, projects, from, to, ct).ConfigureAwait(false), 0);
@@ -183,7 +201,8 @@ public sealed class RuleCoverageHandler(
         long excluded = 0;
         foreach (var table in filtered)
         {
-            var statusColumns = activity!.ColumnsOf(table);
+            var rule = activity![table];
+            var statusColumns = rule.ColumnIds;
             var local = columns;
             if (columnMapper is not null && columns.Count > 0)
             {
@@ -195,9 +214,15 @@ public sealed class RuleCoverageHandler(
                 }
             }
 
-            var part = await reader
-                .ReadAsync([table], [.. local, .. statusColumns], projects, from, to, MaxCombinations, ct)
-                .ConfigureAwait(false);
+            // ✎ R3 F2 (AC-10): правило з дефолтами — комбінації несуть «запис є» статусу і ключ рядка з власним дефолтом.
+            var withDefaults = rule.HasDefaults;
+            var part = withDefaults
+                ? await reader
+                    .ReadAsync([table], [.. local, .. statusColumns], projects, from, to, MaxCombinations, local.Count, rule.DefaultedRowKeys, ct)
+                    .ConfigureAwait(false)
+                : await reader
+                    .ReadAsync([table], [.. local, .. statusColumns], projects, from, to, MaxCombinations, ct)
+                    .ConfigureAwait(false);
 
             foreach (var combination in part)
             {
@@ -206,7 +231,13 @@ public sealed class RuleCoverageHandler(
                     .Select(v => v is null ? null : MethodologyRuleMatcher.Text(v))
                     .ToList();
 
-                if (!RowActivityFilterSpec.Admits(statuses, activity.ActiveEntryIdText!))
+                var statusOf = statusColumns.Select((column, index) => (column, index)).ToDictionary(p => p.column, p => statuses[p.index]);
+                var storedOf = statusColumns.Select((column, index) => (column, index))
+                    .ToDictionary(p => p.column, p => combination.Stored is { } s && p.index < s.Count && s[p.index]);
+                var outcome = withDefaults && combination.Stored is not null
+                    ? rule.Classify(column => statusOf.GetValueOrDefault(column), combination.RowKey ?? string.Empty, column => storedOf.GetValueOrDefault(column))
+                    : rule.Classify(column => statusOf.GetValueOrDefault(column));
+                if (RowExclusionRule.IsExcluded(outcome))
                 {
                     excluded += combination.Rows;
                     continue;

@@ -122,6 +122,16 @@ export const IssuesPanel = memo(function IssuesPanel({
         </div>
       )}
 
+      {/* ✎ integ-issues-freshness AC-0/AC-3: проблеми розрахунку — з останнього прогону; поки він іде або застарів, перелік
+          позначений, а не мовчки старий. */}
+      {(issues.calcState ?? null) !== null && (
+        <div className="ecr-issues-note" role="status" aria-live="polite" data-issues-calc-state={issues.calcState}>
+          <Text size="xs" c="dimmed">
+            {issues.calcState === 'pending' ? t('inspector.issues.calcPending') : t('inspector.issues.calcStale')}
+          </Text>
+        </div>
+      )}
+
       {!issues.checked && (
         <div className="ecr-issues-note" data-issues-not-checked="">
           <Text size="xs" c="dimmed">

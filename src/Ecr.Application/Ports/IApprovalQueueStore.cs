@@ -43,6 +43,31 @@ public interface IApprovalQueueStore
         IReadOnlyCollection<long> participatedDocumentIds, CancellationToken ct);
 
     /// <summary>
+    /// ✎ P-1129-ACCESS (3a, AC-12): те саме плюс ВЛАСНІ документи викликача в проєктах режиму власника, де він бачить
+    /// лише свої (<paramref name="owned"/>), — тим самим запитом. Legacy кличе перевантаження без них.
+    /// </summary>
+    /// <param name="projectIds">«Повні» проєкти викликача.</param>
+    /// <param name="requireIncludedSheet">Аркуш у складі документа (див. перевантаження без <paramref name="owned"/>).</param>
+    /// <param name="after">Курсор (виключно); <c>null</c> — з початку.</param>
+    /// <param name="take">Розмір порції.</param>
+    /// <param name="participatedDocumentIds">Документи-надання (D-444).</param>
+    /// <param name="owned">Проєкти «лише власні документи» і власник.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<ApprovalQueueCandidate>> ListSubmittedAsync(
+        IReadOnlyCollection<int> projectIds, bool requireIncludedSheet, ApprovalQueueCursor? after, int take,
+        IReadOnlyCollection<long> participatedDocumentIds, OwnedDocumentsScope owned, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3c, AC-17): передачі, у яких <paramref name="userId"/> — виконавець (рівень ≥ <c>Write</c>; і прострочені
+    /// чи з недійсним делегатором), у документах сторінки: його власну роботу черга йому не пропонує.
+    /// </summary>
+    /// <param name="userId">Користувач.</param>
+    /// <param name="documentIds">Документи кандидатів.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyDictionary<long, IReadOnlyList<Security.ParticipationGrant>>> ListOwnWorkAsync(
+        int userId, IReadOnlyCollection<long> documentIds, CancellationToken ct);
+
+    /// <summary>
     /// ✎ B79 (Q13): які з поданих рядків стану сторінки черги мають позначку «перераховано після подання» — те саме
     /// правило, що <c>sheets[].recalculatedAfterSubmission</c> картки документа (запис журналу
     /// <c>SheetRecalc / RecalculatedAfterSubmission</c>, пізніший за останнє подання). ОДИН запит на сторінку.
@@ -145,7 +170,18 @@ public sealed record ApprovalQueueCandidate(
 
     /// <summary>✎ B74 P3 (D-576): шаблон документа (<c>Document.TemplateId</c>); <c>null</c> — основний шаблон проєкту.</summary>
     public int? DocumentTemplateId { get; init; }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3a): власник документа (<c>Document.CreatedByUserId</c>); <c>null</c> — невідомий (у режимі
+    /// власника — закрито).
+    /// </summary>
+    public int? DocumentOwnerUserId { get; init; }
 }
+
+/// <summary>✎ P-1129-ACCESS (3a): власні документи користувача в проєктах режиму власника (без ViewAll).</summary>
+/// <param name="UserId">Власник (<c>Document.CreatedByUserId</c>).</param>
+/// <param name="ProjectIds">Проєкти «лише власні документи».</param>
+public sealed record OwnedDocumentsScope(int UserId, IReadOnlyCollection<int> ProjectIds);
 
 /// <summary>Позиція в порядку черги: момент подання (тики UTC) і ключ стану.</summary>
 /// <param name="SubmittedAtTicks">Тики моменту подання.</param>

@@ -439,6 +439,35 @@ public sealed class EditPathWarmerTests : IAsyncLifetime
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    public async Task Quartz_у_вікні_IsStarted_але_ще_в_standby_чекається_а_не_пропускається()
+    {
+        // ✎ flaky-editpath-warmer: у справжньому Quartz IsStarted стає true раніше, ніж потік планувальника знято з паузи
+        // (InStandbyMode ще true). Детерміновано: підставний планувальник тримає це вікно, доки тест його не закриє.
+        var standby = true;
+        var scheduler = Substitute.For<IScheduler>();
+        scheduler.IsStarted.Returns(true);
+        scheduler.IsShutdown.Returns(false);
+        scheduler.InStandbyMode.Returns(_ => Volatile.Read(ref standby));
+        scheduler.ScheduleJob(Arg.Any<IJobDetail>(), Arg.Any<ITrigger>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                EditPathWarmupJob.Pending[call.Arg<IJobDetail>().Key.Name].TrySetResult();
+                return Task.FromResult(DateTimeOffset.UtcNow);
+            });
+        var factory = Substitute.For<ISchedulerFactory>();
+        factory.GetScheduler(Arg.Any<CancellationToken>()).Returns(scheduler);
+        var warmer = new EditPathWarmer(Scopes(), NullLogger<EditPathWarmer>.Instance);
+
+        var warming = warmer.WarmQuartzAsync(factory, Safety, CancellationToken.None);
+        await Task.Delay(350);
+        Assert.False(warming.IsCompleted, "прогрів не мав вирішувати «не запущено», поки планувальник у standby");
+        Volatile.Write(ref standby, false);
+
+        Assert.True(await warming.WaitAsync(Safety));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
     public async Task Служба_гріє_після_ApplicationStarted_і_зупиняється_разом_із_хостом()
     {
         using var lifetime = new TestLifetime();

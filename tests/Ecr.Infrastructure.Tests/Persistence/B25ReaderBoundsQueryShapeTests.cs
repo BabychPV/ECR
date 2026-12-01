@@ -1,0 +1,325 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/B25ReaderBoundsQueryShapeTests.cs
+using System.Data.Common;
+using Ecr.Application.Common;
+using Ecr.Application.DocumentDependencies;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Ast;
+using Ecr.Expressions.Evaluation;
+using Ecr.Expressions.Graph;
+using Ecr.Expressions.Parsing;
+using Ecr.Infrastructure.Caching;
+using Ecr.Infrastructure.DocumentDependencies;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Caching.Memory;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// b25 (репетиція пачки): форма запитів, що на копії live давали 503 і секунди, — без вимірювання часу. Виконавець передачі
+/// бачить одну таблицю, тож схованого йому — майже вся структура всіх версій проєкту.
+/// </summary>
+/// <remarks>
+/// Мутації: рахувати межі над рядками журналу (прибрати <c>DISTINCT</c> у <c>LateEditColumns</c>) чи вертати пари в SQL
+/// (<c>VisibleSheetsAsync</c> → підзапит <c>HiddenParticipantSheetRows</c>) → перший/другий тест червоні; повернути
+/// <c>JOIN OPENJSON({participantHiddenJson})</c> у зведення → третій; тексти формул знову на кожен період чи мовний
+/// <c>LIKE</c> → четвертий; кешувати чернетку чи версію незакоміченӧї публікації → п'ятий; розбирати формули на кожну
+/// збірку графа → шостий.
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Finding", "b25-perf")]
+public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
+{
+    private const int Year = 2093;
+    private const int Period = (Year * 100) + 5;
+    private static readonly DateTime Now = new(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
+    private readonly string _tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+
+    /// <summary>Схованого стільки, скільки в багатоверсійному Land: кожна пара в SQL — мегабайти тексту.</summary>
+    private static readonly int[] ManyIds = [.. Enumerable.Range(1_500_000_000, 20_000)];
+
+    [Fact]
+    public async Task Перелік_виконавця_не_везе_схованих_пар_у_базу_і_позначка_лишається_правильною()
+    {
+        var seen = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        await LateEditsAsync(seen.DocumentId, seen.ColumnDefIds[0], 40);
+        await LateEditsAsync(seen.DocumentId, seen.ColumnDefIds[1], 3);
+        var recorder = new Recorder();
+        await using var db = sql.CreateContext(recorder);
+        var store = new DocumentStore(db);
+
+        async Task<bool> MarkAsync(params int[] hiddenColumns)
+        {
+            var filter = Participant(seen, hiddenColumns: [.. ManyIds, .. hiddenColumns]);
+            recorder.Clear();
+            var page = await store.ListAsync(
+                seen.ProjectId, new PeriodKeyFilter(null), filter, new CursorRequest(Limit: 50), [seen.ProjectId], CancellationToken.None);
+            var filtered = await store.ListAsync(
+                seen.ProjectId, new PeriodKeyFilter(null), filter with { HasLateEdits = true }, new CursorRequest(Limit: 50),
+                [seen.ProjectId], CancellationToken.None);
+            var mark = page.Items.Single(d => d.Id == seen.DocumentId).HasLateEdits;
+            Assert.Equal(mark, filtered.Items.Any(d => d.Id == seen.DocumentId));
+            Assert.Equal(mark, await store.HasVisibleLateEditsAsync(seen.DocumentId, new PeriodKeyFilter(null), filter, CancellationToken.None));
+            return mark;
+        }
+
+        Assert.True(await MarkAsync(seen.ColumnDefIds[0]));
+        Assert.False(await MarkAsync(seen.ColumnDefIds[0], seen.ColumnDefIds[1]));
+
+        AssertSmall(recorder);
+        var late = recorder.Texts.Where(t => t.Contains("aud.CellChange", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(late);
+        Assert.All(late, t => Assert.Contains("SELECT DISTINCT c.DocumentId, c.ColumnDefId", t, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Смуга_року_і_фільтр_стану_виконавця_не_везуть_схованих_пар_у_базу()
+    {
+        var seen = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        var recorder = new Recorder();
+        await using var db = sql.CreateContext(recorder);
+        var store = new DocumentStore(db);
+        var filter = Participant(seen, hiddenSheets: ManyIds) with { Year = Year };
+
+        var page = await store.ListAsync(
+            seen.ProjectId, new PeriodKeyFilter(null), filter, new CursorRequest(Limit: 50), [seen.ProjectId], CancellationToken.None);
+        var drafts = await store.ListAsync(
+            seen.ProjectId, new PeriodKeyFilter(null), filter with { State = DocumentStatus.Draft }, new CursorRequest(Limit: 50),
+            [seen.ProjectId], CancellationToken.None);
+        var approved = await store.ListAsync(
+            seen.ProjectId, new PeriodKeyFilter(Period), filter with { State = DocumentStatus.Approved, Year = null },
+            new CursorRequest(Limit: 50), [seen.ProjectId], CancellationToken.None);
+
+        Assert.Contains(page.Items.Single(d => d.Id == seen.DocumentId).PeriodStates!, s => s.PeriodKey == Period);
+        Assert.Contains(drafts.Items, d => d.Id == seen.DocumentId);
+        Assert.DoesNotContain(approved.Items, d => d.Id == seen.DocumentId);
+        AssertSmall(recorder);
+    }
+
+    [Fact]
+    public async Task Зведення_тримає_сховане_в_табличній_змінній_а_не_розбирає_на_рядок()
+    {
+        var seen = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        var recorder = new Recorder();
+        await using var db = sql.CreateContext(recorder);
+        var restrictions = new SummaryRestrictions(
+            [], [], new ParticipantSummaryScope(
+                [seen.DocumentId], [], [.. Enumerable.Range(0, 500).Select(i => (seen.DocumentId, $"HID{i}"))]));
+
+        _ = await new DocumentListSummaryStore(db).SummarizeAsync(null, Period, [], restrictions, 1, CancellationToken.None);
+        _ = await new DocumentListSummaryStore(db).SummarizeYearAsync(null, Year, [], restrictions, 1, CancellationToken.None);
+
+        var summaries = recorder.Texts.Where(t => t.Contains("SheetsTotal", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, summaries.Count);
+        Assert.All(summaries, t =>
+        {
+            // JSON із кодами аркушів розбирається рівно двічі — у вставках табличних змінних, а не в корельованих підзапитах.
+            Assert.Equal(2, t.Split("c nvarchar(200) '$.c'", StringSplitOptions.None).Length - 1);
+            Assert.Contains("JOIN @participantHidden", t, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task Пряме_посилання_за_рік_читає_тексти_раз_на_версію_і_без_функції_версії()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var consumer = await builder.BuildAsync((Year * 100) + 1);
+        foreach (var month in Enumerable.Range(2, 11))
+        {
+            await builder.AddPeriodInstanceAsync(consumer, new PeriodKey((Year * 100) + month));
+        }
+
+        await FormulaAsync(consumer, $"docvalue('NOSRC{_tag}', 'FG_Internal', 'Density20')");
+        await PublishAsync(consumer);
+        var recorder = new Recorder();
+        await using var db = sql.CreateContext(recorder);
+        var mentions = new FormulaMentionCache();
+        int[] months = [.. Enumerable.Range(1, 12).Select(m => (Year * 100) + m)];
+
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            var (found, owners) = await DirectSourceProjectCheck.ReadAsync(db, consumer.DocumentId, months, CancellationToken.None, mentions);
+            Assert.Equal(12, owners.Count);
+            Assert.All(months, m => Assert.Equal([$"NOSRC{_tag}"], found[m].Missing));
+        }
+
+        Assert.Equal(1, mentions.Loads);
+        Assert.Single(recorder.Texts, t => t.Contains("[cfg].[FormulaDef]", StringComparison.Ordinal));
+        Assert.All(
+            recorder.Texts.Where(t => t.Contains("[FormulaDef]", StringComparison.Ordinal) || t.Contains("[MethodologyFormula]", StringComparison.Ordinal)),
+            t =>
+            {
+                Assert.DoesNotContain("VersionOf", t, StringComparison.Ordinal);
+                Assert.DoesNotContain("_CI_", t, StringComparison.Ordinal);
+            });
+    }
+
+    [Fact]
+    public async Task Кеш_текстів_не_тримає_чернетки_і_незакоміченої_публікації()
+    {
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        await FormulaAsync(document, $"DOCVALUE('A{_tag}', 'FG_Internal', 'Density20')");
+        var mentions = new FormulaMentionCache();
+        await using var db = sql.CreateContext();
+
+        async Task<string[]> ReadAsync()
+            => [.. (await mentions.GetAsync(db, [document.TemplateVersionId], "docvalue", CancellationToken.None))
+                [document.TemplateVersionId].Select(f => f.Expression)];
+
+        Assert.Single(await ReadAsync());
+        await FormulaAsync(document, $"DOCVALUE('B{_tag}', 'FG_Internal', 'Density20')", column: 2);
+        Assert.Equal(2, (await ReadAsync()).Length);
+
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {document.TemplateVersionId}");
+            Assert.Equal(2, (await ReadAsync()).Length);
+            await transaction.RollbackAsync();
+        }
+
+        var loads = mentions.Loads;
+        Assert.Equal(2, (await ReadAsync()).Length);
+        Assert.Equal(loads + 1, mentions.Loads);
+
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {document.TemplateVersionId}");
+        _ = await ReadAsync();
+        loads = mentions.Loads;
+        Assert.Equal(2, (await ReadAsync()).Length);
+        Assert.Equal(loads, mentions.Loads);
+    }
+
+    [Fact]
+    public async Task Друга_збірка_графа_не_розбирає_тих_самих_формул()
+    {
+        var registry = $"B25_{_tag}";
+        await using (var seed = sql.CreateContext())
+        {
+            seed.RegistryDefs.Add(new RegistryDef(
+                EcrCode.Create(registry), new LocalizedText(new Dictionary<string, string> { ["en"] = "r" }), isTemporal: false));
+            await seed.SaveChangesAsync();
+        }
+
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        var text = $"REGFIELD(REGFIND('{registry}', 'a'), 'VALUE')";
+        await FormulaAsync(document, text);
+        var engine = new CountingEngine(text);
+
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            await using var db = sql.CreateContext();
+            using var memory = new MemoryCache(new MemoryCacheOptions());
+            var graph = await new DependencyGraphProvider(
+                    db, memory, engine, new MethodologyRegistryEdges(db),
+                    new CacheLifetimes(TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(30), TimeSpan.Zero))
+                .GetAsync(CancellationToken.None);
+            Assert.Contains(graph.Edges, e => e.Kind == DependencyEdgeKind.TemplateFormula
+                                              && e.To == new DependencyNodeRef(DependencyNodeKind.Template, document.TemplateId));
+        }
+
+        Assert.Equal(1, engine.Parses);
+    }
+
+    private static DocumentListFilter Participant(TestDocument document, int[]? hiddenSheets = null, int[]? hiddenColumns = null)
+        => new(
+            null, null,
+            Participation: new DocumentParticipationFilter(
+                1, Now, [],
+                HiddenSheets: new HiddenPairCollection<long>([(document.DocumentId, hiddenSheets ?? [])]),
+                HiddenColumns: new HiddenPairCollection<long>([(document.DocumentId, hiddenColumns ?? [])]),
+                DocumentIds: [document.DocumentId]));
+
+    private static void AssertSmall(Recorder recorder)
+        => Assert.All(recorder.ParameterChars, chars => Assert.True(chars < 20_000, $"{chars} символів параметрів в одній команді"));
+
+    private async Task LateEditsAsync(long documentId, int columnDefId, int count)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO aud.CellChange
+                (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+            SELECT TOP (@count) @at, @period, @document, 1, N'R1', @column, N'1', N'2', 1, N'UserEdit', 1 FROM sys.all_objects;
+            """;
+        command.Parameters.AddWithValue("@count", count);
+        command.Parameters.AddWithValue("@at", DateTime.UtcNow);
+        command.Parameters.AddWithValue("@period", Period);
+        command.Parameters.AddWithValue("@document", documentId);
+        command.Parameters.AddWithValue("@column", columnDefId);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task FormulaAsync(TestDocument document, string expression, int column = 1)
+    {
+        await using var db = sql.CreateContext();
+        var formula = new FormulaDef(document.TableDefId, FormulaScope.Column, expression, ExpressionDialect.Template);
+        formula.AssignColumn(document.ColumnDefIds[column]);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task PublishAsync(TestDocument document)
+    {
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {document.TemplateVersionId}");
+    }
+
+    private sealed class Recorder : DbCommandInterceptor
+    {
+        public List<string> Texts { get; } = [];
+
+        public List<int> ParameterChars { get; } = [];
+
+        public void Clear()
+        {
+            Texts.Clear();
+            ParameterChars.Clear();
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            Texts.Add(command.CommandText);
+            ParameterChars.Add(command.Parameters.Cast<DbParameter>().Sum(p => p.Value is string s ? s.Length : 0));
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class CountingEngine(string text) : IFormulaEngine
+    {
+        private readonly RealFormulaEngine _inner = new();
+
+        public int Parses { get; private set; }
+
+        public ParseResult Parse(string expression, ExpressionDialect dialect)
+        {
+            if (string.Equals(expression, text, StringComparison.Ordinal))
+            {
+                Parses++;
+            }
+
+            return _inner.Parse(expression, dialect);
+        }
+
+        public DependencyExtraction ExtractDependencies(
+            ParsedExpression expression, TemplateVersionSnapshot? snapshot, DependencyContext context)
+            => _inner.ExtractDependencies(expression, snapshot, context);
+
+        public EvaluationResult Evaluate(
+            ParsedExpression expression, IEvaluationContext context, NumericMode mode = NumericMode.Strict)
+            => _inner.Evaluate(expression, context, mode);
+
+        public OrderingResult BuildEvaluationOrder(IReadOnlyList<FormulaNode> nodes) => _inner.BuildEvaluationOrder(nodes);
+    }
+}

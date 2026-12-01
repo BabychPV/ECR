@@ -141,7 +141,8 @@ public sealed record CalculationIssuesDto(
 /// <c>SourceMonthNotApproved</c> — місяць споживача не затверджено, а місяць джерела не затверджено (подання й
 /// затвердження заблоковано, <c>sourceMonthNotApproved</c>); <c>SourceChangedAfterApproval</c> — місяць споживача
 /// затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,
-/// коли числа ті самі).
+/// коли числа ті самі). ✎ land-gas-silent-zero: <c>SourceMonthEmpty</c> — у джерелі за місяць введено самі нулі (складу газу
+/// немає), а рядки (<c>Rows</c>) пораховано на ньому; подання не блокує.
 /// </param>
 /// <param name="MonthNumber">Місяць (1–12) документа-споживача, який читає місяць джерела.</param>
 /// <param name="SourcePeriodKey">Місяць документа-джерела <c>yyyyMM</c>.</param>
@@ -157,6 +158,8 @@ public sealed record CalculationIssuesDto(
 /// (UTC; вид <c>SourceChangedAfterApproval</c>). Момент не розкриває документа-джерела, тож віддається й читачеві, що його
 /// не бачить. <c>null</c> — рядок <c>ApprovedOnly</c>.
 /// </param>
+/// <param name="Streams">✎ Лише <c>SourceMonthEmpty</c>: потоки без складу; <c>null</c> — читач не може відкрити джерело.</param>
+/// <param name="Rows">✎ Лише <c>SourceMonthEmpty</c>: зачеплені рядки видимих читачеві таблиць; інакше <c>null</c>.</param>
 public sealed record SourceIssueDto(
     string Kind,
     int MonthNumber,
@@ -166,7 +169,15 @@ public sealed record SourceIssueDto(
     string? SourceDocumentKey,
     DateTime? SourceApprovedAt,
     DateTime? ApprovedAt,
-    DateTime? SourceChangedAt = null);
+    DateTime? SourceChangedAt = null,
+    IReadOnlyList<string>? Streams = null,
+    IReadOnlyList<SourceIssueRowDto>? Rows = null);
+
+/// <summary>✎ land-gas-silent-zero: рядок документа-споживача, порахований на місяці джерела без складу.</summary>
+/// <param name="TableCode">Код таблиці.</param>
+/// <param name="SheetCopyId">Копія аркуша; <c>null</c> — оригінал.</param>
+/// <param name="RowKey">Ключ рядка.</param>
+public sealed record SourceIssueRowDto(string TableCode, long? SheetCopyId, string RowKey);
 
 /// <summary>✎ C-1 (D-475): запис групи «Помилки формул» — корінь помилки (або джерело «не оновлено», якого не видно).</summary>
 /// <param name="TableCode">Код таблиці.</param>

@@ -2,8 +2,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'calculationIssues.badgeLabel', N'ru', N'Строки без правила расчёта: {count}'),
-    (N'calculationIssues.badgeLabel', N'kz', N'Есептеу ережесі жоқ жолдар: {count}'),
+    (N'calculationIssues.badgeLabel', N'ru', N'Проблемы расчёта: {count}'),
+    (N'calculationIssues.badgeLabel', N'kz', N'Есеп мәселелері: {count}'),
     (N'calculationIssues.show', N'ru', N'Показать строки'),
     (N'calculationIssues.show', N'kz', N'Жолдарды көрсету'),
     (N'calculationIssues.hide', N'ru', N'Скрыть строки'),
@@ -19,7 +19,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'calculationIssues.badgeLabel', N'en', N'Rows without a calculation rule: {count}', 1),
+    (N'calculationIssues.badgeLabel', N'en', N'Calculation issues: {count}', 1),
     (N'calculationIssues.show', N'en', N'Show rows', 1),
     (N'calculationIssues.hide', N'en', N'Hide rows', 1),
     (N'calculationIssues.listLabel', N'en', N'Rows without a calculation rule', 1)

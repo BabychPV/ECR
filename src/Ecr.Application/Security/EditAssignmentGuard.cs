@@ -144,6 +144,10 @@ public static class EditAssignmentGuard
     /// <param name="assignments">Передачі документа (можна вже звужені <see cref="Narrow"/>).</param>
     /// <param name="slice">Факти комірки.</param>
     /// <param name="utcNow">Поточний час (строк дії).</param>
+    /// <param name="actsAsDeputy">
+    /// P-1201-DEPUTY: користувач — заступник власника в проєкті документа (<see cref="AccessProfile.ActsAsDeputyIn"/>):
+    /// чужа ексклюзивна передача його не блокує, як і власника. За замовчуванням — ні (закрито).
+    /// </param>
     /// <returns>Підйом і/або заборона.</returns>
     public static EditAccessFacts Evaluate(
         int userId,
@@ -151,7 +155,8 @@ public static class EditAssignmentGuard
         bool isIntegrationWriter,
         IReadOnlyList<EditAssignmentFact> assignments,
         EditSliceFacts slice,
-        DateTime utcNow)
+        DateTime utcNow,
+        bool actsAsDeputy = false)
     {
         ArgumentNullException.ThrowIfNull(assignments);
 
@@ -234,8 +239,10 @@ public static class EditAssignmentGuard
                     lift = true;
                 }
             }
-            else if (a.IsExclusive)
+            else if (a.IsExclusive && !actsAsDeputy)
             {
+                // ✎ P-1201-DEPUTY (AC-3): заступника, як і власника, ексклюзивність виконавця не замикає (власні стани
+                // заступника-виконавця вище — так).
                 // Не виконавець, ексклюзивна передача: за Unknown теж (консервативно).
                 locked = Stronger(locked, EditDenyReason.LockedByOwner);
             }

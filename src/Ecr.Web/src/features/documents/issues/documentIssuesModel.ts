@@ -13,6 +13,8 @@ import { groupBySheet } from '../sheetCopies/sheetGroups';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
+import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
+import type { CalculationIssue } from '@/features/calculationIssues/api';
 
 /**
  * ✎ D-584 (людина 28.11: «система має ДОПОМАГАТИ, а не засипати інформацією»): ОДНЕ поняття «проблема документа» —
@@ -111,6 +113,31 @@ export interface DocumentIssues {
   readonly items: readonly IssueItem[];
   /** Чи є результат перевірки (інакше аркуші поза змонтованими перевірено не повністю). */
   readonly checked: boolean;
+  /**
+   * ✎ integ-issues-freshness AC-0/AC-3: чи свіжі проблеми розрахунку — `pending` (перерахунок іде або чекає після правки:
+   * «Recalculating… issues will update»), `stale` (результати застарілі, перерахунку не чекаємо: «may be outdated»),
+   * `null`/немає — актуальні або невідомо.
+   */
+  readonly calcState?: CalcFreshness;
+}
+
+/** Свіжість проблем розрахунку в Issues. */
+export type CalcFreshness = 'pending' | 'stale' | null;
+
+/**
+ * Свіжість за станом розрахунку (`calc-status`): задача в черзі/рахується — `pending`; результати застарілі й є збережені
+ * після прогону комірки (тихий автоперерахунок Q2 уже на підході) — `pending`; застарілі без них — `stale`.
+ */
+export function calcFreshnessOf(
+  status: { readonly activeJobs: readonly unknown[]; readonly resultsStale?: boolean | null; readonly staleMonths?: readonly { readonly recalculable: boolean }[] } | undefined,
+  savedSinceRun: number,
+): CalcFreshness {
+  if (status === undefined) return null;
+  if (status.activeJobs.length > 0) return 'pending';
+  const stale = status.resultsStale === true || (status.staleMonths ?? []).some((month) => month.recalculable);
+  if (!stale) return null;
+
+  return savedSinceRun > 0 ? 'pending' : 'stale';
 }
 
 /** Як назвати рядок і колонку (сторінка знає зрізи в кеші). */
@@ -137,6 +164,11 @@ export interface IssueSources {
   readonly attention: readonly TableAttention[];
   readonly edited: EditedCells;
   readonly names: IssueNames;
+  /**
+   * ✎ integ-issues-freshness AC-0: комірки, збережені після прогону, з якого переліки розрахунку (`calcSavedCellKey`).
+   * «Missing input» такої комірки, якщо вона вже НЕ порожня в сітці, — не показується до кінця перерахунку. Не задано — нічого.
+   */
+  readonly calcSaved?: ReadonlySet<string>;
 }
 
 /** Правила перевірки, які замінює живий перелік обов'язкових комірок змонтованої таблиці. */
@@ -149,8 +181,18 @@ const SubmitBlockedRule = 'ECR-SUB-4221';
 /** Порядок розділів: документ, потім (у межах аркуша) обов'язкові, правила, розрахунок, посилання. */
 const KindOrder: Readonly<Record<IssueKind, number>> = { header: 0, source: 1, required: 2, rule: 3, calc: 4, link: 5 };
 
-/** Причини розрахунку, що НЕ є проблемою (довідка). */
-const NotAnIssue: ReadonlySet<IssueCauseKind> = new Set(['inactive']);
+/**
+ * Проблеми розрахунку, що НЕ є проблемою людини (довідка), — ОДНЕ правило з бейджем таблиці навігатора
+ * (✎ integ-issues-freshness AC-2; пакет C змінює його лише в `personFacing.ts`).
+ */
+export { isPersonFacingIssue };
+
+/**
+ * ✎ integ-issues-freshness AC-0/AC-1(а): комірка, збережена ПІСЛЯ показаного прогону розрахунку (`savedEdits`,
+ * `calcSavedCellKey`), — `"{екземпляр}|{рядок}|{колонка}"`.
+ */
+export const calcSavedCellKey = (tableInstanceId: number, rowKey: string, columnCode: string): string =>
+  `${String(tableInstanceId)}|${rowKey}|${columnCode}`;
 
 interface SheetInfo {
   readonly key: string;
@@ -399,7 +441,6 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     technical: UnmatchedRows,
     atLeast = false,
   ): void => {
-    if (NotAnIssue.has(cause.kind)) return;
     const id = `${sheet?.key ?? 'doc'}|${cause.key}`;
     const known = calc.get(id);
     const acc: CalcAcc = known ?? {
@@ -437,6 +478,29 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     known.codes.add(tableKey(table.tableCode, copyFieldsOf(table).sheetCopyId));
     sheetTables.set(sheet.key, known);
   }
+  /*
+   * ✎ integ-issues-freshness AC-0 (людина 29.11: «я позаповнював обов'язкові, але помилки ще висять і чекають, поки я
+   * перерахую»): сервер віддає проблеми ОСТАННЬОГО прогону, а прогін іде через ~20 с після правки. Колонка «Missing input»,
+   * яку збережено після прогону і яка в сітці вже не порожня, зникає одразу; рядок, у якому не лишилось жодної такої
+   * колонки, — теж. Комірки, яку очистили (у сітці знову порожня), це не стосується.
+   */
+  const liveEmpty = new Set<string>();
+  for (const live of sources.needsInput) for (const cell of live.cells) liveEmpty.add(calcSavedCellKey(live.tableInstanceId, cell.rowKey, cell.columnCode));
+  const calcSaved = sources.calcSaved ?? new Set<string>();
+  const fresh = (issue: CalculationIssue): CalculationIssue | null => {
+    if (calcSaved.size === 0 || issue.kind !== 'MissingInputs') return issue;
+    const columns = issue.columns ?? [];
+    const table = byCode.get(tableKey(issue.tableCode, issue.sheetCopyId ?? null));
+    if (columns.length === 0 || table === undefined) return issue;
+    const resolved = (code: string): boolean => {
+      const key = calcSavedCellKey(table.tableInstanceId, issue.rowKey, code);
+      return calcSaved.has(key) && !liveEmpty.has(key);
+    };
+    const remaining = columns.filter((column) => !resolved(column.code));
+    if (remaining.length === columns.length) return issue;
+
+    return remaining.length === 0 ? null : { ...issue, columns: remaining };
+  };
   for (const month of sources.calc) {
     const rows = month.rows;
     // Причини джерела — рівня документа-місяця.
@@ -455,7 +519,13 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       const own = <T extends { readonly tableCode: string; readonly sheetCopyId?: number | null }>(list: readonly T[]): T[] =>
         list.filter((item) => codes.has(tableKey(item.tableCode, item.sheetCopyId ?? null)));
       const sheetRows: UnmatchedRows = {
-        issues: own(rows.issues).filter((issue) => {
+        issues: own(rows.issues)
+          .filter(isPersonFacingIssue)
+          .flatMap((issue) => {
+            const shown = fresh(issue);
+            return shown === null ? [] : [shown];
+          })
+          .filter((issue) => {
           if (ConsequenceExempt.has(issue.kind)) return true;
           const table = byCode.get(tableKey(issue.tableCode, issue.sheetCopyId ?? null));
           if (table === undefined) return true;
@@ -481,7 +551,12 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const { cause, sheet } = acc;
     const months = monthsLabel(acc.months);
     const severity: IssueSeverity =
-      cause.kind === 'formula' || cause.kind === 'hse400' || cause.kind === 'sourceNotApproved' || cause.kind === 'blocked' || cause.kind === 'stepError'
+      cause.kind === 'formula' ||
+      cause.kind === 'hse400' ||
+      cause.kind === 'sourceNotApproved' ||
+      cause.kind === 'sourceProjectMissing' ||
+      cause.kind === 'blocked' ||
+      cause.kind === 'stepError'
         ? 'error'
         : 'warning';
     const entries = [...acc.cells.values()].map(({ cell, month }): IssueEntry => {
@@ -504,7 +579,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const sourceTarget: IssueTarget | null =
       source !== undefined && source.documentId !== null ? { type: 'source', documentId: source.documentId, periodKey: source.periodKey } : null;
     const target: IssueTarget | null =
-      cause.kind === 'hse400' ? { type: 'hse400', periodKey: Math.min(...acc.months) } : source !== undefined ? sourceTarget : firstCell;
+      cause.kind === 'hse400' ? { type: 'hse400', periodKey: Math.min(...acc.months) } : source !== undefined ? (sourceTarget ?? firstCell) : firstCell;
     const text = calcText(cause.kind, {
       months,
       subjects: namesOf([...acc.subjects]),
@@ -691,12 +766,19 @@ function calcText(
   params: { months: string; subjects: string; indicators: string; cause: string; changedData: boolean },
 ): { problem: string; why: string } {
   switch (kind) {
+    case 'sourceProjectMissing':
+      return {
+        problem: t('inspector.issues.calc.sourceProjectMissing.problem', { months: params.months }),
+        why: t('inspector.issues.calc.sourceProjectMissing.why'),
+      };
     case 'sourceNotApproved':
       return { problem: t('inspector.issues.calc.sourceNotApproved.problem', { months: params.months }), why: t('inspector.issues.calc.sourceNotApproved.why') };
     case 'sourceChanged':
       return params.changedData
         ? { problem: t('inspector.issues.calc.sourceChangedData.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') }
         : { problem: t('inspector.issues.calc.sourceChanged.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') };
+    case 'sourceEmptyMonth':
+      return { problem: t('inspector.issues.calc.sourceEmptyMonth.problem', { months: params.months }), why: t('inspector.issues.calc.sourceEmptyMonth.why') };
     case 'sourceOther':
       return { problem: t('inspector.issues.calc.sourceOther.problem', { months: params.months }), why: t('inspector.issues.calc.sourceOther.why') };
     case 'hse400':

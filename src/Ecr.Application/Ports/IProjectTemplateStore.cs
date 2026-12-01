@@ -17,6 +17,7 @@ namespace Ecr.Application.Ports;
 /// ✎ B74 (24.11): прапорець шаблону B151 (<c>cfg.Template.SingleDocumentPerProject</c>) — у проєкті щонайбільше один
 /// документ цього шаблону; другий створення відхиляє <c>409 ECR-DOC-4092</c>.
 /// </param>
+/// <param name="MaxDocumentsPerProject">✎ P-1129-ACCESS (AC-7): ліміт документів на проєкт; <c>null</c> — без ліміту.</param>
 public sealed record ProjectTemplateRow(
     int ProjectTemplateId,
     int TemplateId,
@@ -27,7 +28,8 @@ public sealed record ProjectTemplateRow(
     TemplateLayout Layout,
     bool IsPrimary,
     int DocumentCount,
-    bool SingleDocumentPerProject);
+    bool SingleDocumentPerProject,
+    int? MaxDocumentsPerProject = null);
 
 /// <summary>Стан проєкту, прочитаний під блоком його рядка (B74 P3).</summary>
 /// <param name="Status">Стан.</param>
@@ -35,7 +37,11 @@ public sealed record ProjectTemplateRow(
 /// <param name="PeriodKind">Періодичність (одна на проєкт — ADR B74, Q1).</param>
 /// <param name="PrimaryTemplateId">Основний шаблон проєкту.</param>
 public sealed record ProjectTemplateLockFacts(
-    ProjectStatus Status, bool IsArchiving, PeriodKind PeriodKind, int? PrimaryTemplateId);
+    ProjectStatus Status, bool IsArchiving, PeriodKind PeriodKind, int? PrimaryTemplateId)
+{
+    /// <summary>✎ P-1129-ACCESS (3c, B4): проєкт охоплює більше одного року (<c>YEAR(PeriodStart) ≠ YEAR(PeriodEnd)</c>).</summary>
+    public bool SpansMultipleYears { get; init; }
+}
 
 /// <summary>
 /// B74 P3 (D-576): шаблони проєкту — перелік, приєднання, від'єднання. Окреме сховище, а не розширення
@@ -45,6 +51,16 @@ public interface IProjectTemplateStore
 {
     /// <summary>Шаблони проєкту за кодом шаблону; проєкт без рядків — порожньо.</summary>
     public Task<IReadOnlyList<ProjectTemplateRow>> ListAsync(int projectId, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS: те саме, але <c>DocumentCount</c> — лише документи власника <paramref name="ownerUserId"/> (читач
+    /// режиму власника чужих не бачить і не рахує).
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ownerUserId">Власник.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<ProjectTemplateRow>> ListAsync(int projectId, int ownerUserId, CancellationToken ct)
+        => ListAsync(projectId, ct);
 
     /// <summary>Один шаблон проєкту; <c>null</c> — шаблон до проєкту не приєднано.</summary>
     public Task<ProjectTemplateRow?> FindAsync(int projectId, int templateId, CancellationToken ct);

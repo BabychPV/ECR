@@ -36,6 +36,8 @@ const methodologies = [
   { id: 1, code: 'ECW_C05_01', nameL10n: { values: { en: 'ECW_C05_01' } }, versions: [version(10)] },
   { id: 3, code: 'ECW_MANY', nameL10n: { values: { en: 'Many versions' } }, versions: manyVersions },
   { id: 2, code: 'ECW_GAS', nameL10n: { values: { en: 'Gas flaring' } }, versions: [version(20)] },
+  // ✎ b12-ui-polish AC-2: бібліотека без версій; назва відрізняється від коду лише регістром.
+  { id: 4, code: 'COMMON', nameL10n: { values: { en: 'Common' } }, versions: [] },
 ];
 
 const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -81,6 +83,8 @@ describe('versionModeLabels', () => {
     expect(methodologyTitle('ECW_C05_01', 'ECW_C05_01')).toEqual({ name: 'ECW_C05_01', code: null });
     expect(methodologyTitle(' ', 'ECW_X')).toEqual({ name: 'ECW_X', code: null });
     expect(methodologyTitle('Gas flaring', 'ECW_GAS')).toEqual({ name: 'Gas flaring', code: 'ECW_GAS' });
+    // ✎ b12-ui-polish AC-2: «Common (COMMON)» — те саме слово, що відрізняється лише регістром, — теж один раз.
+    expect(methodologyTitle('Common', 'COMMON')).toEqual({ name: 'COMMON', code: null });
     expect(methodologyMatches('c05', 'ECW_C05_01', 'ECW_C05_01')).toBe(true);
     expect(methodologyMatches('FLAR', 'Gas flaring', 'ECW_GAS')).toBe(true);
     expect(methodologyMatches('coal', 'Gas flaring', 'ECW_GAS')).toBe(false);
@@ -88,6 +92,16 @@ describe('versionModeLabels', () => {
 });
 
 describe('MethodologiesPage: огляд UI', () => {
+  it('b12-ui-polish AC-2: методологія без версій — пояснення замість порожнього рядка, назва не дублюється', async () => {
+    show();
+    const row = (await screen.findByText('COMMON')).closest('tr') as HTMLElement;
+    expect(row.textContent).not.toContain('(COMMON)');
+    expect(row.querySelector('[data-methodology-no-versions]')?.textContent).toBe('⟦methodologies.noVersions⟧');
+    expect(row.querySelectorAll('[data-methodology-version]')).toHaveLength(0);
+    // Методологія з версією пояснення не має.
+    expect(document.querySelector('[data-methodology-row="ECW_GAS"] [data-methodology-no-versions]')).toBeNull();
+  });
+
   it('код один раз, режими словами, пошук звужує перелік', async () => {
     show();
     const first = await screen.findByText('ECW_C05_01');

@@ -48,6 +48,61 @@
 }
 
 /*
+ * Розмір тексту «A / A+ / A++» (`ux-inspector-textsize-required` AC-1): ОДНЕ джерело —
+ * атрибут `data-ecr-text-size` на `<html>` (`textSize.ts`).
+ *
+ * ⚠ `--mantine-scale` множить усе, що Mantine виводить через rem: шрифти (`fontSizes`),
+ * відступи, радіуси, висоти елементів керування. Висоти рядка/керування сітки — окремі
+ * ЯВНІ пікселі (не `calc`): `useRowHeight()` читає число з computed-стилю, а `calc()` у
+ * кастомній властивості браузер не обчислює.
+ * Значення = щільність × 1.15 / 1.3 (округлено до парних).
+ *
+ * ⚠ `--ecr-fs` — множник для власних px-розмірів шрифту у feature-CSS:
+ * `font-size: calc(12px * var(--ecr-fs, 1))`. Без змінної (розмір A) множник 1 — вигляд
+ * ідентичний. Новий голий `font-size: Npx` валить `cssFontScale.test.ts`.
+ */
+:root[data-ecr-text-size='large'] {
+  --mantine-scale: 1.15;
+  --ecr-fs: 1.15;
+  --ecr-row-height: 32px;
+  --ecr-ctl-height: 32px;
+  --ecr-rail-item: 36px;
+}
+
+:root[data-ecr-text-size='xlarge'] {
+  --mantine-scale: 1.3;
+  --ecr-fs: 1.3;
+  --ecr-row-height: 36px;
+  --ecr-ctl-height: 36px;
+  --ecr-rail-item: 42px;
+}
+
+:root[data-ecr-text-size='large'][data-ecr-density='comfortable'] {
+  --ecr-row-height: 42px;
+  --ecr-ctl-height: 42px;
+  --ecr-rail-item: 46px;
+}
+
+:root[data-ecr-text-size='xlarge'][data-ecr-density='comfortable'] {
+  --ecr-row-height: 48px;
+  --ecr-ctl-height: 48px;
+  --ecr-rail-item: 52px;
+}
+
+/*
+ * Текст сітки RevoGrid не з Mantine: на A+/A++ задаємо його від токена Mantine, щоб він
+ * ріс разом з рештою. На `normal` правила немає — вигляд за замовчуванням не змінюється.
+ */
+:root[data-ecr-text-size='large'] revo-grid[theme] .rgCell,
+:root[data-ecr-text-size='large'] revo-grid[theme] .rgHeaderCell,
+:root[data-ecr-text-size='large'] revo-grid[theme] revogr-edit input,
+:root[data-ecr-text-size='xlarge'] revo-grid[theme] .rgCell,
+:root[data-ecr-text-size='xlarge'] revo-grid[theme] .rgHeaderCell,
+:root[data-ecr-text-size='xlarge'] revo-grid[theme] revogr-edit input {
+  font-size: var(--mantine-font-size-sm);
+}
+
+/*
  * Споживач №1: будь-яка таблиця Mantine (`UI-03`).
  *
  * ⛔ Одне правило на всі ~35 таблиць застосунку, а не проп на кожній. Обгортки

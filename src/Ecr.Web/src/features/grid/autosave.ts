@@ -654,7 +654,7 @@ async function saveOrphanSlice(
 
       applyPatchLocally(queryClient, request, response);
       refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request);
-      refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey));
+      refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey), request.rows.flatMap((row) => row.cells.map((cell) => cell.columnCode)));
       discardPendingRows(
         slice.tableInstanceId,
         slice.periodKey,

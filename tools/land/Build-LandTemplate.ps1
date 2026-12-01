@@ -27,7 +27,7 @@
                     PUT category-rule дають 422 ECR-CALC-0422 categoryRuleUnknownArgument (D1, RC E).
                     Схема: імпорт C11/C12 -> -Stage LandParity -> -Stage Methodologies (повторно, створює прив'язки).
       CompositionMass (лише явно, в All не входить) у формулах ЧЕРНЕТОК C11_01/02/10, C12_01/03 токен @CompositionMass
-                    замінюється фрагментом складу по речовині (довідники LAND_HSE400_COMPOSITION/_STREAM/_SUBSTANCE,
+                    замінюється фрагментом складу по речовині (DOCVALUE документа HSE400, довідники LAND_HSE400_STREAM/_SUBSTANCE,
                     CURRENT_SUBSTANCE()); потребує довідника LAND_HSE400_SUBSTANCE (Registries або
                     Import-LandHse400Substance.ps1). Чернетку з фрагментом сам переводить у NumericMode=Strict
                     (✎ D-426: у Legacy дозволені REG*/CURRENT_SUBSTANCE/SUBSTANCE_APPLICABLE; Strict лишається для CONVERT/Ln/ifs/SUBSTANCE і для методологій, чий склад задає Stage CompositionMass, окрім мостів над String OperatingTime - C11_01/02 лишаються Legacy); -KeepNumericMode вимикає

@@ -322,6 +322,10 @@ public sealed class ColumnDefaultSet
     public IReadOnlyList<(int ColumnDefId, CellValueData Value)> Of(int tableDefId)
         => _byTable.TryGetValue(tableDefId, out var list) ? list : [];
 
+    /// <summary>✎ R3 F2 (AC-10): ключі рядків таблиці з власними дефолтами (B175); порожньо — немає.</summary>
+    public IReadOnlyCollection<string> RowKeysOf(int tableDefId)
+        => _byRow.TryGetValue(tableDefId, out var rows) ? rows.Keys : [];
+
     /// <summary>
     /// ✎ B175: ефективні дефолти рядка — дефолти колонок, перекриті дефолтами рядка (<c>""</c> рядка прибирає дефолт
     /// колонки). Рядок без власних дефолтів — те саме, що <see cref="Of"/>.

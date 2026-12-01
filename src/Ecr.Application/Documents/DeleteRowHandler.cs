@@ -395,7 +395,15 @@ public sealed class DeleteRowHandler(
             var monthValues = await cells
                 .ReadCellsAsync([.. monthColumns.Select(c => new CellAddress(otherPeriod, rowId, c.Id))], ct)
                 .ConfigureAwait(false);
-            if (monthValues.Values.Any(v => v is { IsEmpty: false, IsCalculated: false }))
+            if (monthValues.Values.Any(v => v is { IsEmpty: false, IsCalculated: false })
+
+                // ✎ AC-45: ЗАКРИТИЙ місяць адміністратора всього не зупиняє (зі слідом); поданий/затверджений — як для всіх.
+                && (statuses[other.PeriodKey] is DocumentStatus.Submitted or DocumentStatus.Approved
+                    || !profile.Bypasses(
+                        AdminBypassKind.ClosedPeriod,
+                        await access.DocumentProjectIdAsync(instance.DocumentId, ct).ConfigureAwait(false) ?? 0,
+                        table.SheetDefId,
+                        otherPeriod)))
             {
                 throw NotDeletable("err.ECR-ROW-0409.monthDataLocked");
             }
@@ -594,7 +602,7 @@ public sealed class DeleteRowHandler(
             new EditSliceFacts(
                 sheetCode, table.Code, new PeriodKey(instance.PeriodKey), ColumnIsMonth: false,
                 ColumnMonthNumber: null, IsRowLevel: true),
-            clock.UtcNow);
+            clock.UtcNow, instance.ProjectId is { } projectId && profile.ActsAsDeputyIn(projectId));
 
         if (facts.Lock != EditDenyReason.None)
         {

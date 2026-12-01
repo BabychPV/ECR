@@ -1,6 +1,7 @@
 import type { DocumentTableDto } from '@/api/types';
 import { useInspectedCell } from '@/features/documents/inspector/inspectedCell';
-import { resolveTable } from '@/features/grid/tableTreeModel';
+import { findByKey, resolveTable } from '@/features/grid/tableTreeModel';
+import { useShownTable } from '@/features/grid/shownTable';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { chatKey, parseChatKey } from './chatKey';
 import { useChatTableOverride } from './chatStore';
@@ -26,8 +27,14 @@ export function useChatTable(
   const override = useChatTableOverride();
   const cell = useInspectedCell();
   const [tableKey] = useUrlState('table');
+  const shown = useShownTable();
 
-  const explicit = override === null ? undefined : tables.find((table) => chatKeyOf(table) === override);
+  // Portion 6: the choice names the sheet (`КОД@АРКУШ`); a plain code — any sheet, as before.
+  const explicit =
+    override === null
+      ? undefined
+      : (tables.find((table) => chatKey(table.tableCode, table.sheetCopyId ?? null, table.sheetCode) === override) ??
+        tables.find((table) => chatKeyOf(table) === override));
   if (explicit !== undefined) return explicit;
 
   const focused =
@@ -45,9 +52,12 @@ export function useChatTable(
     const parsed = parseChatKey(tableKey);
 
     // A bare code (what the grid writes for the selected table) names the table of whichever sheet is active.
-    return table.tableCode === parsed.tableCode && (parsed.sheetCopyId === null || (table.sheetCopyId ?? null) === parsed.sheetCopyId);
+    return table.tableCode === parsed.tableCode && (parsed.sheetCode === null || table.sheetCode === parsed.sheetCode)
+      && (parsed.sheetCopyId === null || (table.sheetCopyId ?? null) === parsed.sheetCopyId);
   };
   const keyed = activeTables.find(matches) ?? tables.find(matches);
+  if (keyed !== undefined) return keyed;
 
-  return keyed ?? resolveTable(null, activeTables) ?? tables[0];
+  // ✎ integ-sheet-open-table: без адреси — та таблиця, яку показує робоче місце аркуша (не обов'язково перша).
+  return findByKey(shown, activeTables) ?? resolveTable(null, activeTables) ?? tables[0];
 }

@@ -60,6 +60,48 @@ public sealed class ReopenDocumentHandler(
                    && PermissionCheck.IsGrantedIn(profile, Permission, documentProject));
     }
 
+    private static AccessDeniedException PermissionDenied()
+        => new(
+            "ECR-ACCS-0403", $"Потрібне право {Permission}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-ACCS-0403.permission",
+                ["permission"] = Permission,
+            });
+
+    /// <summary>
+    /// ✎ P-1201-OWNER-REOPEN: ЄДИНЕ правило «чи може повертати в роботу аркуші цього документа» — право
+    /// (<see cref="HasPermissionAsync"/>) або режим власника й власник ЦЬОГО документа. Саме рішення про аркуш (заборона,
+    /// архів, стан, роль кроку) — окремо, <c>CanReopenOfAsync</c>. Ним же рахується <c>CanReturn</c> місяців річного аркуша.
+    /// </summary>
+    /// <param name="access">Служба рішень доступу.</param>
+    /// <param name="documents">Сховище документів (власник документа).</param>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async Task<bool> MayReturnAsync(
+        IAccessDecisionService access, IDocumentStore documents, AccessProfile profile, long documentId, CancellationToken ct)
+        => await HasPermissionAsync(access, profile, documentId, ct).ConfigureAwait(false)
+           || await OwnsInOwnerModeAsync(documents, profile, documentId, ct).ConfigureAwait(false);
+
+    /// <summary>Документ проєкту режиму власника, і викликач — його власник (Legacy — <c>false</c> без запиту).</summary>
+    private static async Task<bool> OwnsInOwnerModeAsync(
+        IDocumentStore documents, AccessProfile profile, long documentId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documents);
+
+        if (profile.OwnerScopedProjectIds.Count == 0)
+        {
+            return false;
+        }
+
+        var document = await documents.FindAsync(documentId, new PeriodKeyFilter(null), ct).ConfigureAwait(false);
+        return document?.OwnerUserId is { } owner
+               && owner == profile.UserId
+               && profile.IsOwnerScoped(document.ProjectId)
+               && !profile.IsSimulation;
+    }
+
     /// <summary>Повертає аркуш у <c>Draft</c>.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="sheetDefId">Аркуш.</param>
@@ -126,15 +168,12 @@ public sealed class ReopenDocumentHandler(
 
         // Право небезпечне і тому перевіряється окремо від грантів: воно дає
         // змогу змінити вже подані числа (ФВ-6.12).
-        if (!await HasPermissionAsync(access, profile, documentId, ct).ConfigureAwait(false))
+        // ✎ P-1129-ACCESS (3c) → P-1201-OWNER-REOPEN (людина 01.12): у режимі власника ВЛАСНИК повертає і поданий, і
+        // ЗАТВЕРДЖЕНИЙ аркуш свого документа без права (власність звіряється ще раз під блокуванням нижче). Legacy — як було.
+        var hasPermission = await HasPermissionAsync(access, profile, documentId, ct).ConfigureAwait(false);
+        if (!hasPermission && !await OwnsInOwnerModeAsync(documents, profile, documentId, ct).ConfigureAwait(false))
         {
-            throw new AccessDeniedException(
-                "ECR-ACCS-0403", $"Потрібне право {Permission}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-ACCS-0403.permission",
-                    ["permission"] = Permission,
-                });
+            throw PermissionDenied();
         }
 
         // ⛔ Q-173 (аудит фази 2, авторизація). Глобальне право вище каже «ця
@@ -171,7 +210,9 @@ public sealed class ReopenDocumentHandler(
             // ⚠ Період береться з UPDLOCK ДО будь-яких змін (ФВ-1.10a) — тепер
             // блокування справді тримається до кінця транзакції.
             // ⛔ R5-W1 / W1-04: ЕФЕКТИВНИЙ стан періоду, а не збережений (F-08).
-            await ClosedPeriodGuard.RequireNotClosedAsync(workflow, documentId, key, clock.UtcNow, innerCt)
+            var projectId = await access.DocumentProjectIdAsync(documentId, innerCt).ConfigureAwait(false) ?? 0;
+            await ClosedPeriodGuard
+                .RequireNotClosedAsync(workflow, documentId, key, clock.UtcNow, profile, projectId, innerCt)
                 .ConfigureAwait(false);
 
             var state = await workflow
@@ -191,6 +232,13 @@ public sealed class ReopenDocumentHandler(
 
             var fromStatus = state.Status;
             var now = clock.UtcNow;
+
+            // ⛔ Без права повертає лише ВЛАСНИК: власність, передану між рішенням і блокуванням, колишній власник не
+            // використовує (рішення вище пропустило б його як суперкористувача погодження без Document.Reopen).
+            if (!hasPermission && !await OwnsInOwnerModeAsync(documents, profile, documentId, innerCt).ConfigureAwait(false))
+            {
+                throw PermissionDenied();
+            }
 
             // ✎ B80 (N5, D-554): повернення ІЗ затвердженого оригіналу — місяць джерела перестає бути затвердженим, затверджені
             // залежні застарівають; за політикою зв'язки потрібне підтвердження впливу. До зміни стану: відмова відкочує.

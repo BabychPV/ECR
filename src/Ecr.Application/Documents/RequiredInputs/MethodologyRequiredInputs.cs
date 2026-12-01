@@ -16,9 +16,12 @@ namespace Ecr.Application.Documents.RequiredInputs;
 /// </summary>
 /// <param name="methodologies">Сховище методологій.</param>
 /// <param name="columnMapper">C1: переклад Id колонок на версію документа; <c>null</c> — Id локальні.</param>
-/// <param name="rowActivity">D-425: фільтр активності рядків; <c>null</c> — фільтра немає.</param>
+/// <param name="rowExclusion">
+/// ✎ R3 F1: провайдер виключення рядків — той самий, що в прогоні (скрипт: <c>active when</c>; legacy: D-425); <c>null</c> —
+/// рядки не виключаються.
+/// </param>
 public sealed class MethodologyRequiredInputs(
-    IMethodologyStore methodologies, IColumnPathMapper? columnMapper, IRowActivityFilterSource? rowActivity)
+    IMethodologyStore methodologies, IColumnPathMapper? columnMapper, IRowExclusion? rowExclusion)
 {
     /// <summary>
     /// ✎ Огляд M1: пам'ять відповідей сховища на час ОДНОГО звернення (подання аркуша, «Перевірити»): таблиці, прив'язані до тих
@@ -123,7 +126,7 @@ public sealed class MethodologyRequiredInputs(
         => applicable
             .SelectMany(a => a.RequiredInputs.Where(r => r.IsMapped).Select(r => r.ColumnDefId))
             .Concat(applicable.SelectMany(a => a.Rules.SelectMany(r => MethodologyRuleMatcher.ColumnIds(r.MatchJson))))
-            .Concat(applicable.SelectMany(a => a.StatusColumnIds))
+            .Concat(applicable.SelectMany(a => a.Exclusion?.ColumnIds ?? []))
             .Distinct()
             .ToList();
 
@@ -133,6 +136,8 @@ public sealed class MethodologyRequiredInputs(
     /// <param name="valueOf">Значення колонки рядка як текст; <c>null</c> — порожньо.</param>
     /// <param name="isFilled">Чи вимога заповнена (значення або дефолт колонки, C-5).</param>
     /// <param name="humanBatch">Блокує лише людині (F1-01); інтеграції — попередження.</param>
+    /// <param name="rowKey">✎ R3 F1 (Q1): ключ рядка — для дефолтів статусу (B175) у правилі виключення; <c>null</c> — без дефолтів.</param>
+    /// <param name="isStored">✎ R3 F1 (Q1): чи є запис комірки (явна порожнеча дефолту не має); <c>null</c> — без дефолтів.</param>
     /// <param name="ruleKeyInput">
     /// ✎ DOCUX (живий прохід 27.11): лише перелік таблиці (<see cref="RequiredInputsScanner"/>) для РОЗПОЧАТОГО рядка — чи колонка
     /// є полем вводу цієї таблиці. Задано — порожній ключ правил (<c>MatchJson</c>) рядка, з яким не збіглася ЖОДНА методологія
@@ -145,7 +150,9 @@ public sealed class MethodologyRequiredInputs(
         Func<int, string?> valueOf,
         Func<int, bool> isFilled,
         bool humanBatch,
-        Func<int, bool>? ruleKeyInput = null)
+        Func<int, bool>? ruleKeyInput = null,
+        string? rowKey = null,
+        Func<int, bool>? isStored = null)
     {
         var matchValues = neededColumnIds.ToDictionary(
             columnId => columnId.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -161,13 +168,19 @@ public sealed class MethodologyRequiredInputs(
 
         foreach (var applied in applicable)
         {
-            // ⛔ D-425: рядок, який прогін відсіює (статус не активний або порожній), не має вимог: інакше
-            // gate блокував би збереження через входи, які ніхто не прочитає.
-            if (applied.StatusColumnIds.Count > 0
-                && !RowActivityFilterSpec.Admits(
-                    [.. applied.StatusColumnIds.Select(c => matchValues.GetValueOrDefault(
-                        c.ToString(System.Globalization.CultureInfo.InvariantCulture)))],
-                    applied.ActiveEntryIdText!))
+            // ⛔ D-425 / ✎ R3 F1: рядок, який прогін відсіює (статус не активний або порожній), не має вимог: інакше
+            // gate блокував би збереження через входи, які ніхто не прочитає. Рішення — ЛИШЕ провайдера (IRowExclusion): для
+            // версії-скрипта це `active when` скрипта (як у розрахунку), а не прапорець контейнера.
+            // ✎ Q1: незаписана комірка статусу отримує дефолт (B175, RUNNING) так само, як у зрізі розрахунку.
+            string? StatusOf(int c) => matchValues.GetValueOrDefault(c.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+            // ✎ R3 F2 (AC-12): рядок, який скрипт НЕ вибирає (`where` не збігся — NotMatched), прогін не рахує — вимог цієї
+            // методології він теж не має (доти перевірялися лише неактивні).
+            if (applied.Exclusion is { } exclusion && !ReferenceEquals(exclusion, RowExclusionRule.None)
+                && (rowKey is not null && isStored is not null
+                    ? exclusion.Classify(StatusOf, rowKey, isStored)
+                    : exclusion.Classify(StatusOf)) is var outcome
+                && (RowExclusionRule.IsExcluded(outcome) || outcome == RowExclusionOutcome.NotMatched))
             {
                 continue;
             }
@@ -329,7 +342,7 @@ public sealed class MethodologyRequiredInputs(
             }
 
             var missing = new List<string>();
-            var started = applied.StatusColumnIds.Count > 0;
+            var started = applied.Exclusion is { HasActivity: true };
             var mismatch = false;
             foreach (var (key, expected) in pairs)
             {
@@ -377,7 +390,9 @@ public sealed class MethodologyRequiredInputs(
     internal async Task<List<ApplicableMethodology>> ResolveAsync(
         IReadOnlyList<int> methodologyIds, DateOnly onDate, int templateVersionId, int tableDefId, CancellationToken ct,
         TableDef? derivedFor = null,
-        IReadOnlySet<int>? tableColumns = null)
+        IReadOnlySet<int>? tableColumns = null,
+        int? derivedMonth = null,
+        TemplateVersionSnapshot? snapshot = null)
     {
         // ✎ Рішення координатора 27.11: вимога (заведена чи виведена), чия колонка — НЕ в цій таблиці (методологія прив'язана
         // до кількох таблиць шаблону, у кожної своя колонка), для цієї таблиці пропускається, а не «порожня» в кожному рядку.
@@ -433,9 +448,10 @@ public sealed class MethodologyRequiredInputs(
 
         // ✎ D-578 (рішення людини 26.11): вимоги, ВИВЕДЕНІ з полів, які читає скрипт версії (лише коли викликач передав
         // таблицю: перелік при відкритті, «Перевірити», подання; ворота PATCH їх не мають — збереження комірки не блокується).
+        var monthResolved = new HashSet<(int Version, int Column)>();
         var derived = derivedFor is null
             ? new Dictionary<int, IReadOnlyList<int>>()
-            : await DerivedColumnsAsync(withRules, derivedFor, ct).ConfigureAwait(false);
+            : await DerivedColumnsAsync(withRules, derivedFor, ct, derivedMonth, snapshot, monthResolved).ConfigureAwait(false);
 
         var gated = withRules.Where(id => inputsByVersion[id].Any() || derived.ContainsKey(id)).ToHashSet();
         if (gated.Count == 0)
@@ -459,13 +475,15 @@ public sealed class MethodologyRequiredInputs(
                 ct)
             .ConfigureAwait(false);
 
-        // D-425: фільтри активності — одним читанням прапорців на всі методології, що дійшли до перевірки.
-        var activities = rowActivity is null
+        // ✎ R3 F1: правила виключення рядків — провайдером, одним викликом на всі версії, що дійшли до перевірки.
+        var exclusions = rowExclusion is null
             ? null
-            : await rowActivity
-                .ResolveForMethodologiesAsync(
-                    [.. chosen.Where(c => gated.Contains(c.Version.Id)).Select(c => c.MethodologyId).Distinct()],
-                    [tableDefId],
+            : await rowExclusion
+                .ForVersionsAsync(
+                    templateVersionId,
+                    tableDefId,
+                    [.. chosen.Where(c => gated.Contains(c.Version.Id))
+                        .Select(c => new RowExclusionVersion(c.Version.Id, c.MethodologyId, c.Version.Engine))],
                     ct)
                 .ConfigureAwait(false);
 
@@ -483,10 +501,6 @@ public sealed class MethodologyRequiredInputs(
                     mapper, templateVersionId, [.. rulesByVersion[version.Id]], [.. inputsByVersion[version.Id]], ct)
                 .ConfigureAwait(false);
 
-            // D-425: колонки статусу таблиці (за довідником із прапорця методології); порожньо — фільтр не діє.
-            var activity = activities?.GetValueOrDefault(methodologyId);
-            var statusColumns = activity?.ColumnsOf(tableDefId) ?? [];
-
             // ✎ D-578: виведені — лише колонки, яких немає в переліку методолога (його Block/Warn/Optional — виняток, Q3).
             var ownInputs = localized.RequiredInputs
                 .Where(i => !i.IsMapped || ownColumns is null || ownColumns.Contains(i.ColumnDefId))
@@ -503,7 +517,7 @@ public sealed class MethodologyRequiredInputs(
                     // версій виведена вимога лише ПОПЕРЕДЖАЄ; Block — коли застосовність рядка задають правила.
                     .Select(c => new LocalizedRequiredInput(
                         c, c, true,
-                        scriptWithoutRules.Contains(version.Id) ? RequiredInputSeverity.Warn : RequiredInputSeverity.Block,
+                        DerivedSeverity(scriptWithoutRules.Contains(version.Id), monthResolved.Contains((version.Id, c))),
                         null, Derived: true)),
             ];
 
@@ -513,8 +527,7 @@ public sealed class MethodologyRequiredInputs(
                     : methodologyId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 localized.Rules,
                 requiredInputs,
-                statusColumns,
-                activity?.ActiveEntryIdText,
+                exclusions?.GetValueOrDefault(version.Id),
                 MatchesEveryRow: scriptWithoutRules.Contains(version.Id)));
         }
 
@@ -522,13 +535,34 @@ public sealed class MethodologyRequiredInputs(
     }
 
     /// <summary>
+    /// Рівень ВИВЕДЕНОЇ вимоги (D-578) — одне місце: скрипт без правил відбору — Warn (огляд H3); ✎ P-1129-MONTHWARN (рішення
+    /// людини 29.11): поле, знайдене через місячний розв'язувач річної розкладки (<c>&lt;основа&gt;_Mnn</c> / <c>cfg.MonthInputAlias</c>),
+    /// — теж лише Warn (амбра «Fill in» + Issues, подання НЕ блокує); решта — Block.
+    /// </summary>
+    internal static RequiredInputSeverity DerivedSeverity(bool scriptWithoutRules, bool monthResolved)
+        => scriptWithoutRules || monthResolved ? RequiredInputSeverity.Warn : RequiredInputSeverity.Block;
+
+    /// <summary>
     /// ✎ D-578: колонки таблиці <paramref name="table"/>, які читає скрипт кожної версії (за кодом поля), — одним зверненням на
     /// всі версії. Версія без запису (скрипт не дозаписано), з маркером «читає будь-що» (<c>*</c> — скрипт не скомпілювався)
     /// чи без полів — без виведених вимог (лише перелік методолога). Поля за ІНШИЙ місяць і поля інших таблиць — поза межами
     /// (етап 2).
     /// </summary>
+    /// <param name="versionIds">Версії методологій.</param>
+    /// <param name="table">Таблиця версії шаблону.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <param name="month">
+    /// ✎ A6b (людина 29.11: «чому система не каже, що це обов'язкові поля»): місяць періоду 1..12 — поле скрипта річної
+    /// розкладки (<c>Land_Measure_QuantLiquid</c>) зіставляється з колонкою МІСЯЦЯ ПЕРІОДУ (<c>…_M10</c>, псевдонім
+    /// <c>cfg.MonthInputAlias</c>) тим самим розв'язувачем, що й причини «Missing input» (<see cref="MonthInputColumns"/>);
+    /// <c>null</c> — лише точний код (як доти).
+    /// </param>
+    /// <param name="snapshot">Знімок версії шаблону (псевдоніми місячних входів); <c>null</c> — лише правило суфікса.</param>
+    /// <param name="monthResolved">✎ P-1129-MONTHWARN: сюди додаються (версія, колонка), знайдені ЛИШЕ через місячний розв'язувач (точне
+    /// читання тієї самої колонки тією самою версією — не місячне).</param>
     internal async Task<Dictionary<int, IReadOnlyList<int>>> DerivedColumnsAsync(
-        IReadOnlyCollection<int> versionIds, TableDef table, CancellationToken ct)
+        IReadOnlyCollection<int> versionIds, TableDef table, CancellationToken ct,
+        int? month = null, TemplateVersionSnapshot? snapshot = null, ISet<(int Version, int Column)>? monthResolved = null)
     {
         var result = new Dictionary<int, IReadOnlyList<int>>();
         if (versionIds.Count == 0)
@@ -542,10 +576,14 @@ public sealed class MethodologyRequiredInputs(
             .Where(f => !f.IsDeleted && f.ColumnDefId is not null)
             .Select(f => f.ColumnDefId!.Value)
             .ToHashSet();
-        var byCode = table.Columns
+        var inputColumns = table.Columns
             .Where(c => !c.IsDeleted && !c.IsComputed && !c.IsReadOnly && !formulaColumns.Contains(c.Id))
             .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        (int? Id, bool ByMonth) ColumnOf(string code)
+            => inputColumns.TryGetValue(code, out var exact)
+                ? (exact.Id, false)
+                : (month is { } m ? MonthInputColumns.Resolve(snapshot, table.Id, code, m, inputColumns)?.Id : null, true);
         foreach (var version in (await MemoAsync("reads", versionIds, () => methodologies.GetReadFieldsOfVersionsAsync(versionIds, ct), NarrowReads).ConfigureAwait(false))
                      .GroupBy(f => f.MethodologyVersionId))
         {
@@ -554,12 +592,17 @@ public sealed class MethodologyRequiredInputs(
                 continue;
             }
 
-            var columns = version
-                .Where(f => f.FieldCode.Length > 0 && !f.OtherMonths && byCode.ContainsKey(f.FieldCode))
-                .Select(f => byCode[f.FieldCode])
-                .Distinct()
-                .Order()
+            var found = version
+                .Where(f => f.FieldCode.Length > 0 && !f.OtherMonths)
+                .Select(f => ColumnOf(f.FieldCode))
+                .Where(f => f.Id is not null)
                 .ToList();
+            var columns = found.Select(f => f.Id!.Value).Distinct().Order().ToList();
+            var exactIds = found.Where(f => !f.ByMonth).Select(f => f.Id!.Value).ToHashSet();
+            foreach (var byMonth in found.Where(f => f.ByMonth && !exactIds.Contains(f.Id!.Value)))
+            {
+                monthResolved?.Add((version.Key, byMonth.Id!.Value));
+            }
             if (columns.Count > 0)
             {
                 result[version.Key] = columns;
@@ -606,6 +649,11 @@ internal sealed class RequiredInputCollector
 
     /// <summary>Вимога з колонкою поза версією шаблону (C1) — одне попередження на рядок.</summary>
     public bool Unmapped { get; set; }
+
+    /// <summary>
+    /// ✎ R3 F2 (AC-6): колонка статусу правила таблиці порожня в рядку з даними — Error подання (людині), без блоку збереження.
+    /// </summary>
+    public (int ColumnDefId, bool Error)? StatusMissing { get; set; }
 
     public void Add(ApplicableMethodology applied, LocalizedRequiredInput required, bool humanBatch)
     {
@@ -657,6 +705,26 @@ internal sealed class RequiredInputCollector
                 Params: EmptyParams);
         }
 
+        if (StatusMissing is { } status && !columns.Any(c => c.Required.ColumnDefId == status.ColumnDefId))
+        {
+            var column = columnsById.GetValueOrDefault(status.ColumnDefId);
+            var columnCode = column?.Code ?? status.ColumnDefId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["column"] = column?.HeaderL10n?.Get(language ?? "en") ?? columnCode,
+            };
+            yield return new Validation.ValidationMessage(
+                status.Error ? ValidationSeverity.Error : ValidationSeverity.Warning,
+                "ECR-CALC-0437",
+                Validation.ValidationMessageTemplates.Render(Validation.ValidationMessageTemplates.RowStatusRequired, language, parameters),
+                tableDefId,
+                rowKey,
+                columnCode,
+                BlocksSave: false,
+                MessageKey: Validation.ValidationMessageTemplates.RowStatusRequired,
+                Params: parameters);
+        }
+
         foreach (var (required, codes, error, blocks) in columns)
         {
             var memo = (required.ColumnDefId, string.Join('', codes), error, blocks, required.HintL10n);
@@ -706,8 +774,7 @@ public sealed record ApplicableMethodology(
     string MethodologyCode,
     IReadOnlyList<LocalizedRule> Rules,
     IReadOnlyList<LocalizedRequiredInput> RequiredInputs,
-    IReadOnlyList<int> StatusColumnIds,
-    string? ActiveEntryIdText,
+    RowExclusionRule? Exclusion,
     bool MatchesEveryRow = false)
 {
     private IReadOnlyList<IReadOnlyList<KeyValuePair<string, string?>>?>? _parsedRules;

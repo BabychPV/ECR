@@ -64,6 +64,18 @@ public interface IEditAssignmentManagementStore
     /// </summary>
     public Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
         int userId, long? documentId, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (AC-12): те саме плюс передачі, що ЧЕКАЮТЬ погодження (усі виконавці надіслали), у проєктах
+    /// <paramref name="reviewedProjectIds"/> — для суперкористувача погодження; рядки з <c>IsOwnerOf = false</c>.
+    /// </summary>
+    /// <param name="userId">Користувач.</param>
+    /// <param name="documentId">Документ; <c>null</c> — усі.</param>
+    /// <param name="reviewedProjectIds">Проєкти режиму власника, де користувач погоджує будь-що.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
+        int userId, long? documentId, IReadOnlyCollection<int> reviewedProjectIds, CancellationToken ct)
+        => ListMineAsync(userId, documentId, ct);
 }
 
 /// <summary>Документ для перевірки прав керування передачами.</summary>
@@ -131,4 +143,14 @@ public sealed record MyEditAssignmentRow(
     int RecipientCount,
     int FilledCount,
     byte[] Version,
-    GrantLevel Level = GrantLevel.Write);
+    GrantLevel Level = GrantLevel.Write)
+{
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3a): власник документа (<c>Document.CreatedByUserId</c>) — видимість рядка в режимі власника;
+    /// <c>null</c> — невідомий (у режимі власника — закрито).
+    /// </summary>
+    public int? DocumentOwnerUserId { get; init; }
+
+    /// <summary>✎ P-1129-ACCESS (AC-12): строк дії передачі (UTC); <c>null</c> — безстроково.</summary>
+    public DateTime? ExpiresAt { get; init; }
+}

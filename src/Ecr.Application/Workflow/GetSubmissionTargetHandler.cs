@@ -114,7 +114,7 @@ public sealed class GetSubmissionTargetHandler(
                            .ConfigureAwait(false)
                        ?? throw DocumentVisibility.DocumentNotFound(documentId);
 
-        var choice = SubmissionPeriodSelector.Choose(calendar);
+        var choice = SubmissionPeriodSelector.Choose(calendar, includeClosed: profile.AdministersAll);
 
         var templateVersionId = await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, key.Value, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
@@ -206,7 +206,9 @@ public static class SubmissionSourceGate
         // ✎ F5-R (D-570): рядок Any («дані джерела змінено після затвердження», SourceChangedAt) воріт не стосується —
         // за Any подання від затвердження джерела не залежить.
         var blocked = rows
-            .Where(r => r.SourceApprovedAt is null && r.SourceChangedAt is null)
+            // ✎ hse400-direct-ref P1 (AC-4): «у проєкті немає HSE400» — не «місяць джерела не затверджено»: подання відмовляє
+            // сервер власним ключем (sourceProjectMissing), причина — у панелі проблем; чужим місяцем тут не підміняємо.
+            .Where(r => r.SourceApprovedAt is null && r.SourceChangedAt is null && r.Kind != ISourceIssueReader.SourceProjectMissing)
             .GroupBy(r => r.PeriodKey)
             .ToDictionary(g => g.Key, g => g.Min(r => r.SourcePeriodKey));
         if (blocked.Count == 0)

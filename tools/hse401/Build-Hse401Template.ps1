@@ -37,6 +37,14 @@ $state = Get-State
 Connect-Hse
 $code = $script:HseTemplateCode
 
+# ✎ v2 AC-12: чиста функція (Pester tools/tests/Hse401-YearLength.Tests.ps1) - чому HSE401_2026 створювати не можна; $null - можна.
+function Get-Hse401ProjectCreateRefusal {
+    param([Parameter(Mandatory)][string]$Target, $LandDocumentId)
+    if ($Target -eq 'Live') { return 'Проєкту HSE401_2026 немає: на live документ HSE401 живе в LANDUI2026 (b14, D-579), річний проєкт не відтворюється. Оновлення шаблону - Update-Hse401Template.ps1 -ProjectCode LANDUI2026.' }
+    if ($null -ne $LandDocumentId -and [string]$LandDocumentId -ne '') { return "Проєкту HSE401_2026 немає, а документ HSE401 уже є в LANDUI2026 (id $LandDocumentId): другий документ року в іншому проєкті не створюю." }
+    return $null
+}
+
 # B140: остання опублікована версія шаблону і її режим погодження (лише GET).
 function Get-Hse401PublishedMode {
     $t0 = (Invoke-HseOk GET ("/api/v1/templates?limit=50&q=$code")).Json
@@ -224,6 +232,11 @@ if ($Stage -in 'Project', 'All') {
     $projs = Get-HseItems (Invoke-HseOk GET '/api/v1/projects').Json
     $prj = $projs | Where-Object { $_.code -eq 'HSE401_2026' } | Select-Object -First 1
     if ($null -eq $prj) {
+        # ✎ v2 AC-12 (D-579): після перенесення doc 93 у LANDUI2026 і видалення HSE401_2026 проєкт НЕ відтворюється - ні на live,
+        # ні там, де документ HSE401 уже живе в LANDUI2026 (інакше другий документ HSE401 року в іншому проєкті).
+        $inLand = Find-Hse401Document -ProjectCode 'LANDUI2026'
+        $why = Get-Hse401ProjectCreateRefusal -Target $Target -LandDocumentId $(if ($null -ne $inLand) { $inLand['documentId'] } else { $null })
+        if ($why) { throw $why }
         $null = Invoke-HseOk POST '/api/v1/projects' @{ code = 'HSE401_2026'; nameL10n = @{ en = "HSE401 inventory $Year" }; timeZoneId = 'Asia/Atyrau'; periodKind = 'Yearly'; year = $Year
             templateVersionId = $vid; periodPolicyId = [int]$pol.id; customPeriodCount = $null }
         $projs = Get-HseItems (Invoke-HseOk GET '/api/v1/projects').Json

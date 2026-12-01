@@ -423,6 +423,10 @@ public sealed partial class RecalculationJob(
             return entry;
         }
 
+        // ✎ DESIGN-calc-speedup (Lane 1): метадані й константи розрахунку (lookup-довідники, масштаби, джерела знімків
+        // довідників, програми версій) — раз на ЦЕ виконання задачі, а не на кожну прив'язку × період. Не на процес.
+        using var jobCache = CalculationJobCache.Begin();
+
         try
         {
             // ⛔ Створення й ПЕРШЕ збереження — ВСЕРЕДИНІ `try`, а не до нього.
@@ -641,6 +645,7 @@ public sealed partial class RecalculationJob(
 
                 var bindingPlan = await BindingsAsync(docRequest, methodologyScope, skippedSheets, ct).ConfigureAwait(false);
                 var bindingsByPeriod = bindingPlan.Bindings;
+                jobCache.Cache.Announce(bindingsByPeriod.Values.SelectMany(b => b).Select(b => b.MethodologyId));
                 blockedReaders[documentId] = bindingPlan.BlockedReaders;
                 if (logger is not null && bindingPlan.RecomputedOnInactive > 0)
                 {
@@ -888,7 +893,7 @@ public sealed partial class RecalculationJob(
                                 run.Id, profile, ct, carryOvers.GetValueOrDefault(period),
                                 async token =>
                                 {
-                                    await GuardCompletionAsync(projectId, period, guards, request.IncludeApproved, token).ConfigureAwait(false);
+                                    await GuardCompletionAsync(projectId, period, guards, request, token).ConfigureAwait(false);
 
                                     // ✎ B79: після воріт (стан аркушів уже під блокуванням) і ДО переносу й перемикання —
                                     // поки є з чим порівнювати.
@@ -1524,6 +1529,8 @@ public sealed partial class RecalculationJob(
             SkipUnchanged = false,
             ForceFull = false,
             ScreenPeriods = null,
+            // ✎ AC-45: виняток адміністратора — лише названий ним документ і період, не його читачі.
+            AdminClosedPeriods = null,
             ChainPlan = null,
             ChainSkipped = null,
             ChainRecheck = false,
@@ -2957,7 +2964,10 @@ public sealed partial class RecalculationJob(
     /// <param name="projectId">Проєкт.</param>
     /// <param name="period">Період прогону.</param>
     /// <param name="guards">Перераховані аркуші за документами.</param>
-    /// <param name="includeApproved">✎ B80 N5: явне перекриття адміністратора — затверджені аркуші скоупу не відмовляють.</param>
+    /// <param name="request">
+    /// Завдання: ✎ B80 N5 — явне перекриття «й затверджені» (затверджені аркуші скоупу не відмовляють); ✎ AC-45 — закриті
+    /// періоди, відкриті прогону адміністратором (<see cref="RecalculationRequest.AllowsClosed"/>).
+    /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="ConcurrencyConflictException">
     /// <c>ECR-CALC-0409</c> <c>recalcStateChanged</c>: аркуш ЗАТВЕРДЖЕНО або період
@@ -2979,8 +2989,11 @@ public sealed partial class RecalculationJob(
     /// </para>
     /// </remarks>
     private async Task GuardCompletionAsync(
-        int projectId, int period, IReadOnlyList<SheetGuard> guards, bool includeApproved, CancellationToken ct)
+        int projectId, int period, IReadOnlyList<SheetGuard> guards, RecalculationRequest request, CancellationToken ct)
     {
+        var includeApproved = request.IncludeApproved;
+
+
         // ⛔ B69: архівація могла початися, поки прогін рахував, — перемикання в архівованому проєкті не відбувається.
         var project = await db.Projects
             .AsNoTracking()
@@ -3011,7 +3024,8 @@ public sealed partial class RecalculationJob(
         {
             var reopened = await ReopenedPeriodsAsync([.. guards.Select(g => g.DocumentId)], period, ct).ConfigureAwait(false);
             state = Domain.Services.DocumentPeriodReopenRule.Apply(
-                Domain.Enums.PeriodState.Closed, guards.All(g => reopened.Contains((g.DocumentId, period))));
+                Domain.Enums.PeriodState.Closed,
+                request.AllowsClosed(period) || guards.All(g => reopened.Contains((g.DocumentId, period))));
         }
 
         if (state is { } current
@@ -3247,7 +3261,7 @@ public sealed partial class RecalculationJob(
             states = [.. states.Select(s => s with
             {
                 State = Domain.Services.DocumentPeriodReopenRule.Apply(
-                    s.State, reopened.Contains((request.DocumentId, s.PeriodKeyValue))),
+                    s.State, request.AllowsClosed(s.PeriodKeyValue) || reopened.Contains((request.DocumentId, s.PeriodKeyValue))),
             })];
         }
 
@@ -4281,6 +4295,10 @@ public sealed partial class RecalculationJob(
 /// переносять зміну в інші місяці (<c>SourceKeepsMonthsAsync</c>); інакше — увесь рік. Злиття — об'єднанням, постановка без
 /// місяців знімає їх. <c>null</c> — увесь рік.
 /// </param>
+/// <param name="AdminClosedPeriods">
+/// ✎ AC-45 (P-1130-ADMIN-LITERAL): закриті періоди, які адміністратор усього наказав рахувати без перевідкриття
+/// (<see cref="AllowsClosed"/>); злиття постановок — об'єднанням.
+/// </param>
 public sealed record RecalculationRequest(
     int ProjectId,
     long DocumentId,
@@ -4312,8 +4330,16 @@ public sealed record RecalculationRequest(
     int[]? CascadeSeeds = null,
     int[]? SourceMonths = null,
     bool SkipIfFresh = false,
-    int[]? ApproverSheets = null)
+    int[]? ApproverSheets = null,
+    int[]? AdminClosedPeriods = null)
 {
+    /// <summary>
+    /// ✎ AC-45 (P-1130-ADMIN-LITERAL): закриті періоди, які адміністратор усього наказав рахувати без перевідкриття
+    /// (подія <c>AdminBypass</c> записана до постановки); діє лише для задачі ЦЬОГО документа. Архів — ніколи.
+    /// </summary>
+    /// <param name="periodKey">Період.</param>
+    internal bool AllowsClosed(int periodKey) => DocumentId > 0 && AdminClosedPeriods?.Contains(periodKey) == true;
+
     /// <summary>
     /// ✎ B59: нижня межа ключа періоду скоупу (включно); без року — <see cref="int.MinValue"/>.
     /// ✎ PSS-04: крок ланцюжка — лише періоди ПІСЛЯ <see cref="ChainAfter"/>.

@@ -53,7 +53,7 @@ function Get-LandLookupCompareArguments {
                 }
                 if ($dt -ne 'Formula' -or -not $c.expression) { continue }
                 $expr = [string]$c.expression
-                if ($expr -match '^\s*REGFIELD\s*\(') { continue }
+                if ($expr -match '^\s*(REGFIELD|DOCVALUE)\s*\(') { continue }   # DOCVALUE (hse400-direct-ref) is a number, not an entry id
                 foreach ($lcRefMatch in [regex]::Matches($expr, '\[([A-Za-z0-9_]+)\]')) {
                     $ref = [string]$lcRefMatch.Groups[1].Value
                     if ($ref -eq 'Period' -or -not $byCode.ContainsKey($ref)) { continue }

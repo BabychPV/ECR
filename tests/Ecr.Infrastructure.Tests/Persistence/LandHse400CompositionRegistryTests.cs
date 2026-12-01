@@ -147,7 +147,8 @@ public sealed partial class LandHse400CompositionRegistryTests(SqlServerFixture 
                 {
                     if (c.GetProperty("code").GetString() == column && c.TryGetProperty("expression", out var expression))
                     {
-                        return expression.GetString()!;
+                        // ✎ hse400-direct-ref P3: довідник, підміна й прив'язка живуть до P4 - рахуємо текст версій до v25.
+                        return CompositionBridgeText.BeforeDirectRef(expression.GetString()!);
                     }
                 }
             }

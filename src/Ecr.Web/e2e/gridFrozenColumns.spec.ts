@@ -178,6 +178,13 @@ const header = (page: Page, name: string) =>
 
 const freezeSelect = (page: Page) => page.locator('[data-frozen-columns] select');
 
+/** ✎ AC-5 п.3: закріплення колонок — у меню «View ▾» панелі таблиці; відкрити, якщо ще закрите. */
+async function freeze(page: Page): Promise<ReturnType<typeof freezeSelect>> {
+  if (!(await freezeSelect(page).isVisible())) await page.locator('[data-grid-view-menu]').first().click();
+  await expect(freezeSelect(page)).toBeVisible({ timeout: 10_000 });
+  return freezeSelect(page);
+}
+
 const formulaBar = (page: Page) => page.locator('[data-formula-bar]');
 
 const patches = (page: Page) => page.evaluate(() => (window as unknown as StandProbe).__patches);
@@ -192,7 +199,7 @@ test('типове закріплення: підпис, CODE і NAME лишаю
   expect(before).not.toBeNull();
 
   await expect(pinnedCell(page, 0, 0)).toHaveText('Row 1');
-  await expect(freezeSelect(page)).toHaveValue('default');
+  await expect(await freeze(page)).toHaveValue('default');
 
   // Прокручуємо до кінця прокручуваної частини: M1 виходить, M8 з'являється.
   await grid.evaluate(async (element) => {
@@ -218,7 +225,7 @@ test('типове закріплення: підпис, CODE і NAME лишаю
 test('вибір «None» переживає перезавантаження, «Default» його скидає', async ({ page }) => {
   await open(page);
 
-  await freezeSelect(page).selectOption('0');
+  await (await freeze(page)).selectOption('0');
   await expect(page.locator('revo-grid revogr-viewport-scroll.colPinStart .rgCell')).toHaveCount(0);
   await expect.poll(async () => (await prefWrites(page)).map((w) => `${w.method}:${w.key}:${JSON.stringify(w.value)}`)).toEqual([
     `PUT:grid.frozenColumns.${String(TableDefId)}:0`,
@@ -226,28 +233,28 @@ test('вибір «None» переживає перезавантаження, �
 
   await page.reload();
   await expect(scrolledCell(page, 0, 0)).toBeVisible({ timeout: 30_000 });
-  await expect(freezeSelect(page)).toHaveValue('0');
+  await expect(await freeze(page)).toHaveValue('0');
   await expect(page.locator('revo-grid revogr-viewport-scroll.colPinStart .rgCell')).toHaveCount(0);
 
-  await freezeSelect(page).selectOption('default');
+  await (await freeze(page)).selectOption('default');
   await expect(pinnedCell(page, 0, 2)).toBeVisible();
   await expect.poll(async () => (await prefWrites(page)).map((w) => w.method)).toEqual(['DELETE']);
 
   await page.reload();
   await expect(pinnedCell(page, 0, 2)).toBeVisible({ timeout: 30_000 });
-  await expect(freezeSelect(page)).toHaveValue('default');
+  await expect(await freeze(page)).toHaveValue('default');
 });
 
 test('вибір «до колонки NAME» закріплює рівно підпис, CODE і NAME і переживає перезавантаження', async ({ page }) => {
   await open(page);
 
   // Значення = кількість закріплених колонок з підписом: 1 підпис, 2 CODE, 3 NAME, 4 M1.
-  await freezeSelect(page).selectOption('4');
+  await (await freeze(page)).selectOption('4');
   await expect(pinnedCell(page, 0, 3)).toHaveText('1');
 
   await page.reload();
   await expect(pinnedCell(page, 0, 3)).toBeVisible({ timeout: 30_000 });
-  await expect(freezeSelect(page)).toHaveValue('4');
+  await expect(await freeze(page)).toHaveValue('4');
 });
 
 test('стрілки через межу закріплення: фокус іде в сусідню колонку, а не в «ту саму» за x', async ({ page }) => {
@@ -342,12 +349,12 @@ test('вузька таблиця (менше 12 колонок даних): т�
   await open(page, 'light', 3);
 
   await expect(page.locator('revo-grid revogr-viewport-scroll.colPinStart .rgCell')).toHaveCount(0);
-  await expect(freezeSelect(page)).toHaveValue('default');
+  await expect(await freeze(page)).toHaveValue('default');
 
   // 1 підпис, 2 CODE, 3 NAME.
-  await freezeSelect(page).selectOption('3');
+  await (await freeze(page)).selectOption('3');
   await expect(pinnedCell(page, 0, 2)).toHaveText('101');
-  await expect(freezeSelect(page)).toHaveValue('3');
+  await expect(await freeze(page)).toHaveValue('3');
 });
 
 /**

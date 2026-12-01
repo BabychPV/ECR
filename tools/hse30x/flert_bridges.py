@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """FLERT F5: composition bridges GCV_<X> for template HSE30X (design .sync-local/reports/FLERT-F4b-design-1112.md §1-§3).
 
-Adapted from tools/land/model-gen/hse400_bridges.py: there the bridge reads LAND_HSE400_COMPOSITION by (period, stream
+Adapted from tools/land/model-gen/hse400_bridges.py: there the bridge reads the HSE400 document by (period, stream
 prefix, indicator); here it reads the FLERT mirror (D-476) by the row's case link:
 
   column GCV_<X> = REGSUM('GAS_COMPOSITION', ROW.CASE = [FlertCase] && ROW.COMPONENT = REGFIND('COMPONENT', '<code>'), ROW.MOL_PCT)

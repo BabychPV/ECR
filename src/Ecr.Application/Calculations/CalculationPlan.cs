@@ -126,6 +126,7 @@ public sealed class ModuleProfile
     private readonly HashSet<long> _evaluatedTables = [];
     private readonly List<StepErrorRow> _stepErrors = [];
     private readonly List<InactiveRowsSummary> _inactive = [];
+    private readonly List<RowStatusInput> _rowStatuses = [];
     private readonly SortedSet<int> _foreignOwnerReads = [];
     private readonly SortedSet<int> _stepsRecorded = [];
     private readonly SortedSet<int> _stepsNotRecorded = [];
@@ -168,6 +169,7 @@ public sealed class ModuleProfile
         _missingInputs.AddRange(other._missingInputs);
         _stepErrors.AddRange(other._stepErrors);
         _inactive.AddRange(other._inactive);
+        _rowStatuses.AddRange(other._rowStatuses);
         foreach (var (row, arguments) in other._missingArguments)
         {
             _missingArguments.TryAdd(row, arguments);
@@ -246,6 +248,7 @@ public sealed class ModuleProfile
         _missingInputs.RemoveAll(r => tableInstanceIds.Contains(r.TableInstanceId));
         _stepErrors.RemoveAll(e => tableInstanceIds.Contains(e.Row.TableInstanceId));
         _inactive.RemoveAll(t => tableInstanceIds.Contains(t.TableInstanceId));
+        _rowStatuses.RemoveAll(r => tableInstanceIds.Contains(r.TableInstanceId));
         foreach (var row in _missingArguments.Keys.Where(r => tableInstanceIds.Contains(r.TableInstanceId)).ToList())
         {
             _missingArguments.Remove(row);
@@ -358,6 +361,21 @@ public sealed class ModuleProfile
         ArgumentNullException.ThrowIfNull(tables);
 
         _inactive.AddRange(tables);
+    }
+
+    /// <summary>
+    /// ✎ R3 F2 (AC-8, AC-9): per row × methodology outcome of the pass (counted / excluded inactive / excluded empty status)
+    /// for every evaluated table — stored in <c>calc.CalculationRowStatus</c> in the switch transaction. Not in the JSON.
+    /// </summary>
+    public IReadOnlyList<RowStatusInput> RowStatuses => _rowStatuses;
+
+    /// <summary>Records row outcomes of the pass (R3 F2).</summary>
+    /// <param name="rows">Row outcomes.</param>
+    public void RecordRowStatuses(IEnumerable<RowStatusInput> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        _rowStatuses.AddRange(rows);
     }
 
     /// <summary>

@@ -45,6 +45,7 @@ public sealed class SaveMethodologyCategoryRuleHandlerTests
         _user.UserId.Returns(Author);
         _access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p",
             UserId = Author,
             SecurityStamp = "s",

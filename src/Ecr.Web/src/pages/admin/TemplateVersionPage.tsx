@@ -249,10 +249,19 @@ const PublishProblemsAlert = lazy(async () => ({
   default: (await import('@/features/templates/PublishProblems')).PublishProblemsAlert,
 }));
 
+/**
+ * ✎ R3 F2: «Rows excluded when» — лінивий чанк (`D-132`: `MultiSelect` виводив маршрут за стелю, 257.4 КБ). Видно одразу у
+ * вкладці колонок, тож чанк вантажиться заздалегідь разом із діалогами, а заглушка тримає висоту панелі (без стрибка).
+ */
+const loadRowExclusionEditor = () => import('@/features/templates/ctor/RowExclusionEditor');
+
+const RowExclusionEditor = lazy(async () => ({ default: (await loadRowExclusionEditor()).RowExclusionEditor }));
+
 /** Передзавантаження чанків діалогів; невдача мовчить — `lazy` при відкритті спробує сам. */
 function preloadDialogs(): void {
   void loadReasonModal().catch(() => undefined);
   void loadConfirmModal().catch(() => undefined);
+  void loadRowExclusionEditor().catch(() => undefined);
 }
 
 /**
@@ -1284,6 +1293,15 @@ function TemplateVersionEditor(): JSX.Element {
                       onAddRule={() => setValidationRuleTable(table.id)}
                       onDeleteRule={(code) => setPendingDelete({ kind: 'rule', tableId: table.id, code })}
                       columns={
+                        <>
+                        <Suspense fallback={<Skeleton height={280} mb="sm" radius="sm" />}>
+                          <RowExclusionEditor
+                            templateVersionId={id}
+                            sheetCode={sheet.code}
+                            table={table}
+                            canEdit={canEditSheets}
+                          />
+                        </Suspense>
                         <ColumnsTable
                           table={table}
                           templateVersionId={id}
@@ -1313,6 +1331,7 @@ function TemplateVersionEditor(): JSX.Element {
                           }
                           onFormula={(column) => setFormulaDraft(columnFormulaDraft(table.id, column))}
                         />
+                        </>
                       }
                       rows={
                         table.rowMode === 'Dynamic' ? null : (

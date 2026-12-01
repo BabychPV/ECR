@@ -226,6 +226,8 @@ export function TableNavigator({
                 className="ecr-tnav-item"
                 data-tree-table={tableId}
                 data-state={item.state}
+                // ✎ integ-sheet-open-table AC-0: чи є в таблиці введені дані (крапка й текст стану кажуть те саме).
+                data-has-data={item.filledCells === null ? undefined : item.filledCells > 0 ? 'true' : 'false'}
                 onClick={() => {
                   setActiveId(tableId);
                   onSelect(tableId);

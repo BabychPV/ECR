@@ -41,6 +41,13 @@ public enum DependencyEdgeKind : byte
     /// які читає джерело.
     /// </summary>
     MethodologyResult = 5,
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P2: формула шаблону (вузол-кінець — шаблон) чи методологія (вузол-кінець — методологія) читає
+    /// документ шаблону-джерела ТОГО САМОГО проєкту напряму — <c>DOCVALUE('&lt;код&gt;', …)</c> (<c>cfg.FormulaDependency</c>
+    /// вид 6 або AST). Довідника між ними немає.
+    /// </summary>
+    DocumentReference = 6,
 }
 
 /// <summary>Адреса вузла.</summary>
@@ -78,10 +85,15 @@ public sealed record DependencyEdge(
     IReadOnlyList<DependencyEvidence> Evidence);
 
 /// <summary>Згорнуте ребро рівня шаблонів: документи <paramref name="ConsumerTemplateId"/> читають дані джерела.</summary>
-/// <param name="SourceTemplateId">Шаблон-джерело (наповнює довідник зв'язки).</param>
+/// <remarks>
+/// ✎ hse400-direct-ref P2 (DESIGN §3, AC-7): до P4 два джерела ребер поряд — зв'язка B80 (кожна зі своїми налаштуваннями,
+/// як доти) і пряме посилання <c>DOCVALUE</c> (<paramref name="Direct"/>, без зв'язки). Пряме (<see cref="ProjectScoped"/>) —
+/// споживачі лише проєкту документа-джерела; зв'язка — усі проєкти (довідник спільний).
+/// </remarks>
+/// <param name="SourceTemplateId">Шаблон-джерело (наповнює довідник зв'язки або його читають напряму).</param>
 /// <param name="ConsumerTemplateId">Шаблон-споживач.</param>
-/// <param name="BindingId">Зв'язка <c>cfg.DocumentSourceBinding</c>.</param>
-/// <param name="RegistryDefId">Довідник зв'язки.</param>
+/// <param name="BindingId">Зв'язка <c>cfg.DocumentSourceBinding</c>; <c>null</c> — лише пряме посилання.</param>
+/// <param name="RegistryDefId">Довідник зв'язки; <c>null</c> — лише пряме посилання.</param>
 /// <param name="Scope">Обсяг за періодом (об'єднання формул і методологій споживача).</param>
 /// <param name="ViaTemplateFormula">Споживача знайдено за формулою шаблону.</param>
 /// <param name="ViaMethodology">Споживача знайдено за методологією, прив'язаною до нього.</param>
@@ -101,17 +113,29 @@ public sealed record DependencyEdge(
 /// ✎ W15z M1: обсяг читання довідника МЕТОДОЛОГІЯМИ, що пишуть у шаблон (об'єднання); <c>null</c> — методологій немає.
 /// «Місяць» (<c>REGFIND(…, [Period].Year, [Period].Sequence, …)</c>) — період-власник місяця зміни, сумісно зі звуженням.
 /// </param>
+/// <param name="Direct">✎ hse400-direct-ref P2: споживач читає документ-джерело напряму (<c>DOCVALUE</c>).</param>
 public sealed record TemplateDependency(
     int SourceTemplateId,
     int ConsumerTemplateId,
-    int BindingId,
-    int RegistryDefId,
+    int? BindingId,
+    int? RegistryDefId,
     PeriodScope Scope,
     bool ViaTemplateFormula,
     bool ViaMethodology,
     bool MonthOwned = false,
     IReadOnlyList<int>? OwnedVersions = null,
-    PeriodScope? MethodologyScope = null);
+    PeriodScope? MethodologyScope = null,
+    bool Direct = false)
+{
+    /// <summary>
+    /// ✎ hse400-direct-ref P2 (P-1130-HSE400-PROJ): ребро лише пряме — споживачі лише ПРОЄКТУ документа-джерела (кожен
+    /// проєкт читає свій документ). Із зв'язкою — усі проєкти (довідник спільний).
+    /// </summary>
+    public bool ProjectScoped => BindingId is null;
+
+    /// <summary>Ключ ребра: id зв'язки, для прямого посилання — від'ємний id шаблону-джерела.</summary>
+    public int EdgeKey => BindingId ?? -SourceTemplateId;
+}
 
 /// <summary>Зауваження побудови (ключ — для екрана L5).</summary>
 /// <param name="Key"><c>cycle</c>, <c>astFallback</c>, <c>parseFailed</c>, <c>unknownRegistry</c>.</param>
@@ -186,6 +210,31 @@ public sealed record MethodologyTemplateWrite(int MethodologyId, int TemplateId,
 /// <param name="ReadRegistryDefId">Довідник, який правило читає.</param>
 public sealed record RegistryRuleRead(int RuleId, int RuleRegistryDefId, int ReadRegistryDefId);
 
+/// <summary>✎ hse400-direct-ref P2: формула шаблону читає документ шаблону-джерела напряму (<c>DOCVALUE</c>).</summary>
+/// <param name="TemplateId">Шаблон-споживач.</param>
+/// <param name="TemplateVersionId">Версія.</param>
+/// <param name="SourceTemplateId">Шаблон-джерело.</param>
+/// <param name="Scope">
+/// Обсяг: формула місячної колонки — <see cref="PeriodScope.FixedMonth"/> її місяця (DOCVALUE бере місяць колонки), інакше
+/// <see cref="PeriodScope.Month"/> (місяць періоду).
+/// </param>
+/// <param name="FormulaDefId">Формула.</param>
+/// <param name="Source"><c>formulaDependency</c> або <c>ast</c>.</param>
+/// <param name="Detail">Таблиця/колонка формули.</param>
+/// <param name="MonthOwned">Комірку рахує лише період-власник місяця (як <see cref="TemplateRegistryRead.MonthOwned"/>).</param>
+public sealed record TemplateDocumentRead(
+    int TemplateId, int TemplateVersionId, int SourceTemplateId, PeriodScope Scope, int FormulaDefId, string Source, string Detail,
+    bool MonthOwned = false);
+
+/// <summary>✎ hse400-direct-ref P2: формула чи скрипт версії методології читає документ шаблону-джерела (<c>DOCVALUE</c>).</summary>
+/// <param name="MethodologyId">Методологія.</param>
+/// <param name="MethodologyVersionId">Версія.</param>
+/// <param name="SourceTemplateId">Шаблон-джерело.</param>
+/// <param name="FormulaCode">Код формули (скрипт — порожньо).</param>
+/// <param name="Scope">Обсяг: місяць періоду (<see cref="PeriodScope.Month"/>).</param>
+public sealed record MethodologyDocumentRead(
+    int MethodologyId, int MethodologyVersionId, int SourceTemplateId, string FormulaCode, PeriodScope Scope);
+
 /// <summary>Методологія <paramref name="ReaderMethodologyId"/> читає результати методології <paramref name="SourceMethodologyId"/>.</summary>
 /// <param name="ReaderMethodologyId">Читач.</param>
 /// <param name="SourceMethodologyId">Джерело результатів.</param>
@@ -216,4 +265,10 @@ public sealed record DependencyGraphInputs(
 {
     /// <summary>Читання результатів між методологіями (скрипт і формули); порожньо — ребер немає.</summary>
     public IReadOnlyList<MethodologyResultRead> MethodologyResultReads { get; init; } = [];
+
+    /// <summary>✎ hse400-direct-ref P2: прямі читання документа-джерела формулами шаблонів (<c>DOCVALUE</c>).</summary>
+    public IReadOnlyList<TemplateDocumentRead> TemplateDocumentReads { get; init; } = [];
+
+    /// <summary>✎ hse400-direct-ref P2: прямі читання документа-джерела методологіями (<c>DOCVALUE</c> у формулах і скриптах).</summary>
+    public IReadOnlyList<MethodologyDocumentRead> MethodologyDocumentReads { get; init; } = [];
 }

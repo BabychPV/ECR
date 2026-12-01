@@ -133,6 +133,7 @@ beforeEach(() => {
     formulas: [],
     arguments: [],
     headers: [],
+    sources: [],
   });
   validateMock.mockResolvedValue({ diagnostics: [], resultType: 'Number', skippedChecks: [] });
 });

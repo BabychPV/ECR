@@ -1356,6 +1356,7 @@ public sealed class DataEntryScenarios(SqlServerFixture sql)
             });
         Assert.True(createProject.StatusCode == HttpStatusCode.Created, $"{createProject.StatusCode}: {app.ErrorsText}");
         var projectId = (await createProject.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("projectId").GetInt32();
+        await Provisioning.UseLegacyAccessAsync(app, projectId);
 
         // ⚠ Грант Manage вже видано самим створенням проєкту: Activate
         // вимагає його на конкретний projectId, а не лише глобальне

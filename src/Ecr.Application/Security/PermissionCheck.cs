@@ -169,7 +169,7 @@ public static class PermissionCheck
 
         return profile.Has(permission);
     }
-    private static AccessDeniedException Denied(string permission)
+    internal static AccessDeniedException Denied(string permission)
         => new(
             "ECR-AUTH-0403",
             $"Потрібне право {permission}.",

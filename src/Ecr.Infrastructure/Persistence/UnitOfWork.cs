@@ -21,7 +21,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// значення, або блокування на піку останнього дня періоду.
 /// </remarks>
 public sealed class UnitOfWork(
-    EcrDbContext db, IClock? clock = null, Application.Common.ICurrentUser? currentUser = null) : IUnitOfWork
+    EcrDbContext db, IClock? clock = null, Application.Common.ICurrentUser? currentUser = null,
+    Application.Security.AdminBypassRecorder? bypass = null) : IUnitOfWork
 {
     // ⚠ Годинник необов'язковий лише для тестів, що будують одиницю роботи
     // руками (`new UnitOfWork(db)`, їх десятки); контейнер завжди підставляє
@@ -56,6 +57,16 @@ public sealed class UnitOfWork(
     /// <inheritdoc />
     public async Task<int> SaveChangesAsync(CancellationToken ct)
     {
+        // ✎ AC-45: збереження поза транзакцією з обходом адміністратора — у транзакції разом із подією безпеки.
+        if (bypass is { HasPending: true } && db.Database.CurrentTransaction is null && db.ChangeTracker.HasChanges())
+        {
+            var savedWithBypass = 0;
+            await ExecuteInTransactionAsync(
+                    async token => savedWithBypass = await SaveChangesAsync(token).ConfigureAwait(false), ct)
+                .ConfigureAwait(false);
+            return savedWithBypass;
+        }
+
         StampRegistryDataChanges();
         StampRegistryAuthors();
         var bumps = TakeRegistryRevisionBumps();
@@ -794,7 +805,7 @@ public sealed class UnitOfWork(
             .ExecuteAsync(() => db.Database.BeginTransactionAsync(ct))
             .ConfigureAwait(false);
         ChangedRegistries.Clear();
-        return new TransactionScope(transaction, RestampRegistryDataChangesAsync);
+        return new TransactionScope(transaction, BeforeCommitAsync, bypass is null ? null : bypass.Committed);
     }
 
     /// <inheritdoc />
@@ -864,14 +875,25 @@ public sealed class UnitOfWork(
                     await operation(ct).ConfigureAwait(false);
 
                     // ⛔ D1-03: мітка `DataChangedAt` — перед самим комітом, а не на початку запису.
-                    await RestampRegistryDataChangesAsync(ct).ConfigureAwait(false);
+                    await BeforeCommitAsync(ct).ConfigureAwait(false);
                     await transaction.CommitAsync(ct).ConfigureAwait(false);
+                    bypass?.Committed();
                 }).ConfigureAwait(false);
             }).ConfigureAwait(false);
         }
         finally
         {
             checkpoint?.Dispose();
+        }
+    }
+
+    /// <summary>Останнє перед комітом: мітка змінених довідників (D1-03) і подія обходів адміністратора (AC-45).</summary>
+    private async Task BeforeCommitAsync(CancellationToken ct)
+    {
+        await RestampRegistryDataChangesAsync(ct).ConfigureAwait(false);
+        if (bypass is { HasPending: true })
+        {
+            await bypass.WriteAsync(ct).ConfigureAwait(false);
         }
     }
 
@@ -911,7 +933,7 @@ public sealed class UnitOfWork(
     /// всій базі, а не тільки своєму запиту.
     /// </remarks>
     private sealed class TransactionScope(
-        IDbContextTransaction transaction, Func<CancellationToken, Task> beforeCommit) : IAsyncDisposable, IEcrTransaction
+        IDbContextTransaction transaction, Func<CancellationToken, Task> beforeCommit, Action? afterCommit) : IAsyncDisposable, IEcrTransaction
     {
         private bool _committed;
 
@@ -921,6 +943,7 @@ public sealed class UnitOfWork(
             await beforeCommit(ct).ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
             _committed = true;
+            afterCommit?.Invoke();
         }
 
         public async ValueTask DisposeAsync()

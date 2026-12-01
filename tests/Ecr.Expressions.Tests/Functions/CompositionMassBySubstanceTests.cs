@@ -1,5 +1,7 @@
 // tests/Ecr.Expressions.Tests/Functions/CompositionMassBySubstanceTests.cs
 using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
 using Ecr.Domain.Enums;
 using Ecr.Expressions;
 using Ecr.Expressions.Ast;
@@ -125,12 +127,23 @@ public sealed class CompositionMassBySubstanceTests
         Assert.Equal(0.5m, Eval(c1203, snapshot, "333", new() { ["Land_TypeFuel"] = ExpressionValue.Number(8001) }).AsNumber());
     }
 
+    /// <summary>✎ hse400-direct-ref: документ HSE400 проєкту 1 за 2026 рік (синтетичні числа) - лютий, FG_Internal і LPG_HMB.</summary>
+    private static PreparedSourceDocuments Source { get; } = new(1, 2026, new Dictionary<string, SourceDocumentData?>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["HSE400"] = new SourceDocumentData([
+            new SourceDocumentValue(2, "FG_Internal", "H2S_mass", 0.02m),
+            new SourceDocumentValue(2, "FG_Internal", "EMercaptan_mass", 0.0007m),
+            new SourceDocumentValue(2, "LPG_HMB", "H2S_mass", 0.5m),
+        ]),
+    });
+
     private static ExpressionValue Eval(
         string fragment, InMemoryRegistrySnapshot snapshot, string substance, Dictionary<string, ExpressionValue> arguments, int month = 2)
     {
         var inner = new TestEvaluationContext
         {
             CurrentSubstanceCode = substance,
+            SourceDocuments = Source,
             Period = new PeriodContext(new DateOnly(2026, month, 1), new DateOnly(2026, month, 28), CalendarMode.Actual, 2026, (byte)month),
         };
         foreach (var (name, value) in arguments)
@@ -175,7 +188,6 @@ public sealed class CompositionMassBySubstanceTests
         var snapshot = new InMemoryRegistrySnapshot()
             .AddRegistry("LAND_HSE400_STREAM", ["TEXT", "PREFIX"], primaryKey: ["TEXT"])
             .AddRegistry("LAND_HSE400_SUBSTANCE", ["SUBSTANCE_CODE", "INDICATOR"], primaryKey: ["SUBSTANCE_CODE"])
-            .AddRegistry("LAND_HSE400_COMPOSITION", ["YEAR", "MONTH", "STREAM", "INDICATOR", "VALUE"], primaryKey: ["YEAR", "MONTH", "STREAM", "INDICATOR"])
             .AddRegistry("LAND_AIR_SUBSTANCE", ["SUBSTANCE_CODE"])
             .AddRegistry("LAND_FUEL", ["NAME"]);
 
@@ -197,26 +209,6 @@ public sealed class CompositionMassBySubstanceTests
                 snapshot.AddEntry(code, ++id, entry.GetProperty("code").GetString()!, values, ordinal: (int)id);
             }
         }
-
-        // Склад (синтетичні числа): лютий 2026, потоки FG_Internal і LPG_HMB.
-        void Add(int month, string stream, string indicator, decimal value)
-            => snapshot.AddEntry(
-                "LAND_HSE400_COMPOSITION",
-                ++id,
-                $"H{id}",
-                new()
-                {
-                    ["YEAR"] = ExpressionValue.Number(2026),
-                    ["MONTH"] = ExpressionValue.Number(month),
-                    ["STREAM"] = ExpressionValue.Text(stream),
-                    ["INDICATOR"] = ExpressionValue.Text(indicator),
-                    ["VALUE"] = ExpressionValue.Number(value),
-                },
-                ordinal: (int)id);
-
-        Add(2, "FG_Internal", "H2S_mass", 0.02m);
-        Add(2, "FG_Internal", "EMercaptan_mass", 0.0007m);
-        Add(2, "LPG_HMB", "H2S_mass", 0.5m);
 
         // Довідник речовин без первинного ключа: код запису E333, номер лежить у SUBSTANCE_CODE.
         snapshot.AddEntry(

@@ -42,6 +42,7 @@ public sealed class RowLockF13Tests
         var own = new AccessBuilder().Build();
         var integration = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = own.CacheKey + "|integration-job",
             UserId = own.UserId,
             SecurityStamp = own.SecurityStamp,

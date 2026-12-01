@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations.RowExclusion;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Scripting;
@@ -51,18 +52,15 @@ public sealed class ScriptRowSelector(
         var tableCode = ScriptRuntime.TableCodeOf(snapshot, table.Instance.TableDefId);
 
         string? templateCode = null;
-        if (templates is not null && script.Rows.Any(c => c.Tables.Any(t => t.TemplateCode is not null)))
+        if (templates is not null && ScriptRowActivity.NeedsTemplateCode(script))
         {
             var codes = await templates.GetTemplateCodesAsync([table.Instance.TemplateVersionId], ct).ConfigureAwait(false);
             templateCode = codes.GetValueOrDefault(table.Instance.TemplateVersionId);
         }
 
-        var clauses = script.Rows
-            .Where(c => c.Tables.Any(t =>
-                string.Equals(t.TableCode, tableCode, StringComparison.OrdinalIgnoreCase)
-                && (t.TemplateCode is null
-                    || string.Equals(t.TemplateCode, templateCode, StringComparison.OrdinalIgnoreCase))))
-            .ToList();
+        // ✎ R3 F1: речення таблиці й оцінка рядка — ЄДИНА функція провайдера виключення рядків (ScriptRowActivity), та сама,
+        // що в обов'язкових входах і поданні; семантика — дослівно та, що була тут.
+        var clauses = ScriptRowActivity.ClausesFor(script, tableCode, templateCode);
         if (allRows)
         {
             return new RowMatchOutcome(
@@ -99,6 +97,7 @@ public sealed class ScriptRowSelector(
 
         var matched = new List<RowRuleMatch>();
         var excluded = new List<string>();
+        var excludedEmpty = new List<string>();
         var empty = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var (rowKey, rowId) in table.RowIds)
@@ -106,33 +105,18 @@ public sealed class ScriptRowSelector(
             var texts = byRow.GetValueOrDefault(rowId) ?? empty;
             string? ColumnText(string column) => texts.GetValueOrDefault(column);
 
-            // Спершу «активність» (рядок, де вона хибна, — неактивний), потім «де». Речення без active when
-            // нікого не виключає; без where — усі активні рядки.
-            var isActive = true;
-            var isMatch = false;
-            foreach (var clause in clauses)
-            {
-                if (clause.Active is { } active && !MatchEvaluator.Evaluate(active, ColumnText, entryIdText))
-                {
-                    isActive = false;
-                    continue;
-                }
-
-                isActive = true;
-                if (clause.Where is null || MatchEvaluator.Evaluate(clause.Where, ColumnText, entryIdText))
-                {
-                    isMatch = true;
-                    break;
-                }
-            }
-
-            if (isMatch)
+            var outcome = ScriptRowActivity.Classify(clauses, ColumnText, entryIdText);
+            if (outcome == RowExclusionOutcome.Included)
             {
                 matched.Add(new RowRuleMatch(rowKey, tableCode));
             }
-            else if (!isActive)
+            else if (RowExclusionRule.IsExcluded(outcome))
             {
                 excluded.Add(rowKey);
+                if (outcome == RowExclusionOutcome.ExcludedEmpty)
+                {
+                    excludedEmpty.Add(rowKey);
+                }
             }
         }
 
@@ -142,6 +126,7 @@ public sealed class ScriptRowSelector(
             excluded)
         {
             Read = new TableSliceRead(tableInstanceId, table.Period, table.Slice, table.RowIds),
+            ExcludedEmpty = excludedEmpty,
         };
     }
 }

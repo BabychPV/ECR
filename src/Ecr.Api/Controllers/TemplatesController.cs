@@ -118,6 +118,8 @@ public sealed class TemplatesController(
     /// <remarks>
     /// Увімкнення «один документ на проєкт», коли в якомусь проєкті документів шаблону вже кілька, —
     /// <c>409 ECR-TMPL-0409</c> (<c>singleDocumentDuplicates</c>) з переліком видимих дублікатів.
+    /// ✎ P-1129-ACCESS (AC-7): <c>maxDocumentsPerProject</c> — ліміт числом (без обох полів — без ліміту); менший за наявну
+    /// кількість документів у проєкті — <c>409 ECR-TMPL-0409</c> (<c>documentLimitBelowExisting</c>).
     /// ✎ b14 (D-579): <c>yearEditWindow</c> — «вікно редагування = рік проєкту + зміщення» (не передано — без змін).
     /// </remarks>
     [HttpPut("{id:int}/document-policy")]
@@ -131,7 +133,13 @@ public sealed class TemplatesController(
         ArgumentNullException.ThrowIfNull(request);
 
         return Ok(await documentPolicy
-            .HandleAsync(id, request.SingleDocumentPerProject, request.YearEditWindow, ct)
+            .HandleAsync(
+                id,
+                // ✎ P-1129-ACCESS (AC-7) + access-med AC-5: правило розбору полів ліміту — в Application (тестоване).
+                Ecr.Application.Templates.TemplateDocumentLimit.FromRequest(
+                    request.SingleDocumentPerProject, request.MaxDocumentsPerProject, request.YearEditWindow),
+                request.YearEditWindow,
+                ct)
             .ConfigureAwait(false));
     }
 
@@ -198,13 +206,18 @@ public sealed record CreateTemplateRequest(string Code, IReadOnlyDictionary<stri
 /// <param name="NameL10n">Назва мовами каталогу; хоча б одна непорожня.</param>
 public sealed record RenameTemplateRequest(IReadOnlyDictionary<string, string> NameL10n);
 
-/// <summary>✎ B151: запит на правило «один документ на проєкт».</summary>
-/// <param name="SingleDocumentPerProject"><c>true</c> — один документ шаблону на проєкт; <c>false</c> — скільки завгодно.</param>
+/// <summary>✎ B151 / P-1129-ACCESS (AC-7): запит на ліміт документів шаблону на проєкт.</summary>
+/// <param name="SingleDocumentPerProject">
+/// ⚠ ЗАСТАРІЛО (ще один реліз): <c>true</c> — один документ шаблону на проєкт; <c>false</c> — без ліміту. Діє, лише коли
+/// <paramref name="MaxDocumentsPerProject"/> не передано.
+/// </param>
 /// <param name="YearEditWindow">
 /// ✎ b14 (D-579): <c>true</c> — річні дані правляться у вікні «рік проєкту + зміщення»; <c>false</c> — за станом періоду;
 /// <c>null</c> (не передано) — без змін.
 /// </param>
-public sealed record SetTemplateDocumentPolicyRequest(bool SingleDocumentPerProject, bool? YearEditWindow = null);
+/// <param name="MaxDocumentsPerProject">Ліміт ≥ 1; <c>null</c> (не передано, разом із булевим) — без ліміту.</param>
+public sealed record SetTemplateDocumentPolicyRequest(
+    bool? SingleDocumentPerProject = null, bool? YearEditWindow = null, int? MaxDocumentsPerProject = null);
 
 /// <summary>Запит на створення версії шаблону.</summary>
 /// <param name="VersionNumber">Номер нової версії.</param>

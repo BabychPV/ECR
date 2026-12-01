@@ -26,3 +26,23 @@ export function hasProjectGrant(
   return level !== undefined && meetsGrant(level, required);
 }
 
+/**
+ * ✎ P-1129-ACCESS: те саме для дії над КОНКРЕТНИМ документом — дзеркало `AccessProfile.ProjectLevelForDocument`: у режимі
+ * власника ролі діють лише у власному документі або з `Document.ViewAll` (`myAccess` картки — рішення сервера); виконавцеві
+ * роль на проєкт у чужому документі нічого не дає. Legacy — рівно `hasProjectGrant`.
+ */
+export function hasDocumentGrant(
+  me: MeDto | undefined,
+  document: { readonly projectId: number; readonly documentAccessMode?: string | null; readonly myAccess?: string | null },
+  required: GrantLevelName,
+): boolean {
+  return roleGrantsApply(document) && hasProjectGrant(me, document.projectId, required);
+}
+
+/** Чи діють рольові гранти людини в цьому документі (за карткою). */
+export function roleGrantsApply(document: {
+  readonly documentAccessMode?: string | null;
+  readonly myAccess?: string | null;
+}): boolean {
+  return document.documentAccessMode !== 'OwnerScoped' || document.myAccess === 'Owner' || document.myAccess === 'ViewAll';
+}

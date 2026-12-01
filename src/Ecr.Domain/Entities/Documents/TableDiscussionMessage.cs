@@ -27,8 +27,9 @@ public sealed class TableDiscussionMessage : Entity<long>
     /// <summary>Створює повідомлення (текст уже нормалізовано й перевірено на довжину викликачем).</summary>
     public TableDiscussionMessage(
         long documentId, string tableDefCode, int periodKey, int authorUserId, string body, DateTime utcNow,
-        Guid? clientMessageId = null, long sheetCopyKey = 0)
+        Guid? clientMessageId = null, long sheetCopyKey = 0, string? sheetCode = null)
     {
+        SheetCode = sheetCode;
         SheetCopyKey = sheetCopyKey;
         ClientMessageId = clientMessageId;
         DocumentId = documentId;
@@ -53,6 +54,13 @@ public sealed class TableDiscussionMessage : Entity<long>
 
     /// <summary>Код таблиці в шаблоні (стабільний між версіями).</summary>
     public string TableDefCode { get; private set; } = null!;
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (AC-2, коміт 2 дизайну §2): код аркуша таблиці — роз'єднує чати таблиць з однаковим кодом у різних
+    /// аркушах (<c>T7_00</c>). <c>null</c> — повідомлення до міграції без бекфілу. ✎ Порція 6: пишеться завжди, а для
+    /// неоднозначного коду входить в адресу чату (<c>TableChatKey</c>).
+    /// </summary>
+    public string? SheetCode { get; private set; }
 
     /// <summary>Період, у якому написано (рік*100+номер).</summary>
     public int PeriodKey { get; private set; }

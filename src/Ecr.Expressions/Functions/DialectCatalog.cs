@@ -149,6 +149,10 @@ public static class DialectCatalog
         new("REGMIN", 3, 3, false, ExpressionValueType.Null),
         new("REGMAX", 3, 3, false, ExpressionValueType.Null),
         new("REGCOUNT", 2, 2, false, ExpressionValueType.Number),
+
+        // ✎ hse400-direct-ref P1 (людина 30.11, P-1130-HSE400-DIRECT): значення документа-джерела свого проєкту —
+        // DOCVALUE("HSE400", таблиця, рядок); рік/місяць — з періоду прогону (`period.Year`/`period.Month` скрипта).
+        new(Ecr.Expressions.Evaluation.SourceDocumentForms.Name, 3, 3, false, ExpressionValueType.Number),
     ];
 
     /// <summary>
@@ -330,5 +334,9 @@ public static class DialectCatalog
         // ✎ 2026-11-11 (AN-165): CONTAINS — текстова перевірка для вибору гілки легасі-методологій Land
         // (C11_01 — Legacy); від decimal не залежить.
         "CONTAINS",
+
+        // ✎ hse400-direct-ref P1: DOCVALUE заміняє REGFIELD(REGFIND('LAND_HSE400_COMPOSITION', …)) у тих самих Legacy-версіях;
+        // число читається в C#, як поле довідника.
+        Ecr.Expressions.Evaluation.SourceDocumentForms.Name,
     };
 }

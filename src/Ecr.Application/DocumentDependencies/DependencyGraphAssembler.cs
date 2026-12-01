@@ -60,11 +60,6 @@ public static class DependencyGraphAssembler
             ownedByVersion[byVersion] = ownedByVersion.GetValueOrDefault(byVersion, true) && read.MonthOwned;
         }
 
-        var ownedVersions = ownedByVersion
-            .Where(p => p.Value)
-            .GroupBy(p => (p.Key.Registry, p.Key.Template), p => p.Key.Version)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Order()]);
-
         foreach (var read in inputs.MethodologyReads)
         {
             Add(R(read.RegistryDefId), M(read.MethodologyId), DependencyEdgeKind.Methodology, read.Scope,
@@ -89,7 +84,27 @@ public static class DependencyGraphAssembler
                 new DependencyEvidence("registryRule", rule.RuleId, null, null));
         }
 
-        var dependencies = Collapse(inputs, edges.ToDictionary(e => e.Key, e => e.Value.Scope), monthOwned, ownedVersions);
+        // ✎ hse400-direct-ref P2: пряме посилання DOCVALUE — шаблон-джерело → шаблон / методологія, без довідника.
+        var directOwned = new Dictionary<(int Source, int Template), bool>();
+        var directByVersion = new Dictionary<(int Source, int Template, int Version), bool>();
+        foreach (var read in inputs.TemplateDocumentReads)
+        {
+            Add(T(read.SourceTemplateId), T(read.TemplateId), DependencyEdgeKind.DocumentReference, read.Scope,
+                new DependencyEvidence(read.Source, read.FormulaDefId, read.TemplateVersionId, read.Detail));
+            var key = (read.SourceTemplateId, read.TemplateId);
+            directOwned[key] = directOwned.GetValueOrDefault(key, true) && read.MonthOwned;
+            var byVersion = (read.SourceTemplateId, read.TemplateId, read.TemplateVersionId);
+            directByVersion[byVersion] = directByVersion.GetValueOrDefault(byVersion, true) && read.MonthOwned;
+        }
+
+        foreach (var read in inputs.MethodologyDocumentReads)
+        {
+            Add(T(read.SourceTemplateId), M(read.MethodologyId), DependencyEdgeKind.DocumentReference, read.Scope,
+                new DependencyEvidence("methodologyDocValue", read.MethodologyVersionId, null, read.FormulaCode));
+        }
+
+        var dependencies = Collapse(
+            inputs, edges.ToDictionary(e => e.Key, e => e.Value.Scope), monthOwned, ownedByVersion, directOwned, directByVersion);
 
         var templateIds = edges.Keys
             .SelectMany(k => new[] { k.From, k.To })
@@ -124,7 +139,9 @@ public static class DependencyGraphAssembler
         DependencyGraphInputs inputs,
         Dictionary<(DependencyNodeRef From, DependencyNodeRef To, DependencyEdgeKind Kind), PeriodScope> edges,
         Dictionary<(int Registry, int Template), bool> monthOwned,
-        Dictionary<(int Registry, int Template), IReadOnlyList<int>> ownedVersions)
+        Dictionary<(int Registry, int Template, int Version), bool> ownedByVersion,
+        Dictionary<(int Source, int Template), bool> directOwned,
+        Dictionary<(int Source, int Template, int Version), bool> directByVersion)
     {
         var ruleNext = inputs.RuleReads.ToLookup(r => r.ReadRegistryDefId, r => r.RuleRegistryDefId);
         var templateReaders = edges
@@ -139,9 +156,22 @@ public static class DependencyGraphAssembler
         var writes = edges
             .Where(e => e.Key.Kind == DependencyEdgeKind.WritesInto)
             .ToLookup(e => e.Key.From.Id, e => e.Key.To.Id);
+        var registryVersions = ownedByVersion.ToLookup(p => (p.Key.Registry, p.Key.Template), p => (p.Key.Version, p.Value));
+        var directVersions = directByVersion.ToLookup(p => (p.Key.Source, p.Key.Template), p => (p.Key.Version, p.Value));
 
-        var result = new Dictionary<(int Source, int Consumer, int Binding), TemplateDependency>();
-        foreach (var binding in inputs.Bindings)
+        // ✎ hse400-direct-ref P2 (AC-7): зв'язки (до P4, кожна окремо) і пряме посилання — ребра поряд.
+        var result = new Dictionary<(int Source, int Consumer, int Binding), Accumulator>();
+        Accumulator Of(int source, int consumer, SourceBindingRow? binding)
+        {
+            if (!result.TryGetValue((source, consumer, binding?.BindingId ?? 0), out var acc))
+            {
+                result[(source, consumer, binding?.BindingId ?? 0)] = acc = new Accumulator(source, consumer, binding);
+            }
+
+            return acc;
+        }
+
+        foreach (var binding in inputs.Bindings.OrderBy(b => b.BindingId))
         {
             // Довідник зв'язки і ті, що читають його правилами (композиція), — обхід у ширину.
             var reach = new Dictionary<int, bool> { [binding.RegistryDefId] = true };
@@ -162,39 +192,120 @@ public static class DependencyGraphAssembler
 
                 foreach (var (template, scope, formula) in consumers)
                 {
-                    var effective = direct ? scope : PeriodScope.All;
+                    var acc = Of(binding.SourceTemplateId, template, binding);
 
                     // ✎ PERF-06b: лише прямі читання формулами, кожне — у комірці періоду-власника місяця; методологія чи
                     // похідний довідник (правило) знімають позначку для всього ребра.
-                    var owned = direct && formula && monthOwned.GetValueOrDefault((registry, template));
-                    IReadOnlyList<int>? versions = formula ? (direct ? ownedVersions.GetValueOrDefault((registry, template)) ?? [] : []) : null;
-
-                    // ✎ W15z M1: обсяг методологій — окремо від формул (ребро шаблону об'єднує обидва, і «місяць» методології з
-                    // «роком» старих версій формул давав «рік» без маски — звуження не діяло ніколи).
-                    PeriodScope? methodologyScope = formula ? null : effective;
-                    var key = (binding.SourceTemplateId, template, binding.BindingId);
-                    result[key] = result.TryGetValue(key, out var known)
-                        ? known with
-                        {
-                            Scope = known.Scope.Join(effective),
-                            ViaTemplateFormula = known.ViaTemplateFormula || formula,
-                            ViaMethodology = known.ViaMethodology || !formula,
-                            MonthOwned = known.MonthOwned && owned,
-                            OwnedVersions = versions is null
-                                ? known.OwnedVersions
-                                : known.OwnedVersions is null ? versions : [.. known.OwnedVersions.Intersect(versions).Order()],
-                            MethodologyScope = methodologyScope is not { } ms
-                                ? known.MethodologyScope
-                                : known.MethodologyScope is { } kms ? kms.Join(ms) : ms,
-                        }
-                        : new TemplateDependency(
-                            binding.SourceTemplateId, template, binding.BindingId, binding.RegistryDefId, effective, formula, !formula,
-                            owned, versions, methodologyScope);
+                    acc.Add(
+                        direct ? scope : PeriodScope.All,
+                        formula,
+                        direct && formula && monthOwned.GetValueOrDefault((registry, template)),
+                        formula && direct ? registryVersions[(registry, template)] : null,
+                        poisoned: formula && !direct);
                 }
             }
         }
 
-        return [.. result.Values.OrderBy(d => d.SourceTemplateId).ThenBy(d => d.ConsumerTemplateId).ThenBy(d => d.BindingId)];
+        // ✎ hse400-direct-ref P2: пряме посилання DOCVALUE — формули шаблонів і методології, що пишуть у шаблон (з читачами
+        // їхніх результатів), без довідника між ними.
+        var directTemplateReaders = edges
+            .Where(e => e.Key.Kind == DependencyEdgeKind.DocumentReference && e.Key.To.Kind == DependencyNodeKind.Template)
+            .ToLookup(e => e.Key.From.Id, e => (Template: e.Key.To.Id, Scope: e.Value));
+        var directMethodologyReaders = edges
+            .Where(e => e.Key.Kind == DependencyEdgeKind.DocumentReference && e.Key.To.Kind == DependencyNodeKind.Methodology)
+            .ToLookup(e => e.Key.From.Id, e => (Methodology: e.Key.To.Id, Scope: e.Value));
+        var directSources = directTemplateReaders.Select(g => g.Key).Concat(directMethodologyReaders.Select(g => g.Key)).Distinct().Order();
+        foreach (var source in directSources)
+        {
+            var consumers = directTemplateReaders[source].Select(r => (r.Template, r.Scope, Formula: true))
+                .Concat(AffectedMethodologies(directMethodologyReaders[source], resultReaders)
+                    .SelectMany(m => writes[m.Methodology].Select(t => (Template: t, m.Scope, Formula: false))));
+            foreach (var (template, scope, formula) in consumers)
+            {
+                var acc = Of(source, template, null);
+                acc.Add(
+                    scope,
+                    formula,
+                    formula && directOwned.GetValueOrDefault((source, template)),
+                    formula ? directVersions[(source, template)] : null,
+                    poisoned: false);
+            }
+        }
+
+        return [.. result.Values
+            .Select(a => a.ToDependency(result.Values.Where(o =>
+                o.Source == a.Source && o.Consumer == a.Consumer && (o.Binding is null) != (a.Binding is null))))
+            .OrderBy(d => d.SourceTemplateId).ThenBy(d => d.ConsumerTemplateId).ThenBy(d => d.BindingId)];
+    }
+
+    /// <summary>Накопичувач одного ребра «шаблон-джерело → шаблон-споживач» з усіх його джерел.</summary>
+    private sealed class Accumulator(int source, int consumer, SourceBindingRow? binding)
+    {
+        private readonly Dictionary<int, bool> versions = [];
+        private PeriodScope? scope;
+        private PeriodScope? methodologyScope;
+        private bool viaFormula;
+        private bool viaMethodology;
+        private bool monthOwned = true;
+        private bool poisoned;
+
+        public int Source => source;
+
+        public int Consumer => consumer;
+
+        public SourceBindingRow? Binding => binding;
+
+        /// <summary>Внесок одного читання.</summary>
+        /// <param name="effective">Обсяг читання.</param>
+        /// <param name="formula">Формула шаблону (інакше — методологія, що пише в шаблон).</param>
+        /// <param name="owned">Читання — комірка періоду-власника місяця (PERF-06b).</param>
+        /// <param name="byVersion">Версії шаблону-споживача з ознакою «кожне читання версії — у власника» (формули).</param>
+        /// <param name="poisoned">Формула читає похідний довідник — звуження по версіях не діє (як доти: порожній перелік).</param>
+        public void Add(PeriodScope effective, bool formula, bool owned, IEnumerable<(int Version, bool Owned)>? byVersion, bool poisoned)
+        {
+            scope = scope is { } s ? s.Join(effective) : effective;
+            viaFormula |= formula;
+            viaMethodology |= !formula;
+            monthOwned &= owned;
+            this.poisoned |= poisoned;
+            if (!formula)
+            {
+                // ✎ W15z M1: обсяг методологій — окремо від формул.
+                methodologyScope = methodologyScope is { } ms ? ms.Join(effective) : effective;
+            }
+
+            foreach (var (version, versionOwned) in byVersion ?? [])
+            {
+                versions[version] = versions.GetValueOrDefault(version, true) && versionOwned;
+            }
+        }
+
+        /// <summary>
+        /// ✎ W15z M1 + hse400-direct-ref P2: версія звужується до власника місяця, коли КОЖНЕ її читання джерела — комірка
+        /// власника, чи то довідник зв'язки, чи документ напряму (<paramref name="others"/> — ребра іншого виду тієї самої пари:
+        /// версія, що читає лише одним способом, другого не псує). Без ребер іншого виду — рівно як до P2.
+        /// </summary>
+        public TemplateDependency ToDependency(IEnumerable<Accumulator> others)
+        {
+            var known = new Dictionary<int, bool>(versions);
+            foreach (var (version, owned) in others.SelectMany(o => o.versions))
+            {
+                known[version] = known.GetValueOrDefault(version, true) && owned;
+            }
+
+            return new(
+                source,
+                consumer,
+                binding?.BindingId,
+                binding?.RegistryDefId,
+                scope ?? PeriodScope.All,
+                viaFormula,
+                viaMethodology,
+                monthOwned,
+                !viaFormula ? null : poisoned ? [] : [.. known.Where(v => v.Value).Select(v => v.Key).Order()],
+                methodologyScope,
+                binding is null);
+        }
     }
 
     /// <summary>

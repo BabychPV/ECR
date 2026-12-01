@@ -73,8 +73,12 @@ public sealed class DocumentSourceBindingStore(EcrDbContext db, IDependencyGraph
     /// <param name="tableIds">Таблиці зв'язки.</param>
     /// <param name="year">Рік.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="projectId">
+    /// ✎ hse400-direct-ref P2 (P-1130-HSE400-PROJ): лише документи цього проєкту (ребро прямого посилання — споживач читає
+    /// документ СВОГО проєкту; фільтр ДО вибору, як у <see cref="Hse400DocumentReader"/>); <c>null</c> — усі проєкти (зв'язка).
+    /// </param>
     internal async Task<SourceDocumentFacts?> ChosenSourceDocumentAsync(
-        IReadOnlyCollection<int> tableIds, int year, CancellationToken ct)
+        IReadOnlyCollection<int> tableIds, int year, CancellationToken ct, int? projectId = null)
     {
         var yearStart = year * 100;
         var yearEnd = (year + 1) * 100;
@@ -88,6 +92,7 @@ public sealed class DocumentSourceBindingStore(EcrDbContext db, IDependencyGraph
                 where tableIds.Contains(i.TableDefId) && i.SheetCopyId == null
                       && i.PeriodKeyValue >= yearStart && i.PeriodKeyValue < yearEnd
                 join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+                where projectId == null || d.ProjectId == projectId
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
                 where p.Code != Hse400CompositionMapping.GoldProjectCode
                 select (long?)i.DocumentId)
@@ -135,7 +140,30 @@ public sealed class DocumentSourceBindingStore(EcrDbContext db, IDependencyGraph
     }
 
     /// <inheritdoc />
-    public Task SaveAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+    /// <remarks>
+    /// ✎ hse400-direct-ref P2 (DESIGN §3, AC-12): налаштування зв'язки (стан, політика, перерахунок залежних) дзеркаляться в
+    /// <c>cfg.Template</c> шаблону-джерела в тій самій транзакції — до P4 зв'язка лишається джерелом налаштувань, а після P4
+    /// (таблиці зв'язок немає) шаблон має останні значення.
+    /// </remarks>
+    public async Task SaveAsync(CancellationToken ct)
+    {
+        var changed = db.ChangeTracker.Entries<DocumentSourceBinding>()
+            .Where(e => e.State == Microsoft.EntityFrameworkCore.EntityState.Modified)
+            .Select(e => e.Entity)
+            .ToList();
+        if (changed.Count > 0)
+        {
+            var templateIds = changed.Select(b => b.SourceTemplateId).Distinct().ToList();
+            var templates = await db.Templates.Where(t => templateIds.Contains(t.Id)).ToListAsync(ct).ConfigureAwait(false);
+            foreach (var binding in changed.OrderBy(b => b.Id))
+            {
+                templates.Find(t => t.Id == binding.SourceTemplateId)
+                    ?.SetSourceSettings(binding.SourceState, binding.Policy, binding.RecalculateDependents);
+            }
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
 
     /// <summary>Таблиці зв'язки: таблиці шаблону-джерела (усі версії), чий код — потік складу HSE400.</summary>
     /// <param name="bindingId">Зв'язка.</param>

@@ -3,7 +3,7 @@
   Creates the side database @PiDatabase (EcrMovePre_<CorrelationId>) on the same instance and copies, for the listed
   documents, everything Reverse-Move.sql needs to put them back byte-equal:
     doc.Document, doc.TableInstance, doc.TableRow, doc.CellValue, doc.CellStyle (all periods),
-    calc.CalculationRun (all statuses) + calc.CalculationResult / Step / Input / Issue of those runs,
+    calc.CalculationRun (all statuses) + calc.CalculationResult / Step / Input / RowStatus / Issue of those runs,
     calc.FormulaError, doc.DocumentPeriodReopen, wf.ApprovalState, wf.ApprovalEvent of the documents,
     and dbo.Manifest (source database, documents, counts, cell checksum per document).
   Refuses when the side database already exists (one pre-image per CorrelationId; never overwritten).
@@ -52,6 +52,7 @@ INSERT @t (Src, Dst, Filter) VALUES
     (N'calc.CalculationResult',   N'calc_CalculationResult',   N'CalculationRunId IN (SELECT Id FROM calc.CalculationRun WHERE DocumentId IN (' + @list + N'))'),
     (N'calc.CalculationStep',     N'calc_CalculationStep',     N'CalculationRunId IN (SELECT Id FROM calc.CalculationRun WHERE DocumentId IN (' + @list + N'))'),
     (N'calc.CalculationInput',    N'calc_CalculationInput',    N'CalculationRunId IN (SELECT Id FROM calc.CalculationRun WHERE DocumentId IN (' + @list + N'))'),
+    (N'calc.CalculationRowStatus', N'calc_CalculationRowStatus', N'CalculationRunId IN (SELECT Id FROM calc.CalculationRun WHERE DocumentId IN (' + @list + N'))'),
     (N'calc.CalculationIssue',    N'calc_CalculationIssue',    N'CalculationRunId IN (SELECT Id FROM calc.CalculationRun WHERE DocumentId IN (' + @list + N'))'),
     (N'calc.FormulaError',        N'calc_FormulaError',        N'DocumentId IN (' + @list + N')'),
     (N'doc.DocumentPeriodReopen', N'doc_DocumentPeriodReopen', N'DocumentId IN (' + @list + N')'),
@@ -85,6 +86,7 @@ SET @sql = N'SELECT d.DocumentId, SourceDatabase = DB_NAME(), CorrelationId = @c
                 JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.DocumentId = d.DocumentId),
        Runs = (SELECT COUNT(*) FROM calc.CalculationRun WHERE DocumentId = d.DocumentId),
        Results = (SELECT COUNT(*) FROM calc.CalculationResult x JOIN calc.CalculationRun r ON r.Id = x.CalculationRunId WHERE r.DocumentId = d.DocumentId),
+       RowStatuses = (SELECT COUNT(*) FROM calc.CalculationRowStatus x JOIN calc.CalculationRun r ON r.Id = x.CalculationRunId WHERE r.DocumentId = d.DocumentId),
        RunIds = (SELECT STRING_AGG(CAST(Id AS nvarchar(max)), N'','') WITHIN GROUP (ORDER BY Id) FROM calc.CalculationRun WHERE DocumentId = d.DocumentId),
        -- review M-7: side tables Reverse does NOT restore - it refuses when any of these counts changed since the pre-image
        SideRows = CONCAT(

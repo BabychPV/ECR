@@ -149,6 +149,7 @@ internal sealed class MonthRoutedReadWorld : IDisposable
 
         return new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = $"{own.CacheKey}|d214:{columnId}@{narrowedTo}",
             UserId = own.UserId,
             SecurityStamp = own.SecurityStamp,

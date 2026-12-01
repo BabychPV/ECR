@@ -33,6 +33,8 @@ public sealed class DocumentReadScope
     private readonly PeriodKey? _period;
     private readonly TemplateVersionSnapshot _snapshot;
     private readonly IReadOnlyList<ParticipationGrant> _grants;
+    private readonly int? _ownerUserId;
+    private readonly Dictionary<int, byte> _monthOfColumn;
     // ⛔ P-6 (аудит 2026-11-10): сім структурних мап — СПІЛЬНІ між запитами й користувачами (кеш за знімком,
     // `Structure.For`). Їх можна лише ЧИТАТИ: запис сюди змінив би межі читання іншого користувача.
     private readonly Dictionary<int, string> _tableCodes;
@@ -42,6 +44,7 @@ public sealed class DocumentReadScope
     private readonly Dictionary<int, int> _tableOfColumn;
     private readonly Dictionary<int, List<int>> _columnsOfTable;
     private readonly Dictionary<(int TableDefId, string Code), int> _columnByCode;
+    private readonly Dictionary<string, List<int>> _tablesByCode;
 
     // Пам'ять рішень — власна в кожних меж: залежить від профілю, періоду й надань.
     private readonly Dictionary<int, bool> _tables = [];
@@ -49,9 +52,10 @@ public sealed class DocumentReadScope
 
     private DocumentReadScope(
         AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, PeriodKey? period,
-        IReadOnlyList<ParticipationGrant> grants)
+        IReadOnlyList<ParticipationGrant> grants, int? ownerUserId)
     {
         _profile = profile;
+        _ownerUserId = ownerUserId;
         _projectId = projectId;
         _period = period;
         _snapshot = snapshot;
@@ -67,6 +71,8 @@ public sealed class DocumentReadScope
         _tableOfColumn = structure.TableOfColumn;
         _columnsOfTable = structure.ColumnsOfTable;
         _columnByCode = structure.ColumnByCode;
+        _tablesByCode = structure.TablesByCode;
+        _monthOfColumn = structure.MonthOfColumn;
     }
 
     /// <summary>
@@ -97,6 +103,16 @@ public sealed class DocumentReadScope
 
         public Dictionary<(int TableDefId, string Code), int> ColumnByCode { get; } = [];
 
+        /// <summary>✎ P-1129-ACCESS (10-v2.10): місячна колонка → її місяць (1..12); немісячних колонок тут немає.</summary>
+        public Dictionary<int, byte> MonthOfColumn { get; } = [];
+
+        /// <summary>
+        /// AC-2: код таблиці → по одній таблиці на кожен РІЗНИЙ код аркуша (перша за порядком аркушів — у знімку-обʼєднанні
+        /// проєкту це поточна версія). Код не унікальний у версії (<c>T7_00</c> — у двох аркушах), тож «перша таблиця з
+        /// кодом» відкривала б чат схованої; та сама таблиця в кількох версіях проєкту неоднозначності не дає.
+        /// </summary>
+        public Dictionary<string, List<int>> TablesByCode { get; } = new(StringComparer.Ordinal);
+
         public static Structure For(TemplateVersionSnapshot snapshot)
         {
             var signature = SignatureOf(snapshot);
@@ -106,6 +122,7 @@ public sealed class DocumentReadScope
             }
 
             var built = new Structure { Signature = signature };
+            var sheetCodesOfTable = new HashSet<(string TableCode, string SheetCode)>();
             foreach (var sheet in snapshot.Sheets)
             {
                 built.SheetCodes[sheet.Id] = sheet.Code;
@@ -115,12 +132,31 @@ public sealed class DocumentReadScope
                 {
                     built.SheetOfTable[table.Id] = sheet.Id;
                     built.TableCodes[table.Id] = table.Code;
+                    string tableCode = table.Code;
+                    if (!built.TablesByCode.TryGetValue(tableCode, out var sameCode))
+                    {
+                        sameCode = [];
+                        built.TablesByCode[tableCode] = sameCode;
+                    }
+
+                    // Одна таблиця на КОД АРКУША: знімок-обʼєднання проєкту (ProjectReadSnapshots.Merge) несе ту саму
+                    // таблицю кожної версії з різними id — це не неоднозначність; першою йде поточна версія.
+                    if (sheetCodesOfTable.Add((tableCode, sheet.Code)))
+                    {
+                        sameCode.Add(table.Id);
+                    }
+
                     var columns = new List<int>(table.Columns.Count);
 
                     foreach (var column in table.Columns)
                     {
                         built.TableOfColumn[column.Id] = table.Id;
                         built.ColumnByCode[(table.Id, column.Code)] = column.Id;
+                        if (column.IsMonthColumn && column.MonthNumber is { } month)
+                        {
+                            built.MonthOfColumn[column.Id] = month;
+                        }
+
                         columns.Add(column.Id);
                     }
 
@@ -162,8 +198,21 @@ public sealed class DocumentReadScope
     /// ⚠ Межі без періоду: роль, звужена періодами (D-214), у них нижче рівня
     /// документа не відкриває нічого — період називає <see cref="InPeriod"/>.
     /// </remarks>
+    /// <para>
+    /// ⛔ Без власника документа: у проєкті режиму власника рольові гранти тут не діють (закрито). Шлях, що знає
+    /// документ, кличе перевантаження з <c>documentOwnerUserId</c> (сторож <c>OwnerAwareAccessContextTests</c>).
+    /// </para>
     public static DocumentReadScope For(AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot)
-        => ForParticipant(profile, projectId, snapshot, grants: null);
+        => ForParticipant(profile, projectId, snapshot, grants: null, documentOwnerUserId: null);
+
+    /// <summary>Те саме з власником документа (режим власника, P-1129-ACCESS).</summary>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="snapshot">Знімок структури версії шаблону документа.</param>
+    /// <param name="documentOwnerUserId">Власник документа; <c>null</c> — невідомий.</param>
+    public static DocumentReadScope For(
+        AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, int? documentOwnerUserId)
+        => ForParticipant(profile, projectId, snapshot, grants: null, documentOwnerUserId);
 
     /// <summary>Те саме з наданнями учасника цього документа (D-443).</summary>
     /// <param name="profile">Профіль прав.</param>
@@ -175,11 +224,22 @@ public sealed class DocumentReadScope
     /// </param>
     public static DocumentReadScope ForParticipant(
         AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, IReadOnlyList<ParticipationGrant>? grants)
+        => ForParticipant(profile, projectId, snapshot, grants, documentOwnerUserId: null);
+
+    /// <summary>Те саме з власником документа (режим власника, P-1129-ACCESS).</summary>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="snapshot">Знімок структури версії шаблону документа.</param>
+    /// <param name="grants">Діючі надання користувача в цьому документі; <c>null</c> — лише ролі.</param>
+    /// <param name="documentOwnerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — гранти не діють).</param>
+    public static DocumentReadScope ForParticipant(
+        AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, IReadOnlyList<ParticipationGrant>? grants,
+        int? documentOwnerUserId)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(snapshot);
 
-        return new DocumentReadScope(profile, projectId, snapshot, period: null, grants ?? NoGrants);
+        return new DocumentReadScope(profile, projectId, snapshot, period: null, grants ?? NoGrants, documentOwnerUserId);
     }
 
     private static readonly IReadOnlyList<ParticipationGrant> NoGrants = [];
@@ -200,7 +260,18 @@ public sealed class DocumentReadScope
     /// закритим — безпечний бік.
     /// </remarks>
     public DocumentReadScope InPeriod(PeriodKey period)
-        => new(_profile, _projectId, _snapshot, period, _grants);
+    {
+        // ⚠ b25: ті самі межі в тому самому періоді — той самий екземпляр (рішення вже в ньому): межі діляться між
+        // документами переліку з однаковими наданнями, і період на кожен документ не множить обходів структури.
+        if (!_inPeriod.TryGetValue(period.Value, out var scope))
+        {
+            _inPeriod[period.Value] = scope = new(_profile, _projectId, _snapshot, period, _grants, _ownerUserId);
+        }
+
+        return scope;
+    }
+
+    private readonly Dictionary<int, DocumentReadScope> _inPeriod = [];
 
     /// <summary>Чи бачить профіль ресурс аркуша — з кодом аркуша й періодом (D-214) і наданнями учасника (D-443).</summary>
     private bool Readable(int sheetDefId, int tableDefId, int columnDefId)
@@ -211,28 +282,98 @@ public sealed class DocumentReadScope
         var sheetCode = _sheetCodes.GetValueOrDefault(sheetDefId);
         return EditRules.CanReadIn(
             _profile, _projectId, sheetDefId, sheetCode, tableDefId, columnDefId, period,
-            ParticipationAt(sheetCode, tableDefId, period));
+            ParticipationAt(sheetCode, tableDefId, columnDefId, period), _ownerUserId);
     }
 
-    private readonly Dictionary<string, int> _tableIdByCode = [];
+    // ⚠ b25: рішення меж незмінні, а «що сховано» питають кілька разів за запит (десятки тисяч колонок багатоверсійного
+    // проєкту) — обхід структури один раз.
+    private IReadOnlyList<int>? _hiddenSheets;
+    private IReadOnlyList<int>? _hiddenTables;
+    private IReadOnlyList<int>? _hiddenColumns;
+
     private readonly Dictionary<(int TableDefId, int Period), bool> _tablesInPeriod = [];
 
     /// <summary>Чи бачить профіль таблицю за КОДОМ (без періоду, як <see cref="CanReadTable"/>).</summary>
     /// <param name="tableCode">Код таблиці; невідомий знімку — невидима.</param>
+    /// <remarks>
+    /// ⛔ AC-2: код, що належить КІЛЬКОМ таблицям знімка (<c>T7_00</c> у двох аркушах), видимий лише коли видимі ВСІ
+    /// таблиці з ним (закрито за замовчуванням): чат адресується кодом, і заборона на аркуш однієї з таблиць інакше
+    /// обходилась би через іншу.
+    /// </remarks>
     public bool CanReadTableCode(string tableCode)
-        => TableIdOf(tableCode) is { } id && CanReadTable(id);
+    {
+        if (TableIdsOf(tableCode) is not { } ids)
+        {
+            return false;
+        }
+
+        foreach (var id in ids)
+        {
+            if (!CanReadTable(id))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Коди всіх таблиць структури (видимих чи ні).</summary>
     public IReadOnlyCollection<string> TableCodes() => [.. _tableCodes.Values.Distinct(StringComparer.Ordinal)];
 
-    /// <summary>Аркуш шаблону, якому належить таблиця з цим кодом; <c>null</c> — знімок такої таблиці не знає (TC02).</summary>
+    /// <summary>
+    /// Аркуш шаблону, якому належить таблиця з цим кодом; <c>null</c> — знімок такої таблиці не знає або код
+    /// неоднозначний (кілька таблиць у різних аркушах, AC-2) (TC02).
+    /// </summary>
     /// <param name="tableCode">Код таблиці.</param>
     public int? SheetDefIdOfTableCode(string tableCode)
-        => TableIdOf(tableCode) is { } id && _sheetOfTable.TryGetValue(id, out var sheetDefId) ? sheetDefId : null;
+        => TableIdsOf(tableCode) is [var id] && _sheetOfTable.TryGetValue(id, out var sheetDefId) ? sheetDefId : null;
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (порція 6): коди аркушів, у яких є таблиця з цим кодом (перший — поточної версії); порожньо — коду
+    /// немає; більше одного — код неоднозначний і чат адресується парою «аркуш, таблиця».
+    /// </summary>
+    /// <param name="tableCode">Код таблиці.</param>
+    public IReadOnlyList<string> SheetCodesOfTableCode(string tableCode)
+        => TableIdsOf(tableCode) is { } ids
+            ? [.. ids.Select(id => _sheetCodes[_sheetOfTable[id]]).Distinct(StringComparer.Ordinal)]
+            : [];
+
+    /// <summary>✎ Порція 6: аркуш шаблону таблиці з цим кодом САМЕ в цьому аркуші; <c>null</c> — такої пари немає.</summary>
+    /// <param name="tableCode">Код таблиці.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    public int? SheetDefIdOfTableCode(string tableCode, string sheetCode)
+        => TableIdIn(tableCode, sheetCode) is { } id ? _sheetOfTable[id] : null;
+
+    /// <summary>✎ Порція 6: чи бачить профіль таблицю з кодом САМЕ в цьому аркуші (без періоду).</summary>
+    /// <param name="tableCode">Код таблиці.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    public bool CanReadTableCode(string tableCode, string sheetCode)
+        => TableIdIn(tableCode, sheetCode) is { } id && CanReadTable(id);
+
+    /// <summary>✎ Порція 6: те саме в періоді (роль чи надання, звужені періодами).</summary>
+    /// <param name="tableCode">Код таблиці.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    /// <param name="period">Період.</param>
+    public bool CanReadTableCodeIn(string tableCode, string sheetCode, PeriodKey period)
+        => TableIdIn(tableCode, sheetCode) is { } id && CanReadTableIn(id, period);
+
+    private int? TableIdIn(string tableCode, string sheetCode)
+    {
+        foreach (var id in TableIdsOf(tableCode) ?? [])
+        {
+            if (string.Equals(_sheetCodes[_sheetOfTable[id]], sheetCode, StringComparison.Ordinal))
+            {
+                return id;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>Чи знає знімок таблицю з таким кодом (видима вона чи ні).</summary>
     /// <param name="tableCode">Код таблиці.</param>
-    public bool KnowsTableCode(string tableCode) => TableIdOf(tableCode) is not null;
+    public bool KnowsTableCode(string tableCode) => TableIdsOf(tableCode) is not null;
 
     /// <summary>
     /// Те саме, що <c>InPeriod(period).CanReadTable</c>, але БЕЗ побудови нової області: індекси знімка спільні,
@@ -240,13 +381,27 @@ public sealed class DocumentReadScope
     /// </summary>
     /// <param name="tableCode">Код таблиці.</param>
     /// <param name="period">Період.</param>
+    /// <remarks>⛔ AC-2: неоднозначний код — лише коли кожна таблиця з ним читається в періоді (як <see cref="CanReadTableCode(string)"/>).</remarks>
     public bool CanReadTableCodeIn(string tableCode, PeriodKey period)
     {
-        if (TableIdOf(tableCode) is not { } tableDefId)
+        if (TableIdsOf(tableCode) is not { } ids)
         {
             return false;
         }
 
+        foreach (var id in ids)
+        {
+            if (!CanReadTableIn(id, period))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool CanReadTableIn(int tableDefId, PeriodKey period)
+    {
         if (_tablesInPeriod.TryGetValue((tableDefId, period.Value), out var known))
         {
             return known;
@@ -260,25 +415,20 @@ public sealed class DocumentReadScope
         return readable;
     }
 
-    private int? TableIdOf(string tableCode)
-    {
-        if (_tableIdByCode.Count == 0)
-        {
-            foreach (var (id, code) in _tableCodes)
-            {
-                _tableIdByCode.TryAdd(code, id);
-            }
-        }
-
-        return _tableIdByCode.TryGetValue(tableCode, out var found) ? found : null;
-    }
+    /// <summary>Усі таблиці знімка з цим кодом; <c>null</c> — код невідомий. ⛔ Список спільний (P-6) — лише читати.</summary>
+    private List<int>? TableIdsOf(string tableCode)
+        => _tablesByCode.TryGetValue(tableCode, out var ids) ? ids : null;
 
     /// <summary>
     /// D-443: рівень з надань учасника для ресурсу: аркуш цілком (<paramref name="tableDefId"/> = 0) відкриває
     /// будь-яке надання на аркуш чи його таблицю — щоб аркуш з'явився; таблицю й колонку — лише надання, що
     /// покриває саме цю таблицю (решта таблиць аркуша лишається схованою).
     /// </summary>
-    private GrantLevel ParticipationAt(string? sheetCode, int tableDefId, PeriodKey? period)
+    /// <remarks>
+    /// ✎ P-1129-ACCESS (10-v2.10): місячну колонку іншого місяця, ніж місяць надання, надання не відкриває — у проєкті
+    /// режиму власника (Legacy — без змін поведінки, §6 дизайну).
+    /// </remarks>
+    private GrantLevel ParticipationAt(string? sheetCode, int tableDefId, int columnDefId, PeriodKey? period)
     {
         if (_grants.Count == 0)
         {
@@ -293,7 +443,11 @@ public sealed class DocumentReadScope
         var tableCode = _tableCodes.GetValueOrDefault(tableDefId);
         return tableCode is null
             ? GrantLevel.None
-            : DocumentParticipation.LevelAt(_grants, sheetCode, tableCode, period);
+            : DocumentParticipation.LevelAtColumn(
+                _grants, sheetCode, tableCode, period,
+                columnDefId != 0 && _profile.IsOwnerScoped(_projectId) && _monthOfColumn.TryGetValue(columnDefId, out var month)
+                    ? month
+                    : null);
     }
 
     /// <summary>Чи бачить профіль колонку (і, отже, її значення).</summary>
@@ -391,8 +545,25 @@ public sealed class DocumentReadScope
     /// <param name="tableCode">Код таблиці; невідомий знімку — невидима.</param>
     /// <param name="columnCode">Код колонки.</param>
     /// <param name="period">Період даних.</param>
+    /// <remarks>⛔ AC-2: неоднозначний код таблиці — лише коли колонка читається в КОЖНІЙ таблиці з цим кодом.</remarks>
     public bool CanReadColumnCodeIn(string tableCode, string columnCode, PeriodKey period)
-        => TableIdOf(tableCode) is { } tableDefId && InPeriod(period).CanReadAt(tableDefId, columnCode);
+    {
+        if (TableIdsOf(tableCode) is not { } ids)
+        {
+            return false;
+        }
+
+        var inPeriod = InPeriod(period);
+        foreach (var id in ids)
+        {
+            if (!inPeriod.CanReadAt(id, columnCode))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Усі таблиці структури (для пошуку прив'язок результатів методологій).</summary>
     public IReadOnlyList<int> TableIds() => [.. _sheetOfTable.Keys.Order()];
@@ -403,7 +574,7 @@ public sealed class DocumentReadScope
 
     /// <summary>Ідентифікатори аркушів структури, яких профіль НЕ бачить, — за зростанням (фільтр переліку за станом).</summary>
     public IReadOnlyList<int> HiddenSheetIds()
-        => [.. _sheetCodes.Keys.Where(id => !CanReadSheet(id)).Order()];
+        => _hiddenSheets ??= [.. _sheetCodes.Keys.Where(id => !CanReadSheet(id)).Order()];
 
     /// <summary>Таблиці структури, яких профіль НЕ бачить, — за зростанням.</summary>
     /// <remarks>
@@ -411,11 +582,11 @@ public sealed class DocumentReadScope
     /// в черзі не знає користувача, тож межі їдуть у її завданні списком.
     /// </remarks>
     public IReadOnlyList<int> HiddenTableIds()
-        => [.. _sheetOfTable.Keys.Where(t => !CanReadTable(t)).Order()];
+        => _hiddenTables ??= [.. _sheetOfTable.Keys.Where(t => !CanReadTable(t)).Order()];
 
     /// <summary>Колонки структури, яких профіль НЕ бачить, — за зростанням.</summary>
     public IReadOnlyList<int> HiddenColumnIds()
-        => [.. _tableOfColumn.Keys.Where(c => !CanReadColumn(c)).Order()];
+        => _hiddenColumns ??= [.. _tableOfColumn.Keys.Where(c => !CanReadColumn(c)).Order()];
 
     /// <summary>Колонки структури, які профіль БАЧИТЬ, — за зростанням (фільтр журналу змін у SQL, R-11).</summary>
     public IReadOnlyList<int> VisibleColumnIds()

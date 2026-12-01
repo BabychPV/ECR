@@ -52,6 +52,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "правила узгодженості розрахунку: екземпляри оригіналів І копій, проблеми й затвердження — на (документ, таблиця/аркуш, копія); R1 «затверджений місяць» — оригінал",
         ["src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs"] =
             "AN-69: прохід замінює проблеми на (документ, таблиця, копія); читання — за sheetCopyId, null — оригінал",
+        ["src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs"] =
+            "R3 F2: статуси рядків — за екземпляром таблиці (оригінал і копія мають власний TableInstanceId); рік — з SheetCopyId екземпляра",
 
         // ── лише оригінал (Q5: інтеграція, збір, події джерел, дозволи) ──
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
@@ -74,6 +76,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] =
             "rule (h): місяці з даними документа для дозволу шапки — лише оригінали (OriginalOnly), як «Перевірити»",
 
+        ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] =
+            "hse400-direct-ref P1: чи є в проєкті документ шаблону-джерела за рік — екземпляри оригіналу (SheetCopyId == null), як у читачі складу",
         ["src/Ecr.Infrastructure/Persistence/Hse400CompositionSnapshotLoader.cs"] =
             "HSE400: склад газу для Land — лише екземпляри оригіналу (SheetCopyId == null); копії аркуша складу не дають",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceGate.cs"] =
@@ -110,6 +114,7 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/ConsistencyIssueReader.cs"] = "рядок → екземпляр за Id",
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = "анти-з'єднання рядок → екземпляр за Id",
         ["src/Ecr.Infrastructure/Persistence/CollectionStore.cs"] = "проєкти мапінгу (без ключа таблиці)",
+        ["src/Ecr.Infrastructure/Persistence/DocumentAccessModeStore.cs"] = "причина «подано» для перемикання режиму: рахуються всі стани, копії так само, як оригінал",
         ["src/Ecr.Infrastructure/Persistence/TableDiscussionStore.cs"] = "перелік періодів документа (Distinct); чат — окремий на копію: ключ SheetCopyKey в усіх запитах чату (TC02)",
         ["src/Ecr.Infrastructure/Persistence/RuleCoverageReader.cs"] = "лічильники рядків і документів (копії — теж рядки)",
 
@@ -161,12 +166,16 @@ public sealed partial class SheetCopyQuerySitesTests
             "додає/перейменовує/видаляє копії; видалення — по періодах за SheetCopyId, потім перенумерація",
         ["src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs"] =
             "видалення документа забирає ВСІ екземпляри, стани й склад (копії теж); стани копій входять у «чернетка»",
+        ["src/Ecr.Infrastructure/Persistence/DocumentPurgeStore.cs"] =
+            "✎ 29.11: видалення документа з даними забирає ВСІ його екземпляри, стани, події й зрізи (копії теж); архів B69 — усі копії",
         ["src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs"] =
             "✎ 25.11: видалення проєкту з даними забирає ВСІ екземпляри, стани, події й зрізи (копії теж); вибір джерела B80 — лише оригінал (SheetCopyId == null), як у завантажувачі",
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] =
             "перенос версії міняє TableDefId/SheetDefId на місці — SheetCopyId лишається; значення копій входять у «втрату» (Q4)",
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionStore.cs"] =
             "перелік і порівняння зрізів — за Id зрізу/рядка; рядки копій мають власні Id",
+        ["src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs"] =
+            "land-gas-silent-zero: копієвідомий — розрахункові рядки беруться за Id екземпляра (кожна копія — свій екземпляр), клітинки зіставляються за (TableDefId, SheetCopyId, RowKey), SheetCopyId іде в рядок проблеми; перевірено читанням запиту (рядки 168-233)",
     };
 
     /// <summary>

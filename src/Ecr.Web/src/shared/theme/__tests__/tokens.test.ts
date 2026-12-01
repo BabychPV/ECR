@@ -18,7 +18,9 @@ const eslintConfig = readFileSync(
 
 /** Значення в пікселях із рядка на кшталт `"12px"`. */
 function px(value: string): number {
-  return Number.parseInt(value, 10);
+  // `rem(N)` = `calc(N/16rem * var(--mantine-scale))`: розмір на масштабі 1.
+  const calc = /^calc\(([\d.]+)rem /.exec(value);
+  return calc ? Math.round(Number(calc[1]) * 16) : Number.parseInt(value, 10);
 }
 
 describe('Шкала відступів (ФВ-14.12)', () => {

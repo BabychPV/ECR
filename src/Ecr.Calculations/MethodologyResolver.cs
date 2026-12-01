@@ -17,8 +17,8 @@ namespace Ecr.Calculations;
 /// C1: переклад Id колонок із правил на колонки версії шаблону документа. <c>null</c> — Id вважаються локальними
 /// (лише прямий конструктор у тестах; контейнер передає завжди).
 /// </param>
-/// <param name="rowActivity">
-/// D-425: фільтр активності рядків методології («лише Running» для Land). <c>null</c> — фільтра немає
+/// <param name="rowExclusion">
+/// ✎ R3 F1: провайдер виключення рядків (D-425 для legacy-версій — «лише Running» для Land). <c>null</c> — фільтра немає
 /// (прямий конструктор у тестах; контейнер передає завжди).
 /// </param>
 /// <param name="defaults">✎ C-5: дефолти колонок для незаповнених комірок; <c>null</c> — без них (тести).</param>
@@ -27,7 +27,7 @@ public sealed class MethodologyResolver(
     ICellStore cells,
     IRowStore rows,
     IColumnPathMapper? columnMapper = null,
-    IRowActivityFilterSource? rowActivity = null,
+    IRowExclusion? rowExclusion = null,
     Application.Recalculation.ColumnDefaultValues? defaults = null)
 {
     /// <summary>Знаходить чинну версію методології на дату.</summary>
@@ -237,6 +237,118 @@ public sealed class MethodologyResolver(
             ? reads.TableAsync(tableInstanceId, () => ReadTableCoreAsync(tableInstanceId, reads, ct))
             : ReadTableCoreAsync(tableInstanceId, reads: null, ct);
 
+    /// <summary>
+    /// ✎ calc-speedup-2 (P3a, DESIGN B3): зрізи екземплярів прив'язок виклику — ОДНИМ пакетним читанням сховища, а не
+    /// по одному на екземпляр. Для таблиць «місяці в колонках» кожне поодиноке читання робило власні запити комірок
+    /// власників (<c>MonthRoutedCellStore.OwnerCellsQuery</c>/<c>OwnerComputedCellsQuery</c>) — 83 екземпляри × 2
+    /// запити × період; пакет робить їх раз на документ.
+    /// </summary>
+    /// <param name="tableInstanceIds">Екземпляри прив'язок виклику.</param>
+    /// <param name="period">Період виклику оркестратора.</param>
+    /// <param name="reads">Кеш виклику, куди кладуться зрізи.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Скільки зрізів покладено в кеш.</returns>
+    /// <remarks>
+    /// <para>
+    /// ⛔ Той самий зміст, що й поодинокі <c>ReadSliceAsync(id, period)</c>: пакет <c>ReadSlicesAsync(ids, period)</c> —
+    /// та сама маршрутизація й той самий відбір за період (екземпляр іншого періоду в результат не потрапляє, як і з
+    /// поодиноким читанням з чужим ключем). ✎ AC-5: екземпляр, якого в результаті немає, — це за контрактом
+    /// <see cref="ICellStore.ReadSlicesAsync(IReadOnlyList{long}, PeriodKey, CancellationToken)"/> «жодної непорожньої
+    /// комірки», тобто той самий порожній зріз, що дало б поодиноке читання; він теж кладеться в кеш (doc 96: 24
+    /// прив'язані порожні екземпляри × 2 запити власників на період — поодинці, повз пакет).
+    /// </para>
+    /// <para>
+    /// ⛔ MED-1: спершу ключі рядків усіх екземплярів, потім зрізи — як і поодинокий шлях. Рядок, закомічений між двома
+    /// читаннями, у фазі не з'являється; у зворотному порядку він був би рядком без комірок (статус «порожній»).
+    /// </para>
+    /// <para>
+    /// ⛔ MED-2, пам'ять: розмір порції — за ВЖЕ відомими рядками: рядки × <see cref="MaxCellsPerRow"/> ×
+    /// <see cref="BatchCopies"/> (фізичний зріз, введені й обчислені комірки власників одночасно в пам'яті) не більше за
+    /// решту бюджету. Таблицю, що сама не вміщається, прив'язка читає поодинці, як до пакета.
+    /// </para>
+    /// <para>
+    /// ⛔ Свіжість: кеш виклику живе один виклик <c>RunAsync</c>, у якому <c>doc.CellValue</c> ніхто не пише
+    /// (<see cref="MethodologyPhaseReadCache"/>); наступний виклик (після формул наступного періоду) читає знову.
+    /// ✎ AC-7: оркестратор кличе це у ВЛАСНОМУ scope, а не в scope задачі: там може бути відкрита сесія власників
+    /// (<see cref="IOwnerReadSession"/>), і пакет отримав би прочитане до запису.
+    /// </para>
+    /// </remarks>
+    internal async Task<int> PrefetchSlicesAsync(
+        IReadOnlyList<long> tableInstanceIds, PeriodKey period, MethodologyPhaseReadCache reads, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableInstanceIds);
+        ArgumentNullException.ThrowIfNull(reads);
+
+        // Одна таблиця — поодиноке читання не дорожче за пакет.
+        if (tableInstanceIds.Count < 2)
+        {
+            return 0;
+        }
+
+        var rowIds = await rows.GetRowIdsBatchAsync(tableInstanceIds, period, ct).ConfigureAwait(false);
+        foreach (var id in tableInstanceIds)
+        {
+            // Контракт пакета: екземпляра немає в результаті — рядків у нього немає.
+            reads.SeedRowIds(id, period, RowsOf(id));
+        }
+
+        var seeded = 0;
+        var next = 0;
+        while (next < tableInstanceIds.Count)
+        {
+            var chunk = new List<long>();
+            var cost = 0L;
+            for (; next < tableInstanceIds.Count && chunk.Count < PrefetchChunk; next++)
+            {
+                var bound = (long)RowsOf(tableInstanceIds[next]).Count * MaxCellsPerRow * BatchCopies;
+                if (cost + bound > reads.RemainingCells)
+                {
+                    if (chunk.Count > 0)
+                    {
+                        break;
+                    }
+
+                    continue;   // сама більша за решту бюджету — прочитає прив'язка
+                }
+
+                chunk.Add(tableInstanceIds[next]);
+                cost += bound;
+            }
+
+            if (chunk.Count == 0)
+            {
+                break;
+            }
+
+            var slices = await cells.ReadSlicesAsync(chunk, period, ct).ConfigureAwait(false);
+            reads.NoteBatch(slices.Values.Sum(s => (long)s.Count) * BatchCopies);
+            foreach (var id in chunk)
+            {
+                var slice = slices.TryGetValue(id, out var found) && found is not null ? found : [];
+                if (reads.TrySeedSlice(id, period, slice))
+                {
+                    seeded++;
+                }
+            }
+        }
+
+        return seeded;
+
+        IReadOnlyDictionary<string, long> RowsOf(long id)
+            => rowIds.TryGetValue(id, out var found) && found is not null ? found : NoRows;
+    }
+
+    private static readonly IReadOnlyDictionary<string, long> NoRows = new Dictionary<string, long>();
+
+    /// <summary>✎ MED-2: стеля комірок одного рядка — колонок у таблиці (найширша річна таблиця Land — 590).</summary>
+    internal const int MaxCellsPerRow = 600;
+
+    /// <summary>✎ MED-2: скільки копій комірки водночас у пам'яті під час пакета (зріз, введені й обчислені власників).</summary>
+    internal const int BatchCopies = 3;
+
+    /// <summary>✎ calc-speedup-2 AC-6: найбільше екземплярів в одній порції пакетного читання.</summary>
+    internal const int PrefetchChunk = 64;
+
     private async Task<TableRead> ReadTableCoreAsync(long tableInstanceId, MethodologyPhaseReadCache? reads, CancellationToken ct)
     {
         var instance = reads is null
@@ -313,16 +425,19 @@ public sealed class MethodologyResolver(
         var compiled = MethodologyRuleMatcher.Compile(localized.Predicates);
         var matched = new List<RowRuleMatch>();
         var excluded = new List<string>();
+        var excludedEmpty = new List<string>();
 
         // ⛔ D-425: фільтр активності ДО правил. Рядок, статус якого не активний (або порожній), не рахується
         // жодним правилом методології з прапорцем — так само, як у легасі (`R_Land_RuleMatcher`, `RS_Land`).
         // Умова `Status = Running` у самому правилі лишається і нічого не подвоює: Running ∧ Running ≡ Running.
-        var activity = rowActivity is null
+        // ✎ R3 F1: правило — ЛИШЕ через провайдер (IRowExclusion); legacy-версія → прапорець D-425, як і доти.
+        var activity = rowExclusion is null
             ? null
-            : await rowActivity
-                .ResolveForVersionAsync(methodologyVersionId, [instance.TableDefId], ct)
-                .ConfigureAwait(false);
-        var statusColumns = activity?.ColumnsOf(instance.TableDefId) ?? [];
+            : (await rowExclusion
+                .ForVersionsAsync(
+                    instance.TemplateVersionId, instance.TableDefId,
+                    [new RowExclusionVersion(methodologyVersionId, Engine: Domain.Enums.MethodologyEngine.Formulas)], ct)
+                .ConfigureAwait(false))[methodologyVersionId];
 
         foreach (var (rowKey, rowId) in rowIds)
         {
@@ -330,13 +445,19 @@ public sealed class MethodologyResolver(
                 ? found
                 : new Dictionary<string, string?>(StringComparer.Ordinal);
 
-            if (statusColumns.Count > 0
-                && !activity!.Admits(
-                    instance.TableDefId,
+            var rowOutcome = activity is { HasActivity: true }
+                ? activity.Classify(
                     column => values.GetValueOrDefault(
-                        column.ToString(System.Globalization.CultureInfo.InvariantCulture))))
+                        column.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+                : RowExclusionOutcome.Included;
+            if (RowExclusionRule.IsExcluded(rowOutcome))
             {
                 excluded.Add(rowKey);
+                if (rowOutcome == RowExclusionOutcome.ExcludedEmpty)
+                {
+                    excludedEmpty.Add(rowKey);
+                }
+
                 continue;
             }
 
@@ -357,10 +478,11 @@ public sealed class MethodologyResolver(
             matched,
             [.. rowIds.OrderBy(r => r.Value).Select(r => r.Key)],
             excluded,
-            FilterInert: activity is not null && statusColumns.Count == 0)
+            FilterInert: activity is { IsInert: true })
         {
             // AN-13 D4: прочитане вже — збирачу входів (CalculationInputBuilder), щоб не читати вдруге.
             Read = new TableSliceRead(tableInstanceId, period, slice, rowIds),
+            ExcludedEmpty = excludedEmpty,
         };
     }
 }
@@ -427,6 +549,12 @@ public sealed record RowMatchOutcome(
 
     /// <summary>Прочитаний зріз (AN-13 D4); <c>null</c> — у версії немає правил, зріз не читався.</summary>
     public TableSliceRead? Read { get; init; }
+
+    /// <summary>
+    /// ✎ R3 F2 (AC-8/AC-9): the part of <see cref="Excluded"/> excluded because the status is EMPTY (the rest — inactive);
+    /// stored per row in <c>calc.CalculationRowStatus</c>. Never <c>null</c>.
+    /// </summary>
+    public IReadOnlyCollection<string> ExcludedEmpty { get; init; } = [];
 }
 
 /// <summary>Рядок і правило, яке його закрило.</summary>

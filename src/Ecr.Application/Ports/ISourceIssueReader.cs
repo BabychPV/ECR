@@ -32,6 +32,32 @@ public sealed record SourceIssueRow(
     DateTime? ApprovedAt,
     DateTime? SourceChangedAt = null);
 
+/// <summary>✎ land-gas-silent-zero: місяць документа-споживача, порахований на місяці джерела без складу.</summary>
+/// <param name="PeriodKey">Період документа-споживача.</param>
+/// <param name="MonthNumber">Місяць (1-12), який період читає з джерела.</param>
+/// <param name="SourcePeriodKey">Місяць джерела <c>yyyyMM</c>.</param>
+/// <param name="SourceDocumentId">Документ-джерело.</param>
+/// <param name="SourceProjectCode">Код проєкту джерела.</param>
+/// <param name="SourceDocumentKey">Бізнес-ключ джерела.</param>
+/// <param name="Rows">Зачеплені рядки споживача (непорожньо).</param>
+public sealed record SourceEmptyMonthRow(
+    int PeriodKey,
+    int MonthNumber,
+    int SourcePeriodKey,
+    long SourceDocumentId,
+    string SourceProjectCode,
+    string SourceDocumentKey,
+    IReadOnlyList<SourceEmptyMonthConsumerRow> Rows);
+
+/// <summary>✎ land-gas-silent-zero: рядок споживача, порахований на порожньому складі.</summary>
+/// <param name="TableDefId">Таблиця (видимість).</param>
+/// <param name="TableCode">Код таблиці.</param>
+/// <param name="SheetCopyId">Копія аркуша; <c>null</c> - оригінал.</param>
+/// <param name="RowKey">Ключ рядка.</param>
+/// <param name="Streams">Порожні потоки джерела, які читає рядок.</param>
+public sealed record SourceEmptyMonthConsumerRow(
+    int TableDefId, string TableCode, long? SheetCopyId, string RowKey, IReadOnlyList<string> Streams);
+
 /// <summary>
 /// B80 (N4, R3.2): проблеми «джерела» документа-споживача зв'язки в стані <c>ApprovedOnly</c> для панелі проблем
 /// розрахунку — за тими самими правилами, що й ворота подання (<see cref="ISourceMonthApprovalGate"/>).
@@ -53,6 +79,29 @@ public interface ISourceIssueReader
     /// місяця джерела змінено після затвердження споживача (<see cref="SourceIssueRow.SourceChangedAt"/>).
     /// </summary>
     public const string SourceChangedAfterApproval = "SourceChangedAfterApproval";
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P1 (P-1130-HSE400-NOSRC, AC-4; людина 30.11: «Немає даних» з причиною): формули документа
+    /// читають <c>DOCVALUE</c>, а в ПРОЄКТІ документа за рік немає документа шаблону-джерела (HSE400). Даних немає, подання
+    /// й затвердження заблоковано; <see cref="SourceIssueRow.SourceDocumentId"/> = 0, код проєкту — проєкту споживача.
+    /// </summary>
+    public const string SourceProjectMissing = "SourceProjectMissing";
+
+    /// <summary>
+    /// ✎ land-gas-silent-zero (R3): місяць джерела введено самими нулями (складу газу немає), а документ-споживач має на ньому
+    /// результати. Значень не змінює й подання не блокує; окремо від <see cref="ListSourceIssuesAsync"/>, щоб ворота подання
+    /// (<c>SubmissionSourceGate</c>) і каскад цього виду не бачили.
+    /// </summary>
+    public const string SourceMonthEmpty = "SourceMonthEmpty";
+
+    /// <summary>✎ land-gas-silent-zero: місяці джерела без складу з рядками споживача (<see cref="SourceMonthEmpty"/>).</summary>
+    /// <param name="documentId">Документ-споживач.</param>
+    /// <param name="periodKeys">Періоди документа.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>За зростанням періоду й місяця; видимість рядків і джерела вирішує викликач.</returns>
+    public Task<IReadOnlyList<SourceEmptyMonthRow>> ListEmptyMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<SourceEmptyMonthRow>>([]);
 
     /// <summary>Проблеми джерела для документа за періоди.</summary>
     /// <param name="documentId">Документ-споживач.</param>

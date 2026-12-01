@@ -91,7 +91,7 @@ describe('EditAssignmentsDrawer — матриця', () => {
   });
 
   it('порожня шторка пояснює, що робити', async () => {
-    show({ list: { ownerDisplayName: 'Owner Olena', canManage: true, assignments: [] } });
+    show({ list: { ownerDisplayName: 'Owner Olena', canManage: true, canReview: true, canTransferOwner: true, assignments: [] } });
 
     expect(await screen.findByText('⟦editAssign.empty⟧')).toBeDefined();
     expect(screen.getByText('⟦editAssign.emptyHint⟧')).toBeDefined();
@@ -154,7 +154,7 @@ describe('EditAssignmentsDrawer — переходи', () => {
   });
 
   it('Repeat for next month копіює склад на наступний місяць; для грудня пункту немає', async () => {
-    show({ list: { ownerDisplayName: 'O', canManage: true, assignments: [January, December] } });
+    show({ list: { ownerDisplayName: 'O', canManage: true, canReview: true, canTransferOwner: true, assignments: [January, December] } });
 
     const jan = await rowOf('January');
     fireEvent.click(within(jan).getByRole('button', { name: '⟦editAssign.rowActions (slice=January)⟧' }));
@@ -167,7 +167,7 @@ describe('EditAssignmentsDrawer — переходи', () => {
     });
     cleanup();
 
-    show({ list: { ownerDisplayName: 'O', canManage: true, assignments: [December] } });
+    show({ list: { ownerDisplayName: 'O', canManage: true, canReview: true, canTransferOwner: true, assignments: [December] } });
     const dec = await rowOf('December');
     fireEvent.click(within(dec).getByRole('button', { name: '⟦editAssign.rowActions (slice=December)⟧' }));
     await screen.findByRole('menuitem', { name: '⟦editAssign.edit⟧' });
@@ -187,7 +187,7 @@ describe('EditAssignmentsDrawer — відмова і режими', () => {
 
 describe('EditAssignmentsDrawer — майстер', () => {
   async function openWizard(): Promise<void> {
-    show({ list: { ownerDisplayName: 'O', canManage: true, assignments: [February] } });
+    show({ list: { ownerDisplayName: 'O', canManage: true, canReview: true, canTransferOwner: true, assignments: [February] } });
     await rowOf('February');
     fireEvent.click(screen.getByRole('button', { name: '⟦editAssign.assign⟧' }));
     await screen.findByTestId('wizard-step-body');
@@ -291,7 +291,7 @@ describe('EditAssignmentsDrawer — майстер', () => {
 
   it('422 «понад власні права» лишає майстер відкритим і показує причину банером у підсумку', async () => {
     const shown = vi.spyOn(notifications, 'show');
-    show({ list: { ownerDisplayName: 'O', canManage: true, assignments: [] }, putStatus: 422 });
+    show({ list: { ownerDisplayName: 'O', canManage: true, canReview: true, canTransferOwner: true, assignments: [] }, putStatus: 422 });
     await screen.findByText('⟦editAssign.empty⟧');
     fireEvent.click(screen.getByRole('button', { name: '⟦editAssign.assign⟧' }));
     await screen.findByTestId('wizard-step-body');

@@ -607,6 +607,84 @@ public sealed class MethodologyRegistryPublishTests
     public async Task Формульна_публікація_методології_що_вже_на_циклі_не_блокується()
         => await PublishWithGraph(GraphProvider(CycleGraph(writesInto: 10), CycleGraph(writesInto: 10)));
 
+    // ─────────────── hse400-direct-ref P2 (AC-14): DOCVALUE перевіряє САМ обробник публікації ───────────────
+
+    private static readonly FakeSourceDocumentValues Sources = new()
+    {
+        Templates = { new SourceTemplateShape("HSE400", [new SourceTableShape("FG_Internal", ["Density20"])]) },
+    };
+
+    private Task<MethodologyPublicationDiff> PublishWithSources()
+        => new PublishMethodologyHandler(
+                _module, _store, _formulas, _bindings, _units, _uow, _audit, _access, _user, _clock,
+                _registries, _keys, _uses, sourceDocuments: Sources)
+            .HandleAsync(VersionId, "AC-14", From, CancellationToken.None);
+
+    private void Script(string text)
+    {
+        _version.SetScript(text, Ecr.Scripting.ScriptCompiler.Hash(text));
+        _version.SwitchEngine(MethodologyEngine.Script);
+    }
+
+    /// <summary>Формула з невідомим шаблоном, таблицею чи рядком — 422 від обробника, версія лишається чернеткою.</summary>
+    /// <remarks>Мутація: прибрати виклик <c>RequireValidSourceReferencesAsync</c> з <c>HandleAsync</c> — червоні всі відмови.</remarks>
+    [Theory]
+    [InlineData("DOCVALUE('HSE401', 'FG_Internal', 'Density20')", "expr.sourceTemplateUnknown")]
+    [InlineData("DOCVALUE('HSE400', 'FG_Nope', 'Density20')", "expr.sourceTableUnknown")]
+    [InlineData("DOCVALUE('HSE400', 'FG_Internal', 'Nope')", "expr.sourceRowUnknown")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Directive", "hse400-direct-ref")]
+    [Trait("Requirement", "hse400-direct-ref-AC-14")]
+    public async Task Публікація_формули_з_невідомим_DOCVALUE_відмовляє_422(string expression, string key)
+    {
+        Formulas([Formula(1, "M", expression)]);
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(PublishWithSources);
+
+        Assert.Equal(key, error.Details!["messageKey"]);
+        Assert.Equal("M", error.Details["formula"]);
+        Assert.False(_version.IsPublished);
+    }
+
+    /// <summary>Скрипт із невідомим рядком — 422 від обробника ДО перевірок скрипта.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Directive", "hse400-direct-ref")]
+    [Trait("Requirement", "hse400-direct-ref-AC-14")]
+    public async Task Публікація_скрипта_з_невідомим_DOCVALUE_відмовляє_422()
+    {
+        Script("rows from T3_00;\noutput A : one = DOCVALUE(\"HSE400\", \"FG_Internal\", \"Nope\");\n");
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(PublishWithSources);
+
+        Assert.Equal("expr.sourceRowUnknown", error.Details!["messageKey"]);
+        Assert.Equal("script", error.Details["formula"]);
+        Assert.False(_version.IsPublished);
+    }
+
+    /// <summary>Відоме посилання перевірку проходить: формула публікується, скрипт доходить до своїх перевірок.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Directive", "hse400-direct-ref")]
+    [Trait("Requirement", "hse400-direct-ref-AC-14")]
+    public async Task Відоме_DOCVALUE_перевірку_проходить()
+    {
+        Formulas([Formula(1, "M", "DOCVALUE('HSE400', 'FG_Internal', 'Density20') * 2")]);
+        await PublishWithSources();
+        Assert.True(_version.IsPublished);
+    }
+
+    /// <summary>Скрипт із відомим посиланням доходить до перевірок скрипта (їх тут не підключено).</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Directive", "hse400-direct-ref")]
+    [Trait("Requirement", "hse400-direct-ref-AC-14")]
+    public async Task Скрипт_з_відомим_DOCVALUE_перевірку_проходить()
+    {
+        Script("rows from T3_00;\noutput A : one = DOCVALUE(\"HSE400\", \"FG_Internal\", \"Density20\");\n");
+        await Assert.ThrowsAsync<InvalidOperationException>(PublishWithSources);
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
 
     private Task<MethodologyPublicationDiff> Publish()
@@ -738,6 +816,7 @@ public sealed class MethodologyRegistryPublishTests
 
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = Reviewer,
         SecurityStamp = "s",

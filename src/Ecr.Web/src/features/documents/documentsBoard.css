@@ -40,7 +40,7 @@
 
 .ecr-board-col-title {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
   font-weight: 600;
   color: var(--ecr-text);
 }
@@ -54,7 +54,7 @@
   padding: 0 4px;
   border-radius: 9px;
   font-family: var(--mantine-font-family-monospace);
-  font-size: 11px;
+  font-size: calc(11px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
   background: var(--ecr-sunken);
 }
@@ -74,7 +74,7 @@
 .ecr-board-col-empty {
   margin: 0;
   padding: 8px 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
 }
 
@@ -117,7 +117,7 @@
 .ecr-board-key {
   /* Макет `.key`: моно 500, колір посилання — `--accent-text`. */
   font-family: var(--mantine-font-family-monospace);
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
   font-weight: 500;
   color: var(--ecr-accent-text);
 }
@@ -127,7 +127,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: calc(13px * var(--ecr-fs, 1));
   color: var(--ecr-text);
 }
 
@@ -141,7 +141,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: calc(12px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
 }
 
@@ -190,7 +190,7 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
 }
 

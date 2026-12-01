@@ -17,9 +17,9 @@ public sealed class SeedTests(SqlServerFixture sql)
     /// сюди, тест впаде — і це правильно. Право, якого немає в цьому списку,
     /// ніхто не перевіряв.
     /// </remarks>
-    private const int ExpectedPermissions = 50; // ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
+    private const int ExpectedPermissions = 55; // ✎ 01.12: + Document.ActAsDeputy (P-1201-DEPUTY); ✎ 30.11: + Document.AdministerAll (небезпечне, глобальне, P-1130-ADMIN-ALL). ✎ 30.11: + Document.ViewAll, Document.ApproveAny (режим власника, проєктні, безпечні; P-1129-ACCESS). ✎ 29.11: + Registry.Delete (архів і видалення довідника, глобальне, P-1129-REGDEL). ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
 
-    private const int ExpectedDangerous = 10; // P-1124-3: − Report.EditDefinition
+    private const int ExpectedDangerous = 11; // P-1124-3: − Report.EditDefinition
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
@@ -337,7 +337,10 @@ public sealed class SeedTests(SqlServerFixture sql)
         // як робоча конфігурація і мовчки не працює — це той самий клас
         // дефекту, що й «робота, якої ніхто не робить».
         // ✎ 2026-09-29: дев'ята — `ReportViewer` (рішення людини, секція `SEC:RPT`).
-        Assert.Equal(9, await ScalarAsync("""
+        // ✎ 2026-11-29: десята — `RegistryDeleter` (P-1129-REGDEL-ROLE, 00-prelude.sql, секція `REG:delete-role`).
+        // ✎ 2026-11-30: одинадцята — `DocumentSupervisor` (P-1129-ACCESS-SUPER, секція `SEC:document-owner-role`).
+        // ✎ 2026-12-01: дванадцята — `DocumentDeputy` (P-1201-DEPUTY, секція `SEC:document-deputy-role`).
+        Assert.Equal(12, await ScalarAsync("""
             SELECT COUNT(DISTINCT rp.RoleId)
             FROM sec.RolePermission AS rp
             JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
@@ -354,6 +357,119 @@ public sealed class SeedTests(SqlServerFixture sql)
                 JOIN sec.Role AS r ON r.Id = rp.RoleId
                 WHERE rp.PermissionCode = N'Security.Simulate'
                 """));
+    }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3b, AC-15, огляд R3 LOW): роль <c>DocumentSupervisor</c> — ЯВНИЙ перелік прав. Сід видає права
+    /// вбудованим ролям лише безпечні (<c>IsDangerous = 0</c>), тож право, яке колись позначать небезпечним (зокрема
+    /// <c>Document.Reopen</c> чи <c>Document.ApproveAny</c>), мовчки випало б із ролі — і суперкористувач перестав би
+    /// повертати чи погоджувати без жодної помилки. Тест тримає перелік рівно таким; Auditor — рівно ViewAll з нових прав.
+    /// </summary>
+    /// <remarks>Мутація: позначити <c>Document.Reopen</c> небезпечним у сіді (`00-prelude.sql`) — червоніє.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-SUPER")]
+    public async Task DocumentSupervisor_має_рівно_явний_перелік_прав()
+    {
+        Assert.Equal(
+            "Document.ApproveAny,Document.Discuss,Document.Export,Document.Reopen,Document.View,Document.ViewAll",
+            await StringAsync("""
+                SELECT STRING_AGG(rp.PermissionCode, N',') WITHIN GROUP (ORDER BY rp.PermissionCode)
+                FROM sec.RolePermission AS rp
+                JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+                WHERE r.Code = N'DocumentSupervisor'
+                """));
+
+        // Жодне з прав режиму власника не небезпечне (інакше сід мовчки не видав би його ролі).
+        Assert.Equal(0, await ScalarAsync("""
+            SELECT COUNT(*) FROM sec.Permission
+            WHERE Code IN (N'Document.ViewAll', N'Document.ApproveAny', N'Document.Reopen') AND IsDangerous = 1
+            """));
+
+        Assert.Equal(
+            "Auditor",
+            await StringAsync("""
+                SELECT STRING_AGG(r.Code, N',') WITHIN GROUP (ORDER BY r.Code)
+                FROM sec.RolePermission AS rp
+                JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+                WHERE rp.PermissionCode = N'Document.ViewAll' AND r.Code NOT IN (N'SystemAdministrator', N'DocumentSupervisor', N'DocumentDeputy')
+                """));
+    }
+
+    /// <summary>
+    /// ✎ P-1201-DEPUTY (AC-6): роль <c>DocumentDeputy</c> — явний перелік прав; право заступника має лише вона (і
+    /// SystemAdministrator шаблоном) та не небезпечне. Повторний сід (оновлення бази) не затирає назву, яку змінив адміністратор.
+    /// </summary>
+    /// <remarks>Мутації: прибрати рядок <c>Document.ActAsDeputy</c> з ролі; <c>WHEN MATCHED THEN UPDATE</c> у MERGE ролі — червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-DEPUTY")]
+    public async Task DocumentDeputy_має_рівно_явний_перелік_прав_і_повторний_сід_не_затирає_назву()
+    {
+        const string Permissions = """
+            SELECT STRING_AGG(rp.PermissionCode, N',') WITHIN GROUP (ORDER BY rp.PermissionCode)
+            FROM sec.RolePermission AS rp
+            JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+            WHERE r.Code = N'DocumentDeputy'
+            """;
+        const string Expected =
+            "Document.ActAsDeputy,Document.ApproveAny,Document.Discuss,Document.Export,Document.Import,Document.Reopen,"
+            + "Document.View,Document.ViewAll,Registry.View";
+
+        Assert.Equal(Expected, await StringAsync(Permissions));
+        Assert.Equal(0, await ScalarAsync(
+            "SELECT COUNT(*) FROM sec.Permission WHERE Code = N'Document.ActAsDeputy' AND IsDangerous = 1"));
+        Assert.Equal("DocumentDeputy,SystemAdministrator", await StringAsync("""
+            SELECT STRING_AGG(r.Code, N',') WITHIN GROUP (ORDER BY r.Code)
+            FROM sec.RolePermission AS rp
+            JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+            WHERE rp.PermissionCode = N'Document.ActAsDeputy'
+            """));
+
+        // Оновлення бази: ролі бракує права (старіша версія), а назву адміністратор змінив.
+        await ExecuteAsync("""
+            UPDATE sec.Role SET NameL10n = N'{"en":"Renamed by admin"}' WHERE Code = N'DocumentDeputy';
+            DELETE rp FROM sec.RolePermission AS rp JOIN sec.Role AS r ON r.Id = rp.RoleId
+            WHERE r.Code = N'DocumentDeputy' AND rp.PermissionCode = N'Document.ActAsDeputy';
+            """);
+        try
+        {
+            await using (var db = CreateContext())
+            {
+                await new SeedRunner(db).RunAsync(CancellationToken.None);
+            }
+
+            Assert.Equal(Expected, await StringAsync(Permissions));
+            Assert.Equal(
+                """{"en":"Renamed by admin"}""",
+                await StringAsync("SELECT NameL10n FROM sec.Role WHERE Code = N'DocumentDeputy'"));
+        }
+        finally
+        {
+            await ExecuteAsync(
+                "UPDATE sec.Role SET NameL10n = N'{\"en\":\"Document owner deputy\",\"ru\":\"Заместитель владельца документа\",\"kz\":\"Құжат иесінің орынбасары\"}' WHERE Code = N'DocumentDeputy'");
+        }
+    }
+
+    /// <summary>✎ AC-44: право адміністратора документів — небезпечне, і серед вбудованих ролей лише в SystemAdministrator.</summary>
+    /// <remarks>Мутація: позначити право безпечним (0) — шаблон <c>Document.%</c> інших ролей його візьме, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1130-ADMIN-ALL")]
+    public async Task Document_AdministerAll_небезпечне_і_лише_в_SystemAdministrator()
+    {
+        Assert.Equal(1, await ScalarAsync(
+            "SELECT COUNT(*) FROM sec.Permission WHERE Code = N'Document.AdministerAll' AND IsDangerous = 1"));
+        Assert.Equal("SystemAdministrator", await StringAsync("""
+            SELECT STRING_AGG(r.Code, N',') WITHIN GROUP (ORDER BY r.Code)
+            FROM sec.RolePermission AS rp
+            JOIN sec.Role AS r ON r.Id = rp.RoleId
+            WHERE rp.PermissionCode = N'Document.AdministerAll' AND r.IsBuiltIn = 1
+            """));
+        Assert.True(Ecr.Domain.Entities.Security.PermissionScopes.IsGlobal("Document.AdministerAll"));
     }
 
     /// <summary>
@@ -390,6 +506,8 @@ public sealed class SeedTests(SqlServerFixture sql)
         "Report.ViewCampaign", "Calculation.Publish",
         // ✎ 2026-10-12 (рішення людини, квіз 12.10, №1): ще два, тією самою секцією.
         "Period.Reopen", "Document.ChangeKey",
+        // ✎ 2026-11-30 (P-1130-ADMIN-ALL, людина): адміністратор документів режиму власника.
+        "Document.AdministerAll",
     ];
 
     /// <summary>Небезпечні права, які SystemAdministrator НЕ має (на рішення людини, див. секцію сіду).</summary>

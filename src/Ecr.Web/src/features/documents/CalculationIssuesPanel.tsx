@@ -77,6 +77,9 @@ function cellsText(count: number, atLeast = false): string {
 /** Заголовок причини — людськими словами, без формул і кодів. */
 function causeTitle(cause: IssueCause): string {
   switch (cause.kind) {
+    case 'sourceProjectMissing':
+      // ✎ hse400-direct-ref AC-4 (P-1130-HSE400-NOSRC): DOCVALUE, а в проєкті немає HSE400 — даних немає, подання заблоковано.
+      return t('document.calcIssues.source.projectMissing.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceNotApproved':
       return t('document.calcIssues.source.notApproved.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceChanged':
@@ -84,6 +87,8 @@ function causeTitle(cause: IssueCause): string {
       return (cause.source?.sourceChangedAt ?? null) !== null
         ? t('document.calcIssues.source.changedData.title', { months: namesOf(cause.subjects, 4) })
         : t('document.calcIssues.source.changed.title', { months: namesOf(cause.subjects, 4) });
+    case 'sourceEmptyMonth':
+      return t('document.calcIssues.source.emptyMonth.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceOther':
       return t('document.calcIssues.source.other.title', { months: namesOf(cause.subjects, 4) });
     case 'hse400':
@@ -166,7 +171,9 @@ export function CalculationIssuesPanel({
   if (causes.length === 0) return null;
 
   // ✎ B80 N4: не затверджений місяць джерела теж блокує подання й затвердження (`sourceMonthNotApproved`).
-  const blocking = rows.formulaErrors.length > 0 || causes.some((cause) => cause.kind === 'sourceNotApproved');
+  const blocking =
+    rows.formulaErrors.length > 0 ||
+    causes.some((cause) => cause.kind === 'sourceNotApproved' || cause.kind === 'sourceProjectMissing');
   const truncated = formulaErrorsTruncated(rows);
   const period = formatPeriodKey(periodKey);
   // ✎ W15z M4: документ «рік» малює панель на КОЖЕН місяць із проблемами — id деталей власний на період (без дублікатів).

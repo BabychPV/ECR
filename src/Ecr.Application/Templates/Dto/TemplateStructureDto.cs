@@ -120,6 +120,42 @@ public sealed record TableDto(
     /// <c>PUT …/formulas/{formulaId}/manual-override</c> і стан «Дозволити ручне значення». Порожній — таких немає.
     /// </summary>
     public IReadOnlyList<TemplateCellFormulaDto> CellFormulas { get; init; } = [];
+
+    /// <summary>✎ R3 row-active-condition F2 (AC-1): правило «Rows excluded when» таблиці; <c>null</c> — правила немає.</summary>
+    public TableRowExclusionDto? RowExclusion { get; init; }
+}
+
+/// <summary>
+/// ✎ R3 F2 (AC-1): правило таблиці «рядок не рахується, коли статус не з переліку» — у версії шаблону.
+/// </summary>
+/// <param name="StatusColumnCode">Код колонки статусу (Lookup).</param>
+/// <param name="StatusColumnDefId">Колонка статусу цієї версії; <c>null</c> — колонки з таким кодом у таблиці немає (правило не діє).</param>
+/// <param name="CountedEntryIds">Записи довідника, при яких рядок РАХУЄТЬСЯ.</param>
+/// <param name="EmptyIsExcluded">Порожній статус — рядок не рахується.</param>
+/// <param name="StatusRequired">Статус обов'язковий у рядку з даними (блокує подання).</param>
+public sealed record TableRowExclusionDto(
+    string StatusColumnCode,
+    int? StatusColumnDefId,
+    IReadOnlyList<long> CountedEntryIds,
+    bool EmptyIsExcluded,
+    bool StatusRequired)
+{
+    /// <summary>DTO зі збереженого правила таблиці.</summary>
+    /// <param name="table">Таблиця версії.</param>
+    /// <returns><c>null</c> — правила немає.</returns>
+    public static TableRowExclusionDto? Of(Domain.Entities.Configuration.TableDef table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        if (table.RowExclusion is not { } rule)
+        {
+            return null;
+        }
+
+        var column = table.Columns.FirstOrDefault(c => !c.IsDeleted
+                                                       && string.Equals(c.Code, rule.StatusColumnCode, StringComparison.OrdinalIgnoreCase));
+        return new TableRowExclusionDto(
+            rule.StatusColumnCode, column?.Id, [.. rule.CountedEntryIds.Distinct().Order()], rule.EmptyIsExcluded, rule.StatusRequired);
+    }
 }
 
 /// <summary>✎ D-461: формула однієї комірки таблиці в структурі шаблону.</summary>
@@ -199,6 +235,12 @@ public sealed record TemplateColumnDto(
 
     /// <summary>✎ D-461: формула колонки дозволяє ручне значення; <c>false</c> і без формули.</summary>
     public bool AllowManualOverride { get; init; }
+
+    // ✎ R3 F2 (AC-1): довідник колонки-Lookup (вибір колонки статусу й значень «Rows excluded when»); null — не довідник.
+    // ⚠ Звичайний коментар, не XML: генерований кеш XML-коментарів OpenAPI на межі стеку (stack overflow у GenerateCacheEntries).
+#pragma warning disable CS1591
+    public int? LookupRegistryDefId { get; init; }
+#pragma warning restore CS1591
 }
 
 /// <summary>

@@ -50,6 +50,14 @@ public sealed class C1101V5GoldenParityTests
         + "REGFIELD(REGFIND('LAND_HSE400_STREAM', @Land_TypeFuelOrStream), 'PREFIX'), "
         + "REGFIELD(REGFIND('LAND_HSE400_SUBSTANCE', CURRENT_SUBSTANCE()), 'INDICATOR')), 'VALUE')";
 
+    /// <summary>
+    /// ✎ hse400-direct-ref P1 (AC-10): та сама величина прямим посиланням на HSE400 свого проєкту — без року й місяця
+    /// (рік/місяць — з періоду прогону, AC-6).
+    /// </summary>
+    private const string DirectComposition =
+        "DOCVALUE('HSE400', REGFIELD(REGFIND('LAND_HSE400_STREAM', @Land_TypeFuelOrStream), 'PREFIX'), "
+        + "REGFIELD(REGFIND('LAND_HSE400_SUBSTANCE', CURRENT_SUBSTANCE()), 'INDICATOR'))";
+
     private const string Leak =
         "(CST.EFs_flanges_*CST.Number_flanges_+CST.EFs_pumps_*CST.Number_pumps_+CST.EFs_valves_*CST.Number_valves_"
         + "+CST.EFs_others_*CST.Number_others_)";
@@ -198,6 +206,65 @@ public sealed class C1101V5GoldenParityTests
     }
 
     /// <summary>
+    /// ✎ hse400-direct-ref P1 (AC-10): золотий набір з фейковим <see cref="ISourceDocumentValues"/>, наповненим з ТІЄЇ САМОЇ
+    /// фікстури складу, — <c>DOCVALUE</c> дає побітно ті самі виходи, що <c>REGFIELD(REGFIND('LAND_HSE400_COMPOSITION', …))</c>.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "hse400-direct-ref-AC-10")]
+    [InlineData(202607)]
+    [InlineData(202609)]
+    public async Task PARITY_1_V5_прямим_посиланням_на_HSE400_дає_ті_самі_виходи(int period)
+    {
+        var registry = await Run(period);
+        var direct = await Run(period, Sources());
+
+        Assert.Equal(28, direct.Values.Count);
+        Assert.Equal(
+            registry.Values.Select(v => (v.OutputCode, v.SubstanceEntryId, v.Value)).Order(),
+            direct.Values.Select(v => (v.OutputCode, v.SubstanceEntryId, v.Value)).Order());
+    }
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P1 (AC-10): тест-кейс без документа (проєкту немає) — <c>DOCVALUE</c> = <c>null</c>, і вихід без
+    /// числа не пишеться; значення документа іншого проєкту не підставляється.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "hse400-direct-ref-AC-10")]
+    public async Task PARITY_1_V5_без_проєкту_не_дає_чисел_із_чужого_HSE400()
+    {
+        // Документ 96 не належить жодному проєкту читача, а склад є лише в проєкті 1.
+        var orphan = new FakeSourceDocumentValues();
+        foreach (var (indicator, value) in July)
+        {
+            orphan.Value(1, "HSE400", 2026, 7, "LPG_HMB", indicator, value);
+        }
+
+        var output = await Run(202607, orphan);
+
+        Assert.Empty(output.Values);
+        Assert.Empty(orphan.Reads);
+    }
+
+    /// <summary>Склад HSE400 проєкту 1 (документ 96) за 2026-07 і 2026-09 — дослівно рядки фікстури довідника.</summary>
+    private static FakeSourceDocumentValues Sources()
+    {
+        var sources = new FakeSourceDocumentValues().Document(DocumentId, projectId: 1);
+        foreach (var (indicator, value) in July)
+        {
+            sources.Value(1, "HSE400", 2026, 7, "LPG_HMB", indicator, value);
+        }
+
+        foreach (var (_, indicator) in Indicators)
+        {
+            sources.Value(1, "HSE400", 2026, 9, "LPG_HMB", indicator, 0m);
+        }
+
+        return sources;
+    }
+
+    /// <summary>
     /// Рушій віддає результат із 16 знаками після коми (CI, 12.11: EBenzene tons 1.45109049376e-14 → 0.0000000000000145),
     /// тож межа — 1e-16: це похибка округлення, а не допуск на хибну формулу.
     /// </summary>
@@ -229,13 +296,20 @@ public sealed class C1101V5GoldenParityTests
             new CalculationArgument("Land_Measure_OperatingTime__ECW_C11_01", 2m, null, null),
         ]);
 
-    private static async Task<CalculationOutput> Run(int period)
+    /// <param name="period">Період входу.</param>
+    /// <param name="sources">
+    /// ✎ hse400-direct-ref P1: не <c>null</c> — формули читають склад прямим посиланням (<see cref="DirectComposition"/>)
+    /// з цього читача; <c>null</c> — довідником, як на live сьогодні.
+    /// </param>
+    private static async Task<CalculationOutput> Run(int period, ISourceDocumentValues? sources = null)
     {
         var formulas = new List<MethodologyFormula>();
         var outputs = new List<MethodologyOutput>();
         var order = 0;
-        foreach (var (code, expression) in new[] { (GsecType2, GsecExpression), (TonsType2, TonsExpression) })
+        foreach (var (code, text) in new[] { (GsecType2, GsecExpression), (TonsType2, TonsExpression) })
         {
+            var expression = sources is null ? text : text.Replace(Composition, DirectComposition, StringComparison.Ordinal);
+            Assert.True(sources is null || !expression.Contains("LAND_HSE400_COMPOSITION", StringComparison.Ordinal));
             var formula = new MethodologyFormula(VersionId, EcrCode.Create(code), expression);
             formula.SetScope(MethodologyFormulaScope.Substance);
             formula.SetEvaluationOrder(++order);
@@ -281,7 +355,7 @@ public sealed class C1101V5GoldenParityTests
 
         var module = new GenericCalculationModule(
             new RealFormulaEngine(), store, new ConstantResolver(Substitute.For<IConstantStore>()),
-            new CalendarContext(), units, periods, Substitute.For<ICalculationBindingStore>(), registries, loader);
+            new CalendarContext(), units, periods, Substitute.For<ICalculationBindingStore>(), registries, loader, sources);
 
         return await module.ExecuteAsync(Input(period), CancellationToken.None);
     }

@@ -1,4 +1,5 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import { refreshTableStatus } from '@/features/documents/tableStatusKey';
 import type { CalculationIssues } from './api';
 
 /**
@@ -33,7 +34,11 @@ export function refreshCalcIssuesAfterSave(queryClient: QueryClient, documentId:
   }
 }
 
-/** Після перерахунку формул документа (сітка): усі переліки проблем документа застаріли. */
+/**
+ * Після перерахунку формул документа (сітка, кінець задачі в `calc-status`): усі переліки проблем документа застаріли — і
+ * заповненість/помилки таблиць (✎ integ-issues-freshness (в): дерево таблиць оновлюється разом з Issues).
+ */
 export function refreshCalcIssues(queryClient: QueryClient, documentId: number): void {
   void queryClient.invalidateQueries({ predicate: (query) => isCalcIssuesKey(query.queryKey, documentId) });
+  refreshTableStatus(queryClient, documentId);
 }

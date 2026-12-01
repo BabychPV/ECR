@@ -235,6 +235,91 @@ public sealed class DocumentDeleteTests(SqlServerFixture sql)
         Assert.Equal(2, await db.CellValues.CountAsync(c => s.Document.RowIds.Contains(c.TableRowId)).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// ✎ AC-5 (access-delete-empty): новий документ має лише автоматичні значення (перерахунок) — закритий період
+    /// видалення не блокує, документ видаляється (204).
+    /// </summary>
+    /// <remarks>Мутація: у <c>IsAutomaticOnlyAsync</c> повернути <c>false</c> — 409, червоніє.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "AC-5")]
+    public async Task Новий_документ_лише_з_автоматичними_значеннями_у_закритому_періоді_видаляється()
+    {
+        var s = await ArrangeAsync(DeleteDocumentHandler.Permission, GrantLevel.Write).ConfigureAwait(true);
+        await MakeAutomaticOnlyAsync(s, withJournal: true, humanJournal: false).ConfigureAwait(true);
+        await ClosePeriodAsync(s).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var response = await DeleteAsync(client, s.Document.DocumentId).ConfigureAwait(true);
+        Assert.True(response.StatusCode == HttpStatusCode.NoContent, $"{response.StatusCode}: {app.ErrorsText}");
+
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        Assert.False(await db.Documents.AnyAsync(d => d.Id == s.Document.DocumentId).ConfigureAwait(true));
+    }
+
+    /// <summary>AC-5, негатив: автоматичні значення без сліду в журналі, чи зі слідом людини — це дані, 409.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "AC-5")]
+    public async Task Автоматичні_значення_без_журналу_або_зі_слідом_людини_у_закритому_періоді_дають_409(
+        bool withJournal, bool humanJournal)
+    {
+        var s = await ArrangeAsync(DeleteDocumentHandler.Permission, GrantLevel.Write).ConfigureAwait(true);
+        await MakeAutomaticOnlyAsync(s, withJournal, humanJournal).ConfigureAwait(true);
+        await ClosePeriodAsync(s).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var response = await DeleteAsync(client, s.Document.DocumentId).ConfigureAwait(true);
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{response.StatusCode}: {app.ErrorsText}");
+
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        Assert.True(await db.Documents.AnyAsync(d => d.Id == s.Document.DocumentId).ConfigureAwait(true));
+    }
+
+    private async Task ClosePeriodAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var updated = await db.Database.ExecuteSqlAsync(
+            $"UPDATE doc.Period SET State = {(int)PeriodState.Closed} WHERE ProjectId = {s.Document.ProjectId} AND PeriodKey = {s.Document.PeriodKey.Value}")
+            .ConfigureAwait(true);
+        Assert.Equal(1, updated);
+    }
+
+    /// <summary>Замінює введені комірки сценарію обчисленими; за потреби — слід у журналі (перерахунок чи людина).</summary>
+    private async Task MakeAutomaticOnlyAsync(Scenario s, bool withJournal, bool humanJournal)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var key = s.Document.PeriodKey.Value;
+        foreach (var rowId in s.Document.RowIds)
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM doc.CellValue WHERE PeriodKey = {key} AND TableRowId = {rowId}").ConfigureAwait(true);
+            await db.Database.ExecuteSqlAsync(
+                $"INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty) VALUES ({key}, {rowId}, {s.Document.ColumnDefIds[0]}, {s.Document.TableDefId}, 1, 1, 0)")
+                .ConfigureAwait(true);
+        }
+
+        if (!withJournal)
+        {
+            return;
+        }
+
+        var origin = humanJournal ? "UserEdit" : "Recalculation";
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                        ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow, IsOverwrite)
+            VALUES (SYSUTCDATETIME(), {key}, {s.Document.DocumentId}, {s.Document.RowIds[0]}, N'R1', {s.Document.ColumnDefIds[0]}, N'1', N'2',
+                    {s.UserId}, {origin}, 0, 0, 0)
+            """).ConfigureAwait(true);
+    }
+
     private static async Task<HttpClient> SignedInAsync(
         WebApplicationFactory<Program> app, string userName, EcrApiFactory errors)
     {

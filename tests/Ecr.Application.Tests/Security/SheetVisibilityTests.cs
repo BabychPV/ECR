@@ -145,6 +145,7 @@ public sealed class SheetVisibilityTests
 
         return new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = baseProfile.CacheKey,
             UserId = baseProfile.UserId,
             SecurityStamp = baseProfile.SecurityStamp,

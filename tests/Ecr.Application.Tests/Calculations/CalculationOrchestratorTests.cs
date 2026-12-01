@@ -344,6 +344,7 @@ public sealed class CalculationOrchestratorTests
         IReadOnlyCollection<string> permissions,
         IReadOnlyDictionary<string, GrantLevel>? grants = null) => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = Runner,
         SecurityStamp = "s",

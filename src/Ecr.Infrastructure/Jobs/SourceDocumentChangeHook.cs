@@ -57,6 +57,9 @@ public sealed class ChangedPeriodsDictionary : Dictionary<long, int[]>
 }
 
 /// <summary>
+/// ✎ hse400-direct-ref P2 (DESIGN §3): джерело — ШАБЛОН (<see cref="SourceLink"/>: зв'язка B80 до P4 або пряме посилання
+/// <c>DOCVALUE</c>); ціль задачі — шаблон-джерело, рік, місяць і проєкт документа-джерела (споживачі прямого посилання — лише
+/// цього проєкту). Нижче — опис B179 у термінах зв'язки, правила ті самі.
 /// B179 L2 (рішення людини P-0118-33, Q1/Q2): після успішного перерахунку документа, шаблон якого — ДЖЕРЕЛО зв'язки
 /// <c>cfg.DocumentSourceBinding</c> у стані <see cref="DocumentSourceState.Any"/> з бітом <c>RecalculateDependents</c>,
 /// — одна злита задача <see cref="IRegistryImpactRecalculationJob"/> на (зв'язку, рік, місяць); споживачів вона бере з
@@ -137,20 +140,21 @@ public sealed partial class SourceDocumentChangeHook(
             var gate = gateCache is null
                 ? await SourceBindingGate.LoadAsync(db, ct).ConfigureAwait(false)
                 : await gateCache.GetAsync(db, ct).ConfigureAwait(false);
-            if (gateCache is not null && gate.Bindings.Count > 0 && versions is not null
+            if (gateCache is not null && gate.Links.Count > 0 && versions is not null
                 && versions.Any(v => v > gate.MaxVersionId))
             {
                 // Нова версія шаблону після знімка (могла бути версією джерела) — перечитати один раз.
                 gate = await gateCache.ReloadAsync(db, ct).ConfigureAwait(false);
             }
 
-            var bindings = gate.Bindings.Where(b => overrides?.ReadFromDocument ?? b.ReadFromDocument).ToList();
-            if (bindings.Count == 0)
+            // ✎ hse400-direct-ref P2: джерело — шаблон (зв'язка B80 до P4 і пряме посилання DOCVALUE).
+            var links = gate.Links.Where(l => l.Reads(overrides?.ReadFromDocument)).ToList();
+            if (links.Count == 0)
             {
                 return;
             }
 
-            var templates = bindings.Select(b => b.SourceTemplateId).Distinct().ToList();
+            var templates = links.Select(b => b.SourceTemplateId).Distinct().ToList();
 
             // Версії шаблонів, уже прочитані прогоном: жодна не належить шаблону-джерелу — документ не джерело.
             if (versions is not null
@@ -178,7 +182,7 @@ public sealed partial class SourceDocumentChangeHook(
                     where templates.Contains(v.TemplateId)
                     join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
                     join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                    select new { i.DocumentId, i.PeriodKeyValue, v.TemplateId, p.PeriodKind })
+                    select new { i.DocumentId, i.PeriodKeyValue, v.TemplateId, p.PeriodKind, d.ProjectId })
                 .Distinct()
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
@@ -227,7 +231,9 @@ public sealed partial class SourceDocumentChangeHook(
             // ✎ PERF-06b (D-572): місяці, які довів власний перерахунок річного/квартального джерела (шлях RecalculationJob).
             var provenMonths = cellsEdited ? null : (periodsByDocument as ChangedPeriodsDictionary)?.SourceMonths;
 
-            var targets = new SortedSet<(int BindingId, int RegistryDefId, int Year, int Month)>();
+            // ✎ hse400-direct-ref P2: ціль — джерело (зв'язка чи пряме посилання), рік, місяць; пряме — і ПРОЄКТ документа-джерела
+            // (споживачі лише цього проєкту, P-1130-HSE400-PROJ).
+            var targets = new SortedSet<(int EdgeKey, int Year, int Month, int ProjectId)>();
             foreach (var f in matched)
             {
                 // Місяць — лише місячного проєкту (0 — увесь рік): період іншої довжини володіє кількома місяцями.
@@ -236,29 +242,29 @@ public sealed partial class SourceDocumentChangeHook(
                 int[] months = f.PeriodKind == PeriodKind.Monthly
                     ? [f.PeriodKeyValue % 100]
                     : OwnedProvenMonths(f.PeriodKind, f.PeriodKeyValue, provenMonths) ?? [0];
-                foreach (var binding in bindings.Where(b => b.SourceTemplateId == f.TemplateId))
+                foreach (var link in links.Where(l => l.SourceTemplateId == f.TemplateId))
                 {
                     foreach (var month in months)
                     {
-                        targets.Add((binding.Id, binding.RegistryDefId, f.PeriodKeyValue / 100, month));
+                        targets.Add((link.EdgeKey, f.PeriodKeyValue / 100, month, link.BindingId is null ? f.ProjectId : 0));
                     }
                 }
             }
 
-            foreach (var (bindingId, registryDefId, year, month) in targets)
+            foreach (var (edgeKey, year, month, projectId) in targets)
             {
+                var link = links.First(l => l.EdgeKey == edgeKey);
                 int? targetMonth = month == 0 ? null : month;
+                int? project = projectId == 0 ? null : projectId;
                 await jobs
                     .EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
-                        RegistryImpactRecalculationTarget.ForSourceChange(bindingId, year, targetMonth),
-                        new RegistryImpactRecalculationRequest(
-                            registryDefId,
-                            [],
-                            string.Create(CultureInfo.InvariantCulture, $"source binding {bindingId}: {year}/{month} changed"),
+                        link.Target(year, targetMonth, sourceProjectId: project),
+                        link.Request(
+                            string.Create(CultureInfo.InvariantCulture, $"{link.Describe}: {year}/{month} changed"),
                             year,
-                            bindingId,
                             targetMonth,
-                            sourceHop),
+                            sourceHop,
+                            project),
                         ct,
                         createdByUserId: null)
                     .ConfigureAwait(false);

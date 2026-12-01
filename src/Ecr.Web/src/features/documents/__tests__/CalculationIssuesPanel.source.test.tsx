@@ -135,6 +135,16 @@ describe('CalculationIssuesPanel: причини джерела HSE400 (B80 N4)'
     expect(hints[0]!.closest('[data-kind]')?.getAttribute('data-kind')).toBe('sourceChanged');
   });
 
+  /** ✎ land-gas-silent-zero. Мутація: додати вид до `blocking` — червоне «не блокує». */
+  it('місяць без складу — свій текст, документ-джерело, не блокує подання', () => {
+    show([source({ kind: 'SourceMonthEmpty', streams: ['FG_Internal'], rows: [] })]);
+
+    expect(screen.getByTestId('document-calc-issues').getAttribute('data-blocking')).toBe('false');
+    expect(screen.getByTestId('document-calc-issue').getAttribute('data-kind')).toBe('sourceEmptyMonth');
+    expect(screen.getByTestId('document-calc-issue-title').textContent).toContain('document.calcIssues.source.emptyMonth.title');
+    expect(screen.getByTestId('document-calc-issue-detail').textContent).toBe('KPO-2026 · HSE400-2026');
+  });
+
   it('невідомий вид — загальний текст, без збою', () => {
     show([source({ kind: 'SomethingNew' })]);
 

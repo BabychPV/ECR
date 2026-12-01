@@ -95,8 +95,22 @@ public sealed class Hse400CompositionSnapshotLoader(
     /// <summary>Склад із документів HSE400 (через кеш, якщо він заданий).</summary>
     /// <param name="approvedOnly">Стан-ворота зв'язки: лише затверджені місяці.</param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="projectId">
+    /// ✎ hse400-direct-ref P1 (P-1130-HSE400-PROJ, AC-10): лише документи ЦЬОГО проєкту — фільтр ДО вибору документа року
+    /// (<see cref="Hse400DocumentReader"/>); <c>null</c> — усі проєкти (знімок довідника до P4).
+    /// </param>
     internal async Task<(IReadOnlyList<Hse400CompositionRow> Rows, IReadOnlyCollection<int> Years)> ReadDocumentsAsync(
-        bool approvedOnly, CancellationToken ct)
+        bool approvedOnly, CancellationToken ct, int? projectId = null)
+    {
+        var composition = await ReadCompositionAsync(approvedOnly, ct, projectId).ConfigureAwait(false);
+        return (composition.Rows, composition.Years);
+    }
+
+    /// <summary>Те саме читання разом із місяцями потоків без складу (✎ land-gas-silent-zero); рядки складу ті самі.</summary>
+    /// <param name="approvedOnly">Стан-ворота зв'язки: лише затверджені місяці.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <param name="projectId">Проєкт документа-джерела; <c>null</c> - усі.</param>
+    internal async Task<Hse400Composition> ReadCompositionAsync(bool approvedOnly, CancellationToken ct, int? projectId = null)
     {
         var allTables = await (
                 from t in db.Templates.AsNoTracking()
@@ -128,7 +142,7 @@ public sealed class Hse400CompositionSnapshotLoader(
 
         if (streamByTable.Count == 0)
         {
-            return ([], []);
+            return new Hse400Composition([], [], []);
         }
 
         var tableIds = streamByTable.Keys.ToList();
@@ -141,11 +155,12 @@ public sealed class Hse400CompositionSnapshotLoader(
                 join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
                 join project in db.Projects.AsNoTracking() on doc.ProjectId equals project.Id
                 where project.Code != Hse400CompositionMapping.GoldProjectCode
+                where projectId == null || doc.ProjectId == projectId
                 select new { i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, Monthly = project.PeriodKind == PeriodKind.Monthly })
             .ToListAsync(ct).ConfigureAwait(false);
         if (instances.Count == 0)
         {
-            return ([], []);
+            return new Hse400Composition([], [], []);
         }
 
         var documentByYear = instances
@@ -246,7 +261,7 @@ public sealed class Hse400CompositionSnapshotLoader(
                 monthColumns.Select(c => (c.Id, c.TableDefId, c.Code, (int)c.Month)),
                 currentRuns,
                 approved?.Select(a => (a.DocumentId, a.TableDefId, a.Year, a.Month)) ?? []);
-            if (cache!.TryGet(CacheScope(), fingerprint, out var hit))
+            if (cache!.TryGet(CacheScope(projectId), fingerprint, out var hit))
             {
                 return hit;
             }
@@ -365,8 +380,18 @@ public sealed class Hse400CompositionSnapshotLoader(
         // перенесеного річного документа, F_ старого «всі місяці» прогону) — незалежно від порядку рядків SQL. Інший
         // екземпляр — лише коли власник не має значення; різні значення одного рівня — значення немає (як
         // MonthRowResultOverlay), а не «перше». Власник береться з уже обраних екземплярів — жодного зайвого запиту.
+        var entered = found;
         found = OwnerFirst(found, chosen.Where(i => i.Monthly && yearLayoutTables.Contains(i.TableDefId))
             .ToDictionary(i => (i.TableDefId, i.PeriodKeyValue), i => i.Id));
+
+        // ✎ land-gas-silent-zero: місяці потоків, де все введене — нулі (після вибору власника місяця); рядків складу не змінює.
+        // Місяць, де копії показника суперечать (OwnerFirst лишив його без значення), не «порожній»: хоч одна копія не нуль.
+        var kept = found.Select(InputKeyOf).ToHashSet();
+        var conflicted = entered
+            .Where(f => !Hse400CompositionMapping.IsCalculated(f.Cell.RowKey) && !kept.Contains(InputKeyOf(f)))
+            .Select(f => new Hse400EmptyMonth(f.Year, f.Cell.Month, f.Cell.Stream))
+            .ToHashSet();
+        var emptyMonths = Hse400EmptyMonths.Find(found.Select(f => f.Cell)).Where(m => !conflicted.Contains(m)).ToList();
 
         var rows = new List<Hse400CompositionRow>();
         foreach (var year in documentByYear.Keys.Order())
@@ -390,11 +415,16 @@ public sealed class Hse400CompositionSnapshotLoader(
         IReadOnlyCollection<int> years = [.. documentByYear.Keys];
         if (cache is not null && fingerprint is not null)
         {
-            cache.Set(CacheScope(), fingerprint, (rows, years));
+            cache.Set(CacheScope(projectId), fingerprint, new Hse400Composition(rows, years, emptyMonths));
         }
 
-        return (rows, years);
+        return new Hse400Composition(rows, years, emptyMonths);
     }
+
+    /// <summary>Показник місяця таблиці — ключ, за яким <see cref="OwnerFirst"/> обирає одне значення.</summary>
+    private static (int Year, int TableDefId, string RowKey, int Month) InputKeyOf(
+        (int Year, int TableDefId, int Ordinal, Hse400DocumentCell Cell, long InstanceId) found)
+        => (found.Year, found.TableDefId, found.Cell.RowKey.ToUpperInvariant(), found.Cell.Month);
 
     /// <summary>
     /// ✎ b14 P1: на кожен (рік, таблиця, рядок, місяць) лишає значення ВЛАСНИКА місяця, інакше — інших екземплярів;
@@ -456,10 +486,14 @@ public sealed class Hse400CompositionSnapshotLoader(
     /// <summary>Штамп рядків (<c>COUNT</c>, <c>MAX</c> і сума версій) для відбитка кешу.</summary>
     private sealed record RowStamp(long Cnt, byte[]? MaxVersion, decimal? SumVersion);
 
-    /// <summary>Область кешу: сервер + база + шаблон + довідник (інша база чи зв'язка не ділять запису).</summary>
-    private string CacheScope()
+    /// <summary>
+    /// Область кешу: сервер + база + шаблон + довідник (інша база чи зв'язка не ділять запису) + ✎ hse400-direct-ref P1:
+    /// проєкт читача (склад різних проєктів не змішується).
+    /// </summary>
+    private string CacheScope(int? projectId)
     {
         var connection = db.Database.GetDbConnection();
-        return $"{connection.DataSource}|{connection.Database}|{templateCode}|{registryCode}";
+        var who = projectId is { } project ? $"p{project}" : "all";
+        return $"{connection.DataSource}|{connection.Database}|{templateCode}|{registryCode}|{who}";
     }
 }

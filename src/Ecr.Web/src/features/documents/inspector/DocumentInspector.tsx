@@ -32,6 +32,7 @@ import { clearInspectedCell, useInspectedCell, type InspectedCell } from './insp
 import { addressChip, countOrDash, tableTitleOf } from './inspectorModel';
 import { atLineStart } from '@/features/grid/rowKeyText';
 import { LockedRows } from './LockedRows';
+import { InspectorResizeHandle } from './InspectorResizeHandle';
 import { SheetLog, type InspectorSheet, type SheetLogTarget } from './SheetLog';
 import './inspector.css';
 import { provenanceFrom, provenanceLines } from './cellProvenance';
@@ -62,6 +63,11 @@ const CellSplitDialogHost = lazy(async () => ({
  */
 const CellSourceSection = lazy(async () => ({
   default: (await import('@/features/piData/CellSourceSection')).CellSourceSection,
+}));
+
+/** ✎ R3 F2 (AC-8): «counted by / not counted by» of the row — lazy chunk, only in Info for a chosen cell. */
+const RowCalculationSection = lazy(async () => ({
+  default: (await import('./RowCalculationSection')).RowCalculationSection,
 }));
 
 /**
@@ -418,6 +424,8 @@ export function DocumentInspector({
 
       {opened && (
         <aside ref={aside} className="ecr-insp" aria-label={t('inspector.title')} onKeyDown={onKeyDown} data-inspector={tab}>
+          {/* ✎ AC-0: ширину інспектора тягнуть за лівий край (і стрілками); запам'ятовується. */}
+          <InspectorResizeHandle />
           <div className="ecr-insp-head">
             <h2>
               {t('inspector.title')}
@@ -946,6 +954,11 @@ function InfoTab({
   return (
     <Box p="sm" data-inspector-info="">
       <KeyValue items={items} />
+      <Suspense fallback={null}>
+        <RowCalculationSection
+          row={{ documentId, periodKey: cell.ownerPeriodKey ?? periodKey, tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey }}
+        />
+      </Suspense>
       <Suspense fallback={null}>
         <RowPermitSection
           documentId={documentId}

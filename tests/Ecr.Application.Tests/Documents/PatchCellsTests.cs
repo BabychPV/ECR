@@ -194,6 +194,7 @@ public sealed partial class PatchCellsTests
 
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p1", UserId = 9, SecurityStamp = "s",
         Permissions = new HashSet<string> { "Registry.View", "Document.View" /* PT-8 */ },  Grants = new Dictionary<string, GrantLevel>(),
         Denies = new HashSet<string>(), RoleIds = new HashSet<int>()
@@ -203,7 +204,7 @@ public sealed partial class PatchCellsTests
         => new(_cells, _rows, _documents, _periods, _metadata, _access,
                new Ecr.Application.Validation.ValidationEngine(new RealFormulaEngine()),
                _methodologies, _registries, _headers, _audit, _auditReader, _jobs, _uow, _user, _clock,
-               _gate, Units(), columnMapper: _columnMapper, rowActivity: _rowActivity, preview: _preview,
+               _gate, Units(), columnMapper: _columnMapper, rowExclusion: _exclusionOverride ?? (_rowActivity is null ? null : new Ecr.Application.Calculations.RowExclusion.RowExclusionProvider(_methodologies, _rowActivity)), preview: _preview,
                monthRouter: _monthRouter);
 
     /// <summary>HSE401: синхронний перегляд рядково-локальних формул; <c>null</c> - перегляду немає.</summary>
@@ -2186,6 +2187,7 @@ public sealed partial class PatchCellsTests
     [Theory]
     [InlineData(PeriodState.Open, false)]
     [InlineData(PeriodState.Grace, true)]
+    [InlineData(PeriodState.Closed, false)] // ✎ access-med AC-3: без сліду обходу закритого періоду — як на main
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait("Requirement", "D-70")]
     public async Task IsLateEdit_обчислюється_за_станом_періоду(PeriodState state, bool expected)
@@ -2205,6 +2207,31 @@ public sealed partial class PatchCellsTests
 
         await _cells.Received(1).ApplyAsync(
             Arg.Is<CellChangeSet>(c => c.IsLateEdit == expected), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>✎ access-med AC-3 (M3): закритий період «пізній» лише для обходу адміністратора (слід у журналі запиту).</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "P-1130-ADMIN-LITERAL")]
+    public async Task IsLateEdit_закритий_період_пізній_лише_за_слідом_обходу_адміністратора()
+    {
+        var journal = new AdminBypassJournal();
+        var admin = new AccessProfile
+        {
+            OwnerScopedProjectIds = new HashSet<int>(),
+            CacheKey = "adm", UserId = 9, SecurityStamp = "s",
+            Permissions = new HashSet<string> { "Registry.View", "Document.View", AccessProfile.AdministerAllPermission },
+            Grants = new Dictionary<string, GrantLevel>(), Denies = new HashSet<string>(), RoleIds = new HashSet<int>(),
+        }.ForAdministrator(new HashSet<int> { AccessBuilder.ProjectId }, journal);
+        Assert.True(admin.Bypasses(AdminBypassKind.ClosedPeriod, AccessBuilder.ProjectId, 0, new PeriodKey(Period)));
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(admin);
+        _periods.FindPeriodStateAsync(700L, Period, Arg.Any<CancellationToken>()).Returns((PeriodState?)PeriodState.Closed);
+
+        await Handler().HandleAsync(
+            Request(new PatchRow("7001001", "0x0A", [new PatchCell("Volume", 7m)])),
+            CancellationToken.None);
+
+        Assert.True(Assert.Single(Audited()).IsLateEdit);
     }
 
     [Fact]

@@ -1,6 +1,31 @@
 import { apiFetch } from '@/api/client';
+import type { components } from '@/api/schema';
 import type { SaveTableDefRequest, TableDto } from '@/api/types';
 import type { TableDraft } from './table';
+
+/** ✎ R3 row-active-condition F2 (AC-1): тіло й відповідь `PUT …/tables/{code}/row-exclusion`. */
+export type SaveTableRowExclusionRequest = components['schemas']['SaveTableRowExclusionRequest'];
+export type TableRowExclusionStateDto = components['schemas']['TableRowExclusionStateDto'];
+
+/**
+ * ✎ R3 F2 (AC-1): правило «Rows excluded when» таблиці чернетки; `statusColumnCode = null` — прибрати правило.
+ * Опублікована версія відмовляє `409` (зміна — новою версією).
+ */
+export function saveTableRowExclusion(
+  templateVersionId: number,
+  sheetCode: string,
+  tableCode: string,
+  body: SaveTableRowExclusionRequest,
+): Promise<TableRowExclusionStateDto> {
+  return apiFetch<TableRowExclusionStateDto>(
+    `/api/v1/template-versions/${String(templateVersionId)}/sheets/${encodeURIComponent(sheetCode)}/tables/${encodeURIComponent(tableCode)}/row-exclusion`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  );
+}
 
 /**
  * Звернення редактора таблиць (`W5.1`) — другий вертикальний зріз авторства

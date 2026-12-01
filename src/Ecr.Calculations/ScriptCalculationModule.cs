@@ -58,7 +58,8 @@ public sealed class ScriptCalculationModule(
     IRegistrySnapshotLoader? registryLoader = null,
     IScriptRuntimeStore? scriptStore = null,
     CalculationLimits? limits = null,
-    IMonthColumnRouter? monthRouter = null) : ICalculationModule
+    IMonthColumnRouter? monthRouter = null,
+    ISourceDocumentValues? sourceDocuments = null) : ICalculationModule
 {
     private readonly ScriptProgramLoader _loader = new(methodologies, programs);
     private readonly Evaluator _strict = evaluator.WithArithmetic(EvaluationArithmetics.For(NumericMode.Strict));
@@ -127,20 +128,30 @@ public sealed class ScriptCalculationModule(
     {
         ArgumentNullException.ThrowIfNull(methodology);
 
-        var period = await CalculationSteps.PeriodAsync(periods, calendar, methodology, documentId, periodKey, ct).ConfigureAwait(false);
-        var program = await _loader.LoadAsync(methodology, period.End, options?.TextOverride, options?.ImportResolver, ct, options?.AllowShadowLibraries ?? false).ConfigureAwait(false);
+        // ✎ DESIGN-calc-speedup P4: незмінне для опублікованої версії (склад, програма з бібліотеками на дату, межі періоду
+        // документа) — у задачі перерахунку раз на задачу (JobCachedAsync), а не на кожну прив'язку × період.
+        var versionId = methodology.MethodologyVersionId;
+        var period = await JobCachedAsync(
+                Key("period", documentId, periodKey.Value, methodology.CalendarMode),
+                () => CalculationSteps.PeriodAsync(periods, calendar, methodology, documentId, periodKey, ct))
+            .ConfigureAwait(false);
+        var program = await LoadProgramAsync(methodology, period.End, options, ct).ConfigureAwait(false);
         var script = program.Main;
 
-        var substances = await methodologies.GetSubstancesAsync(methodology.MethodologyVersionId, ct).ConfigureAwait(false);
-        var outputs = await methodologies.GetOutputsAsync(methodology.MethodologyVersionId, ct).ConfigureAwait(false);
-        var scales = await bindingStore.ListOutputScalesAsync(methodology.MethodologyId, ct).ConfigureAwait(false);
+        var substances = await JobCachedAsync(Key("substances", versionId), () => methodologies.GetSubstancesAsync(versionId, ct))
+            .ConfigureAwait(false);
+        var outputs = await JobCachedAsync(Key("outputs", versionId), () => methodologies.GetOutputsAsync(versionId, ct))
+            .ConfigureAwait(false);
+        var scales = await JobBatchedReads.OutputScalesAsync(bindingStore, methodology.MethodologyId, ct).ConfigureAwait(false);
 
         // Код речовини → Id запису: лише коли скрипт має foreach substance.
         IReadOnlyDictionary<long, string>? substanceCodes = null;
         IReadOnlyDictionary<string, long>? substanceIds = null;
         if (script.Substances.Count > 0)
         {
-            substanceCodes = await methodologies.GetSubstanceCodesAsync(methodology.MethodologyVersionId, ct).ConfigureAwait(false);
+            substanceCodes = await JobCachedAsync(
+                    Key("substanceCodes", versionId), () => methodologies.GetSubstanceCodesAsync(versionId, ct))
+                .ConfigureAwait(false);
             var map = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             foreach (var (id, code) in substanceCodes)
             {
@@ -153,6 +164,16 @@ public sealed class ScriptCalculationModule(
         var (snapshot, dated) = await RegistriesAsync(methodology.MethodologyId, program, period, registries, ct).ConfigureAwait(false);
         var units = await UnitsAsync(ct).ConfigureAwait(false);
         var entries = await EntriesAsync(program, ct).ConfigureAwait(false);
+
+        // ✎ hse400-direct-ref P1: DOCVALUE — документ-джерело ПРОЄКТУ документа прив'язки за рік періоду (явний документ
+        // прогону; тест-кейс без документа — «немає проєкту», AC-10). Скрипт без DOCVALUE — нуль звернень.
+        var sourceValues = await Application.Recalculation.SourceDocumentLookups.ForDocumentAsync(
+                sourceDocuments,
+                documentId,
+                [.. ScriptRuntime.AllScripts(program).SelectMany(s => s.SourceTemplates).Distinct(StringComparer.OrdinalIgnoreCase)],
+                period.Year,
+                ct)
+            .ConfigureAwait(false);
 
         var runtime = new ScriptRuntime(
             program,
@@ -185,7 +206,8 @@ public sealed class ScriptCalculationModule(
             KnownCategories: null,
             script,
             substanceIds,
-            runtime);
+            runtime,
+            SourceDocuments: sourceValues);
     }
 
     /// <inheritdoc />
@@ -337,7 +359,7 @@ public sealed class ScriptCalculationModule(
     {
         ArgumentNullException.ThrowIfNull(methodology);
 
-        var program = await _loader.LoadAsync(methodology, onDate, textOverride: null, importResolver: null, ct).ConfigureAwait(false);
+        var program = await LoadProgramAsync(methodology, onDate, options: null, ct).ConfigureAwait(false);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var monthly = new List<string>();
         foreach (var script in ScriptRuntime.AllScripts(program))
@@ -485,7 +507,36 @@ public sealed class ScriptCalculationModule(
     }
 
     private async Task<UnitCatalogTables> UnitsAsync(CancellationToken ct)
-        => _units ??= UnitCatalogTables.Build(await unitCatalog.GetAsync(ct).ConfigureAwait(false));
+        => _units ??= await JobCachedAsync(
+                "units",
+                async () => UnitCatalogTables.Build(await unitCatalog.GetAsync(ct).ConfigureAwait(false)))
+            .ConfigureAwait(false);
+
+    /// <summary>✎ DESIGN-calc-speedup P4: значення з кешу задачі перерахунку; поза задачею — прочитане щоразу, як до кроку.</summary>
+    private static Task<T> JobCachedAsync<T>(string key, Func<Task<T>> load)
+        => CalculationJobCache.Current is { } job ? job.GetOrAddAsync("script|" + key, load) : load();
+
+    private static string Key(string kind, params object[] parts)
+        => kind + "|" + string.Join('|', parts.Select(p => Convert.ToString(p, CultureInfo.InvariantCulture)));
+
+    /// <summary>
+    /// Програма версії з бібліотеками на дату. ✎ P4: у задачі — раз на (версія, дата) для збереженого тексту (і для
+    /// Prepare, і для <see cref="ReadsBindingsAsync"/>, які раніше вантажили її двічі); текст живого перегляду — щоразу.
+    /// </summary>
+    private Task<LoadedProgram> LoadProgramAsync(
+        MethodologyDescriptor methodology, DateOnly onDate, ScriptPrepareOptions? options, CancellationToken ct)
+    {
+        var allowShadow = options?.AllowShadowLibraries ?? false;
+        Task<LoadedProgram> Load()
+            => _loader.LoadAsync(methodology, onDate, options?.TextOverride, options?.ImportResolver, ct, allowShadow);
+
+        return options?.TextOverride is null && options?.ImportResolver is null
+            ? JobCachedAsync(
+                Key("program", methodology.MethodologyVersionId, onDate.ToString("O", CultureInfo.InvariantCulture), allowShadow,
+                    methodology.Code, methodology.VersionNumber, methodology.NumericMode, methodology.Level),
+                Load)
+            : Load();
+    }
 
     /// <summary>
     /// Id записів <c>entry()</c> версії й бібліотек: код довідника → код запису → Id. Нерозв'язаний запис у таблицю
@@ -503,6 +554,24 @@ public sealed class ScriptCalculationModule(
             .SelectMany(s => s.RegistryEntries)
             .DistinctBy(e => ScriptRuntime.EntryKey(e.RegistryCode, e.EntryCode), StringComparer.Ordinal)
             .ToList();
+
+        // ✎ DESIGN-calc-speedup P4: у задачі — пакетом (один запит описів + один на довідник) і раз на набір посилань на
+        // задачу; записи довідника можуть змінитися між задачами, тому лише на задачу, не на процес.
+        if (CalculationJobCache.Current is { } job)
+        {
+            if (refs.Count == 0)
+            {
+                return entries;
+            }
+
+            var key = "script|entries|" + string.Join(
+                ';', refs.Select(e => ScriptRuntime.EntryKey(e.RegistryCode, e.EntryCode)).Order(StringComparer.Ordinal));
+            var found = await job
+                .GetOrAddAsync(key, () => EntriesBatchAsync(registryStore, [.. refs.Select(e => (e.RegistryCode, e.EntryCode))], ct))
+                .ConfigureAwait(false);
+            return new Dictionary<string, long>(found, StringComparer.Ordinal);
+        }
+
         var definitions = new Dictionary<string, int?>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in refs)
         {
@@ -516,6 +585,41 @@ public sealed class ScriptCalculationModule(
                 && await registryStore.FindEntryByCodeAsync(id, entry.EntryCode, ct).ConfigureAwait(false) is { } found)
             {
                 entries[ScriptRuntime.EntryKey(entry.RegistryCode, entry.EntryCode)] = found.Id;
+            }
+        }
+
+        return entries;
+    }
+
+    /// <summary>
+    /// ✎ DESIGN-calc-speedup P4: те саме, що поодинокий шлях <see cref="EntriesAsync"/> (<c>FindDefinitionAsync</c> +
+    /// <c>FindEntryByCodeAsync</c> на кожне посилання), пакетом: описи — одним запитом, записи — одним на довідник. Коди
+    /// порівнюються без урахування регістру — так їх порівнює колація бази в поодинокому шляху.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<string, long>> EntriesBatchAsync(
+        IRegistryStore registryStore, IReadOnlyList<(string RegistryCode, string EntryCode)> refs, CancellationToken ct)
+    {
+        var entries = new Dictionary<string, long>(StringComparer.Ordinal);
+        var registryCodes = refs.Select(r => r.RegistryCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var definitions = (await registryStore.FindDefinitionsAsync(registryCodes, ct).ConfigureAwait(false) ?? [])
+            .GroupBy(d => d.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var registry in refs
+                     .Where(r => definitions.ContainsKey(r.RegistryCode))
+                     .GroupBy(r => definitions[r.RegistryCode]))
+        {
+            var found = (await registryStore
+                    .FindEntriesByCodesAsync(registry.Key, [.. registry.Select(r => r.EntryCode)], ct)
+                    .ConfigureAwait(false) ?? [])
+                .GroupBy(e => e.Code, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+            foreach (var (registryCode, entryCode) in registry)
+            {
+                if (found.TryGetValue(entryCode, out var id))
+                {
+                    entries[ScriptRuntime.EntryKey(registryCode, entryCode)] = id;
+                }
             }
         }
 
@@ -555,7 +659,7 @@ public sealed class ScriptCalculationModule(
 
             // REGFIELD(row.Lookup, 'NAME') читає запис, що прийшов Lookup-колонкою, — довідники цих колонок
             // ідуть у той самий знімок (аудит L7-06).
-            var lookups = await bindingStore.ListLookupRegistryIdsAsync(methodologyId, ct).ConfigureAwait(false) ?? [];
+            var lookups = await JobBatchedReads.LookupRegistryIdsAsync(bindingStore, methodologyId, ct).ConfigureAwait(false);
             return [.. definitions.Select(d => d.Id).Concat(lookups).Distinct().Order()];
         }
 

@@ -110,10 +110,10 @@ describe('chat key', () => {
   it('is the code for the original and КОД#id for a copy, and parses back', () => {
     expect(chatKey('T1', null)).toBe('T1');
     expect(chatKey('T1', 77)).toBe('T1#77');
-    expect(parseChatKey('T1#77')).toEqual({ tableCode: 'T1', sheetCopyId: 77 });
-    expect(parseChatKey('T1')).toEqual({ tableCode: 'T1', sheetCopyId: null });
+    expect(parseChatKey('T1#77')).toEqual({ tableCode: 'T1', sheetCode: null, sheetCopyId: 77 });
+    expect(parseChatKey('T1')).toEqual({ tableCode: 'T1', sheetCode: null, sheetCopyId: null });
     // `#instanceId` is the other `?table=` form: not a copy key.
-    expect(parseChatKey('#15')).toEqual({ tableCode: '#15', sheetCopyId: null });
+    expect(parseChatKey('#15')).toEqual({ tableCode: '#15', sheetCode: null, sheetCopyId: null });
   });
 });
 

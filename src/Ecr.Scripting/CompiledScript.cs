@@ -251,4 +251,16 @@ public sealed class CompiledScript
 
     /// <summary>Описи агрегатів; <c>$agg(i)</c> посилається на <c>Aggregates[i]</c>.</summary>
     public IReadOnlyList<AggregateInfo> Aggregates { get; internal init; } = [];
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P1: шаблони-джерела з літералів <c>DOCVALUE("HSE400", …)</c> — для них модуль скрипта готує
+    /// значення документа свого проєкту; порожньо — скрипт документів-джерел не читає.
+    /// </summary>
+    public IReadOnlyList<string> SourceTemplates { get; internal init; } = [];
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P2 (AC-14): усі виклики <c>DOCVALUE</c> скрипта, опущені у вирази (з позицією) — публікація
+    /// перевіряє шаблон, таблицю й рядок так само, як у формулах шаблону.
+    /// </summary>
+    public IReadOnlyList<Ecr.Expressions.Ast.AstNode> SourceCalls { get; internal init; } = [];
 }

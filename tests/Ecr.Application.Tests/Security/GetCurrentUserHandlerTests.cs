@@ -79,6 +79,29 @@ public sealed class GetCurrentUserHandlerTests
         Assert.Equal(expected, actual);
     }
 
+    /// <summary>✎ AC-45: адміністратор усього — Manage у кожному проєкті (і з нижчим грантом, і попри заборону), заборон немає.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "P-1130-ADMIN-LITERAL")]
+    public async Task Адміністратор_усього_Manage_у_кожному_проєкті()
+    {
+        var profile = new AccessBuilder { UserId = Actor }
+            .Permission(AccessProfile.AdministerAllPermission)
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read)
+            .Deny(ResourceKind.Project, 77)
+            .Build()
+            .ForAdministrator(new HashSet<int> { AccessBuilder.ProjectId, 77, 78 }, null);
+        _access.BuildProfileAsync(Actor, Arg.Any<CancellationToken>()).Returns(profile);
+
+        var view = await new GetCurrentUserHandler(_access, _user).HandleAsync(CancellationToken.None);
+
+        Assert.Empty(view.Denies);
+        Assert.All(
+            new[] { AccessBuilder.ProjectId, 77, 78 },
+            id => Assert.Equal(GrantLevel.Manage, GetCurrentUserHandler.LevelForProject(view, id)));
+        Assert.Equal(GrantLevel.None, GetCurrentUserHandler.LevelForProject(view, 79));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait("Requirement", "ФВ-6.6")]

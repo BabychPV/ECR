@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { UserRoleAssignmentView } from '@/api/types';
 import { formatDate } from '@/shared/format/datetime';
-import { todayDateOnly } from '@/shared/format/dateOnly';
 import { t } from '@/shared/i18n';
 
 /**
@@ -24,13 +23,16 @@ export function DatedRoleNotices({
   selected,
   label,
   onReassign,
-  today = todayDateOnly(),
+  onChangeDates,
+  today = utcTodayDateOnly(),
 }: {
   userId: number | null;
   selected: readonly string[];
   /** Назва ролі для показу за кодом. */
   label: (code: string) => string;
   onReassign: (code: string) => void;
+  /** ✎ P-1201-DEPUTY: повернути чинну (чи майбутню) строкову роль у форму — змінити строк і область. */
+  onChangeDates?: ((row: UserRoleAssignmentView) => void) | undefined;
   /** Сьогодні `yyyy-MM-dd` (для тестів). */
   today?: string;
 }): JSX.Element | null {
@@ -53,9 +55,28 @@ export function DatedRoleNotices({
 
         if (!isExpired(row, today)) {
           return (
-            <Text key={row.roleCode} size="sm" c="dimmed" data-role-validity="active">
-              {t('security.roleValidUntil', { role, date })}
-            </Text>
+            <Group key={row.roleCode} gap="xs" wrap="wrap" data-role-code={row.roleCode}>
+              {row.validTo != null && (
+                <Text size="sm" c="dimmed" data-role-validity="active">
+                  {t('security.roleValidUntil', { role, date })}
+                </Text>
+              )}
+              {row.validFrom != null && (row.validTo == null || row.validFrom.slice(0, 10) > today) && (
+                <Text size="sm" c="dimmed" data-role-validity="from">
+                  {t('security.roleValidFrom', { role, date: formatDate(row.validFrom) })}
+                </Text>
+              )}
+              {onChangeDates !== undefined && !selected.includes(row.roleCode) && (
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  aria-label={t('security.changeRoleDatesNamed', { role })}
+                  onClick={() => onChangeDates(row)}
+                >
+                  {t('security.changeRoleDates')}
+                </Button>
+              )}
+            </Group>
           );
         }
 
@@ -88,6 +109,14 @@ export function DatedRoleNotices({
   );
 }
 
+/**
+ * ✎ b25a: «сьогодні» для строку ролі — UTC, як на сервері (`RoleAssignment.IsEffectiveOn` рахує за `clock.UtcNow`);
+ * локальний день людини біля півночі показав би роль сплилою (чи чинною) не тоді, коли її вважає сервер.
+ */
+export function utcTodayDateOnly(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
 /** Строкові особисті призначення з відповіді (безстрокові форма показує чіпами). */
 export function datedAssignments(data: unknown): UserRoleAssignmentView[] {
   if (!Array.isArray(data)) return [];
@@ -97,8 +126,7 @@ export function datedAssignments(data: unknown): UserRoleAssignmentView[] {
       typeof row === 'object' &&
       row !== null &&
       typeof row.roleCode === 'string' &&
-      typeof row.validTo === 'string' &&
-      row.validTo.length > 0,
+      [row.validFrom, row.validTo].some((edge) => typeof edge === 'string' && edge.length > 0),
   );
 }
 

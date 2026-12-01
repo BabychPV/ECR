@@ -65,9 +65,11 @@ public sealed class TransferDocumentOwnerHandler(
         // Новий власник мусить сам керувати документом (та сама умова, що в CanManage для власника).
         var candidate = await EditAssignmentAccess.TryBuildProfileAsync(access, newOwnerId, ct).ConfigureAwait(false);
         if (candidate is null
-            || !candidate.SeesDocumentsOf(document.ProjectId)
+            // ✎ P-1129-ACCESS: новий власник бачитиме документ як ВЛАСНИЙ — умова «роль на проєкт», не «бачить усі».
+            || !candidate.MayOwnDocumentsIn(document.ProjectId)
             || !PermissionCheck.IsGrantedIn(candidate, ListDocumentsHandler.Permission, document.ProjectId)
-            || candidate.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Write)
+            // ✎ P-1129-ACCESS (3b): рівень ролі — за правилом власника (новий власник — власник документа).
+            || candidate.ProjectLevelForDocument(document.ProjectId, newOwnerId) < GrantLevel.Write)
         {
             throw OwnerInvalid();
         }
@@ -108,10 +110,30 @@ public sealed class TransferDocumentOwnerHandler(
         return new DocumentOwnerDto(documentId, newOwnerId, newOwner.DisplayName, previousOwnerId);
     }
 
+    /// <summary>Чи може викликач передати власність документа (P-1129-ACCESS: та сама умова — на екрані й у дії).</summary>
+    /// <param name="profile">Профіль.</param>
+    /// <param name="document">Документ.</param>
+    internal static bool CanTransfer(AccessProfile profile, EditAssignmentDocumentRef document)
+    {
+        if (EditAssignmentAccess.CanManage(profile, document))
+        {
+            return true;
+        }
+
+        // ✎ P-1129-ACCESS (10-v2.15, R5): у режимі власника передачі видає лише власник; коли власник недоступний,
+        // адміністратор (Document.ViewAll ∧ Manage проєкту) передає власність.
+        return profile.IsOwnerScoped(document.ProjectId)
+            && !profile.IsSimulation
+            && document.ProjectStatus != Domain.Enums.ProjectStatus.Archived
+            && !document.IsArchiving
+            && PermissionCheck.IsGrantedIn(profile, AccessProfile.ViewAllPermission, document.ProjectId)
+            && profile.ProjectLevelForDocument(document.ProjectId, document.CreatedByUserId) >= GrantLevel.Manage;
+    }
+
     /// <summary>Вимагає права керування документом або 403 <c>documentOwnerTransferForbidden</c>.</summary>
     private static void RequireOwnerOrManager(AccessProfile profile, EditAssignmentDocumentRef document)
     {
-        if (EditAssignmentAccess.CanManage(profile, document))
+        if (CanTransfer(profile, document))
         {
             return;
         }

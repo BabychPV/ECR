@@ -34,7 +34,8 @@ public sealed class ProjectsController(
     Ecr.Application.Projects.GetProjectTemplateTimelineHandler templateTimeline,
     ListProjectTemplatesHandler listTemplates,
     AttachProjectTemplateHandler attachTemplate,
-    DetachProjectTemplateHandler detachTemplate) : ControllerBase
+    DetachProjectTemplateHandler detachTemplate,
+    ChangeDocumentAccessModeHandler changeAccessMode) : ControllerBase
 {
     /// <summary>
     /// B74 P3 (D-576): шаблони проєкту — основний і приєднані, з чинною версією кожного. Право <c>Document.View</c> у
@@ -271,6 +272,11 @@ public sealed class ProjectsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (request.DocumentAccessMode is { } accessMode && !Enum.IsDefined(accessMode))
+        {
+            throw InvalidAccessMode();
+        }
+
         var kind = Enum.TryParse<Ecr.Domain.Enums.PeriodKind>(request.PeriodKind, out var parsed)
             ? parsed
             : Ecr.Domain.Enums.PeriodKind.Monthly;
@@ -287,7 +293,8 @@ public sealed class ProjectsController(
                 request.PeriodPolicyId ?? 0,
                 ct,
                 request.CustomPeriodCount,
-                request.TemplateVersionIds)
+                request.TemplateVersionIds,
+                request.DocumentAccessMode)
             .ConfigureAwait(false);
 
         return Created($"/api/v1/projects/{projectId}", new Contracts.ProjectIdResponse(projectId));
@@ -494,6 +501,43 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
+    /// ✎ P-1129-ACCESS: перемикає режим доступу до документів проєкту. Права <c>Project.Manage</c> (і грант Manage) та
+    /// <c>Security.ManageRoles</c>.
+    /// </summary>
+    /// <remarks>
+    /// <c>OwnerScoped</c>: ролі діють лише у власних документах, чужі — за передачами чи <c>Document.ViewAll</c>; погоджує
+    /// власник або носій <c>Document.ApproveAny</c>. Увімкнення відмовляє <c>409 ECR-PRJ-4091 accessModeBusy</c> з причинами
+    /// (<c>items</c>), поки є подані аркуші, надіслані власникові передачі чи передачі від не-власника. Діє з наступного запиту.
+    /// </remarks>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="request">Режим.</param>
+    /// <param name="ct">Токен скасування.</param>
+    [HttpPut("{id:int}/document-access-mode")]
+    [ProducesResponseType<Ecr.Application.Projects.ProjectDocumentAccessModeDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> ChangeDocumentAccessMode(
+        int id, [FromBody] ChangeDocumentAccessModeRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        // ⛔ Число поза переліком JSON пропускає: невідомий режим — 422, а не «якось збережеться».
+        if (request.Mode is not { } mode || !Enum.IsDefined(mode))
+        {
+            throw InvalidAccessMode();
+        }
+
+        return Ok(await changeAccessMode.HandleAsync(id, mode, ct).ConfigureAwait(false));
+    }
+
+    private static Ecr.Application.Errors.BusinessRuleException InvalidAccessMode()
+        => new(
+            Ecr.Domain.Errors.ErrorCodes.RequestInvalid, "Невідомий режим доступу до документів.",
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.documentAccessModeInvalid" });
+
+    /// <summary>
     /// Перерахунок УСЬОГО проєкту. Право <c>Calculation.Recalculate</c>.
     /// </summary>
     /// <remarks>
@@ -559,6 +603,10 @@ public sealed class ProjectsController(
     }
 }
 
+/// <summary>✎ P-1129-ACCESS: запит на режим доступу до документів.</summary>
+/// <param name="Mode"><c>Legacy</c> або <c>OwnerScoped</c>.</param>
+public sealed record ChangeDocumentAccessModeRequest(Ecr.Domain.Enums.DocumentAccessMode? Mode);
+
 /// <summary>Запит на створення проєкту.</summary>
 /// <param name="Code">Код проєкту.</param>
 /// <param name="NameL10n">Назва мовами каталогу.</param>
@@ -580,6 +628,9 @@ public sealed class ProjectsController(
 /// ✎ B74 P3 (D-576): версії кількох шаблонів проєкту «рік · об'єкт»; перша (або <c>TemplateVersionId</c>) — основний
 /// шаблон, решта приєднуються тим самим комітом. Кожен шаблон — один раз (<c>422 ECR-TMPL-0422 duplicateTemplate</c>).
 /// </param>
+/// <param name="DocumentAccessMode">
+/// ✎ AC-35: режим доступу до документів; типово режим власника. Явний <c>Legacy</c> потребує <c>Security.ManageRoles</c>.
+/// </param>
 /// <remarks>
 /// ⚠ Чотири останні поля додані понад форму <c>05h</c>: без версії шаблону
 /// проєкт не має структури, без політики — меж періодів, без року календар
@@ -596,7 +647,8 @@ public sealed record CreateProjectRequest(
     int? TemplateVersionId = null,
     int? PeriodPolicyId = null,
     int? CustomPeriodCount = null,
-    IReadOnlyList<int>? TemplateVersionIds = null);
+    IReadOnlyList<int>? TemplateVersionIds = null,
+    Ecr.Domain.Enums.DocumentAccessMode? DocumentAccessMode = null);
 
 /// <summary>B74 P3 (D-576): приєднання шаблону до проєкту.</summary>
 /// <param name="TemplateVersionId">Версія шаблону — з нею шаблон стає в проєкт (за нею заводяться нові документи).</param>

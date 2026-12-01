@@ -28,7 +28,8 @@ public sealed class RunCalculationHandler(
     IClock clock,
     IJobQueue? queue = null,
     IJobLeaseContext? lease = null,
-    ICalculationIssueStore? issues = null)
+    ICalculationIssueStore? issues = null,
+    ICalculationRowStatusStore? rowStatuses = null)
 {
     // ⛔ Константи `RecalculateClosedPermission` тут більше немає (`A7-20`): права
     // `Calculation.RecalculateClosed` немає в каталозі `sec.Permission`. ✎ 07.11 (D-468): і погодження
@@ -460,6 +461,17 @@ public sealed class RunCalculationHandler(
                     .CarryOverAsync(calculationRunId, [.. superseded.Select(s => s.RunId)], ct)
                     .ConfigureAwait(false);
             }
+        }
+
+        // ✎ R3 F2 (AC-8/AC-9): row × methodology outcomes — one bulk write in the same transaction; rows of tables this run
+        // did not evaluate (approved sheets, carried-over sheets) move from the superseded runs, as issues do.
+        if (rowStatuses is not null && !superseded.Any(s => s.RunId == calculationRunId))
+        {
+            _ = await rowStatuses
+                .WriteAsync(
+                    calculationRunId, profile.RowStatuses, profile.EvaluatedTables,
+                    [.. superseded.Select(s => s.RunId)], ct)
+                .ConfigureAwait(false);
         }
 
         // ✎ P-1124-3 (D-NEW): позначка «зріз звітності застарів» (ФВ-10.5) і її запис у журнал прибрані разом

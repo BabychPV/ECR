@@ -379,6 +379,7 @@ app.UseMiddleware<Ecr.Api.Security.SessionUserMiddleware>(); // AN-108 / S2-05: 
 app.UseMiddleware<SecurityStampMiddleware>();   // після автентифікації, до авторизації
 app.UseMiddleware<PasswordChangeMiddleware>();   // разовий пароль закриває все, крім його зміни
 app.UseMiddleware<SimulationReadOnlyMiddleware>(); // симуляція «очима користувача» — лише читання (V-06)
+app.UseMiddleware<AdminBypassReadMiddleware>();    // AC-45: читання обходів адміністратора не веде
 app.UseAuthorization();
 
 // ⚠ Обмежувач — ПІСЛЯ автентифікації й авторизації: межа пошуку (BE-19)

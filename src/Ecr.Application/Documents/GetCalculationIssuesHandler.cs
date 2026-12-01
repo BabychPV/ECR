@@ -131,13 +131,14 @@ public sealed class GetCalculationIssuesHandler(
         }
 
         var rows = await sourceIssues.ListSourceIssuesAsync(documentId, periodKeys, ct).ConfigureAwait(false);
-        if (rows.Count == 0)
+        var empty = await VisibleEmptyMonthsAsync(profile, documentId, periodKeys, ct).ConfigureAwait(false);
+        if (rows.Count == 0 && empty.Count == 0)
         {
             return null;
         }
 
         var visible = new Dictionary<long, bool>();
-        foreach (var sourceId in rows.Select(r => r.SourceDocumentId).Distinct())
+        foreach (var sourceId in rows.Select(r => r.SourceDocumentId).Concat(empty.Select(r => r.SourceDocumentId)).Distinct())
         {
             visible[sourceId] = (await access.CanReadDocumentAsync(profile, sourceId, ct).ConfigureAwait(false)).IsAllowed;
         }
@@ -158,6 +159,47 @@ public sealed class GetCalculationIssuesHandler(
                     r.ApprovedAt,
                     r.SourceChangedAt);
             }),
+            .. empty.Select(r =>
+            {
+                var named = visible[r.SourceDocumentId];
+                return new SourceIssueDto(
+                    ISourceIssueReader.SourceMonthEmpty,
+                    r.MonthNumber,
+                    r.SourcePeriodKey,
+                    named ? r.SourceDocumentId : null,
+                    named ? r.SourceProjectCode : null,
+                    named ? r.SourceDocumentKey : null,
+                    SourceApprovedAt: null,
+                    ApprovedAt: null,
+                    Streams: named ? [.. r.Rows.SelectMany(x => x.Streams).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)] : null,
+                    Rows: [.. r.Rows.Select(x => new SourceIssueRowDto(x.TableCode, x.SheetCopyId, x.RowKey))]);
+            }),
+        ];
+    }
+
+    /// <summary>
+    /// ✎ land-gas-silent-zero: місяці без складу, що мають хоч один рядок ВИДИМОЇ читачеві таблиці (межі читання періоду, як у
+    /// проблем рядків): ключ рядка схованої таблиці не витікає, а місяць лише зі схованими рядками не називається.
+    /// </summary>
+    private async Task<IReadOnlyList<SourceEmptyMonthRow>> VisibleEmptyMonthsAsync(
+        AccessProfile profile, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var rows = await sourceIssues!.ListEmptyMonthsAsync(documentId, periodKeys, ct).ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        return
+        [
+            .. rows
+                .Select(r =>
+                {
+                    var readable = scope.InPeriod(new PeriodKey(r.PeriodKey));
+                    return r with { Rows = [.. r.Rows.Where(x => readable.CanReadTable(x.TableDefId))] };
+                })
+                .Where(r => r.Rows.Count > 0),
         ];
     }
 

@@ -35,7 +35,9 @@ public sealed partial class PublishTemplateVersionHandler(
     // тоді вʼюхи будуються синхронно після коміту, як до D-479.
     IBackgroundJobScheduler? jobs = null,
     // ✎ B179 L3: відмова на новий цикл залежностей документів; `null` — збирання без графа (тести, інструменти).
-    IDependencyGraphProvider? dependencyGraph = null)
+    IDependencyGraphProvider? dependencyGraph = null,
+    // ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела для перевірки DOCVALUE; `null` — перевірки структури джерела немає.
+    ISourceDocumentValues? sourceDocuments = null)
 {
     /// <summary>Право на публікацію версії шаблону (`02-contracts.md` §9).</summary>
     public const string Permission = "Template.Publish";
@@ -178,10 +180,18 @@ public sealed partial class PublishTemplateVersionHandler(
         var structure = PublishChecks.Snapshot(version);
         var catalogue = await unitCatalog.GetAsync(ct).ConfigureAwait(false);
 
+        // ✎ hse400-direct-ref P1 (AC-5): невідомий шаблон-джерело, таблиця чи рядок DOCVALUE — відмова публікації.
+        var sources = sourceDocuments is not null
+                      && version.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Formulas)
+                          .Any(f => !f.IsDeleted && Ecr.Expressions.Evaluation.SourceDocumentForms.MayUse(f.Expression))
+            ? new Ecr.Expressions.Binding.SourceTemplateCatalog(
+                await sourceDocuments.ListSourceTemplatesAsync(ct).ConfigureAwait(false))
+            : null;
+
         var diagnostics = PublishChecks.Run(
             version,
             formulaEngine,
-            new SnapshotTypeContext(structure),
+            new SnapshotTypeContext(structure) { SourceTemplates = sources },
             new SnapshotUnitContext(structure, catalogue));
 
         // ⛔ Плюс дві перевірки ПРАВИЛ: суперечливі рівні на одній області
@@ -333,12 +343,14 @@ public sealed partial class PublishTemplateVersionHandler(
         // без жодної помилки на екрані (`A7-63`).
         var dependencies = PublishChecks.Dependencies(version, formulaEngine);
 
-        // ✎ B179 L3 (дизайн §4): версія, що замкнула б цикл «шаблон → довідник → … → той самий шаблон», не публікується.
-        await DependencyCyclePublishCheck.RefuseAsync(dependencyGraph, version, dependencies, ct).ConfigureAwait(false);
-
+        // ✎ hse400-direct-ref P2: збереження ставить шаблон-джерело ребрам DOCVALUE (код → id), тож — ДО перевірки циклу
+        // (вона бачить ребро «джерело → шаблон»). Відмова нижче відкочує транзакцію публікації разом із ним.
         await versionStore
             .ReplaceFormulaDependenciesAsync(templateVersionId, dependencies, ct)
             .ConfigureAwait(false);
+
+        // ✎ B179 L3 (дизайн §4): версія, що замкнула б цикл «шаблон → довідник → … → той самий шаблон», не публікується.
+        await DependencyCyclePublishCheck.RefuseAsync(dependencyGraph, version, dependencies, ct).ConfigureAwait(false);
 
         // Перехід стану. Кидає ECR-TMPL-0409, якщо версія вже опублікована;
         // виняток виходить назовні до SaveChanges, тому часткових змін немає.

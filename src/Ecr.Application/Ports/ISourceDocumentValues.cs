@@ -1,0 +1,44 @@
+// src/Ecr.Application/Ports/ISourceDocumentValues.cs
+using Ecr.Expressions.Binding;
+
+namespace Ecr.Application.Ports;
+
+/// <summary>
+/// ✎ hse400-direct-ref P1 (людина 30.11, P-1130-HSE400-DIRECT / -PROJ): значення документа-джерела (HSE400) ПРОЄКТУ
+/// документа, що рахується, — для <c>DOCVALUE</c> у формулах шаблонів і скриптах методологій.
+/// </summary>
+/// <remarks>
+/// ⛔ Проєкт — явний аргумент: читач фільтрує документи шаблону за проєктом ДО вибору документа року (AC-10, мутація
+/// AC-13: без фільтра проєкт 2027 читав би HSE400 іншого проєкту). Документ проєкту золотих тестів (<c>HSE400_GOLD</c>)
+/// джерелом не є ніколи.
+/// </remarks>
+public interface ISourceDocumentValues
+{
+    /// <summary>Проєкт документа; <c>null</c> — документа немає.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<int?> ProjectOfDocumentAsync(long documentId, CancellationToken ct);
+
+    /// <summary>Значення документа шаблону <paramref name="templateCode"/> проєкту за рік.</summary>
+    /// <param name="projectId">Проєкт документа, що рахується.</param>
+    /// <param name="templateCode">Шаблон-джерело (літерал першого аргументу <c>DOCVALUE</c>).</param>
+    /// <param name="year">Рік періоду, що рахується.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns><c>null</c> — у проєкті немає документа цього шаблону за рік («немає даних», AC-4).</returns>
+    public Task<SourceDocumentData?> GetAsync(int projectId, string templateCode, int year, CancellationToken ct);
+
+    /// <summary>Шаблони-джерела (один документ на проєкт) з таблицями й рядками поточної версії — редактор і перевірка.</summary>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<SourceTemplateShape>> ListSourceTemplatesAsync(CancellationToken ct);
+}
+
+/// <summary>Значення документа-джерела проєкту за рік.</summary>
+/// <param name="Values">(місяць, таблиця, рядок) → значення.</param>
+public sealed record SourceDocumentData(IReadOnlyList<SourceDocumentValue> Values);
+
+/// <summary>Одне значення документа-джерела.</summary>
+/// <param name="Month">Місяць, 1..12.</param>
+/// <param name="Table">Таблиця (потік HSE400).</param>
+/// <param name="Row">Показник (канонічне ім'я складу, як у <c>LAND_HSE400_COMPOSITION.INDICATOR</c>).</param>
+/// <param name="Value">Значення.</param>
+public sealed record SourceDocumentValue(int Month, string Table, string Row, decimal Value);

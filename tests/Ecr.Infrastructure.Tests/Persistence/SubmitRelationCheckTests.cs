@@ -360,6 +360,7 @@ public sealed class SubmitRelationCheckTests(SqlServerFixture sql)
 
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p", UserId = UserId, SecurityStamp = "s",
         Permissions = new HashSet<string>(), Grants = new Dictionary<string, GrantLevel>(),
         Denies = new HashSet<string>(), RoleIds = new HashSet<int>(),

@@ -2,6 +2,7 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.DocumentDependencies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -32,39 +33,70 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="db">Контекст.</param>
 /// <param name="readOverride">Перекриття для тестів; у DI — <c>null</c>: біт зв'язки (ключ виведено, P-0118-31/33).</param>
 /// <param name="graph">Граф залежностей документів: споживачі зв'язки (B179 L6; ручний перелік не читається).</param>
-public sealed class DocumentSourceMonthGate(EcrDbContext db, bool? readOverride, IDependencyGraphProvider graph) : ISourceMonthApprovalGate, ISourceIssueReader
+/// <param name="emptyMonths">✎ land-gas-silent-zero: місяці джерела без складу; <c>null</c> (тести воріт) — не читаються.</param>
+/// <param name="mentions">b25: кеш формул версій із <c>DOCVALUE</c>; <c>null</c> — без кешу.</param>
+public sealed class DocumentSourceMonthGate(
+    EcrDbContext db, bool? readOverride, IDependencyGraphProvider graph, SourceEmptyMonths? emptyMonths = null,
+    FormulaMentionCache? mentions = null)
+    : ISourceMonthApprovalGate, ISourceIssueReader
 {
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SourceEmptyMonthRow>> ListEmptyMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => emptyMonths is null ? [] : await emptyMonths.ListAsync(documentId, periodKeys, ct).ConfigureAwait(false);
+
     /// <summary>Ворота без перекриття: вирішує біт <c>ReadFromDocument</c> зв'язки (P-0118-31/33, ключ виведено).</summary>
     /// <param name="sp">Провайдер.</param>
     public static DocumentSourceMonthGate Create(IServiceProvider sp)
     {
         ArgumentNullException.ThrowIfNull(sp);
-        return new DocumentSourceMonthGate(sp.GetRequiredService<EcrDbContext>(), readOverride: null, sp.GetRequiredService<IDependencyGraphProvider>());
+        var db = sp.GetRequiredService<EcrDbContext>();
+        var graph = sp.GetRequiredService<IDependencyGraphProvider>();
+        var mentions = sp.GetService<FormulaMentionCache>();
+        return new DocumentSourceMonthGate(
+            db,
+            readOverride: null,
+            graph,
+            new SourceEmptyMonths(
+                db, readOverride: null, graph, sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<Hse400CompositionCache>(),
+                mentions: mentions),
+            mentions);
     }
 
     /// <inheritdoc />
     public async Task<UnapprovedSourceMonth?> FindUnapprovedSourceMonthAsync(
         long documentId, int periodKey, CancellationToken ct)
     {
+        // ✎ hse400-direct-ref P1 (AC-4, P-1130-HSE400-NOSRC): DOCVALUE без документа-джерела в проєкті — блок подання за
+        // будь-якого стану зв'язки (зв'язка для DOCVALUE не потрібна).
+        // Власники періоду — тим самим читанням.
+        var (missing, owners) = await DirectSourceProjectCheck.FirstMissingWithOwnersAsync(db, documentId, periodKey, ct, mentions).ConfigureAwait(false);
+        if (missing is not null)
+        {
+            return missing;
+        }
+
         // Явне «не читати з документа» — Land читає довідник, джерело не потрібне: жодного запиту.
         if (readOverride == false)
         {
             return null;
         }
 
-        var bindings = await ConsumerBindingsAsync(db, graph, documentId, periodKey, ct).ConfigureAwait(false);
+        var bindings = (await ConsumerBindingsByPeriodAsync(db, graph, documentId, [periodKey], ct, owners: owners).ConfigureAwait(false))
+            .GetValueOrDefault(periodKey) ?? [];
 
         var year = periodKey / 100;
         var store = new DocumentSourceBindingStore(db, graph);
         foreach (var binding in bindings)
         {
-            if (!(readOverride ?? binding.ReadFromDocument))
+            if (!binding.Link.Reads(readOverride))
             {
                 continue;
             }
 
-            var tableIds = await store.BoundTableIdsAsync(binding.Id, ct).ConfigureAwait(false);
-            var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct).ConfigureAwait(false);
+            // ✎ hse400-direct-ref P2: ключ — шаблон-джерело; лише пряме посилання — документ ПРОЄКТУ споживача.
+            var tableIds = await SourceLinks.TableIdsAsync(db, binding.Link.SourceTemplateId, ct).ConfigureAwait(false);
+            var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct, binding.SourceProjectId).ConfigureAwait(false);
 
             // A5: документа-джерела за рік немає — рядки довідника, як доти; перешкоди немає.
             if (chosen is null)
@@ -107,8 +139,17 @@ public sealed class DocumentSourceMonthGate(EcrDbContext db, bool? readOverride,
     /// </remarks>
     public async Task<IReadOnlyList<SourceIssueRow>> ListSourceIssuesAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
-        => [.. (await new DocumentSourceIssues(db, readOverride, graph).ListAsync(documentId, periodKeys, ct).ConfigureAwait(false))
-            .Select(f => f.Row)];
+    {
+        // ✎ hse400-direct-ref P1 (AC-4): «у проєкті немає HSE400» — причина «немає даних» у панелі проблем. Власники періодів —
+        // тим самим запитом (стеля звернень submission-target).
+        var (found, owners) = await DirectSourceProjectCheck.ReadAsync(db, documentId, periodKeys, ct, mentions).ConfigureAwait(false);
+        return
+        [
+            .. DirectSourceProjectCheck.Rows(found, periodKeys),
+            .. (await new DocumentSourceIssues(db, readOverride, graph).ListAsync(documentId, periodKeys, ct, owners).ConfigureAwait(false))
+                .Select(f => f.Row),
+        ];
+    }
 
     /// <inheritdoc />
     /// <remarks>
@@ -174,9 +215,10 @@ public sealed class DocumentSourceMonthGate(EcrDbContext db, bool? readOverride,
     /// ✎ F5-R (D-570): і зв'язки в стані <c>Any</c> (проблема «джерело змінено після затвердження»); ворота подання їх не
     /// беруть — за <c>Any</c> подання не залежить від затвердження джерела.
     /// </param>
+    /// <param name="owners">Уже прочитані власники періодів (<see cref="DirectSourceProjectCheck.ReadAsync"/>); <c>null</c> — читати.</param>
     internal static async Task<Dictionary<int, List<ConsumerBinding>>> ConsumerBindingsByPeriodAsync(
         EcrDbContext db, IDependencyGraphProvider graph, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct,
-        bool includeAny = false)
+        bool includeAny = false, IReadOnlyCollection<OwnTemplate>? owners = null)
     {
         var keys = periodKeys.Distinct().ToList();
         if (keys.Count == 0)
@@ -185,41 +227,39 @@ public sealed class DocumentSourceMonthGate(EcrDbContext db, bool? readOverride,
         }
 
         // ✎ B179 L6: споживач зв'язки — шаблон, якого граф залежностей називає споживачем (а не ручний перелік).
-        var own = await OwnTemplatesAsync(db, documentId, keys, ct).ConfigureAwait(false);
+        var own = await OwnTemplatesAsync(db, documentId, keys, owners, ct).ConfigureAwait(false);
         if (own.Count == 0)
         {
             return [];
         }
 
+        // ✎ hse400-direct-ref P2 (DESIGN §3): ребра зв'язок B80 (до P4) і прямого посилання DOCVALUE — поряд.
         var snapshot = await graph.GetAsync(ct).ConfigureAwait(false);
-        var templateBindings = snapshot.TemplateDependencies
+        var templateSources = snapshot.TemplateDependencies
             .GroupBy(d => d.ConsumerTemplateId)
-            .ToDictionary(g => g.Key, g => g.Select(d => d.BindingId).Distinct().ToList());
-        var bindingIds = own
-            .SelectMany(o => templateBindings.GetValueOrDefault(o.TemplateId) ?? [])
-            .Distinct()
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var dependencies = own
+            .SelectMany(o => templateSources.GetValueOrDefault(o.TemplateId) ?? [])
             .ToList();
-        if (bindingIds.Count == 0)
+        if (dependencies.Count == 0)
         {
             return [];
         }
 
-        var bindings = await (
-                from b in db.DocumentSourceBindings.AsNoTracking()
-                where bindingIds.Contains(b.Id)
-                      && (includeAny || b.SourceState == DocumentSourceState.ApprovedOnly)
-                      && b.MappingKind == DocumentSourceBinding.Hse400CompositionMapping
-                orderby b.Id
-                select new { b.Id, b.ReadFromDocument, b.SourceState })
-            .ToListAsync(ct).ConfigureAwait(false);
+        var wanted = dependencies.Select(d => d.EdgeKey).ToHashSet();
+        var links = (await SourceLinks
+                .LoadAsync(db, ct, [.. dependencies.Where(d => d.Direct).Select(d => d.SourceTemplateId).Distinct()])
+                .ConfigureAwait(false))
+            .Where(l => wanted.Contains(l.EdgeKey) && (includeAny || l.State == DocumentSourceState.ApprovedOnly))
+            .ToList();
 
         var result = new Dictionary<int, List<ConsumerBinding>>();
         foreach (var o in own)
         {
-            var ids = templateBindings.GetValueOrDefault(o.TemplateId);
-            var found = bindings
-                .Where(b => ids is not null && ids.Contains(b.Id))
-                .Select(b => new ConsumerBinding(b.Id, b.ReadFromDocument, o.PeriodKind, b.SourceState))
+            var edges = templateSources.GetValueOrDefault(o.TemplateId) ?? [];
+            var found = links
+                .Where(l => edges.Exists(e => e.EdgeKey == l.EdgeKey))
+                .Select(l => new ConsumerBinding(l, o.PeriodKind, l.BindingId is null ? o.ProjectId : null))
                 .ToList();
             if (found.Count > 0)
             {
@@ -239,20 +279,25 @@ public sealed class DocumentSourceMonthGate(EcrDbContext db, bool? readOverride,
     /// ЗАВЕДЕНИХ-НЕ-ІСНУЮЧИХ ключів (у продукті періоди документа завжди є в <c>doc.Period</c>).
     /// </summary>
     private static async Task<List<OwnTemplate>> OwnTemplatesAsync(
-        EcrDbContext db, long documentId, List<int> keys, CancellationToken ct)
+        EcrDbContext db, long documentId, List<int> keys, IReadOnlyCollection<OwnTemplate>? owners, CancellationToken ct)
     {
-        var found = await (
-                from d in db.Documents.AsNoTracking()
-                where d.Id == documentId
-                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                join per in db.Periods.AsNoTracking() on d.ProjectId equals per.ProjectId
-                where keys.Contains(per.PeriodKeyValue)
-                from pv in db.TemplateVersions.AsNoTracking()
-                where pv.Id == (d.TemplateId == null ? EcrDbContext.VersionOf(d.ProjectId, per.PeriodKeyValue) : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
-                select new { PeriodKey = per.PeriodKeyValue, TemplateId = d.TemplateId ?? pv.TemplateId, p.PeriodKind })
-            .ToListAsync(ct).ConfigureAwait(false);
+        var result = owners?.Where(o => keys.Contains(o.PeriodKey)).ToList() ?? [];
+        if (owners is null)
+        {
+            var found = await (
+                    from d in db.Documents.AsNoTracking()
+                    where d.Id == documentId
+                    join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                    join per in db.Periods.AsNoTracking() on d.ProjectId equals per.ProjectId
+                    where keys.Contains(per.PeriodKeyValue)
+                    from pv in db.TemplateVersions.AsNoTracking()
+                    where pv.Id == (d.TemplateId == null ? EcrDbContext.VersionOf(d.ProjectId, per.PeriodKeyValue) : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
+                    select new { PeriodKey = per.PeriodKeyValue, TemplateId = d.TemplateId ?? pv.TemplateId, p.PeriodKind, d.ProjectId })
+                .ToListAsync(ct).ConfigureAwait(false);
 
-        var result = found.Select(r => new OwnTemplate(r.PeriodKey, r.TemplateId, r.PeriodKind)).ToList();
+            result = [.. found.Select(r => new OwnTemplate(r.PeriodKey, r.TemplateId, r.PeriodKind, r.ProjectId))];
+        }
+
         foreach (var key in keys.Except(result.Select(r => r.PeriodKey)))
         {
             var periodKey = key;
@@ -262,24 +307,40 @@ public sealed class DocumentSourceMonthGate(EcrDbContext db, bool? readOverride,
                     join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
                     from pv in db.TemplateVersions.AsNoTracking()
                     where pv.Id == (d.TemplateId == null ? EcrDbContext.VersionOf(d.ProjectId, periodKey) : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, periodKey))
-                    select new { TemplateId = d.TemplateId ?? pv.TemplateId, p.PeriodKind })
+                    select new { TemplateId = d.TemplateId ?? pv.TemplateId, p.PeriodKind, d.ProjectId })
                 .FirstOrDefaultAsync(ct).ConfigureAwait(false);
             if (single is not null)
             {
-                result.Add(new OwnTemplate(periodKey, single.TemplateId, single.PeriodKind));
+                result.Add(new OwnTemplate(periodKey, single.TemplateId, single.PeriodKind, single.ProjectId));
             }
         }
 
         return result;
     }
 
-    private sealed record OwnTemplate(int PeriodKey, int TemplateId, PeriodKind PeriodKind);
 }
 
-/// <summary>Зв'язка документа-споживача (<c>ApprovedOnly</c>; ✎ F5-R — і <c>Any</c>, коли запитано).</summary>
-/// <param name="Id">Зв'язка.</param>
-/// <param name="ReadFromDocument">Біт «читати з документа».</param>
+/// <summary>Шаблон документа, проєкт і його періодичність за період.</summary>
+internal sealed record OwnTemplate(int PeriodKey, int TemplateId, PeriodKind PeriodKind, int ProjectId);
+
+/// <summary>
+/// Джерело документа-споживача (<c>ApprovedOnly</c>; ✎ F5-R — і <c>Any</c>, коли запитано). ✎ hse400-direct-ref P2: ключ —
+/// шаблон-джерело (<see cref="SourceLink"/>: зв'язка B80 до P4 чи пряме посилання).
+/// </summary>
+/// <param name="Link">Джерело з налаштуваннями.</param>
 /// <param name="PeriodKind">Періодичність проєкту СПОЖИВАЧА (які місяці володіє його період).</param>
-/// <param name="State">Стан-ворота зв'язки.</param>
-internal sealed record ConsumerBinding(
-    int Id, bool ReadFromDocument, PeriodKind PeriodKind, DocumentSourceState State = DocumentSourceState.ApprovedOnly);
+/// <param name="SourceProjectId">
+/// Проєкт, у якому обирається документ-джерело: споживач читає лише напряму — його проєкт (P-1130-HSE400-PROJ); <c>null</c> —
+/// зв'язка (обраний документ року в усіх проєктах).
+/// </param>
+internal sealed record ConsumerBinding(SourceLink Link, PeriodKind PeriodKind, int? SourceProjectId = null)
+{
+    /// <summary>Ключ ребра джерела.</summary>
+    public int Id => Link.EdgeKey;
+
+    /// <summary>Біт «читати з документа».</summary>
+    public bool ReadFromDocument => Link.ReadFromDocument;
+
+    /// <summary>Стан-ворота джерела.</summary>
+    public DocumentSourceState State => Link.State;
+}

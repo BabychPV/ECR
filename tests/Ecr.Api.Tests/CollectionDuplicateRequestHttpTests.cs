@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -36,6 +38,9 @@ public sealed partial class CollectionDuplicateRequestHttpTests(
 {
     private const string Password = "Dup-Request-B158c-2099!";
     private const string MeetHeader = "X-Test-Meet";
+
+    /// <summary>Другий бар'єр — у сховищі розкладів, коли обидва запити вже прочитали «розкладу немає».</summary>
+    private const string ScheduleMeetHeader = "X-Test-Meet-Schedule";
 
     private EcrApiFactory App => shared.Factory;
 
@@ -259,7 +264,7 @@ public sealed partial class CollectionDuplicateRequestHttpTests(
         public override string ToString() => $"{(int)Status} {Body}";
     }
 
-    private static async Task<Reply> SendAsync(HttpClient client, HttpMethod method, string url, object? body, string? meet = null)
+    private static async Task<Reply> SendAsync(HttpClient client, HttpMethod method, string url, object? body, string? meet = null, string? scheduleMeet = null)
     {
         using var request = new HttpRequestMessage(method, new Uri(url, UriKind.Relative));
         if (body is not null)
@@ -270,6 +275,11 @@ public sealed partial class CollectionDuplicateRequestHttpTests(
         if (meet is not null)
         {
             request.Headers.Add(MeetHeader, meet);
+        }
+
+        if (scheduleMeet is not null)
+        {
+            request.Headers.Add(ScheduleMeetHeader, scheduleMeet);
         }
 
         using var response = await client.SendAsync(request).ConfigureAwait(false);
@@ -295,14 +305,17 @@ public sealed partial class CollectionDuplicateRequestHttpTests(
     private async Task<Reply[]> RaceAsync(
         string label,
         (HttpClient Client, HttpMethod Method, string Url, object Body) first,
-        (HttpClient Client, HttpMethod Method, string Url, object Body) second)
+        (HttpClient Client, HttpMethod Method, string Url, object Body) second,
+        bool meetAtSchedule = false)
     {
         var key = Guid.NewGuid().ToString("N");
         var meeting = shared.Meetings.GetOrAdd(key, _ => new Meeting());
+        var scheduleKey = meetAtSchedule ? key + "-schedule" : null;
+        var scheduleMeeting = scheduleKey is null ? null : shared.Meetings.GetOrAdd(scheduleKey, _ => new Meeting());
 
         var replies = await Task.WhenAll(
-            Task.Run(() => SendAsync(first.Client, first.Method, first.Url, first.Body, key)),
-            Task.Run(() => SendAsync(second.Client, second.Method, second.Url, second.Body, key))).ConfigureAwait(false);
+            Task.Run(() => SendAsync(first.Client, first.Method, first.Url, first.Body, key, scheduleKey)),
+            Task.Run(() => SendAsync(second.Client, second.Method, second.Url, second.Body, key, scheduleKey))).ConfigureAwait(false);
 
         foreach (var reply in replies)
         {
@@ -310,6 +323,7 @@ public sealed partial class CollectionDuplicateRequestHttpTests(
         }
 
         Assert.True(meeting.Overlapped, $"{label}: запити не зустрілися на вході конвеєра");
+        Assert.True(scheduleMeeting is null || scheduleMeeting.Overlapped, $"{label}: запити не зустрілися перед вставкою розкладу");
         return replies;
     }
 
@@ -418,7 +432,12 @@ public sealed partial class CollectionDuplicateRequestHttpTests(
         {
             Factory = new EcrApiFactory(sql)
             {
-                ExtraServices = services => services.AddSingleton<IStartupFilter>(new MeetingStartupFilter(Meetings)),
+                ExtraServices = services =>
+                {
+                    services.AddSingleton<IStartupFilter>(new MeetingStartupFilter(Meetings));
+                    services.AddScoped<ICollectionScheduleStore>(sp =>
+                        new ScheduleBarrierStore(ActivatorUtilities.CreateInstance<CollectionScheduleStore>(sp)));
+                },
             };
         }
 
@@ -443,10 +462,56 @@ public sealed partial class CollectionDuplicateRequestHttpTests(
                         await meeting.ArriveAsync().ConfigureAwait(false);
                     }
 
+                    if (context.Request.Headers.TryGetValue(ScheduleMeetHeader, out var scheduleKey)
+                        && meetings.TryGetValue(scheduleKey.ToString(), out var scheduleMeeting))
+                    {
+                        ScheduleBarrierStore.Current.Value = scheduleMeeting;
+                    }
+
                     await following(context).ConfigureAwait(false);
                 });
 
                 next(app);
             };
+    }
+
+    /// <summary>
+    /// Справжнє сховище розкладів із бар'єром МІЖ читанням «чи є розклад» і вставкою: гонка за типовий розклад (Q-2) не
+    /// залежить від того, чи встиг один запит закомітити до читання другого. Без бар'єра запиту — поведінка без змін.
+    /// </summary>
+    private sealed class ScheduleBarrierStore(ICollectionScheduleStore inner) : ICollectionScheduleStore
+    {
+        public static readonly AsyncLocal<Meeting?> Current = new();
+
+        public async Task<SourceEntityScheduling?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct)
+        {
+            var found = await inner.FindSourceEntityAsync(sourceEntityId, ct).ConfigureAwait(false);
+            if (Current.Value is { } meeting && found is { ScheduleId: null })
+            {
+                await meeting.ArriveAsync().ConfigureAwait(false);
+            }
+
+            return found;
+        }
+
+        public Task<IReadOnlyList<ScheduledSourceEntity>> ListAsync(string? dataSourceCode, CancellationToken ct)
+            => inner.ListAsync(dataSourceCode, ct);
+
+        public Task<ScheduledSourceEntity?> FindAsync(int collectionScheduleId, CancellationToken ct)
+            => inner.FindAsync(collectionScheduleId, ct);
+
+        public Task<IReadOnlyList<CollectionSchedule>> FindDependentsAsync(int collectionScheduleId, CancellationToken ct)
+            => inner.FindDependentsAsync(collectionScheduleId, ct);
+
+        public Task LockDependenciesAsync(int dataSourceId, CancellationToken ct) => inner.LockDependenciesAsync(dataSourceId, ct);
+
+        public Task<int?> ReadDependsOnAsync(int collectionScheduleId, CancellationToken ct)
+            => inner.ReadDependsOnAsync(collectionScheduleId, ct);
+
+        public bool IsForeignKeyViolation(Exception failure) => inner.IsForeignKeyViolation(failure);
+
+        public void Add(CollectionSchedule schedule) => inner.Add(schedule);
+
+        public void Remove(CollectionSchedule schedule) => inner.Remove(schedule);
     }
 }

@@ -34,6 +34,7 @@ public sealed record PermitTypeActor(int? UserId, Security.AccessProfile Profile
             Grants = new Dictionary<string, GrantLevel>(StringComparer.Ordinal),
             Denies = new HashSet<string>(StringComparer.Ordinal),
             RoleIds = new HashSet<int>(),
+            OwnerScopedProjectIds = new HashSet<int>(), // типи дозволів — поза документами, режим власника не стосується
         },
         Guid.NewGuid().ToString("N"));
 }

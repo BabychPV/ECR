@@ -1740,6 +1740,30 @@
         ],
         "type": "object"
       },
+      "ArchivedRegistryDto": {
+        "description": "Архівований довідник у переліку.",
+        "properties": {
+          "code": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Довідник.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Назва."
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "nameL10n"
+        ],
+        "type": "object"
+      },
       "AssignGroupRoleRequest": {
         "description": "Тіло призначення ролі групі.",
         "properties": {
@@ -4693,6 +4717,26 @@
           "Breaking"
         ]
       },
+      "ChangeDocumentAccessModeRequest": {
+        "description": "✎ P-1129-ACCESS: запит на режим доступу до документів.",
+        "properties": {
+          "mode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentAccessMode",
+                "description": "`Legacy` або `OwnerScoped`."
+              }
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
       "ChangeDocumentKeyRequest": {
         "description": "Запит на зміну бізнес-ключа документа (ФВ-3.9).",
         "properties": {
@@ -6615,6 +6659,17 @@
               "integer"
             ]
           },
+          "documentAccessMode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentAccessMode",
+                "description": "✎ AC-35: режим доступу до документів; типово режим власника. Явний `Legacy` потребує `Security.ManageRoles`."
+              }
+            ]
+          },
           "nameL10n": {
             "additionalProperties": {
               "type": "string"
@@ -7315,6 +7370,17 @@
             "description": "Разовий пароль: доки не змінено, доступні лише зміна і вихід (ФВ-6.18).",
             "type": "boolean"
           },
+          "ownsDocumentsIn": {
+            "description": "P-1129-ACCESS: owner-mode projects where the user sees only own documents (role on the project, no Document.ViewAll).",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "permissions": {
             "description": "Функціональні права; за ними ховаються кнопки.",
             "items": {
@@ -7589,7 +7655,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`.",
+            "description": "`fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`,\n        `documentReference` (✎ hse400-direct-ref P2: `DOCVALUE`, шаблон-джерело → шаблон чи методологія).",
             "type": "string"
           },
           "monthMask": {
@@ -7779,12 +7845,19 @@
           "bindingId": {
             "description": "Зв'язка джерела (`/document-source-bindings`).",
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "consumerTemplateId": {
             "description": "Шаблон-споживач.",
             "format": "int32",
             "type": "integer"
+          },
+          "direct": {
+            "description": "✎ hse400-direct-ref P2: споживач читає документ-джерело напряму (`DOCVALUE`).",
+            "type": "boolean"
           },
           "monthMask": {
             "description": "Для `year`: біти літеральних місяців; 0 — увесь рік.",
@@ -7794,7 +7867,10 @@
           "registryDefId": {
             "description": "Довідник зв'язки.",
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "scope": {
             "description": "Обсяг за періодом: `month`, `year` або `all`.",
@@ -7822,7 +7898,8 @@
           "scope",
           "monthMask",
           "viaTemplateFormula",
-          "viaMethodology"
+          "viaMethodology",
+          "direct"
         ],
         "type": "object"
       },
@@ -7969,6 +8046,14 @@
           "length"
         ],
         "type": "object"
+      },
+      "DocumentAccessMode": {
+        "default": "Legacy",
+        "description": "✎ P-1129-ACCESS: режим доступу до документів проєкту (`doc.Project.DocumentAccessMode`).",
+        "enum": [
+          "Legacy",
+          "OwnerScoped"
+        ]
       },
       "DocumentCalcStatusDto": {
         "description": "✎ D-577 (UX-огляд екрана документа, L3): стан розрахунку документа за період — один об'єкт для чипа «Calculated / Out of\ndate / Queued / Recalculating / Failed» (`GET /documents/{id}/calc-status`). Стан береться із сервера, тож\nпереживає перезавантаження сторінки й показує чужі, нічні та автоматичні перерахунки.",
@@ -8528,6 +8613,156 @@
         ],
         "type": "object"
       },
+      "DocumentPurgeCounts": {
+        "description": "Кількості рядків, що зникнуть разом із документом.",
+        "properties": {
+          "approvalEvents": {
+            "description": "Події погодження.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "approvalStates": {
+            "description": "Стани аркуш × період.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "calculationIssues": {
+            "description": "Проблеми розрахунків документа.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "calculationResults": {
+            "description": "Результати розрахунків документа (і прогонів документа).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "calculationRuns": {
+            "description": "Прогони САМЕ документа (прогони проєкту лишаються).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "cells": {
+            "description": "Комірки.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "chatMessages": {
+            "description": "Повідомлення чату таблиць.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "submissionSnapshots": {
+            "description": "Зрізи подання.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cells",
+          "calculationResults",
+          "calculationRuns",
+          "calculationIssues",
+          "approvalEvents",
+          "approvalStates",
+          "submissionSnapshots",
+          "chatMessages"
+        ],
+        "type": "object"
+      },
+      "DocumentPurgePreviewDto": {
+        "description": "Попередній перегляд видалення документа з даними — що зникне і що заважає.",
+        "properties": {
+          "approvedMonths": {
+            "description": "Періоди із затвердженими аркушами — видаляються без повернення (у журнал).",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "archivedPeriodKeys": {
+            "description": "Заархівовані періоди (B69) — видалення заборонене.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "blocker": {
+            "description": "Чому видалити не можна: `null` — можна; інакше ключ каталогу причини (той самий, що у 409).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "code": {
+            "description": "Ключ документа (людина набирає його для підтвердження).",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/DocumentPurgeCounts",
+            "description": "Кількості рядків."
+          },
+          "dataMonths": {
+            "description": "Місяці з даними (`yyyyMM`).",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "dependants": {
+            "description": "Інші документи, що читають цей (B80) — видалення заборонене.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectPurgeDependant"
+            },
+            "type": "array"
+          },
+          "documentId": {
+            "description": "Документ.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "eventMaps": {
+            "description": "Мапи подій джерела на документ — прибрати в Sources.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectPurgeDependant"
+            },
+            "type": "array"
+          },
+          "projectCode": {
+            "description": "Код проєкту.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Його проєкт (лишається).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "templateCode": {
+            "description": "Код шаблону.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "documentId",
+          "projectId",
+          "projectCode",
+          "code",
+          "templateCode",
+          "counts",
+          "dataMonths",
+          "archivedPeriodKeys",
+          "dependants",
+          "eventMaps",
+          "approvedMonths",
+          "blocker"
+        ],
+        "type": "object"
+      },
       "DocumentReopenDenial": {
         "enum": [
           "NoPermission",
@@ -8682,6 +8917,20 @@
       "DocumentSummary": {
         "description": "Документ у переліку.",
         "properties": {
+          "actsAsDeputy": {
+            "description": "✎ P-1201-DEPUTY: читач — заступник власника в цьому проєкті (режим власника): заповнює й подає аркуші замість власника.\nРішення СЕРВЕРА; симуляція, архівний проєкт і Legacy — `false`. Лише картка.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "administersAll": {
+            "description": "✎ P-1130-ADMIN-ALL (AC-44, AC-45): читач — адміністратор документів, якого тут не обмежують ні власник, ні закритий період,\nні заборона; клієнт показує йому всі дії. Симуляція — `false`. Лише картка.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "approverDisplayName": {
             "description": "К6: «хто затвердив» — відображуване ім'я (`D-86`) того, хто останнім затвердив аркуш документа\n(остання подія `Approve`/`ApproveStep` журналу, інакше `ApprovalState.ApprovedByUserId`);\n`null` — затвердження ще не було. Це те саме розкриття, що й `GET /workflow/history`; складу\nролі кроку («хто може») не розкриває. ⛔ Для звуженого читача — `null` (`DocumentSheetVisibility.For`), як і автор.",
             "type": [
@@ -8692,6 +8941,20 @@
           "businessKey": {
             "description": "Бізнес-ключ, унікальний у межах проєкту.",
             "type": "string"
+          },
+          "canApproveSheets": {
+            "description": "✎ P-1129-ACCESS: режим власника — чи затверджує й повертає аркуші цей читач (власник або суперкористувач погодження);\nLegacy — `null`: рішення за маршрутом і рівнем, як доти. Лише картка.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "canDelete": {
+            "description": "✎ P-1129-ACCESS: чи показувати «Видалити» — рішення СЕРВЕРА за правом (власник з `Document.Create` чи носій\n`Document.Delete`); стан документа перевіряє сама дія. Лише картка.",
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "canLockRows": {
             "description": "✎ B143 (D-538): чи може поточний користувач блокувати рядки документа за запитаний період — рішення СЕРВЕРА, те саме, що\nприймає `POST /documents/{id}/row-locks` (`RowLockRules.LockDenial`: носій права `Document.RowLock`\nабо власник документа з рівнем Write на таблицю; архів, архівація й закритий період — ні). `true` — є хоч одна\nтаблиця, рядки якої він може блокувати; клієнт показує «Заблокувати рядки…» лише за ним (власника документа клієнт\nне знає). Лише картка (`GET /documents/{id}?periodKey=`); `null` — період не задано або це рядок переліку.",
@@ -8707,10 +8970,31 @@
               "boolean"
             ]
           },
+          "canReopenSheets": {
+            "description": "✎ P-1201-DEPUTY: режим власника — чи повертає цей читач подані й затверджені аркуші в роботу (власник або погоджувач із\n`Document.Reopen` у ЦЬОМУ проєкті: право з ролі з областю `/me` не показує); Legacy — `null`. Лише картка.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "canReviewEditAccess": {
+            "description": "✎ P-1129-ACCESS: погоджувати й повертати надіслане за передачами — рішення СЕРВЕРА (власник або суперкористувач; та\nсама функція, що в `validate`/`return`). Лише картка.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "createdAt": {
             "description": "Момент створення.",
             "format": "date-time",
             "type": "string"
+          },
+          "documentAccessMode": {
+            "description": "✎ P-1129-ACCESS (порція 4): режим доступу проєкту документа (`Legacy` | `OwnerScoped`) — рядком, як\nPeriodKind. Лише картка (`GET /documents/{id}`); перелік — `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "errorCount": {
             "description": "Помилки з ОСТАННЬОГО збереженого підсумку перевірки за період (`BE-09`).\n⛔ `null` — документ за цей період не перевіряли (або період не\nзадано); це НЕ нуль: «0 зауважень» під неперевіреним документом — та сама\nнеправда, що `A7-28`.",
@@ -8740,6 +9024,13 @@
           },
           "modifiedByDisplayName": {
             "description": "Хто змінив; `null` — користувача вже немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "myAccess": {
+            "description": "✎ P-1129-ACCESS: за що читач бачить документ — `Owner`, `ViewAll`, `Participant` (передачі) або `Role`\n(Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка.",
             "type": [
               "null",
               "string"
@@ -8994,6 +9285,17 @@
               {
                 "$ref": "#/components/schemas/DocumentTablePermitBindingDto",
                 "description": "PM-11b: таблиця прив'язана до дозволу у версії шаблону ДОКУМЕНТА; `null` - ні. Лише ознака (код, режим, тип) -\nданих дозволу тут немає й бути не може (вони за `Registry.View`)."
+              }
+            ]
+          },
+          "rowExclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TableRowExclusionDto",
+                "description": "✎ R3 row-active-condition F2 (DESIGN §4): правило таблиці «Rows excluded when» версії документа — клієнт миттєво\nприбирає/повертає «Required» і показує причину; `null` — правила немає."
               }
             ]
           },
@@ -9829,7 +10131,17 @@
             "type": "array"
           },
           "canManage": {
-            "description": "Викликач може керувати (завжди `true` для 200).",
+            "description": "Викликач видає й знімає передачі. ✎ P-1129-ACCESS: у режимі власника — лише власник; погоджувач отримує 200 із `false`.",
+            "type": "boolean"
+          },
+          "canReview": {
+            "default": false,
+            "description": "✎ P-1129-ACCESS: викликач погоджує й повертає надіслане (власник або суперкористувач); власну роботу — ні (сервер 403).",
+            "type": "boolean"
+          },
+          "canTransferOwner": {
+            "default": false,
+            "description": "✎ P-1129-ACCESS: викликач може передати власність — власник, а в режимі власника ще й `Document.ViewAll` ∧ Manage.",
             "type": "boolean"
           },
           "ownerDisplayName": {
@@ -10146,6 +10458,13 @@
       "EffectiveAccessView": {
         "description": "Розріз «ресурс → підсумковий рівень → який грант якої ролі його дав» (ФВ-6.16, D-220).",
         "properties": {
+          "approvesAnyDocument": {
+            "description": "Погоджує дані будь-якого документа (`ApproveAny` ∧ `ViewAll`); довідник — `null`.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "caveat": {
             "description": "string EffectiveAccessView.DocumentStateNotConsidered для аркуша, таблиці й колонки: розріз не знає стану документа\n        й звужень області періодами; для довідника й проєкту — `null`.",
             "type": [
@@ -10162,6 +10481,13 @@
           },
           "denyReason": {
             "description": "`ExplicitDeny` або `NoGrant`; `null` — рівень є.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentAccessMode": {
+            "description": "✎ P-1129-ACCESS: режим доступу проєкту, у якому дивляться (`Legacy` | `OwnerScoped`); довідник — `null`.\nУ `OwnerScoped` показаний рівень діє лише у ВЛАСНИХ документах людини, якщо SeesAllDocuments = false.",
             "type": [
               "null",
               "string"
@@ -10195,6 +10521,13 @@
           "resource": {
             "description": "Ресурс у формі запиту: `Registry:5`.",
             "type": "string"
+          },
+          "seesAllDocuments": {
+            "description": "Бачить усі документи проєкту (у режимі власника — `Document.ViewAll`); довідник — `null`.",
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "userId": {
             "description": "Людина.",
@@ -10480,6 +10813,13 @@
               "$ref": "#/components/schemas/ExpressionSymbolDto"
             },
             "type": "array"
+          },
+          "sources": {
+            "description": "✎ hse400-direct-ref P1 (AC-5): шаблони-джерела `DOCVALUE` (один документ на проєкт) з таблицями й рядками\nпоточної версії — вибір у редакторі; порожньо — джерел немає.",
+            "items": {
+              "$ref": "#/components/schemas/ExpressionSourceTemplateDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -10487,7 +10827,50 @@
           "constants",
           "formulas",
           "arguments",
-          "headers"
+          "headers",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "ExpressionSourceTableDto": {
+        "description": "✎ hse400-direct-ref P1: таблиця шаблону-джерела.",
+        "properties": {
+          "code": {
+            "description": "Код таблиці.",
+            "type": "string"
+          },
+          "rows": {
+            "description": "Рядки (показники), які читає `DOCVALUE`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "ExpressionSourceTemplateDto": {
+        "description": "✎ hse400-direct-ref P1: шаблон-джерело `DOCVALUE`.",
+        "properties": {
+          "code": {
+            "description": "Код шаблону (перший аргумент).",
+            "type": "string"
+          },
+          "tables": {
+            "description": "Таблиці поточної версії (другий аргумент) з рядками (третій).",
+            "items": {
+              "$ref": "#/components/schemas/ExpressionSourceTableDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "tables"
         ],
         "type": "object"
       },
@@ -16366,10 +16749,23 @@
             "description": "Бізнес-ключ документа.",
             "type": "string"
           },
+          "expiresAt": {
+            "description": "✎ P-1129-ACCESS (AC-12): строк дії (UTC); `null` — безстроково.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "filledCount": {
             "description": "Скільки заповнили.",
             "format": "int32",
             "type": "integer"
+          },
+          "isOverdue": {
+            "default": false,
+            "description": "✎ Строк минув, а роботу не надіслано (режим власника): передача вже не відкриває документ.",
+            "type": "boolean"
           },
           "note": {
             "description": "Інструкція власника.",
@@ -16438,11 +16834,21 @@
             "type": "array"
           },
           "awaitingMyValidation": {
-            "description": "Усі виконавці заповнили — чекає валідації мною.",
+            "description": "Усі виконавці заповнили — чекає валідації мною (✎ P-1129-ACCESS: суперкористувачеві — у будь-якому документі).",
             "items": {
               "$ref": "#/components/schemas/MyEditAssignmentDto"
             },
             "type": "array"
+          },
+          "sentByMe": {
+            "description": "✎ P-1129-ACCESS (AC-9): надіслане мною власникові й ще не погоджене — можна відкликати (`…/recall`). Не задача:\nу лічильник «Мої задачі» не входить.",
+            "items": {
+              "$ref": "#/components/schemas/MyEditAssignmentDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -21335,6 +21741,25 @@
         },
         "type": "object"
       },
+      "ProjectDocumentAccessModeDto": {
+        "description": "Режим доступу до документів проєкту після зміни.",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/DocumentAccessMode",
+            "description": "Режим."
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projectId",
+          "mode"
+        ],
+        "type": "object"
+      },
       "ProjectDocumentReopenItem": {
         "description": "Діючий виняток документа проєкту — рядок вкладки Periods (приймальна i4).",
         "properties": {
@@ -21723,9 +22148,13 @@
               "integer"
             ]
           },
+          "documentAccessMode": {
+            "$ref": "#/components/schemas/DocumentAccessMode",
+            "description": "✎ P-1129-ACCESS: режим доступу до документів проєкту."
+          },
           "documentCount": {
             "default": 0,
-            "description": "✎ UAT 08.11 (P2 живого проходу): скільки документів у проєкті — діалог «Recalculate the whole project?» називає\nобласть числом («92 documents»), а не «Every document of every period». Перерахунок проєкту однаково йде по всіх\nдокументах проєкту, тож число — та сама область, яку запускає людина з цим проєктом у переліку.",
+            "description": "✎ UAT 08.11 (P2 живого проходу): скільки документів у проєкті — діалог «Recalculate the whole project?» називає\nобласть числом («92 documents»), а не «Every document of every period». Перерахунок проєкту однаково йде по всіх\nдокументах проєкту, тож число — та сама область, яку запускає людина з цим проєктом у переліку.\n✎ P-1129-ACCESS: читачеві, що в режимі власника бачить лише власні документи, — кількість ВЛАСНИХ.",
             "format": "int32",
             "type": "integer"
           },
@@ -21783,6 +22212,14 @@
           "layout": {
             "description": "Розкладка чинної версії.",
             "type": "string"
+          },
+          "maxDocumentsPerProject": {
+            "description": "✎ P-1129-ACCESS (AC-7): ліміт документів шаблону в проєкті; `null` — без ліміту. `DocumentCount` читача, що\nбачить лише власні документи, — кількість ВЛАСНИХ, тож «ліміт вичерпано» остаточно каже сервер (409).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "projectTemplateId": {
             "description": "Рядок `doc.ProjectTemplate`.",
@@ -22030,11 +22467,59 @@
         ],
         "type": "object"
       },
+      "PurgeDocumentRequest": {
+        "description": "Тіло запиту видалення документа з даними.",
+        "properties": {
+          "code": {
+            "description": "Ключ документа, набраний людиною (має збігтися точно).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "description": "Причина (обов'язкова; іде в журнал безпеки).",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "reason"
+        ],
+        "type": "object"
+      },
       "PurgeProjectRequest": {
         "description": "Тіло запиту видалення проєкту з даними.",
         "properties": {
           "code": {
             "description": "Код проєкту, набраний людиною (має збігтися точно).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "description": "Причина (обов'язкова; іде в журнал безпеки).",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "PurgeRegistryRequest": {
+        "description": "Тіло остаточного видалення довідника.",
+        "properties": {
+          "code": {
+            "description": "Код довідника, набраний людиною (точний збіг, з урахуванням регістру).",
             "type": [
               "null",
               "string"
@@ -22657,6 +23142,22 @@
           "NotVisible"
         ]
       },
+      "RegistryArchiveRequest": {
+        "description": "Тіло архівування чи повернення довідника.",
+        "properties": {
+          "reason": {
+            "description": "Причина (обов'язкова; іде в журнал безпеки).",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "RegistryBatchItemDto": {
         "description": "Один рядок пакета.",
         "properties": {
@@ -23252,6 +23753,182 @@
         },
         "required": [
           "definitionVersion"
+        ],
+        "type": "object"
+      },
+      "RegistryDeletionBlocker": {
+        "description": "Посилання на довідник, яке не дає архівувати чи видалити його.",
+        "properties": {
+          "count": {
+            "description": "Скільки рядків (стеля — 1000, для переліку досить).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "Вид (`templateColumn`, `headerField`, `registryField`, `registryUse`,\n            `methodologyScript`, `expression`, `sourceBinding`, `externalSource`, `externalKey`,\n            `permit`, `documentData`, `methodology`, `registryLink`, `system`, `foreignKey`).",
+            "type": "string"
+          },
+          "location": {
+            "description": "Де саме: `схема.таблиця.стовпець`, методологія з версією тощо.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "location",
+          "count"
+        ],
+        "type": "object"
+      },
+      "RegistryDeletionCounts": {
+        "description": "Власні рядки довідника — те, що зникне при видаленні.",
+        "properties": {
+          "drafts": {
+            "description": "Чернетка опису (0 або 1).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "entries": {
+            "description": "Записи.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "entryKeys": {
+            "description": "Рядки ключів записів.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "entryLinks": {
+            "description": "Зв'язки M:N між записами довідника.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "fields": {
+            "description": "Поля опису.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "grants": {
+            "description": "Гранти/заборони ролей на цей довідник.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "historyRows": {
+            "description": "Рядки історії записів і значень (лишаються в темпоральній історії).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "importProfiles": {
+            "description": "Профілі імпорту.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "keyDefs": {
+            "description": "Ключі опису.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "levels": {
+            "description": "Рівні ієрархії.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "registryUses": {
+            "description": "Ребра використання (власні правила, що читають довідники).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rules": {
+            "description": "Правила.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "values": {
+            "description": "Значення полів записів.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "values",
+          "entryKeys",
+          "entryLinks",
+          "fields",
+          "keyDefs",
+          "rules",
+          "levels",
+          "importProfiles",
+          "registryUses",
+          "grants",
+          "drafts",
+          "historyRows"
+        ],
+        "type": "object"
+      },
+      "RegistryDeletionPreviewDto": {
+        "description": "Попередній перегляд архівування й видалення довідника.",
+        "properties": {
+          "archiveBlocker": {
+            "description": "Ключ причини, чому не можна архівувати; `null` — можна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "blockers": {
+            "description": "Посилання, що не дають архівувати чи видалити (порожньо — немає).",
+            "items": {
+              "$ref": "#/components/schemas/RegistryDeletionBlocker"
+            },
+            "type": "array"
+          },
+          "code": {
+            "description": "Код (людина набирає його для остаточного видалення).",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RegistryDeletionCounts",
+            "description": "Власні рядки, що зникнуть при видаленні."
+          },
+          "isArchived": {
+            "description": "Довідник у архіві.",
+            "type": "boolean"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Назва."
+          },
+          "purgeBlocker": {
+            "description": "Ключ причини, чому не можна видалити остаточно; `null` — можна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "registryDefId": {
+            "description": "Довідник.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "restoreBlocker": {
+            "description": "Ключ причини, чому не можна повернути з архіву; `null` — можна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "registryDefId",
+          "code",
+          "nameL10n",
+          "isArchived",
+          "counts",
+          "blockers",
+          "archiveBlocker",
+          "restoreBlocker",
+          "purgeBlocker"
         ],
         "type": "object"
       },
@@ -25592,6 +26269,12 @@
             },
             "type": "array"
           },
+          "exclusionColumns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "tableInstanceId": {
             "description": "Екземпляр.",
             "format": "int64",
@@ -26281,6 +26964,70 @@
           "isActive",
           "permissions",
           "dangerousPermissions"
+        ],
+        "type": "object"
+      },
+      "RowCalculationMethodologyDto": {
+        "description": "✎ R3 F2 (AC-8): a methodology in «counted by / not counted by».",
+        "properties": {
+          "code": {
+            "description": "Its code.",
+            "type": "string"
+          },
+          "methodologyId": {
+            "description": "Methodology.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "`null` — counted; `inactive` / `emptyStatus` — why not.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "methodologyId",
+          "code",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RowCalculationStatusDto": {
+        "description": "✎ R3 F2 (AC-8): calculation status of a row in the current run.",
+        "properties": {
+          "countedBy": {
+            "description": "Methodologies that counted the row.",
+            "items": {
+              "$ref": "#/components/schemas/RowCalculationMethodologyDto"
+            },
+            "type": "array"
+          },
+          "notCountedBy": {
+            "description": "Methodologies that excluded it, with the reason (`inactive` / `emptyStatus`).",
+            "items": {
+              "$ref": "#/components/schemas/RowCalculationMethodologyDto"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "`Calculated`, `NotCalculatedInactive`, `NotCalculatedEmptyStatus`, `Partly`; `null` — no\n        methodology looked at the row (no rule) or the period was not calculated.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statusLabel": {
+            "description": "English label («Calculated», «Not calculated — inactive», …); empty for `null`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "statusLabel",
+          "countedBy",
+          "notCountedBy"
         ],
         "type": "object"
       },
@@ -28311,6 +29058,44 @@
         ],
         "type": "object"
       },
+      "SaveTableRowExclusionRequest": {
+        "description": "✎ R3 F2 (AC-1): тіло `PUT …/tables/{code}/row-exclusion`.",
+        "properties": {
+          "countedEntryIds": {
+            "description": "Записи довідника колонки, при яких рядок рахується.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "emptyIsExcluded": {
+            "default": true,
+            "description": "Порожній статус — рядок не рахується (за замовчуванням так).",
+            "type": "boolean"
+          },
+          "statusColumnCode": {
+            "description": "Код колонки статусу (Lookup); `null` — прибрати правило.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statusRequired": {
+            "default": false,
+            "description": "Статус обов'язковий у рядку з даними (блокує подання).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "statusColumnCode",
+          "countedEntryIds"
+        ],
+        "type": "object"
+      },
       "SaveValidationRuleRequest": {
         "description": "Налаштування правила валідації (`ФВ-2.1`, продовжено на `ValidationRule`).",
         "properties": {
@@ -29567,11 +30352,22 @@
         "type": "object"
       },
       "SetTemplateDocumentPolicyRequest": {
-        "description": "✎ B151: запит на правило «один документ на проєкт».",
+        "description": "✎ B151 / P-1129-ACCESS (AC-7): запит на ліміт документів шаблону на проєкт.",
         "properties": {
+          "maxDocumentsPerProject": {
+            "description": "Ліміт ≥ 1; `null` (не передано, разом із булевим) — без ліміту.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "singleDocumentPerProject": {
-            "description": "`true` — один документ шаблону на проєкт; `false` — скільки завгодно.",
-            "type": "boolean"
+            "description": "⚠ ЗАСТАРІЛО (ще один реліз): `true` — один документ шаблону на проєкт; `false` — без ліміту. Діє, лише коли\nMaxDocumentsPerProject не передано.",
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "yearEditWindow": {
             "description": "✎ b14 (D-579): `true` — річні дані правляться у вікні «рік проєкту + зміщення»; `false` — за станом періоду;\n`null` (не передано) — без змін.",
@@ -29581,9 +30377,6 @@
             ]
           }
         },
-        "required": [
-          "singleDocumentPerProject"
-        ],
         "type": "object"
       },
       "SetTemplateLayoutRequest": {
@@ -31817,13 +32610,23 @@
             ]
           },
           "kind": {
-            "description": "`SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й\n        затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача\n        затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,\n        коли числа ті самі).",
+            "description": "`SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й\n        затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача\n        затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,\n        коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу\n        немає), а рядки (`Rows`) пораховано на ньому; подання не блокує.",
             "type": "string"
           },
           "monthNumber": {
             "description": "Місяць (1–12) документа-споживача, який читає місяць джерела.",
             "format": "int32",
             "type": "integer"
+          },
+          "rows": {
+            "description": "✎ Лише `SourceMonthEmpty`: зачеплені рядки видимих читачеві таблиць; інакше `null`.",
+            "items": {
+              "$ref": "#/components/schemas/SourceIssueRowDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "sourceApprovedAt": {
             "description": "Коли затверджено місяць джерела (UTC); `null` — зараз не затверджено або читач не може відкрити документ-джерело.",
@@ -31867,6 +32670,16 @@
               "null",
               "string"
             ]
+          },
+          "streams": {
+            "description": "✎ Лише `SourceMonthEmpty`: потоки без складу; `null` — читач не може відкрити джерело.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -31878,6 +32691,33 @@
           "sourceDocumentKey",
           "sourceApprovedAt",
           "approvedAt"
+        ],
+        "type": "object"
+      },
+      "SourceIssueRowDto": {
+        "description": "✎ land-gas-silent-zero: рядок документа-споживача, порахований на місяці джерела без складу.",
+        "properties": {
+          "rowKey": {
+            "description": "Ключ рядка.",
+            "type": "string"
+          },
+          "sheetCopyId": {
+            "description": "Копія аркуша; `null` — оригінал.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tableCode": {
+            "description": "Код таблиці.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tableCode",
+          "sheetCopyId",
+          "rowKey"
         ],
         "type": "object"
       },
@@ -32807,6 +33647,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "sheetCode": {
+            "description": "✎ Порція 6: аркуш таблиці — посилання веде саме на неї.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "sheetCopyId": {
             "description": "TC02: згадка в чаті копії аркуша (`doc.DocumentSheet.Id` копії); `null` — в чаті оригінала.",
             "format": "int64",
@@ -33026,7 +33873,7 @@
         "description": "Підсумок чату однієї таблиці.",
         "properties": {
           "key": {
-            "description": "TC02: ключ рядка — «КОД» для оригінала, «КОД#sheetCopyId» для копії (як `sheetStates` у `GET documents/{id}/tables`).",
+            "description": "TC02: ключ рядка — «КОД» для оригінала, «КОД#sheetCopyId» для копії (як `sheetStates` у `GET documents/{id}/tables`).\n✎ P-1129-ACCESS (порція 6): код, що є в кількох аркушах, — «КОД@АРКУШ» («КОД@АРКУШ#sheetCopyId»).",
             "type": "string"
           },
           "lastAt": {
@@ -33050,6 +33897,13 @@
             "description": "Ревізія чату: росте на кожне нове, правлене чи видалене повідомлення (та сама, що в ETag сторінки повідомлень).\nОпитування порівнює її з попередньою і перечитує сторінку лише тоді, коли вона змінилась.",
             "format": "int64",
             "type": "integer"
+          },
+          "sheetCode": {
+            "description": "✎ Порція 6: аркуш — лише для неоднозначного коду таблиці; інакше `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sheetCopyId": {
             "description": "TC02: чат копії аркуша (`doc.DocumentSheet.Id` копії); `null` — чат оригінала.",
@@ -33139,6 +33993,17 @@
             "description": "Порядок відображення на аркуші; не ідентичність.",
             "format": "int32",
             "type": "integer"
+          },
+          "rowExclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TableRowExclusionDto",
+                "description": "✎ R3 row-active-condition F2 (AC-1): правило «Rows excluded when» таблиці; `null` — правила немає."
+              }
+            ]
           },
           "rowMode": {
             "$ref": "#/components/schemas/TableRowMode",
@@ -33273,6 +34138,67 @@
         "required": [
           "isEditable",
           "relations"
+        ],
+        "type": "object"
+      },
+      "TableRowExclusionDto": {
+        "description": "✎ R3 F2 (AC-1): правило таблиці «рядок не рахується, коли статус не з переліку» — у версії шаблону.",
+        "properties": {
+          "countedEntryIds": {
+            "description": "Записи довідника, при яких рядок РАХУЄТЬСЯ.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "emptyIsExcluded": {
+            "description": "Порожній статус — рядок не рахується.",
+            "type": "boolean"
+          },
+          "statusColumnCode": {
+            "description": "Код колонки статусу (Lookup).",
+            "type": "string"
+          },
+          "statusColumnDefId": {
+            "description": "Колонка статусу цієї версії; `null` — колонки з таким кодом у таблиці немає (правило не діє).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "statusRequired": {
+            "description": "Статус обов'язковий у рядку з даними (блокує подання).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "statusColumnCode",
+          "statusColumnDefId",
+          "countedEntryIds",
+          "emptyIsExcluded",
+          "statusRequired"
+        ],
+        "type": "object"
+      },
+      "TableRowExclusionStateDto": {
+        "description": "✎ R3 F2: відповідь — збережене правило таблиці.",
+        "properties": {
+          "rowExclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TableRowExclusionDto",
+                "description": "Правило; `null` — правила немає."
+              }
+            ]
+          }
+        },
+        "required": [
+          "rowExclusion"
         ],
         "type": "object"
       },
@@ -33519,6 +34445,14 @@
             "description": "`false` — шаблон архівований: для нових документів не пропонується,\n        наявні працюють далі.",
             "type": "boolean"
           },
+          "maxDocumentsPerProject": {
+            "description": "✎ P-1129-ACCESS (AC-7): ліміт документів шаблону на проєкт (на рік); `null` — без ліміту.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "nameL10n": {
             "$ref": "#/components/schemas/LocalizedText",
             "description": "Назва мовами каталогу."
@@ -33705,6 +34639,13 @@
           "isRequired": {
             "description": "Колонка обов'язкова.",
             "type": "boolean"
+          },
+          "lookupRegistryDefId": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "monthNumber": {
             "description": "✎ D-474: місяць 1..12 місячної колонки; `null` — не місячна. Разом з IsMonthColumn\n            дає інструментам (tools/land/Add-LandMonthGroups.ps1) прив'язки всієї версії одним запитом замість запиту на колонку.",
@@ -42962,6 +43903,119 @@
         ]
       }
     },
+    "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/recall": {
+      "post": {
+        "description": "Повтор — 200 без змін; уже погоджено — `409 editAssignmentState`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "✎ P-1129-ACCESS: відкликати надіслане власникові — лише сам виконавець, поки зріз не погоджено.",
+        "tags": [
+          "DocumentEditAssignments"
+        ]
+      }
+    },
     "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/return": {
       "post": {
         "parameters": [
@@ -44954,6 +46008,13 @@
               "format": "int64",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "sheetCode",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -45101,6 +46162,14 @@
               "format": "int64",
               "type": "integer"
             }
+          },
+          {
+            "description": "✎ P-1129-ACCESS: код аркуша таблиці; обов'язковий, коли код таблиці є в кількох аркушах.",
+            "in": "query",
+            "name": "sheetCode",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -45200,6 +46269,13 @@
             "schema": {
               "format": "int64",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sheetCode",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -45390,6 +46466,13 @@
               "format": "int64",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "sheetCode",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -45479,6 +46562,13 @@
             "schema": {
               "format": "int64",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sheetCode",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -45618,6 +46708,13 @@
             "schema": {
               "format": "int64",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sheetCode",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -46468,6 +47565,13 @@
               "format": "int64",
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirmLostData",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -47370,6 +48474,95 @@
         ]
       }
     },
+    "/api/v1/documents/{id}/calculation-row-status": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Period.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance of the row.",
+            "in": "query",
+            "name": "tableInstanceId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Row key.",
+            "in": "query",
+            "name": "rowKey",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowCalculationStatusDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowCalculationStatusDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowCalculationStatusDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Calculation status of one row in the current run. Right `Calculation.View`.",
+        "tags": [
+          "RowCalculationStatus"
+        ]
+      }
+    },
     "/api/v1/documents/{id}/calculation-run": {
       "get": {
         "description": "⚠ Інформація, а не помилка: рядок, якому не підійшло жодне правило (напр. статус не Running), у розрахунку\nне бере участі. Відповідь не містить профілю часу по модулях і чужих документів прогону.",
@@ -47601,6 +48794,89 @@
         "summary": "Різниця версії `from` і версії `to` (або поточного стану, `to=current`):\nзмінені комірки, додані й видалені рядки; кожен перелік — не більше 1000, решта — `truncated`.",
         "tags": [
           "DocumentVersions"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/deletion-preview": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPurgePreviewDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPurgePreviewDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPurgePreviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Попередній перегляд видалення документа З ДАНИМИ — кількості комірок, результатів, прогонів, проблем, погоджень,\nповідомлень чату, місяці; заархівовані періоди (B69), мапи подій джерела і документи, що читають цей (B80), — тоді\n`blocker` називає причину. Право `Project.DeleteWithData` (глобальне, лише SystemAdministrator).",
+        "tags": [
+          "DocumentPurge"
         ]
       }
     },
@@ -48320,6 +49596,134 @@
         "summary": "Переносить документ на нову версію шаблону (ФВ-7.5). Право `Template.Edit`.",
         "tags": [
           "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/purge": {
+      "post": {
+        "description": "Тіло — набраний ключ документа (точний збіг) і обов'язкова причина (`422 ECR-DOC-0422`: `purgeCodeMismatch`,\n`purgeReasonRequired`). Відмова `409 ECR-DOC-0409`: `purgeArchived` (B69), `purgeHasEventMap`,\n`purgeHasDependants` (B80). Одна транзакція; подія журналу безпеки `DocumentDeletedWithData` з причиною й\nпідсумком. Проєкт і сусідні документи лишаються.",
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeDocumentRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeDocumentRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeDocumentRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Видаляє документ будь-якого стану з УСІМА даними — незворотно. Право `Project.DeleteWithData`.",
+        "tags": [
+          "DocumentPurge"
         ]
       }
     },
@@ -64338,6 +65742,151 @@
         ]
       }
     },
+    "/api/v1/projects/{id}/document-access-mode": {
+      "put": {
+        "description": "`OwnerScoped`: ролі діють лише у власних документах, чужі — за передачами чи `Document.ViewAll`; погоджує\nвласник або носій `Document.ApproveAny`. Увімкнення відмовляє `409 ECR-PRJ-4091 accessModeBusy` з причинами\n(`items`), поки є подані аркуші, надіслані власникові передачі чи передачі від не-власника. Діє з наступного запиту.",
+        "parameters": [
+          {
+            "description": "Проєкт.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDocumentAccessModeRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDocumentAccessModeRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDocumentAccessModeRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocumentAccessModeDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocumentAccessModeDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocumentAccessModeDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ P-1129-ACCESS: перемикає режим доступу до документів проєкту. Права `Project.Manage` (і грант Manage) та\n`Security.ManageRoles`.",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
     "/api/v1/projects/{id}/document-template": {
       "get": {
         "description": "⚠ Не потребує `Template.View`: це не перегляд шаблону, а рівно те,\nбез чого не створити документ, — версію визначає проєкт.",
@@ -66066,6 +67615,65 @@
         ]
       }
     },
+    "/api/v1/registries/archived": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ArchivedRegistryDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ArchivedRegistryDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ArchivedRegistryDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Архівовані довідники (їх немає в загальному переліку). Право `Registry.Delete`.",
+        "tags": [
+          "RegistryDeletion"
+        ]
+      }
+    },
     "/api/v1/registries/by-id/{id}": {
       "get": {
         "description": "⛔ S18: неіснуючий Id і довідник під забороною дають ОДНУ `404 ECR-REG-0404` (у відповіді лише переданий Id);\nбез права й без гранта - `403` однаково для існуючого й неіснуючого Id.",
@@ -66218,6 +67826,131 @@
         "summary": "Перемикає master-джерело <b>набору</b> довідників. Право `Integration.Manage`.",
         "tags": [
           "Registries"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/archive": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Код довідника.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Крок 1: архівує невикористаний довідник — зникає з переліків вибору й редакторів, нові прив'язки відмовляють,\nдані й історія лишаються. Причина обов'язкова (`422 ECR-REG-0422`); відмова `409 ECR-REG-0409`:\n`registryAlreadyArchived`, `registrySystem`, `registryInUse`. Подія безпеки `RegistryArchived`.",
+        "tags": [
+          "RegistryDeletion"
         ]
       }
     },
@@ -66774,6 +68507,87 @@
         "summary": "Публікує чернетку опису. Право `Registry.Publish` (`BE-24`).",
         "tags": [
           "Registries"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/deletion-preview": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Код довідника.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDeletionPreviewDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDeletionPreviewDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDeletionPreviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Попередній перегляд архівування й видалення: власні рядки довідника (записи, значення, ключі, зв'язки, поля,\nправила, чернетка, історія) і посилання, що заважають (колонки шаблонів будь-якої версії, поля шапки, поля інших\nдовідників, ребра використання, скрипти методологій за компільованими кодами, вирази, зв'язки документа-джерела,\nзовнішні джерела й ключі, дозволи, дані документів, системні довідники). Право `Registry.Delete`.",
+        "tags": [
+          "RegistryDeletion"
         ]
       }
     },
@@ -69096,6 +70910,131 @@
         ]
       }
     },
+    "/api/v1/registries/{code}/purge": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Код довідника.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeRegistryRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeRegistryRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeRegistryRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Крок 2: видаляє АРХІВОВАНИЙ невикористаний довідник остаточно — незворотно. Тіло — набраний код (точний збіг) і\nпричина (`422 ECR-REG-0422`: `purgeCodeMismatch`, `deletionReasonRequired`). Блокери перевіряються\nзнову в транзакції видалення; відмова `409 ECR-REG-0409`: `registryNotArchived`, `registrySystem`,\n`registryInUse`, `registryChangedDuringPurge`. Історія темпоральних таблиць і журнали лишаються.\nПодія безпеки `RegistryDeleted`.",
+        "tags": [
+          "RegistryDeletion"
+        ]
+      }
+    },
     "/api/v1/registries/{code}/recalculate-impacted": {
       "post": {
         "description": "⚠ `202`: рахує черга, а не запит. Один `jobId` на набір; стан — GET /api/v1/jobs/{jobId}.",
@@ -69216,6 +71155,131 @@
         "summary": "Ставить перерахунок зачеплених документів у чергу. Права `Calculation.Recalculate` у проєкті\nкожного документа і доступ до довідника.",
         "tags": [
           "RegistryImpact"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Код довідника.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryArchiveRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Повертає довідник з архіву. Причина обов'язкова; відмова `409`: `registryNotArchived`,\n`registrySystem`. Подія безпеки `RegistryRestored`.",
+        "tags": [
+          "RegistryDeletion"
         ]
       }
     },
@@ -76924,6 +78988,148 @@
         ]
       }
     },
+    "/api/v1/template-versions/{id}/sheets/{sheetCode}/tables/{code}/row-exclusion": {
+      "put": {
+        "parameters": [
+          {
+            "description": "Версія-чернетка.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Код аркуша.",
+            "in": "path",
+            "name": "sheetCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Код таблиці.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTableRowExclusionRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTableRowExclusionRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTableRowExclusionRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowExclusionStateDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowExclusionStateDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowExclusionStateDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ R3 row-active-condition F2 (AC-1): правило таблиці «Rows excluded when» у ЧЕРНЕТЦІ версії шаблону — колонка статусу,\nзначення, при яких рядок рахується, «порожньо = не рахується», «статус обов'язковий». Право `Template.Edit`.\nОпублікована версія — 409 `ECR-TMPL-0409` (зміна — новою версією, AC-4).",
+        "tags": [
+          "TemplateVersions"
+        ]
+      }
+    },
     "/api/v1/template-versions/{id}/structure": {
       "get": {
         "description": "Кешується за ключем `v{id}:r{rev}` (ФВ-2.5, `D-16`) — але\nлише для ОПУБЛІКОВАНОЇ версії; віддається з `ETag`.",
@@ -79688,7 +81894,7 @@
     },
     "/api/v1/templates/{id}/document-policy": {
       "put": {
-        "description": "Увімкнення «один документ на проєкт», коли в якомусь проєкті документів шаблону вже кілька, —\n`409 ECR-TMPL-0409` (`singleDocumentDuplicates`) з переліком видимих дублікатів.\n✎ b14 (D-579): `yearEditWindow` — «вікно редагування = рік проєкту + зміщення» (не передано — без змін).",
+        "description": "Увімкнення «один документ на проєкт», коли в якомусь проєкті документів шаблону вже кілька, —\n`409 ECR-TMPL-0409` (`singleDocumentDuplicates`) з переліком видимих дублікатів.\n✎ P-1129-ACCESS (AC-7): `maxDocumentsPerProject` — ліміт числом (без обох полів — без ліміту); менший за наявну\nкількість документів у проєкті — `409 ECR-TMPL-0409` (`documentLimitBelowExisting`).\n✎ b14 (D-579): `yearEditWindow` — «вікно редагування = рік проєкту + зміщення» (не передано — без змін).",
         "parameters": [
           {
             "in": "path",
@@ -81975,6 +84181,9 @@
       "name": "DocumentPermitHistory"
     },
     {
+      "name": "DocumentPurge"
+    },
+    {
       "name": "Documents"
     },
     {
@@ -82101,6 +84310,9 @@
       "name": "RegistryDefinitionTools"
     },
     {
+      "name": "RegistryDeletion"
+    },
+    {
       "name": "RegistryExternalKeys"
     },
     {
@@ -82114,6 +84326,9 @@
     },
     {
       "name": "RequiredInputs"
+    },
+    {
+      "name": "RowCalculationStatus"
     },
     {
       "name": "RowLocks"

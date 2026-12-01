@@ -80,7 +80,12 @@ public sealed partial class ReportDefinitionTests
         Assert.Equal(ReferenceViews.Count, references.Count);
         foreach (var reference in references)
         {
-            Assert.DoesNotContain("doc.", reference.Groups["body"].Value, StringComparison.Ordinal);
+            // ✎ P-1130-HSE400-PROJ: привʼязка до проєкту (doc.Project*, лише ідентифікатори й код) — не дані документів.
+            var withoutProjectLinks = reference.Groups["body"].Value
+                .Replace("doc.ProjectTemplateVersion", string.Empty, StringComparison.Ordinal)
+                .Replace("doc.ProjectTemplate", string.Empty, StringComparison.Ordinal)
+                .Replace("doc.Project", string.Empty, StringComparison.Ordinal);
+            Assert.DoesNotContain("doc.", withoutProjectLinks, StringComparison.Ordinal);
             Assert.DoesNotContain("calc.", reference.Groups["body"].Value, StringComparison.Ordinal);
         }
 
@@ -95,6 +100,32 @@ public sealed partial class ReportDefinitionTests
         "rpt.v_RegistryEntry", "rpt.v_Unit", "rpt.v_TemplateColumn",
     };
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "ФВ-10.4")]
+    public void Кожна_вʼюха_rpt_має_поле_проєкту()
+    {
+        // ✎ P-1130-HSE400-PROJ (людина 30.11: «представлення в SSRS мають мати поле проект»). Стабільні вʼюхи таблиць
+        // генеруються (`_ProjectId`/`_ProjectCode`), статичні файла — `ProjectId`/`ProjectCode`; нова вʼюха без пари — червона.
+        var sql = File.ReadAllText(Path.Combine(
+            SolutionRoot(), "src", "Ecr.Infrastructure", "Persistence", "Sql", "05-rpt-views.sql"));
+        var all = ViewRegex.Matches(sql).ToList();
+        Assert.NotEmpty(all);
+
+        var missing = all
+            .Where(v => !Regex.IsMatch(v.Groups["body"].Value, @"\bAS\s+ProjectId\b|\bProjectId\b\s*,")
+                        || !Regex.IsMatch(v.Groups["body"].Value, @"\bAS\s+ProjectCode\b|\bProjectCode\b\s*,"))
+            .Select(v => v.Groups[1].Value)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        Assert.Empty(missing);
+
+        // Генератор стабільних вʼюх (динамічний SQL) також віддає пару — інакше 2722 вʼюхи втратили б поле.
+        Assert.Contains("AS _ProjectId", sql, StringComparison.Ordinal);
+        Assert.Contains("AS _ProjectCode", sql, StringComparison.Ordinal);
+    }
+
     private static bool IsReferenceView(Match view) => ReferenceViews.Contains(view.Groups[1].Value);
 
     /// <summary>
@@ -105,6 +136,9 @@ public sealed partial class ReportDefinitionTests
     {
         "rpt.v_Project", "rpt.v_Period", "rpt.v_Document", "rpt.v_MethodologyVersion", "rpt.v_MethodologyOutput",
         "rpt.v_CalculationResult", "rpt.v_CalculationIssue",
+
+        // ✎ R3 F2 (AC-9): «Calculation status» of each row of the current run (calc.CalculationRowStatus).
+        "rpt.v_CalculationRowStatus",
     };
 
     private static bool IsCalculationView(Match view) => CalculationViews.Contains(view.Groups[1].Value);

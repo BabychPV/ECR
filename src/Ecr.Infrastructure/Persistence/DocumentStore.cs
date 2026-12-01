@@ -420,8 +420,18 @@ public sealed class DocumentStore(
                 : WorkflowNoneScope.Empty;
         var noneKeys = noneScope.Keys(db);
 
-        IQueryable<Document> Build(long after, long[]? onlySlices)
-        {
+        // BE-09b: ідентифікатори для фільтра `hasLateEdits` — ОДИН раз на запит, лише серед документів, видимих читачеві.
+        var lateIds = filter.HasLateEdits is null
+            ? []
+            : (await LateEditDocumentsAsync(VisibleDocuments(projectId, 0, filter, allowedProjects), period, filter, ct)
+                .ConfigureAwait(false)).ToArray();
+
+        // b25: видимі рядки складу для фільтра стану — теж один раз на запит (без меж читача — без звернення).
+        var stateSheets = filter.State is not null || filter.PartlySubmitted || filter.NoApproval
+            ? await VisibleSheetsAsync(VisibleDocuments(projectId, 0, filter, allowedProjects), filter, ct).ConfigureAwait(false)
+            : null;
+
+        IQueryable<Document> Build(long after, long[]? onlySlices)        {
             var documents = VisibleDocuments(projectId, after, filter, allowedProjects);
 
             // ✎ B74 P3 (D-576): група версії — зрізи «проєкт × шаблон документа» (SliceKey), а не цілі проєкти: у проєкті
@@ -458,23 +468,22 @@ public sealed class DocumentStore(
             if (byState && period.Value is { } periodKey)
             {
                 documents = WhereState(
-                    documents, filter.State, filter.NoApproval, noneKeys, periodKey,
-                    filter.HiddenSheetDefIds, filter.Participation?.HiddenSheets);
+                    documents, filter.State, filter.NoApproval, noneKeys, periodKey, stateSheets!);
+
             }
             else if (byState && period.Value is null && filter.Year is { } year)
             {
                 // ✎ 2026-11-07 Period clarity: стан за РІК — те саме правило над клітинками «аркуш × розпочатий період».
                 documents = WhereYearState(
-                    documents, filter.State, filter.NoApproval, noneKeys, year,
-                    filter.HiddenSheetDefIds, filter.Participation?.HiddenSheets);
+                    documents, filter.State, filter.NoApproval, noneKeys, year, stateSheets!);
+
             }
 
-            // BE-09b: та сама умова, що дає позначку в рядку (`LateEditDocumentIds`),
+            // BE-09b: та сама умова, що дає позначку в рядку (`LateEditColumns`),
             // застосована ЗАПИТОМ до стелі сторінки — не друге визначення «пізньої
             // правки». Без періоду діє за БУДЬ-ЯКИЙ, як і сама позначка.
             if (filter.HasLateEdits is { } wantLate)
             {
-                var lateIds = LateEditDocumentIds(period, filter);
                 documents = wantLate
                     ? documents.Where(d => lateIds.Contains(d.Id))
                     : documents.Where(d => !lateIds.Contains(d.Id));
@@ -959,6 +968,12 @@ public sealed class DocumentStore(
     /// </summary>
     private IQueryable<Document> VisibleDocuments(int? projectId, long after, DocumentListFilter filter, int[]? allowedProjects)
     {
+        // ✎ P-1129-ACCESS (3a): власні документи читача в проєктах режиму власника — тим самим запитом, одним предикатом;
+        // без них (Legacy) — рівно попередні запити.
+        var owned = OwnedOf(filter);
+        var ownedProjects = owned?.Projects ?? [];
+        var reader = owned?.Reader ?? 0;
+
         IQueryable<Document> documents;
         if (filter.Participation is { } participation && allowedProjects is not null)
         {
@@ -966,20 +981,41 @@ public sealed class DocumentStore(
             // поза проєктами з забороною ролі. Без учасника — рівно попередній запит (гілка нижче).
             var participated = EditAssignmentFactsReader.ParticipatedDocuments(db, participation.UserId, participation.AsOfUtc);
             var denied = participation.DeniedProjectIds.ToArray();
-            documents = db.Documents
-                .AsNoTracking()
-                .Where(d => d.Id > after
-                            && (projectId == null || d.ProjectId == projectId)
-                            && (allowedProjects.Contains(d.ProjectId)
-                                || (!denied.Contains(d.ProjectId) && participated.Contains(d.Id))));
+            documents = owned is null
+                ? db.Documents
+                    .AsNoTracking()
+                    .Where(d => d.Id > after
+                                && (projectId == null || d.ProjectId == projectId)
+                                && (allowedProjects.Contains(d.ProjectId)
+                                    || (!denied.Contains(d.ProjectId) && participated.Contains(d.Id))))
+                : db.Documents
+                    .AsNoTracking()
+                    .Where(d => d.Id > after
+                                && (projectId == null || d.ProjectId == projectId)
+                                && (allowedProjects.Contains(d.ProjectId)
+                                    || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == reader)
+                                    || (!denied.Contains(d.ProjectId) && participated.Contains(d.Id))));
 
             // ✎ D-446: поза проєктами з грантом — лише документи, для яких межі учасника пораховані (закрито за
             // замовчуванням: надання, що з'явилось посеред запиту, видно з наступним запитом, а не без меж).
             if (participation.DocumentIds is { } boundedIds)
             {
                 var bounded = boundedIds.ToArray();
-                documents = documents.Where(d => allowedProjects.Contains(d.ProjectId) || bounded.Contains(d.Id));
+                documents = owned is null
+                    ? documents.Where(d => allowedProjects.Contains(d.ProjectId) || bounded.Contains(d.Id))
+                    : documents.Where(d => allowedProjects.Contains(d.ProjectId) || bounded.Contains(d.Id)
+                                           || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == reader));
             }
+        }
+        else if (owned is not null && allowedProjects is not null)
+        {
+            // ✎ P-1129-ACCESS (3a): «повні» проєкти ∪ власні документи читача в проєктах режиму власника.
+            documents = db.Documents
+                .AsNoTracking()
+                .Where(d => d.Id > after
+                            && (projectId == null || d.ProjectId == projectId)
+                            && (allowedProjects.Contains(d.ProjectId)
+                                || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == reader)));
         }
         else
         {
@@ -992,6 +1028,15 @@ public sealed class DocumentStore(
 
         return documents;
     }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3a): проєкти «лише власні документи» і читач з фільтра; <c>null</c> — Legacy (запит без змін) або
+    /// читача немає (закрито).
+    /// </summary>
+    private static (int[] Projects, int Reader)? OwnedOf(DocumentListFilter filter)
+        => filter.OwnedProjectIds is { Count: > 0 } projects && filter.ReaderUserId is { } reader
+            ? ([.. projects.Order()], reader)
+            : null;
 
     /// <summary>
     /// ✎ D-450: лише документи, де ім'я власника читачеві ВІДДАЄТЬСЯ — дзеркало умови <c>narrowed</c> у
@@ -1011,8 +1056,8 @@ public sealed class DocumentStore(
         // 0 — жодного користувача (Id ≥ 1): без читача виняток не діє.
         var reader = filter.ReaderUserId ?? 0;
 
-        var projectWide = (filter.HiddenTableDefIds ?? []).Select(p => p.ProjectId)
-            .Concat((filter.HiddenColumnDefIds ?? []).Select(p => p.ProjectId))
+        var projectWide = HiddenPairKeys.Of<int>(filter.HiddenTableDefIds)
+            .Concat(HiddenPairKeys.Of<int>(filter.HiddenColumnDefIds))
             .Distinct()
             .Order()
             .ToArray();
@@ -1030,8 +1075,8 @@ public sealed class DocumentStore(
 
         if (filter.Participation is { } participation)
         {
-            var documentWide = (participation.HiddenTables ?? []).Select(p => p.DocumentId)
-                .Concat((participation.HiddenColumns ?? []).Select(p => p.DocumentId))
+            var documentWide = HiddenPairKeys.Of<long>(participation.HiddenTables)
+                .Concat(HiddenPairKeys.Of<long>(participation.HiddenColumns))
                 .Distinct()
                 .Order()
                 .ToArray();
@@ -1543,28 +1588,38 @@ public sealed class DocumentStore(
     /// читаємо — сторож B74).
     /// </remarks>
     public async Task<long?> FindDocumentBlockingSingleTemplateAsync(int projectId, int templateId, CancellationToken ct)
+        => (await FindTemplateLimitBlockAsync(projectId, templateId, ct).ConfigureAwait(false))?.ExistingDocumentIds[0];
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ P-1129-ACCESS (3b, AC-7): ліміт — <c>MaxDocumentsPerProject</c>, а без нього — булеве B151 (<c>= 1</c>; рядки, яких
+    /// міграція чи сід ще не доповнили, поводяться рівно як доти). Той самий <c>HOLDLOCK</c> рядка шаблону, що й у B151
+    /// (гонитва «створення ↔ зміна політики» закрита як і була), і той самий блок рядка проєкту викликача (гонитва двох
+    /// створень). Документи — до <c>ліміт</c> штук (<c>TOP</c>), не повний підрахунок.
+    /// </remarks>
+    public async Task<TemplateLimitBlock?> FindTemplateLimitBlockAsync(int projectId, int templateId, CancellationToken ct)
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
                 "FindDocumentBlockingSingleTemplateAsync викликано поза транзакцією: замок прапорця шаблону звільнився б одразу.");
 
-        var single = await db.Database
-            .SqlQuery<bool>($"""
-                SELECT SingleDocumentPerProject AS Value
+        var limits = await db.Database
+            .SqlQuery<int?>($"""
+                SELECT COALESCE(MaxDocumentsPerProject, CASE WHEN SingleDocumentPerProject = 1 THEN 1 END) AS Value
                 FROM   cfg.Template WITH (HOLDLOCK, ROWLOCK)
                 WHERE  Id = {templateId}
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        if (single.Count == 0 || !single[0])
+        if (limits.Count == 0 || limits[0] is not { } limit)
         {
             return null;
         }
 
         var existing = await db.Database
             .SqlQuery<long>($"""
-                SELECT TOP (1) d.Id AS Value
+                SELECT TOP ({limit}) d.Id AS Value
                 FROM   doc.Document d WITH (READCOMMITTEDLOCK)
                 WHERE  d.ProjectId = {projectId}
                   AND  d.TemplateId = {templateId}
@@ -1573,7 +1628,7 @@ public sealed class DocumentStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return existing.Count == 0 ? null : existing[0];
+        return existing.Count >= limit ? new TemplateLimitBlock(limit, existing) : null;
     }
 
     /// <inheritdoc />
@@ -1961,10 +2016,9 @@ public sealed class DocumentStore(
     /// </remarks>
     private IQueryable<Document> WhereState(
         IQueryable<Document> documents, DocumentStatus? state, bool noApproval, IQueryable<WorkflowNoneKey> noneKeys,
-        int periodKey,
-        IReadOnlyCollection<(int ProjectId, int Id)>? hiddenSheetDefIds,
-        IReadOnlyCollection<(long DocumentId, int SheetDefId)>? hiddenParticipantSheets)
+        int periodKey, IQueryable<Domain.Entities.Documents.DocumentSheet> sheets)
     {
+
         // ✎ B147 (B75): документ, чия версія шаблону за період — без подання й затвердження, має власний стан «без
         // погодження» і в жоден із п'яти станів не входить (те саме правило — смуга `DocumentListSummaryStore`).
         // Ключі — лише цього періоду (`WorkflowNoneScope.ForPeriodAsync`), тож збіг — за проєктом і шаблоном документа.
@@ -1981,21 +2035,7 @@ public sealed class DocumentStore(
         // інакше `state=Rejected` знаходив би документ, відхилений лише схованим аркушем.
         // ⛔ N1-01: схований — ПАРА «проєкт, аркуш»: версія шаблону спільна для кількох проєктів, а `Deny Sheet`
         // може стояти лише в A. Плаский `SheetDefId IN (...)` ховав би цей аркуш і в документах B.
-        var sheets = ApprovalSheetScope.InScope(db);
-        if (hiddenSheetDefIds is { Count: > 0 })
-        {
-            var hiddenRows = HiddenSheetRows(hiddenSheetDefIds);
-            sheets = sheets.Where(s => !hiddenRows.Contains(s.Id));
-        }
-
-        // ✎ D-444 (AN-131): документ-надання учасника має ВЛАСНІ межі — пари «документ, аркуш» (та сама межа, що
-        // `ParticipantSummaryScope.HiddenSheets` смуги). Для документа проєкту з роллю вони не ширші за межі проєкту.
-        if (hiddenParticipantSheets is { Count: > 0 })
-        {
-            var participantRows = HiddenParticipantSheetRows(hiddenParticipantSheets);
-            sheets = sheets.Where(s => !participantRows.Contains(s.Id));
-        }
-
+        // ✎ D-444 (AN-131): документ-надання учасника має ВЛАСНІ межі — пари «документ, аркуш» (VisibleSheetsAsync).
         var states = db.ApprovalStates.Where(a => a.PeriodKey == periodKey);
 
         Expression<Func<Document, bool>> rejected = d => sheets.Any(s => s.DocumentId == d.Id
@@ -2025,27 +2065,49 @@ public sealed class DocumentStore(
         };
     }
 
-    /// <summary>Рядки складу, видимі читачеві: та сама межа, що в <see cref="WhereState"/> і смузі (S18, N1-01, D-444).</summary>
-    private IQueryable<Domain.Entities.Documents.DocumentSheet> VisibleSheets(
-        IReadOnlyCollection<(int ProjectId, int Id)>? hiddenSheetDefIds,
-        IReadOnlyCollection<(long DocumentId, int SheetDefId)>? hiddenParticipantSheets)
+    /// <summary>
+    /// Рядки складу ДОКУМЕНТІВ <paramref name="documents"/>, видимі читачеві: та сама межа, що в смузі (S18, N1-01, D-444).
+    /// Діє лише для цих документів. Без меж — без звернення до бази.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ b25: схованість рахується раз над рядками складу в пам'яті, і в запит іде КОРОТШИЙ перелік id (видимі чи сховані).
+    /// Доти пари (у виконавця — всі аркуші всіх версій на кожен документ) розбирались <c>OPENJSON</c> у корельованих
+    /// підзапитах: перелік за рік із 50 документами-наданнями — 50 с.
+    /// </remarks>
+    private async Task<IQueryable<Domain.Entities.Documents.DocumentSheet>> VisibleSheetsAsync(
+        IQueryable<Document> documents, DocumentListFilter filter, CancellationToken ct)
     {
         var sheets = ApprovalSheetScope.InScope(db);
-        if (hiddenSheetDefIds is { Count: > 0 })
+        var bounds = ReaderBounds.Of(new DocumentListFilter(
+            null, null, HiddenSheetDefIds: filter.HiddenSheetDefIds,
+            Participation: filter.Participation is { } own ? own with { HiddenTables = null, HiddenColumns = null } : null));
+        if (bounds is null)
         {
-            var hiddenRows = HiddenSheetRows(hiddenSheetDefIds);
-            sheets = sheets.Where(s => !hiddenRows.Contains(s.Id));
+            return sheets;
         }
 
-        if (hiddenParticipantSheets is { Count: > 0 })
+        var rows = await (
+                from s in sheets
+                join d in documents on s.DocumentId equals d.Id
+                select new { s.Id, s.DocumentId, d.ProjectId, s.SheetDefId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var visible = new List<long>();
+        var hidden = new List<long>();
+        foreach (var row in rows)
         {
-            var participantRows = HiddenParticipantSheetRows(hiddenParticipantSheets);
-            sheets = sheets.Where(s => !participantRows.Contains(s.Id));
+            (bounds.HidesSheet(row.DocumentId, row.ProjectId, row.SheetDefId) ? hidden : visible).Add(row.Id);
         }
 
-        return sheets;
+        if (hidden.Count <= visible.Count)
+        {
+            var hiddenIds = hidden.ToArray();
+            return sheets.Where(s => !hiddenIds.Contains(s.Id));
+        }
+
+        var visibleIds = visible.ToArray();
+        return sheets.Where(s => visibleIds.Contains(s.Id));
     }
-
     /// <summary>
     /// ✎ g2 (макет 08.11): документи проєктів, що мають хоч один період у році <paramref name="year"/> — межа переліку
     /// за рік (той самий предикат, що в <c>DocumentListSummaryStore.SummarizeYearAsync</c>).
@@ -2096,10 +2158,9 @@ public sealed class DocumentStore(
     /// </remarks>
     private IQueryable<Document> WhereYearState(
         IQueryable<Document> documents, DocumentStatus? state, bool noApproval, IQueryable<WorkflowNoneKey> noneKeys, int year,
-        IReadOnlyCollection<(int ProjectId, int Id)>? hiddenSheetDefIds,
-        IReadOnlyCollection<(long DocumentId, int SheetDefId)>? hiddenParticipantSheets)
+        IQueryable<Domain.Entities.Documents.DocumentSheet> sheets)
     {
-        var sheets = VisibleSheets(hiddenSheetDefIds, hiddenParticipantSheets);
+
         var from = year * 100;
         var to = (year + 1) * 100;
         var started = db.Periods.Where(p => p.PeriodKeyValue > from && p.PeriodKeyValue < to && p.State != PeriodState.Scheduled);
@@ -2175,7 +2236,7 @@ public sealed class DocumentStore(
             return new Dictionary<long, IReadOnlyList<DocumentPeriodState>>();
         }
 
-        var sheets = VisibleSheets(filter.HiddenSheetDefIds, filter.Participation?.HiddenSheets);
+        var sheets = await VisibleSheetsAsync(db.Documents.Where(d => documentIds.Contains(d.Id)), filter, ct).ConfigureAwait(false);
         var from = year * 100;
         var to = (year + 1) * 100;
         var states = db.ApprovalStates.Where(a => a.PeriodKey > from && a.PeriodKey < to);
@@ -2320,10 +2381,6 @@ public sealed class DocumentStore(
     private static string PairsJson(IReadOnlyCollection<(int ProjectId, int Id)>? pairs)
         => JsonSerializer.Serialize((pairs ?? []).Select(x => new { p = x.ProjectId, i = x.Id }));
 
-    /// <summary>✎ D-446: пари «документ, Id» як JSON-масив <c>[{"d":1,"i":2}]</c> для <c>OPENJSON</c>; <c>null</c> — порожній.</summary>
-    private static string DocumentPairsJson(IReadOnlyCollection<(long DocumentId, int Id)>? pairs)
-        => JsonSerializer.Serialize((pairs ?? []).Select(x => new { d = x.DocumentId, i = x.Id }));
-
     private static Expression<Func<T, bool>> Not<T>(Expression<Func<T, bool>> predicate)
         => Expression.Lambda<Func<T, bool>>(Expression.Not(predicate.Body), predicate.Parameters);
 
@@ -2356,40 +2413,21 @@ public sealed class DocumentStore(
                 """);
     }
 
-    /// <summary>Документи з хоч однією пізньою правкою (<c>D-70</c>) — не обмежено сторінкою.</summary>
+    /// <summary>РІЗНІ пари «документ, колонка» з хоч однією пізньою правкою (<c>D-70</c>) — не обмежено сторінкою.</summary>
     /// <remarks>
     /// ⚠ Сирий SQL: <c>aud.CellChange</c> навмисно поза моделлю EF (незмінний журнал).
-    /// Пошук іде індексом <c>IX_CellChange_Cell</c> (провідна колонка — <c>DocumentId</c>).
     /// Без періоду — пізня правка за будь-який період.
     ///
     /// ⛔ ЄДИНЕ місце, де живе предикат «пізня правка» (<c>BE-09b</c>): і
     /// позначка в рядку (<see cref="LateEditsBatchAsync"/>), і фільтр
     /// <c>hasLateEdits</c> у <see cref="ListAsync"/> компонують САМЕ цей
-    /// запит — другого визначення немає. Результат лишається
-    /// <c>IQueryable</c>, а не матеріалізується тут: виклик з фільтра
-    /// компонується в один запит із <c>documents</c> (підзапит <c>IN</c>),
-    /// виклик з позначки — звужується до сторінки нижче.
+    /// запит — другого визначення немає.
+    /// ⛔ b25 (репетиція, doc 96: 61 608 пізніх правок у 1 226 колонках): DISTINCT — ПЕРШИМ, а межі читача — лише над
+    /// різними парами. Доти схованість (три пошуки й шість розборів <c>OPENJSON</c>) рахувалась на КОЖЕН рядок журналу:
+    /// ~1 с навіть без меж, 60 с і 503 — для виконавця передачі, де схована майже вся структура.
     /// </remarks>
-    private IQueryable<long> LateEditDocumentIds(PeriodKeyFilter period, DocumentListFilter hidden = default)
+    private IQueryable<LateEditColumn> LateEditColumns(PeriodKeyFilter period)
     {
-        // ⛔ R-7: пізня правка колонки, схованої від читача (аркуш/таблиця/колонка), не дає позначки —
-        // інакше вона розкриває, що у схованому аркуші щось правили після прогону. Ідентифікатори йдуть
-        // JSON-масивом (`OPENJSON`), бо перелік змінної довжини в сирий SQL параметрами не розгорнути.
-        // ⛔ N1-01: це ПАРИ «проєкт, Id» (`h.p = dd.ProjectId`): версія шаблону спільна для кількох проєктів,
-        // а схований аркуш/таблиця/колонка — лише в тому проєкті, де стоїть заборона чи звуження.
-        // ✎ D-446: документ-надання учасника має ВЛАСНІ межі — пари «документ, Id» (`h.d = c.DocumentId`), ті самі, що
-        // фільтр стану (D-444) і картка (R-7). Це ТОЙ САМИЙ предикат, доповнений ще трьома парами, а не друге визначення.
-        var participation = hidden.Participation;
-        object[] args =
-        [
-            PairsJson(hidden.HiddenColumnDefIds),
-            PairsJson(hidden.HiddenTableDefIds),
-            PairsJson(hidden.HiddenSheetDefIds),
-            DocumentPairsJson(participation?.HiddenColumns),
-            DocumentPairsJson(participation?.HiddenTables),
-            DocumentPairsJson(participation?.HiddenSheets),
-        ];
-
         // ⚠ P1-05 (AN-109): два тексти запиту замість «catch-all» `(@any = 1 OR c.PeriodKey = @p)`. Один кешований
         // план мусив годитися для обох значень `@any`, тож `PeriodKey` у ньому був лише залишковим фільтром, а
         // позначка за період ділила план із позначкою «за будь-який період». Тепер запит за період несе
@@ -2397,45 +2435,157 @@ public sealed class DocumentStore(
         // ⛔ Межі `ChangedAt` тут НЕМАЄ свідомо: з даних її не вивести без втрат. Правка періоду можлива задовго
         // до його початку (`OpenOffsetDays` може бути від'ємним, правка «поза вікном» за Warn-політикою, D-239),
         // а пізньою вона стає і в стані Open — після Reopen аркуша (D-70 б). Будь-яка вигадана межа мовчки
-        // знімала б позначку. Справжнє прискорення — фільтрований індекс `WHERE IsLateEdit = 1` (зміна схеми,
-        // хвіст P1-05), а не межа в запиті.
+        // знімала б позначку.
+        object[] args = [];
         var periodPredicate = string.Empty;
         if (period.Value is { } periodKey)
         {
-            periodPredicate = "AND c.PeriodKey = {6}";
-            args = [.. args, periodKey];
+            periodPredicate = "AND c.PeriodKey = {0}";
+            args = [periodKey];
         }
 
         var sql = System.Runtime.CompilerServices.FormattableStringFactory.Create(
             $$"""
-            SELECT DISTINCT c.DocumentId AS Value
+            SELECT DISTINCT c.DocumentId, c.ColumnDefId
               FROM aud.CellChange AS c
              WHERE c.IsLateEdit = 1
                {{periodPredicate}}
-               AND NOT EXISTS (
-                   SELECT 1
-                     FROM cfg.ColumnDef AS cd
-                     JOIN cfg.TableDef AS td ON td.Id = cd.TableDefId
-                     JOIN doc.Document AS dd ON dd.Id = c.DocumentId
-                    WHERE cd.Id = c.ColumnDefId
-                      AND (EXISTS (SELECT 1 FROM OPENJSON({0}) WITH (p int '$.p', i int '$.i') AS h
-                                    WHERE h.p = dd.ProjectId AND h.i = cd.Id)
-                           OR EXISTS (SELECT 1 FROM OPENJSON({1}) WITH (p int '$.p', i int '$.i') AS h
-                                       WHERE h.p = dd.ProjectId AND h.i = td.Id)
-                           OR EXISTS (SELECT 1 FROM OPENJSON({2}) WITH (p int '$.p', i int '$.i') AS h
-                                       WHERE h.p = dd.ProjectId AND h.i = td.SheetDefId)
-                           OR EXISTS (SELECT 1 FROM OPENJSON({3}) WITH (d bigint '$.d', i int '$.i') AS h
-                                       WHERE h.d = c.DocumentId AND h.i = cd.Id)
-                           OR EXISTS (SELECT 1 FROM OPENJSON({4}) WITH (d bigint '$.d', i int '$.i') AS h
-                                       WHERE h.d = c.DocumentId AND h.i = td.Id)
-                           OR EXISTS (SELECT 1 FROM OPENJSON({5}) WITH (d bigint '$.d', i int '$.i') AS h
-                                       WHERE h.d = c.DocumentId AND h.i = td.SheetDefId)))
             """,
             args);
 
-        return db.Database.SqlQuery<long>(sql);
+        return db.Database.SqlQuery<LateEditColumn>(sql);
     }
 
+    /// <summary>Документи з хоч однією пізньою правкою, ВИДИМОЮ читачеві, серед <paramref name="documents"/>.</summary>
+    /// <param name="documents">Документи, про які питають.</param>
+    /// <param name="period">Період; без нього — будь-який.</param>
+    /// <param name="hidden">Що схована від читача; пари «проєкт, Id» / «документ, Id».</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>
+    /// ⛔ R-7: пізня правка колонки, схованої від читача (аркуш/таблиця/колонка), не дає позначки — інакше вона розкриває,
+    /// що у схованому аркуші щось правили після прогону.
+    /// ⛔ N1-01: це ПАРИ «проєкт, Id»: версія шаблону спільна для кількох проєктів, а схований аркуш/таблиця/колонка — лише
+    /// в тому проєкті, де стоїть заборона чи звуження.
+    /// ✎ D-446: документ-надання учасника має ВЛАСНІ межі — пари «документ, Id», ті самі, що фільтр стану (D-444) і картка (R-7).
+    /// Колонка чи документ, яких уже немає в схемі, — не сховані (як доти).
+    /// ⚠ b25: пари не їдуть у SQL (схованого учаснику — десятки тисяч колонок на документ): база віддає лише РІЗНІ колонки
+    /// з пізніми правками, а рішення — пошуком у множині. Кількість запитів стала.
+    /// </remarks>
+    private async Task<HashSet<long>> LateEditDocumentsAsync(
+        IQueryable<Document> documents, PeriodKeyFilter period, DocumentListFilter hidden, CancellationToken ct)
+    {
+        var late = LateEditColumns(period);
+        var bounds = ReaderBounds.Of(hidden);
+        if (bounds is null)
+        {
+            return [.. await documents
+                .Where(d => late.Any(l => l.DocumentId == d.Id))
+                .Select(d => d.Id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false)];
+        }
+
+        var rows = await (
+                from l in late
+                join d in documents on l.DocumentId equals d.Id
+                join c in db.ColumnDefs.AsNoTracking().IgnoreQueryFilters() on l.ColumnDefId equals c.Id into columns
+                from c in columns.DefaultIfEmpty()
+                join t in db.TableDefs.AsNoTracking().IgnoreQueryFilters() on c.TableDefId equals t.Id into tables
+                from t in tables.DefaultIfEmpty()
+                select new
+                {
+                    l.DocumentId,
+                    d.ProjectId,
+                    ColumnDefId = (int?)c.Id,
+                    TableDefId = (int?)t.Id,
+                    SheetDefId = (int?)t.SheetDefId,
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var result = new HashSet<long>();
+        foreach (var row in rows)
+        {
+            if (!result.Contains(row.DocumentId)
+                && (row.ColumnDefId is not { } column || row.TableDefId is not { } table || row.SheetDefId is not { } sheet
+                    || !bounds.Hides(row.DocumentId, row.ProjectId, sheet, table, column)))
+            {
+                result.Add(row.DocumentId);
+            }
+        }
+
+        return result;
+    }
+
+    private sealed record LateEditColumn(long DocumentId, int ColumnDefId);
+
+    /// <summary>Межі читача (сховані пари) — множинами: рішення за аркуш чи колонку — сталі пошуки.</summary>
+    private sealed class ReaderBounds
+    {
+        private readonly Dictionary<int, HashSet<int>[]> _byProject = [];
+        private readonly Dictionary<long, HashSet<int>[]> _byDocument = [];
+
+        /// <summary>Межі фільтра; <c>null</c> — нічого не схованo.</summary>
+        public static ReaderBounds? Of(DocumentListFilter hidden)
+        {
+            var bounds = new ReaderBounds();
+            Add(bounds._byProject, 0, hidden.HiddenSheetDefIds);
+            Add(bounds._byProject, 1, hidden.HiddenTableDefIds);
+            Add(bounds._byProject, 2, hidden.HiddenColumnDefIds);
+            Add(bounds._byDocument, 0, hidden.Participation?.HiddenSheets);
+            Add(bounds._byDocument, 1, hidden.Participation?.HiddenTables);
+            Add(bounds._byDocument, 2, hidden.Participation?.HiddenColumns);
+            return bounds._byProject.Count == 0 && bounds._byDocument.Count == 0 ? null : bounds;
+        }
+
+        public bool Hides(long documentId, int projectId, int sheet, int table, int column)
+            => Hides(_byProject.GetValueOrDefault(projectId), sheet, table, column)
+               || Hides(_byDocument.GetValueOrDefault(documentId), sheet, table, column);
+
+        public bool HidesSheet(long documentId, int projectId, int sheet)
+            => _byProject.GetValueOrDefault(projectId)?[0].Contains(sheet) == true
+               || _byDocument.GetValueOrDefault(documentId)?[0].Contains(sheet) == true;
+
+        private static bool Hides(HashSet<int>[]? sets, int sheet, int table, int column)
+            => sets is not null && (sets[0].Contains(sheet) || sets[1].Contains(table) || sets[2].Contains(column));
+
+        private static void Add<TKey>(Dictionary<TKey, HashSet<int>[]> sets, int kind, IReadOnlyCollection<(TKey Key, int Id)>? pairs)
+            where TKey : notnull
+        {
+            // ⚠ Однаковий перелік Id кількох документів (учасник з тим самим зрізом) — ОДНА множина, а не копія на документ.
+            if (pairs is HiddenPairCollection<TKey> grouped)
+            {
+                var shared = new Dictionary<IReadOnlyList<int>, HashSet<int>>(ReferenceEqualityComparer.Instance);
+                foreach (var (key, ids) in grouped.Groups)
+                {
+                    if (!shared.TryGetValue(ids, out var set))
+                    {
+                        shared[ids] = set = [.. ids];
+                    }
+
+                    For(sets, key)[kind] = set;
+                }
+
+                return;
+            }
+
+            foreach (var (key, id) in pairs ?? [])
+            {
+                For(sets, key)[kind].Add(id);
+            }
+        }
+
+        private static HashSet<int>[] For<TKey>(Dictionary<TKey, HashSet<int>[]> sets, TKey key)
+            where TKey : notnull
+        {
+            if (!sets.TryGetValue(key, out var found))
+            {
+                sets[key] = found = [[], [], []];
+            }
+
+            return found;
+        }
+    }
     /// <inheritdoc />
     public async Task<bool> HasVisibleLateEditsAsync(
         long documentId, PeriodKeyFilter period, DocumentListFilter hidden, CancellationToken ct)
@@ -2445,29 +2595,22 @@ public sealed class DocumentStore(
     }
 
     /// <summary>Документи сторінки з хоч однією пізньою правкою — одним запитом.</summary>
-    private async Task<HashSet<long>> LateEditsBatchAsync(
+    private Task<HashSet<long>> LateEditsBatchAsync(
         IReadOnlyList<long> documentIds, PeriodKeyFilter period, CancellationToken ct,
         DocumentListFilter hidden = default)
     {
         if (documentIds.Count == 0)
         {
-            return [];
+            return Task.FromResult<HashSet<long>>([]);
         }
 
         // Масив, а не `IReadOnlyList`: та сама причина, що й `allowedProjects`
         // вище — `Contains` над масивом EF перекладає в параметризований `IN`.
         var ids = documentIds.ToArray();
 
-        var late = await LateEditDocumentIds(period, hidden)
-            .Where(id => ids.Contains(id))
-            .OrderBy(id => id)
-            .Take(documentIds.Count)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        return [.. late];
+        return LateEditDocumentsAsync(
+            db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), period, hidden, ct);
     }
-
     /// <summary>
     /// Документи сторінки із застарілими результатами (значення - відколи) - одним запитом;
     /// <c>null</c> - ні періоду, ні року немає, застарілість не визначена. ✎ g4: за роком (<paramref name="yearKeys"/>) —

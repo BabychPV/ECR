@@ -78,6 +78,12 @@ export interface GraphView {
   readonly truncated: boolean;
 }
 
+/**
+ * ✎ hse400-direct-ref P2: «довідник» споживача, що читає документ-джерело напряму, — довідника немає, є функція `DOCVALUE`
+ * (те саме написання, що `SourceDocumentForms.Name` сервера).
+ */
+export const DIRECT_REFERENCE = 'DOCVALUE';
+
 const byCode = (a: { readonly code: string }, b: { readonly code: string }): number =>
   a.code.localeCompare(b.code, 'en', { sensitivity: 'base' });
 
@@ -89,12 +95,20 @@ const byCode = (a: { readonly code: string }, b: { readonly code: string }): num
 function methodologiesInto(
   graph: DependencyGraph,
   methodologyCodes: ReadonlyMap<number, string>,
-  registryId: number,
+  link: TemplateLink,
   consumerId: number,
 ): MethodologyVia[] {
   const direct = new Map<number, string[]>();
   for (const edge of graph.edges) {
-    if (edge.kind === 'methodology' && edge.fromKind === 'registry' && edge.fromId === registryId) {
+    // ✎ hse400-direct-ref P2: методологія читає довідник зв'язки або документ шаблону-джерела напряму (`DOCVALUE`).
+    const readsRegistry =
+      edge.kind === 'methodology' && edge.fromKind === 'registry' && edge.fromId === link.registryDefId;
+    const readsDocument =
+      edge.kind === 'documentReference' &&
+      edge.fromKind === 'template' &&
+      edge.fromId === link.sourceTemplateId &&
+      edge.toKind === 'methodology';
+    if (readsRegistry || readsDocument) {
       direct.set(
         edge.toId,
         edge.evidence.map((e) => e.detail).filter((d): d is string => typeof d === 'string' && d.length > 0),
@@ -170,24 +184,29 @@ export function buildGraphView(graph: DependencyGraph): GraphView {
           const reads = graph.templateDependencies
             .filter((d) => d.consumerTemplateId === id)
             .map((link): ReadLink => {
-              const formulaEdge = graph.edges.find(
+              // ✎ hse400-direct-ref P2: докази формул — читання довідника зв'язки і пряме читання документа (`DOCVALUE`).
+              const formulaEdges = graph.edges.filter(
                 (e) =>
-                  e.kind === 'templateFormula' &&
-                  e.fromKind === 'registry' &&
-                  e.fromId === link.registryDefId &&
                   e.toKind === 'template' &&
-                  e.toId === id,
+                  e.toId === id &&
+                  ((e.kind === 'templateFormula' &&
+                    e.fromKind === 'registry' &&
+                    link.registryDefId != null &&
+                    e.fromId === link.registryDefId) ||
+                    (e.kind === 'documentReference' && e.fromKind === 'template' && e.fromId === link.sourceTemplateId)),
               );
+              const registryId = link.registryDefId;
 
               return {
                 link,
                 sourceCode: codeOf(link.sourceTemplateId),
-                registryCode: registries.get(link.registryDefId) ?? `#${String(link.registryDefId)}`,
-                formulaEvidence: formulaEdge?.evidence ?? [],
-                formulaTotal: formulaEdge?.evidenceTotal ?? 0,
-                methodologies: link.viaMethodology
-                  ? methodologiesInto(graph, methodologies, link.registryDefId, id)
-                  : [],
+                registryCode:
+                  registryId == null
+                    ? DIRECT_REFERENCE
+                    : (registries.get(registryId) ?? `#${String(registryId)}`),
+                formulaEvidence: formulaEdges.flatMap((e) => e.evidence),
+                formulaTotal: formulaEdges.reduce((n, e) => n + e.evidenceTotal, 0),
+                methodologies: link.viaMethodology ? methodologiesInto(graph, methodologies, link, id) : [],
               };
             })
             .sort((a, b) => a.sourceCode.localeCompare(b.sourceCode, 'en', { sensitivity: 'base' }));

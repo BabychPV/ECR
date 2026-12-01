@@ -1418,7 +1418,9 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
 
         Assert.True(create.StatusCode == HttpStatusCode.Created, $"проєкт: {create.StatusCode}: {app.ErrorsText}");
 
-        return (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("projectId").GetInt32();
+        var projectId = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("projectId").GetInt32();
+        await Provisioning.UseLegacyAccessAsync(app, projectId);
+        return projectId;
     }
 
     /// <summary>Заводить методологію-контейнер (`W6`, крок 1).</summary>

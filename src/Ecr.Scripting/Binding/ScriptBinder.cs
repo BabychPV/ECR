@@ -56,6 +56,12 @@ internal sealed class ScriptBinder
     private readonly List<string> matchColumns = [];
     private readonly List<RegistryEntryRef> registryEntries = [];
     private readonly List<string> registryCodes = [];
+
+    /// <summary>✎ hse400-direct-ref P1: шаблони-джерела з літералів першого аргументу <c>DOCVALUE</c>.</summary>
+    private readonly List<string> sourceTemplates = [];
+
+    /// <summary>✎ hse400-direct-ref P2 (AC-14): усі виклики <c>DOCVALUE</c> (опущені у вирази) — для перевірки публікації.</summary>
+    private readonly List<AstNode> sourceCalls = [];
     private readonly List<UnitUse> units = [];
     private readonly List<MemberInfo> members = [];
     private readonly List<AggregateInfo> aggregates = [];
@@ -334,6 +340,8 @@ internal sealed class ScriptBinder
             ReadTables = readTables,
             TableColumns = tableColumnMap,
             Aggregates = aggregates,
+            SourceTemplates = sourceTemplates,
+            SourceCalls = sourceCalls,
         };
     }
 
@@ -1353,6 +1361,21 @@ internal sealed class ScriptBinder
         else if (name == "CURRENT_SUBSTANCE")
         {
             needsRegistries = true;
+        }
+        else if (name == SourceDocumentForms.Name)
+        {
+            // ✎ hse400-direct-ref P1: модуль скрипта готує значення документа-джерела свого проєкту лише для цих шаблонів.
+            if (call.Args.Count > 0
+                && call.Args[0] is StringExpr source
+                && !sourceTemplates.Contains(source.Value, StringComparer.OrdinalIgnoreCase))
+            {
+                sourceTemplates.Add(source.Value);
+            }
+
+            // ✎ hse400-direct-ref P2 (AC-14): виклик — для перевірки шаблону/таблиці/рядка при публікації.
+            var sourceCall = At(new FunctionNode(name, args), call.Span);
+            sourceCalls.Add(sourceCall);
+            return sourceCall;
         }
 
         return At(new FunctionNode(name, args), call.Span);

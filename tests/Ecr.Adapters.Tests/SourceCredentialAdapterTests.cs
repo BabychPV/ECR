@@ -137,7 +137,7 @@ public sealed class SourceCredentialAdapterTests
             StoreWith(UserPasswordSource(ExternalTransport.Sql, "Server=169.254.169.254;Connect Timeout=1", rejected: false)),
             Substitute.For<ISecretProvider>(), credentials: resolver);
 
-        var piError = await Assert.ThrowsAsync<BusinessRuleException>(() => pi.DiscoverAsync(1, CancellationToken.None));
+        var piError = await Assert.ThrowsAsync<SourceNotConfiguredException>(() => pi.DiscoverAsync(1, CancellationToken.None));
         var sqlError = await Assert.ThrowsAsync<SourceNotConfiguredException>(() => sql.CheckConnectionAsync(1, CancellationToken.None));
 
         Assert.Equal("err.ECR-INT-0503.endpointForbidden", piError.Details!["messageKey"]);

@@ -625,7 +625,7 @@ try {
     } | Out-Null
 
     Step 'роль адміністратора'
-    Call POST '/api/v1/roles' @{
+    $e2eAdminRole = @{
         code            = 'E2EAdmin'
         nameL10n        = @{ en = 'E2E administrator' }
         permissionCodes = @(
@@ -651,10 +651,15 @@ try {
             'Document.OverrideFormula',
             # ✎ B75: блокування рядків — e2e UI-lane (заблокувати, зняти чуже блокування). Лише тестова роль.
             'Document.RowLock',
+            # ✎ P-1129-ACCESS: режим власника — e2e-admin бачить і погоджує всі документи проєкту з режимом власника
+            # (у Legacy-проєкті права нічого не змінюють). Лише тестова роль стенда.
+            'Document.ViewAll', 'Document.ApproveAny',
             # ✎ D-NEW: сторінка «Склад газу» — e2e UI-lane (потік, версії, видалення). Лише тестова роль стенда.
             'GasComposition.View', 'GasComposition.Edit',
             # ✎ 25.11: видалення проєкту з даними — e2e projectPurge.spec (проєкт-жертва створюється тестом). Лише тестова роль.
             'Project.DeleteWithData',
+            # ✎ 29.11: архів і видалення довідника — e2e registryDelete.spec (довідник-жертва створюється тестом). Лише тестова роль.
+            'Registry.Delete',
             'Project.Manage', 'Period.Configure', 'Period.Reopen',
             # ✎ P44: `Calculation.EditFormula` — `resizableModal.spec` заводить методологію з чернеткою й відкриває
             # вікно формули. Лише тестова роль стенда; ролі продукту не змінюються.
@@ -673,6 +678,16 @@ try {
             # ✎ 24.11: `System.RunJob` — `consistencyChecks.spec` запускає перевірку узгодженості кнопкою «Run check now»
             # (без права кнопки немає). Лише тестова роль стенда; ролі продукту не змінюються.
             'System.ManageNotifications', 'System.RunJob')
+    }
+    Call POST '/api/v1/roles' $e2eAdminRole | Out-Null
+
+    # ⛔ AC-44/45: Document.AdministerAll обходить закриті періоди й заборони, тож НЕ в E2EAdmin (спеки перевіряють відмови) —
+    # лише в окремій ролі E2EDocAdmin: усе, що E2EAdmin, плюс це право. Її носій e2e-docadmin — лише у ownerScopedAccess.spec.
+    Step 'роль адміністратора документів'
+    Call POST '/api/v1/roles' @{
+        code            = 'E2EDocAdmin'
+        nameL10n        = @{ en = 'E2E document administrator' }
+        permissionCodes = @($e2eAdminRole.permissionCodes + 'Document.AdministerAll')
     } | Out-Null
 
     $roles = Call GET '/api/v1/roles'
@@ -691,6 +706,12 @@ try {
         userName = 'e2e-admin'; provider = 'Local'; sid = $null
         displayName = 'E2E administrator'; initialPassword = 'E2E-Adm1n-2026!'
         roleCodes = @('E2EAdmin')
+    } | Out-Null
+
+    Call POST '/api/v1/users' @{
+        userName = 'e2e-docadmin'; provider = 'Local'; sid = $null
+        displayName = 'E2E document administrator'; initialPassword = 'E2E-D0cAdm1n-2026!'
+        roleCodes = @('E2EDocAdmin')
     } | Out-Null
 
     # ⚠ D-440 (BRIEF-1021 П.4): правило чотирьох очей скасоване — `e2e-admin`
@@ -721,6 +742,7 @@ try {
     foreach ($account in @(
             @{ user = 'e2e-operator'; issued = 'E2E-Oper8tor-2026!'; work = 'E2E-Oper8tor-Work-2026!' },
             @{ user = 'e2e-admin'; issued = 'E2E-Adm1n-2026!'; work = 'E2E-Adm1n-Work-2026!' },
+            @{ user = 'e2e-docadmin'; issued = 'E2E-D0cAdm1n-2026!'; work = 'E2E-D0cAdm1n-Work-2026!' },
             @{ user = 'e2e-reviewer'; issued = 'E2E-Rev1ewer-2026!'; work = 'E2E-Rev1ewer-Work-2026!' })) {
 
         $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession

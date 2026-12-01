@@ -128,6 +128,24 @@ public sealed class Project : Entity<int>
     /// <summary>Прапорець виконання архівації: читання має брати джерело за станом, не за датою.</summary>
     public bool IsArchiving { get; private set; }
 
+    /// <summary>✎ P-1129-ACCESS: режим доступу до документів проєкту; типово <see cref="DocumentAccessMode.Legacy"/>.</summary>
+    public DocumentAccessMode DocumentAccessMode { get; private set; }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS: перемикає режим доступу до документів. Перевірки «чи можна зараз» (подані аркуші, заповнені
+    /// передачі, передачі від не-власника — 409 <c>accessModeBusy</c>) робить обробник перемикання (порція 4).
+    /// </summary>
+    /// <param name="mode">Новий режим.</param>
+    public void ChangeDocumentAccessMode(DocumentAccessMode mode)
+    {
+        if (!Enum.IsDefined(mode))
+        {
+            throw new ArgumentOutOfRangeException(nameof(mode), mode, "Невідомий режим доступу до документів.");
+        }
+
+        DocumentAccessMode = mode;
+    }
+
     public DateTime? ClosedAt { get; private set; }
     public int? ClosedByUserId { get; private set; }
 

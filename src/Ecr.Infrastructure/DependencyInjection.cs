@@ -175,9 +175,13 @@ public static class DependencyInjection
         services.AddScoped<IAuditReader, AuditReader>();
         services.AddScoped<IConsistencyIssueReader, ConsistencyIssueReader>();
         services.AddScoped<IDocumentStore, DocumentStore>();
+        services.AddScoped<IDocumentAccessModeStore, DocumentAccessModeStore>(); // P-1129-ACCESS (порція 4)
         services.AddScoped<IProjectTemplateStore, ProjectTemplateStore>();   // B74 P3 (D-576)
         services.AddScoped<IDocumentDeletionStore, DocumentDeletionStore>();
         services.AddScoped<IProjectPurgeStore, ProjectPurgeStore>(); // ✎ 25.11: видалення проєкту з даними
+        services.AddScoped<IRegistryDeletionStore, RegistryDeletionStore>(); // ✎ 29.11: архів і видалення довідника
+        services.AddScoped<IRegistryBindingLock, RegistryBindingLock>(); // ✎ 29.11: прив'язка Lookup проти видалення довідника
+        services.AddScoped<IDocumentPurgeStore, DocumentPurgeStore>(); // ✎ 29.11: видалення документа з даними
         services.AddScoped<IDocumentSheetCopyStore, DocumentSheetCopyStore>();
         services.AddScoped<IDocumentKeyStore, DocumentKeyStore>();
         services.AddScoped<IEditAssignmentStore, EditAssignmentStore>();
@@ -214,7 +218,9 @@ public static class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
             sp.GetRequiredService<IFormulaEngine>(),
             sp.GetRequiredService<IMethodologyRegistryEdges>(),
-            sp.GetRequiredService<CacheLifetimes>())); // B179 L1
+            sp.GetRequiredService<CacheLifetimes>(),
+            sp.GetRequiredService<DocumentDependencies.FormulaMentionCache>())); // B179 L1
+        services.AddSingleton<DocumentDependencies.FormulaMentionCache>(); // b25: формули незмінних версій, що згадують DOCVALUE / довідник складу
         services.AddSingleton(new Application.Registries.Nae.NaeTreeSettings(
             configuration["AirLimits:NaeRegistryCode"] is { Length: > 0 } naeTree ? naeTree : Application.Registries.Nae.NaeTreeSettings.Default.RegistryCode,
             configuration["NaeTree:RegionSourceRegistryCode"] is { Length: > 0 } regions ? regions : Application.Registries.Nae.NaeTreeSettings.Default.RegionSourceRegistryCode));
@@ -241,6 +247,7 @@ public static class DependencyInjection
         // CALC-RESULTS: огляд року читає той самий екземпляр сховища (правило актуального прогону — одне).
         services.AddScoped<ICalculationYearReader>(sp => (CalculationResultStore)sp.GetRequiredService<ICalculationResultStore>());
         services.AddScoped<ICalculationIssueStore, CalculationIssueStore>();
+        services.AddScoped<ICalculationRowStatusStore, CalculationRowStatusStore>();
         services.AddScoped<ICalculationTraceReader, CalculationTraceReader>(); // ✎ D-565: кроки рядка й факт прогону
         services.AddScoped<IFormulaErrorStore, FormulaErrorStore>(); // ✎ C-1: стан помилок формул
         services.AddScoped<ICalculationBindingStore, CalculationBindingStore>();
@@ -340,6 +347,9 @@ public static class DependencyInjection
         // ⛔ V-06: назовні — обгортка, що підставляє профіль суб'єкта під час
         // симуляції. `SimulationService` отримує САМУ службу: обгортці він
         // потрібен, і через обгортку утворилося б коло залежностей.
+        // ✎ AC-45: обходи адміністратора всього — журнал запиту й одна подія безпеки з комітом дії (UnitOfWork).
+        services.AddScoped<Application.Security.AdminBypassJournal>();
+        services.AddScoped<Application.Security.AdminBypassRecorder>();
         services.AddScoped<AccessDecisionService>();
         services.AddScoped<Application.Security.IAccessDecisionService>(sp => new SimulationAwareAccessDecisionService(
             sp.GetRequiredService<AccessDecisionService>(),
@@ -715,6 +725,13 @@ public static class DependencyInjection
             // PERF-11: склад із документів HSE400 не перечитується кожним прогоном (відбиток входів, пам'ять процесу).
             cache: sp.GetRequiredService<Hse400CompositionCache>(),
             logger: sp.GetService<Microsoft.Extensions.Logging.ILogger<Hse400CompositionSnapshotLoader>>()));
+
+        // ✎ hse400-direct-ref P1: DOCVALUE — документ HSE400 ПРОЄКТУ документа прогону (той самий кеш PERF-11, область з проєктом).
+        services.AddScoped<ISourceDocumentValues>(sp => new Hse400DocumentReader(
+            sp.GetRequiredService<EcrDbContext>(),
+            sp.GetRequiredService<ICalculationResultStore>(),
+            sp.GetRequiredService<Hse400CompositionCache>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<Hse400CompositionSnapshotLoader>>()));
 
         // PERMITS: types — типи дозволів над реєстрами (PM-03)
         services.AddScoped<IPermitTypeStore, PermitTypeStore>();

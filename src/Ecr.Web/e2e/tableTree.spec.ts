@@ -88,12 +88,14 @@ test.describe('Дерево таблиць документа (UI-22)', () => {
     const firstId = await first.getAttribute('data-table-slot');
 
     const items = page.getByRole('tree').getByRole('treeitem');
-    await items.nth(1).click();
+    // ✎ integ-sheet-open-table: аркуш відкривається не обов'язково на першій таблиці (проблеми/дані) — «інша» — сусідня.
+    const selectedIndex = await items.evaluateAll((nodes) => nodes.findIndex((node) => node.getAttribute('aria-selected') === 'true'));
+    await items.nth(selectedIndex === 0 ? 1 : 0).click();
     await expect(page.locator(`[data-table-slot="${firstId ?? ''}"]`)).toBeHidden();
     // ⛔ Прихована, а не знята: сітка лишається в DOM — разом із правками й Undo.
     await expect(page.locator(`[data-table-slot="${firstId ?? ''}"]`)).toHaveAttribute('data-table-mounted', 'true');
 
-    await items.nth(0).click();
+    await items.nth(Math.max(selectedIndex, 0)).click();
     await expect(page.locator(`[data-table-slot="${firstId ?? ''}"]`)).toBeVisible();
   });
 

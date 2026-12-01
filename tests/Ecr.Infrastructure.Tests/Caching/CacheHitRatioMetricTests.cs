@@ -56,6 +56,7 @@ public sealed class CacheHitRatioMetricTests
         var profile = new AccessBuilder { UserId = 7 }.Build();
         return new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = AccessProfileCache.Key(7, "s1", ""),
             UserId = profile.UserId,
             SecurityStamp = "s1",

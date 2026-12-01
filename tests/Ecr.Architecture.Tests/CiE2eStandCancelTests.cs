@@ -90,6 +90,36 @@ public sealed class CiE2eStandCancelTests
         Assert.DoesNotContain("schedule:", on, StringComparison.Ordinal);
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Повторний_вердикт_лише_за_трьома_умовами()
+    {
+        var text = Read();
+        var plan = Job(text, "plan");
+
+        // (1) head містить base — дерево тестового злиття = дерево head
+        Assert.Contains("compare/$BASE_SHA...$HEAD_SHA", plan, StringComparison.Ordinal);
+        Assert.Contains("[ \"$behind\" = \"0\" ]", plan, StringComparison.Ordinal);
+        // (2)+(3) мітка з run e2e-stand, вручну, з файла main, зелений
+        Assert.Contains("e2e-green-$HEAD_SHA", plan, StringComparison.Ordinal);
+        Assert.Contains("\"e2e-stand success workflow_dispatch main\"", plan, StringComparison.Ordinal);
+        // плану досить читати
+        Assert.Matches(@"(?m)^    permissions:\s*\n(\s+.+\n)*?\s+actions: read\s*$", plan);
+        Assert.DoesNotContain("actions: write", plan, StringComparison.Ordinal);
+
+        // шарди пропускаються лише за рішенням плану
+        Assert.Contains("if: needs.plan.outputs.reuse != 'true'", Job(text, "shard"), StringComparison.Ordinal);
+
+        // мітку лишає лише ПОВНИЙ (без grep) прогін вручну, і лише після зеленого вердикту
+        var e2e = Job(text, "e2e");
+        Assert.Contains("name: e2e-green-${{ needs.plan.outputs.sha }}", e2e, StringComparison.Ordinal);
+        Assert.Contains("if: github.event_name == 'workflow_dispatch' && inputs.grep == ''", e2e, StringComparison.Ordinal);
+        Assert.True(
+            e2e.IndexOf("Вердикт за шардами", StringComparison.Ordinal) < e2e.IndexOf("Артефакт-мітка", StringComparison.Ordinal),
+            "мітка має йти ПІСЛЯ вердикту: червоний вердикт обриває завдання до неї");
+    }
+
     private static string Job(string text, string id)
     {
         var lines = text.Split('\n');

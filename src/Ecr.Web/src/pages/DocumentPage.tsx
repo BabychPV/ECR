@@ -5,7 +5,9 @@ import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { refreshTableStatus } from '@/features/documents/tableStatusKey';
+import '@/features/documents/docHeadRow.css';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { problemText } from '@/shared/ui/problemText';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -25,6 +27,7 @@ import {
   DeleteDocumentPermission,
   useDeleteDocumentAction,
 } from '@/features/documents/DeleteDocumentAction';
+import { PurgeDocumentPermission, usePurgeDocumentAction } from '@/features/documents/PurgeDocumentAction';
 import { DocumentSaveState } from '@/features/documents/DocumentSaveState';
 import { StaleResultsUndeterminedMark } from '@/features/documents/StaleResultsMark';
 import { useDocumentLogActions } from '@/features/documents/DocumentLogActions';
@@ -414,6 +417,7 @@ export function DocumentPage(): JSX.Element {
   const [validatedSeq, setValidatedSeq] = useState(0);
   const [headerOpenRequest, setHeaderOpenRequest] = useState(0);
 
+  const queryClient = useQueryClient();
   const validate = useMutation({
     // ⛔ N3-01: адреса (`scope`, `documentId`, `periodKey`) - ЗМІННА мутації, знята в мить кліку. Кнопка спершу чекає
     // збереження набраного (до 3 с); період із замикання виконувався б уже ІНШИЙ, якщо за цей час його змінили.
@@ -429,6 +433,8 @@ export function DocumentPage(): JSX.Element {
       ),
     onSuccess: (result, target) => {
       setFresh({ scope: target.scope, result, at: new Date() });
+      // ✎ integ-issues-freshness (в): помилки таблиць у дереві — підсумок ЦІЄЇ перевірки.
+      refreshTableStatus(queryClient, target.documentId);
       // ✎ LAND-YEAR L7b: документ «рік» — прогін пише результат ОДНОГО періоду (якоря), а Issues показує рік: спершу
       // перечитати річний результат (у ньому вже цей прогін), потім сигнал інспектору — інакше він рахував би старе.
       if (yearDocument) {
@@ -465,8 +471,9 @@ export function DocumentPage(): JSX.Element {
       body: JSON.stringify({ periodKey } satisfies DocumentPeriodRequest),
     });
     setFresh({ scope, result, at: new Date() });
+    refreshTableStatus(queryClient, documentId);
     if (yearDocument) await lastValidationRef.current.refetch();
-  }, [documentId, periodKey, scope, yearDocument]);
+  }, [documentId, periodKey, scope, yearDocument, queryClient]);
 
   // AN-28 P2-2: зайнятість і single-flight і на час збереження набраного.
   const validateAction = useSettledAction(validate.isPending);
@@ -801,6 +808,7 @@ export function DocumentPage(): JSX.Element {
     projectStatus: (summary.data ?? baseSummary.data)?.projectStatus,
     periodState: periodReopen.periodState,
     sheetState: state,
+    administersAll: summary.data?.administersAll,
   });
 
   /*
@@ -855,7 +863,14 @@ export function DocumentPage(): JSX.Element {
     documentId,
     document: summary.data,
     sheetCodes: sheets.map((s) => s.code),
-    allowed: can(session.data, DeleteDocumentPermission),
+    // ✎ P-1129-ACCESS (AC-6): право — рішення сервера на картці (власник видаляє власну чернетку без `Document.Delete`).
+    allowed: summary.data?.canDelete ?? can(session.data, DeleteDocumentPermission),
+  });
+  // ✎ 29.11 (document-purge): «Delete document with data…» — адміністратор, документ будь-якого стану.
+  const purgeAction = usePurgeDocumentAction({
+    documentId,
+    businessKey: summary.data?.businessKey,
+    allowed: can(session.data, PurgeDocumentPermission),
   });
 
   // Зміна номера справи (бізнес-ключа, ФВ-3.9): пункт — у меню «More», `rekeyStale`
@@ -1183,7 +1198,7 @@ export function DocumentPage(): JSX.Element {
               run: () => validateAction.run(() => validate.mutateAsync({ scope, documentId, periodKey }), { readOnly: true }),
             }}
             calculationsStale={calculationsStale}
-            documentItems={[...documentLog.menuItems, businessKeyChange.menuItem, versionMigration.menuItem, editAssignments.menuItem, deletion.menuItem]}
+            documentItems={[...documentLog.menuItems, businessKeyChange.menuItem, versionMigration.menuItem, editAssignments.menuItem, deletion.menuItem, purgeAction.menuItem]}
             resultsStale={document.resultsStale ?? null}
             resultsStaleSince={document.resultsStaleSince ?? null}
             // ✎ DOCUX: проблеми розрахунку в рядку повідомлень — чип розрахунку каже те саме («with issues»).
@@ -1274,6 +1289,8 @@ export function DocumentPage(): JSX.Element {
 
       {deletion.dialog}
 
+      {purgeAction.dialog}
+
       {businessKeyChange.refusal}
 
       {deletion.refusal}
@@ -1306,6 +1323,19 @@ export function DocumentPage(): JSX.Element {
         />
       </Suspense>
 
+      {unreadableValidation !== null && (
+        <ErrorAlert
+          error={unreadableValidation}
+          onRetry={() => {
+            void lastValidation.refetch();
+          }}
+        />
+      )}
+
+      {/* ✎ integ-ux-inspector-textsize-required AC-4 (людина 29.11: «тут змістити на одну строку з issues»): згорнута шапка
+          документа — ліворуч, «N on this sheet · M in document · Discussion · History» — праворуч, в ОДНОМУ рядку, без
+          окремого порожнього рядка; розгорнута шапка займає рядок цілком; на вузькому екрані — перенос (`docHeadRow.css`). */}
+      <div className="ecr-doc-headrow" data-doc-headrow="">
       <Suspense fallback={null}>
         <DocumentHeaderPanel
           documentId={documentId}
@@ -1344,16 +1374,9 @@ export function DocumentPage(): JSX.Element {
           `data`), і ховати його заради банера означало б втратити відомі
           зауваження. Тоді на екрані обидва — «ось що ми знали» і «оновити не
           вдалося», а не одне замість одного. */}
-      {unreadableValidation !== null && (
-        <ErrorAlert
-          error={unreadableValidation}
-          onRetry={() => {
-            void lastValidation.refetch();
-          }}
-        />
-      )}
+      {/* ⚠ Банер «зауваження прочитати не вдалося» — тепер НАД рядком шапки й кнопок Issues (✎ AC-4), той самий предмет.
 
-      {/* ⚠ Панель — ПІД заголовком і НАД вкладками: зауваження стосуються
+          ⚠ Панель — ПІД заголовком і НАД вкладками: зауваження стосуються
           документа за період цілком, а не активного аркуша, і сховати їх під
           вкладку означало б показувати їх лише тому, хто вгадав, куди
           дивитися.
@@ -1431,6 +1454,7 @@ export function DocumentPage(): JSX.Element {
           }}
         />
       </Suspense>
+      </div>
 
       <Suspense fallback={null}>
         <TableChatHost
@@ -1528,7 +1552,7 @@ export function DocumentPage(): JSX.Element {
                     <Stack
                       key={table.tableInstanceId}
                       gap="xs"
-                      style={{ minHeight: 'calc(70vh + 96px)' }}
+                      style={{ minHeight: 'calc(70vh + 128px)' }}
                     >
                       <Text fw={600}>{localized(table.tableNameL10n)}</Text>
                       <Skeleton height="60vh" radius="sm" />

@@ -1,8 +1,9 @@
-import type { JSX } from 'react';
-import { Stack, Text } from '@mantine/core';
+import { Suspense, lazy, type JSX } from 'react';
+import { Group, Skeleton, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { RoleScopeDto, UserRoleAssignmentView } from '@/api/types';
+import { formatDateOnly, parseDateOnly } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import {
   EmptyScope,
@@ -52,11 +53,14 @@ export function useUserRoleScopes(userId: number | null): { baseline: ScopeDraft
   const baseline: Record<string, ScopeEntry> = {};
   let unreadable = false;
 
-  for (const row of query.data) {
-    if (typeof row !== 'object' || row === null || typeof row.roleCode !== 'string') continue;
+  const rows = query.data.filter((row) => typeof row === 'object' && row !== null && typeof row.roleCode === 'string');
+  const dated = (row: UserRoleAssignmentView): boolean => row.validFrom != null || row.validTo != null;
+  const permanent = new Set(rows.filter((row) => !dated(row)).map((row) => row.roleCode));
 
-    // Строкові підміни форма не редагує (`ListUserRolesAsync`) — їхні області теж.
-    if (row.validFrom != null || row.validTo != null || row.scope == null) continue;
+  for (const row of rows) {
+    // ✎ P-1201-DEPUTY: область строкового призначення — теж база: роль, яку повертають у форму («Change»/«Re-assign»),
+    // не має мовчки стати роллю на всі проєкти, коли словник `scopes` шлеться через іншу роль.
+    if (row.scope == null || (dated(row) && permanent.has(row.roleCode))) continue;
 
     // ⛔ Порожній перелік від сервера — зіпсована область, роль не діє ніде.
     // Показати її «усіма проєктами» і зберегти так — розширити права мовчки.
@@ -100,14 +104,104 @@ export function scopesToSend(
   return JSON.stringify(next) === JSON.stringify(pick(selected, baseline)) ? undefined : next;
 }
 
+/** Строк ролі у формі, `yyyy-MM-dd`; `null` — без межі. */
+export interface RoleDates {
+  readonly from: string | null;
+  readonly to: string | null;
+}
+
+/** Код ролі → строк; немає запису — безстрокова. */
+export type DatesDraft = Readonly<Record<string, RoleDates>>;
+
+export const NoDates: RoleDates = { from: null, to: null };
+
+/** «З» пізніше за «по» (`yyyy-MM-dd` порівнюється як рядок; рівні дозволені — останній день включно). */
+function datesReversed(dates: RoleDates): boolean {
+  return dates.from !== null && dates.to !== null && dates.from > dates.to;
+}
+
+export function datesValid(selected: readonly string[], draft: DatesDraft): boolean {
+  return selected.every((code) => !datesReversed(draft[code] ?? NoDates));
+}
+
+/** Словник `validity` для `PUT …/roles`; `undefined` — жодної дати (усі ролі форми безстрокові, як і без поля). */
+export function validityToSend(
+  selected: readonly string[],
+  draft: DatesDraft,
+): Record<string, { validFrom: string | null; validTo: string | null }> | undefined {
+  const result: Record<string, { validFrom: string | null; validTo: string | null }> = {};
+  for (const code of [...selected].sort()) {
+    const { from, to } = draft[code] ?? NoDates;
+    if (from !== null || to !== null) result[code] = { validFrom: from, validTo: to };
+  }
+
+  return Object.keys(result).length === 0 ? undefined : result;
+}
+
+/* Лінивий чанк поля дати — як у `GroupAssignmentsPanel` (бюджет маршруту). */
+const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
+
+/**
+ * ✎ P-1201-OWNER-ROLE / -DEPUTY (AC-7): строк дії кожної обраної ролі — тими самими полями й текстами, що у групи AD. Дати є
+ * завжди, навіть коли області не прочиталися: вони від областей не залежать.
+ */
+export function RoleDateFields({
+  selected,
+  draft,
+  onChange,
+}: {
+  selected: readonly string[];
+  draft: DatesDraft;
+  onChange: (code: string, dates: RoleDates) => void;
+}): JSX.Element | null {
+  if (selected.length === 0) return null;
+
+  return (
+    <Stack gap="xs" mt="sm">
+      <Text size="sm" fw={600}>
+        {t('security.roleDates')}
+      </Text>
+      <Text size="xs" c="dimmed">
+        {t('security.roleDatesHint')}
+      </Text>
+      <Suspense fallback={<Skeleton height={60} />}>
+        {selected.map((code) => {
+          const dates = draft[code] ?? NoDates;
+
+          return (
+            <Group key={code} align="flex-start" gap="xs" wrap="wrap">
+              <DateInput
+                label={`${t('groupRoles.validFrom')} · ${code}`}
+                clearable
+                value={parseDateOnly(dates.from)}
+                onChange={(value: Date | null) => onChange(code, { ...dates, from: formatDateOnly(value) })}
+              />
+              <DateInput
+                label={`${t('groupRoles.validTo')} · ${code}`}
+                clearable
+                value={parseDateOnly(dates.to)}
+                onChange={(value: Date | null) => onChange(code, { ...dates, to: formatDateOnly(value) })}
+                error={datesReversed(dates) ? t('groupRoles.validityOrder') : undefined}
+              />
+            </Group>
+          );
+        })}
+      </Suspense>
+    </Stack>
+  );
+}
+
 export function RoleScopeFields({
   selected,
+  wholeProjectOnly,
   draft,
   state,
   error,
   onChange,
 }: {
   selected: readonly string[];
+  /** Чи роль діє лише на проєкти цілком (супервізор, заступник власника). */
+  wholeProjectOnly?: ((code: string) => boolean) | undefined;
   draft: ScopeDraft;
   state: ScopeState;
   /** Відмова сервера, прив'язана до ролі: код → текст. */
@@ -147,6 +241,7 @@ export function RoleScopeFields({
               projects={projects}
               sheets={sheets}
               suffix={code}
+              wholeProjectOnly={wholeProjectOnly?.(code)}
               error={error?.code === code ? error.text : undefined}
             />
             {entry.projects.length === 0 && (

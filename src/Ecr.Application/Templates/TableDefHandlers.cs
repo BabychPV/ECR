@@ -261,6 +261,150 @@ public sealed class SaveTableDefHandler(
         });
 }
 
+/// <summary>
+/// ✎ R3 row-active-condition F2 (AC-1, AC-4): правило таблиці «Rows excluded when» — колонка статусу (Lookup) + записи її
+/// довідника, при яких рядок РАХУЄТЬСЯ, «порожньо = не рахується», «статус обов'язковий». Лише в ЧЕРНЕТЦІ версії шаблону
+/// (<c>EnsureStructurallyMutable</c>): опублікована версія незмінна — зміна правила = нова версія і штатна міграція документів,
+/// погоджені періоди не перераховуються тихо (B79). Право — <c>Template.Edit</c> (роль TemplateAdministrator); аудит —
+/// структурна зміна <c>TableRowExclusion</c> зі старим і новим станом.
+/// </summary>
+public sealed class SaveTableRowExclusionHandler(
+    ITemplateVersionStore store,
+    ChangeClassifier classifier,
+    IMetadataCache metadataCache,
+    IAuditWriter audit,
+    IUnitOfWork uow,
+    IClock clock,
+    IAccessDecisionService access,
+    Common.ICurrentUser currentUser,
+    IRegistryStore registries)
+{
+    /// <summary>Право на редагування структури версії.</summary>
+    public const string Permission = "Template.Edit";
+
+    /// <summary>Тип сутності в аудиті структури.</summary>
+    public const string AuditEntityType = "TableRowExclusion";
+
+    /// <summary>Задає або прибирає правило.</summary>
+    /// <param name="templateVersionId">Версія-чернетка.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    /// <param name="code">Код таблиці.</param>
+    /// <param name="command">Правило; <c>StatusColumnCode = null</c> — прибрати.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Збережене правило; <c>null</c> — правила немає.</returns>
+    public async Task<TableRowExclusionDto?> HandleAsync(
+        int templateVersionId, string sheetCode, string code, SaveTableRowExclusionCommand command, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var userId = currentUser.UserId
+            ?? throw new AccessDeniedException(
+                ErrorCodes.Unauthorized,
+                "Сесія не містить користувача.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
+
+        var version = await store.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);
+
+        // ⛔ AC-4/B79: опублікована (заморожена) версія — 409 ECR-TMPL-0409 від домену, ДО будь-якої перевірки правила.
+        version.EnsureStructurallyMutable();
+        version.TouchDraft(userId, clock.UtcNow);
+
+        var table = version.Sheets
+            .FirstOrDefault(s => string.Equals(s.Code, sheetCode, StringComparison.Ordinal))?
+            .Tables.FirstOrDefault(t => !t.IsDeleted && string.Equals(t.Code, code, StringComparison.Ordinal))
+            ?? throw new NotFoundException(
+                ErrorCodes.TemplateNotFound,
+                $"Таблиці «{code}» на аркуші «{sheetCode}» немає.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-TMPL-0404.tableByCode",
+                    ["tableCode"] = code,
+                    ["sheetCode"] = sheetCode,
+                });
+
+        var rule = await ValidateAsync(table, command, ct).ConfigureAwait(false);
+
+        var hasDocuments = await store.HasDocumentsAsync(templateVersionId, ct).ConfigureAwait(false);
+        var change = classifier.Classify(nameof(TableDef), "RowExclusion", hasDocuments);
+        SaveTableRelationHandler.RejectBreaking(change, code, hasDocuments, "Зміна");
+
+        var oldJson = table.RowExclusionJson;
+        await uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            await DraftVersionLock.EnsureDraftUnderLockAsync(store, version, innerCt).ConfigureAwait(false);
+            table.SetRowExclusion(rule);
+            await audit.WriteStructureChangeAsync(
+                new StructureChangeRecord(
+                    clock.UtcNow, templateVersionId, AuditEntityType, table.Id, change,
+                    oldJson is null ? "Create" : rule is null ? "Delete" : "Update",
+                    oldJson, table.RowExclusionJson, ChangeReason: null, ChangedByUserId: userId, CorrelationId: null),
+                innerCt).ConfigureAwait(false);
+            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+
+        await metadataCache.InvalidateAsync(templateVersionId, ct).ConfigureAwait(false);
+        return TableRowExclusionDto.Of(table);
+    }
+
+    private async Task<TableRowExclusion?> ValidateAsync(TableDef table, SaveTableRowExclusionCommand command, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(command.StatusColumnCode))
+        {
+            return null;
+        }
+
+        var column = table.Columns.FirstOrDefault(c => !c.IsDeleted
+                                                       && string.Equals(c.Code, command.StatusColumnCode, StringComparison.Ordinal));
+        if (column is not { DataType: CellDataType.Lookup, LookupRegistryDefId: { } registryId } || column.IsComputed)
+        {
+            throw Invalid(
+                "err.ECR-TMPL-0422.rowExclusionColumn",
+                $"Колонка статусу «{command.StatusColumnCode}» має бути введеною колонкою-довідником таблиці {table.Code}.",
+                ("columnCode", command.StatusColumnCode));
+        }
+
+        var counted = (command.CountedEntryIds ?? []).Distinct().ToList();
+        if (counted.Count == 0)
+        {
+            throw Invalid("err.ECR-TMPL-0422.rowExclusionNoValues", "Потрібне хоча б одне значення, при якому рядок рахується.", ("columnCode", column.Code));
+        }
+
+        var standings = await registries.FindEntryStandingsAsync(counted, ct).ConfigureAwait(false);
+        var foreign = counted
+            .Where(id => standings.FirstOrDefault(s => s.Id == id) is not { IsDeleted: false } s || s.RegistryDefId != registryId)
+            .ToList();
+        if (foreign.Count > 0)
+        {
+            throw Invalid(
+                "err.ECR-TMPL-0422.rowExclusionValues",
+                $"Значення {string.Join(", ", foreign)} не належать довіднику колонки «{column.Code}» або видалені.",
+                ("columnCode", column.Code),
+                ("values", string.Join(", ", foreign)));
+        }
+
+        return new TableRowExclusion(column.Code, counted, command.EmptyIsExcluded, command.StatusRequired);
+    }
+
+    private static BusinessRuleException Invalid(string messageKey, string message, params (string Key, string Value)[] parameters)
+    {
+        var details = new Dictionary<string, object?> { ["messageKey"] = messageKey };
+        foreach (var (key, value) in parameters)
+        {
+            details[key] = value;
+        }
+
+        return new BusinessRuleException(ErrorCodes.TemplateInvalid, message, details);
+    }
+}
+
+/// <summary>✎ R3 F2: правило «Rows excluded when» з форми.</summary>
+/// <param name="StatusColumnCode">Код колонки статусу; <c>null</c>/порожньо — прибрати правило.</param>
+/// <param name="CountedEntryIds">Записи довідника, при яких рядок рахується.</param>
+/// <param name="EmptyIsExcluded">Порожній статус — рядок не рахується.</param>
+/// <param name="StatusRequired">Статус обов'язковий у рядку з даними.</param>
+public sealed record SaveTableRowExclusionCommand(
+    string? StatusColumnCode, IReadOnlyList<long>? CountedEntryIds, bool EmptyIsExcluded = true, bool StatusRequired = false);
+
 /// <summary>Налаштування таблиці, що приходять із форми.</summary>
 /// <param name="NameL10n">Назва таблиці мовами каталогу.</param>
 /// <param name="Ordinal"><c>null</c> — нова таблиця стає останньою на аркуші за порядком.</param>

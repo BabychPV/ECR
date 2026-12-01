@@ -57,20 +57,16 @@ public sealed class GetCalculationStepsHandler(
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
 
         var instance = await rows.ResolveTableInstanceAsync(tableInstanceId, ct).ConfigureAwait(false);
-        var restricted = DocumentSheetVisibility.HasRestrictions(profile);
         if (instance.DocumentId != documentId)
         {
             throw TableNotFound(documentId, tableInstanceId);
         }
 
-        if (restricted)
+        var scope = await DocumentSheetVisibility.RestrictingScopeAsync(access, profile, documentId, periodKey, ct, values: true)
+            .ConfigureAwait(false);
+        if (scope is not null && !scope.CanReadTable(instance.TableDefId))
         {
-            var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-            var key = new PeriodKey(periodKey);
-            if (!(key.IsValid ? scope.InPeriod(key) : scope).CanReadTable(instance.TableDefId))
-            {
-                throw TableNotFound(documentId, tableInstanceId);
-            }
+            throw TableNotFound(documentId, tableInstanceId);
         }
 
         var run = await results.ReadCurrentRunProfileAsync(documentId, periodKey, ct).ConfigureAwait(false);
@@ -88,7 +84,7 @@ public sealed class GetCalculationStepsHandler(
             run.RunId,
             fact is null ? null : [.. fact.Recorded.Order()],
             fact is null ? null : [.. fact.NotRecorded.Order()],
-            [.. steps.Take(MaxSteps).Select(s => StepTraceJson.Describe(s, hideArgumentValues: restricted))],
+            [.. steps.Take(MaxSteps).Select(s => StepTraceJson.Describe(s, hideArgumentValues: scope is not null))],
             Truncated: steps.Count > MaxSteps);
     }
 

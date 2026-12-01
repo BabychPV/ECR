@@ -163,6 +163,7 @@ public sealed class PatchCellsConflictDetailsSqlTests(SqlServerFixture sql)
         var access = Substitute.For<IAccessDecisionService>();
         var profile = new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p", UserId = userId, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Document.View" /* PT-8 */ }, Grants = new Dictionary<string, GrantLevel>(),
             Denies = new HashSet<string>(), RoleIds = new HashSet<int>(),

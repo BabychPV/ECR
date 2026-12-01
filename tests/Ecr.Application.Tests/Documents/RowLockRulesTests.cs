@@ -123,7 +123,12 @@ public sealed class RowLockRulesTests
     {
         var target = new RowLockTarget(1, 5, project, archiving, period, Zone, 1, "DOC");
 
-        Assert.Equal(expected, RowLockRules.StateDenial(target));
+        Assert.Equal(expected, RowLockRules.StateDenial(new AccessBuilder().Build(), target));
+
+        // ✎ AC-45: адміністратора всього зупиняє лише архів; закритий період — обхід.
+        var admin = new AccessBuilder().Permission(Ecr.Application.Security.AccessProfile.AdministerAllPermission).Build();
+        Assert.Equal(
+            expected == EditDenyReason.PeriodClosed ? EditDenyReason.None : expected, RowLockRules.StateDenial(admin, target));
     }
 
     [Fact]

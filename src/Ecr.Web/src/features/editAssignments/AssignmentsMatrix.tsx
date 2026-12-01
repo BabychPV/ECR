@@ -11,9 +11,10 @@ export type MatrixView = 'months' | 'people';
 export interface MatrixActions {
   readonly onValidate: (assignment: EditAssignment) => void;
   readonly onReturn: (assignment: EditAssignment) => void;
-  readonly onEdit: (assignment: EditAssignment) => void;
-  readonly onRepeat: (assignment: EditAssignment) => void;
-  readonly onRemove: (assignment: EditAssignment) => void;
+  /** Видача передач (редагувати, повторити, зняти) — немає в того, хто лише погоджує (P-1129-ACCESS). */
+  readonly onEdit?: (assignment: EditAssignment) => void;
+  readonly onRepeat?: (assignment: EditAssignment) => void;
+  readonly onRemove?: (assignment: EditAssignment) => void;
 }
 
 const Months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
@@ -22,9 +23,11 @@ const Months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 function MonthsTable({
   assignments,
   actions,
+  me,
 }: {
   readonly assignments: readonly EditAssignment[];
   readonly actions: MatrixActions | undefined;
+  readonly me: number | null;
 }): JSX.Element {
   return (
     <Table.ScrollContainer minWidth={320}>
@@ -87,7 +90,7 @@ function MonthsTable({
                   {t('editAssign.levelLabel', { level: levelLabel(levelOf(a)) })}
                 </Text>
               </Table.Td>
-              <Table.Td>{actions === undefined ? null : <RowMenu assignment={a} actions={actions} />}</Table.Td>
+              <Table.Td>{actions === undefined ? null : <RowMenu assignment={a} actions={actions} me={me} />}</Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>
@@ -96,11 +99,25 @@ function MonthsTable({
   );
 }
 
-function RowMenu({ assignment, actions }: { readonly assignment: EditAssignment; readonly actions: MatrixActions }): JSX.Element {
+function RowMenu({
+  assignment,
+  actions,
+  me,
+}: {
+  readonly assignment: EditAssignment;
+  readonly actions: MatrixActions;
+  readonly me: number | null;
+}): JSX.Element | null {
   const label = sliceLabel(assignment.slice);
+  // ✎ P-1129-ACCESS: виконавець власну роботу не погоджує (сервер 403). У Legacy менеджер-виконавець міг: погоджувач, що
+  // ще й видає передачі (`onEdit`), лишається як був — відмову режиму власника дає сервер.
+  const ownWork = actions.onEdit === undefined && assignment.recipients.some((r) => r.userId === me);
   // D-443: цикл «Заповнено → Валідовано/Повернуто», «наступний місяць» і майстер — лише для передачі місяця (Write).
   const handoff = isHandoff(assignment);
   const canRepeat = handoff && nextMonthSlice(assignment.slice) !== null;
+  const reviewable = handoff && !ownWork && (assignment.status === 'Filled' || assignment.status === 'Validated');
+  const { onEdit, onRepeat, onRemove } = actions;
+  if (!reviewable && onEdit === undefined && onRepeat === undefined && onRemove === undefined) return null;
 
   return (
     <Menu position="bottom-end" withinPortal>
@@ -110,17 +127,19 @@ function RowMenu({ assignment, actions }: { readonly assignment: EditAssignment;
         </ActionIcon>
       </Menu.Target>
       <Menu.Dropdown>
-        {handoff && assignment.status === 'Filled' ? (
+        {reviewable && assignment.status === 'Filled' ? (
           <Menu.Item onClick={() => actions.onValidate(assignment)}>{t('editAssign.validate')}</Menu.Item>
         ) : null}
-        {handoff && (assignment.status === 'Filled' || assignment.status === 'Validated') ? (
-          <Menu.Item onClick={() => actions.onReturn(assignment)}>{t('editAssign.return')}</Menu.Item>
+        {reviewable ? <Menu.Item onClick={() => actions.onReturn(assignment)}>{t('editAssign.return')}</Menu.Item> : null}
+        {handoff && onEdit !== undefined ? <Menu.Item onClick={() => onEdit(assignment)}>{t('editAssign.edit')}</Menu.Item> : null}
+        {canRepeat && onRepeat !== undefined ? (
+          <Menu.Item onClick={() => onRepeat(assignment)}>{t('editAssign.repeatNext')}</Menu.Item>
         ) : null}
-        {handoff ? <Menu.Item onClick={() => actions.onEdit(assignment)}>{t('editAssign.edit')}</Menu.Item> : null}
-        {canRepeat ? <Menu.Item onClick={() => actions.onRepeat(assignment)}>{t('editAssign.repeatNext')}</Menu.Item> : null}
-        <Menu.Item color="statusError" onClick={() => actions.onRemove(assignment)}>
-          {t('editAssign.remove')}
-        </Menu.Item>
+        {onRemove !== undefined ? (
+          <Menu.Item color="statusError" onClick={() => onRemove(assignment)}>
+            {t('editAssign.remove')}
+          </Menu.Item>
+        ) : null}
       </Menu.Dropdown>
     </Menu>
   );
@@ -194,11 +213,14 @@ export function AssignmentsMatrix({
   view,
   assignments,
   actions,
+  me = null,
 }: {
   readonly view: MatrixView;
   readonly assignments: readonly EditAssignment[];
   /** `undefined` - лише перегляд (не керуючий, симуляція): стовпець дій порожній. */
   readonly actions: MatrixActions | undefined;
+  /** Поточний користувач: власну роботу не погоджують (P-1129-ACCESS). */
+  readonly me?: number | null;
 }): JSX.Element {
-  return view === 'months' ? <MonthsTable assignments={assignments} actions={actions} /> : <PeopleTable assignments={assignments} />;
+  return view === 'months' ? <MonthsTable assignments={assignments} actions={actions} me={me} /> : <PeopleTable assignments={assignments} />;
 }

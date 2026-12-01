@@ -232,6 +232,7 @@ public sealed partial class AccessDecisionBatchEquivalenceTests(SqlServerFixture
             // ── (2) Права всередині симуляції == права реального X ───────────
             var unmasked = new AccessProfile
             {
+                OwnerScopedProjectIds = new HashSet<int>(),
                 CacheKey = simulated.CacheKey + "|unmasked",
                 UserId = simulated.UserId,
                 SecurityStamp = simulated.SecurityStamp,

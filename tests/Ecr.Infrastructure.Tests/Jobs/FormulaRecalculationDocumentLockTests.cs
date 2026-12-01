@@ -304,7 +304,7 @@ public sealed class FormulaRecalculationDocumentLockTests(SqlServerFixture sql)
         {
             CacheKey = "p", UserId = 1, SecurityStamp = "s",
             Permissions = new HashSet<string> { "Document.View" /* PT-8 */ }, Grants = new Dictionary<string, GrantLevel>(),
-            Denies = new HashSet<string>(), RoleIds = new HashSet<int>(),
+            Denies = new HashSet<string>(), RoleIds = new HashSet<int>(), OwnerScopedProjectIds = new HashSet<int>(),
         };
         var access = Substitute.For<Ecr.Application.Security.IAccessDecisionService>();
         access.BuildProfileAsync(1, Arg.Any<CancellationToken>()).Returns(profile);

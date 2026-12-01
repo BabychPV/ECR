@@ -1,4 +1,4 @@
-import { createTheme, type MantineColorsTuple } from '@mantine/core';
+import { createTheme, rem, type MantineColorsTuple } from '@mantine/core';
 import { closeModalButtonProps, closeNotificationButtonProps } from '@/shared/ui/a11yLabels';
 
 /**
@@ -395,8 +395,12 @@ export const theme = createTheme({
   fontFamilyMonospace:
     '"IBM Plex Mono", "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, "Courier New", monospace',
 
-  /** Три розміри тексту; основний — `sm` (`ФВ-14.13`). */
-  fontSizes: { xs: '11px', sm: '13px', md: '15px', lg: '17px', xl: '20px' },
+  /**
+   * ⛔ `rem(N)`, а не `'Npx'`: Mantine кладе рядок у `--mantine-font-size-*` ДОСЛІВНО, тож голі px не
+   * множаться на `--mantine-scale` і A+/A++ не збільшували б жодного шрифта (e2e `textSize.spec.ts`).
+   * `rem(N)` = `calc(N/16 rem * var(--mantine-scale))`; на розмірі A (scale 1) вигляд той самий.
+   */
+  fontSizes: { xs: rem(11), sm: rem(13), md: rem(15), lg: rem(17), xl: rem(20) },
   lineHeights: { xs: '1.3', sm: '1.45', md: '1.5', lg: '1.5', xl: '1.5' },
 
   /**
@@ -427,8 +431,8 @@ export const theme = createTheme({
    */
   headings: {
     sizes: {
-      h2: { fontSize: '22px' },
-      h3: { fontSize: '18px' },
+      h2: { fontSize: rem(22) },
+      h3: { fontSize: rem(18) },
     },
   },
 

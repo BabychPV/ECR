@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { calculationIssuesKey } from '@/features/calculationIssues/api';
 import { calcStatusKey } from '../../calcStatus/useDocumentCalcStatus';
 import { useDocumentIssues } from '../useDocumentIssues';
+import { calcSavedCellsOf, noteSavedCells, resetSavedCells } from '../savedEdits';
 
 /**
  * ✎ D-584 (живий прохід 28.11): автоперерахунок після правки завершився, а Issues до перезавантаження показував старі
@@ -50,5 +51,60 @@ describe('useDocumentIssues: оновлення після перерахунк�
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     expect(client.getQueryState(issuesKey)?.isInvalidated).toBe(true);
+  });
+
+  /*
+   * ✎ integ-issues-freshness AC-0: після правки Issues каже «Recalculating… issues will update», поки йде перерахунок;
+   * кінець прогону знімає «збережене після прогону» — але лише до збереження, з яким прогін почався. Без фіксу червоні:
+   * `calcState` не було, а збережене не знімалося ніколи.
+   */
+  it('правка → pending; прогін іде → pending; правка під час прогону лишається після його кінця; кінець → null', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    resetSavedCells();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(calcStatusKey(6, 202606), status('2026-11-28T20:00:00Z', 0));
+
+    const { result } = renderHook(
+      () => useDocumentIssues({ documentId: 6, periodKey: 202606, yearLayout: false, tables: [], messages: [], calc: [], activeCopyId: null }),
+      { wrapper: wrapperOf(client) },
+    );
+    expect(result.current.calcState).toBeNull();
+
+    await act(async () => {
+      noteSavedCells(6, 60, 202606, [{ rowKey: 'R1', cells: [{ columnCode: 'QTY' }] }]);
+      client.setQueryData(calcStatusKey(6, 202606), { ...status('2026-11-28T20:00:00Z', 0), resultsStale: true });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(result.current.calcState).toBe('pending');
+
+    await act(async () => {
+      client.setQueryData(calcStatusKey(6, 202606), { ...status('2026-11-28T20:00:00Z', 1), resultsStale: true });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(result.current.calcState).toBe('pending');
+
+    // Правка ПІД ЧАС прогону — прогін її не бачив.
+    await act(async () => {
+      noteSavedCells(6, 60, 202606, [{ rowKey: 'R2', cells: [{ columnCode: 'QTY' }] }]);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    await act(async () => {
+      client.setQueryData(calcStatusKey(6, 202606), { ...status('2026-11-28T20:31:00Z', 0), resultsStale: true });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(calcSavedCellsOf(6).cells.map((cell) => cell.rowKey)).toEqual(['R2']);
+    expect(result.current.calcState).toBe('pending');
+
+    await act(async () => {
+      client.setQueryData(calcStatusKey(6, 202606), status('2026-11-28T20:32:00Z', 1));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    await act(async () => {
+      client.setQueryData(calcStatusKey(6, 202606), status('2026-11-28T20:33:00Z', 0));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(calcSavedCellsOf(6).cells).toHaveLength(0);
+    expect(result.current.calcState).toBeNull();
   });
 });

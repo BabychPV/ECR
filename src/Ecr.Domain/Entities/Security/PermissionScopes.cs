@@ -38,6 +38,7 @@ public static class PermissionScopes
         "Registry.EditData",
         "Registry.EditDefinition",
         "Registry.Publish",
+        "Registry.Delete", // ✎ 29.11 (P-1129-REGDEL): архів і остаточне видалення довідника — довідник спільний для всіх проєктів
         "Permit.EditType",
         "Permit.PublishType",
         "Uom.EditCatalog",
@@ -52,6 +53,7 @@ public static class PermissionScopes
         "Calculation.ManageSourceBinding", // B80 N1: зв'язки документа-джерела — системне налаштування
         "Calculation.RecalculateApprovedDependents", // B80 N5 (D-554): явний перерахунок і ЗАТВЕРДЖЕНИХ залежних — лише адміністратор
         "Project.DeleteWithData", // ✎ 25.11: видалення проєкту з усіма даними — роль з областю не стирає проєкт цілком
+        "Document.AdministerAll", // ✎ P-1130-ADMIN-ALL (AC-44): адміністратор документів — усі проєкти; роль з областю його не дає
         "Report.ViewCampaign",
         "GasComposition.View", // D-NEW: склад газу — довідкові дані розрахунків усієї системи
         "GasComposition.Edit",

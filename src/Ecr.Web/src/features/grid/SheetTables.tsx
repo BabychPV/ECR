@@ -139,8 +139,9 @@ export const TableSlotAttribute = 'data-table-slot';
  * те, заради чого існує: менше — і в екран влізе більше слотів, ніж таблиць
  * поміщається насправді; більше — і між таблицями з'явиться порожнеча.
  *
- * ⛔ А `+ 96px` — це рівно те, що змонтована сітка має ПОНАД саму сітку:
- * заголовок таблиці, панель Undo/Redo/Зберегти і два проміжки `gap="xs"`.
+ * ⛔ А `+ 128px` — це рівно те, що змонтована сітка має ПОНАД саму сітку:
+ * заголовок таблиці, панель Undo/Redo/Зберегти, рядок стану під панеллю
+ * (`.ecr-grid-statusline`, AC-5: +32 px проти 96) і проміжки `gap="xs"`.
  * Без цього доданку слот РОСТЕ в мить, коли приходить зріз, — і сторінка
  * їде під руками.
  *
@@ -159,7 +160,7 @@ export const TableSlotAttribute = 'data-table-slot';
  * людини. Тримає це число `e2e/lazyTables.spec.ts` — він порівнює висоту
  * порожнього слота з висотою змонтованого і падає, щойно вони розійшлися.
  */
-export const TableSlotMinHeight = 'calc(70vh + 96px)';
+export const TableSlotMinHeight = 'calc(70vh + 128px)';
 
 /**
  * Наскільки раніше за появу в екрані монтувати сітку.
@@ -418,7 +419,7 @@ export function SheetTables({
                   {localized(table.tableNameL10n)}
                 </Text>
                 {/* ✎ TC: чат таблиці - лічильник «повідомлень · нових» у назві (читає те, що опублікувала кнопка шапки). */}
-                <TableChatBadge documentId={documentId} tableCode={table.tableCode} sheetCopyId={table.sheetCopyId ?? null} />
+                <TableChatBadge documentId={documentId} tableCode={table.tableCode} sheetCopyId={table.sheetCopyId ?? null} sheetCode={table.sheetCode} />
                 {titleEnd}
               </Group>
             ) : (
@@ -427,7 +428,7 @@ export function SheetTables({
                 <Text fw={600} data-table-title tabIndex={-1}>
                   {localized(table.tableNameL10n)}
                 </Text>
-                <TableChatBadge documentId={documentId} tableCode={table.tableCode} sheetCopyId={table.sheetCopyId ?? null} />
+                <TableChatBadge documentId={documentId} tableCode={table.tableCode} sheetCopyId={table.sheetCopyId ?? null} sheetCode={table.sheetCode} />
               </Group>
             )}
 

@@ -198,7 +198,10 @@ public sealed class GetDocumentTablesHandler(
                     ordinal,
                     display,
                     sheet.IsCopyable,
-                    copyKey == 0 ? null : chatCounts.GetValueOrDefault(copyKey)));
+                    copyKey == 0 ? null : chatCounts.GetValueOrDefault(copyKey))
+                    {
+                        RowExclusion = Templates.Dto.TableRowExclusionDto.Of(table),
+                    });
                 }
             }
         }
@@ -254,7 +257,14 @@ public sealed record DocumentTableDto(
     int CopyOrdinal = 1,
     Domain.ValueObjects.LocalizedText? DisplayNameL10n = null,
     bool IsCopyable = false,
-    int? ChatMessageCount = null);
+    int? ChatMessageCount = null)
+{
+    /// <summary>
+    /// ✎ R3 row-active-condition F2 (DESIGN §4): правило таблиці «Rows excluded when» версії документа — клієнт миттєво
+    /// прибирає/повертає «Required» і показує причину; <c>null</c> — правила немає.
+    /// </summary>
+    public Templates.Dto.TableRowExclusionDto? RowExclusion { get; init; }
+}
 
 /// <summary>Ознака прив'язки таблиці документа до дозволу (PM-11b): без даних дозволу.</summary>
 /// <param name="Code">Код прив'язки.</param>

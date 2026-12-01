@@ -3,7 +3,7 @@ import { Menu } from '@mantine/core';
 import type { DocumentSummary } from '@/api/types';
 import { can, useSession } from '@/shared/session/useSession';
 import { t } from '@/shared/i18n';
-import { hasProjectGrant } from './projectGrant';
+import { hasDocumentGrant } from './projectGrant';
 import { MigrateDocumentVersionPermission } from './versionMigrationApi';
 
 /**
@@ -56,7 +56,9 @@ export function useVersionMigrationAction({ documentId, document }: VersionMigra
   const allowed =
     can(session.data, MigrateDocumentVersionPermission)
     && document !== undefined
-    && hasProjectGrant(session.data, document.projectId, 'Manage');
+    && hasDocumentGrant(session.data, document, 'Manage')
+    // P-1129-ACCESS: перенос версії — дія над проєктом: у режимі власника лише той, хто бачить усі документи.
+    && (document.documentAccessMode !== 'OwnerScoped' || document.myAccess === 'ViewAll' || can(session.data, 'Document.ViewAll'));
 
   const menuItem = allowed ? (
     <Menu.Item

@@ -115,6 +115,26 @@ public sealed class DocumentReadScopeTests
     }
 
     /// <summary>
+    /// b25: «що сховано» і межі в періоді рахуються раз на екземпляр — документи переліку з однаковими наданнями ділять його.
+    /// Мутація: прибрати <c>??=</c> чи пам'ять <c>InPeriod</c> → червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "b25-perf")]
+    public void Сховане_й_межі_періоду_рахуються_раз_на_екземпляр()
+    {
+        var scope = Scope(Reader().Deny(ResourceKind.Column, Col1b).Deny(ResourceKind.Table, Table2));
+
+        Assert.Same(scope.HiddenColumnIds(), scope.HiddenColumnIds());
+        Assert.Same(scope.HiddenTableIds(), scope.HiddenTableIds());
+        Assert.Same(scope.HiddenSheetIds(), scope.HiddenSheetIds());
+        var period = new Ecr.Domain.ValueObjects.PeriodKey(202601);
+        Assert.Same(scope.InPeriod(period), scope.InPeriod(period));
+        Assert.NotSame(scope.InPeriod(period), scope.InPeriod(new Ecr.Domain.ValueObjects.PeriodKey(202602)));
+        Assert.Equal(scope.HiddenColumnIds(), scope.InPeriod(period).HiddenColumnIds());
+    }
+
+    /// <summary>
     /// Адреса повідомлення валідації (таблиця + код колонки): заборонена
     /// колонка, заборонена таблиця й невідомий код — невидимі (S6).
     /// </summary>
@@ -157,6 +177,7 @@ public sealed class DocumentReadScopeTests
         var scope = DocumentReadScope.For(
             new AccessProfile
             {
+                OwnerScopedProjectIds = new HashSet<int>(),
                 CacheKey = "i", UserId = 1, SecurityStamp = "s",
                 Permissions = new HashSet<string>(StringComparer.Ordinal),
                 Grants = new Dictionary<string, GrantLevel>(StringComparer.Ordinal),
@@ -195,6 +216,174 @@ public sealed class DocumentReadScopeTests
 
         // Невідомий знімку код - закритий.
         Assert.False(Scope(Reader()).CanReadSheetCode("NOPE"));
+    }
+
+    /// <summary>
+    /// AC-2: код таблиці <c>T7_00</c> є у двох аркушах (S07_0_WATER_CONSOLIDATION і S07_WATER_REPORT, 16 версій live).
+    /// Заборона на аркуш однієї з них закриває КОД цілком — чат, підсумок і згадки адресуються кодом.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутації: (1) резолв коду як «перша таблиця з кодом» (<c>TryAdd</c>) → червоніють асерти «false» про код;
+    /// (2) <c>SheetDefIdOfTableCode</c> повертає перший аркуш неоднозначного коду → червоніє асерт <c>null</c>.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "ФВ-6.6")]
+    [Trait("Finding", "AC-2")]
+    public void Неоднозначний_код_таблиці_закритий_коли_схована_бодай_одна_таблиця_з_ним()
+    {
+        var snapshot = BuildAmbiguous();
+        var period = new PeriodKey(202601);
+
+        var denied = DocumentReadScope.For(Reader().Deny(ResourceKind.Sheet, AmbSheetB).Build(), Project, snapshot);
+        Assert.True(denied.KnowsTableCode(AmbCode));
+        Assert.False(denied.CanReadTableCode(AmbCode));
+        Assert.False(denied.CanReadTableCodeIn(AmbCode, period));
+        Assert.Null(denied.SheetDefIdOfTableCode(AmbCode));
+        Assert.False(denied.CanReadColumnCodeIn(AmbCode, AmbColumn, period));
+        // Таблиця видимого аркуша за ІДЕНТИФІКАТОРОМ лишається видимою — закрито лише адресування кодом.
+        Assert.True(denied.CanReadTable(AmbTableA));
+        Assert.False(denied.CanReadTable(AmbTableB));
+
+        // Заборона на аркуш з ПЕРШОЮ таблицею коду — так само (не залежить від порядку).
+        var deniedFirst = DocumentReadScope.For(Reader().Deny(ResourceKind.Sheet, AmbSheetA).Build(), Project, snapshot);
+        Assert.False(deniedFirst.CanReadTableCode(AmbCode));
+        Assert.False(deniedFirst.CanReadTableCodeIn(AmbCode, period));
+        Assert.False(deniedFirst.CanReadColumnCodeIn(AmbCode, AmbColumn, period));
+
+        // Заборона лише на колонку однієї з таблиць — колонку за кодом закрито, таблиці — ні.
+        var columnDenied = DocumentReadScope.For(Reader().Deny(ResourceKind.Column, AmbColB).Build(), Project, snapshot);
+        Assert.True(columnDenied.CanReadTableCode(AmbCode));
+        Assert.False(columnDenied.CanReadColumnCodeIn(AmbCode, AmbColumn, period));
+
+        // Без заборон — код видимий, але аркуш неоднозначного коду не визначений (копії аркуша — 404 для всіх).
+        var open = DocumentReadScope.For(Reader().Build(), Project, snapshot);
+        Assert.True(open.CanReadTableCode(AmbCode));
+        Assert.True(open.CanReadTableCodeIn(AmbCode, period));
+        Assert.True(open.CanReadColumnCodeIn(AmbCode, AmbColumn, period));
+        Assert.Null(open.SheetDefIdOfTableCode(AmbCode));
+    }
+
+    /// <summary>Регресія AC-2: унікальний код поводиться як раніше.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "ФВ-6.6")]
+    [Trait("Finding", "AC-2")]
+    public void Унікальний_код_таблиці_видимий_за_межами_її_аркуша()
+    {
+        var snapshot = BuildAmbiguous();
+        var period = new PeriodKey(202601);
+
+        var open = DocumentReadScope.For(Reader().Build(), Project, snapshot);
+        Assert.True(open.CanReadTableCode(UniqueCode));
+        Assert.True(open.CanReadTableCodeIn(UniqueCode, period));
+        Assert.Equal(AmbSheetB, open.SheetDefIdOfTableCode(UniqueCode));
+        Assert.True(open.CanReadColumnCodeIn(UniqueCode, UniqueColumn, period));
+
+        var denied = DocumentReadScope.For(Reader().Deny(ResourceKind.Sheet, AmbSheetB).Build(), Project, snapshot);
+        Assert.False(denied.CanReadTableCode(UniqueCode));
+        Assert.False(denied.CanReadTableCodeIn(UniqueCode, period));
+        Assert.Equal(AmbSheetB, denied.SheetDefIdOfTableCode(UniqueCode));
+        Assert.False(denied.CanReadColumnCodeIn(UniqueCode, UniqueColumn, period));
+
+        var otherDenied = DocumentReadScope.For(Reader().Deny(ResourceKind.Sheet, AmbSheetA).Build(), Project, snapshot);
+        Assert.True(otherDenied.CanReadTableCode(UniqueCode));
+
+        Assert.False(open.KnowsTableCode("T_NOPE"));
+        Assert.False(open.CanReadTableCode("T_NOPE"));
+        Assert.Null(open.SheetDefIdOfTableCode("T_NOPE"));
+    }
+
+    /// <summary>
+    /// AC-2 (огляд RETURN): знімок-обʼєднання багатоверсійного проєкту (<c>ProjectReadSnapshots.Merge</c>: аркуші поточної
+    /// версії першими, далі старих) несе ту саму таблицю кожної версії з РІЗНИМИ id. Це не неоднозначність: код
+    /// резолвиться в таблицю поточної версії, як і до AC-2.
+    /// </summary>
+    /// <remarks>⛔ Мутація «групування за id, а не за кодом аркуша» → червоніють асерти про поточну версію.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "ФВ-6.6")]
+    [Trait("Finding", "AC-2")]
+    public void Та_сама_таблиця_в_кількох_версіях_проєкту_не_неоднозначна()
+    {
+        var current = Sheet(VerSheetCurrent, "WATER");
+        var old = Sheet(VerSheetOld, "WATER");
+        var columns = new Dictionary<int, ColumnDef>();
+        var currentTable = CodedTable(VerTableCurrent, VerSheetCurrent, VerCode, columns, VerColOld, VerColumnOld);
+        var newColumn = new ColumnDef(VerTableCurrent, EcrCode.Create(VerColumnNew), Text("C"), VerColNew, CellDataType.Decimal);
+        SetId(newColumn, VerColNew);
+        currentTable.AddColumn(newColumn);
+        columns[VerColNew] = newColumn;
+        current.AddTable(currentTable);
+        old.AddTable(CodedTable(VerTableOld, VerSheetOld, VerCode, columns, VerColOldV1, VerColumnOld));
+        var merged = new TemplateVersionSnapshot(1, 0, [current, old], columns, new Dictionary<(int, string), RowDef>());
+        var period = new PeriodKey(202601);
+
+        // Правило, що ключується id СТАРОЇ версії (заборона на її таблицю), не закриває код поточної.
+        var scope = DocumentReadScope.For(Reader().Deny(ResourceKind.Table, VerTableOld).Build(), Project, merged);
+
+        Assert.Equal(VerSheetCurrent, scope.SheetDefIdOfTableCode(VerCode));
+        Assert.True(scope.CanReadTableCode(VerCode));
+        Assert.True(scope.CanReadTableCodeIn(VerCode, period));
+        Assert.True(scope.CanReadColumnCodeIn(VerCode, VerColumnOld, period));
+
+        // Колонка лише в поточній версії — видима без заборон (група за id вимагала б її і в старій таблиці).
+        var open = DocumentReadScope.For(Reader().Build(), Project, merged);
+        Assert.True(open.CanReadColumnCodeIn(VerCode, VerColumnNew, period));
+        Assert.Equal(VerSheetCurrent, open.SheetDefIdOfTableCode(VerCode));
+
+        // Заборона на таблицю ПОТОЧНОЇ версії - як і раніше, закриває.
+        var deniedCurrent = DocumentReadScope.For(Reader().Deny(ResourceKind.Table, VerTableCurrent).Build(), Project, merged);
+        Assert.False(deniedCurrent.CanReadTableCode(VerCode));
+    }
+
+    private const int VerSheetCurrent = 501;
+    private const int VerSheetOld = 502;
+    private const int VerTableCurrent = 511;
+    private const int VerTableOld = 512;
+    private const int VerColOld = 521;
+    private const int VerColNew = 522;
+    private const int VerColOldV1 = 523;
+    private const string VerCode = "T9_00";
+    private const string VerColumnOld = "C_OLD";
+    private const string VerColumnNew = "C_NEW";
+
+    private const int AmbSheetA = 401;
+    private const int AmbSheetB = 402;
+    private const int AmbTableA = 411;
+    private const int AmbTableB = 412;
+    private const int AmbTableU = 413;
+    private const int AmbColA = 421;
+    private const int AmbColB = 422;
+    private const int AmbColU = 423;
+    private const string AmbCode = "T7_00";
+    private const string AmbColumn = "C_V";
+    private const string UniqueCode = "T7_01";
+    private const string UniqueColumn = "C_U";
+
+    private static TemplateVersionSnapshot BuildAmbiguous()
+    {
+        var sheetA = Sheet(AmbSheetA, "07_0_WATER_CONSOLIDATION");
+        var sheetB = Sheet(AmbSheetB, "07_WATER_REPORT");
+        var columns = new Dictionary<int, ColumnDef>();
+
+        sheetA.AddTable(CodedTable(AmbTableA, AmbSheetA, AmbCode, columns, AmbColA, AmbColumn));
+        sheetB.AddTable(CodedTable(AmbTableB, AmbSheetB, AmbCode, columns, AmbColB, AmbColumn));
+        sheetB.AddTable(CodedTable(AmbTableU, AmbSheetB, UniqueCode, columns, AmbColU, UniqueColumn));
+
+        return new TemplateVersionSnapshot(1, 0, [sheetA, sheetB], columns, new Dictionary<(int, string), RowDef>());
+    }
+
+    private static TableDef CodedTable(
+        int id, int sheetId, string code, Dictionary<int, ColumnDef> index, int columnId, string columnCode)
+    {
+        var table = new TableDef(sheetId, EcrCode.Create(code), Text("T"), id, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        SetId(table, id);
+        var column = new ColumnDef(id, EcrCode.Create(columnCode), Text("C"), columnId, CellDataType.Decimal);
+        SetId(column, columnId);
+        table.AddColumn(column);
+        index[columnId] = column;
+        return table;
     }
 
     private static AccessBuilder Reader()

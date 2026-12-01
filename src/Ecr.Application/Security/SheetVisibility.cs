@@ -56,8 +56,17 @@ public static class SheetVisibility
 
         // Календар одного проєкту: проєкт має бути відкритий читачеві без звуження ролі (D-214) —
         // роль, звужена аркушами, відкриває документ, але не всі аркуші.
+        // ✎ P-1129-ACCESS (10-v2.11): у режимі власника агрегат «не подано» по всіх документах проєкту — лише для носія
+        // Document.ViewAll; інакше він був би оракулом чужих документів (закрито). Календар усіх проєктів — те саме.
+        if (projectId is null && profile.OwnerScopedProjectIds.Any(p => !profile.SeesDocumentsOf(p)))
+        {
+            return false;
+        }
+
         return projectId is not { } project
-               || profile.LevelFor(ResourceKind.Project, project) >= GrantLevel.Read;
+               || (profile.IsOwnerScoped(project)
+                   ? profile.SeesDocumentsOf(project)
+                   : profile.LevelFor(ResourceKind.Project, project) >= GrantLevel.Read);
     }
 
     /// <summary>Грант рівня нижче <c>Read</c> на аркуш/таблицю/колонку — ховає ресурс так само, як заборона.</summary>

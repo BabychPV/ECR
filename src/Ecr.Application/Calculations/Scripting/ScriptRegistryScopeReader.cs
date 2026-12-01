@@ -1,4 +1,5 @@
 // src/Ecr.Application/Calculations/Scripting/ScriptRegistryScopeReader.cs
+using System.Collections.Concurrent;
 using Ecr.Domain.Enums;
 using Ecr.Expressions.Binding;
 using Ecr.Scripting;
@@ -20,11 +21,52 @@ public static class ScriptRegistryScopeReader
     {
         ArgumentNullException.ThrowIfNull(scriptText);
 
+        return Facts(scriptText, numericMode, isLibrary, isModuleLevel).Scopes;
+    }
+
+    private sealed record ScriptFacts(IReadOnlyDictionary<string, PeriodScope> Scopes, IReadOnlyList<string> SourceTemplates);
+
+    /// <summary>Скільки розборів тримати; понад — кеш скидається цілком.</summary>
+    private const int MaxFacts = 1024;
+
+    private static readonly ConcurrentDictionary<(string Text, NumericMode Mode, bool IsLibrary, bool IsModuleLevel), ScriptFacts> Known = new();
+
+    /// <summary>b25: факти — за ТЕКСТОМ і режимом (той самий текст — той самий розбір): нова ревізія графа скриптів не компілює.</summary>
+    private static ScriptFacts Facts(string scriptText, NumericMode numericMode, bool isLibrary, bool isModuleLevel)
+    {
+        var key = (scriptText, numericMode, isLibrary, isModuleLevel);
+        if (Known.TryGetValue(key, out var facts))
+        {
+            return facts;
+        }
+
         // ⚠ Семантичні діагностики скрипт не скасовують (він будується «як є»): обсяги потрібні й тоді; лише
         // синтаксична відмова (Script == null) лишає читання без обсягу.
         var compilation = ScriptCompiler.Compile(scriptText, new ScriptCompileOptions(numericMode, isLibrary, IsModuleLevel: isModuleLevel));
-        return compilation.Script is { } script
-            ? ScriptRegistryScopes.Collect(script)
-            : new Dictionary<string, PeriodScope>();
+        facts = compilation.Script is { } script
+            ? new ScriptFacts(ScriptRegistryScopes.Collect(script), script.SourceTemplates)
+            : new ScriptFacts(new Dictionary<string, PeriodScope>(), []);
+        if (Known.Count >= MaxFacts)
+        {
+            Known.Clear();
+        }
+
+        Known[key] = facts;
+        return facts;
+    }
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P2: коди шаблонів-джерел, які скрипт читає напряму (<c>DOCVALUE("…", …)</c>, літерал першого
+    /// аргументу — <c>CompiledScript.SourceTemplates</c>); не компілюється → порожньо.
+    /// </summary>
+    /// <param name="scriptText">Текст скрипта версії.</param>
+    /// <param name="numericMode">Числовий режим версії.</param>
+    /// <param name="isLibrary">Методологія — бібліотека.</param>
+    /// <param name="isModuleLevel">Версія рівня <c>Module</c>.</param>
+    public static IReadOnlyList<string> SourceTemplates(string scriptText, NumericMode numericMode, bool isLibrary, bool isModuleLevel)
+    {
+        ArgumentNullException.ThrowIfNull(scriptText);
+        return Facts(scriptText, numericMode, isLibrary, isModuleLevel).SourceTemplates;
+
     }
 }

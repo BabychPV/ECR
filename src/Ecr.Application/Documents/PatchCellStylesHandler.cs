@@ -706,7 +706,7 @@ public sealed class PatchCellStylesHandler(
                 gate.Facts,
                 new EditSliceFacts(
                     sheetCode, table.Code, new PeriodKey(instance.PeriodKey), column.IsMonthColumn, column.MonthNumber),
-                utcNow);
+                utcNow, instance.ProjectId is { } projectId && profile.ActsAsDeputyIn(projectId));
 
             if (facts.Lock != EditDenyReason.None)
             {

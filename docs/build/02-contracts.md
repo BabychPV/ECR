@@ -2663,6 +2663,30 @@ public interface IDocumentDeletionStore
 }
 ```
 
+#### `IRegistryDeletionStore`
+
+✎ 29.11 (P-1129-REGDEL, людина: «функція видалення довідника, але безпечна»). Два кроки, право `Registry.Delete`
+(глобальне, з вбудованих ролей лише `SystemAdministrator`), обробник `RegistryDeletionHandler`, контролер
+`RegistryDeletionController`: `GET /api/v1/registries/{code}/deletion-preview` (власні рядки, блокери, ключ причини для
+кожного кроку), `POST …/archive` і `…/restore` з `{ reason }` (архів = `cfg.RegistryDef.IsActive = 0`: немає в переліку й
+пікерах, нова Lookup-прив'язка — 422, ручна правка записів — `409 ECR-REG-0409 registryArchived`; опис, записи, історія
+читаються), `POST …/purge` з `{ code, reason }` — лише архівований і невикористаний, блокери ЗНОВУ в транзакції
+(`sp_getapplock` + `UPDLOCK, HOLDLOCK` на рядок довідника + `HOLDLOCK` на таблиці cfg/calc/ext/sec), `GET …/archived`.
+Блокери: кожен зовнішній ключ на `cfg.RegistryDef`/поля/ключі/рівні/`dic.RegistryEntry` і кожен стовпець
+`*RegistryDefId`/`*RegistryEntryId` без ключа (з каталогу бази; власні рядки довідника — перелік `Owned`), скрипти
+методологій усіх версій за `CompiledScript.RegistryCodes` (не підрядком), вирази/JSON налаштувань — код цілим словом або
+`registryDefId: N`, системні коди (склад газу, факели, HSE400, NAE, повітряні ліміти, `LAND_GENERIC_EQUIPSTATUS`) і
+`SourceKind ≠ Local`. Видаляються записи, значення, ключі, зв'язки, поля, ключі опису, правила, рівні, профілі імпорту,
+чернетка, ребра `cfg.RegistryUse` власних правил, гранти `sec.ResourceGrant` на довідник; історія темпоральних таблиць і
+`aud.*` лишаються. Відмови: `422 ECR-REG-0422` — `purgeCodeMismatch`, `deletionReasonRequired`; `409 ECR-REG-0409` —
+`registryInUse`, `registrySystem`, `registryAlreadyArchived`, `registryNotArchived`, `registryChangedDuringPurge` (FK 547).
+Події безпеки `RegistryArchived`, `RegistryRestored`, `RegistryDeleted` (причина, кількості) + `aud.StructureChange`
+(`cfg.RegistryDef`, `Archive`/`Restore`/`Purge`). Нових об'єктів БД для служби немає (гранти не змінюються).
+Прив'язка Lookup (колонка, пачка колонок, поле шапки) у транзакції запису бере той самий замок `Shared`
+(`IRegistryBindingLock`) і перечитує «довідник є й активний» — прив'язка, що прочитала довідник до архіву, не дописує
+колонку на видалений (422 `lookupRegistryUnknown`). Вбудована роль `RegistryDeleter` («Registry deletion»): рівно
+`Registry.Delete` + `Registry.View` (без `EditDefinition`), сід у `00-prelude.sql` (секція `REG:delete-role`).
+
 #### `IProjectPurgeStore`
 
 ✎ 25.11 (людина: видалити АКТИВНІ проєкти через інтерфейс). Видалення проєкту будь-якого стану з усіма даними
@@ -2685,6 +2709,27 @@ public interface IProjectPurgeStore
 {
     public Task<ProjectPurgeFacts?> ReadFactsAsync(int projectId, bool lockForDelete, CancellationToken ct);
     public Task<long> PurgeAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct);
+}
+```
+
+#### `IDocumentPurgeStore`
+
+✎ 29.11 (картка document-purge). Видалення ОДНОГО документа будь-якого стану з усіма даними — дзеркало
+`IProjectPurgeStore` (`GET /api/v1/documents/{id}/deletion-preview`, `POST /api/v1/documents/{id}/purge` з `{ code, reason }`,
+`code` — ключ документа, точний збіг; право те саме `Project.DeleteWithData`). Обробник `PurgeDocumentHandler`, одна
+транзакція: структура документа виключно першою дією (`ISheetEditGate`), рядки документа й проєкту під `UPDLOCK`; далі
+задачі документа в `itg.JobProgress` скасовуються, історія погодження (`wf.ApprovalEvent`, `calc.SubmissionSnapshot`) +
+`IDocumentDeletionStore.DeleteAsync`; `aud.SecurityEvent` `DocumentDeletedWithData` (причина, кількості, місяці, затверджені
+місяці). Проєкт, його періоди, прогони рівня проєкту й сусідні документи лишаються. Відмови: `422 ECR-DOC-0422` —
+`purgeCodeMismatch`, `purgeReasonRequired`; `409 ECR-DOC-0409` — `purgeArchived` (проєкт Archived/архівація або дані
+документа в `arc.*`, B69), `purgeHasEventMap`, `purgeHasDependants` (документ — обране джерело зв'язки B80 за рік і є
+документ-споживач будь-якого проєкту, ЗОКРЕМА того самого), `purgeConcurrentChange` (FK 547; відкат). Невидимий — `404`.
+
+```csharp
+public interface IDocumentPurgeStore
+{
+    public Task<DocumentPurgeFacts?> ReadFactsAsync(long documentId, bool lockForDelete, CancellationToken ct);
+    public Task<ProjectPurgeResult> PurgeAsync(long documentId, CancellationToken ct);
 }
 ```
 
@@ -3679,6 +3724,12 @@ public interface IRuleCoverageReader
     public Task<IReadOnlyList<RuleCoverageCombination>> ReadAsync(
         IReadOnlyList<int> tableDefIds, IReadOnlyList<int> columnDefIds,
         int periodFrom, int periodTo, int limit, CancellationToken ct);
+
+    // ✎ R3 F2 (AC-10): колонки від storedFrom несуть «запис є», рядки з ключами rowKeys (власні дефолти B175) —
+    // ще й ключ рядка: дефолт статусу в матриці покриття підставляється так само, як у зрізі розрахунку.
+    public Task<IReadOnlyList<RuleCoverageCombination>> ReadAsync(
+        IReadOnlyList<int> tableDefIds, IReadOnlyList<int> columnDefIds, IReadOnlyCollection<int> projectIds,
+        int periodFrom, int periodTo, int limit, int storedFrom, IReadOnlyCollection<string> rowKeys, CancellationToken ct);
 }
 ```
 
@@ -3701,14 +3752,41 @@ public interface ICalculationTraceReader
 }
 ```
 
+#### `ICalculationRowStatusStore`
+
+✎ R3 row-active-condition F2 (AC-8, AC-9): що прогін зробив з кожним рядком кожної перерахованої таблиці для кожної методології
+(`calc.CalculationRowStatus`: враховано / виключено правилом виключення — статус неактивний / порожній). Пишеться одним
+пакетом (SqlBulkCopy) у транзакції перемикання прогону; рядки неперерахованих таблиць (затверджені аркуші B79, перенесені)
+переходять із витіснених прогонів; живуть і зникають разом із прогоном (`CalculationIssueRunCleanup`). Одне джерело для
+інспектора рядка (`GetRowCalculationStatusHandler`, `GET /api/v1/documents/{id}/calculation-row-status`), колонки
+«Calculation status» експорту огляду року (`ExcelExportJob`) і `rpt.v_CalculationRowStatus`.
+
+```csharp
+public interface ICalculationRowStatusStore
+{
+    public Task<(int Written, int Carried)> WriteAsync(
+        long calculationRunId, IReadOnlyCollection<RowStatusInput> rows, IReadOnlyCollection<long> evaluatedTableInstanceIds,
+        IReadOnlyCollection<long> supersededRunIds, CancellationToken ct);
+
+    public Task<int> DeleteUnboundAsync(int tableDefId, int methodologyId, CancellationToken ct);
+
+    public Task<IReadOnlyList<RowStatusRow>> ReadCurrentAsync(
+        long documentId, int periodKey, long? tableInstanceId, string? rowKey, CancellationToken ct);
+
+    public Task<IReadOnlyList<RowStatusYearLine>> ReadYearAsync(long documentId, int year, CancellationToken ct);
+}
+```
+
 #### `IRowActivityFilterSource`
 
 Фільтр активності рядків методології (D-425, «лише Running» для Land): прапорець
 `calc.Methodology.RowActivityFilter` (`КОД_ДОВІДНИКА:КОД_ЗАПИСУ`), розв'язаний до Id запису й
 колонок статусу таблиць. Колонки знаходяться за довідником (`LookupRegistryDefId`), а не за
-кодом колонки; нуль колонок або невідомий запис — фільтр не діє. Споживачі: прогін
-(`MethodologyResolver`), матриця покриття (`RuleCoverageHandler`), gate обов'язкових входів
-(`PatchCellsHandler`). Поставити прапорець — `PUT /api/v1/methodologies/{id}/row-activity-filter`.
+кодом колонки; нуль колонок або невідомий запис — фільтр не діє. ✎ R3 F1/F2: РІШЕННЯ про рядок
+через порт приймає лише провайдер `IRowExclusion` (legacy-версії); поза ним порт реєструє DI і читають
+лише шляхи без рішення про рядок — міграція скриптів (`VersionSourceReader`) і перевірка видалення
+довідника (`RegistryDeletionStore`) — явним переліком сторожа `RowExclusionSingleSourceGuardTests`.
+Поставити прапорець — `PUT /api/v1/methodologies/{id}/row-activity-filter`.
 
 ```csharp
 public interface IRowActivityFilterSource
@@ -3720,6 +3798,32 @@ public interface IRowActivityFilterSource
         int methodologyVersionId, IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 }
 ```
+
+#### `IRowExclusion`
+
+✎ R3 row-active-condition F1: ЄДИНЕ рішення «рядок не рахується методологією» для всіх споживачів —
+прогону (`ScriptRowSelector`, `MethodologyResolver`), обов'язкових входів D-578 (ворота PATCH, перелік
+таблиці, «Перевірити», подання 422), матриці покриття й нагляду R4. Джерело: версія-скрипт — речення
+`rows from … where … active when …` (відсутній `active when` — усі рядки); legacy-версія — прапорець
+`RowActivityFilter` через `IRowActivityFilterSource`. Правило — раз на (версія шаблону, таблиця, версія
+методології); рядок → `Included` | `ExcludedInactive` | `ExcludedEmpty` | `NotMatched`. Реалізація —
+`RowExclusionProvider` (Application).
+
+```csharp
+public interface IRowExclusion
+{
+    public Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
+        int templateVersionId, int tableDefId, IReadOnlyCollection<RowExclusionVersion> versions, CancellationToken ct);
+
+    public Task<TableRowExclusionRule?> TableRuleAsync(int templateVersionId, int tableDefId, CancellationToken ct);
+}
+```
+
+✎ R3 F2: `TableRuleAsync` — правило ТАБЛИЦІ версії шаблону «Rows excluded when» (`cfg.TableDef.RowExclusionJson`:
+колонка статусу за кодом, записи довідника, при яких рядок рахується, «порожньо = не рахується», «статус обов'язковий»).
+Дефолт для legacy-версій без власного прапорця (перевизначення методології — прапорець/`active when`); версія-скрипт
+його не успадковує (N1). Обов'язковий статус (AC-6) читають ворота PATCH (позначка без блоку збереження) і перелік /
+«Перевірити» / подання (Error, 422). Змінюється лише в чернетці: `PUT …/tables/{code}/row-exclusion`.
 
 #### `ISecretProvider`
 
@@ -4787,6 +4891,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-REG-4094` | 409 | номер НАЕ вже зайнятий у своїй області (типи вузлів НАЕ, людина 03.11, Q3): `NaeCode` вузла SRC унікальний у межах (предок REGION, предок AREA), а де регіон без поділу On/Offshore — у межах REGION. Перевіряє upsert `POST /registries/{code}/entries` під блокуванням дерева; `messageKey` `naeCodeTaken` |
 | `ECR-REG-4222` | 422 | запис довідника без назви (D14 / AU-14, рішення координатора 19.10): ручний upsert `POST /registries/{code}/entries` створює запис без жодної непорожньої мови в `display` (немає мов, усі порожні чи з пробілів, або пласка мапа `{мова:текст}` замість `{"values":{…}}`) або правкою стирає всі мови наявної назви. Запис, що вже лежить без назви, правкою значень без назви в запиті не блокується. Константа — `ErrorCodes.RegistryEntryNameRequired`; `messageKey` `entryNameRequired` |
 | `ECR-DOC-4092` | 409 | B151/B165: `POST /documents` для шаблону «один документ на проєкт» (HSE400, HSE401), а документ цього шаблону в проєкті вже є. Окремий код, а не `ECR-DOC-0409` («подано, потрібен Reopen»): Reopen тут нічого не змінить, треба відкрити наявний документ (аудит F13). Константа — `ErrorCodes.DocumentExistsForTemplate`; `messageKey` `documentExistsForTemplate` |
+| `ECR-PRJ-4091` | 409 | P-1129-ACCESS: `PUT /projects/{id}/document-access-mode` у `OwnerScoped`, поки в проєкті є подані аркуші, надіслані власникові й не погоджені передачі або діючі передачі від не-власника; деталі `submittedCount`, `filledCount`, `foreignCount` і `items` (лише видимі викликачу документи). Константа — `ErrorCodes.ProjectAccessModeBusy`; `messageKey` `accessModeBusy` |
 | `ECR-SRC-0409` | 409 | B80 N5 (D-554): дія над джерелом чекає підтвердження наслідків для залежних документів — `Warn` без `confirmedImpact.hash` (`impactConfirmationRequired`) або відбиток застарів, вплив змінився (`impactChanged`); тіло несе `impactHash`, `policy`, `approvedDependents`, `dependents` |
 | `ECR-SRC-0422` | 422 | B80 N5 (D-554): політика зв'язки забороняє дію, доки залежні періоди затверджені (`sourceImpactBlocked`, `Block`), або підтвердженню бракує причини (`impactReasonRequired`, `ConfirmWithReason`; `recalculateApprovedReasonRequired` — для «перерахувати також затверджені») |
 
@@ -4905,6 +5010,11 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-REG-4222.entryNameRequired` | 422 | D14: у назві запису довідника немає жодної непорожньої мови (створення або правка, що стирає всі мови); деталі `registryCode`, `code` |
 | `err.ECR-TMPL-0409.presentationRevisionConflict` | 409 | `PATCH …/presentation?expectedPresentationRevision=N`: ревізія вигляду версії вже не `N` (правка з іншої вкладки, `PUT …/header-groups`); нічого не змінено; деталі `expectedRevision` (від клієнта), `actualRevision` (поточна). Той самий ключ дає й `TemplateVersion.ApplyPresentationRevision` |
 | `err.ECR-DOC-4092.documentExistsForTemplate` | 409 | B151/B165: документ шаблону «один документ на проєкт» у проєкті вже є; нового не створено; деталі `projectId`, `templateId` і `existingDocumentId` — лише коли наявний документ видно викликачу. До B165 відмова їхала з кодом `ECR-DOC-0409` (той самий суфікс; старий ключ прибрано з сіду) |
+| `err.ECR-DOC-4092.documentLimitReached` | 409 | P-1129-ACCESS (AC-7): ліміт документів шаблону на проєкт (> 1) вичерпано; деталі `limit`, `count`, `existingDocumentIds` — лише видимі викликачу |
+| `err.ECR-TMPL-0409.documentLimitBelowExisting` | 409 | P-1129-ACCESS (AC-7): `PUT /templates/{id}/document-policy` з лімітом, меншим за наявну кількість документів у якомусь проєкті; деталі `limit`, `count`, `documentIds` (видимі) |
+| `err.ECR-TMPL-0422.documentLimitInvalid` | 422 | P-1129-ACCESS (AC-7): ліміт поза 1..10000 |
+| `err.ECR-PRJ-4091.accessModeBusy` | 409 | див. `ECR-PRJ-4091` |
+| `err.ECR-REQ-0422.discussionSheetRequired` | 422 | P-1129-ACCESS (AC-2): чат таблиці, чий код є в кількох аркушах, без `sheetCode` |
 
 ---
 
@@ -5049,6 +5159,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `DELETE` | `/api/v1/template-versions/{id}/sheets/{code}` | `Template.Edit` | 7 |
 | `PUT` | `/api/v1/template-versions/{id}/sheets/{sheetCode}/tables/{code}` | `Template.Edit` | 7 |
 | `DELETE` | `/api/v1/template-versions/{id}/sheets/{sheetCode}/tables/{code}` | `Template.Edit` | 7 |
+| `PUT` | `/api/v1/template-versions/{id}/sheets/{sheetCode}/tables/{code}/row-exclusion` | `Template.Edit` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}` | `Template.View` | 7 |
 | `PUT` | `/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}` | `Template.Edit` | 7 |
 | `PUT` | `/api/v1/template-versions/{id}/tables/{tableId}/columns` | `Template.Edit` | 7 |
@@ -5097,11 +5208,14 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/projects/{id}/clone` | `Project.Manage` | 3 |
 | `GET` | `/api/v1/projects/{id}/deletion-preview` | `Project.DeleteWithData` (✎ 25.11) | 8 |
 | `POST` | `/api/v1/projects/{id}/purge` | `Project.DeleteWithData` (✎ 25.11) | 8 |
+| `GET` | `/api/v1/documents/{id}/deletion-preview` | `Project.DeleteWithData` (✎ 29.11) | 8 |
+| `POST` | `/api/v1/documents/{id}/purge` | `Project.DeleteWithData` (✎ 29.11) | 8 |
 | `PUT` | `/api/v1/projects/{id}/current-period` | `Period.Configure` (✎ 2026-11-07: **застаріло** — `…/settings/current-period`) | 3 |
 | `GET` | `/api/v1/projects/{id}/settings/current-period` | `Document.View` | 3 |
 | `PUT` | `/api/v1/projects/{id}/settings/current-period` | `Period.Configure` | 3 |
 | `DELETE` | `/api/v1/projects/{id}/settings/current-period/pin` | `Period.Configure` | 3 |
 | `PUT` | `/api/v1/projects/{id}/timezone` | `Project.Manage` | 8 |
+| `PUT` | `/api/v1/projects/{id}/document-access-mode` | `Project.Manage` ∧ `Security.ManageRoles` (грант Manage; обробник) | 8 |
 | `GET` | `/api/v1/projects/{id}/periods` | `Document.View` | 3 |
 | `GET` | `/api/v1/projects/{id}/template-versions` | `Document.View` | 3 |
 | `GET` | `/api/v1/projects/{id}/templates` | `Document.View` (✎ B74 P3, D-576: шаблони проєкту — основний і приєднані, чинна версія, кількість документів; невидимий проєкт — 404) | 8 |
@@ -5153,6 +5267,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `DELETE` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/fill` | — (лише сам виконавець; інакше 404) | 8 |
+| `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/recall` | — (лише сам виконавець; інакше 404) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/validate` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/return` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `GET` | `/api/v1/documents/{id}/edit-assignments/candidates` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
@@ -5269,6 +5384,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/calculation-run` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-issues` | `Document.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-steps` | `Calculation.View` | 7 |
+| `GET` | `/api/v1/documents/{id}/calculation-row-status` | `Calculation.View` | 7 |
 | `POST` | `/api/v1/methodologies/{id}/versions/{vid}/publish` | `Calculation.Publish` | 4 |
 | `POST` | `/api/v1/methodologies/{id}/simulate` | `Calculation.View` | 4 |
 | `POST` | `/api/v1/expressions/validate` | `Calculation.View` | 4 |
@@ -5422,6 +5538,11 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/registries/{code}/definition/publish` | `Registry.Publish` | 8 |
 | `GET` | `/api/v1/registries/{code}/history` | `Registry.View` | 8 |
 | `GET` | `/api/v1/registries/{code}/usage` | `Registry.EditDefinition` | 8 |
+| `GET` | `/api/v1/registries/archived` | `Registry.Delete` (✎ 29.11) | 8 |
+| `GET` | `/api/v1/registries/{code}/deletion-preview` | `Registry.Delete` (✎ 29.11) | 8 |
+| `POST` | `/api/v1/registries/{code}/archive` | `Registry.Delete` (✎ 29.11) | 8 |
+| `POST` | `/api/v1/registries/{code}/restore` | `Registry.Delete` (✎ 29.11) | 8 |
+| `POST` | `/api/v1/registries/{code}/purge` | `Registry.Delete` (✎ 29.11) | 8 |
 | `GET` | `/api/v1/registries/{code}/entries/{entryId}/usage` | `Registry.EditDefinition` (+ `Document.View` у проєкті документа: чужі документи не рахуються) | 8 |
 | `GET` | `/api/v1/registries/{code}/impact` | `Registry.View` + `Calculation.View` | 8 |
 | `POST` | `/api/v1/registries/{code}/recalculate-impacted` | `Calculation.Recalculate` | 8 |
@@ -6503,6 +6624,10 @@ public sealed record RowDto(
 #### `ISheetChangeStore`
 
 Маркер змін даних аркуша для живого оновлення сітки (`GET …/sheets/{sheetDefId}/changes`). Лише читання, без нових індексів і колонок. Маркер — `rowversion` рядків `doc.TableRow` (кожна зміна комірки «торкається» рядка, B04 §2.4); межа — `MIN_ACTIVE_ROWVERSION()`, прочитана окремим оператором ДО знімка рядків (RCSI), тож зміна довгої транзакції не губиться між опитуваннями; змінене — напівінтервал `[since, marker)`. `ProbeAsync` — екземпляри видимих таблиць документа за період (`UQ_TableInstance`) → рядки (`UQ_TableRow_Key` + key lookup версії), до 50 найсвіжіших змінених рядків на екземпляр. `AttributeAsync` — авторство цих рядків за `aud.CellChange` (`IX_CellChange_Cell`, вікно від моменту видачі маркера мінус 15 хв) за ОСТАННЬОЮ не-перерахунковою зміною кожного рядка: «своє» (викликач) і перерахунок не є чужими (власна правка рядка, який хтось правив перед маркером, банера не дає); сховані колонки в авторство не входять; рядок без жодного запису журналу — чужий з невідомим автором. Порт не знає про права — видимі таблиці й сховані колонки називає обробник.
+#### `IDocumentAccessModeStore`
+
+P-1129-ACCESS (порція 4): перемикання режиму доступу до документів проєкту (`PUT /projects/{id}/document-access-mode`). `FindForUpdateAsync` — проєкт під блоком рядка (`UPDLOCK, HOLDLOCK`, той самий, що бере створення документа); `ListBusyAsync` — причини `409 accessModeBusy` (подані аркуші, надіслані й не погоджені передачі, діючі передачі не від власника). Усе — в транзакції викликача.
+
 #### `IEditAssignmentStore`, `IEditorSetStore`, `IEditAssignmentManagementStore`
 
 Сховища передач зрізу документа виконавцям (`doc.EditAssignment*`, міграція `EA1EditAssignment`) і наборів виконавців власника (`doc.EditorSet*`). Вибірка конкретної передачі — завжди за парою `(DocumentId, Id)`, набору — `(OwnerUserId, Id)`: чужа чи відсутня дає `null` (одна відповідь «не знайдено»). `FindForUpdateAsync` — рядок передачі під `UPDLOCK` для переходів станів (Fill/Validate/Return). `ReadFactsForGateAsync` — факти передач документа для користувача, що пише, під `REPEATABLEREAD, ROWLOCK` на передачах І на його рядку виконавця: повторна перевірка в транзакції запису під блокуванням аркуша (`PatchCellsHandler`, `CreateRowHandler`); спільні блокування тримаються до коміту, тож перехід станів чекає запис, а зафіксований перехід видно (блокуюче читання не користується RCSI-знімком). Рішення «підйом Read → Write / `LockedByOwner` / `AssignmentFilled` / `AssignmentValidated` / `AssignmentExpired`» — чиста функція `EditAssignmentGuard` у `EditRules.CanEdit`; `AccessDecisionService` читає передачі лише для документа, у якого вони є (ознака — `EXISTS` у запиті умов доступу).
@@ -6913,6 +7038,15 @@ public sealed record RowDto(
   видимість, що 404 читань документа), не називається: `sourceDocumentId`, `sourceProjectCode`, `sourceDocumentKey` і
   `sourceApprovedAt` — `null`; вид і місяці лишаються (D-6). Порт `ISourceIssueReader` (реалізація — та сама
   `DocumentSourceMonthGate`).
+- ✎ hse400-direct-ref P1 (P-1130-HSE400-DIRECT/-PROJ/-NOSRC) — функція `DOCVALUE('HSE400', таблиця, рядок)` формул шаблону
+  й методологій (рік — з періоду, місяць — `MonthNumber` колонки, інакше місяць періоду; проєкт — документа прогону).
+  Порт `ISourceDocumentValues` (реалізація `Hse400DocumentReader`): `ProjectOfDocumentAsync`, `GetAsync(projectId,
+  templateCode, year)` — документ шаблону ПРОЄКТУ за рік (`null` — немає), `ListSourceTemplatesAsync` — шаблони з одним
+  документом на проєкт з таблицями й показниками поточної версії. `GET /expressions/metadata` віддає їх полем **`sources`**
+  (`code`, `tables[].code`, `tables[].rows`). Перевірка виразу/публікації — `expr.sourceTemplateMustBeLiteral`,
+  `expr.sourceTemplateUnknown`, `expr.sourceTableUnknown`, `expr.sourceRowUnknown` (код `ECR-TMPL-4222`). Документ із
+  `DOCVALUE` у проєкті без документа-джерела за рік: подання/затвердження — `ECR-SUB-4221` з
+  `err.ECR-SUB-4221.sourceProjectMissing` (`projectCode`, `template`, `year`), у `sourceIssues` — вид `SourceProjectMissing`.
 - ✎ B80 N4 — правило нічної перевірки узгодженості **`STALE_APPROVED_DEPENDENT`** (вага 2, сутність
   `wf.ApprovalState`, `EntityId` — найменший id стану оригіналу аркуша документа × періоду, `PeriodKey` — період
   споживача): одна знахідка на документ-споживач × затверджений період у випадку `SourceChangedAfterApproval`; конверт

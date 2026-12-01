@@ -79,6 +79,42 @@ function show(activeSheet: string, onGo: (target: IssueTarget) => void = () => u
 
 afterEach(cleanup);
 
+describe('IssuesPanel: свіжість проблем розрахунку (integ-issues-freshness AC-0/AC-3)', () => {
+  const render2 = (calcState: NonNullable<DocumentIssues['calcState']> | null): void => {
+    const issues: DocumentIssues = { ...Issues, calcState };
+    render(
+      <MantineProvider theme={testTheme}>
+        <IssuesPanel
+          issues={issues}
+          totals={issueTotals(issues, 'A')}
+          activeSheet="A"
+          activeSheetName="Sheet A"
+          onGo={() => undefined}
+          onSplit={() => undefined}
+          checkedPeriod="June 2026"
+          checkedAt={null}
+        />
+      </MantineProvider>,
+    );
+  };
+
+  it('перерахунок іде — «Recalculating… issues will update» (живий регіон); застаріло — «may be outdated»; свіже — нічого', () => {
+    render2('pending');
+    const note = document.querySelector('[data-issues-calc-state]');
+    expect(note?.getAttribute('data-issues-calc-state')).toBe('pending');
+    expect(note?.getAttribute('role')).toBe('status');
+    expect(screen.getByText('⟦inspector.issues.calcPending⟧')).toBeTruthy();
+    cleanup();
+
+    render2('stale');
+    expect(screen.getByText('⟦inspector.issues.calcStale⟧')).toBeTruthy();
+    cleanup();
+
+    render2(null);
+    expect(document.querySelector('[data-issues-calc-state]')).toBeNull();
+  });
+});
+
 describe('IssuesPanel', () => {
   it('за замовчуванням — цей аркуш; перемикач показує обидва числа; «Whole document» — розділи за аркушами', () => {
     show('A');

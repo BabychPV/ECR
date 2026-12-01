@@ -156,6 +156,28 @@ public interface IMethodologyStore
     public Task<MethodologyScript?> GetScriptAsync(int methodologyVersionId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ R3 F2 (AC-14): те саме для кількох версій ОДНИМ зверненням (провайдер виключення рядків на воротах PATCH).
+    /// </summary>
+    /// <param name="methodologyVersionIds">Версії.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Версія → скрипт; версії без тексту в словнику немає.</returns>
+    public async Task<IReadOnlyDictionary<int, MethodologyScript>> GetScriptsAsync(
+        IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyVersionIds);
+        var result = new Dictionary<int, MethodologyScript>();
+        foreach (var id in methodologyVersionIds.Distinct())
+        {
+            if (await GetScriptAsync(id, ct).ConfigureAwait(false) is { } script)
+            {
+                result[id] = script;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Повністю замінює перелік таблиць, які читає скрипт версії (<c>calc.MethodologyReadTable</c>).
     /// </summary>
     /// <param name="versionId">Версія методології.</param>

@@ -23,7 +23,9 @@ namespace Ecr.Application.Projects;
 /// ✎ UAT 08.11 (P2 живого проходу): скільки документів у проєкті — діалог «Recalculate the whole project?» називає
 /// область числом («92 documents»), а не «Every document of every period». Перерахунок проєкту однаково йде по всіх
 /// документах проєкту, тож число — та сама область, яку запускає людина з цим проєктом у переліку.
+/// ✎ P-1129-ACCESS: читачеві, що в режимі власника бачить лише власні документи, — кількість ВЛАСНИХ.
 /// </param>
+/// <param name="DocumentAccessMode">✎ P-1129-ACCESS: режим доступу до документів проєкту.</param>
 public sealed record ProjectSummary(
     int Id,
     string Code,
@@ -32,7 +34,8 @@ public sealed record ProjectSummary(
     PeriodKind PeriodKind,
     int? CurrentPeriodId,
     int PeriodCount,
-    int DocumentCount = 0);
+    int DocumentCount = 0,
+    DocumentAccessMode DocumentAccessMode = DocumentAccessMode.Legacy);
 
 /// <summary>Перелік проєктів. Право <c>Document.View</c> або <c>Report.ViewRegulatory</c>.</summary>
 /// <remarks>
@@ -109,6 +112,9 @@ public sealed class ListProjectsHandler(
             .OfType<int>()
             .Where(id => profile.LevelFor(ResourceKind.Project, id) >= GrantLevel.Read)
 
+            // ✎ P-1129-ACCESS (3c, B1): носій Document.ViewAll бачить проєкт режиму власника і без гранта. Legacy — порожньо.
+            .Union(profile.ProjectsSeenWithoutGrant())
+
             // ⛔ ФВ-6.14: і право перегляду — в самому проєкті (оператор
             // з областю «A» бачить у переліку лише A).
             // ⛔ FP-1: або право перегляду документів, або право переглядача звітів — теж у
@@ -117,7 +123,10 @@ public sealed class ListProjectsHandler(
                          || PermissionCheck.IsGrantedIn(profile, ReportPermission, id))
             .ToList();
 
-        return await projects.ListAsync(page, visibleIds, ct).ConfigureAwait(false);
+        var ownOnly = visibleIds.Where(profile.SeesOnlyOwnDocumentsIn).ToList();
+        return ownOnly.Count == 0
+            ? await projects.ListAsync(page, visibleIds, ct).ConfigureAwait(false)
+            : await projects.ListAsync(page, visibleIds, ownOnly, userId, ct).ConfigureAwait(false);
     }
 
     /// <summary>Id проєкту з ключа гранта <c>"Project:{id}"</c>; інший ресурс — <c>null</c>.</summary>
@@ -502,6 +511,10 @@ public sealed class CreateProjectHandler(
     /// шаблонами); основний шаблон — <paramref name="templateVersionId"/>. Два однакові шаблони —
     /// <c>422 ECR-TMPL-0422 duplicateTemplate</c>.
     /// </param>
+    /// <param name="documentAccessMode">
+    /// ✎ AC-35: режим доступу до документів; <c>null</c> — <see cref="DocumentAccessMode.OwnerScoped"/> (новий проєкт не
+    /// починається з «роль відкриває всі документи»). Явний <c>Legacy</c> потребує <c>Security.ManageRoles</c>.
+    /// </param>
     /// <exception cref="DomainException">
     /// <c>ECR-CFG-4221</c> — пояс порожній, невідомий або не є ідентифікатором IANA;
     /// <c>ECR-PRD-4224</c> — <paramref name="customPeriodCount"/> поза межами
@@ -517,13 +530,24 @@ public sealed class CreateProjectHandler(
         int periodPolicyId,
         CancellationToken ct,
         int? customPeriodCount = null,
-        IReadOnlyList<int>? additionalTemplateVersionIds = null)
+        IReadOnlyList<int>? additionalTemplateVersionIds = null,
+        DocumentAccessMode? documentAccessMode = null)
     {
         ArgumentNullException.ThrowIfNull(name);
 
         var profile = await Security.PermissionCheck
             .RequireAsync(access, currentUser, Permission, ct)
             .ConfigureAwait(false);
+
+        // ✎ AC-35 (P-1130-ACCESS-ON): новий проєкт — у режимі власника; просити Legacy може лише той, хто міг би його й
+        // перемкнути (`ChangeDocumentAccessModeHandler`) — інакше створення обходило б право на режим.
+        var accessMode = documentAccessMode ?? DocumentAccessMode.OwnerScoped;
+        if (accessMode != DocumentAccessMode.OwnerScoped)
+        {
+            await Security.PermissionCheck
+                .RequireAsync(access, currentUser, ChangeDocumentAccessModeHandler.SecurityPermission, ct)
+                .ConfigureAwait(false);
+        }
 
         // ⛔ Пояс перевіряється ПЕРШИМ із усього, і саме тут. Він вічний
         // (ФВ-1.1a), тож невідомий ідентифікатор став би вічною властивістю
@@ -671,6 +695,8 @@ public sealed class CreateProjectHandler(
                 {
                     project.AttachTemplate(extra.TemplateId, extra.Id);
                 }
+
+                project.ChangeDocumentAccessMode(accessMode); // AC-35
 
                 await periods.AddProjectAsync(project, token).ConfigureAwait(false);
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
@@ -838,7 +864,7 @@ public sealed class ActivateProjectHandler(
         // й неіснуючий (`ProjectVisibility`). Доти існування перевірялося ДО
         // гранта, і різниця 404/403 розповідала, які id проєктів існують.
         // `403` нижче — лише для ВИДИМОГО проєкту, якому бракує рівня.
-        ProjectVisibility.RequireVisible(profile, projectId);
+        ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
             ?? throw ProjectVisibility.NotFound(projectId);
@@ -1063,7 +1089,7 @@ public sealed class ArchiveProjectHandler(
             .ConfigureAwait(false);
 
         // ⛔ S17: невидимий проєкт — як неіснуючий (див. `ActivateProjectHandler`).
-        ProjectVisibility.RequireVisible(profile, projectId);
+        ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
             ?? throw ProjectVisibility.NotFound(projectId);
@@ -1232,7 +1258,7 @@ public sealed class ChangeProjectTimeZoneHandler(
             .ConfigureAwait(false);
 
         // ⛔ S17: невидимий проєкт — як неіснуючий (див. `ActivateProjectHandler`).
-        ProjectVisibility.RequireVisible(profile, projectId);
+        ProjectVisibility.RequireKnownByRole(profile, projectId);
 
         var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
             ?? throw ProjectVisibility.NotFound(projectId);

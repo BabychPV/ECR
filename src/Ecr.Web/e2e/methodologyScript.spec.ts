@@ -178,6 +178,7 @@ async function arrange(page: Page, browser: Browser, roleId: number): Promise<Ar
   const project = await ok<{ projectId: number }>(
     await page.request.post('/api/v1/projects', {
       data: {
+        documentAccessMode: 'Legacy', // AC-35: a new project starts in owner mode; this world relies on role grants
         code: `E2EMsPrj${stamp}`,
         nameL10n: { en: `E2E methodology script ${stamp}` },
         periodKind: 'Monthly',

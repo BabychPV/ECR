@@ -62,6 +62,8 @@ function textOf(lock: DocumentLock, periodKey: number, yearLayout: boolean): str
       return t('document.lock.periodNotOpen', { period });
     case 'sheetSubmitted':
       return t('grid.submittedReadOnlyHint');
+    case 'periodClosedAdmin':
+      return t('document.lock.periodClosedAdmin', { period });
     case 'sheetApproved':
       return t('document.lock.sheetApproved');
   }

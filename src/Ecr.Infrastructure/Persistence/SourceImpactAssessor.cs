@@ -81,7 +81,7 @@ internal sealed partial class SourceImpactAssessor(
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
                 from pv in db.TemplateVersions.AsNoTracking()
                 where pv.Id == (d.TemplateId == null ? EcrDbContext.VersionOf(d.ProjectId, periodKey) : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, periodKey))
-                select new { TemplateId = d.TemplateId ?? pv.TemplateId, p.PeriodKind })
+                select new { TemplateId = d.TemplateId ?? pv.TemplateId, p.PeriodKind, d.ProjectId })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (source is null)
         {
@@ -89,15 +89,13 @@ internal sealed partial class SourceImpactAssessor(
         }
 
         var months = DocumentSourceGate.OwnedMonths(source.PeriodKind, periodKey % 100).Select(m => (year * 100) + m).ToList();
-        var bindings = await db.DocumentSourceBindings.AsNoTracking()
-            .Where(b => b.SourceTemplateId == source.TemplateId
-                        // Правка комірки: залежні бачать джерело одразу лише за `any`; Approve/Reopen — за `approvedOnly`.
-                        && b.SourceState == (change == SourceApprovalChange.Edited ? DocumentSourceState.Any : DocumentSourceState.ApprovedOnly)
-                        && b.ReadFromDocument
-                        && b.MappingKind == DocumentSourceBinding.Hse400CompositionMapping)
-            .OrderBy(b => b.Id)
-            .Select(b => new { b.Id, b.Code, b.Policy, b.RecalculateDependents })
-            .ToListAsync(ct).ConfigureAwait(false);
+
+        // ✎ hse400-direct-ref P2 (DESIGN §3): джерело — шаблон документа (зв'язка B80 до P4 і пряме посилання DOCVALUE).
+        // Правка комірки: залежні бачать джерело одразу лише за `any`; Approve/Reopen — за `approvedOnly`.
+        var wantedState = change == SourceApprovalChange.Edited ? DocumentSourceState.Any : DocumentSourceState.ApprovedOnly;
+        var bindings = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
+            .Where(l => l.SourceTemplateId == source.TemplateId && l.State == wantedState && l.ReadFromDocument)
+            .ToList();
         if (bindings.Count == 0)
         {
             return Build(change, documentId, sheetDefId, periodKey, DocumentSourcePolicy.None, months, []);
@@ -118,7 +116,7 @@ internal sealed partial class SourceImpactAssessor(
         var policies = new List<(DocumentSourcePolicy Policy, bool HasApproved)>();
         foreach (var binding in bindings)
         {
-            var tableIds = await store.BoundTableIdsAsync(binding.Id, ct).ConfigureAwait(false);
+            var tableIds = await SourceLinks.TableIdsAsync(db, binding.SourceTemplateId, ct).ConfigureAwait(false);
             if (tableIds.Count == 0
                 || !await db.TableDefs.AsNoTracking().AnyAsync(t => tableIds.Contains(t.Id) && t.SheetDefId == sheetDefId, ct).ConfigureAwait(false))
             {
@@ -126,7 +124,10 @@ internal sealed partial class SourceImpactAssessor(
             }
 
             // Споживачі читають лише документ, який обрав би завантажувач; інший документ того ж шаблону їх не зачіпає.
-            var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct).ConfigureAwait(false);
+            // ✎ hse400-direct-ref P2: пряме посилання — вибір у проєкті джерела (споживачі читають документ свого проєкту).
+            var chosen = await store
+                .ChosenSourceDocumentAsync(tableIds, year, ct, binding.BindingId is null ? source.ProjectId : null)
+                .ConfigureAwait(false);
             if (chosen?.DocumentId != documentId)
             {
                 continue;
@@ -139,7 +140,9 @@ internal sealed partial class SourceImpactAssessor(
             foreach (var month in cascadeMonths?.Select(m => (int?)m) ?? [null])
             {
                 var routed = await Jobs.SourceCascadeRouting
-                    .ConsumersAsync(snapshot, impact, binding.Id, year, month, onCycle: null, ct, anyPeriodState: true)
+                    .ConsumersAsync(
+                        snapshot, impact, binding.EdgeKey, year, month, onCycle: null, ct, anyPeriodState: true,
+                        sourceProjectId: source.ProjectId)
                     .ConfigureAwait(false);
                 foreach (var (consumer, row) in routed.SelectMany(r => r.Rows.Select(row => (r, row))))
                 {
@@ -153,8 +156,9 @@ internal sealed partial class SourceImpactAssessor(
                 }
             }
 
+            // ⚠ Контракт оцінки впливу — зв'язка (id, код): без зв'язки — 0 і код шаблону-джерела (пряме посилання).
             var found = await ConsumersAsync(
-                    binding.Id, binding.Code, binding.RecalculateDependents, targets, templateCodes, withPlan, ct)
+                    binding.BindingId ?? 0, binding.Code, binding.RecalculateDependents, targets, templateCodes, withPlan, ct)
                 .ConfigureAwait(false);
             consumers.AddRange(found);
             // D-554: політика захищає затверджені дані — вмикає її період, де затверджений ХОЧ ОДИН аркуш (він не перерахується й застаріє).

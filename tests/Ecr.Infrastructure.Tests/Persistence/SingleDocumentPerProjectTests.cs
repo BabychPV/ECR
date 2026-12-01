@@ -112,6 +112,214 @@ public sealed class SingleDocumentPerProjectTests(SqlServerFixture sql)
         Assert.Equal(1, await DocumentCountAsync(builder, projectId));
     }
 
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3b, AC-7): ліміт шаблону 3 (HSE401) — п'ять одночасних створень у порожньому проєкті дають РІВНО три
+    /// документи і дві відмови 409 <c>documentLimitReached</c> (атомарність — той самий блок рядка проєкту).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутації: правило створення без ліміту (лише булеве) — 5 документів, червоний; прибрати блок рядка проєкту
+    /// (<c>LockProjectTemplateVersionAsync</c>) — гонка дає понад 3 (локально 20/20 з блоком).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-QZ")]
+    public async Task Ліміт_три_п_ять_одночасних_створень_рівно_три_документи()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await BuildAsync(builder);
+        await using (var db = builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.Template SET MaxDocumentsPerProject = 3, SingleDocumentPerProject = 0 WHERE Id = {doc.TemplateId}");
+        }
+
+        var projectId = await EmptyProjectAsync(builder, doc);
+        const int attempts = 5;
+        var contexts = Enumerable.Range(0, attempts).Select(_ => builder.CreateContext()).ToList();
+        try
+        {
+            var handlers = new List<CreateDocumentHandler>();
+            foreach (var context in contexts)
+            {
+                handlers.Add(await CreateHandlerAsync(builder, context, doc, projectId));
+            }
+
+            using var gate = new Barrier(attempts);
+            var outcomes = await Task.WhenAll(handlers.Select(handler => Task.Run(async () =>
+            {
+                gate.SignalAndWait();
+                try
+                {
+                    await handler.HandleAsync(projectId, templateVersionId: null, [doc.SheetDefId], name: null, CancellationToken.None);
+                    return (Exception?)null;
+                }
+                catch (Exception ex)
+                {
+                    return ex;
+                }
+            })));
+
+            Assert.Equal(3, outcomes.Count(o => o is null));
+            Assert.All(outcomes.Where(o => o is not null), o =>
+            {
+                var refusal = Assert.IsType<DomainException>(o);
+                Assert.Equal("ECR-DOC-4092", refusal.ErrorCode);
+                Assert.Equal("err.ECR-DOC-4092.documentLimitReached", refusal.Details!["messageKey"]);
+                Assert.Equal("3", refusal.Details["limit"]);
+            });
+            Assert.Equal(3, await DocumentCountAsync(builder, projectId));
+        }
+        finally
+        {
+            foreach (var context in contexts)
+            {
+                await context.DisposeAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// ✎ P-1129-ACCESS (3b, AC-7): Legacy-еквівалентність — без ліміту (NULL) рішення дає саме булеве B151, а перемикач картки
+    /// тримає ліміт у ногу (увімкнено → 1, вимкнено → без ліміту): поведінка перемикача та сама, що й доти.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-QZ")]
+    public async Task Перемикач_тримає_ліміт_у_ногу_з_прапорцем()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await BuildAsync(builder);
+
+        await using (var db = builder.CreateContext())
+        {
+            await PolicyHandler(db, readable: _ => true).HandleAsync(doc.TemplateId, true, CancellationToken.None);
+        }
+
+        Assert.Equal(1, await MaxAsync(builder, doc.TemplateId));
+
+        // Перемикач НЕ змінено (вимкнено → вимкнено: картка зберігає лише вікно року) — ліміт 3 лишається.
+        await using (var db = builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.Template SET MaxDocumentsPerProject = 3, SingleDocumentPerProject = 0 WHERE Id = {doc.TemplateId}");
+            await PolicyHandler(db, readable: _ => true).HandleAsync(doc.TemplateId, false, true, CancellationToken.None);
+        }
+
+        Assert.Equal(3, await MaxAsync(builder, doc.TemplateId));
+        await SetFlagAsync(builder, doc.TemplateId, true);
+
+        await using (var db = builder.CreateContext())
+        {
+            await PolicyHandler(db, readable: _ => true).HandleAsync(doc.TemplateId, false, CancellationToken.None);
+        }
+
+        Assert.Null(await MaxAsync(builder, doc.TemplateId));
+
+        // Прапорець вимкнено — другий документ створюється, як доти.
+        await using var create = builder.CreateContext();
+        await (await CreateHandlerAsync(builder, create, doc, doc.ProjectId)).HandleAsync(
+            doc.ProjectId, templateVersionId: null, [doc.SheetDefId], name: null, CancellationToken.None);
+        Assert.Equal(2, await DocumentCountAsync(builder, doc.ProjectId));
+    }
+
+    /// <summary>
+    /// access-med AC-5 (M5): saving only the year-edit window (no limit fields) does not erase the limit. Mutation: in
+    /// <c>SetTemplateDocumentPolicyHandler</c> treat <c>Keep</c> like a number (<c>SetMaxDocumentsPerProject(null)</c>) - red.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "access-med")]
+    public async Task Збереження_лише_вікна_року_не_стирає_ліміт()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await BuildAsync(builder);
+
+        await using (var db = builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.Template SET MaxDocumentsPerProject = 3, SingleDocumentPerProject = 0 WHERE Id = {doc.TemplateId}");
+            await PolicyHandler(db, readable: _ => true)
+                .HandleAsync(doc.TemplateId, TemplateDocumentLimit.FromRequest(null, null, true), yearEditWindow: true, CancellationToken.None);
+        }
+
+        Assert.Equal(3, await MaxAsync(builder, doc.TemplateId));
+
+        // Ліміт очищується запитом без вікна року (поля ліміту порожні).
+        await using (var db = builder.CreateContext())
+        {
+            await PolicyHandler(db, readable: _ => true)
+                .HandleAsync(doc.TemplateId, TemplateDocumentLimit.FromRequest(null, null, null), yearEditWindow: null, CancellationToken.None);
+        }
+
+        Assert.Null(await MaxAsync(builder, doc.TemplateId));
+    }
+
+    /// <summary>
+    /// P-1129-ACCESS (portion 4, AC-7): limit as a number - below the existing count 409 with visible documents and nothing saved,
+    /// equal - saved; out of range 422. Mutations: L1 no over-limit check; L2 <c>HAVING COUNT(*) &gt; 1</c>; L3 no range check.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-QZ")]
+    public async Task Ліміт_числом_менший_за_наявне_409_рівний_збережено()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await BuildAsync(builder);
+        await using (var db = builder.CreateContext())
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                db.Documents.Add(new Document(doc.ProjectId, $"LIM{Guid.NewGuid():N}"[..14], UserId, Now, doc.TemplateId));
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        async Task SetAsync(int? max)
+        {
+            await using var db = builder.CreateContext();
+            await PolicyHandler(db, readable: id => id == doc.DocumentId)
+                .HandleAsync(doc.TemplateId, TemplateDocumentLimit.Of(max), yearEditWindow: null, CancellationToken.None);
+        }
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => SetAsync(2));
+        Assert.Equal("ECR-TMPL-0409", refused.ErrorCode);
+        Assert.Equal("err.ECR-TMPL-0409.documentLimitBelowExisting", refused.Details!["messageKey"]);
+        Assert.Equal("3", refused.Details["count"]);
+        Assert.Equal([doc.DocumentId], Assert.IsType<List<long>>(refused.Details["documentIds"]));
+        Assert.Null(await MaxAsync(builder, doc.TemplateId));
+
+        await SetAsync(3);
+        Assert.Equal(3, await MaxAsync(builder, doc.TemplateId));
+        Assert.False(await FlagAsync(builder, doc.TemplateId));
+
+        var range = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(() => SetAsync(0));
+        Assert.Equal("err.ECR-TMPL-0422.documentLimitInvalid", range.Details!["messageKey"]);
+
+        await SetAsync(null);
+        Assert.Null(await MaxAsync(builder, doc.TemplateId));
+
+        // B4: проєкт двох років — ліміт числом теж не вмикається.
+        await using (var db = builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE doc.Project SET PeriodEnd = DATEADD(YEAR, 1, PeriodEnd) WHERE Id = {doc.ProjectId}");
+        }
+
+        var years = await Assert.ThrowsAsync<DomainException>(() => SetAsync(5));
+        Assert.Equal("err.ECR-TMPL-0409.templateLimitNeedsSingleYearProject", years.Details!["messageKey"]);
+        Assert.Null(await MaxAsync(builder, doc.TemplateId));
+    }
+
+    private static async Task<int?> MaxAsync(TestDocumentBuilder builder, int templateId)
+    {
+        await using var db = builder.CreateContext();
+        return await db.Templates.AsNoTracking().Where(t => t.Id == templateId).Select(t => t.MaxDocumentsPerProject).SingleAsync();
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

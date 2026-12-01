@@ -257,7 +257,7 @@ GO
 -- входів і сам рядок `calc.CalculationRun`. Без індексу з провідним `CalculationRunId`:
 --   * `DELETE … WHERE CalculationRunId = @run` сканує партицію кластерного індексу на кожен пакет;
 --   * перевірка FK (`FK_CRes_Run`, `FK_CStep_Run`, `FK_CIn_Run`, NO ACTION) при видаленні рядка прогону сканує ВСЮ
---     дочірню таблицю (усі партиції) блокувальним читанням — на стенді Land `calc.CalculationStep` = 45,9 ГБ.
+--     дочірню таблицю (усі партиції) блокувальним читанням — на стенді Land `calc.CalculationStep` — найбільша таблиця бази.
 -- Індекс вузький (ключ `CalculationRunId` + локатор `PeriodKey, Id`), вирівняний по `ps_ByPeriodKey` (інакше 50031 нижче
 -- й архівація), PAGE-стиснений. Вставка нових рядків пише в кінець діапазону свого прогону.
 --
@@ -297,6 +297,36 @@ BEGIN
     -- ⛔ Динамічним SQL: статичний `ONLINE = ON` навіть у невиконаній гілці Express/Standard відхиляє на компіляції
     -- пакета (помилка 1712, CI worker/LocalDB 21.11) — опція додається лише там, де вона є.
     DECLARE @sql nvarchar(max) = N'CREATE NONCLUSTERED INDEX IX_CalculationInput_Run ON calc.CalculationInput (CalculationRunId) WITH ('
+        + CASE WHEN CAST(SERVERPROPERTY('EngineEdition') AS int) IN (3, 5, 8) THEN N'ONLINE = ON, ' ELSE N'' END
+        + N'SORT_IN_TEMPDB = ON, DATA_COMPRESSION = PAGE) ON ps_ByPeriodKey (PeriodKey);';
+    EXEC sys.sp_executesql @sql;
+END
+GO
+
+-- ── calc-speedup-2 AC-3: результати й кроки ЗА РЕЧОВИНОЮ (сканер посилань видалення довідника) ─────────
+--
+-- `RegistryDeletionStore` рахує посилання на записи довідника в `SubstanceEntryId`; без індексу - скан усієї таблиці
+-- (на стенді Land `calc.CalculationStep` — найбільша таблиця бази). Фільтр: більшість рядків речовини не має. Вирівняний по
+-- `ps_ByPeriodKey`, PAGE. ⚠ Фільтрований індекс: запис у ці таблиці вимагає `QUOTED_IDENTIFIER ON` (застосунок -
+-- завжди; `sqlcmd` - лише з `-I`, інакше помилка 1934).
+IF OBJECT_ID(N'calc.CalculationResult', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes
+                   WHERE object_id = OBJECT_ID(N'calc.CalculationResult') AND name = N'IX_CalculationResult_Substance')
+BEGIN
+    -- Динамічним SQL - як у блоках *_Run вище (помилка 1712 на Express/Standard).
+    DECLARE @sql nvarchar(max) = N'CREATE NONCLUSTERED INDEX IX_CalculationResult_Substance ON calc.CalculationResult (SubstanceEntryId) WHERE SubstanceEntryId IS NOT NULL WITH ('
+        + CASE WHEN CAST(SERVERPROPERTY('EngineEdition') AS int) IN (3, 5, 8) THEN N'ONLINE = ON, ' ELSE N'' END
+        + N'SORT_IN_TEMPDB = ON, DATA_COMPRESSION = PAGE) ON ps_ByPeriodKey (PeriodKey);';
+    EXEC sys.sp_executesql @sql;
+END
+GO
+
+IF OBJECT_ID(N'calc.CalculationStep', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes
+                   WHERE object_id = OBJECT_ID(N'calc.CalculationStep') AND name = N'IX_CalculationStep_Substance')
+BEGIN
+    -- Динамічним SQL - як у блоках *_Run вище (помилка 1712 на Express/Standard).
+    DECLARE @sql nvarchar(max) = N'CREATE NONCLUSTERED INDEX IX_CalculationStep_Substance ON calc.CalculationStep (SubstanceEntryId) WHERE SubstanceEntryId IS NOT NULL WITH ('
         + CASE WHEN CAST(SERVERPROPERTY('EngineEdition') AS int) IN (3, 5, 8) THEN N'ONLINE = ON, ' ELSE N'' END
         + N'SORT_IN_TEMPDB = ON, DATA_COMPRESSION = PAGE) ON ps_ByPeriodKey (PeriodKey);';
     EXEC sys.sp_executesql @sql;
@@ -369,7 +399,7 @@ GO
 -- ── D-560 / PSS-01: PAGE-стиснення великих таблиць розрахунку — лише там, де це безпечно онлайн ──
 --
 -- `calc.CalculationStep` (трейс, ~3 КБ на рядок), `calc.CalculationResult`, `calc.CalculationInput` — найбільші таблиці
--- бази (стенд Land: 45,9 / 4,0 / 0,2 ГБ, усе NONE). Скрипт стискає САМ лише ПОРОЖНІ партиції (і таблицю цілком, поки вона
+-- бази (на стенді Land усе NONE). Скрипт стискає САМ лише ПОРОЖНІ партиції (і таблицю цілком, поки вона
 -- порожня, — нова база): перебудова порожньої партиції — метадані, мілісекунди. Нові дані лягають у майбутні періоди,
 -- а `SPLIT` (`usp_EnsurePartitions`) успадковує стиснення партиції, яку ділить, — тож усе нове пишеться стисненим.
 --

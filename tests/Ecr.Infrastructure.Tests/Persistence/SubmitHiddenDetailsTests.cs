@@ -33,7 +33,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <para>
 /// ⚠ Реальні <c>RowStore</c> і база (ознака <c>IsOrphaned</c> і відповідність
 /// «рядок → таблиця» — з <c>doc.TableRow</c>/<c>doc.TableInstance</c>); межі
-/// читання будує бойовий <see cref="DocumentReadScope.For"/> із забороною на
+/// читання будує бойовий <c>DocumentReadScope.For</c> із забороною на
 /// таблицю B того самого аркуша.
 /// </para>
 /// </remarks>
@@ -332,6 +332,7 @@ public sealed class SubmitHiddenDetailsTests(SqlServerFixture sql)
 
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p", UserId = UserId, SecurityStamp = "s",
         Permissions = new HashSet<string>(), Grants = new Dictionary<string, GrantLevel>(),
         Denies = new HashSet<string>(), RoleIds = new HashSet<int>(),

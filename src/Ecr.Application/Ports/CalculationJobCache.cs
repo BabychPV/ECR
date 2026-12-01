@@ -1,0 +1,267 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using Ecr.Application.Registries;
+using Ecr.Expressions.Evaluation;
+
+namespace Ecr.Application.Ports;
+
+/// <summary>
+/// ✎ DESIGN-calc-speedup (Lane 1: P1, P2-fix, P4): кеш ОДНОГО виконання задачі перерахунку — метадані й константи, які не
+/// залежать ні від періоду, ні від рядка, читаються з бази раз на задачу, а не на кожну прив'язку × період.
+/// </summary>
+/// <remarks>
+/// ⛔ Ніколи не на процес: кеш живе рівно стільки, скільки виконання задачі (<see cref="Begin"/> … <c>Dispose</c>), і
+/// бачить його лише потік цього виконання (<see cref="AsyncLocal{T}"/> тече в паралельні гілки оркестратора, бо
+/// <c>Parallel.ForEachAsync</c> переносить контекст виконання). Поза задачею (<see cref="Current"/> = <c>null</c>) модулі
+/// йдуть старим шляхом — побітно як до цього кроку.
+///
+/// ⚠ Потокобезпечний: гілки пакета йдуть паралельно. Завантажує гілка, що прийшла першою, своїм завантажувачем (власний
+/// scope, <c>Q-249</c>); значення незмінні. Невдале завантаження з кешу прибирається — наступна прив'язка спробує знову.
+///
+/// ⚠ Довідники «станом на»: ключ джерела знімків містить момент <c>RegistryAsOfUtc</c>, тож прогони з різними моментами
+/// не змішуються (перевірка «один момент на прогін» лишається в оркестраторі).
+/// </remarks>
+public sealed class CalculationJobCache : IDisposable
+{
+    private static readonly AsyncLocal<CalculationJobCache?> Ambient = new();
+
+    private readonly ConcurrentDictionary<string, Lazy<Task<object?>>> _values = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<Task<IRegistrySnapshotSource>>> _sources = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<DatedRegistrySnapshots>> _dated = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<IRegistrySnapshot>> _snapshots = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _batchGate = new(1, 1);
+    private readonly HashSet<int> _announced = [];
+    private readonly Dictionary<int, IReadOnlyList<int>> _lookupRegistryIds = [];
+    private readonly Dictionary<int, IReadOnlyDictionary<string, byte?>> _outputScales = [];
+    private int _lookupBatches;
+    private int _scaleBatches;
+    private int _sourceLoads;
+
+    /// <summary>Кеш поточного виконання задачі; <c>null</c> — поза задачею (старий шлях).</summary>
+    public static CalculationJobCache? Current => Ambient.Value;
+
+    /// <summary>Скільки пакетних читань довідників lookup-колонок (стеля — 1 на задачу на набір оголошених методологій).</summary>
+    public int LookupBatchCount => Volatile.Read(ref _lookupBatches);
+
+    /// <summary>Скільки пакетних читань масштабів виходів.</summary>
+    public int ScaleBatchCount => Volatile.Read(ref _scaleBatches);
+
+    /// <summary>Скільки джерел знімків довідників прочитано з бази (одне на набір довідників і момент).</summary>
+    public int SourceLoadCount => Volatile.Read(ref _sourceLoads);
+
+    /// <summary>Відкриває кеш задачі для поточного потоку виконання.</summary>
+    /// <returns>Область: <c>Dispose</c> повертає попередній кеш (вкладені задачі — кожна зі своїм).</returns>
+    public static Scope Begin()
+    {
+        var cache = new CalculationJobCache();
+        var previous = Ambient.Value;
+        Ambient.Value = cache;
+        return new Scope(cache, previous);
+    }
+
+    /// <summary>
+    /// Оголошує методології задачі: перше пакетне читання (lookup-довідники, масштаби) бере їх усі одним запитом.
+    /// </summary>
+    /// <param name="methodologyIds">Методології прив'язок задачі.</param>
+    public void Announce(IEnumerable<int> methodologyIds)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyIds);
+        lock (_announced)
+        {
+            _announced.UnionWith(methodologyIds);
+        }
+    }
+
+    /// <summary>
+    /// Довідники lookup-колонок таблиць, до яких прив'язана методологія (<c>ListLookupRegistryIdsAsync</c>), — одним пакетом
+    /// на всі оголошені методології задачі.
+    /// </summary>
+    /// <param name="methodologyId">Методологія.</param>
+    /// <param name="loadBatch">Пакетне читання: методологія → довідники (відсутня в словнику — порожньо).</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<int>> LookupRegistryIdsAsync(
+        int methodologyId,
+        Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyDictionary<int, IReadOnlyList<int>>>> loadBatch,
+        CancellationToken ct)
+        => BatchedAsync(methodologyId, _lookupRegistryIds, loadBatch, [], () => Interlocked.Increment(ref _lookupBatches), ct);
+
+    /// <summary>
+    /// Масштаби колонок-приймачів виходів методології (<c>ListOutputScalesAsync</c>) — одним пакетом на всі оголошені
+    /// методології задачі.
+    /// </summary>
+    /// <param name="methodologyId">Методологія.</param>
+    /// <param name="loadBatch">Пакетне читання: методологія → (код виходу → масштаб).</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyDictionary<string, byte?>> OutputScalesAsync(
+        int methodologyId,
+        Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyDictionary<int, IReadOnlyDictionary<string, byte?>>>> loadBatch,
+        CancellationToken ct)
+        => BatchedAsync(
+            methodologyId,
+            _outputScales,
+            loadBatch,
+            new Dictionary<string, byte?>(StringComparer.OrdinalIgnoreCase),
+            () => Interlocked.Increment(ref _scaleBatches),
+            ct);
+
+    /// <summary>Значення з кешу задачі або обчислене <paramref name="factory"/> (один раз на ключ).</summary>
+    /// <typeparam name="T">Тип значення; незмінне або лише для читання.</typeparam>
+    /// <param name="key">Ключ: усе, від чого значення залежить (версія, дата…).</param>
+    /// <param name="factory">Як обчислити, якщо в кеші немає.</param>
+    public async Task<T> GetOrAddAsync<T>(string key, Func<Task<T>> factory)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(factory);
+
+        var entry = _values.GetOrAdd(key, _ => new Lazy<Task<object?>>(async () => await factory().ConfigureAwait(false)));
+        try
+        {
+            return (T)(await entry.Value.ConfigureAwait(false))!;
+        }
+        catch
+        {
+            _values.TryRemove(new KeyValuePair<string, Lazy<Task<object?>>>(key, entry));
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// ✎ P2-fix: знімок довідників на бізнес-дату будується в пам'яті з ДЖЕРЕЛА задачі (одне читання БД на набір довідників
+    /// і момент), а не окремим читанням на кожну дату/прогін. <c>LoadAsync(ids, date, asOf)</c> ≡
+    /// <c>LoadSourceAsync(ids, asOf).Build(date)</c> (<see cref="IRegistrySnapshotLoader"/>).
+    /// </summary>
+    /// <param name="registryDefIds">Довідники (упорядковані, без повторів).</param>
+    /// <param name="businessDate">Бізнес-дата.</param>
+    /// <param name="registryAsOfUtc">Момент <c>AS OF</c> прогону.</param>
+    /// <param name="loader">Завантажувач гілки, яка питає.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task<IRegistrySnapshot> GetOrLoadSnapshotAsync(
+        IReadOnlyList<int> registryDefIds,
+        DateOnly businessDate,
+        DateTime? registryAsOfUtc,
+        IRegistrySnapshotLoader loader,
+        CancellationToken ct)
+    {
+        var sourceKey = SourceKey(registryDefIds, registryAsOfUtc);
+        var source = await GetOrLoadSourceCoreAsync(sourceKey, registryDefIds, registryAsOfUtc, loader, ct).ConfigureAwait(false);
+        var key = sourceKey + "|" + businessDate.ToString("O", CultureInfo.InvariantCulture);
+        return _snapshots.GetOrAdd(key, _ => new Lazy<IRegistrySnapshot>(() => source.Build(businessDate))).Value;
+    }
+
+    /// <summary>Джерело знімків «на будь-яку дату» (<c>registry as of</c>) — одне на набір довідників і момент на задачу.</summary>
+    /// <param name="registryDefIds">Довідники (упорядковані, без повторів).</param>
+    /// <param name="registryAsOfUtc">Момент <c>AS OF</c> прогону.</param>
+    /// <param name="loader">Завантажувач гілки, яка питає.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task<DatedRegistrySnapshots> GetOrLoadDatedAsync(
+        IReadOnlyList<int> registryDefIds,
+        DateTime? registryAsOfUtc,
+        IRegistrySnapshotLoader loader,
+        CancellationToken ct)
+    {
+        var key = SourceKey(registryDefIds, registryAsOfUtc);
+        var source = await GetOrLoadSourceCoreAsync(key, registryDefIds, registryAsOfUtc, loader, ct).ConfigureAwait(false);
+        return _dated.GetOrAdd(key, _ => new Lazy<DatedRegistrySnapshots>(() => new DatedRegistrySnapshots(source))).Value;
+    }
+
+    // ✎ hse400-direct-ref P2 (AC-8, рішення): проєкту в ключі немає — знімок довідників спільний для всіх проєктів (і підміна
+    // складу зв'язки B80 до P4 обирає документ у всіх проєктах, як доти); значення DOCVALUE тут не кешуються — їх читає
+    // Hse400DocumentReader зі своїм кешем на проєкт (Hse400CompositionCache, CacheScope «|p{id}»).
+    private static string SourceKey(IReadOnlyList<int> ids, DateTime? asOf)
+        => string.Join(',', ids) + "|" + (asOf?.Ticks.ToString(CultureInfo.InvariantCulture) ?? "-");
+
+    private async Task<IRegistrySnapshotSource> GetOrLoadSourceCoreAsync(
+        string key, IReadOnlyList<int> ids, DateTime? asOf, IRegistrySnapshotLoader loader, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(loader);
+
+        var entry = _sources.GetOrAdd(
+            key,
+            _ => new Lazy<Task<IRegistrySnapshotSource>>(() =>
+            {
+                Interlocked.Increment(ref _sourceLoads);
+                return loader.LoadSourceAsync(ids, asOf, ct);
+            }));
+        try
+        {
+            return await entry.Value.ConfigureAwait(false);
+        }
+        catch
+        {
+            _sources.TryRemove(new KeyValuePair<string, Lazy<Task<IRegistrySnapshotSource>>>(key, entry));
+            throw;
+        }
+    }
+
+    private async Task<TValue> BatchedAsync<TValue>(
+        int methodologyId,
+        Dictionary<int, TValue> loaded,
+        Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyDictionary<int, TValue>>> loadBatch,
+        TValue empty,
+        Action countBatch,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(loadBatch);
+
+        await _batchGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (loaded.TryGetValue(methodologyId, out var known))
+            {
+                return known;
+            }
+
+            // Усі оголошені, ще не прочитані методології + та, яку питають (неоголошена — теж, щоб не було другого читання).
+            var batch = new SortedSet<int> { methodologyId };
+            lock (_announced)
+            {
+                batch.UnionWith(_announced.Where(id => !loaded.ContainsKey(id)));
+            }
+
+            countBatch();
+            var values = await loadBatch(batch, ct).ConfigureAwait(false);
+            foreach (var id in batch)
+            {
+                loaded[id] = values.TryGetValue(id, out var value) ? value : empty;
+            }
+
+            return loaded[methodologyId];
+        }
+        finally
+        {
+            _batchGate.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _batchGate.Dispose();
+
+    /// <summary>Область кешу задачі; <c>Dispose</c> повертає попередній кеш потоку.</summary>
+    public sealed class Scope : IDisposable
+    {
+        private readonly CalculationJobCache? _previous;
+        private bool _disposed;
+
+        internal Scope(CalculationJobCache cache, CalculationJobCache? previous)
+        {
+            Cache = cache;
+            _previous = previous;
+        }
+
+        /// <summary>Кеш цієї області.</summary>
+        public CalculationJobCache Cache { get; }
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            Ambient.Value = _previous;
+            Cache.Dispose();
+        }
+    }
+}

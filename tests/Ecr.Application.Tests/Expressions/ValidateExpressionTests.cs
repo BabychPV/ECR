@@ -127,6 +127,38 @@ public sealed class ValidateExpressionTests(SqlServerFixture sql)
         Assert.Contains(ValidateExpressionHandler.SkippedUnits, result.SkippedChecks, StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// hse400-direct-ref AC-15: сторінка виразів і редактор методології версії шаблону не мають, а `DOCVALUE` від неї й не
+    /// залежить: чужа таблиця (шаблон, рядок) названа, правильне посилання — без зауважень. Мутація: прибрати перевірку
+    /// джерел без версії з `ValidateExpressionHandler` → червоні три перші випадки.
+    /// </summary>
+    [Theory]
+    [InlineData("DOCVALUE('HSE401', 'FG_Internal', 'Density20')", "expr.sourceTemplateUnknown")]
+    [InlineData("DOCVALUE('HSE400', 'FG_Nope', 'Density20')", "expr.sourceTableUnknown")]
+    [InlineData("DOCVALUE('HSE400', 'FG_Internal', 'Nope')", "expr.sourceRowUnknown")]
+    [InlineData("DOCVALUE('HSE400', 'FG_Internal', 'Density20')", null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Directive", "hse400-direct-ref")]
+    public async Task Без_версії_шаблону_посилання_на_документ_джерело_перевірено(string expression, string? key)
+    {
+        var sources = Substitute.For<ISourceDocumentValues>();
+        sources.ListSourceTemplatesAsync(Arg.Any<CancellationToken>())
+            .Returns([new SourceTemplateShape("HSE400", [new SourceTableShape("FG_Internal", ["Density20"])])]);
+
+        await using var db = Context();
+        foreach (var dialect in new[] { ExpressionDialect.Template, ExpressionDialect.Methodology })
+        {
+            var result = await Handler(db, sources: sources).HandleAsync(
+                new ExpressionValidationRequest(
+                    expression, dialect, TemplateVersionId: null, TableDefId: null, RowKey: null, ColumnDefId: null),
+                CancellationToken.None);
+
+            Assert.Equal(key is null ? [] : [key], result.Diagnostics.Select(d => d.MessageKey));
+            Assert.Contains(ValidateExpressionHandler.SkippedReferences, result.SkippedChecks, StringComparer.Ordinal);
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -213,7 +245,7 @@ public sealed class ValidateExpressionTests(SqlServerFixture sql)
         => new(expression, ExpressionDialect.Template, version.VersionId, version.TableDefId, null, version.TotalColumnDefId);
 
     private ValidateExpressionHandler Handler(
-        EcrDbContext db, string? onlyPermission = null, IFormulaEngine? engine = null)
+        EcrDbContext db, string? onlyPermission = null, IFormulaEngine? engine = null, ISourceDocumentValues? sources = null)
     {
         Profile(onlyPermission);
 
@@ -222,7 +254,8 @@ public sealed class ValidateExpressionTests(SqlServerFixture sql)
             new UnitCatalog(db),
             engine ?? new RealFormulaEngine(),
             _access,
-            _user);
+            _user,
+            sources);
     }
 
     /// <summary>Зауваження, які видала б публікація цієї версії.</summary>

@@ -488,6 +488,7 @@ public sealed class MethodologyPublishTests
         // того, як дійде до правила ФВ-9.4, яке тут і перевіряється.
         _access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new AccessProfile
         {
+            OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = "p",
             UserId = Reviewer,
             SecurityStamp = "s",
@@ -723,6 +724,7 @@ public sealed class MethodologyPublishTests
     /// <summary>Профіль автора версії з названим правом (D-440: розподіляють лише ролі).</summary>
     private static AccessProfile AuthorProfile(string permission) => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p-author",
         UserId = Author,
         SecurityStamp = "s",
@@ -735,6 +737,7 @@ public sealed class MethodologyPublishTests
     /// <summary>Профіль із небезпечним правом публікації методології.</summary>
     private static AccessProfile Profile() => new()
     {
+        OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = Reviewer,
         SecurityStamp = "s",

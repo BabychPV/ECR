@@ -215,6 +215,30 @@ public interface ICalculationBindingStore
     /// </remarks>
     public Task<IReadOnlyList<int>> ListLookupRegistryIdsAsync(int methodologyId, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ DESIGN-calc-speedup P1: <see cref="ListLookupRegistryIdsAsync(int, CancellationToken)"/> для набору методологій —
+    /// одним запитом на задачу перерахунку, а не на кожну прив'язку × період.
+    /// </summary>
+    /// <param name="methodologyIds">Методології.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>
+    /// Методологія → те саме, що дав би поодинокий виклик (без повторів, за зростанням); методології без lookup-довідників
+    /// у словнику немає.
+    /// </returns>
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListLookupRegistryIdsForMethodologiesAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ DESIGN-calc-speedup P1: <see cref="ListOutputScalesAsync(int, CancellationToken)"/> для набору методологій — одним
+    /// запитом; групування в пам'яті те саме (коди без урахування регістру, «колонка без масштабу перемагає», стеля
+    /// вибірки — на КОЖНУ методологію, як у поодинокому виклику).
+    /// </summary>
+    /// <param name="methodologyIds">Методології.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Методологія → те саме, що дав би поодинокий виклик; методології без прив'язок у словнику немає.</returns>
+    public Task<IReadOnlyDictionary<int, IReadOnlyDictionary<string, byte?>>> ListOutputScalesForMethodologiesAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
+
     /// <summary>Усі активні прив'язки колонок ВЕРСІЇ шаблону (P2-1): для перевірки дубля при публікації.</summary>
     /// <remarks>
     /// Перевірка лише на публікації, не на PUT: заміна джерела робиться двома PUT («прив'язати нове →

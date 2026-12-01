@@ -27,7 +27,9 @@ public sealed class ExcelExportJob(
     IExportStore exports,
     IAccessDecisionService access,
     Ecr.Application.Documents.CalculationYear.CalculationYearViewBuilder? calculationYear = null,
-    IRegistryWorkbookWriter? sheetWriter = null)
+    IRegistryWorkbookWriter? sheetWriter = null,
+    ICalculationRowStatusStore? rowStatuses = null,
+    RowStatusVisibility? rowStatusVisibility = null)
     : IExcelExportJob
 {
     /// <summary>Код задачі в черзі.</summary>
@@ -108,7 +110,28 @@ public sealed class ExcelExportJob(
 
         var profile = await access.BuildProfileAsync(ownerUserId, ct).ConfigureAwait(false);
         var view = await calculationYear.BuildAsync(profile, task.DocumentId, spec.Year, ct).ConfigureAwait(false);
-        var sheets = Ecr.Application.Documents.CalculationYear.CalculationYearWorkbook.Sheets(view, spec, task.Options.Language);
+
+        // ✎ R3 F2 (AC-9): «Calculation status» of every row the runs looked at (inactive rows kept), from what the runs
+        // stored — within the same read limits as the view (a hidden table is not exported).
+        IReadOnlyList<RowStatusYearLine>? statusLines = null;
+        if (rowStatuses is not null)
+        {
+            statusLines = await rowStatuses.ReadYearAsync(task.DocumentId, spec.Year, ct).ConfigureAwait(false);
+            if (DocumentSheetVisibility.HasRestrictions(profile))
+            {
+                var scope = await access.ReadScopeAsync(profile, task.DocumentId, ct).ConfigureAwait(false);
+                var required = rowStatusVisibility is null
+                    ? new Dictionary<int, IReadOnlyCollection<int>>()
+                    : await rowStatusVisibility
+                        .RequiredColumnsAsync([.. statusLines.Select(l => (l.TemplateVersionId, l.TableDefId)).Distinct()], ct)
+                        .ConfigureAwait(false);
+                var scopes = statusLines.Select(l => l.PeriodKey).Distinct()
+                    .ToDictionary(p => p, p => scope.InPeriod(new Ecr.Domain.ValueObjects.PeriodKey(p)));
+                statusLines = RowStatusVisibility.Filter(statusLines, required, p => scopes[p]);
+            }
+        }
+
+        var sheets = Ecr.Application.Documents.CalculationYear.CalculationYearWorkbook.Sheets(view, spec, task.Options.Language, statusLines);
 
         await using var book = await sheetWriter.WriteAsync(sheets, ct).ConfigureAwait(false);
         return await ReadAllBytesAsync(book, ct).ConfigureAwait(false);

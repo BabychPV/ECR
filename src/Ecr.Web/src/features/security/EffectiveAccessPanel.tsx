@@ -147,6 +147,20 @@ function EffectiveAccessResult({ view }: { view: EffectiveAccessView }): JSX.Ele
         </Badge>
       </Group>
 
+      {/* ✎ P-1129-ACCESS: режим проєкту — чому показаний рівень діє (чи не діє) у чужих документах. */}
+      {view.documentAccessMode != null && (
+        <Text size="sm" data-testid="effective-access-mode" data-mode={view.documentAccessMode}>
+          {view.documentAccessMode !== 'OwnerScoped'
+            ? t('effectiveAccess.modeLegacy')
+            : view.seesAllDocuments === true
+              ? t('effectiveAccess.modeOwnerSeesAll')
+              : t('effectiveAccess.modeOwnerOwnOnly')}
+          {view.documentAccessMode === 'OwnerScoped' && view.approvesAnyDocument === true
+            ? ` ${t('effectiveAccess.modeApprovesAny')}`
+            : ''}
+        </Text>
+      )}
+
       {/* ⛔ Для аркуша, таблиці й колонки сервер не знає стану документа й звужень за періодом: без цього
           застереження поруч із рівнем розріз брехав би про те, що людина зможе зробити з коміркою зараз. */}
       {view.caveat != null && (
