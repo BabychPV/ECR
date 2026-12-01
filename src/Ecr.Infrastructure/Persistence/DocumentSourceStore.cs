@@ -38,7 +38,11 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
     /// <inheritdoc/>
     public async Task<Template?> LockAsync(int templateId, CancellationToken ct)
     {
-        if (!(await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false)).Exists(l => l.SourceTemplateId == templateId))
+        // ✎ P4 рев'ю L1: той самий перелік джерел, що в ListAsync (шаблони ребер графа плюс правило без графа): джерело, яке
+        // екран не показує, перемкнути не можна.
+        var direct = (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies
+            .Select(d => d.SourceTemplateId).Distinct().ToList();
+        if (!(await SourceLinks.LoadAsync(db, ct, direct).ConfigureAwait(false)).Exists(l => l.SourceTemplateId == templateId))
         {
             return null;
         }
