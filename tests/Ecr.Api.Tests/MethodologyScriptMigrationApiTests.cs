@@ -269,6 +269,17 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
             new { versionIds = new[] { s.MainVersionId, s.LibraryVersionId }, engine = "Script", reason = "туди" },
             HttpStatusCode.OK).ConfigureAwait(true);
 
+        string mass;
+        await using (var db = Context())
+        {
+            mass = await db.MethodologyFormulas.Where(f => f.MethodologyVersionId == s.MainVersionId && f.Code == "Mass")
+                .Select(f => f.Expression).SingleAsync().ConfigureAwait(true);
+        }
+
+        Task<int> SetMassAsync(EcrDbContext db, string expression)
+            => db.MethodologyFormulas.Where(f => f.MethodologyVersionId == s.MainVersionId && f.Code == "Mass")
+                .ExecuteUpdateAsync(x => x.SetProperty(f => f.Expression, expression));
+
         // Скрипт «читає» чужу методологію й довідник: такі ребра лягли б при його матеріалізації.
         await using (var db = Context())
         {
@@ -278,6 +289,24 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
         }
 
         Assert.Equal(3, (await EdgesAsync(s, foreign, registryId).ConfigureAwait(true)).Count);
+
+        // P4: «мертвий» рядок формули називає довідник, якого вже немає (виведений довідник видаляють і з такими рядками), —
+        // назад на формули 422, рушії лишаються скриптом, а не тихий #REF у наступному прогоні.
+        await using (var db = Context())
+        {
+            await SetMassAsync(db, "REGFIELD(REGFIND('P4_GONE', 1), 'VALUE')").ConfigureAwait(true);
+        }
+
+        var gone = await PostAsync(
+            app, u.Publisher, Url + "/switch",
+            new { versionIds = new[] { s.MainVersionId, s.LibraryVersionId }, engine = "Formulas", reason = "назад" },
+            HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
+        Assert.Equal("expr.registryUnknown", gone.GetProperty("messageKey").GetString());
+        Assert.Equal([MethodologyEngine.Script, MethodologyEngine.Script], await EnginesAsync(s).ConfigureAwait(true));
+        await using (var db = Context())
+        {
+            await SetMassAsync(db, mass).ConfigureAwait(true);
+        }
 
         await PostAsync(
             app, u.Publisher, Url + "/switch",

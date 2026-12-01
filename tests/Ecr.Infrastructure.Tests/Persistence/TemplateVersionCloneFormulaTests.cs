@@ -56,7 +56,12 @@ public sealed class TemplateVersionCloneFormulaTests(SqlServerFixture sql)
             typeof(FormulaDef).GetProperty(nameof(FormulaDef.ColumnDefId))!.SetValue(cell, doc.ColumnDefIds[2]);
             typeof(FormulaDef).GetProperty(nameof(FormulaDef.RowDefId))!.SetValue(cell, doc.RowDefIds[0]);
 
-            setup.FormulaDefs.AddRange(column, row, cell);
+            // P4: видалена формула в клоні лишається видаленою (інакше чернетка оживила б посилання на видалений довідник).
+            var deleted = new FormulaDef(doc.TableDefId, FormulaScope.Column, "REGFIND('GONE', 1)", ExpressionDialect.Template);
+            deleted.AssignColumn(doc.ColumnDefIds[0]);
+            deleted.SoftDelete();
+
+            setup.FormulaDefs.AddRange(column, row, cell, deleted);
             setup.ValidationRules.Add(new ValidationRule(
                 doc.TableDefId, EcrCode.Create("RULE1"), ValidationSeverity.Error, 0, "[C] >= 0",
                 new LocalizedText(new Dictionary<string, string> { ["en"] = "non-negative" }),
@@ -83,12 +88,14 @@ public sealed class TemplateVersionCloneFormulaTests(SqlServerFixture sql)
             .SingleAsync(ct);
 
         Assert.NotEqual(sourceTable.Id, cloneTable.Id);
-        Assert.Equal(3, cloneTable.Formulas.Count);
+        var gone = Assert.Single(cloneTable.Formulas, f => f.IsDeleted);
+        Assert.Equal("REGFIND('GONE', 1)", gone.Expression);
+        Assert.Equal(3, cloneTable.Formulas.Count(f => !f.IsDeleted));
 
         string? ColumnCode(TableDef t, int? id) => t.Columns.FirstOrDefault(c => c.Id == id)?.Code;
         string? RowKeyOf(TableDef t, int? id) => t.Rows.FirstOrDefault(r => r.Id == id)?.RowKeyValue;
 
-        var columnFormula = cloneTable.Formulas.Single(f => f.Scope == FormulaScope.Column);
+        var columnFormula = cloneTable.Formulas.Single(f => f.Scope == FormulaScope.Column && !f.IsDeleted);
         Assert.Contains(cloneTable.Columns, c => c.Id == columnFormula.ColumnDefId);
         Assert.Equal(ColumnCode(sourceTable, doc.ColumnDefIds[1]), ColumnCode(cloneTable, columnFormula.ColumnDefId));
 
@@ -108,7 +115,7 @@ public sealed class TemplateVersionCloneFormulaTests(SqlServerFixture sql)
         // Джерело не зачеплене: три формули й досі на своїх колонках.
         var sourceFormulas = await read.FormulaDefs.AsNoTracking()
             .Where(f => f.TableDefId == doc.TableDefId).ToListAsync(ct);
-        Assert.Equal(3, sourceFormulas.Count);
+        Assert.Equal(4, sourceFormulas.Count);
         Assert.Contains(sourceFormulas, f => f.ColumnDefId == doc.ColumnDefIds[1] && f.Scope == FormulaScope.Column);
     }
 }

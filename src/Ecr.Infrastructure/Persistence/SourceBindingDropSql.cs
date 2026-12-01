@@ -84,22 +84,52 @@ public static partial class SourceBindingDropSql
         """;
 
     /// <summary>
+    /// Формули шаблонів, які продукт ОБЧИСЛЮЄ (одне визначення для міграції й остаточного видалення довідника): не видалені,
+    /// у живій версії. Видалена (<c>IsDeleted = 1</c>) формула нежива: повернути її нічим, клон версії лишає її видаленою.
+    /// </summary>
+    public const string LiveTemplateFormulas = $"""
+        SELECT lf.Id
+          FROM cfg.FormulaDef AS lf
+          JOIN cfg.TableDef AS lt ON lt.Id = lf.TableDefId
+          JOIN cfg.SheetDef AS ls ON ls.Id = lt.SheetDefId
+         WHERE lf.IsDeleted = 0 AND ls.TemplateVersionId IN ({LiveTemplateVersions})
+        """;
+
+    /// <summary>
+    /// Версії методологій, чиї РЯДКИ ФОРМУЛ продукт обчислює. Рядки версії-скрипта — лишок перенесення: рахує скрипт
+    /// (<c>GenericCalculationModule.CanHandle</c>), а повернення рушія на формули перевіряє довідники
+    /// (<c>expr.registryUnknown</c>). Виняток (fail-closed): формули бібліотеки чи імпортованої методології читає імпортер на
+    /// формулах незалежно від рушія бібліотеки (<c>MethodologyStore.GetLibraryContentsAsync</c>).
+    /// </summary>
+    public const string ExecutableFormulaVersions = """
+        SELECT ev.Id
+          FROM calc.MethodologyVersion AS ev
+          JOIN calc.Methodology AS em ON em.Id = ev.MethodologyId
+         WHERE ev.Engine <> 1 OR em.Kind = 2
+            OR EXISTS (SELECT 1 FROM calc.MethodologyImport AS ei WHERE ei.ImportedMethodologyId = em.Id)
+        """;
+
+    /// <summary>Живі версії методологій (<see cref="LiveMethodologyVersions"/>) з обчислюваними рядками формул.</summary>
+    public static readonly string LiveFormulaVersions =
+        $"SELECT fv.Id FROM ({ExecutableFormulaVersions}) AS fv WHERE fv.Id IN ({LiveMethodologyVersions})";
+
+    /// <summary>
     /// Посилання на довідники <c>#P4Codes(Code)</c> версіями шаблонів і методологій: вид, місце, чи блокує (жива версія).
     /// </summary>
     public static readonly string References = $"""
         SELECT N'template version' AS Kind,
                CONCAT(t.Code, N' ', v.Version, CASE v.Status WHEN 0 THEN N' (draft)' WHEN 2 THEN N' (deprecated)' ELSE N'' END,
                       N' ', COUNT(*), N' formula(s)') AS Location,
-               CAST(CASE WHEN v.Id IN ({LiveTemplateVersions}) THEN 1 ELSE 0 END AS bit) AS Blocking
+               b.Blocking
           FROM cfg.FormulaDef AS f
           JOIN cfg.TableDef AS td ON td.Id = f.TableDefId
           JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
           JOIN cfg.TemplateVersion AS v ON v.Id = sd.TemplateVersionId
           JOIN cfg.Template AS t ON t.Id = v.TemplateId
-         WHERE f.IsDeleted = 0
-           AND EXISTS (SELECT 1 FROM #P4Codes AS c
+         CROSS APPLY (SELECT CAST(CASE WHEN f.Id IN ({LiveTemplateFormulas}) THEN 1 ELSE 0 END AS bit) AS Blocking) AS b
+         WHERE EXISTS (SELECT 1 FROM #P4Codes AS c
                         WHERE CHARINDEX(c.Code COLLATE Latin1_General_100_CI_AS, f.Expression COLLATE Latin1_General_100_CI_AS) > 0)
-         GROUP BY t.Code, v.Id, v.Version, v.Status
+         GROUP BY t.Code, v.Id, v.Version, v.Status, b.Blocking
         UNION ALL
         SELECT N'methodology version',
                CONCAT(m.Code, N' v', v.Version, CASE v.Status WHEN 0 THEN N' (draft)' WHEN 2 THEN N' (deprecated)' ELSE N'' END),
@@ -109,7 +139,7 @@ public static partial class SourceBindingDropSql
          WHERE EXISTS (SELECT 1 FROM #P4Codes AS c
                         WHERE (v.Engine = 1
                                AND CHARINDEX(c.Code COLLATE Latin1_General_100_CI_AS, v.ScriptText COLLATE Latin1_General_100_CI_AS) > 0)
-                           OR (v.Engine = 0
+                           OR (v.Id IN ({ExecutableFormulaVersions})
                                AND EXISTS (SELECT 1 FROM calc.MethodologyFormula AS f
                                             WHERE f.MethodologyVersionId = v.Id
                                               AND CHARINDEX(c.Code COLLATE Latin1_General_100_CI_AS, f.Expression COLLATE Latin1_General_100_CI_AS) > 0)))

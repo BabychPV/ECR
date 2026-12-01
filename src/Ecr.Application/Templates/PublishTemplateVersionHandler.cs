@@ -279,6 +279,19 @@ public sealed partial class PublishTemplateVersionHandler(
 
         diagnostics = [.. diagnostics, .. PublishChecks.CheckLookupRegistries(version, usable)];
 
+        // ✎ P4: клон старої версії з живою формулою на остаточно видалений довідник — відмова, а не тихий #REF у документах.
+        if (registries is not null)
+        {
+            foreach (var retired in Registries.Deletion.RegistryDeletionHandler.RetiredCodes)
+            {
+                var mentions = PublishChecks.FindRegistryMentions(version, retired);
+                if (mentions.Count > 0 && await registries.FindDefinitionAsync(retired, ct).ConfigureAwait(false) is null)
+                {
+                    diagnostics = [.. diagnostics, .. mentions];
+                }
+            }
+        }
+
         // ✎ R-3 (рішення PO 11.11, D-478): код колонки не міняє родину типу між опублікованими версіями шаблону -
         // інакше стабільна вʼюха SSRS (rpt.usp_GenerateStableViews) зробила б її nvarchar. Один запит, у транзакції
         // публікації (під блоком версії).
