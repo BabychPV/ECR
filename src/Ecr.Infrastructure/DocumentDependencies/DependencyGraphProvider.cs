@@ -191,8 +191,6 @@ public sealed class DependencyGraphProvider(
 
         var templateReads = await TemplateReadsAsync(versions, versionIds, registryByCode, diagnostics, ct).ConfigureAwait(false);
 
-        // Зв'язок одиниці (зараз одна); стеля — проти «віддати все» (правило 6), не обмеження продукту.
-
         var rules = await (
                 from use in db.RegistryUses.AsNoTracking()
                 where use.SourceKind == RegistryUse.RegistryRuleSource
