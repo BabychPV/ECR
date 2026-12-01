@@ -73,6 +73,11 @@ function CannotSubmitNotice({ month }: { readonly month: number | null }): JSX.E
 /** Ідентифікатор повідомлення «подання чекає власного перерахунку». */
 export const SubmitWaitsRecalcNoticeId = 'submit-waits-recalc';
 
+/** ✎ submitted-months AC-3: подання відмовлено, бо місяць уже не чернетка (інше вікно подало раніше): `ECR-DOC-0409` submitWrongState. */
+export function isSubmitWrongState(error: unknown): boolean {
+  return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === 'err.ECR-DOC-0409.submitWrongState';
+}
+
 /** Відмова подання, бо власний перерахунок після правок ще йде (`ECR-SUB-4221` ownRecalculationPending, ворота Q2). */
 export function isOwnRecalculationPending(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === 'err.ECR-SUB-4221.ownRecalculationPending';

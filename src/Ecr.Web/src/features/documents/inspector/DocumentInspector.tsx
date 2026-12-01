@@ -418,6 +418,8 @@ export function DocumentInspector({
     <>
       <InspectorTriggers
         totals={totals}
+        // ✎ submitted-months AC-4: таблиць документа ще немає — «0 on this sheet · 33 in document» було б неправдою.
+        loading={tables.length === 0}
         checked={issues.checked}
         single={single}
         tab={tab}
@@ -551,8 +553,9 @@ export function DocumentInspector({
 
 /** Кнопки над сітками: «3 on this sheet · 12 in document» і «History» (макет: `#doc-issues-btn`, `#doc-history-btn`). */
 function InspectorTriggers({
-  totals,
-  checked,
+  loading,
+  totals: allTotals,
+  checked: allChecked,
   single,
   tab,
   issuesButton,
@@ -560,6 +563,7 @@ function InspectorTriggers({
   onHistory,
   extra,
 }: {
+  loading: boolean;
   totals: IssueTotals;
   checked: boolean;
   single: boolean;
@@ -570,6 +574,9 @@ function InspectorTriggers({
   extra?: ReactNode;
 }): JSX.Element {
   // ✎ D-584: «0» поруч із проблемою деінде в документі не буває — кнопка рахує ВСІ проблеми документа.
+  // ✎ submitted-months AC-4: документ ще вантажиться — нейтральне «Issues» без чисел і без «No issues».
+  const totals: IssueTotals = loading ? { sheet: 0, document: 0, sheetErrors: 0, documentErrors: 0 } : allTotals;
+  const checked = loading ? false : allChecked;
   const tone = totals.document === 0 ? 'gray' : totals.documentErrors > 0 ? 'statusError' : 'statusWarning';
   const label = triggerLabel(totals, checked, single);
 

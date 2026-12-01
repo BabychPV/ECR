@@ -1234,6 +1234,10 @@ export function DocumentPage(): JSX.Element {
             resultsStaleSince={document.resultsStaleSince ?? null}
             // ✎ DOCUX: проблеми розрахунку в рядку повідомлень — чип розрахунку каже те саме («with issues»).
             calcIssues={issuePanels.some((month) => hasCalculationProblems(month.rows))}
+            // ✎ submitted-months AC-4: перелік проблем ще вантажиться — чип «Calculated» не стверджує чистоти.
+            calcIssuesPending={
+              yearLayout && yearAnchor !== null && !yearIssues.failed ? yearIssues.pending : unmatchedRows.pending === true
+            }
             staleReminderHost={staleReminderHost}
             periodAction={periodReopen.lockAction}
             yearLayout={yearLayout}

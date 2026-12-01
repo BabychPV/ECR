@@ -24,6 +24,11 @@ interface CalcStatusChipProps {
    * одне.
    */
   readonly issues?: boolean;
+  /**
+   * ✎ submitted-months AC-4: перелік проблем розрахунку ще вантажиться — «✓ Calculated» було б неправдою (проблеми можуть
+   * бути), тому чип «актуально» мовчить, доки відповідь не прийшла. Стани «застаріло / у черзі / помилка» — правдиві й без неї.
+   */
+  readonly issuesPending?: boolean;
 }
 
 const short = (periodKey: number): string => formatMonthName(periodKey % 100).slice(0, 3);
@@ -68,7 +73,15 @@ function originText(origin: JobOrigin | null): string {
  *
  * Стан — із сервера (`calc-status`): переживає перезавантаження, показує свої й чужі задачі, тихий автоперерахунок (Q2).
  */
-export function CalcStatusChip({ documentId, periodKey, card, local, recalculate, issues = false }: CalcStatusChipProps): JSX.Element | null {
+export function CalcStatusChip({
+  documentId,
+  periodKey,
+  card,
+  local,
+  recalculate,
+  issues = false,
+  issuesPending = false,
+}: CalcStatusChipProps): JSX.Element | null {
   const server = useDocumentCalcStatus(documentId, periodKey, local.queued || local.running);
   // Пояснення — опис чипа (`aria-describedby`), не частина назви: «Recalculate» лишається назвою лише кнопки дії.
   const detailId = useId();
@@ -77,6 +90,7 @@ export function CalcStatusChip({ documentId, periodKey, card, local, recalculate
 
   const notes = notesOf(view);
   if (status.kind === 'unknown' && notes.length === 0) return null;
+  if (status.kind === 'upToDate' && issuesPending && notes.length === 0) return null;
 
   // ✎ DOCUX: актуально, але з проблемами розрахунку — попередження, а не нейтральне «✓».
   const withIssues = status.kind === 'upToDate' && issues;
