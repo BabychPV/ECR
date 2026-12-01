@@ -98,6 +98,14 @@ public sealed class OwnerDeputyRulesTests
         Assert.Equal(GrantLevel.Submit, EditRules.Effective(scoped, Cell()));
         Assert.Equal(GrantLevel.None, EditRules.Effective(scoped, Cell() with { ProjectId = Project + 1 }));
         Assert.False(scoped.ActsAsDeputyIn(Project + 1));
+
+        // Заступник у цьому проєкті й супервізор (без заступництва) в усіх: в іншому проєкті лише читає.
+        var supervisorElsewhere = Scoped(
+            new ScopedProjectAccess(
+                new Dictionary<string, GrantLevel>(), new HashSet<string>(), new HashSet<int> { 3 }, Permissions()),
+            unscoped: [AccessProfile.ViewAllPermission, AccessProfile.ApproveAnyPermission]);
+        Assert.Equal(GrantLevel.Submit, EditRules.Effective(supervisorElsewhere, Cell()));
+        Assert.Equal(GrantLevel.Read, EditRules.Effective(supervisorElsewhere, Cell() with { ProjectId = Project + 1 }));
     }
 
     [Fact]
@@ -227,12 +235,13 @@ public sealed class OwnerDeputyRulesTests
             AccessProfile.ActAsDeputyPermission,
         ];
 
-    private static AccessProfile Scoped(ScopedProjectAccess access, GrantLevel? projectGrant = null) => new()
+    private static AccessProfile Scoped(
+        ScopedProjectAccess access, GrantLevel? projectGrant = null, HashSet<string>? unscoped = null) => new()
     {
         CacheKey = "k",
         UserId = Me,
         SecurityStamp = "s",
-        Permissions = new HashSet<string>(),
+        Permissions = unscoped ?? [],
         Grants = projectGrant is { } level
             ? new Dictionary<string, GrantLevel> { [$"{ResourceKind.Project}:{Project}"] = level }
             : new Dictionary<string, GrantLevel>(),
