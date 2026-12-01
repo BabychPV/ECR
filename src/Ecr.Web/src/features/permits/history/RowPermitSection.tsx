@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { isPermitTarget, lookupTargetsQuery } from '@/features/registries/lookupTargets';
+import { isPermitTarget, useLookupTargetsSource } from '@/features/registries/lookupTargets';
 import { formatDateTime } from '@/shared/format/datetime';
 import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
@@ -53,7 +53,7 @@ export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyI
   const slice = queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(cell.tableInstanceId, periodKey));
   const column = slice?.columns.find((candidate) => candidate.code === cell.columnCode);
   const isLookup = column?.dataType === 'Lookup' && column.lookupRegistryDefId !== null;
-  const targets = useQuery({ ...lookupTargetsQuery(), enabled: isLookup });
+  const targets = useQuery({ ...useLookupTargetsSource(documentId).query, enabled: isLookup });
   const registry = isLookup ? targets.data?.find((candidate) => candidate.id === column.lookupRegistryDefId) : undefined;
   const isPermitColumn = registry !== undefined && isPermitTarget(registry);
 

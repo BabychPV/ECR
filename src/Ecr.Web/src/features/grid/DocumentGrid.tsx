@@ -240,7 +240,7 @@ import './gridToolbar.css';
 export const NarrowToolbarQuery = '(max-width: 1100px)';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
-import { isPermitTarget, lookupTargetsQuery } from '@/features/registries/lookupTargets';
+import { isPermitTarget, useLookupTargetsSource } from '@/features/registries/lookupTargets';
 import { splitTargetOfEditStart, withPermitMarks } from '@/features/permits/history/gridPermitMarks';
 import { NoPermitMarks, permitGridMarksOf, splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitModel';
 import { requestCellSplit } from '@/features/permits/history/splitRequest';
@@ -1188,8 +1188,9 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // ✎ Permits: колонка Lookup може вказувати на шапку типу дозволу (`PRM_<TYPE>`) — звичайний перелік довідників
   // її ховає, тож id → код резолвиться через цілі Lookup (`includePermitHeaders`). Записи читає той самий
   // `GET …/entries?asOf=` на кінець періоду: сервер віддає лише активні й чинні на цю дату дозволи.
+  const { query: lookupTargets, accessDocumentId } = useLookupTargetsSource(documentId);
   const registriesList = useQuery({
-    ...lookupTargetsQuery(),
+    ...lookupTargets,
     enabled: lookupRegistryDefIds.length > 0,
 
     // ⚠ Перелік довідників міняється рідко (адміністративна дія, не робота
@@ -1252,12 +1253,19 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       const baseUrl = `/api/v1/registries/${encodeURIComponent(code)}/entries`;
 
       return {
-        queryKey: level === null ? [...queryKeys.registries.entries(code), asOf] : [...queryKeys.registries.entries(code), asOf, level],
+        queryKey: [
+          ...queryKeys.registries.entries(code),
+          asOf,
+          ...(level === null ? [] : [level]),
+          // Право з ролі на проєкт — перелік лише цього документа, а не спільний.
+          ...(accessDocumentId === null ? [] : ['access', accessDocumentId]),
+        ],
         queryFn: async () => {
           try {
             const params = new URLSearchParams();
             if (asOf !== null) params.set('asOf', asOf);
             if (level !== null) params.set('level', level);
+            if (accessDocumentId !== null) params.set('accessDocumentId', String(accessDocumentId));
             const query = params.toString();
 
             return await apiFetch<RegistryEntryDto[]>(query === '' ? baseUrl : `${baseUrl}?${query}`);
@@ -1325,7 +1333,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     });
   }, [data, lookupRegistryCodes, lookupEntriesByRegistryId]);
 
-  const unlistedDetailsByRegistryId = useUnlistedLookupDetails(unlistedRequests);
+  const unlistedDetailsByRegistryId = useUnlistedLookupDetails(unlistedRequests, accessDocumentId);
   const unlistedLabelsByRegistryId = useMemo(
     () => unlistedLabelsOf(unlistedDetailsByRegistryId),
     [unlistedDetailsByRegistryId],

@@ -12,6 +12,7 @@ namespace Ecr.Api.Controllers;
 [Authorize]
 public sealed class RegistriesController(
     ListRegistriesHandler listRegistries,
+    GetDocumentLookupTargetsHandler documentTargets,
     CreateRegistryHandler createRegistry,
     GetRegistryEntriesHandler getEntries,
     UpsertRegistryEntryHandler upsert,
@@ -54,12 +55,18 @@ public sealed class RegistriesController(
     /// <c>true</c> - додатково віддати реєстри шапок опублікованих типів дозволів (код <c>PRM_</c> + код типу) як ціль Lookup
     /// поля шапки й колонки шаблону. Права ті самі; за замовчуванням ці реєстри приховані.
     /// </param>
+    /// <param name="documentId">
+    /// Лише цілі Lookup цього документа (колонки й шапка), які читач може обирати: право - <c>Registry.View</c> (глобально чи з
+    /// ролі на проєкт документа) або грант; без полів опису й лічильників. Невидимий документ - 404.
+    /// </param>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<RegistryDefDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<RegistryDefDto>>> List(
-        [FromQuery] bool includePermitHeaders, CancellationToken ct)
-        => Ok(await listRegistries.HandleAsync(includePermitHeaders, ct).ConfigureAwait(false));
+        [FromQuery] bool includePermitHeaders, [FromQuery] long? documentId, CancellationToken ct)
+        => Ok(documentId is { } document
+            ? await documentTargets.HandleAsync(document, includePermitHeaders, ct).ConfigureAwait(false)
+            : await listRegistries.HandleAsync(includePermitHeaders, ct).ConfigureAwait(false));
 
     /// <summary>
     /// Заводить довідник-контейнер, без жодного поля. Право
@@ -101,6 +108,10 @@ public sealed class RegistriesController(
     /// HSE401: код рівня ієрархічного довідника (<c>level=</c> із фільтра колонки) - лише записи цього рівня.
     /// </param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="accessDocumentId">
+    /// Документ, у комірку якого обирається запис: право <c>Registry.View</c> береться й з ролі на його проєкт. Набір записів
+    /// не змінює (на відміну від <paramref name="documentId"/>) - діє <paramref name="asOf"/>. Невидимий документ - 404.
+    /// </param>
     /// <remarks>
     /// <paramref name="asOf"/> обов'язковий за змістом: довідники темпоральні,
     /// і «поточний» набір записів залежить від дати періоду, а не від «сьогодні».
@@ -115,8 +126,9 @@ public sealed class RegistriesController(
         [FromQuery] long? parentEntryId,
         [FromQuery] long? documentId,
         [FromQuery] string? level,
-        CancellationToken ct)
-        => Ok(await getEntries.HandleAsync(code, asOf, parentEntryId, documentId, level, ct).ConfigureAwait(false));
+        CancellationToken ct,
+        [FromQuery] long? accessDocumentId = null)
+        => Ok(await getEntries.HandleAsync(code, asOf, parentEntryId, documentId, level, ct, accessDocumentId).ConfigureAwait(false));
 
     /// <summary>
     /// Повний опис довідника для конструктора. Право <c>Registry.View</c>.
@@ -391,6 +403,10 @@ public sealed class RegistriesController(
     /// <param name="code">Код довідника.</param>
     /// <param name="id">Запис.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="accessDocumentId">
+    /// Документ, у якому показується назва запису: право <c>Registry.View</c> береться й з ролі на його проєкт - тоді без значень
+    /// полів. Невидимий документ - 404.
+    /// </param>
     /// <remarks>
     /// ⛔ X-03/R-04: форма правки запису відкривається з цієї відповіді, а не з
     /// рядка переліку, де назва лише однією мовою, а значень полів немає.
@@ -398,8 +414,9 @@ public sealed class RegistriesController(
     [HttpGet("{code}/entries/{id:long}")]
     [ProducesResponseType<RegistryEntryDetailDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<RegistryEntryDetailDto>> Entry(string code, long id, CancellationToken ct)
-        => Ok(await getEntry.HandleAsync(code, id, ct).ConfigureAwait(false));
+    public async Task<ActionResult<RegistryEntryDetailDto>> Entry(
+        string code, long id, CancellationToken ct, [FromQuery] long? accessDocumentId = null)
+        => Ok(await getEntry.HandleAsync(code, id, ct, accessDocumentId).ConfigureAwait(false));
 
     /// <summary>
     /// Змінює вікно дії запису. Право <c>Registry.EditData</c>.

@@ -5310,8 +5310,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/export/{exportId}` | `Document.Export` | 5 |
 | `POST` | `/api/v1/documents/{id}/import/preview` | `Document.Import` | 5 |
 | `POST` | `/api/v1/documents/{id}/import/apply` | `Document.Import` | 5 |
-| `GET` | `/api/v1/registries?includePermitHeaders=` | `Registry.View` | 4 |
-| `GET` | `/api/v1/registries/{code}/entries?asOf=&parentEntryId=&documentId=` | `Registry.View` | 4 |
+| `GET` | `/api/v1/registries?includePermitHeaders=&documentId=` | `Registry.View`; з `documentId` — лише цілі Lookup цього документа, які читач може обирати: `Document.View` у ньому і `Registry.View` глобально, з ролі на проєкт документа або грант (P-1201-VERIFY-LIVE); без полів і лічильників; нема чого обирати — 403, документ невидимий — 404 | 4 |
+| `GET` | `/api/v1/registries/{code}/entries?asOf=&parentEntryId=&documentId=&accessDocumentId=` | `Registry.View`; з `documentId` (вікно проєкту документа) або `accessDocumentId` (набір — за `asOf`) — і з ролі на проєкт цього документа | 4 |
 | `POST` | `/api/v1/registries/{code}/entries` | `Registry.EditData` | 4 |
 | `PUT` | `/api/v1/registries/source-kind` | `Integration.Manage` | 4 |
 | `GET` | `/api/v1/users/{id}/roles` | `Security.ManageUsers` | 3 |
@@ -5526,7 +5526,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/notifications/rules` | `System.ManageNotifications` | 7 |
 | `GET` | `/api/v1/notifications/deliveries` | `System.ManageNotifications` | 7 |
 | `POST` | `/api/v1/auth/change-password` | — (власний пароль) | 3 |
-| `GET` | `/api/v1/registries/{code}/entries/{id}` | `Registry.View` | 4 |
+| `GET` | `/api/v1/registries/{code}/entries/{id}?accessDocumentId=` | `Registry.View`; з `accessDocumentId` — і з ролі на проєкт документа, тоді без значень полів | 4 |
 | `POST` | `/api/v1/registries/{code}/entries/{id}/validity` | `Registry.EditData` | 4 |
 | `DELETE` | `/api/v1/registries/{code}/entries/{id}` | `Registry.EditData` | 4 |
 | `GET` | `/api/v1/registries/by-id/{id}` | `Registry.View` або грант `Read` на довідник | 8 |

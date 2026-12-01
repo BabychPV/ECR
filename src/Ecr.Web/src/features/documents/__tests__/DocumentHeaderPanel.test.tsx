@@ -132,6 +132,9 @@ const headerGets = { count: 0 };
 /** Права `GET /api/v1/me`; `null` — профіль не віддається (як було до перевірки `Registry.View`). */
 const me = { permissions: null as string[] | null };
 
+/** Відповідь `GET /registries?…&documentId=` (цілі одного документа); `null` — 403, обирати нема чого. */
+const documentTargets = { list: null as readonly RegistryDef[] | null };
+
 function mockServer(
   fields: HeaderField[],
   patchResponse?: { status: number; body?: unknown },
@@ -188,6 +191,18 @@ function mockServer(
         });
       }
 
+      if (url.endsWith(`/api/v1/registries?includePermitHeaders=true&documentId=${String(DocumentId)}`) && method === 'GET') {
+        return documentTargets.list === null
+          ? new Response(
+              JSON.stringify({
+                title: 'Forbidden', status: 403, errorCode: 'ECR-AUTH-0403', correlationId: 'cid-targets',
+                detail: 'Requires permission Registry.View', messageKey: 'err.ECR-AUTH-0403.permission',
+              }),
+              { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+            )
+          : new Response(JSON.stringify(documentTargets.list), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
       // ⚠ `?asOf=…` — лише для ТЕМПОРАЛЬНОГО довідника (`GetRegistryEntriesHandler`
       // фікс, той самий PR): шлях звіряється БЕЗ рядка запиту, а сам URL
       // записується в `entriesRequests` нижче — тест «Lookup з temporal-
@@ -242,6 +257,7 @@ function show(options: {
 
 afterEach(() => {
   me.permissions = null;
+  documentTargets.list = null;
   vi.unstubAllGlobals();
   vi.mocked(showDone).mockClear();
 });
@@ -485,7 +501,7 @@ describe('DocumentHeaderPanel: збереження', () => {
  * порталі поза деревом форми).
  */
 describe('DocumentHeaderPanel: Lookup-поле — picker за довідником', () => {
-  it('без Registry.View довідники не запитуються, а значення — нейтральний текст без id', async () => {
+  it('без Registry.View (ні глобального, ні з ролі на проєкт) — лише цілі документа, нейтральний текст без id і без банера', async () => {
     me.permissions = ['Document.View'];
     const registriesRequests: string[] = [];
     show({
@@ -503,12 +519,35 @@ describe('DocumentHeaderPanel: Lookup-поле — picker за довідник�
     const input = (await screen.findByLabelText('Unit')) as HTMLInputElement;
     await waitFor(() => expect(input.value).toBe('⟦document.header.lookupNoAccess⟧'));
 
-    // ⛔ Мутаційний доказ: прибери перевірку права - з'являться запити довідників (403 у проді) і назва/id.
+    // ⛔ Мутаційний доказ: прибери перевірку права - з'являться запити переліку довідників (403 у проді) і назва/id.
     expect(input.value).not.toContain('42');
     expect(input.readOnly).toBe(true);
     expect(input.disabled).toBe(false);
     expect(entriesRequests).toEqual([]);
-    expect(registriesRequests).toEqual([]);
+    expect(registriesRequests.every((url) => url.endsWith(`&documentId=${String(DocumentId)}`))).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  // P-1201-VERIFY-LIVE (AC-1). Мутаційний доказ: прибери `useLookupTargetsSource` (завжди загальний перелік) — поле лишається
+  // «немає доступу»; прибери `accessDocumentId` із запиту записів — третій рядок червоний.
+  it('право з ролі на проєкт документа: цілі й записи — через документ, назва замість id, вибір працює', async () => {
+    me.permissions = ['Document.View'];
+    documentTargets.list = [registryDef({ id: 7, code: 'UNITS', isTemporal: true })];
+    show({
+      fields: [
+        field({ code: 'UNIT', dataType: 'Lookup', value: 42, lookupRegistryDefId: 7, label: { values: { en: 'Unit' } } }),
+      ],
+      registries: { list: [], entries: { UNITS: [registryEntry({ id: 42, display: 'Кілограм' }), registryEntry({ id: 43, display: 'Тонна' })] } },
+    });
+
+    await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Unit' }).value).toBe('Кілограм'));
+    expect(entriesRequests).toHaveLength(1);
+    expect(entriesRequests[0]?.query).toContain(`accessDocumentId=${String(DocumentId)}`);
+    expect(entriesRequests[0]?.query).toContain('asOf=');
+    fireEvent.click(screen.getByRole('textbox', { name: 'Unit' }));
+    fireEvent.click(await screen.findByText('Тонна'));
+    await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Unit' }).value).toBe('Тонна'));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   // ⛔ AN-108 / P2-04. Мутаційний доказ: прибери `staleTime` з `useQueries` шапки — спостерігач отримає дефолт

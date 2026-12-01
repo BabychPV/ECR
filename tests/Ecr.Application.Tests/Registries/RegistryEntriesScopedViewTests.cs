@@ -280,4 +280,58 @@ public sealed class RegistryEntriesScopedViewTests
         Assert.Equal("ECR-REG-0404", existing.ErrorCode);
         Assert.Equal(missing.ErrorCode, existing.ErrorCode);
         Assert.Equal(missing.Details!["messageKey"], existing.Details!["messageKey"]);
-    }}
+    }
+
+    // ── P-1201-VERIFY-LIVE: право з ролі на проєкт для комірки (accessDocumentId) ───────────────────────────────────
+
+    /// <summary>
+    /// Піклер ГРУПИ під роллю на проєкт: заборона реєстру-члена, видана в цьому проєкті, ховає його записи — і у вікні
+    /// документа, і на дату (комірка).
+    /// </summary>
+    /// <remarks>Мутація: <c>IsDenied</c> замість <c>IsDeniedIn</c> у <c>GroupEntriesAsync</c> — червоне: обидва члени.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "P-1201-VERIFY-LIVE")]
+    public async Task Група_заборона_члена_в_проєкті_документа_ховає_його_записи(bool window)
+    {
+        const string Group = "PRMG_SCOPED";
+        var definition = new RegistryDef(
+            EcrCode.Create(Group), new LocalizedText(new Dictionary<string, string> { ["en"] = Group }), isTemporal: true);
+        typeof(Entity<int>).GetProperty("Id")!.SetValue(definition, RegistryId + 1);
+        _registries.FindDefinitionAsync(Group, Arg.Any<CancellationToken>()).Returns(definition);
+        Profile(scopedView: true, scopedDeny: true); // заборона — на RegistryId, тут він член групи
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
+        var groups = new FakePermitGroupResolver();
+        groups.WithGroup(RegistryId + 1, [RegistryId, RegistryId + 2]);
+        var store = Substitute.For<IPermitGroupStore>();
+        IReadOnlyCollection<int>? asked = null;
+        store.GetDataRevisionsAsync(Arg.Do<IReadOnlyCollection<int>>(ids => asked = ids), Arg.Any<CancellationToken>())
+            .ReturnsForAnyArgs(new Dictionary<int, int>());
+        var handler = new GetRegistryEntriesHandler(
+            _registries, new RegistryResolver(), _cache, _access, _user, _documents, _periods, store, groups);
+
+        await handler.HandleAsync(
+            Group, new DateOnly(2026, 9, 30), null, window ? DocumentId : null, null, default, window ? null : DocumentId);
+
+        Assert.Equal([RegistryId + 2], asked);
+    }
+
+    /// <summary>Роль на проєкт не дає записів через документ, якого читач не бачить (режим власника, чужий документ).</summary>
+    /// <remarks>Мутація: без <c>RequireVisibleAsync</c> — червоне (записи віддано).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "P-1201-VERIFY-LIVE")]
+    public async Task Невидимий_документ_права_на_записи_не_дає()
+    {
+        Profile(scopedView: true);
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(EditDecision.Deny(EditDenyReason.NoGrant));
+
+        var denied = await Assert.ThrowsAsync<NotFoundException>(
+            () => Handler().HandleAsync(Code, new DateOnly(2026, 9, 30), null, null, null, default, DocumentId));
+
+        Assert.Equal("ECR-DOC-0404", denied.ErrorCode);
+    }
+}
