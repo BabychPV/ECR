@@ -27,8 +27,16 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// НЕактуальних. Межі - у читаннях і формі плану (детерміновані), не в часі.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class ReportViewLandShapeTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncLifetime
 {
+    // ⛔ Власна база: у спільній план залежав від рядків, які лишили інші класи шарда (4 рядки doc.DocumentSheet і 8 wf.ApprovalState
+    // на SQL 2019: 10 900 → 22 100 читань, CI core-reporting 24 025 на межі 23 040), а не від вʼюхи.
+    private readonly SqlServerFixture sql = SqlServerFixture.WithOwnDatabase("_landshape");
+
+    public Task InitializeAsync() => sql.InitializeAsync();
+
+    public Task DisposeAsync() => sql.DisposeAsync();
+
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
     private const int Docs = 8;
     private const int RowsPerInstance = 6;
@@ -206,6 +214,12 @@ public sealed class ReportViewLandShapeTests(SqlServerFixture sql, ITestOutputHe
             UPDATE STATISTICS cfg.CalculationBinding WITH FULLSCAN;
             UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN;
             UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN;
+            UPDATE STATISTICS calc.MethodologyVersion WITH FULLSCAN;
+            UPDATE STATISTICS doc.DocumentSheet WITH FULLSCAN;
+            UPDATE STATISTICS doc.Project WITH FULLSCAN;
+            UPDATE STATISTICS doc.Period WITH FULLSCAN;
+            UPDATE STATISTICS wf.ApprovalState WITH FULLSCAN;
+            UPDATE STATISTICS rpt.ViewSlot WITH FULLSCAN;
             """;
         await command.ExecuteNonQueryAsync();
     }
@@ -327,15 +341,25 @@ public sealed class ReportViewLandShapeTests(SqlServerFixture sql, ITestOutputHe
         await new ReportViewGenerator(db, monthRouter: router).GenerateAsync(s.Doc.TemplateVersionId, CancellationToken.None);
     }
 
-    private sealed record Run(long Reads, long CpuMs, long CompileCpuMs, int Rows);
+    private static readonly Regex TableReads = new(@"Table '([^']+)'\. Scan count \d+, logical reads (\d+)", RegexOptions.Compiled);
+
+    // ByTable: читання за таблицями (найбільші першими) — щоб червоне називало, хто читає, а не лише скільки.
+    private sealed record Run(long Reads, long CpuMs, long CompileCpuMs, int Rows, string ByTable);
 
     private async Task<Run> MeasureAsync(string query)
     {
         long reads = 0, cpu = 0, compile = 0;
+        var byTable = new Dictionary<string, long>(StringComparer.Ordinal);
         await using var connection = new SqlConnection(sql.ConnectionString);
         connection.InfoMessage += (_, e) =>
         {
             foreach (Match m in Reads.Matches(e.Message)) { reads += long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture); }
+            foreach (Match m in TableReads.Matches(e.Message))
+            {
+                var table = m.Groups[1].Value;
+                byTable[table] = byTable.GetValueOrDefault(table) + long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+            }
+
             foreach (Match m in Cpu.Matches(e.Message)) { cpu += long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture); }
             foreach (Match m in Compile.Matches(e.Message)) { compile += long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture); }
         };
@@ -350,7 +374,8 @@ public sealed class ReportViewLandShapeTests(SqlServerFixture sql, ITestOutputHe
             SELECT COUNT(*) FROM #x;
             """;
         var count = (int)(await command.ExecuteScalarAsync())!;
-        return new Run(reads, cpu, compile, count);
+        return new Run(
+            reads, cpu, compile, count, string.Join(", ", byTable.OrderByDescending(t => t.Value).Take(6).Select(t => $"{t.Key}={t.Value}")));
     }
 
     private async Task<System.Xml.Linq.XDocument> PlanAsync(string query)
