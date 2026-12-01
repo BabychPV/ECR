@@ -82,7 +82,7 @@ public sealed class DeleteProjectHandler(
             var facts = await projects.GetDeletionFactsAsync(projectId, innerCt).ConfigureAwait(false)
                         ?? throw ProjectVisibility.NotFound(projectId);
 
-            Refuse(projectId, facts);
+            Refuse(projectId, facts, profile.SeesDocumentsOf(projectId));
 
             await audit.WriteStructureChangeAsync(
                 new StructureChangeRecord(
@@ -108,7 +108,8 @@ public sealed class DeleteProjectHandler(
     /// <summary>Відмова, якщо проєкт не порожня чернетка; ключ каталогу називає умову й числа.</summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="facts">Факти.</param>
-    public static void Refuse(int projectId, ProjectDeletionFacts facts)
+    /// <param name="seesDocuments">P-1201-LIMITS: викликач бачить УСІ документи проєкту; інакше їхньої кількості не названо.</param>
+    public static void Refuse(int projectId, ProjectDeletionFacts facts, bool seesDocuments)
     {
         ArgumentNullException.ThrowIfNull(facts);
 
@@ -120,26 +121,37 @@ public sealed class DeleteProjectHandler(
             throw new ConcurrencyConflictException(
                 "ECR-PRD-0409",
                 $"Проєкт {projectId} у стані {facts.Status}: видалити можна лише чернетку без документів.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-PRD-0409.deleteNotDraft",
-                    ["projectId"] = id,
-                    ["status"] = facts.Status.ToString(),
-                    ["documentCount"] = documents,
-                });
+                Details(
+                    seesDocuments ? "err.ECR-PRD-0409.deleteNotDraft" : "err.ECR-PRD-0409.deleteNotDraftHidden",
+                    ("status", facts.Status.ToString())));
         }
 
         if (facts.DocumentCount > 0)
         {
             throw new ConcurrencyConflictException(
                 "ECR-PRD-0409",
-                $"Проєкт {projectId} має документи ({facts.DocumentCount}): видалити можна лише чернетку без документів.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-PRD-0409.deleteHasDocuments",
-                    ["projectId"] = id,
-                    ["documentCount"] = documents,
-                });
+                $"Проєкт {projectId} має документи: видалити можна лише чернетку без документів.",
+                Details(seesDocuments ? "err.ECR-PRD-0409.deleteHasDocuments" : "err.ECR-PRD-0409.deleteHasDocumentsHidden"));
+        }
+
+        Dictionary<string, object?> Details(string key, params (string Name, object? Value)[] extra)
+        {
+            var details = new Dictionary<string, object?>
+            {
+                ["messageKey"] = key,
+                ["projectId"] = id,
+            };
+            foreach (var (name, value) in extra)
+            {
+                details[name] = value;
+            }
+
+            if (seesDocuments)
+            {
+                details["documentCount"] = documents;
+            }
+
+            return details;
         }
 
         if (facts.HistoryCount > 0)

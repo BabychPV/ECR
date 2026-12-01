@@ -44,6 +44,8 @@ public sealed class PurgeProjectTests
         _user.UserId.Returns(UserId);
         _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1)));
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(EditDecision.Allow());
         Rights(PurgeProjectHandler.Permission);
     }
 
@@ -175,6 +177,30 @@ public sealed class PurgeProjectTests
         Assert.Equal(PurgeProjectHandler.DependantsKey, preview.Blocker);
         Assert.Single(preview.Dependants);
         await _purge.DidNotReceive().PurgeAsync(Arg.Any<int>(), Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>AC-1 (P-1201-LIMITS): залежний документ іншого проєкту, якого викликач не бачить, — без кількості й без назв чужих.</summary>
+    /// <remarks>Мутація: не фільтрувати залежних за <c>CanReadDocumentAsync</c> — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Decision", "P-1201-LIMITS")]
+    public async Task Невидимі_залежні_документи_не_названо_й_не_пораховано()
+    {
+        Facts(dependants:
+        [
+            new ProjectPurgeDependant(501, "LAND-2026", "LANDUI2026", "x"),
+            new ProjectPurgeDependant(502, "SECRET-2026", "OTHER", "x"),
+        ]);
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), 502, Arg.Any<CancellationToken>())
+            .Returns(EditDecision.Deny(EditDenyReason.NoGrant));
+
+        var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => Handler().HandleAsync(ProjectId, Request(), CancellationToken.None));
+
+        Assert.Equal("err.ECR-PRD-0409.purgeHasDependantsHidden", error.Details!["messageKey"]);
+        Assert.Equal("LANDUI2026/LAND-2026", error.Details["dependants"]);
+        Assert.False(error.Details.ContainsKey("count"));
+        Assert.DoesNotContain("2", error.Message.Replace("HSE401_2026", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
     /// <remarks>

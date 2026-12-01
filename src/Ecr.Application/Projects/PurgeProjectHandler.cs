@@ -93,6 +93,9 @@ public sealed class PurgeProjectHandler(
     /// <summary>Ключ відмови «є залежні».</summary>
     public const string DependantsKey = "err.ECR-PRD-0409.purgeHasDependants";
 
+    /// <summary>P-1201-LIMITS: є залежні, зокрема невидимі викликачеві, — без кількості.</summary>
+    public const string DependantsHiddenKey = "err.ECR-PRD-0409.purgeHasDependantsHidden";
+
     /// <summary>
     /// ✎ R3 C2-b: ключ відмови «у документів ЦЬОГО проєкту є мапи подій джерела» — окремо від «читають інші проєкти»:
     /// інший шлях виходу (прибрати мапи в Sources), інший текст.
@@ -181,7 +184,7 @@ public sealed class PurgeProjectHandler(
                     });
             }
 
-            Refuse(projectId, facts);
+            Refuse(projectId, facts, await VisibleAsync(profile, facts.Dependants, innerCt).ConfigureAwait(false));
 
             // ⛔ Структура кожного документа — ВИНЯТКОВО, як у видаленні документа (X8-05): запис, що вже в транзакції,
             // або завершується до видалення (і зникає разом із рештою), або чекає й бачить 404.
@@ -259,10 +262,26 @@ public sealed class PurgeProjectHandler(
         return facts.Dependants.Count > 0 ? DependantsKey : null;
     }
 
+    private async Task<IReadOnlyList<ProjectPurgeDependant>> VisibleAsync(
+        AccessProfile profile, IReadOnlyList<ProjectPurgeDependant> dependants, CancellationToken ct)
+    {
+        var visible = new List<ProjectPurgeDependant>();
+        foreach (var dependant in dependants)
+        {
+            if ((await access.CanReadDocumentAsync(profile, dependant.DocumentId, ct).ConfigureAwait(false)).IsAllowed)
+            {
+                visible.Add(dependant);
+            }
+        }
+
+        return visible;
+    }
+
     /// <summary>Відмова 409, якщо видалити не можна; подробиці називають архівні періоди чи залежні документи.</summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="facts">Факти.</param>
-    public static void Refuse(int projectId, ProjectPurgeFacts facts)
+    /// <param name="visible">Залежні, яких викликач бачить.</param>
+    public static void Refuse(int projectId, ProjectPurgeFacts facts, IReadOnlyList<ProjectPurgeDependant> visible)
     {
         ArgumentNullException.ThrowIfNull(facts);
 
@@ -303,18 +322,21 @@ public sealed class PurgeProjectHandler(
                 });
         }
 
+        // P-1201-LIMITS: кількість — лише коли видно всіх залежних; інакше названо тільки видимих.
+        var seesAll = visible.Count == facts.Dependants.Count;
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = seesAll ? DependantsKey : DependantsHiddenKey,
+            ["projectId"] = id,
+            ["code"] = facts.Code,
+            ["dependants"] = visible.Count == 0 ? "—" : string.Join(", ", visible.Select(d => $"{d.ProjectCode}/{d.BusinessKey}")),
+        };
+        if (seesAll)
+        {
+            details["count"] = facts.Dependants.Count.ToString(CultureInfo.InvariantCulture);
+        }
+
         throw new ConcurrencyConflictException(
-            "ECR-PRD-0409",
-            $"Проєкт {facts.Code} читають документи інших проєктів ({facts.Dependants.Count}): спершу приберіть залежність.",
-            new Dictionary<string, object?>
-            {
-                ["messageKey"] = DependantsKey,
-                ["projectId"] = id,
-                ["code"] = facts.Code,
-                ["count"] = facts.Dependants.Count.ToString(CultureInfo.InvariantCulture),
-                ["dependants"] = string.Join(
-                    ", ",
-                    facts.Dependants.Select(d => $"{d.ProjectCode}/{d.BusinessKey}")),
-            });
+            "ECR-PRD-0409", $"Проєкт {facts.Code} читають документи інших проєктів: спершу приберіть залежність.", details);
     }
 }

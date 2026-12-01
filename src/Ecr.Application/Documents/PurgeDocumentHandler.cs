@@ -89,6 +89,9 @@ public sealed class PurgeDocumentHandler(
     /// <summary>Ключ відмови «є залежні».</summary>
     public const string DependantsKey = "err.ECR-DOC-0409.purgeHasDependants";
 
+    /// <summary>P-1201-LIMITS: є залежні, зокрема невидимі викликачеві, — без кількості.</summary>
+    public const string DependantsHiddenKey = "err.ECR-DOC-0409.purgeHasDependantsHidden";
+
     /// <summary>Ключ відмови «мапа подій джерела».</summary>
     public const string EventMapKey = "err.ECR-DOC-0409.purgeHasEventMap";
 
@@ -184,7 +187,7 @@ public sealed class PurgeDocumentHandler(
                     });
             }
 
-            Refuse(documentId, facts);
+            Refuse(documentId, facts, await VisibleAsync(profile, facts.Dependants, innerCt).ConfigureAwait(false));
 
             var result = await purge.PurgeAsync(documentId, innerCt).ConfigureAwait(false);
 
@@ -236,10 +239,26 @@ public sealed class PurgeDocumentHandler(
         return facts.Dependants.Count > 0 ? DependantsKey : null;
     }
 
+    private async Task<IReadOnlyList<ProjectPurgeDependant>> VisibleAsync(
+        AccessProfile profile, IReadOnlyList<ProjectPurgeDependant> dependants, CancellationToken ct)
+    {
+        var visible = new List<ProjectPurgeDependant>();
+        foreach (var dependant in dependants)
+        {
+            if ((await access.CanReadDocumentAsync(profile, dependant.DocumentId, ct).ConfigureAwait(false)).IsAllowed)
+            {
+                visible.Add(dependant);
+            }
+        }
+
+        return visible;
+    }
+
     /// <summary>Відмова 409, якщо видалити не можна; подробиці називають архівні періоди чи залежні документи.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="facts">Факти.</param>
-    public static void Refuse(long documentId, DocumentPurgeFacts facts)
+    /// <param name="visible">Залежні, яких викликач бачить.</param>
+    public static void Refuse(long documentId, DocumentPurgeFacts facts, IReadOnlyList<ProjectPurgeDependant> visible)
     {
         ArgumentNullException.ThrowIfNull(facts);
 
@@ -277,17 +296,22 @@ public sealed class PurgeDocumentHandler(
                 });
         }
 
+        // P-1201-LIMITS: кількість — лише коли видно всіх залежних; інакше названо тільки видимих.
+        var seesAll = visible.Count == facts.Dependants.Count;
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = seesAll ? DependantsKey : DependantsHiddenKey,
+            ["documentId"] = id,
+            ["code"] = facts.Code,
+            ["dependants"] = visible.Count == 0 ? "—" : string.Join(", ", visible.Select(d => $"{d.ProjectCode}/{d.BusinessKey}")),
+        };
+        if (seesAll)
+        {
+            details["count"] = facts.Dependants.Count.ToString(CultureInfo.InvariantCulture);
+        }
+
         throw new ConcurrencyConflictException(
-            ErrorCodes.DocumentSubmitted,
-            $"Документ {facts.Code} читають інші документи ({facts.Dependants.Count}): спершу приберіть залежність.",
-            new Dictionary<string, object?>
-            {
-                ["messageKey"] = DependantsKey,
-                ["documentId"] = id,
-                ["code"] = facts.Code,
-                ["count"] = facts.Dependants.Count.ToString(CultureInfo.InvariantCulture),
-                ["dependants"] = string.Join(", ", facts.Dependants.Select(d => $"{d.ProjectCode}/{d.BusinessKey}")),
-            });
+            ErrorCodes.DocumentSubmitted, $"Документ {facts.Code} читають інші документи: спершу приберіть залежність.", details);
     }
 
     private static NotFoundException NotFound(long documentId)

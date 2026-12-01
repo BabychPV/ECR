@@ -25,7 +25,7 @@ namespace Ecr.Api.Tests;
 /// усі проєкти режиму; P7 <c>ListMine</c> без відсікання власної роботи.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class OwnerModeApiTests(SqlServerFixture sql)
+public sealed partial class OwnerModeApiTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Owner-Mode-2026!";
 
