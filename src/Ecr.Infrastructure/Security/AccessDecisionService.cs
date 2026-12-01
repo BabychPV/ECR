@@ -100,7 +100,7 @@ public sealed class AccessDecisionService(
 
         // ⛔ AN-138: відбиток вмісту рядків призначень (ScopeJson, межі дії) — у той самий третій компонент ключа.
         // Лічильники/Id вище не бачать прямої SQL-правки наявного рядка; без цього застарілі межі жили до TTL.
-        var assignmentsFingerprint = AssignmentRowsFingerprint(account.Rows);
+        var assignmentsFingerprint = AssignmentRowsFingerprint(account.Rows, Today());
         var ownerScoped = account.OwnerScoped.ToHashSet();
         var cacheVariant = OwnerScopedKeyed(
             ParticipationKeyed(groupsFingerprint + assignmentsFingerprint, participates), ownerScoped);
@@ -279,6 +279,9 @@ public sealed class AccessDecisionService(
         return $"{Fingerprint(groupSids)}.{revision.Assignments}.{revision.LastAssignment}.{revision.Grants}.{revision.LastGrant}.{permissionHash}";
     }
 
+    /// <summary>Доба строкових призначень (UTC — див. <see cref="LoadAsync"/>); одна для ключа кешу й побудови профілю.</summary>
+    private DateOnly Today() => DateOnly.FromDateTime(clock.UtcNow);
+
     /// <summary>Рядок призначення для відбитка вмісту (AN-138).</summary>
     private sealed record AssignmentRow(
         int Id, int RoleId, int? UserId, string? PrincipalSid, string? ScopeJson, DateOnly? ValidFrom, DateOnly? ValidTo);
@@ -290,11 +293,18 @@ public sealed class AccessDecisionService(
     /// вузьких рядків, ті самі, що читає <see cref="LoadAsync"/>), тому SHA-256 рахується в застосунку: сталий між
     /// вузлами, без схеми/міграції/SQL-функцій, 128 біт у ключі. Хешуються Id, роль, субʼєкт, ScopeJson,
     /// ValidFrom/ValidTo; вставка/видалення рядка змінює набір. Один індексований запит (без груп — по UserId).
-    /// Не покриває ПЕРЕХІД часу (ValidTo минає опівночі UTC) — це досі TTL профілю, як і було.
+    /// ✎ P-1201-OWNER-REOPEN (AC-5): ПЕРЕХІД часу теж покрито — доба (UTC, та сама, що в <see cref="AssembleProfileAsync"/>) входить
+    /// у ключ, щойно є бодай одне строкове призначення: підміна починає й перестає діяти з першого запиту нової доби,
+    /// без повторного входу й без чекання TTL (доти — до 60 хв). Профіль без строкових призначень не перебудовується.
     /// </remarks>
-    private static string AssignmentRowsFingerprint(IReadOnlyList<AssignmentRow> rows)
+    private static string AssignmentRowsFingerprint(IReadOnlyList<AssignmentRow> rows, DateOnly today)
     {
         var text = new System.Text.StringBuilder();
+        if (rows.Any(r => r.ValidFrom is not null || r.ValidTo is not null))
+        {
+            text.Append(today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Append('\u001d');
+        }
+
         foreach (var r in rows)
         {
             text.Append(System.Globalization.CultureInfo.InvariantCulture,
@@ -479,7 +489,7 @@ public sealed class AccessDecisionService(
         List<RoleAssignment> assignments, IReadOnlyList<PermissionRow>? preloadedPermissions,
         IReadOnlyList<GrantRow>? preloadedGrants, CancellationToken ct)
     {
-        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var today = Today();
         var effective = assignments.Where(a => a.IsEffectiveOn(today)).ToList();
 
         // ⛔ ФВ-6.14: призначення з областю дії дає свої права ЛИШЕ в
@@ -3466,7 +3476,7 @@ public sealed class AccessDecisionService(
             // Той самий ключ кешу, що й у BuildProfileAsync (без груп: відбиток груп порожній).
             var variant = OwnerScopedKeyed(ParticipationKeyed(
                 AssignmentRowsFingerprint([.. assignments.Select(x => new AssignmentRow(
-                    x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))]),
+                    x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))], Today()),
                 participates), ownerScoped);
 
             var profile = await profileCache

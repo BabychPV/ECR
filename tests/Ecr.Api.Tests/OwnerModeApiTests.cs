@@ -357,6 +357,103 @@ public sealed class OwnerModeApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// P-1201-OWNER-REOPEN (AC-5): вбудована роль <c>DocumentSupervisor</c>, призначена людині на час хвороби власника
+    /// (область — один проєкт, строк — до сьогодні включно): затверджує, повертає й перевідкриває в цьому проєкті, в іншому
+    /// — стороння (404). Строк минув чи ще не настав — стороння з наступного запиту ТОГО САМОГО сеансу.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутації: <c>RoleAssignment.IsEffectiveOn</c> → <c>true</c> — червоні обидва строки; область не звужує
+    /// (<c>ScopedProjectIds</c>/<c>AssembleProfileAsync</c>) — червоний «інший проєкт». Перехід доби без зміни рядка —
+    /// <c>AccessProfileAssignmentRowsFingerprintTests</c>.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-OWNER-REOPEN")]
+    public async Task Супервізор_на_строк_в_одному_проєкті_перевідкриває_лише_там_і_лише_в_строк()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var foreign = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        foreach (var world in new[] { s, foreign })
+        {
+            await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+            {
+                db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(world.DocumentId, world.SheetDefId));
+                await db.SaveChangesAsync().ConfigureAwait(true);
+            }
+
+            await SetPeriodAsync(world, PeriodState.Open).ConfigureAwait(true);
+            using var admin = await SignedInAsync(app, world.Admin).ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, world, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+            using var author = await SignedInAsync(app, world.Owner).ConfigureAwait(true);
+            await SubmitAsync(author, world, app).ConfigureAwait(true);
+            await ApproveAsync(author, world, app).ConfigureAwait(true);
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        int assignmentId;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var role = await db.Roles.SingleAsync(r => r.Code == EcrCode.Create("DocumentSupervisor")).ConfigureAwait(true);
+            var assignment = new RoleAssignment(role.Id, s.Executor.Id, null);
+            assignment.SetScope(RoleAssignmentScope.Create([s.ProjectId]));
+            assignment.SetValidity(null, today);
+            db.RoleAssignments.Add(assignment);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            assignmentId = assignment.Id;
+        }
+
+        using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);
+        using var deputy = await SignedInAsync(app, s.Executor).ConfigureAwait(true);
+
+        // Строк діє (останній день включно): перевідкрити, погодити, відхилити.
+        Assert.Equal(HttpStatusCode.NoContent, (await ReopenAsync(deputy, s).ConfigureAwait(true)).StatusCode);
+        await SubmitAsync(owner, s, app).ConfigureAwait(true);
+        await ApproveAsync(deputy, s, app).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NoContent, (await ReopenAsync(deputy, s).ConfigureAwait(true)).StatusCode);
+        await SubmitAsync(owner, s, app).ConfigureAwait(true);
+        await StepAsync(deputy, s, app, "approve",
+            new { sheetDefId = s.SheetDefId, periodKey = s.PeriodKey, approved = false, reason = "перевірте" }).ConfigureAwait(true);
+        await SubmitAsync(owner, s, app).ConfigureAwait(true);
+        await ApproveAsync(owner, s, app).ConfigureAwait(true);
+
+        // Інший проєкт — стороння людина.
+        Assert.Equal(HttpStatusCode.NotFound, (await ReopenAsync(deputy, foreign).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(DocumentStatus.Approved, await SheetStatusAsync(foreign).ConfigureAwait(true));
+
+        // Строк минув / ще не настав: той самий сеанс, без повторного входу.
+        foreach (var (from, to) in new (DateOnly?, DateOnly?)[] { (null, today.AddDays(-1)), (today.AddDays(1), today.AddDays(5)) })
+        {
+            await SetValidityAsync(assignmentId, from, to).ConfigureAwait(true);
+            Assert.Contains(
+                (await ReopenAsync(deputy, s).ConfigureAwait(true)).StatusCode,
+                new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+            Assert.Contains(
+                (await deputy.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode,
+                new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+            Assert.Equal(DocumentStatus.Approved, await SheetStatusAsync(s).ConfigureAwait(true));
+        }
+
+        await SetValidityAsync(assignmentId, today, today).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NoContent, (await ReopenAsync(deputy, s).ConfigureAwait(true)).StatusCode);
+    }
+
+    private static Task SubmitAsync(HttpClient client, Scenario s, EcrApiFactory app)
+        => StepAsync(client, s, app, "submit", new { sheetDefId = s.SheetDefId, periodKey = s.PeriodKey });
+
+    private static Task ApproveAsync(HttpClient client, Scenario s, EcrApiFactory app)
+        => StepAsync(client, s, app, "approve",
+            new { sheetDefId = s.SheetDefId, periodKey = s.PeriodKey, approved = true, reason = (string?)null });
+
+    private async Task SetValidityAsync(int assignmentId, DateOnly? from, DateOnly? to)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var assignment = await db.RoleAssignments.SingleAsync(a => a.Id == assignmentId).ConfigureAwait(false);
+        assignment.SetValidity(from, to);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
     private static async Task StepAsync(HttpClient client, Scenario s, EcrApiFactory app, string step, object body)
     {
         using var response = await client.PostAsJsonAsync(
