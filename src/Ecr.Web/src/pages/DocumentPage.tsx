@@ -459,19 +459,31 @@ export function DocumentPage(): JSX.Element {
       // ✎ b26 validate-vs-issues: тост узгоджений з Issues — зелений лише коли в Issues немає ні розрахункових проблем,
       // ні обов'язкових комірок; інакше називає їх число й веде в Issues.
       const toast = validationToastOf(errors.length, warnings.length, issuesOutsideRulesRef.current);
+      // ⚠ Ключі — літералами (сторож `EndpointCoverageTests` не знає, які рядки йдуть у змінний ключ).
+      const params = { count: toast.count, issues: toast.issues };
+      const text =
+        toast.key === 'document.validationErrors'
+          ? t('document.validationErrors', params)
+          : toast.key === 'document.validation.errorsIssues'
+            ? t('document.validation.errorsIssues', params)
+            : toast.key === 'document.validation.issuesErrors'
+              ? t('document.validation.issuesErrors', params)
+              : toast.key === 'document.validation.issuesWarnings'
+                ? t('document.validation.issuesWarnings', params)
+                : t('document.validation.clean');
       notifications.show({
         color: toast.color,
         message: toast.offerIssues ? (
           <Group gap="xs" wrap="wrap">
             <Text size="sm" component="span">
-              {t(toast.key, { count: toast.count, issues: toast.issues })}
+              {text}
             </Text>
             <Button variant="subtle" size="compact-sm" onClick={requestIssuesTab}>
               {t('document.notices.showIssues')}
             </Button>
           </Group>
         ) : (
-          t(toast.key)
+          text
         ),
       });
     },
