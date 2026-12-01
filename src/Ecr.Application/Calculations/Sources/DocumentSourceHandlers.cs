@@ -63,15 +63,12 @@ public static partial class DocumentSources
     public static string StateName(DocumentSourceState state)
         => state == DocumentSourceState.ApprovedOnly ? "approvedOnly" : "any";
 
-    /// <summary>Стан за назвою; <c>null</c> — невідома.</summary>
+    /// <summary>Стан за назвою (без урахування регістру — як решта enum-значень API); <c>null</c> — невідома.</summary>
     /// <param name="value">Назва.</param>
     public static DocumentSourceState? ParseState(string? value)
-        => value switch
-        {
-            "any" => DocumentSourceState.Any,
-            "approvedOnly" => DocumentSourceState.ApprovedOnly,
-            _ => null,
-        };
+        => string.Equals(value, "any", StringComparison.OrdinalIgnoreCase) ? DocumentSourceState.Any
+            : string.Equals(value, "approvedOnly", StringComparison.OrdinalIgnoreCase) ? DocumentSourceState.ApprovedOnly
+            : null;
 
     /// <summary>DTO джерела.</summary>
     /// <param name="view">Джерело.</param>
