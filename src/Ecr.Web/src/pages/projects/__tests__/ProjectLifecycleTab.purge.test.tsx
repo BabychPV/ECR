@@ -209,6 +209,26 @@ describe('ProjectLifecycleTab: Delete project with all data (✎ 25.11)', () => 
   );
 
   it(
+    '✎ b27 AC-2: частина залежних невидима — перегляд каже лише «приховані», без назв і кількості; видалення недоступне',
+    async () => {
+      const state = respond(Admin, { blocker: 'err.ECR-PRD-0409.purgeHasDependantsHidden', dependants: [] });
+      show();
+      const dialog = await openDialog();
+
+      const hidden = await waitFor(() => {
+        const node = dialog.querySelector('[data-purge-blocker="dependantsHidden"]');
+        expect(node).not.toBeNull();
+        return node!;
+      });
+      expect(hidden.textContent).toContain('⟦projects.purge.dependantsHidden⟧');
+      expect(dialog.querySelector('[data-purge-blocker="dependants"]')).toBeNull();
+      expect(within(dialog).getByRole('button', { name: '⟦projects.purge.confirm⟧' }).hasAttribute('disabled')).toBe(true);
+      expect(state.posts).toEqual([]);
+    },
+    Slow,
+  );
+
+  it(
     '✎ R3 C2-b: мапи подій на власних документах — окрема причина з посиланням на Sources, не «читають інші проєкти»',
     async () => {
       const state = respond(Admin, {

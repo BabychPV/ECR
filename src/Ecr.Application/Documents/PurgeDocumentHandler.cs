@@ -113,6 +113,16 @@ public sealed class PurgeDocumentHandler(
             throw NotFound(documentId);
         }
 
+        // ✎ b27 (P-1201-LIMITS, AC-2): перегляд — за тим самим правилом, що й відмова: невидимих викликачеві залежних і
+        // документів з мапами подій не названо й не пораховано; є невидимі — причина «приховані», без кількості.
+        var dependants = await VisibleAsync(profile, facts.Dependants, ct).ConfigureAwait(false);
+        var eventMaps = await VisibleAsync(profile, facts.EventMaps, ct).ConfigureAwait(false);
+        var blocker = BlockerKey(facts);
+        if (blocker == DependantsKey && dependants.Count < facts.Dependants.Count)
+        {
+            blocker = DependantsHiddenKey;
+        }
+
         return new DocumentPurgePreviewDto(
             documentId,
             facts.ProjectId,
@@ -122,10 +132,10 @@ public sealed class PurgeDocumentHandler(
             facts.Counts,
             facts.DataMonths,
             facts.ArchivedPeriodKeys,
-            facts.Dependants,
-            facts.EventMaps,
+            dependants,
+            eventMaps,
             facts.ApprovedMonths,
-            BlockerKey(facts));
+            blocker);
     }
 
     /// <summary>Видаляє документ з усіма даними.</summary>
