@@ -149,7 +149,7 @@ public sealed class GetEffectiveAccessHandlerTests
         await _store.Received().ListSourcesAsync(
             Target, Arg.Any<IReadOnlyList<string>>(), ResourceKind.Registry, Registry,
             Arg.Is<IReadOnlyCollection<string>>(c => c.SequenceEqual(RegistryPermissions)),
-            DateOnly.FromDateTime(Now), Arg.Any<CancellationToken>());
+            Now, Arg.Any<CancellationToken>());
 
         // Проєкт: глобальні права довідника рівня проєкту не піднімають і не питаються.
         Profile(b => b.Permission("Registry.EditData"));
@@ -157,7 +157,7 @@ public sealed class GetEffectiveAccessHandlerTests
         Assert.Equal(GrantLevel.None, project.Level);
         await _store.Received().ListSourcesAsync(
             Target, Arg.Any<IReadOnlyList<string>>(), ResourceKind.Project, Project,
-            Arg.Is<IReadOnlyCollection<string>>(c => c.Count == 0), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
+            Arg.Is<IReadOnlyCollection<string>>(c => c.Count == 0), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -175,13 +175,13 @@ public sealed class GetEffectiveAccessHandlerTests
         Assert.False(other.GroupsFromTicket);
         await _store.Received().ListSourcesAsync(
             Target, Arg.Is<IReadOnlyList<string>>(g => g.Count == 0), ResourceKind.Project, Project,
-            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
+            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
 
         var own = await Handler().HandleAsync(Admin, $"Project:{Project}", projectId: null, CancellationToken.None);
         Assert.True(own.GroupsFromTicket);
         await _store.Received().ListSourcesAsync(
             Admin, Arg.Is<IReadOnlyList<string>>(g => g.SequenceEqual(AdminGroups)), ResourceKind.Project, Project,
-            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
+            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -324,7 +324,7 @@ public sealed class GetEffectiveAccessHandlerTests
         Assert.Equal(["PRJ@Project:10", "SHT-A@", "SHT-B@"], sheet.Contributions.Select(c => $"{c.RoleCode}@{c.InheritedFrom}"));
         await _store.DidNotReceive().ListSourcesAsync(
             Arg.Any<int>(), Arg.Any<IReadOnlyList<string>>(), ResourceKind.Table, Arg.Any<int>(),
-            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
+            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
         Assert.Equal(GrantLevel.Read, sheet.Level);
     }
 
@@ -416,7 +416,7 @@ public sealed class GetEffectiveAccessHandlerTests
         Assert.All(other.Contributions, c => Assert.Equal(GrantLevel.Approve, c.Level));
         await _store.Received().ListSourcesAsync(
             Target, Arg.Is<IReadOnlyList<string>>(g => g.Count == 0), ResourceKind.Column, 40,
-            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
+            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
 
         _access.BuildProfileAsync(Admin, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = Admin }.Permission(GetEffectiveAccessHandler.Permission).Build());
@@ -424,7 +424,7 @@ public sealed class GetEffectiveAccessHandlerTests
         Assert.True(own.GroupsFromTicket);
         await _store.Received().ListSourcesAsync(
             Admin, Arg.Is<IReadOnlyList<string>>(g => g.SequenceEqual(AdminGroups)), ResourceKind.Column, 40,
-            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
+            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
 
         // Заборона в шарі ролі, звуженої аркушем F1: діє на аркуші F1 і не діє на аркуші F2.
         // ⚠ МУТАЦІЙНИЙ ДОКАЗ (HasDeny): `Narrowed.Any` → `All`, `AppliesTo && Denies` → `||`.
@@ -486,7 +486,7 @@ public sealed class GetEffectiveAccessHandlerTests
     private void Sources(ResourceKind kind, int id, params AccessSourceRow[] rows)
         => _store.ListSourcesAsync(
                 Arg.Any<int>(), Arg.Any<IReadOnlyList<string>>(), kind, id,
-                Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+                Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(rows);
 
     private static AccessSourceRow Row(

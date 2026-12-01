@@ -7,18 +7,15 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Documents;
 
 /// <summary>
-/// ✎ D-442/D-445: хто може змінювати значення ПОДАНОГО аркуша — лише погоджувач поточного кроку маршруту.
+/// Чи користувач саме зараз може ВИРІШУВАТИ щодо поданого аркуша (Approve/Reject) — погоджувач поточного кроку.
 /// </summary>
 /// <remarks>
-/// ⛔ Одне правило на запис і на підказку клієнту. Запис (<c>PatchCellsHandler</c>, сітка й книга Excel) перечитує
-/// його під блокуванням аркуша; ендпоінт <see cref="GetApproverEditAvailabilityHandler"/> віддає те саме рішення
-/// клієнту, щоб погоджувач ІНШОГО кроку не бачив «Імпорт…» і редаговної сітки там, де сервер однаково відмовить.
-/// Друга копія предиката на клієнті чи в іншому обробнику розійшлася б із цією мовчки.
+/// ✎ P-1201-SUBMIT-LOCK (людина 01.12): права ПРАВИТИ подане тут більше немає (D-442/D-445 скасовано) — лишилося лише
+/// «може вирішувати», за яким клієнт показує Approve/Reject. Назви маршруту й поля (<c>approver-edit</c>,
+/// <c>canApproverEdit</c>) — як були: контракт клієнта не змінюється.
 /// <para>
 /// ⚠ Правило — <see cref="IAccessDecisionService.CanApproveAsync"/>: видимість, аркуш у стані <c>Submitted</c>,
-/// роль ПОТОЧНОГО кроку маршруту, грант <c>Approve</c>, не симуляція й не інтеграційний запис. Той самий
-/// <c>EditRules.CanApprove</c> дає рішенням зрізу позначку <c>ByApprover</c> (D-442), тож три місця — рішення
-/// комірок, повторна перевірка під блокуванням і ця підказка — відповідають однаково.
+/// роль ПОТОЧНОГО кроку маршруту, грант <c>Approve</c>, не симуляція й не інтеграційний запис.
 /// </para>
 /// </remarks>
 public static class ApproverEditRule
@@ -31,7 +28,7 @@ public static class ApproverEditRule
     /// <param name="periodKey">Період.</param>
     /// <param name="ct">Скасування.</param>
     /// <param name="sheetCopyId">Копія аркуша (RS); <c>null</c> — оригінал.</param>
-    /// <returns><c>true</c> — правку значень поданого аркуша сервер пропустить (решту правил комірки — окремо).</returns>
+    /// <returns><c>true</c> — рішення (Approve/Reject) сервер пропустить.</returns>
     public static async Task<bool> IsCurrentStepApproverAsync(
         IAccessDecisionService access, AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey,
         CancellationToken ct, long? sheetCopyId = null)
@@ -46,16 +43,15 @@ public static class ApproverEditRule
     }
 }
 
-/// <summary>Чи може поточний користувач змінювати значення поданого аркуша (D-442/D-445).</summary>
+/// <summary>Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject).</summary>
 /// <param name="CanApproverEdit">
-/// <c>true</c> — аркуш поданий, і користувач — погоджувач ПОТОЧНОГО кроку маршруту: сітка редаговна, імпорт Excel
-/// доступний. <c>false</c> — аркуш не поданий або черга не його (автор, погоджувач іншого кроку). Лише підказка
-/// інтерфейсу: запис перевіряє те саме правило під блокуванням аркуша.
+/// <c>true</c> — аркуш поданий, і користувач — погоджувач ПОТОЧНОГО кроку маршруту: клієнт показує Approve/Reject.
+/// Правити подане не може ніхто; назва поля — історична (контракт не змінюється).
 /// </param>
 public sealed record ApproverEditAvailabilityDto(bool CanApproverEdit);
 
 /// <summary>
-/// ✎ борг D-445: підказка клієнту «чи пропустить сервер правку поданого аркуша цим користувачем».
+/// Підказка клієнту «чи пропустить сервер рішення (Approve/Reject) цього користувача».
 /// </summary>
 /// <remarks>
 /// ⚠ Окремий маршрут, а не поле <c>DocumentSummary</c>/<c>DocumentTableDto</c>: перше — спільне з переліком

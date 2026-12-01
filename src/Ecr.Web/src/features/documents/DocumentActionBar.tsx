@@ -44,11 +44,6 @@ interface DocumentActionBarProps {
   /** Мова книги експорту. */
   readonly language: string;
   readonly canImport: boolean;
-  /**
-   * ✎ D-445: аркуш поданий і правки в ньому вирішує сервер (погоджувач поточного кроку, без замка й вузького
-   * екрана) — імпорт показується тому, хто може погоджувати, попри `readOnly`.
-   */
-  readonly approverImport?: boolean;
   readonly canExport: boolean;
   /** Числа методологій застаріли: пункт перерахунку в «More» називається «Recalculate calculations». */
   readonly calculationsStale?: boolean;
@@ -105,7 +100,6 @@ export function DocumentActionBar({
   readOnly,
   language,
   canImport,
-  approverImport = false,
   canExport,
   calculationsStale = false,
   recalculatedAfterSubmission = false,
@@ -151,10 +145,8 @@ export function DocumentActionBar({
   const openImport = useRef<((returnTo?: HTMLElement | null) => void) | null>(null);
   const startExport = useExportStarter();
 
-  // ✎ D-445: поданий аркуш імпортує погоджувач поточного кроку (як править у сітці, D-442). Крок маршруту
-  // знає сервер — `approverImport` приходить із його відповіді (`GET …/approver-edit`, те саме правило, що й запис),
-  // тож погоджувач ІНШОГО кроку пункту не бачить; остаточне «так/ні» однаково дає перегляд імпорту на сервері.
-  const showImport = canImport && (!readOnly || (approverImport && actions.approve !== null));
+  // ✎ P-1201-SUBMIT-LOCK: на поданому аркуші імпорту немає нікому (D-445 скасовано).
+  const showImport = canImport && !readOnly;
 
   // ⚠ «Validate» ховається в меню лише там, де панель зайнята рішенням
   // погоджувача чи поверненням у роботу (макет: «Reject · More · Approve»,

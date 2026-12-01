@@ -100,7 +100,8 @@ public sealed class AccessDecisionService(
 
         // ⛔ AN-138: відбиток вмісту рядків призначень (ScopeJson, межі дії) — у той самий третій компонент ключа.
         // Лічильники/Id вище не бачать прямої SQL-правки наявного рядка; без цього застарілі межі жили до TTL.
-        var assignmentsFingerprint = AssignmentRowsFingerprint(account.Rows, Today());
+        var calendar = await CalendarAsync(account.Rows.Any(r => r.ValidFrom is not null || r.ValidTo is not null), ct).ConfigureAwait(false);
+        var assignmentsFingerprint = AssignmentRowsFingerprint(account.Rows, calendar);
         var ownerScoped = account.OwnerScoped.ToHashSet();
         var cacheVariant = OwnerScopedKeyed(
             ParticipationKeyed(groupsFingerprint + assignmentsFingerprint, participates), ownerScoped);
@@ -279,8 +280,16 @@ public sealed class AccessDecisionService(
         return $"{Fingerprint(groupSids)}.{revision.Assignments}.{revision.LastAssignment}.{revision.Grants}.{revision.LastGrant}.{permissionHash}";
     }
 
-    /// <summary>Доба строкових призначень (UTC — див. <see cref="LoadAsync"/>); одна для ключа кешу й побудови профілю.</summary>
-    private DateOnly Today() => DateOnly.FromDateTime(clock.UtcNow);
+    /// <summary>
+    /// P-1201-LIMITS: календар строків ролей (північ проєкту області / майданчика). Пояси читаються ЛИШЕ коли є бодай одне
+    /// строкове призначення — решта профілів не платить жодним запитом.
+    /// </summary>
+    private Task<RoleValidityCalendar> CalendarAsync(bool dated, CancellationToken ct)
+        => dated
+            ? RoleValidityZones.LoadAsync(db, clock.UtcNow, ct)
+            : Task.FromResult(RoleValidityCalendar.Utc(clock.UtcNow));
+
+    private static bool HasDates(RoleAssignment assignment) => assignment.ValidFrom is not null || assignment.ValidTo is not null;
 
     /// <summary>Рядок призначення для відбитка вмісту (AN-138).</summary>
     private sealed record AssignmentRow(
@@ -293,16 +302,22 @@ public sealed class AccessDecisionService(
     /// вузьких рядків, ті самі, що читає <see cref="LoadAsync"/>), тому SHA-256 рахується в застосунку: сталий між
     /// вузлами, без схеми/міграції/SQL-функцій, 128 біт у ключі. Хешуються Id, роль, субʼєкт, ScopeJson,
     /// ValidFrom/ValidTo; вставка/видалення рядка змінює набір. Один індексований запит (без груп — по UserId).
-    /// ✎ P-1201-OWNER-REOPEN (AC-5): ПЕРЕХІД часу теж покрито — доба (UTC, та сама, що в <see cref="AssembleProfileAsync"/>) входить
+    /// ✎ P-1201-OWNER-REOPEN (AC-5): ПЕРЕХІД часу теж покрито — доба (місцева, та сама, що в <see cref="AssembleProfileAsync"/>) входить
     /// у ключ, щойно є бодай одне строкове призначення: підміна починає й перестає діяти з першого запиту нової доби,
     /// без повторного входу й без чекання TTL (доти — до 60 хв). Профіль без строкових призначень не перебудовується.
     /// </remarks>
-    private static string AssignmentRowsFingerprint(IReadOnlyList<AssignmentRow> rows, DateOnly today)
+    private static string AssignmentRowsFingerprint(IReadOnlyList<AssignmentRow> rows, RoleValidityCalendar calendar)
     {
         var text = new System.Text.StringBuilder();
-        if (rows.Any(r => r.ValidFrom is not null || r.ValidTo is not null))
+        foreach (var r in rows.Where(r => r.ValidFrom is not null || r.ValidTo is not null))
         {
-            text.Append(today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Append('\u001d');
+            // P-1201-LIMITS: доба кожного проєкту області строкового призначення; без області (чи зіпсована) — майданчика.
+            foreach (var day in RoleAssignmentScopeProjects(r.ScopeJson) is { Count: > 0 } projects
+                         ? projects.Select(calendar.TodayIn)
+                         : [calendar.SiteToday])
+            {
+                text.Append(day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Append('\u001d');
+            }
         }
 
         foreach (var r in rows)
@@ -319,6 +334,10 @@ public sealed class AccessDecisionService(
         return "|a" + System.Convert.ToHexString(
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())))[..32];
     }
+
+    /// <summary>Проєкти збереженої області; <c>null</c> — області немає або вона зіпсована.</summary>
+    private static IReadOnlyList<int>? RoleAssignmentScopeProjects(string? scopeJson)
+        => scopeJson is null ? null : RoleAssignmentScope.TryParse(scopeJson)?.ProjectIds;
 
     /// <summary>
     /// Третій компонент ключа кешу профілю: відбиток груп плюс ознака учасника документа (D-443 debt).
@@ -424,21 +443,14 @@ public sealed class AccessDecisionService(
         int userId, string securityStamp, IReadOnlyList<string> groupSids, string groupsFingerprint,
         bool participates, IReadOnlySet<int> ownerScoped, CancellationToken ct)
     {
-        // ⚠ «Сьогодні» тут — у UTC, і це СВІДОМО, а не забутий переклад у пояс
-        // майданчика (`H-13`, `D2-78`). Строкове призначення ролі належить
-        // ЛЮДИНІ, а не проєкту: той самий профіль обслуговує всі проєкти всіх
-        // майданчиків і лежить у кеші під одним ключем. Пояс проєкту тут просто
-        // нічого не означає — їх стільки, скільки проєктів, і жоден не має
-        // права визначати, коли закінчилася підміна на час відпустки.
+        // ✎ P-1201-LIMITS (людина 01.12; замінює `D2-78` «доба — UTC»): дати діють за місцевою північчю — поясу проєкту області,
+        // для ролі на всі проєкти — поясу майданчика (`RoleValidityCalendar`). Профіль один на всі проєкти, тож область з
+        // кількох поясів звужується до проєктів, де доба ще триває, а доби входять у ключ кешу.
         //
-        // ⚠ Ціна названа: на межі доби підміна може закінчитися на кілька годин
-        // раніше або пізніше за місцеву північ. Це не той клас помилки, що межі
-        // періодів: там дата — ЗОБОВ'ЯЗАННЯ («останній день місяця»), тут вона
-        // адміністративна, і зсув у кілька годин не робить нікого спізнілим.
         // ⚠ Строкові призначення враховуються тут, а не «десь у перевірці»:
         // підміна на час відпустки має закінчитися сама, інакше її доводиться
         // знімати руками — а того, хто мав би зняти, саме й немає на місці.
-        // ⛔ Межі дії перевіряє ДОМЕН (`RoleAssignment.IsEffectiveOn`), а не
+        // ⛔ Межі дії перевіряє ДОМЕН (`RoleAssignment.IsEffectiveOn` через календар), а не
         // копія його умови в запиті (`H-23a`). Умова тут стояла дослівно та
         // сама, і саме тому це було небезпечно: два формулювання одного
         // правила збігаються рівно до першої правки одного з них, а
@@ -461,7 +473,10 @@ public sealed class AccessDecisionService(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return await AssembleProfileAsync(userId, securityStamp, groupsFingerprint, participates, ownerScoped, assignments, null, null, ct)
+        var calendar = await CalendarAsync(assignments.Exists(HasDates), ct).ConfigureAwait(false);
+
+        return await AssembleProfileAsync(
+                userId, securityStamp, groupsFingerprint, participates, ownerScoped, assignments, calendar, null, null, ct)
             .ConfigureAwait(false);
     }
 
@@ -481,23 +496,29 @@ public sealed class AccessDecisionService(
     /// <param name="participates">Ознака учасника документа.</param>
     /// <param name="ownerScoped">✎ P-1129-ACCESS: проєкти режиму власника.</param>
     /// <param name="assignments">Призначення (до 200, найновіші першими).</param>
+    /// <param name="calendar">P-1201-LIMITS: календар строків (північ проєкту області / майданчика).</param>
     /// <param name="preloadedPermissions">Права ролей (надмножина; відбирається за ролями користувача) або <c>null</c> — з бази.</param>
     /// <param name="preloadedGrants">Гранти ролей (надмножина) або <c>null</c> — з бази.</param>
     /// <param name="ct">Токен скасування.</param>
     private async Task<AccessProfile> AssembleProfileAsync(
         int userId, string securityStamp, string groupsFingerprint, bool participates, IReadOnlySet<int> ownerScoped,
-        List<RoleAssignment> assignments, IReadOnlyList<PermissionRow>? preloadedPermissions,
+        List<RoleAssignment> assignments, RoleValidityCalendar calendar, IReadOnlyList<PermissionRow>? preloadedPermissions,
         IReadOnlyList<GrantRow>? preloadedGrants, CancellationToken ct)
     {
-        var today = Today();
-        var effective = assignments.Where(a => a.IsEffectiveOn(today)).ToList();
+        // P-1201-LIMITS: чинність — за північчю проєкту; область з кількох проєктів звужується до тих, де доба ще триває.
+        var effective = new List<(RoleAssignment Assignment, RoleAssignmentScope? Scope)>();
+        foreach (var assignment in assignments.Where(calendar.IsEffective))
+        {
+            var scope = assignment.ScopeJson is null ? null : RoleAssignmentScope.TryParse(assignment.ScopeJson);
+            effective.Add((assignment, scope is null ? null : calendar.EffectiveScope(assignment, scope)));
+        }
 
         // ⛔ ФВ-6.14: призначення з областю дії дає свої права ЛИШЕ в
         // перелічених проєктах. Роль → проєкти її областей (об'єднання, якщо
         // роль прийшла кількома призначеннями — особистим і груповим).
         var unscopedRoleIds = effective
-            .Where(a => a.ScopeJson is null)
-            .Select(a => a.RoleId)
+            .Where(a => a.Assignment.ScopeJson is null)
+            .Select(a => a.Assignment.RoleId)
             .ToHashSet();
         var scopedProjects = new Dictionary<int, HashSet<int>>();
 
@@ -505,9 +526,8 @@ public sealed class AccessDecisionService(
         // — окремо, кожне своїм шаром: злиття з іншими дало б їхнім грантам
         // увесь проєкт.
         var narrowedScopes = new List<(int RoleId, RoleAssignmentScope Scope)>();
-        foreach (var assignment in effective.Where(a => a.ScopeJson is not null))
+        foreach (var (assignment, scope) in effective.Where(a => a.Assignment.ScopeJson is not null))
         {
-            var scope = RoleAssignmentScope.TryParse(assignment.ScopeJson!);
             if (scope is { IsNarrowed: true })
             {
                 narrowedScopes.Add((assignment.RoleId, scope));
@@ -1412,7 +1432,7 @@ public sealed class AccessDecisionService(
     /// </remarks>
     public Task<IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>> CanEditSlicesAsync(
         AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
-        => SliceDecisionsAsync(profile, tableInstanceIds, ignoreColumnFlags: false, approverEdits: true, ct);
+        => SliceDecisionsAsync(profile, tableInstanceIds, ignoreColumnFlags: false, ct);
 
     /// <inheritdoc />
     /// <remarks>
@@ -1426,16 +1446,14 @@ public sealed class AccessDecisionService(
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        // ⚠ D-442: правка погоджувача — лише ЗНАЧЕННЯ; колір комірок поданого аркуша лишається закритим
-        // (`PatchCellStylesHandler` під блокуванням відмовляє Submitted), тож і рішення без ролі погоджувача.
-        var all = await SliceDecisionsAsync(profile, [tableInstanceId], ignoreColumnFlags: true, approverEdits: false, ct)
+        var all = await SliceDecisionsAsync(profile, [tableInstanceId], ignoreColumnFlags: true, ct)
             .ConfigureAwait(false);
 
         return all[tableInstanceId];
     }
 
     private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>> SliceDecisionsAsync(
-        AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, bool ignoreColumnFlags, bool approverEdits,
+        AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, bool ignoreColumnFlags,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -1448,7 +1466,7 @@ public sealed class AccessDecisionService(
             return result;
         }
 
-        var slices = await SliceContextsAsync(profile, tableInstanceIds, approverEdits, ct).ConfigureAwait(false);
+        var slices = await SliceContextsAsync(profile, tableInstanceIds, ct).ConfigureAwait(false);
 
         foreach (var byPeriod in slices.GroupBy(s => s.Value.PeriodKey))
         {
@@ -1580,7 +1598,7 @@ public sealed class AccessDecisionService(
     /// </remarks>
     public Task<IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>> CanEditCellsBatchAsync(
         AccessProfile profile, IReadOnlyCollection<CellsAccessRequest> requests, CancellationToken ct)
-        => CanEditCellsCoreAsync(profile, requests, ignoreColumnFlags: false, approverEdits: true, ct);
+        => CanEditCellsCoreAsync(profile, requests, ignoreColumnFlags: false, ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanClearCellsAsync(
@@ -1592,7 +1610,7 @@ public sealed class AccessDecisionService(
 
         var all = await CanEditCellsCoreAsync(
                 profile, [new CellsAccessRequest(tableInstanceId, periodKey, addresses)], ignoreColumnFlags: true,
-                approverEdits: false, ct)
+                ct)
             .ConfigureAwait(false);
 
         return all[tableInstanceId];
@@ -1600,7 +1618,7 @@ public sealed class AccessDecisionService(
 
     private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>> CanEditCellsCoreAsync(
         AccessProfile profile, IReadOnlyCollection<CellsAccessRequest> requests, bool ignoreColumnFlags,
-        bool approverEdits, CancellationToken ct)
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(requests);
@@ -1623,7 +1641,7 @@ public sealed class AccessDecisionService(
             return result;
         }
 
-        var slices = await SliceContextsAsync(profile, [.. asked.Select(r => r.TableInstanceId)], approverEdits, ct)
+        var slices = await SliceContextsAsync(profile, [.. asked.Select(r => r.TableInstanceId)], ct)
             .ConfigureAwait(false);
 
         foreach (var byPeriod in asked.GroupBy(r => r.PeriodKey))
@@ -1791,9 +1809,7 @@ public sealed class AccessDecisionService(
             return result;
         }
 
-        // ⚠ D-442: рядки поданого аркуша погоджувач НЕ створює й не видаляє — правка лише значень
-        // (`CreateRowHandler`/`DeleteRowHandler` під блокуванням відмовляють Submitted).
-        var slices = await SliceContextsAsync(profile, asked, approverEdits: false, ct).ConfigureAwait(false);
+        var slices = await SliceContextsAsync(profile, asked, ct).ConfigureAwait(false);
 
         foreach (var tableInstanceId in asked)
         {
@@ -2027,7 +2043,6 @@ public sealed class AccessDecisionService(
 
         var decision = EditRules.CanEdit(profile, context);
         var viaAssignment = decision.ViaAssignment;
-        var byApprover = decision.ByApprover;
 
         // ⚠ Правила періоду перевіряються ЛИШЕ там, де решта дозволила.
         // Інакше комірка в закритому періоді доповідала б про вікно дозволу
@@ -2102,13 +2117,6 @@ public sealed class AccessDecisionService(
         if (viaAssignment && decision.IsAllowed)
         {
             decision = decision with { ViaAssignment = true };
-        }
-
-        // ✎ D-442: так само «правка погоджувача» — інакше запис не повторив би перевірку погоджувача
-        // під блокуванням і не поставив би позначку в журнал.
-        if (byApprover && decision.IsAllowed)
-        {
-            decision = decision with { ByApprover = true };
         }
 
         if (columnPeriod is not null)
@@ -2336,11 +2344,6 @@ public sealed class AccessDecisionService(
     /// </summary>
     /// <param name="profile">Профіль прав: чиї передачі зрізу (EA-B) читати.</param>
     /// <param name="tableInstanceIds">Екземпляри таблиць.</param>
-    /// <param name="approverEdits">
-    /// D-442: рахувати для поданих аркушів, чи користувач — погоджувач поточного кроку
-    /// (<see cref="CellAccessContext.IsCurrentApprover"/>). Лише для рішень про ЗНАЧЕННЯ комірок; колір,
-    /// очищення й рядки — без цього (<c>false</c>).
-    /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Екземпляр → умови його зрізу; кожен запитаний екземпляр присутній.</returns>
     /// <remarks>
@@ -2356,7 +2359,7 @@ public sealed class AccessDecisionService(
     /// групи (1, лише коли аркушів більше одного), правила періоду (1–3).
     /// </remarks>
     private async Task<IReadOnlyDictionary<long, SliceContext>> SliceContextsAsync(
-        AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, bool approverEdits, CancellationToken ct)
+        AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
     {
         var ids = tableInstanceIds.Distinct().ToList();
 
@@ -2440,9 +2443,6 @@ public sealed class AccessDecisionService(
                     snapshot.TemplateVersionId, projectId, [.. group.Select(i => i.Id)], periodKey, ct)
                 .ConfigureAwait(false);
 
-            // ✎ D-442: погоджувач поточного кроку — ОДИН раз на поданий аркуш групи, не на комірку.
-            var approverOf = new Dictionary<SheetKey, bool>();
-
             // ✎ B75: діючі блокування рядків ІНШИХ людей — ОДИН запит на групу і лише тоді, коли ознака з запиту умов
             // каже, що вони є. Інтеграція й симуляція їх не читають (Q2; симуляцію відхиляє `EditRules` раніше).
             IReadOnlyList<RowLockKey> lockedRows =
@@ -2482,13 +2482,12 @@ public sealed class AccessDecisionService(
                     .SelectMany(s => s.Tables)
                     .FirstOrDefault(t => t.Id == instance.TableDefId)?.Code;
 
-                // ✎ D-443: рівень надання — на аркуш (погоджувач поточного кроку, як `CanApproveAsync`) і на таблицю
-                // зрізу (рішення комірок).
+                // ✎ D-443: рівень надання — на таблицю зрізу (рішення комірок).
                 var shared = sharedBySheet[sheetKey] with
                 {
                     SheetCode = sheetCode,
                     ParticipatesInDocument = grants.Count > 0,
-                    ParticipationLevel = DocumentParticipation.LevelAt(grants, sheetCode, null, periodKey),
+                    ParticipationLevel = DocumentParticipation.LevelAt(grants, sheetCode, instanceTableCode, periodKey),
                 };
 
                 // ✎ B75 (Q4): версія без погодження — старий стан аркуша (Submitted/Approved) правку не замикає.
@@ -2496,23 +2495,6 @@ public sealed class AccessDecisionService(
                 {
                     shared = shared with { SheetStatus = DocumentStatus.Draft };
                 }
-
-                if (approverEdits && shared.SheetStatus == DocumentStatus.Submitted)
-                {
-                    if (!approverOf.TryGetValue(sheetKey, out var isApprover))
-                    {
-                        isApprover = await IsCurrentApproverAsync(profile, documentId, periodKey, shared, ct)
-                            .ConfigureAwait(false);
-                        approverOf[sheetKey] = isApprover;
-                    }
-
-                    shared = shared with { IsCurrentApprover = isApprover };
-                }
-
-                shared = shared with
-                {
-                    ParticipationLevel = DocumentParticipation.LevelAt(grants, sheetCode, instanceTableCode, periodKey),
-                };
 
                 DelegationFacts? delegation = null;
                 if (assignments.TryGetValue(documentId, out var owned))
@@ -2611,7 +2593,6 @@ public sealed class AccessDecisionService(
                             // а не агрегат місяців (людина 25.11: HSE401 правиться до архівації року).
                             PeriodState = calendar.YearWindowState ?? AnnualPeriodRule.AggregateState(periodStates),
                             SheetStatus = AnnualPeriodRule.AggregateStatus(sheetStatuses),
-                            IsCurrentApprover = false,
                         }, keys);
 
                         // ✎ B79: затверджені місяці року й індекс «стовпець → є залежні формули» — для правила залежних
@@ -2654,7 +2635,6 @@ public sealed class AccessDecisionService(
                             {
                                 PeriodState = s.Value.State,
                                 SheetStatus = s.Value.Status,
-                                IsCurrentApprover = false,
                             }, s.Value.PeriodKey));
                     }
                 }
@@ -3207,51 +3187,6 @@ public sealed class AccessDecisionService(
                    cell.TableRowId, cell.ColumnDefId, entry.ValidFrom, entry.ValidTo);
     }
 
-    /// <summary>
-    /// D-442: чи користувач — погоджувач ПОТОЧНОГО кроку маршруту поданого аркуша (те саме рішення,
-    /// що <see cref="CanApproveAsync"/>: видимість, роль кроку, грант <see cref="GrantLevel.Approve"/>).
-    /// </summary>
-    /// <param name="profile">Профіль прав.</param>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="periodKey">Період.</param>
-    /// <param name="shared">Спільні умови аркуша (код аркуша заповнено).</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>
-    /// ⛔ Одне правило «чия черга» на затвердження, чергу «До погодження» і правку поданого:
-    /// <see cref="EditRules.CanApprove"/> з роллю кроку з <see cref="CurrentApprovalStepAsync"/>.
-    /// Друга копія розійшлася б із першою, і правив би не той, хто погоджує.
-    ///
-    /// ⚠ Маршрут читається ЛИШЕ коли грант на аркуш сягає <see cref="GrantLevel.Approve"/> (чиста перевірка
-    /// без бази): автор із <c>Write</c>/<c>Submit</c> на поданому аркуші не платить жодним запитом.
-    /// </remarks>
-    private async Task<bool> IsCurrentApproverAsync(
-        AccessProfile profile, long documentId, PeriodKey periodKey, CellAccessContext shared, CancellationToken ct)
-    {
-        if (profile.IsSimulation || profile.IsIntegrationWriter)
-        {
-            return false;
-        }
-
-        var sheetContext = shared with { TableDefId = 0, ColumnDefId = 0 };
-        if (DenyIfInvisible(profile, sheetContext) is not null
-            || !EditRules.ReachesApproval(profile, sheetContext))
-        {
-            return false;
-        }
-
-        // ✎ P-1129-ACCESS (10-v2.3): у режимі власника погоджувач — власник або суперкористувач; маршрут не читається.
-        if (profile.IsOwnerScoped(sheetContext.ProjectId))
-        {
-            return EditRules.CanApprove(profile, sheetContext).IsAllowed;
-        }
-
-        var step = await CurrentApprovalStepCoreAsync(
-                documentId, sheetContext.SheetDefId, periodKey, sheetContext.SheetCopyId, ct)
-            .ConfigureAwait(false);
-
-        return EditRules.CanApprove(profile, sheetContext, step?.RoleId, step?.AlternativeRoleId).IsAllowed;
-    }
-
     /// <inheritdoc />
     public Task<EditDecision> CanSubmitAsync(
         AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
@@ -3450,8 +3385,8 @@ public sealed class AccessDecisionService(
 
         var byUser = accounts.ToDictionary(a => a.Id, a => a.Assignments);
         var ownerScoped = await OwnerScopedProjectsAsync(ct).ConfigureAwait(false);
-        var today = DateOnly.FromDateTime(clock.UtcNow);
-        var roleIds = byUser.Values.SelectMany(l => l).Where(a => a.IsEffectiveOn(today)).Select(a => a.RoleId).Distinct().ToList();
+        var calendar = await CalendarAsync(byUser.Values.Any(l => l.Exists(HasDates)), ct).ConfigureAwait(false);
+        var roleIds = byUser.Values.SelectMany(l => l).Where(calendar.IsEffective).Select(a => a.RoleId).Distinct().ToList();
         IReadOnlyList<PermissionRow> permissions = [];
         IReadOnlyList<GrantRow> grants = [];
         if (roleIds.Count > 0)
@@ -3476,13 +3411,13 @@ public sealed class AccessDecisionService(
             // Той самий ключ кешу, що й у BuildProfileAsync (без груп: відбиток груп порожній).
             var variant = OwnerScopedKeyed(ParticipationKeyed(
                 AssignmentRowsFingerprint([.. assignments.Select(x => new AssignmentRow(
-                    x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))], today),
+                    x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))], calendar),
                 participates), ownerScoped);
 
             var profile = await profileCache
                 .GetOrCreateAsync(
                     userId, stamp, variant,
-                    token => AssembleProfileAsync(userId, stamp, variant, participates, ownerScoped, assignments, permissions, grants, token),
+                    token => AssembleProfileAsync(userId, stamp, variant, participates, ownerScoped, assignments, calendar, permissions, grants, token),
                     ct)
                 .ConfigureAwait(false);
 

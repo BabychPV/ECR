@@ -140,9 +140,9 @@ public sealed class GetAccessDiagnosticsHandler(
         // перелік брехав би впевненіше, ніж мовчання.
         var groupSids = own ? currentUser.GroupSids : [];
 
-        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var now = clock.UtcNow;
         var assignments = await users
-            .ListAssignmentsAsync(subjectId, groupSids, today, ct)
+            .ListAssignmentsAsync(subjectId, groupSids, now, ct)
             .ConfigureAwait(false);
 
         var groups = groupSids
@@ -177,7 +177,7 @@ public sealed class GetAccessDiagnosticsHandler(
         // адміністративну роль». Рядовому користувачеві вона нічого не
         // пояснює, а зловмисникові називає ціль, тож їде лише носієві права.
         var catalogue = PermissionCheck.IsGranted(profile, Permission)
-            ? await GroupCatalogueAsync(today, ct).ConfigureAwait(false)
+            ? await GroupCatalogueAsync(now, ct).ConfigureAwait(false)
             : [];
 
         return new AccessDiagnosticsView(
@@ -199,12 +199,12 @@ public sealed class GetAccessDiagnosticsHandler(
     }
 
     /// <summary>Які групи взагалі щось дають.</summary>
-    /// <param name="today">Дата, на яку рахується чинність.</param>
+    /// <param name="utcNow">Дата, на яку рахується чинність.</param>
     /// <param name="ct">Токен скасування.</param>
     private async Task<IReadOnlyList<GroupAssignmentView>> GroupCatalogueAsync(
-        DateOnly today, CancellationToken ct)
+        DateTime utcNow, CancellationToken ct)
     {
-        var rows = await users.ListGroupAssignmentsAsync(today, ct).ConfigureAwait(false);
+        var rows = await users.ListGroupAssignmentsAsync(utcNow, ct).ConfigureAwait(false);
 
         return [.. rows
             .Where(a => a.IsEffective && a.PrincipalSid is not null)

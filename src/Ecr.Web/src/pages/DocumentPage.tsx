@@ -42,8 +42,8 @@ import { DocumentProgress } from '@/features/documents/DocumentProgress';
 import { yearStateOfPeriods } from '@/features/documents/documentSheets';
 import { permitRowWarningsOf, publishRowFindings } from '@/features/grid/rowAttentionStore';
 import type { HeldEdit } from '@/features/grid/pendingStore';
-import { editsDeferToServer, isEditable } from '@/features/workflow/sheetEditability';
-import { fetchSubmissionTarget, submissionTargetKey, useApproverEditAvailability } from '@/features/workflow/api';
+import { isEditable } from '@/features/workflow/sheetEditability';
+import { fetchSubmissionTarget, submissionTargetKey } from '@/features/workflow/api';
 import {
   hasCalculationIssues,
   hasCalculationProblems,
@@ -856,21 +856,8 @@ export function DocumentPage(): JSX.Element {
   // сервер так само. Копія на місяць — як було: стан переглянутого аркуша.
   const sheetLocksEdits = !yearLayout && !isEditable(state);
   const readOnly = sheetLocksEdits || locksDataActions(lock) || narrow;
-  /*
-   * ✎ D-442: значення ПОДАНОГО аркуша править погоджувач поточного кроку — це знає лише сервер, тож сітку
-   * не замикаємо цілком: рішення зрізу дають погоджувачеві редаговні комірки, решті — `DocumentSubmitted`
-   * (штриховка, замок, підказка, як і доти). Дії зі зміни даних (`readOnly` вище) лишаються закриті —
-   * крім імпорту Excel погоджувачем (✎ D-445, `approverImport` у `DocumentActionBar`).
-   *
-   * ✎ борг D-445: «погоджувач ПОТОЧНОГО кроку» — рішення сервера (`GET …/approver-edit`, те саме правило, що й запис).
-   * Доти погоджувач ІНШОГО кроку бачив «Імпорт…» і редаговну сітку, а сервер відмовляв. Поки відповіді немає —
-   * лише читання: відкрити сітку через невідомість означало б показати дію, якої може не бути.
-   */
-  const deferredToServer = editsDeferToServer(state) && active !== undefined;
-  const approverEdit = useApproverEditAvailability(documentId, active?.sheetDefId ?? 0, periodKey, deferredToServer, active?.sheetCopyId ?? null);
-  const approverEditable =
-    deferredToServer && approverEdit.data?.canApproverEdit === true && !locksDataActions(lock) && !narrow;
-  const gridReadOnly = readOnly && !approverEditable;
+  // ✎ P-1201-SUBMIT-LOCK (людина 01.12; скасовує D-442/D-445): поданий аркуш не править ніхто, тож сітка й «Імпорт…»
+  // закриті й погоджувачеві. Виняток AN-142 (текст якоря року) — у `gridReadOnlyFor` за рішеннями зрізу.
 
   // ⚠ Викликається БЕЗУМОВНО і до будь-якого розгалуження показу: правило
   // хуків не знає про `AsyncBoundary` нижче.
@@ -1219,10 +1206,8 @@ export function DocumentPage(): JSX.Element {
             // ✎ UAT-recalc-ux, F13 p218 #788: позначка «перераховано після подання» — за ключем стану вкладки (копія — свій ключ).
             recalculatedAfterSubmission={recalculatedAfterSubmissionOf(active, summary.data?.sheets ?? [])}
             language={session.data?.language ?? 'en'}
-            // ⛔ Імпорт лише туди, куди можна писати (`ФВ-5.20a`). ✎ D-445: поданий аркуш імпортує погоджувач
-            // поточного кроку — як править його в сітці; хто саме — вирішує сервер (перегляд покаже відмову решті).
+            // ⛔ Імпорт лише туди, куди можна писати (`ФВ-5.20a`); поданий аркуш — нікому.
             canImport={can(session.data, 'Document.Import')}
-            approverImport={approverEditable}
             canExport={can(session.data, 'Document.Export')}
             validate={{
               loading: validateLoading || validateAction.settling,
@@ -1262,7 +1247,7 @@ export function DocumentPage(): JSX.Element {
                   stateScope={sheetStateScope}
                   stateOverride={sheetYearState}
                 />
-                <DocumentSaveState readOnly={gridReadOnly} periodKey={periodKey} />
+                <DocumentSaveState readOnly={readOnly} periodKey={periodKey} />
                 {/* ✎ DOCUX L8 (№9): копія на місяць — «Reopened until …» чипом у рядку стану (рік — `ReopenedMonthsChip` у шапці). */}
                 {yearLayout ? null : periodReopen.banner}
                 {/* PM-11 → ✎ DOCUX L8 (№11): «з дозволу» — чип у рядку стану (одна таблиця — чип і «Refresh»; кілька — перелік
@@ -1602,7 +1587,7 @@ export function DocumentPage(): JSX.Element {
                   documentId={documentId}
                   periodKey={periodKey}
                   periodEnd={periodEnd}
-                  readOnly={gridReadOnly}
+                  readOnly={readOnly}
                   sheetState={state}
                   tables={active.tables}
                   tableBarEnd={

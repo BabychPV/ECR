@@ -430,7 +430,7 @@ public sealed partial class LoginHandler(
         int userId, string userName, IReadOnlyList<string> groupSids, DateTime now, CancellationToken ct)
     {
         var assignments = await users
-            .ListAssignmentsAsync(userId, groupSids, DateOnly.FromDateTime(now), ct)
+            .ListAssignmentsAsync(userId, groupSids, now, ct)
             .ConfigureAwait(false);
 
         var assignedSids = assignments

@@ -81,7 +81,8 @@ internal static class UserAdministration
         CancellationToken ct)
     {
         var roles = await users.ListRolesAsync(ct).ConfigureAwait(false);
-        var today = DateOnly.FromDateTime(now);
+        // P-1201-LIMITS: право адміністратора глобальне — доба майданчика, як у профілі.
+        var calendar = await users.RoleValidityCalendarAsync(now, ct).ConfigureAwait(false);
 
         // ⛔ Роль з областю права адміністратора не дає (воно глобальне). `scopes` передано —
         // область мають лише коди з нього; не передано — зберігаються області наявних призначень.
@@ -114,7 +115,7 @@ internal static class UserAdministration
             // Чинність рахує домен (`IsEffectiveOn`), а не друга копія умови (`H-23a`).
             var probe = new RoleAssignment(role.Id, userId, principalSid: null);
             probe.SetValidity(window.ValidFrom, window.ValidTo);
-            return probe.IsEffectiveOn(today);
+            return calendar.IsEffective(probe);
         });
 
         if (keeps)

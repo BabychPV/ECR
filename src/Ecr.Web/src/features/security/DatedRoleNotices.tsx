@@ -24,7 +24,7 @@ export function DatedRoleNotices({
   label,
   onReassign,
   onChangeDates,
-  today = utcTodayDateOnly(),
+  today,
 }: {
   userId: number | null;
   selected: readonly string[];
@@ -51,9 +51,10 @@ export function DatedRoleNotices({
       {dated.map((row) => {
         const role = label(row.roleCode);
         const until = row.validTo ?? '';
+        const localToday = today ?? todayOf(row);
         const date = formatDate(until);
 
-        if (!isExpired(row, today)) {
+        if (!isExpired(row, localToday)) {
           return (
             <Group key={row.roleCode} gap="xs" wrap="wrap" data-role-code={row.roleCode}>
               {row.validTo != null && (
@@ -61,11 +62,12 @@ export function DatedRoleNotices({
                   {t('security.roleValidUntil', { role, date })}
                 </Text>
               )}
-              {row.validFrom != null && (row.validTo == null || row.validFrom.slice(0, 10) > today) && (
+              {row.validFrom != null && (row.validTo == null || row.validFrom.slice(0, 10) > localToday) && (
                 <Text size="sm" c="dimmed" data-role-validity="from">
                   {t('security.roleValidFrom', { role, date: formatDate(row.validFrom) })}
                 </Text>
               )}
+              <ValidityZones zones={row.validityZones} />
               {onChangeDates !== undefined && !selected.includes(row.roleCode) && (
                 <Button
                   size="xs"
@@ -92,6 +94,7 @@ export function DatedRoleNotices({
                 ? t('security.roleReassignPending', { role, date })
                 : t('security.roleExpiredReassign', { role, date })}
             </Text>
+            <ValidityZones zones={row.validityZones} />
             {!pending && (
               <Button
                 size="xs"
@@ -109,10 +112,36 @@ export function DatedRoleNotices({
   );
 }
 
+/** P-1201-LIMITS: пояс, за місцевою північчю якого діють дати ролі (проєктів області або майданчика). */
+export function ValidityZones({ zones }: { zones?: readonly string[] | undefined }): JSX.Element | null {
+  if (zones === undefined || zones.length === 0) return null;
+
+  return (
+    <Text size="xs" c="dimmed" data-role-validity="zone">
+      {t('security.roleValidityZone', { zone: zones.join(', ') })}
+    </Text>
+  );
+}
+
 /**
- * ✎ b25a: «сьогодні» для строку ролі — UTC, як на сервері (`RoleAssignment.IsEffectiveOn` рахує за `clock.UtcNow`);
- * локальний день людини біля півночі показав би роль сплилою (чи чинною) не тоді, коли її вважає сервер.
+ * P-1201-LIMITS: «сьогодні» строку ролі — місцева доба поясу, який назвав сервер (`validityZones`), а не день браузера.
+ * Кілька поясів — найраніша доба: сплила роль лише тоді, коли сплила скрізь. Поясів немає чи невідомий — UTC, як сервер.
  */
+export function todayOf(row: Pick<UserRoleAssignmentView, 'validityZones'>, now: Date = new Date()): string {
+  const days = (row.validityZones ?? []).map((zone) => dayIn(zone, now));
+  return days.length === 0 ? utcTodayDateOnly(now) : days.reduce((min, day) => (day < min ? day : min));
+}
+
+function dayIn(zone: string, now: Date): string {
+  try {
+    // `en-CA` дає `yyyy-MM-dd`.
+    return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  } catch {
+    return utcTodayDateOnly(now);
+  }
+}
+
+/** Доба UTC — для ролі без поясу у відповіді. */
 export function utcTodayDateOnly(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
 }

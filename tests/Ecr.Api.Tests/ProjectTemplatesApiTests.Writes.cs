@@ -101,6 +101,17 @@ public sealed partial class ProjectTemplatesApiTests
         Assert.Equal("2", detachBody.GetProperty("documentCount").GetString());
         var detachA = await client.DeleteAsync(new Uri($"/api/v1/projects/{s.A.ProjectId}/templates/{s.A.TemplateId}", UriKind.Relative)).ConfigureAwait(true);
         await AssertErrorAsync(detachA, HttpStatusCode.Conflict, "ECR-PRD-0409", "err.ECR-PRD-0409.primaryTemplate").ConfigureAwait(true);
+
+        // AC-1 (P-1201-LIMITS): режим власника, керівник без Document.ViewAll — та сама відмова без кількості чужих документів.
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Project SET DocumentAccessMode = 1 WHERE Id = {s.A.ProjectId}").ConfigureAwait(true);
+        }
+
+        var hidden = await client.DeleteAsync(new Uri($"/api/v1/projects/{s.A.ProjectId}/templates/{s.B.TemplateId}", UriKind.Relative)).ConfigureAwait(true);
+        var hiddenBody = await AssertErrorAsync(hidden, HttpStatusCode.Conflict, "ECR-PRD-0409", "err.ECR-PRD-0409.templateHasDocumentsHidden").ConfigureAwait(true);
+        Assert.False(hiddenBody.TryGetProperty("documentCount", out _));
     }
 
     /// <summary>

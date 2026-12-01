@@ -210,7 +210,6 @@ public sealed partial class PatchCellsHandler
             {
                 foreach (var seed in BuildRecalculationSeeds(
                              SeedSource(item.Request, applied, item.Previous),
-                             item.Context.ApproverEdit ? item.Context.Table.SheetDefId : null,
                              Recalculation.ColumnDefaultValues.SeedColumns(item.Context.Table)))
                 {
                     recalculationSeeds.Add(seed);
@@ -817,7 +816,7 @@ public sealed partial class PatchCellsHandler
             await WriteRowAuditAsync(
                 [.. creating.SelectMany((x, i) => RowAddedRecords(
                     x.Request, x.Context.Instance, x.Context.PeriodKey, x.Context.Creations, newIds[i], userId, now,
-                    x.Context.ApproverEdit, AuditCorrelationId()))],
+                    AuditCorrelationId()))],
                 ct).ConfigureAwait(false);
         }
 
@@ -949,8 +948,7 @@ public sealed partial class PatchCellsHandler
                 return BuildAuditRecords(
                     x.Request, changes.Upserts, changes.Deletes, userId, now, documentId,
                     changes.RowKeyById, auditPrevious, isLateEdit, AuditCorrelationId(), x.Context.OutOfWindow,
-                    x.OverwrittenRowKeys, approverEdit: x.Context.ApproverEdit,
-                    overrideReasons: overrideReasons, restored: restored);
+                    x.OverwrittenRowKeys, overrideReasons: overrideReasons, restored: restored);
             })],
             ct).ConfigureAwait(false);
 
@@ -958,41 +956,16 @@ public sealed partial class PatchCellsHandler
     }
 
     /// <summary>
-    /// Стан аркушів під блокуванням: поданий аркуш пише лише погоджувач поточного кроку (D-445), решта —
-    /// <c>CheckSheetStatus</c>, як і доти.
+    /// Стан аркушів під блокуванням: поданий чи затверджений аркуш не пише ніхто (P-1201-SUBMIT-LOCK; D-445 скасовано).
     /// </summary>
-    /// <remarks>
-    /// ✎ D-445 (пряме слово людини 24.10): імпорт Excel для поданого аркуша відкрито погоджувачу поточного кроку —
-    /// ТИМ САМИМ правилом, що й правка в сітці (<c>EnsureSheetStillEditableAsync</c>, D-442): рішення дозволило
-    /// запис саме роллю погоджувача (<see cref="RequestContext.ByApprover"/>), і під блокуванням аркуша «чия
-    /// черга» перечитано заново (<c>CanApproveAsync</c>) — крок погоджено між переглядом і застосуванням або
-    /// аркуш затверджено → відмова <c>DocumentSubmitted</c>/<c>DocumentApproved</c>. Позначка
-    /// <see cref="RequestContext.ApproverEdit"/> дає журнал <c>ApproverEdit</c> і насіння з аркушем погоджувача.
-    /// <para>
-    /// ⛔ Нові рядки на поданому аркуші — ні: роль кроку знімає лише заборону «подано» для ЗНАЧЕНЬ наявних рядків.
-    /// Імпорт рядків і так не створює (перегляд — <c>ECR-ROW-0404</c>, застосування — нульова версія рядка) і не
-    /// видаляє; батч із новими рядками на поданому аркуші падає в <c>CheckSheetStatus</c> тією самою відмовою.
-    /// </para>
-    /// <para>
-    /// ⚠ «Чия черга» — один раз на аркуш, а не на таблицю: таблиці одного аркуша мають ту саму чергу.
-    /// Позначка скидається на кожній спробі: стратегія повторів виконує тіло транзакції вдруге.
-    /// </para>
-    /// </remarks>
     private async Task EnsureWorkbookSheetsEditableAsync(
         List<WorkbookItem> active,
         Dictionary<(int SheetDefId, long? SheetCopyId), Domain.Enums.DocumentStatus> statuses,
         CancellationToken ct)
     {
-        var stillApprover = new Dictionary<(int SheetDefId, long? SheetCopyId), bool>();
-
         foreach (var item in active)
         {
             var context = item.Context;
-            // C-3: стан і «чия черга» — копії, коли екземпляр належить копії аркуша.
-            var sheetDefId = (context.Table.SheetDefId, context.Instance.SheetCopyId);
-            var status = statuses[sheetDefId];
-
-            context.ApproverEdit = false;
 
             // ✎ P2-A: усі комірки набору — місячні колонки інших місяців: період екземпляра ними не керує.
             if (!context.InstancePeriodGoverns)
@@ -1000,23 +973,8 @@ public sealed partial class PatchCellsHandler
                 continue;
             }
 
-            if (status == Domain.Enums.DocumentStatus.Submitted
-                && context.ByApprover
-                && context.Creations.Count == 0)
-            {
-                if (!stillApprover.TryGetValue(sheetDefId, out var approver))
-                {
-                    approver = await StillCurrentApproverAsync(context, ct).ConfigureAwait(false);
-                    stillApprover[sheetDefId] = approver;
-                }
-
-                if (approver)
-                {
-                    context.ApproverEdit = true;
-                    continue;
-                }
-            }
-
+            // C-3: стан — копії, коли екземпляр належить копії аркуша.
+            var status = statuses[(context.Table.SheetDefId, context.Instance.SheetCopyId)];
             Blamed(item.Id, () => CheckSheetStatus(status, item.Planned));
         }
 

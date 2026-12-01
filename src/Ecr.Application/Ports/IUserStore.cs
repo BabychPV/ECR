@@ -43,6 +43,11 @@ public interface IUserStore
     /// <param name="ct">Токен скасування.</param>
     public Task<bool> HasActiveDomainAdminAsync(string permissionCode, DateTime utcNow, CancellationToken ct);
 
+    /// <summary>P-1201-LIMITS: календар строків ролей (пояси проєктів і майданчика) на момент.</summary>
+    /// <param name="utcNow">Момент (UTC).</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<Security.RoleValidityCalendar> RoleValidityCalendarAsync(DateTime utcNow, CancellationToken ct);
+
     /// <summary>
     /// Скільки активних незаблокованих записів тримає <paramref name="permissionCode"/>
     /// через ЧИННЕ особисте призначення, крім <paramref name="exceptUserId"/> (BE-12).
@@ -246,9 +251,9 @@ public interface IUserStore
     /// групи з чинним призначенням — для попереднього перегляду зміни прав ролі.
     /// </summary>
     /// <param name="roleId">Роль.</param>
-    /// <param name="asOf">Дата чинності призначень.</param>
+    /// <param name="utcNow">Момент чинності призначень (UTC).</param>
     /// <param name="ct">Токен скасування.</param>
-    public Task<Security.RoleCarriers> ListRoleCarriersAsync(int roleId, DateOnly asOf, CancellationToken ct);
+    public Task<Security.RoleCarriers> ListRoleCarriersAsync(int roleId, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
     /// Призначення ролей, адресовані особі <b>або</b> будь-якому з переданих
@@ -256,7 +261,7 @@ public interface IUserStore
     /// </summary>
     /// <param name="userId">Користувач; його особисті призначення входять завжди.</param>
     /// <param name="groupSids">SID груп із квитка сесії; порожньо — лише особисті.</param>
-    /// <param name="asOf">Дата, на яку рахується чинність.</param>
+    /// <param name="utcNow">Момент (UTC), на який рахується чинність (місцева доба, P-1201-LIMITS).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Повертає призначення, а не самі ролі, і <b>разом із нечинними</b>:
@@ -269,12 +274,12 @@ public interface IUserStore
     /// правила розходиться з першим тихо.
     /// </remarks>
     public Task<IReadOnlyList<Security.RoleAssignmentTrace>> ListAssignmentsAsync(
-        int userId, IReadOnlyList<string> groupSids, DateOnly asOf, CancellationToken ct);
+        int userId, IReadOnlyList<string> groupSids, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
     /// Усі призначення, адресовані ГРУПАМ, незалежно від чийогось членства.
     /// </summary>
-    /// <param name="asOf">Дата, на яку рахується чинність.</param>
+    /// <param name="utcNow">Момент (UTC), на який рахується чинність (місцева доба, P-1201-LIMITS).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Єдина відповідь на «у яку групу мене треба додати». Членство
@@ -287,7 +292,7 @@ public interface IUserStore
     /// яка саме AD-група дає адміністративну роль.
     /// </remarks>
     public Task<IReadOnlyList<Security.RoleAssignmentTrace>> ListGroupAssignmentsAsync(
-        DateOnly asOf, CancellationToken ct);
+        DateTime utcNow, CancellationToken ct);
 
     /// <summary>Усі групові призначення з ідентифікаторами — для керування ними.</summary>
     /// <param name="ct">Токен скасування.</param>

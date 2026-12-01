@@ -44,15 +44,6 @@ public readonly record struct EditDecision(
     public bool AssignmentsPresent { get; init; }
 
     /// <summary>
-    /// D-442: дозвіл на ПОДАНИЙ аркуш дала САМЕ роль погоджувача поточного кроку маршруту
-    /// (<see cref="CellAccessContext.IsCurrentApprover"/>): без неї рішення було б
-    /// <see cref="EditDenyReason.DocumentSubmitted"/>. Запис повторює перевірку погоджувача під
-    /// блокуванням аркуша (крок міг змінитися між рішенням і комітом) і пише в журнал
-    /// походження «правка погоджувача».
-    /// </summary>
-    public bool ByApprover { get; init; }
-
-    /// <summary>
     /// P2-A (рішення людини 26.10): ключ періоду місячної колонки (<c>MonthsInColumns</c>), стан якого діяв у цьому
     /// рішенні ЗАМІСТЬ стану періоду екземпляра таблиці; <c>null</c> — рішення про період екземпляра. Запис повторює
     /// перевірку стану аркуша саме цього періоду під його блокуванням (<c>sheetGate</c>) і ставить <c>IsLateEdit</c>
@@ -121,9 +112,6 @@ public readonly record struct EditDecision(
     public IReadOnlyList<DependentMonthsBlock>? BlockingSheets { get; init; }
 
     public static EditDecision Allow() => new(true, EditDenyReason.None);
-
-    /// <summary>Дозволено погоджувачеві поточного кроку правити поданий аркуш (D-442).</summary>
-    public static EditDecision AllowByApprover() => new(true, EditDenyReason.None) { ByApprover = true };
 
     /// <summary>Дозволено завдяки передачі зрізу (підйом <c>Read → Write</c>).</summary>
     public static EditDecision AllowViaAssignment() => new(true, EditDenyReason.None) { ViaAssignment = true };

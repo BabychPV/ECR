@@ -404,7 +404,11 @@ public sealed class FakeUserStore : IUserStore
     }
 
     /// <inheritdoc />
-    public Task<Ecr.Application.Security.RoleCarriers> ListRoleCarriersAsync(int roleId, DateOnly asOf, CancellationToken ct)
+    public Task<Ecr.Application.Security.RoleValidityCalendar> RoleValidityCalendarAsync(DateTime utcNow, CancellationToken ct)
+        => Task.FromResult(Ecr.Application.Security.RoleValidityCalendar.Utc(utcNow));
+
+    /// <inheritdoc />
+    public Task<Ecr.Application.Security.RoleCarriers> ListRoleCarriersAsync(int roleId, DateTime utcNow, CancellationToken ct)
     {
         var code = RoleCodeById(roleId);
         var carriers = _users
@@ -451,7 +455,7 @@ public sealed class FakeUserStore : IUserStore
 
     /// <inheritdoc />
     public Task<IReadOnlyList<RoleAssignmentTrace>> ListAssignmentsAsync(
-        int userId, IReadOnlyList<string> groupSids, DateOnly asOf, CancellationToken ct)
+        int userId, IReadOnlyList<string> groupSids, DateTime utcNow, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(groupSids);
 
@@ -472,14 +476,14 @@ public sealed class FakeUserStore : IUserStore
             ? new List<RoleAssignmentTrace>()
             : [.. DatedGrants
                 .Where(g => string.Equals(g.UserName, user.UserName, StringComparison.Ordinal))
-                .Select(g => TracePersonal(g, asOf))];
+                .Select(g => TracePersonal(g, DateOnly.FromDateTime(utcNow)))];
 
         // ⚠ Без урахування регістру — так само, як зіставляє SQL Server із
         // типовим порівнянням. Фікстура, суворіша за систему, показувала б
         // «не збіглося» там, де доступ насправді виданий.
         var byGroup = GroupAssignments
             .Where(a => groupSids.Contains(a.Sid, StringComparer.OrdinalIgnoreCase))
-            .Select(a => Trace(a, asOf));
+            .Select(a => Trace(a, DateOnly.FromDateTime(utcNow)));
 
         return Task.FromResult<IReadOnlyList<RoleAssignmentTrace>>(
             [.. personal, .. personalDated, .. byGroup]);
@@ -487,9 +491,9 @@ public sealed class FakeUserStore : IUserStore
 
     /// <inheritdoc />
     public Task<IReadOnlyList<RoleAssignmentTrace>> ListGroupAssignmentsAsync(
-        DateOnly asOf, CancellationToken ct)
+        DateTime utcNow, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<RoleAssignmentTrace>>(
-            [.. GroupAssignments.Select(a => Trace(a, asOf))]);
+            [.. GroupAssignments.Select(a => Trace(a, DateOnly.FromDateTime(utcNow)))]);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<GroupRoleAssignmentView>> ListGroupRoleAssignmentsAsync(CancellationToken ct)

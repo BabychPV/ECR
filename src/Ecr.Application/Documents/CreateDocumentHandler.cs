@@ -349,18 +349,25 @@ public sealed class CreateDocumentHandler(
             }
         }
 
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = "err.ECR-DOC-4092.documentLimitReached",
+            ["projectId"] = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["limit"] = block.Limit.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["existingDocumentIds"] = visible,
+        };
+
+        // P-1201-LIMITS: кількість — лише коли викликач бачить усі наявні документи.
+        if (visible.Count == block.ExistingDocumentIds.Count)
+        {
+            details["count"] = block.ExistingDocumentIds.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         return new DomainException(
             Ecr.Domain.Errors.ErrorCodes.DocumentExistsForTemplate,
-            $"У проєкті {projectId} документів шаблону {templateId} уже {block.ExistingDocumentIds.Count}: ліміт шаблону — {block.Limit} на проєкт.",
-            new Dictionary<string, object?>
-            {
-                ["messageKey"] = "err.ECR-DOC-4092.documentLimitReached",
-                ["projectId"] = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["limit"] = block.Limit.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["count"] = block.ExistingDocumentIds.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["existingDocumentIds"] = visible,
-            });
+            $"У проєкті {projectId} вичерпано ліміт документів шаблону {templateId}: {block.Limit} на проєкт.",
+            details);
     }
 
     /// <summary>

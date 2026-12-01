@@ -129,4 +129,9 @@ describe('UserAccessEditor: строк дії ролі', () => {
     show([], [{ roleCode: 'DataEntry', validFrom: '2999-01-01', validTo: null, scope: null }]);
     expect(await screen.findByText(/security\.roleValidFrom/)).toBeTruthy();
   });
+
+  it('P-1201-LIMITS: строкова роль показує пояс, за яким діють дати', async () => {
+    show([], [{ roleCode: 'DataEntry', validFrom: null, validTo: '2999-12-31', scope: { projects: [5] }, validityZones: ['Asia/Atyrau'] }]);
+    expect((await screen.findByText(/security\.roleValidityZone/)).getAttribute('data-role-validity')).toBe('zone');
+  });
 });

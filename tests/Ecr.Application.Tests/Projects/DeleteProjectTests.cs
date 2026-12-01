@@ -99,6 +99,33 @@ public sealed class DeleteProjectTests
         await _projects.DidNotReceive().DeleteAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// AC-1 (P-1201-LIMITS): керівник, що не бачить усіх документів проєкту, кількості чужих документів не дізнається — ні в
+    /// подробицях, ні в тексті; хто бачить усі, — як було.
+    /// </summary>
+    /// <remarks>Мутація: <c>seesDocuments: true</c> завжди — червоний.</remarks>
+    [Theory]
+    [InlineData(ProjectStatus.Active, "err.ECR-PRD-0409.deleteNotDraftHidden")]
+    [InlineData(ProjectStatus.Draft, "err.ECR-PRD-0409.deleteHasDocumentsHidden")]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Decision", "P-1201-LIMITS")]
+    public async Task Кількості_чужих_документів_відмова_не_називає(ProjectStatus status, string key)
+    {
+        Facts(status, documents: 92);
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = UserId, OwnerScopedProjects = new HashSet<int> { ProjectId } }
+                .Permission("Project.Manage")
+                .Grant(ResourceKind.Project, ProjectId, GrantLevel.Manage)
+                .Build());
+
+        var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => Handler().HandleAsync(ProjectId, CancellationToken.None));
+
+        Assert.Equal(key, error.Details!["messageKey"]);
+        Assert.False(error.Details.ContainsKey("documentCount"));
+        Assert.DoesNotContain("92", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     public async Task Чернетка_з_історією_не_видаляється()

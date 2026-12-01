@@ -21,6 +21,7 @@ import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { Timestamp } from '@/shared/ui/Timestamp';
+import { ValidityZones } from './DatedRoleNotices';
 import { t } from '@/shared/i18n';
 import {
   EmptyScope,
@@ -189,6 +190,7 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
               </Table.Td>
               <Table.Td>
                 <Timestamp value={row.validTo} dateOnly fallback={Unbounded} />
+                {(row.validFrom !== null || row.validTo !== null) && <ValidityZones zones={row.validityZones} />}
               </Table.Td>
               <Table.Td data-column="scope">
                 <ScopeSummary
@@ -215,6 +217,9 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
       </Table>
       )}
 
+      <Text size="xs" c="dimmed">
+        {t('security.roleDatesZoneHint')}
+      </Text>
       <Group align="flex-end" gap="xs">
         <Select
           label={t('security.role')}

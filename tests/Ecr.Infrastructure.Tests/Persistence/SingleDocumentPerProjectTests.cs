@@ -288,8 +288,9 @@ public sealed class SingleDocumentPerProjectTests(SqlServerFixture sql)
 
         var refused = await Assert.ThrowsAsync<DomainException>(() => SetAsync(2));
         Assert.Equal("ECR-TMPL-0409", refused.ErrorCode);
-        Assert.Equal("err.ECR-TMPL-0409.documentLimitBelowExisting", refused.Details!["messageKey"]);
-        Assert.Equal("3", refused.Details["count"]);
+        // AC-1 (P-1201-LIMITS): видно лише один із трьох — кількості чужих відмова не називає.
+        Assert.Equal("err.ECR-TMPL-0409.documentLimitBelowExistingHidden", refused.Details!["messageKey"]);
+        Assert.False(refused.Details.ContainsKey("count"));
         Assert.Equal([doc.DocumentId], Assert.IsType<List<long>>(refused.Details["documentIds"]));
         Assert.Null(await MaxAsync(builder, doc.TemplateId));
 
@@ -342,7 +343,8 @@ public sealed class SingleDocumentPerProjectTests(SqlServerFixture sql)
 
         Assert.Equal("ECR-TMPL-0409", error.ErrorCode);
         Assert.Equal("err.ECR-TMPL-0409.singleDocumentDuplicates", error.Details!["messageKey"]);
-        Assert.Equal("2", error.Details["duplicateCount"]);
+        Assert.False(error.Details.ContainsKey("duplicateCount"));
+        Assert.DoesNotContain("(2)", error.Message, StringComparison.Ordinal);
 
         // Невидимий дублікат не називається: у переліку лише видимий.
         var ids = Assert.IsAssignableFrom<IEnumerable<long>>(error.Details["documentIds"]);

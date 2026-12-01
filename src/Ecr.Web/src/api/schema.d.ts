@@ -7049,9 +7049,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Чи може поточний користувач змінювати значення поданого аркуша (D-442/D-445): лише погоджувач поточного
-         *     кроку маршруту. Рішення сервера для сітки й пункту «Імпорт…»; запис перевіряє те саме правило. Право
-         *     `Document.View`. */
+        /** Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject): лише погоджувач поточного кроку
+         *     маршруту. Правити подане не може ніхто (P-1201-SUBMIT-LOCK). Право `Document.View`. */
         get: {
             parameters: {
                 query?: {
@@ -33719,11 +33718,10 @@ export interface components {
              */
             sheetDefId: number;
         };
-        /** @description Чи може поточний користувач змінювати значення поданого аркуша (D-442/D-445). */
+        /** @description Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject). */
         ApproverEditAvailabilityDto: {
-            /** @description `true` — аркуш поданий, і користувач — погоджувач ПОТОЧНОГО кроку маршруту: сітка редаговна, імпорт Excel
-             *             доступний. `false` — аркуш не поданий або черга не його (автор, погоджувач іншого кроку). Лише підказка
-             *             інтерфейсу: запис перевіряє те саме правило під блокуванням аркуша. */
+            /** @description `true` — аркуш поданий, і користувач — погоджувач ПОТОЧНОГО кроку маршруту: клієнт показує Approve/Reject.
+             *             Правити подане не може ніхто; назва поля — історична (контракт не змінюється). */
             canApproverEdit: boolean;
         };
         /** @description ✎ B155 (C-7): роль для вибору в кроці маршруту. */
@@ -38780,6 +38778,8 @@ export interface components {
              * @description Кінець дії (включно); `null` — безстроково.
              */
             validTo: null | string;
+            /** @description P-1201-LIMITS: пояси (IANA), за місцевою північчю яких діють дати: майданчика (роль на всі проєкти) або проєктів області. */
+            validityZones?: string[];
         };
         /** @description A group row is a data-area row with no keys whose only content is a label in one column. */
         GroupRowSpec: {
@@ -49914,6 +49914,8 @@ export interface components {
              * @description Кінець дії; `null` — безстроково.
              */
             validTo: null | string;
+            /** @description P-1201-LIMITS: пояси (IANA), за місцевою північчю яких діють дати: майданчика (роль на всі проєкти) або проєктів області. */
+            validityZones?: string[];
         };
         /** @description Обліковий запис у переліку. */
         UserView: {

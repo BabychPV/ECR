@@ -104,6 +104,45 @@ public sealed class ArchiveProjectTests
         Assert.Equal(ProjectStatus.Active, project.Status);
     }
 
+    /// <summary>
+    /// AC-0 (P-1201-LIMITS): у режимі власника архівує лише той, хто бачить УСІ документи проєкту (ViewAll) або адміністратор
+    /// всього; керівник із самим грантом Manage — 403 з поясненням, проєкт не змінено.
+    /// </summary>
+    /// <remarks>Мутація: прибрати перевірку <c>SeesDocumentsOf</c> в <c>ArchiveProjectHandler</c> — червоний перший випадок.</remarks>
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("Document.ViewAll", true)]
+    [InlineData("Document.AdministerAll", true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Decision", "P-1201-LIMITS")]
+    public async Task У_режимі_власника_архівує_лише_хто_бачить_усі_документи(string? permission, bool allowed)
+    {
+        var project = ArrangeClosed();
+        var builder = new AccessBuilder { UserId = 9, OwnerScopedProjects = new HashSet<int> { project.Id } }
+            .Permission("Project.Manage")
+            .Grant(ResourceKind.Project, project.Id, GrantLevel.Manage);
+        if (permission is not null)
+        {
+            builder.Permission(permission);
+        }
+
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(builder.Build());
+
+        if (allowed)
+        {
+            await Handler().HandleAsync(project.Id, CancellationToken.None);
+            Assert.Equal(ProjectStatus.Archived, project.Status);
+            return;
+        }
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => Handler().HandleAsync(project.Id, CancellationToken.None));
+        Assert.Equal("ECR-AUTH-0403", denied.ErrorCode);
+        Assert.Equal("err.ECR-AUTH-0403.archiveNeedsViewAll", denied.Details!["messageKey"]);
+        Assert.Equal(ProjectStatus.Active, project.Status);
+        await _uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     public async Task Без_гранта_на_проєкт_архівація_відхиляється()

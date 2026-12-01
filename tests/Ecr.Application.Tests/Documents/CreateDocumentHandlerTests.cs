@@ -315,11 +315,31 @@ public sealed class CreateDocumentHandlerTests
         Assert.Equal("ECR-DOC-4092", error.ErrorCode);
         Assert.Equal("err.ECR-DOC-4092.documentLimitReached", error.Details!["messageKey"]);
         Assert.Equal("3", error.Details["limit"]);
-        Assert.Equal("3", error.Details["count"]);
+
+        // AC-1 (P-1201-LIMITS): є невидимий документ — кількість не називається ні в подробицях, ні в тексті.
+        Assert.False(error.Details.ContainsKey("count"));
+        Assert.DoesNotContain("уже 3", error.Message, StringComparison.Ordinal);
         Assert.Equal(["500", "501"], Assert.IsAssignableFrom<IEnumerable<string>>(error.Details["existingDocumentIds"]));
         Assert.DoesNotContain(
             _documents.ReceivedCalls(),
             c => string.Equals(c.GetMethodInfo().Name, nameof(IDocumentStore.AddAsync), StringComparison.Ordinal));
+    }
+
+    /// <summary>AC-1, контроль: усі наявні видимі — кількість названо, як було.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Decision", "P-1201-LIMITS")]
+    public async Task Ліміт_вичерпано_видимими_кількість_названо()
+    {
+        _documents.FindTemplateIdOfVersionAsync(TemplateVersionId, Arg.Any<CancellationToken>()).Returns(77);
+        _documents.FindTemplateLimitBlockAsync(AccessBuilder.ProjectId, 77, Arg.Any<CancellationToken>())
+            .Returns(new TemplateLimitBlock(3, [500, 501, 502]));
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(EditDecision.Allow());
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => Create(name: null));
+
+        Assert.Equal("3", error.Details!["count"]);
     }
 
     private void SingleTemplateHasDocument(long existingId, bool readable)

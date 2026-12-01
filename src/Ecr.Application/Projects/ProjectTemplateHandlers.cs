@@ -275,9 +275,11 @@ public sealed class DetachProjectTemplateHandler(
                 .ConfigureAwait(false);
             if (documents > 0)
             {
+                // P-1201-LIMITS: кількість чужих документів — лише тому, хто бачить усі документи проєкту.
+                var sees = profile.SeesDocumentsOf(projectId);
                 throw Conflict(
-                    "err.ECR-PRD-0409.templateHasDocuments",
-                    $"У проєкті {projectId} є {documents} документ(ів) шаблону {row.TemplateCode}.", row, documents);
+                    sees ? "err.ECR-PRD-0409.templateHasDocuments" : "err.ECR-PRD-0409.templateHasDocumentsHidden",
+                    $"У проєкті {projectId} є документи шаблону {row.TemplateCode}.", row, sees ? documents : null);
             }
 
             if (await store.HasOwnRouteAsync(projectId, templateId, innerCt).ConfigureAwait(false))

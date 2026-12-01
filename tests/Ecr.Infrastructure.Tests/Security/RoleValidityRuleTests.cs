@@ -33,8 +33,14 @@ public sealed partial class RoleValidityRuleTests
 
         var executable = Comments().Replace(source, string.Empty);
 
-        // 1. Рішення ухвалює доменний метод.
-        Assert.Contains("IsEffectiveOn(", executable, StringComparison.Ordinal);
+        // 1. Рішення ухвалює доменний метод — через єдиний календар (P-1201-LIMITS: місцева доба).
+        Assert.Contains("calendar.IsEffective", executable, StringComparison.Ordinal);
+        Assert.Contains("calendar.EffectiveScope(", executable, StringComparison.Ordinal);
+        Assert.Contains(
+            "IsEffectiveOn(",
+            Comments().Replace(
+                File.ReadAllText(Path.Combine(SolutionRoot(), "src", "Ecr.Application", "Security", "RoleValidityCalendar.cs")), string.Empty),
+            StringComparison.Ordinal);
 
         // 2. Другого формулювання того самого правила в запиті немає.
         //    Регресія виглядатиме нешкідливо — «оптимізував фільтр у SQL», —

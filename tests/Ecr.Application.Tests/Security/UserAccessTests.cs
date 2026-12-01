@@ -239,7 +239,7 @@ public sealed class UserAccessTests
         Assert.Empty(await _users.ListUserRolesAsync(user.Id, CancellationToken.None));
 
         var traceInWindow = await _users.ListAssignmentsAsync(
-            user.Id, groupSids: [], asOf: new DateOnly(2026, 3, 15), CancellationToken.None);
+            user.Id, groupSids: [], utcNow: new DateTime(2026, 3, 15, 12, 0, 0, DateTimeKind.Utc), CancellationToken.None);
         Assert.True(Assert.Single(traceInWindow).IsEffective);
 
         // ⚠ D-134: `ValidTo` в МИНУЛОМУ відносно дати перевірки — призначення
@@ -249,7 +249,7 @@ public sealed class UserAccessTests
         // фільтрує ролі при (пере)побудові профілю — жива перевірка на кожен
         // виклик, а не збережений прапорець.
         var traceAfterWindow = await _users.ListAssignmentsAsync(
-            user.Id, groupSids: [], asOf: new DateOnly(2026, 4, 1), CancellationToken.None);
+            user.Id, groupSids: [], utcNow: new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc), CancellationToken.None);
         Assert.False(Assert.Single(traceAfterWindow).IsEffective);
 
         // Повторний виклик тієї самої ролі з новими межами замінює попереднє
@@ -261,7 +261,7 @@ public sealed class UserAccessTests
         await Roles().HandleAsync(user.Id, ["Approver"], extended, scopes: null, CancellationToken.None);
 
         var traceAfterExtend = await _users.ListAssignmentsAsync(
-            user.Id, groupSids: [], asOf: new DateOnly(2026, 4, 1), CancellationToken.None);
+            user.Id, groupSids: [], utcNow: new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc), CancellationToken.None);
         Assert.True(Assert.Single(traceAfterExtend).IsEffective);
     }
 
