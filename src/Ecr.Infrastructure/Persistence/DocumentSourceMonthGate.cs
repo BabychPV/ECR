@@ -63,7 +63,9 @@ public sealed class DocumentSourceMonthGate(
     {
         // ✎ hse400-direct-ref P1 (AC-4, P-1130-HSE400-NOSRC): DOCVALUE без документа-джерела в проєкті — блок подання за
         // будь-якого стану зв'язки (зв'язка для DOCVALUE не потрібна).
-        if (await DirectSourceProjectCheck.FirstMissingAsync(db, documentId, periodKey, ct).ConfigureAwait(false) is { } missing)
+        // Власники періоду — тим самим читанням.
+        var (missing, owners) = await DirectSourceProjectCheck.FirstMissingWithOwnersAsync(db, documentId, periodKey, ct).ConfigureAwait(false);
+        if (missing is not null)
         {
             return missing;
         }
@@ -74,7 +76,8 @@ public sealed class DocumentSourceMonthGate(
             return null;
         }
 
-        var bindings = await ConsumerBindingsAsync(db, graph, documentId, periodKey, ct).ConfigureAwait(false);
+        var bindings = (await ConsumerBindingsByPeriodAsync(db, graph, documentId, [periodKey], ct, owners: owners).ConfigureAwait(false))
+            .GetValueOrDefault(periodKey) ?? [];
 
         var year = periodKey / 100;
         var store = new DocumentSourceBindingStore(db, graph);

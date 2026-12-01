@@ -74,52 +74,63 @@ internal static partial class DirectSourceProjectCheck
             return (result, []);
         }
 
-        // ⛔ Один запит: тексти з DOCVALUE (формули версії періоду, формули й скрипт методологій з активною прив'язкою до її
-        // таблиць, AC-17). Рядки без тексту — власники періодів. Без текстів звернень більше немає (стеля SubmissionTargetQueryCountTests).
-        var owners = OwnersQuery(db, documentId, keys);
-        var bound = from o in owners
-                    join s in db.SheetDefs.AsNoTracking() on o.VersionId equals s.TemplateVersionId
-                    join t in db.TableDefs.AsNoTracking() on s.Id equals t.SheetDefId
-                    join b in db.CalculationBindings.AsNoTracking() on t.Id equals b.TableDefId
-                    where b.IsActive
-                    join v in db.MethodologyVersions.AsNoTracking() on b.MethodologyId equals v.MethodologyId
-                    where v.Status == TemplateVersionStatus.Published
-                    select new { o.PeriodKey, o.ProjectId, o.ProjectCode, o.TemplateId, o.PeriodKind, v.Id, v.ScriptText };
-        var owned = await (
-                from o in owners
-                join s in db.SheetDefs.AsNoTracking() on o.VersionId equals s.TemplateVersionId
-                join t in db.TableDefs.AsNoTracking() on s.Id equals t.SheetDefId
-                join f in db.FormulaDefs.AsNoTracking() on t.Id equals f.TableDefId
-                where !f.IsDeleted
-                      && EF.Functions.Like(EF.Functions.Collate(f.Expression, MethodologyRegistryEdges.CaseInsensitiveCollation), "%DOCVALUE%")
-                select new { o.PeriodKey, o.ProjectId, o.ProjectCode, o.TemplateId, o.PeriodKind, Text = (string?)f.Expression })
-            .Concat(
-                from b in bound
-                join f in db.MethodologyFormulas.AsNoTracking() on b.Id equals f.MethodologyVersionId
-                where EF.Functions.Like(EF.Functions.Collate(f.Expression, MethodologyRegistryEdges.CaseInsensitiveCollation), "%DOCVALUE%")
-                select new { b.PeriodKey, b.ProjectId, b.ProjectCode, b.TemplateId, b.PeriodKind, Text = (string?)f.Expression })
-            .Concat(
-                from b in bound
-                where b.ScriptText != null
-                      && EF.Functions.Like(EF.Functions.Collate(b.ScriptText, MethodologyRegistryEdges.CaseInsensitiveCollation), "%DOCVALUE%")
-                select new { b.PeriodKey, b.ProjectId, b.ProjectCode, b.TemplateId, b.PeriodKind, Text = b.ScriptText })
-            .Concat(from o in owners select new { o.PeriodKey, o.ProjectId, o.ProjectCode, o.TemplateId, o.PeriodKind, Text = (string?)null })
-            .ToListAsync(ct).ConfigureAwait(false);
-        var read = owned.Where(r => r.Text == null)
-            .Select(r => new OwnTemplate(r.PeriodKey, r.TemplateId, r.PeriodKind, r.ProjectId)).ToList();
-        var texts = owned.Where(r => r.Text != null).ToList();
-        if (texts.Count == 0)
+        // ⛔ b25: власники періодів (версія — функцією раз на період), потім тексти РІЗНИХ версій: доти обидва йшли одним
+        // запитом, і тексти перечитувались на кожен період, а функція версії — на кожну пару «період × версія» (Land, 12
+        // періодів: 113 520 викликів і 4,9 с на кожну панель проблем). Без періодів чи текстів звернень більше немає.
+        var owners = await OwnersQuery(db, documentId, keys).ToListAsync(ct).ConfigureAwait(false);
+        var read = owners.Select(o => new OwnTemplate(o.PeriodKey, o.TemplateId, o.PeriodKind, o.ProjectId)).ToList();
+        if (owners.Count == 0)
         {
             return (result, read);
         }
 
-        var (projectId, projectCode) = (texts[0].ProjectId, texts[0].ProjectCode);
-        var codesByPeriod = texts
-            .GroupBy(t => t.PeriodKey)
+        // Тексти з DOCVALUE: формули версії, формули й скрипт методологій з активною прив'язкою до її таблиць (AC-17).
+        var versionIds = owners.Select(o => o.VersionId).Distinct().ToList();
+        var bound = (from s in db.SheetDefs.AsNoTracking()
+                     where versionIds.Contains(s.TemplateVersionId)
+                     join t in db.TableDefs.AsNoTracking() on s.Id equals t.SheetDefId
+                     join b in db.CalculationBindings.AsNoTracking() on t.Id equals b.TableDefId
+                     where b.IsActive
+                     join v in db.MethodologyVersions.AsNoTracking() on b.MethodologyId equals v.MethodologyId
+                     where v.Status == TemplateVersionStatus.Published
+                     select new { s.TemplateVersionId, v.Id })
+            .Distinct();
+        var versionTexts = await (
+                from s in db.SheetDefs.AsNoTracking()
+                where versionIds.Contains(s.TemplateVersionId)
+                join t in db.TableDefs.AsNoTracking() on s.Id equals t.SheetDefId
+                join f in db.FormulaDefs.AsNoTracking() on t.Id equals f.TableDefId
+                where !f.IsDeleted && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%")
+                select new { s.TemplateVersionId, Text = f.Expression })
+            .Concat(
+                from b in bound
+                join f in db.MethodologyFormulas.AsNoTracking() on b.Id equals f.MethodologyVersionId
+                where EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%")
+                select new { b.TemplateVersionId, Text = f.Expression })
+            .Concat(
+                from b in bound
+                join v in db.MethodologyVersions.AsNoTracking() on b.Id equals v.Id
+                where v.ScriptText != null
+                      && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%")
+                select new { b.TemplateVersionId, Text = v.ScriptText! })
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (versionTexts.Count == 0)
+        {
+            return (result, read);
+        }
+
+        var codesByVersion = versionTexts
+            .GroupBy(t => t.TemplateVersionId)
             .ToDictionary(
                 g => g.Key,
-                g => g.SelectMany(t => Literal().Matches(t.Text!).Select(m => m.Groups["code"].Value))
+                g => g.Select(t => t.Text).Distinct(StringComparer.Ordinal)
+                    .SelectMany(text => Literal().Matches(text).Select(m => m.Groups["code"].Value))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        var (projectId, projectCode) = (owners[0].ProjectId, owners[0].ProjectCode);
+        var codesByPeriod = owners
+            .Where(o => codesByVersion.ContainsKey(o.VersionId))
+            .GroupBy(o => o.PeriodKey)
+            .ToDictionary(g => g.Key, g => codesByVersion[g.First().VersionId]);
         var allCodes = codesByPeriod.Values.SelectMany(c => c).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         // Наявність документа шаблону-джерела в проєкті споживача за кожен рік — одним запитом (золотий проєкт — не джерело).
@@ -149,6 +160,17 @@ internal static partial class DirectSourceProjectCheck
         }
 
         return (result, read);
+    }
+
+    /// <summary>Перший рядок «у проєкті немає джерела» разом із власниками періоду (ворота подання читають їх раз).</summary>
+    internal static async Task<(UnapprovedSourceMonth? Missing, List<OwnTemplate> Owners)> FirstMissingWithOwnersAsync(
+        EcrDbContext db, long documentId, int periodKey, CancellationToken ct)
+    {
+        var (found, owners) = await ReadAsync(db, documentId, [periodKey], ct).ConfigureAwait(false);
+        var (projectCode, missing) = found.GetValueOrDefault(periodKey, (string.Empty, []));
+        return (
+            missing.Count == 0 ? null : new UnapprovedSourceMonth(0, periodKey, projectCode, missing[0], SourceProjectMissing: true),
+            owners);
     }
 
     /// <summary>Перший рядок <see cref="UnapprovedSourceMonth"/> «у проєкті немає джерела»; <c>null</c> — перешкоди немає.</summary>

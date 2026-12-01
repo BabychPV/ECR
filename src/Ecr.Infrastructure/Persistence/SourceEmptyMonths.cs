@@ -7,6 +7,7 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Expressions.Evaluation;
+using Ecr.Infrastructure.DocumentDependencies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -285,10 +286,14 @@ public sealed partial class SourceEmptyMonths(
     private async Task<HashSet<(int VersionId, int TableDefId)>> ReadersAsync(
         List<int> versionIds, List<int> tableDefIds, CancellationToken ct)
     {
+        // ⚠ b25: двійковий пошук над UPPER — мовний LIKE по формулах таблиць коштував 0,8 с (8,8 с CPU) на панель проблем.
+        var composition = compositionCode.ToUpperInvariant();
+        var docValue = SourceDocumentForms.Name.ToUpperInvariant();
         var bridges = (await (
                     from f in db.FormulaDefs.AsNoTracking()
                     where tableDefIds.Contains(f.TableDefId) && !f.IsDeleted && f.ColumnDefId != null
-                          && (f.Expression.Contains(compositionCode) || f.Expression.Contains(SourceDocumentForms.Name))
+                          && (EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation).Contains(composition)
+                              || EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation).Contains(docValue))
                     join c in db.ColumnDefs.AsNoTracking() on f.ColumnDefId equals c.Id
                     select new { f.TableDefId, c.Code, c.IsMonthColumn })
                 .ToListAsync(ct).ConfigureAwait(false))
@@ -300,7 +305,8 @@ public sealed partial class SourceEmptyMonths(
 
         var direct = (await db.MethodologyVersions.AsNoTracking()
                 .Where(v => versionIds.Contains(v.Id) && v.ScriptText != null
-                            && (v.ScriptText.Contains(compositionCode) || v.ScriptText.Contains(SourceDocumentForms.Name)))
+                            && (EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), MethodologyRegistryEdges.BinaryCollation).Contains(composition)
+                                || EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), MethodologyRegistryEdges.BinaryCollation).Contains(docValue)))
                 .Select(v => v.Id)
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToHashSet();

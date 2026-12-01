@@ -101,15 +101,21 @@ public sealed class MethodologyRegistryEdges(EcrDbContext db) : IMethodologyRegi
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-    /// <summary>Колація без регістру для текстової ознаки <c>DOCVALUE</c> (колація бази може бути регістрозалежною).</summary>
-    internal const string CaseInsensitiveCollation = "Latin1_General_100_CI_AS";
+    /// <summary>
+    /// Колація текстової ознаки <c>DOCVALUE</c>: <c>UPPER(текст)</c> у двійковій — без регістру незалежно від колації бази.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ b25: мовний <c>LIKE '%…%'</c> (<c>CI_AS</c>) — 35 мкс на формулу (105 тис. формул копії live: 3,6 с CPU), двійковий над
+    /// <c>UPPER</c> — 2,5 мкс (0,27 с). Назва функції — лише ASCII, тож відповідь та сама.
+    /// </remarks>
+    internal const string BinaryCollation = "Latin1_General_BIN2";
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<MethodologyRegistryReadRow>> ListSourceDocumentCandidatesAsync(CancellationToken ct)
     {
         var formulas = await (
                 from formula in db.MethodologyFormulas.AsNoTracking()
-                where EF.Functions.Like(EF.Functions.Collate(formula.Expression, CaseInsensitiveCollation), "%DOCVALUE%")
+                where EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(formula.Expression), BinaryCollation), "%DOCVALUE%")
                 join version in db.MethodologyVersions.AsNoTracking() on formula.MethodologyVersionId equals version.Id
                 where version.Status == TemplateVersionStatus.Published && version.Engine != MethodologyEngine.Script
                 join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
@@ -122,7 +128,7 @@ public sealed class MethodologyRegistryEdges(EcrDbContext db) : IMethodologyRegi
                 from version in db.MethodologyVersions.AsNoTracking()
                 where version.Status == TemplateVersionStatus.Published && version.Engine == MethodologyEngine.Script
                       && version.ScriptText != null
-                      && EF.Functions.Like(EF.Functions.Collate(version.ScriptText, CaseInsensitiveCollation), "%DOCVALUE%")
+                      && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), BinaryCollation), "%DOCVALUE%")
                 join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
                 orderby methodology.Id, version.Id
                 select new MethodologyRegistryReadRow(methodology.Id, methodology.Code, version.Id, 0, string.Empty, null)

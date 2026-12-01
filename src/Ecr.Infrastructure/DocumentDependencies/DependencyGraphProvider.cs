@@ -362,7 +362,7 @@ public sealed class DependencyGraphProvider(
         {
             var candidates = await formulas
                 .Where(f => fallbackIds.Contains(f.TemplateVersionId)
-                            && EF.Functions.Like(EF.Functions.Collate(f.Expression, MethodologyRegistryEdges.CaseInsensitiveCollation), "%DOCVALUE%"))
+                            && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%"))
                 .ToListAsync(ct).ConfigureAwait(false);
             var byCode = new List<(int Id, int VersionId, int TableDefId, int? ColumnDefId, string Expression, string Code)>();
             foreach (var f in candidates)
