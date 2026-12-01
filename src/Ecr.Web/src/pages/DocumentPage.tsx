@@ -942,6 +942,14 @@ export function DocumentPage(): JSX.Element {
     () => yearMonths.filter((period) => period.state !== 'Scheduled').map((period) => period.periodKey),
     [yearMonths],
   );
+  // ✎ speed-first-open: другорядні читання року (проблеми всіх місяців, стани вкладок) — після першого зрізу таблиці.
+  // Сітка кладе `true` у `first-slice`, щойно прийшов перший зріз; зрізу може не бути (порожній аркуш, відмова) — тоді 3 с.
+  const afterFirstSlice =
+    useQuery({
+      queryKey: ['first-slice', documentId, periodKey],
+      queryFn: () => new Promise<boolean>((resolve) => setTimeout(resolve, 8000, true)),
+      staleTime: Infinity,
+    }).data === true;
   const yearIssues = useYearUnmatchedRows(
     documentId,
     periodKey,
@@ -949,6 +957,7 @@ export function DocumentPage(): JSX.Element {
     yearLayout && yearAnchor === periodKey,
     unmatchedRows.finishedAt,
     openYearMonths,
+    afterFirstSlice,
   );
   const issuePanels: readonly MonthUnmatchedRows[] =
     yearLayout && yearAnchor !== null && !yearIssues.failed
@@ -1027,6 +1036,8 @@ export function DocumentPage(): JSX.Element {
       queryKey: submissionTargetKey(documentId, group.sheetDefId, periodKey, group.sheetCopyId),
       queryFn: () => fetchSubmissionTarget(documentId, group.sheetDefId, periodKey, group.sheetCopyId),
       retry: false,
+      // ✎ speed-first-open: активний аркуш — одразу (той самий ключ, що в рядку дій), решта вкладок — після першого зрізу.
+      enabled: afterFirstSlice || group.key === active?.key,
     })),
   });
   const startedYearMonths = useMemo(() => new Set(openYearMonths), [openYearMonths]);
