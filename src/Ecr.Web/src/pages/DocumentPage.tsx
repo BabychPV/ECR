@@ -7,6 +7,7 @@ import { validationToastOf, type IssuesOutsideRules } from '@/features/documents
 import { requestIssuesTab } from '@/features/documents/notices/useOpenStatus';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshTableStatus } from '@/features/documents/tableStatusKey';
 import '@/features/documents/docHeadRow.css';
@@ -943,13 +944,8 @@ export function DocumentPage(): JSX.Element {
     [yearMonths],
   );
   // ✎ speed-first-open: другорядні читання року (проблеми всіх місяців, стани вкладок) — після першого зрізу таблиці.
-  // Сітка кладе `true` у `first-slice`, щойно прийшов перший зріз; зрізу може не бути (порожній аркуш, відмова) — тоді 3 с.
-  const afterFirstSlice =
-    useQuery({
-      queryKey: ['first-slice', documentId, periodKey],
-      queryFn: () => new Promise<boolean>((resolve) => setTimeout(resolve, 8000, true)),
-      staleTime: Infinity,
-    }).data === true;
+  // Сітка кладе `true` у `first-slice`, щойно прийшов перший зріз; зрізу може не бути (порожній аркуш, відмова) — тоді 8 с.
+  const afterFirstSlice = useAfterFirstSlice(documentId, periodKey);
   const yearIssues = useYearUnmatchedRows(
     documentId,
     periodKey,
@@ -1045,7 +1041,7 @@ export function DocumentPage(): JSX.Element {
   if (yearTargetsOn && calendar.data !== undefined) {
     sheets.forEach((group, index) => {
       const columns = yearSheetTargets[index]?.data?.monthColumns;
-      if (!Array.isArray(columns) || columns.length === 0) return;
+      if (!columns?.length) return;
       const byKey = new Map<number, string>();
       for (const column of columns) if (!byKey.has(column.periodKey)) byKey.set(column.periodKey, column.sheetStatus);
       yearStateByTab.set(group.key, yearStateOfPeriods([...byKey].map(([key, value]) => ({ periodKey: key, state: value })), startedYearMonths));
