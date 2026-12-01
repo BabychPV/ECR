@@ -1,4 +1,4 @@
-// src/Ecr.Application/Security/AccessProfile.cs
+﻿// src/Ecr.Application/Security/AccessProfile.cs
 
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -283,6 +283,7 @@ public sealed class AccessProfile
     public bool ActsAsDeputyIn(int projectId)
         => IsOwnerScoped(projectId)
            && !IsIntegrationWriter
+           && !AdministersAll // ✎ b25a: адміністратор — не заступник (сід '%' дає йому ActAsDeputy/ViewAll): обхід власної роботи лишає слід, ексклюзивний зріз виконавця тримає замок
            && Has(ActAsDeputyPermission, projectId)
            && Has(ViewAllPermission, projectId)
            && !DeniesProject(projectId);

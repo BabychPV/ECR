@@ -28,6 +28,7 @@ public sealed class AdminBypassRuleTests
         [$"{ProfileType}::SeesDocumentsOf"] = "Видимість (AC-44).",
         [$"{ProfileType}::RoleGrantsApplyIn"] = "Рольові права в кожному документі (AC-44).",
         [$"{ProfileType}::ApprovesAnyIn"] = "Погодження (AC-44).",
+        [$"{ProfileType}::ActsAsDeputyIn"] = "Адміністратор — не заступник: слід обходу власної роботи й замок ексклюзивного зрізу лишаються (b25a).",
         [$"{ProfileType}::LevelFor"] = "Рівень Manage на проєкт; слід знятої заборони — тут же.",
         [$"{ProfileType}::Bypasses"] = "ЄДИНИЙ обхід зі слідом.",
         [$"{ProfileType}::NoteBypassedDeny"] = "Слід знятої заборони.",

@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { UserRoleAssignmentView } from '@/api/types';
 import { formatDate } from '@/shared/format/datetime';
-import { todayDateOnly } from '@/shared/format/dateOnly';
 import { t } from '@/shared/i18n';
 
 /**
@@ -25,7 +24,7 @@ export function DatedRoleNotices({
   label,
   onReassign,
   onChangeDates,
-  today = todayDateOnly(),
+  today = utcTodayDateOnly(),
 }: {
   userId: number | null;
   selected: readonly string[];
@@ -108,6 +107,14 @@ export function DatedRoleNotices({
       })}
     </Stack>
   );
+}
+
+/**
+ * ✎ b25a: «сьогодні» для строку ролі — UTC, як на сервері (`RoleAssignment.IsEffectiveOn` рахує за `clock.UtcNow`);
+ * локальний день людини біля півночі показав би роль сплилою (чи чинною) не тоді, коли її вважає сервер.
+ */
+export function utcTodayDateOnly(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
 }
 
 /** Строкові особисті призначення з відповіді (безстрокові форма показує чіпами). */

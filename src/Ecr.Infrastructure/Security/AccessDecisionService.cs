@@ -3476,7 +3476,7 @@ public sealed class AccessDecisionService(
             // Той самий ключ кешу, що й у BuildProfileAsync (без груп: відбиток груп порожній).
             var variant = OwnerScopedKeyed(ParticipationKeyed(
                 AssignmentRowsFingerprint([.. assignments.Select(x => new AssignmentRow(
-                    x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))], Today()),
+                    x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))], today),
                 participates), ownerScoped);
 
             var profile = await profileCache

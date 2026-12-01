@@ -215,6 +215,47 @@ public sealed class AdminBypassTests
         Assert.Throws<AccessDeniedException>(() => EditAssignmentAccess.RequireReviewer(supervisor, document, assignment));
     }
 
+    /// <summary>
+    /// ✎ b25a: сід дає SystemAdministrator ще й ActAsDeputy/ViewAll/ApproveAny ('%'), але адміністратор — не заступник:
+    /// обхід власної роботи лишає слід (рівно один), ексклюзивний зріз виконавця його замикає, як до заступництва.
+    /// ⛔ Мутація: прибрати <c>!AdministersAll</c> з <see cref="AccessProfile.ActsAsDeputyIn"/> — обидва твердження червоні.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1130-ADMIN-LITERAL")]
+    public void Адміністратор_із_правами_заступника_не_заступник_слід_і_замок_лишаються()
+    {
+        AccessBuilder FullAdmin() => Admin(ownerScoped: true)
+            .Permission(AccessProfile.ActAsDeputyPermission)
+            .Permission(AccessProfile.ViewAllPermission)
+            .Permission(AccessProfile.ApproveAnyPermission);
+
+        var work = Cell(sheet: DocumentStatus.Submitted) with { TableDefId = 0, ColumnDefId = 0, WorksOnSheetAsParticipant = true };
+        var (admin, journal) = Armed(FullAdmin());
+        Assert.False(admin.ActsAsDeputyIn(Project));
+        Assert.True(EditRules.CanApprove(admin, work).IsAllowed);
+        Assert.Equal(Note(AdminBypassKind.OwnWork), Assert.Single(journal.Pending));
+
+        var now = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        var fact = new EditAssignmentFact(
+            "F1", null, null, null, IsExclusive: true, IsValidated: false, DelegatorActive: true, DelegatedByUserId: Other,
+            ExpiresAt: null, MyProgress: null, GrantLevel.Write);
+        var slice = new EditSliceFacts("F1", "T1", new PeriodKey(202603), ColumnIsMonth: false, ColumnMonthNumber: null);
+        Assert.Equal(
+            EditDenyReason.LockedByOwner,
+            EditAssignmentGuard.Evaluate(Me, Other, false, [fact], slice, now, admin.ActsAsDeputyIn(Project)).Lock);
+
+        // Заступник без адміністрування — як було.
+        var deputy = Who(ownerScoped: true)
+            .Permission(AccessProfile.ActAsDeputyPermission).Permission(AccessProfile.ViewAllPermission)
+            .Permission(AccessProfile.ApproveAnyPermission).Build();
+        Assert.True(deputy.ActsAsDeputyIn(Project));
+        Assert.True(EditRules.CanApprove(deputy, work).IsAllowed);
+        Assert.Equal(
+            EditDenyReason.None,
+            EditAssignmentGuard.Evaluate(Me, Other, false, [fact], slice, now, deputy.ActsAsDeputyIn(Project)).Lock);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "P-1130-ADMIN-LITERAL")]
