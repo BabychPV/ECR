@@ -11,10 +11,10 @@ SELECT v.[Key], v.Lang, v.Val
     (N'liveRefresh.refreshTitle', N'kz', N'Осы парақтың кестелерін серверден қайта оқу (Shift+F5). Сақталмаған түзетулеріңіз қалады.'),
     (N'liveRefresh.updatedBy', N'ru', N'Обновил(а) {user} в {time}'),
     (N'liveRefresh.updatedBy', N'kz', N'{user} {time} уақытта жаңартты'),
-    (N'liveRefresh.updatedByOther', N'ru', N'Обновлено другим пользователем в {time}'),
-    (N'liveRefresh.updatedByOther', N'kz', N'Басқа пайдаланушы {time} уақытта жаңартты'),
-    (N'liveRefresh.updatedNoTime', N'ru', N'Этот лист обновил другой пользователь'),
-    (N'liveRefresh.updatedNoTime', N'kz', N'Бұл парақты басқа пайдаланушы жаңартты'),
+    (N'liveRefresh.updatedByOther', N'ru', N'Лист обновлён в {time}'),
+    (N'liveRefresh.updatedByOther', N'kz', N'Парақ {time} уақытта жаңартылды'),
+    (N'liveRefresh.updatedNoTime', N'ru', N'Этот лист обновлён'),
+    (N'liveRefresh.updatedNoTime', N'kz', N'Бұл парақ жаңартылды'),
     (N'grid.keys.refresh', N'ru', N'Перечитать таблицы с сервера'),
     (N'grid.keys.refresh', N'kz', N'Кестелерді серверден қайта оқу')
        ) AS v ([Key], Lang, Val)
@@ -29,8 +29,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'liveRefresh.refresh', N'en', N'Refresh', 1),
     (N'liveRefresh.refreshTitle', N'en', N'Re-read the tables of this sheet from the server (Shift+F5). Your unsaved edits are kept.', 1),
     (N'liveRefresh.updatedBy', N'en', N'Updated by {user} at {time}', 1),
-    (N'liveRefresh.updatedByOther', N'en', N'Updated by another user at {time}', 1),
-    (N'liveRefresh.updatedNoTime', N'en', N'This sheet was updated by another user', 1),
+    (N'liveRefresh.updatedByOther', N'en', N'Sheet updated at {time}', 1),
+    (N'liveRefresh.updatedNoTime', N'en', N'This sheet was updated', 1),
     (N'grid.keys.refresh', N'en', N'Re-read the tables from the server', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

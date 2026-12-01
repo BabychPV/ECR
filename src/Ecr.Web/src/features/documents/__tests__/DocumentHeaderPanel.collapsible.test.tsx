@@ -18,6 +18,7 @@ interface Field {
   isRequired: boolean;
   label: { values: Record<string, string> };
   value: unknown;
+  lookupRegistryDefId?: number;
 }
 
 function field(patch: Partial<Field>): Field {
@@ -32,7 +33,7 @@ function field(patch: Partial<Field>): Field {
   };
 }
 
-function show(fields: Field[], canEdit = true): void {
+function show(fields: Field[], canEdit = true, hangOthers = false): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -50,6 +51,8 @@ function show(fields: Field[], canEdit = true): void {
           headers: { 'Content-Type': 'application/json' },
         });
       }
+      // Профіль, довідники й одиниці «ще вантажаться»: підсумок не має показувати id замість назви.
+      if (hangOthers) return new Promise<Response>(() => undefined);
       throw new Error(`неочікуваний запит: ${url}`);
     }),
   );
@@ -83,6 +86,18 @@ describe('DocumentHeaderPanel: згорнута секція (UI-16)', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(await screen.findByRole('button', { name: '⟦common.save⟧' })).toBeDefined();
     expect(screen.queryByTestId('document-header-summary')).toBeNull();
+  });
+
+  it('AC-4 (submitted-months-view): поки довідник вантажиться, у підсумку Lookup немає id («Area 442»), а нейтральний підпис', async () => {
+    show(
+      [field({ code: 'AREA', dataType: 'Lookup', label: { values: { en: 'Area' } }, value: '442', lookupRegistryDefId: 7 })],
+      true,
+      true,
+    );
+
+    const summary = await screen.findByTestId('document-header-summary');
+    expect(summary.textContent).toBe('· Area ⟦document.header.lookupLoading⟧');
+    expect(summary.textContent).not.toContain('442');
   });
 
   it('обов\'язкове порожнє поле — секція розгорнута сама й не згортається', async () => {

@@ -40,14 +40,14 @@ vi.mock('@revolist/react-datagrid', () => ({
           key={cell.id}
           type="button"
           onClick={() =>
-            props.onAfteredit?.({ detail: { prop: cell.column, model: { __rowKey: 'r1' }, val: cell.val } })
+            props.onAfteredit?.({ detail: { prop: cell.column, model: { __rowKey: rowId }, val: cell.val } })
           }
         >
           {`edit-${cell.id}`}
         </button>
       ))}
       <span data-testid="shown-C1">
-        {String((props.source ?? []).find((row) => row['__rowKey'] === 'r1')?.['C1'] ?? '')}
+        {String((props.source ?? []).find((row) => row['__rowKey'] === rowId)?.['C1'] ?? '')}
       </span>
     </div>
   ),
@@ -86,6 +86,10 @@ let server: ServerRow;
 /** Скільки разів відмовити `C1` значенням `422` (тимчасова відмова). */
 let refuseC1: number;
 
+/** Ключ і підпис рядка зрізу (за замовчуванням 1 / «Row one»). */
+let rowId = 'r1';
+let rowLabel: string | null = 'Row one';
+
 const patches: { baseVersion: string | null; cells: string[]; status: number }[] = [];
 let sliceReads = 0;
 
@@ -100,9 +104,9 @@ function sliceOf(row: ServerRow): TableSliceDto {
       {
         cells: { ...row.cells },
         isOrphaned: false,
-        label: 'Row one',
+        label: rowLabel,
         ordinal: 0,
-        rowKey: 'r1',
+        rowKey: rowId,
         rowKind: 'Item',
         rowVersion: row.version,
       },
@@ -153,7 +157,7 @@ function mockServer(initial: ServerRow, shown: ServerRow = initial): void {
             errorCode: 'ECR-CELL-0409',
             correlationId: 'c1',
             conflicts: (row?.cells ?? []).map((cell) => ({
-              rowKey: 'r1',
+              rowKey: rowId,
               columnCode: cell.columnCode,
               yourValue: cell.value,
               theirValue: server.cells[cell.columnCode] ?? null,
@@ -181,7 +185,7 @@ function mockServer(initial: ServerRow, shown: ServerRow = initial): void {
       for (const cell of row.cells) server.cells[cell.columnCode] = cell.value;
       server.version = `${server.version}+`;
 
-      return json({ appliedCells: cells.length, rowVersions: { r1: server.version }, validation: [] }, 200);
+      return json({ appliedCells: cells.length, rowVersions: { [rowId]: server.version }, validation: [] }, 200);
     }),
   );
 }
@@ -225,6 +229,8 @@ const passDebounce = (): Promise<void> => wait(900);
 
 afterEach(() => {
   refuseC1 = 0;
+  rowId = 'r1';
+  rowLabel = 'Row one';
   cancelAutosave();
   resetPending();
   vi.unstubAllGlobals();
@@ -272,6 +278,7 @@ describe('B-09: справжній конфлікт — моє проти чин
     // значення видно саме як параметри підпису.
     expect(panel.textContent).toContain('yours=42');
     expect(panel.textContent).toContain('value=99');
+    // AC-1: ключ рядка не показується; підпис «Row one» з даних зрізу.
     expect(panel.textContent).toContain('row=Row one');
     expect(panel.textContent).toContain('column=Header C1');
 
@@ -293,9 +300,13 @@ describe('B-09: справжній конфлікт — моє проти чин
     fireEvent.click(screen.getByRole('button', { name: 'edit-c1-42' }));
     await passDebounce();
 
+    // AC-2 (doc-flow-ui-polish): відмова конфлікту показує банер «не збережено» до рішення людини.
+    expect(await screen.findByText('⟦grid.saveError⟧')).toBeTruthy();
     fireEvent.click(await screen.findByTestId('grid-conflict-discard'));
     await wait(300);
 
+    // …а після «Discard mine» правки немає, тож і банер відмови («The server rejected / NOT SAVED») зникає.
+    expect(screen.queryByText('⟦grid.saveError⟧')).toBeNull();
     expect(patches).toHaveLength(1);
     expect(pendingSlice(Table, Period).size).toBe(0);
     expect(screen.getByTestId('shown-C1').textContent).toBe('99');
@@ -315,5 +326,31 @@ describe('B-09: справжній конфлікт — моє проти чин
     await passDebounce();
 
     expect(screen.getByTestId('grid-conflict')).toBeTruthy();
+  });
+});
+
+describe('doc-flow-ui-polish: підписи й пояснення', () => {
+  it('AC-1: рядок без підпису з ключем-GUID у конфлікті показується як «Row N», а не 32 hex', async () => {
+    rowId = '3f2a9c1b7d4e48a6b5c0d1e2f3a4b5c6';
+    rowLabel = null;
+    mockServer({ version: 'v5', cells: { C1: 99, C2: 2 } }, { version: 'v1', cells: { C1: 1, C2: 2 } });
+    show();
+    await screen.findByTestId('revogrid-stub');
+
+    fireEvent.click(screen.getByRole('button', { name: 'edit-c1-42' }));
+    await passDebounce();
+
+    const panel = await screen.findByTestId('grid-conflict');
+    expect(panel.textContent).not.toContain(rowId);
+    expect(panel.textContent).toContain('row=⟦grid.rowLabelHeader⟧ 1');
+  });
+
+  it('AC-5: Undo/Redo без історії вимкнені й пояснюють чому', async () => {
+    mockServer({ version: 'v1', cells: { C1: 1, C2: 2 } });
+    show();
+    await screen.findByTestId('revogrid-stub');
+
+    expect(screen.getByText('⟦grid.undo⟧').closest('button')?.getAttribute('title')).toBe('⟦grid.undo.empty⟧');
+    expect(screen.getByText('⟦grid.redo⟧').closest('button')?.getAttribute('title')).toBe('⟦grid.redo.empty⟧');
   });
 });

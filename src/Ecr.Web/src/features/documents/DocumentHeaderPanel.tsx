@@ -830,6 +830,10 @@ export function DocumentHeaderPanel({
           ? undefined
           : unlistedLabelsByRegistryId.get(field.lookupRegistryDefId),
         lookupDenied(field),
+        // ✎ AC-4 (submitted-months-view): поки довідник вантажиться, підсумок не показує id замість назви («Area 442»).
+        field.lookupRegistryDefId !== null &&
+          field.lookupRegistryDefId !== undefined &&
+          (registryAccess === 'pending' || (lookupPendingByRegistryId.get(field.lookupRegistryDefId) ?? registriesList.isPending)),
       );
 
       return shown === null ? null : `${localized(field.label)} ${shown}`;
@@ -1106,10 +1110,12 @@ function headerSummaryValue(
   units: readonly UnitRef[] | null,
   unlisted?: ReadonlyMap<number, string>,
   lookupDenied = false,
+  lookupPending = false,
 ): string | null {
   if (isEmptyHeaderValue(value) || field.dataType === 'Bool') return null;
 
   if (field.dataType === 'Lookup' && lookupDenied) return t('document.header.lookupNoAccess');
+  if (field.dataType === 'Lookup' && lookupPending) return t('document.header.lookupLoading');
 
   const id = typeof value === 'string' ? Number(value) : NaN;
 
