@@ -115,6 +115,26 @@ public sealed class DocumentReadScopeTests
     }
 
     /// <summary>
+    /// b25: «що сховано» і межі в періоді рахуються раз на екземпляр — документи переліку з однаковими наданнями ділять його.
+    /// Мутація: прибрати <c>??=</c> чи пам'ять <c>InPeriod</c> → червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "b25-perf")]
+    public void Сховане_й_межі_періоду_рахуються_раз_на_екземпляр()
+    {
+        var scope = Scope(Reader().Deny(ResourceKind.Column, Col1b).Deny(ResourceKind.Table, Table2));
+
+        Assert.Same(scope.HiddenColumnIds(), scope.HiddenColumnIds());
+        Assert.Same(scope.HiddenTableIds(), scope.HiddenTableIds());
+        Assert.Same(scope.HiddenSheetIds(), scope.HiddenSheetIds());
+        var period = new Ecr.Domain.ValueObjects.PeriodKey(202601);
+        Assert.Same(scope.InPeriod(period), scope.InPeriod(period));
+        Assert.NotSame(scope.InPeriod(period), scope.InPeriod(new Ecr.Domain.ValueObjects.PeriodKey(202602)));
+        Assert.Equal(scope.HiddenColumnIds(), scope.InPeriod(period).HiddenColumnIds());
+    }
+
+    /// <summary>
     /// Адреса повідомлення валідації (таблиця + код колонки): заборонена
     /// колонка, заборонена таблиця й невідомий код — невидимі (S6).
     /// </summary>
