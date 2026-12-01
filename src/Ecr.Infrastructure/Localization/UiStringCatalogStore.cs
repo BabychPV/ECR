@@ -224,7 +224,9 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
             upsert.CommandText = """
                 DECLARE @prev TABLE (Scope tinyint NOT NULL);
 
-                UPDATE sys_ecr.UiString
+                -- UPDLOCK+SERIALIZABLE: діапазонне блокування ключа — два одночасні записи НОВОГО ключа інакше проходять
+                -- обидва повз UPDATE до INSERT (порушення PK_UiString, 500); тепер другий чекає й оновлює наявний рядок.
+                UPDATE sys_ecr.UiString WITH (UPDLOCK, SERIALIZABLE)
                    SET Value = @value, Scope = @scope,
                        ModifiedAt = @at, ModifiedByUserId = @user
                 OUTPUT deleted.Scope INTO @prev
@@ -359,7 +361,7 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
             await using var upsert = connection.CreateCommand();
             upsert.Transaction = transaction;
             upsert.CommandText = """
-                UPDATE sys_ecr.UiString
+                UPDATE sys_ecr.UiString WITH (UPDLOCK, SERIALIZABLE)
                    SET Value = @value, Scope = @scope, ModifiedAt = @at, ModifiedByUserId = @user
                  WHERE [Key] = @key AND LanguageCode = @lang;
                 IF @@ROWCOUNT = 0
