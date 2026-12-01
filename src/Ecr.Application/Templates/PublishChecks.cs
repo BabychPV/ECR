@@ -657,6 +657,39 @@ public static class PublishChecks
     }
 
     /// <summary>
+    /// ✎ P4: живі формули й активні правила версії, що називають довідник (те саме «ціле слово», що в остаточному видаленні
+    /// довідника), — готові зауваження <c>expr.registryUnknown</c>; застосовні, коли довідника вже немає.
+    /// </summary>
+    /// <param name="version">Версія зі структурою.</param>
+    /// <param name="registryCode">Код довідника.</param>
+    /// <remarks>Видалені формули клону (<c>IsDeleted</c>) не обчислюються, тож і не заважають.</remarks>
+    public static IReadOnlyList<ExpressionDiagnostic> FindRegistryMentions(TemplateVersion version, string registryCode)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        ArgumentException.ThrowIfNullOrWhiteSpace(registryCode);
+
+        var word = Registries.Deletion.RegistryDeletionHandler.WordPattern(registryCode);
+        var diagnostics = new List<ExpressionDiagnostic>();
+        foreach (var table in LiveTables(version.Sheets))
+        {
+            var texts = table.Formulas.Where(f => !f.IsDeleted).Select(f => f.Expression)
+                .Concat(table.ValidationRules.Where(r => r.IsActive).Select(r => r.Expression));
+            foreach (var match in texts.Select(text => word.Match(text)).Where(m => m.Success))
+            {
+                diagnostics.Add(new ExpressionDiagnostic(
+                    ExpressionErrors.Unresolved,
+                    $"Table {table.Code}: registry \"{registryCode}\" does not exist.",
+                    match.Index,
+                    match.Length,
+                    "expr.registryUnknown",
+                    new Dictionary<string, string> { ["registry"] = registryCode }));
+            }
+        }
+
+        return diagnostics;
+    }
+
+    /// <summary>
     /// RC16-2: <c>Lookup</c>-колонка чи поле шапки вказує на довідник, якого немає або який неактивний
     /// (<c>ECR-TMPL-0422</c>, <c>lookupRegistryUnknown</c> / <c>headerFieldLookupRegistryUnknown</c>).
     /// </summary>

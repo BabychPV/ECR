@@ -18,7 +18,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <remarks>
 /// Мутації (локально, build OK): <c>References</c>: <c>Blocking</c> завжди 0 → «selected»/«published» червоні; у
 /// <c>LiveMethodologyVersions</c> прибрати <c>99991231</c> → «openEnded» червоний; <c>BetterVersion</c> без порівняння дат →
-/// «superseded» червоний; у <c>CopySettings</c>/<c>RewriteRunStates</c> порожній текст → тест переходу червоний.
+/// «superseded» червоний; у <c>CopySettings</c>/<c>RewriteRunStates</c> порожній текст → тест переходу червоний; <c>LiveTemplateFormulas</c> без
+/// <c>IsDeleted = 0</c> чи <c>ExecutableFormulaVersions</c> без рушія/<c>Kind</c>/імпорту → відповідний рядок червоний.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -108,6 +109,33 @@ public sealed class SourceBindingDropMigrationTests(SqlServerFixture sql)
         // Рушій формул: формула з довідником — так; скриптова версія з лишками формул — ні.
         await CaseAsync(cs, "formula engine", true, () => FormulaMethodologyAsync(cs, 0));
         await CaseAsync(cs, "script engine with old formulas", false, () => FormulaMethodologyAsync(cs, 1));
+
+        // Бібліотека чи імпортована методологія на скрипті: її рядки формул може рахувати імпортер на формулах — так.
+        await CaseAsync(cs, "script library with old formulas", true, async () =>
+        {
+            await FormulaMethodologyAsync(cs, 1);
+            await ExecuteAsync(cs, "UPDATE calc.Methodology SET Kind = 2 WHERE Code = N'MF'");
+        });
+        await CaseAsync(cs, "imported script methodology with old formulas", true, async () =>
+        {
+            await FormulaMethodologyAsync(cs, 1);
+            await ExecuteAsync(cs, "INSERT INTO calc.MethodologyImport (MethodologyVersionId, ImportedMethodologyId) SELECT 0, Id FROM calc.Methodology WHERE Code = N'MF'");
+        });
+
+        // Видалена формула опублікованої версії — ні; поруч із нею жива — так.
+        await CaseAsync(cs, "deleted formula of a published template", false, async () =>
+        {
+            await TemplateAsync(cs, 1);
+            await ExecuteAsync(cs, "UPDATE cfg.FormulaDef SET IsDeleted = 1");
+        });
+        await CaseAsync(cs, "deleted and live formulas of a published template", true, async () =>
+        {
+            await TemplateAsync(cs, 1);
+            await ExecuteAsync(cs, "UPDATE cfg.FormulaDef SET IsDeleted = 1");
+            await InsertAsync(
+                cs, "cfg.FormulaDef", ("TableDefId", int.Parse(await ScalarAsync(cs, "SELECT MAX(Id) FROM cfg.TableDef"), CultureInfo.InvariantCulture)),
+                ("Expression", $"REGFIELD(REGFIND('{Code}', 1), 'VALUE')"));
+        });
     }
 
     [Fact]
@@ -262,7 +290,7 @@ public sealed class SourceBindingDropMigrationTests(SqlServerFixture sql)
         var error = FindSql(await Record.ExceptionAsync(() => ExecuteAsync(cs, SourceBindingDropSql.Preflight)));
         Assert.True((error?.Number == SourceBindingDropSql.RefusalNumber) == refused, $"{name}: {error?.Number} {error?.Message}");
         await ExecuteAsync(cs, """
-            DELETE FROM calc.MethodologyFormula; DELETE FROM calc.MethodologyVersion; DELETE FROM calc.Methodology;
+            DELETE FROM calc.MethodologyImport; DELETE FROM calc.MethodologyFormula; DELETE FROM calc.MethodologyVersion; DELETE FROM calc.Methodology;
             DELETE FROM cfg.FormulaDef; DELETE FROM cfg.TableDef; DELETE FROM cfg.SheetDef;
             DELETE FROM doc.ProjectTemplateVersion; DELETE FROM doc.ProjectTemplate; DELETE FROM doc.Period; DELETE FROM doc.Project;
             DELETE FROM cfg.TemplateVersion; DELETE FROM cfg.Template;
