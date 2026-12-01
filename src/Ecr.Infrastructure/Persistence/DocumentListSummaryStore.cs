@@ -79,8 +79,22 @@ public sealed class DocumentListSummaryStore(
         // у цьому запиті — лише приєднання готових ключів, без функції версії на рядок.
         var noneJson = (await WorkflowNoneScope.ForPeriodAsync(db, periodKey, ct).ConfigureAwait(false)).Json;
 
-        var row = await db.Database
+        // ⚠ Без композиції (ToListAsync, не SingleAsync): пакет із табличними змінними підзапитом бути не може.
+        var row = (await db.Database
             .SqlQuery<SummaryRow>($"""
+                -- b25: сховане — у табличні змінні з ключем: OPENJSON у корельованій перевірці розбирався на КОЖЕН рядок складу
+                -- (виконавець із 200 документами — 11 с на смугу).
+                SET NOCOUNT ON;
+                DECLARE @hidden TABLE (p int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (p, c));
+                INSERT INTO @hidden (p, c)
+                SELECT DISTINCT h.p, h.c COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({hiddenJson}) WITH (p int '$.p', c nvarchar(200) '$.c') h
+                WHERE h.p IS NOT NULL AND h.c IS NOT NULL;
+                DECLARE @participantHidden TABLE (d bigint NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, c));
+                INSERT INTO @participantHidden (d, c)
+                SELECT DISTINCT h.d, h.c COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') h
+                WHERE h.d IS NOT NULL AND h.c IS NOT NULL;
                 SELECT
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Submitted = 0 AND x.Approved = 0 THEN 1 ELSE 0 END), 0) AS Draft,
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Draft > 0 AND x.Submitted + x.Approved > 0 THEN 1 ELSE 0 END), 0) AS PartlySubmitted,
@@ -112,7 +126,7 @@ public sealed class DocumentListSummaryStore(
                                        AND NOT EXISTS (SELECT 1
                                                        FROM doc.DocumentSheet si
                                                        JOIN cfg.SheetDef sdi ON sdi.Id = si.SheetDefId
-                                                       JOIN OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') hi
+                                                       JOIN @participantHidden hi
                                                          ON hi.d = d.Id AND hi.c = sdi.Code COLLATE DATABASE_DEFAULT
                                                        WHERE si.DocumentId = d.Id AND si.IsIncluded = 1)))
                             ORDER BY v.RunAt DESC, v.Id DESC) AS LastErrorCount
@@ -124,12 +138,12 @@ public sealed class DocumentListSummaryStore(
                       ON s.DocumentId = d.Id AND s.IsIncluded = 1
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sd
-                                     JOIN OPENJSON({hiddenJson}) WITH (p int '$.p', c nvarchar(200) '$.c') h
+                                     JOIN @hidden h
                                        ON h.p = d.ProjectId AND h.c = sd.Code COLLATE DATABASE_DEFAULT
                                      WHERE sd.Id = s.SheetDefId)
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sdp
-                                     JOIN OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') hp
+                                     JOIN @participantHidden hp
                                        ON hp.d = d.Id AND hp.c = sdp.Code COLLATE DATABASE_DEFAULT
                                      WHERE sdp.Id = s.SheetDefId)
                     LEFT JOIN wf.ApprovalState a
@@ -145,8 +159,9 @@ public sealed class DocumentListSummaryStore(
                     GROUP BY d.Id, d.ProjectId, d.CreatedByUserId, nk.p
                 ) x
                 """)
-            .SingleAsync(ct)
-            .ConfigureAwait(false);
+            .ToListAsync(ct)
+            .ConfigureAwait(false))
+            .Single();
 
         // Застарілі результати - ОКРЕМИЙ запит (великий агрегат вище не чіпаємо): той самий предикат, що дає
         // позначку й фільтр у переліку (`StaleResultsQuery`), по тих самих документах, які читач бачить.
@@ -334,8 +349,27 @@ public sealed class DocumentListSummaryStore(
         // клітинки) — саме там і стоїть `x.IsNone = 0`; решта чотири без клітинок його не рахують і так.
         var noneJson = (await WorkflowNoneScope.ForYearAsync(db, year, ct).ConfigureAwait(false)).Json;
 
-        var row = await db.Database
+        // ⚠ Без композиції (ToListAsync, не SingleAsync): пакет із табличними змінними підзапитом бути не може.
+        var row = (await db.Database
             .SqlQuery<SummaryRow>($"""
+                -- b25: сховане — у табличні змінні з ключем: OPENJSON у корельованій перевірці розбирався на КОЖЕН рядок складу
+                -- (виконавець із 200 документами — 11 с на смугу).
+                SET NOCOUNT ON;
+                DECLARE @hidden TABLE (p int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (p, c));
+                INSERT INTO @hidden (p, c)
+                SELECT DISTINCT h.p, h.c COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({hiddenJson}) WITH (p int '$.p', c nvarchar(200) '$.c') h
+                WHERE h.p IS NOT NULL AND h.c IS NOT NULL;
+                DECLARE @participantHidden TABLE (d bigint NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, c));
+                INSERT INTO @participantHidden (d, c)
+                SELECT DISTINCT h.d, h.c COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') h
+                WHERE h.d IS NOT NULL AND h.c IS NOT NULL;
+                DECLARE @none TABLE (p int NOT NULL, k int NOT NULL, t int NOT NULL, PRIMARY KEY (p, k, t));   -- t = -1: документ без шаблону
+                INSERT INTO @none (p, k, t)
+                SELECT DISTINCT n.p, n.k, ISNULL(n.t, -1)
+                FROM OPENJSON({noneJson}) WITH (p int '$.p', t int '$.t', k int '$.k') n
+                WHERE n.p IS NOT NULL AND n.k IS NOT NULL;
                 SELECT
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Submitted = 0 AND x.Approved = 0 THEN 1 ELSE 0 END), 0) AS Draft,
                     COALESCE(SUM(CASE WHEN x.Rejected = 0 AND x.Draft > 0 AND x.Submitted + x.Approved > 0 THEN 1 ELSE 0 END), 0) AS PartlySubmitted,
@@ -353,9 +387,9 @@ public sealed class DocumentListSummaryStore(
                                  AND NOT EXISTS (SELECT 1 FROM doc.Period pl
                                                  WHERE pl.ProjectId = d.ProjectId AND pl.PeriodKey > {from} AND pl.PeriodKey < {to} AND pl.State <> 0
                                                    AND NOT EXISTS (SELECT 1
-                                                                   FROM OPENJSON({noneJson}) WITH (p int '$.p', t int '$.t', k int '$.k') nl
+                                                                   FROM @none nl
                                                                    WHERE nl.p = d.ProjectId AND nl.k = pl.PeriodKey
-                                                                     AND (nl.t = d.TemplateId OR (nl.t IS NULL AND d.TemplateId IS NULL))))
+                                                                     AND nl.t = ISNULL(d.TemplateId, -1)))
                                 THEN 1 ELSE 0 END AS IsNone,
                            COUNT(p.PeriodKey) AS Cells,
                            COALESCE(SUM(CASE WHEN p.PeriodKey IS NOT NULL AND COALESCE(a.Status, 0) = 0 THEN 1 ELSE 0 END), 0) AS Draft,
@@ -381,7 +415,7 @@ public sealed class DocumentListSummaryStore(
                                           AND NOT EXISTS (SELECT 1
                                                           FROM doc.DocumentSheet si
                                                           JOIN cfg.SheetDef sdi ON sdi.Id = si.SheetDefId
-                                                          JOIN OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') hi
+                                                          JOIN @participantHidden hi
                                                             ON hi.d = d.Id AND hi.c = sdi.Code COLLATE DATABASE_DEFAULT
                                                           WHERE si.DocumentId = d.Id AND si.IsIncluded = 1)))
                                 THEN 1 ELSE 0 END AS HasIssues
@@ -390,21 +424,21 @@ public sealed class DocumentListSummaryStore(
                       ON s.DocumentId = d.Id AND s.IsIncluded = 1
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sd
-                                     JOIN OPENJSON({hiddenJson}) WITH (p int '$.p', c nvarchar(200) '$.c') h
+                                     JOIN @hidden h
                                        ON h.p = d.ProjectId AND h.c = sd.Code COLLATE DATABASE_DEFAULT
                                      WHERE sd.Id = s.SheetDefId)
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sdp
-                                     JOIN OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') hp
+                                     JOIN @participantHidden hp
                                        ON hp.d = d.Id AND hp.c = sdp.Code COLLATE DATABASE_DEFAULT
                                      WHERE sdp.Id = s.SheetDefId)
                     LEFT JOIN doc.Period p
                       ON s.SheetDefId IS NOT NULL AND p.ProjectId = d.ProjectId
                      AND p.PeriodKey > {from} AND p.PeriodKey < {to} AND p.State <> 0
                      AND NOT EXISTS (SELECT 1   -- B147: період без погодження клітинок не дає
-                                     FROM OPENJSON({noneJson}) WITH (p int '$.p', t int '$.t', k int '$.k') nk
+                                     FROM @none nk
                                      WHERE nk.p = d.ProjectId AND nk.k = p.PeriodKey
-                                       AND (nk.t = d.TemplateId OR (nk.t IS NULL AND d.TemplateId IS NULL)))
+                                       AND nk.t = ISNULL(d.TemplateId, -1))
                     LEFT JOIN wf.ApprovalState a
                       ON a.DocumentId = s.DocumentId AND a.SheetDefId = s.SheetDefId AND a.PeriodKey = p.PeriodKey
                      AND a.PeriodKey > {from} AND a.PeriodKey < {to}
@@ -423,8 +457,9 @@ public sealed class DocumentListSummaryStore(
                     GROUP BY d.Id, d.ProjectId, d.TemplateId, d.CreatedByUserId
                 ) x
                 """)
-            .SingleAsync(ct)
-            .ConfigureAwait(false);
+            .ToListAsync(ct)
+            .ConfigureAwait(false))
+            .Single();
 
         var (staleCount, staleMine) = await StaleCountsAsync(
             projectId, periodKey: null, year, allowed?.ToArray(), restrictions, currentUserId, ct).ConfigureAwait(false);
