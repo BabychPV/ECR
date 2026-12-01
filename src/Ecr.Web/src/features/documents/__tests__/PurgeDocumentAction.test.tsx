@@ -166,7 +166,7 @@ describe('PurgeDocumentAction: Delete document with data (✎ 29.11)', () => {
     async () => {
       const state = respond({
         blocker: 'err.ECR-DOC-0409.purgeHasDependants',
-        dependants: [{ documentId: 501, businessKey: 'LAND-2026', projectCode: 'LANDUI2026', reason: 'SourceBinding:HSE400:2026' }],
+        dependants: [{ documentId: 501, businessKey: 'LAND-2026', projectCode: 'LANDUI2026', reason: 'Source:HSE400:2026' }],
       });
       show(true);
       const dialog = await openDialog();

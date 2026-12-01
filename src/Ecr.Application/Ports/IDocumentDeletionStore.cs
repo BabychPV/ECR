@@ -53,8 +53,8 @@ public interface IDocumentDeletionStore
     public Task<int> DeleteAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ PSS-15 (огляд L-new-1, D-562): якщо документ — ДЖЕРЕЛО зв'язки B179 (<c>cfg.DocumentSourceBinding</c>, читання з
-    /// документа ввімкнене), торкається документів-споживачів (<c>doc.Document.ModifiedAt</c>): після видалення джерела
+    /// ✎ PSS-15 (огляд L-new-1, D-562): якщо документ — ДЖЕРЕЛО прямого посилання (✎ P4: шаблон-джерело <c>DOCVALUE</c>; зв'язку
+    /// <c>cfg.DocumentSourceBinding</c> знято), торкається документів-споживачів (<c>doc.Document.ModifiedAt</c>): після видалення джерела
     /// нічний перерахунок інакше не бачить зміни входу споживача (документа-джерела вже немає, щоб у ньому шукати зміни).
     /// </summary>
     /// <param name="documentId">Документ, що видаляється (кличеться ДО <see cref="DeleteAsync"/>: шаблон — за екземплярами).</param>

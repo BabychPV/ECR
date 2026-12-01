@@ -43151,7 +43151,7 @@ export interface components {
              */
             submissionSnapshots: number;
         };
-        /** @description Документ ІНШОГО проєкту, що читає дані цього (B80: зв'язка документа-джерела). */
+        /** @description Документ ІНШОГО проєкту, що читає дані цього (B80/P4: джерело прямого посилання). */
         ProjectPurgeDependant: {
             /** @description Його ключ. */
             businessKey: string;
@@ -43162,7 +43162,7 @@ export interface components {
             documentId: number;
             /** @description Його проєкт. */
             projectCode: string;
-            /** @description Чим залежить: `SourceBinding:&lt;код зв'язки&gt;:&lt;рік&gt;` або `SourceEventMap`. */
+            /** @description Чим залежить: `Source:&lt;код шаблону-джерела&gt;:&lt;рік&gt;` або `SourceEventMap`. */
             reason: string;
         };
         /** @description Документ, що буде видалений. */

@@ -6,7 +6,7 @@ namespace Ecr.Application.Ports;
 /// <summary>
 /// B179 L1: граф залежностей документів рівня шаблонів — з того, що вже пише публікація
 /// (<c>cfg.FormulaDependency</c> вид 2 + AST-запасний шлях, <c>cfg.RegistryUse</c> види 1/2,
-/// <c>cfg.CalculationBinding</c>, <c>cfg.DocumentSourceBinding</c>); жодного ручного переліку споживачів.
+/// <c>cfg.CalculationBinding</c>; ✎ P4: зв'язку <c>cfg.DocumentSourceBinding</c> знято); жодного ручного переліку споживачів.
 /// </summary>
 /// <remarks>
 /// Кешується в спільному <c>IMemoryCache</c> під ключем ревізії вхідних даних (прийом D-16 кешу метаданих): публікація
