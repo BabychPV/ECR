@@ -673,65 +673,37 @@ public sealed class SourceImpactApiTests(SqlServerFixture sql) : IAsyncLifetime
     }
 
     /// <summary>
-    /// D-554/D-558: зв'язка без затверджених залежних політику НЕ підвищує. A (<c>Warn</c>): період Land частково затверджений
-    /// (один аркуш із двох); B (<c>Block</c>): залежний документ узагалі не затверджений. Політика — <c>Warn</c>: вимагає
-    /// підтвердження, але не відмовляє.
+    /// D-554/D-558 → direct-ref P4: політика — одна на шаблон-джерело (двох зв'язок із різними політиками більше не буває).
+    /// Два споживачі: A частково затверджений (один аркуш із двох), B незатверджений — політика джерела діє на дію цілком.
     /// </summary>
     /// <remarks>
-    /// Мутація: у <c>SourceImpactAssessor</c> <c>found.Exists(c =&gt; c.HasApprovedSheets)</c> → <c>found.Exists(c =&gt; c.Approved)</c> —
-    /// частково затверджена A «без затверджених», обидві зв'язки без затверджених → найсуворіша серед діючих = <c>Block</c>, blocked=true, червоний.
+    /// Мутація: у <c>SourceImpactAssessor</c> <c>policies.Max(p =&gt; p.Policy)</c> → <c>DocumentSourcePolicy.None</c> — червоний.
     /// </remarks>
-    [Fact]
+    [Theory]
+    [InlineData(DocumentSourcePolicy.Warn, false)]
+    [InlineData(DocumentSourcePolicy.Block, true)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-558")]
-    public async Task Строга_зв_язка_без_затверджених_залежних_не_підвищує_політику_слабшої_із_затвердженими()
+    public async Task Частково_затверджений_і_незатверджений_споживачі_політика_джерела_одна(DocumentSourcePolicy policy, bool blocked)
     {
-        var s = await ArrangeAsync(DocumentSourcePolicy.Warn, sourceApproved: true, landApproved: true).ConfigureAwait(true);
+        var s = await ArrangeAsync(policy, sourceApproved: true, landApproved: true).ConfigureAwait(true);
         await AddLandSheetAsync(s, visible: true, deleted: false, included: true).ConfigureAwait(true);
-        await AddSecondBindingAsync(s, DocumentSourcePolicy.Block, landApproved: false).ConfigureAwait(true);
+        await AddSecondConsumerAsync(s, landApproved: false).ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.User).ConfigureAwait(true);
         var impact = await ImpactAsync(app, client, s, "reopen").ConfigureAwait(true);
         Assert.Equal(2, impact.GetProperty("consumers").GetArrayLength());
-        Assert.Equal("Warn", impact.GetProperty("policy").GetString());
+        Assert.Equal(policy.ToString(), impact.GetProperty("policy").GetString());
         Assert.True(impact.GetProperty("required").GetBoolean());
-        Assert.False(impact.GetProperty("blocked").GetBoolean());
+        Assert.Equal(blocked, impact.GetProperty("blocked").GetBoolean());
         Assert.Equal(1, impact.GetProperty("approvedCount").GetInt32());
     }
 
     /// <summary>
-    /// D-554/D-558: A (<c>Block</c>) має період із ОДНИМ затвердженим аркушем із двох, B (<c>Warn</c>) — незатверджений
-    /// залежний: найсуворіша серед зв'язок із затвердженими — <c>Block</c>; дію відхилено.
+    /// Другий Land-споживач того самого документа-джерела (відкритий період, стан подано, за потреби затверджено).
     /// </summary>
-    /// <remarks>
-    /// Мутація: у <c>SourceImpactAssessor</c> <c>policies.Where(p =&gt; p.HasApproved).Max(p =&gt; p.Policy)</c> → <c>policies.Min(p =&gt; p.Policy)</c> —
-    /// Warn замість Block, червоний. Мутацію <c>HasApprovedSheets</c> → <c>Approved</c> цей
-    /// сценарій НЕ вбиває (результат той самий — Block); її вбиває попередній тест.
-    /// </remarks>
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Decision", "D-558")]
-    public async Task Частково_затверджена_Block_зв_язка_перемагає_Warn_без_затверджених()
-    {
-        var s = await ArrangeAsync(DocumentSourcePolicy.Block, sourceApproved: true, landApproved: true).ConfigureAwait(true);
-        await AddLandSheetAsync(s, visible: true, deleted: false, included: true).ConfigureAwait(true);
-        await AddSecondBindingAsync(s, DocumentSourcePolicy.Warn, landApproved: false).ConfigureAwait(true);
-
-        using var app = new EcrApiFactory(sql);
-        using var client = await SignedInAsync(app, s.User).ConfigureAwait(true);
-        var impact = await ImpactAsync(app, client, s, "reopen").ConfigureAwait(true);
-        Assert.Equal(2, impact.GetProperty("consumers").GetArrayLength());
-        Assert.Equal("Block", impact.GetProperty("policy").GetString());
-        Assert.True(impact.GetProperty("required").GetBoolean());
-        Assert.True(impact.GetProperty("blocked").GetBoolean());
-    }
-
-    /// <summary>
-    /// Друга зв'язка від ТОГО САМОГО документа-джерела: свій довідник, свій Land-споживач (відкритий період, стан подано, за
-    /// потреби затверджено). Таблиці зв'язки ті самі (потік шаблону-джерела), тож обидві зв'язки діють на аркуш джерела.
-    /// </summary>
-    private async Task AddSecondBindingAsync(Scenario s, DocumentSourcePolicy policy, bool landApproved)
+    private async Task AddSecondConsumerAsync(Scenario s, bool landApproved)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var land = await builder.BuildAsync(periodKey: March).ConfigureAwait(false);
@@ -739,9 +711,6 @@ public sealed class SourceImpactApiTests(SqlServerFixture sql) : IAsyncLifetime
         {
             var code = await db.Templates.Where(x => x.Id == s.World.Source.TemplateId).Select(x => x.Code).SingleAsync().ConfigureAwait(false);
             await DependencyGraphTestKit.MakeConsumerAsync(db, land, code).ConfigureAwait(false);
-            await db.Templates.Where(x => x.Id == s.World.Source.TemplateId)
-                .ExecuteUpdateAsync(x => x.SetProperty(y => y.SourcePolicy, policy).SetProperty(y => y.SourceState, DocumentSourceState.ApprovedOnly))
-                .ConfigureAwait(false);
             await DependencyGraphTestKit.MoveDocumentAsync(db, land.DocumentId, s.World.Source.ProjectId).ConfigureAwait(false);
             land = land with { ProjectId = s.World.Source.ProjectId };
         }
