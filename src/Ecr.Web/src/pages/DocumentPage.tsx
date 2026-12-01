@@ -3,6 +3,8 @@ import { isPeriodOutsideProject, nearestPeriod } from '@/features/documents/peri
 import { formatPeriodKey } from '@/shared/format';
 import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
+import { validationToastOf, type IssuesOutsideRules } from '@/features/documents/validationToast';
+import { requestIssuesTab } from '@/features/documents/notices/useOpenStatus';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -418,6 +420,11 @@ export function DocumentPage(): JSX.Element {
   const [headerOpenRequest, setHeaderOpenRequest] = useState(0);
 
   const queryClient = useQueryClient();
+  // ✎ b26: пункти Issues поза правилами (розрахунок, обов'язкові, джерело) — публікує інспектор; тост «Validate» їх звіряє.
+  const issuesOutsideRulesRef = useRef<IssuesOutsideRules>({ errors: 0, warnings: 0 });
+  const onIssuesOutsideRules = useCallback((outside: IssuesOutsideRules): void => {
+    issuesOutsideRulesRef.current = outside;
+  }, []);
   const validate = useMutation({
     // ⛔ N3-01: адреса (`scope`, `documentId`, `periodKey`) - ЗМІННА мутації, знята в мить кліку. Кнопка спершу чекає
     // збереження набраного (до 3 с); період із замикання виконувався б уже ІНШИЙ, якщо за цей час його змінили.
@@ -444,16 +451,28 @@ export function DocumentPage(): JSX.Element {
       }
 
       const errors = result.messages.filter((message) => message.severity === 'Error');
+      const warnings = result.messages.filter((message) => message.severity !== 'Error');
 
       // ⚠ Тост ЛИШАЄТЬСЯ, але тепер він лише повідомляє, що перевірка
       // завершилася: сам перелік — на екрані, під заголовком. Число без
       // переліку не веде до жодної дії (`ФВ-14.24`).
+      // ✎ b26 validate-vs-issues: тост узгоджений з Issues — зелений лише коли в Issues немає ні розрахункових проблем,
+      // ні обов'язкових комірок; інакше називає їх число й веде в Issues.
+      const toast = validationToastOf(errors.length, warnings.length, issuesOutsideRulesRef.current);
       notifications.show({
-        color: errors.length === 0 ? 'green' : 'statusError',
-        message:
-          errors.length === 0
-            ? t('document.validationClean')
-            : t('document.validationErrors', { count: errors.length }),
+        color: toast.color,
+        message: toast.offerIssues ? (
+          <Group gap="xs" wrap="wrap">
+            <Text size="sm" component="span">
+              {t(toast.key, { count: toast.count, issues: toast.issues })}
+            </Text>
+            <Button variant="subtle" size="compact-sm" onClick={requestIssuesTab}>
+              {t('document.notices.showIssues')}
+            </Button>
+          </Group>
+        ) : (
+          t(toast.key)
+        ),
       });
     },
     onError: showApiError,
@@ -1410,6 +1429,7 @@ export function DocumentPage(): JSX.Element {
           userId={session.data?.userId}
           onValidate={() => void validateAction.run(() => validate.mutateAsync({ scope, documentId, periodKey }), { readOnly: true })}
           onRevalidate={revalidateSilently}
+          onIssuesOutsideRules={onIssuesOutsideRules}
           extraTriggers={
             <Suspense fallback={null}>
               <TableChatButton documentId={documentId} />

@@ -39,6 +39,7 @@ import { provenanceFrom, provenanceLines } from './cellProvenance';
 import { NoticeList, useNoticeCount } from '../notices/NoticeLine';
 import { useStatusRequests, type InspectorRequest } from '../notices/useOpenStatus';
 import type { MonthUnmatchedRows } from '../useUnmatchedRows';
+import { issuesOutsideRules, type IssuesOutsideRules } from '../validationToast';
 import { issueTotals, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
 import { IssuesPanel, PermitSplitRule, triggerLabel } from '../issues/IssuesPanel';
 import { useDocumentIssues } from '../issues/useDocumentIssues';
@@ -156,6 +157,11 @@ export interface DocumentInspectorProps {
   readonly onValidate?: (() => void) | undefined;
   /** ✎ D-584: тиха перевірка після збереження (без тосту); не задано — вимкнено. */
   readonly onRevalidate?: (() => Promise<void>) | undefined;
+  /**
+   * ✎ b26: лічильник пунктів Issues, яких немає у відповіді перевірки (розрахунок, обов'язкові, джерело), — для тосту
+   * «Validate», щоб він не суперечив бейджу.
+   */
+  readonly onIssuesOutsideRules?: ((outside: IssuesOutsideRules) => void) | undefined;
   /** Технічні деталі розрахунку (право `Calculation.View`). */
   readonly canViewCalculation?: boolean;
   readonly userId?: number | undefined;
@@ -183,6 +189,7 @@ export function DocumentInspector({
   onOpenSource,
   onValidate,
   onRevalidate,
+  onIssuesOutsideRules,
   canViewCalculation = false,
   userId,
 }: DocumentInspectorProps): JSX.Element {
@@ -201,6 +208,10 @@ export function DocumentInspector({
   const issues = useDocumentIssues({ documentId, periodKey, yearLayout, tables, messages, calc: calcIssues, activeCopyId });
   const totals = useMemo(() => issueTotals(issues, activeSheetKey), [issues, activeSheetKey]);
   useSilentRevalidation(documentId, onRevalidate ?? null);
+  const outsideRules = useMemo(() => issuesOutsideRules(issues), [issues]);
+  useEffect(() => {
+    onIssuesOutsideRules?.(outsideRules);
+  }, [outsideRules, onIssuesOutsideRules]);
 
   // Закриті місяці ЦЬОГО періоду (публікують сітки) — довідка під переліком, не проблема.
   const allAttention = useTableAttention();
