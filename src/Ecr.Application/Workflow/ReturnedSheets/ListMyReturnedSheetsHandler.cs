@@ -97,7 +97,9 @@ public sealed class ListMyReturnedSheetsHandler(
         var projects = allProjects.Values
             // ✎ P-1129-ACCESS (3a, AC-12): у проєкті режиму власника без ViewAll — проєкт власних документів (рядок власника
             // перевіряє `owner` нижче; подавач-не-власник без надання там не пише — `RolesWriteSheet` з власником).
-            .Where(p => (profile.SeesDocumentsOf(p.ProjectId) || profile.SeesOnlyOwnDocumentsIn(p.ProjectId))
+            .Where(p => (profile.SeesDocumentsOf(p.ProjectId) || profile.SeesOnlyOwnDocumentsIn(p.ProjectId)
+                         || profile.HasDocumentRoleScopeIn(p.ProjectId)) // P-1201-LIMITS: рядок — за `RolesWriteSheet` в області
+                       
                         && !profile.DeniesProject(p.ProjectId))
             .ToDictionary(p => p.ProjectId);
         if (projects.Count == 0 && participations.Count == 0)

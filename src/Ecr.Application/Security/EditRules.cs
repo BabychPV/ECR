@@ -178,6 +178,12 @@ public readonly record struct CellAccessContext(
     /// власника такий суперкористувач аркуш не затверджує й не повертає. Legacy не читає.
     /// </summary>
     public bool WorksOnSheetAsParticipant { get; init; }
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS: місяць МІСЯЧНОЇ колонки рішення (1..12); <c>null</c> — колонка не місячна або рішення не про колонку.
+    /// Читає лише область звужених ролей заступника й супервізора (<see cref="NarrowedAccess.AppliesToColumn"/>).
+    /// </summary>
+    public byte? ColumnMonth { get; init; }
 }
 
 /// <summary>
@@ -688,7 +694,7 @@ public static class EditRules
         }
 
         var isOwner = context.DocumentOwnerUserId is { } owner && owner == profile.UserId;
-        if (!isOwner && !profile.ApprovesAnyIn(context.ProjectId))
+        if (!isOwner && !profile.ApprovesAt(context.ProjectId, context.SheetCode, context.Period))
         {
             return false;
         }
@@ -698,7 +704,7 @@ public static class EditRules
         // ✎ P-1201-DEPUTY (AC-3): заступник погоджує й дані, які вніс чи подав сам, — як власник, замість якого діє.
         if (!isOwner
             && context.WorksOnSheetAsParticipant
-            && !profile.ActsAsDeputyIn(context.ProjectId)
+            && !profile.ActsAsDeputyAt(context.ProjectId, context.SheetCode, context.Period)
             && !profile.Bypasses(AdminBypassKind.OwnWork, context.ProjectId, context.SheetDefId, context.Period))
         {
             return false;
@@ -801,9 +807,10 @@ public static class EditRules
     /// <param name="period">Період; <c>null</c> — рішення не про період.</param>
     /// <param name="participation">Рівень надань учасника в області рішення.</param>
     /// <param name="documentOwnerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — закрито).</param>
+    /// <param name="columnMonth">Місяць місячної колонки (<see cref="CellAccessContext.ColumnMonth"/>); <c>null</c> — не місячна.</param>
     public static bool CanReadIn(
         AccessProfile profile, int projectId, int sheetDefId, string? sheetCode, int tableDefId, int columnDefId,
-        PeriodKey? period, GrantLevel participation, int? documentOwnerUserId)
+        PeriodKey? period, GrantLevel participation, int? documentOwnerUserId, byte? columnMonth = null)
         => Effective(profile, default(CellAccessContext) with
         {
             ProjectId = projectId,
@@ -814,6 +821,7 @@ public static class EditRules
             Period = period,
             ParticipationLevel = participation,
             DocumentOwnerUserId = documentOwnerUserId,
+            ColumnMonth = columnMonth,
         }) >= GrantLevel.Read;
 
     /// <summary>
@@ -916,6 +924,23 @@ public static class EditRules
         // `Document.ViewAll`; інакше (зокрема власник невідомий) — рівно рівень надання учасника, як у документа без
         // ролі на проєкт. Заборони вище вже відпрацювали й перемагають і власника, і надання.
         var ownerScoped = profile.IsOwnerScoped(context.ProjectId);
+
+        // ✎ P-1201-LIMITS: звужена роль заступника чи супервізора лише ДОДАЄ свій рівень у своїй області (максимум) — як надання
+        // учасника: власного доступу людини не знімає й власних її грантів у чужих документах не вмикає (AC-2).
+        if (ownerScoped)
+        {
+            var added = profile.DocumentRoleLevelAt(
+                context.ProjectId, context.SheetCode, context.Period, context.ColumnMonth, context.OwnRightsOnly,
+                [
+                    $"{ResourceKind.Column}:{context.ColumnDefId}", $"{ResourceKind.Table}:{context.TableDefId}",
+                    $"{ResourceKind.Sheet}:{context.SheetDefId}",
+                ]);
+            if (added > context.ParticipationLevel)
+            {
+                context = context with { ParticipationLevel = added };
+            }
+        }
+
         if (ownerScoped && !profile.RoleGrantsApplyIn(context.ProjectId, context.DocumentOwnerUserId))
         {
             return context.ParticipationLevel;

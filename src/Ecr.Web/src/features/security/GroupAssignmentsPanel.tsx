@@ -30,7 +30,7 @@ import {
   ScopeNarrowedWarning,
   ScopeSummary,
   scopeToDto,
-  roleIsWholeProjectOnly,
+  isDocumentRole,
   scopeValid,
   useGrantableProjects,
   useProjectSheets,
@@ -258,7 +258,7 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
           projects={projects}
           sheets={sheets}
           hint={t('groupRoles.scopeChangeHint')}
-          wholeProjectOnly={roleIsWholeProjectOnly(roles.find((r) => String(r.id) === roleId))}
+          documentRole={isDocumentRole(roles.find((r) => String(r.id) === roleId))}
         />
         <Button
           disabled={

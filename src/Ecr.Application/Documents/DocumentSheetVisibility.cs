@@ -79,7 +79,7 @@ public static class DocumentSheetVisibility
         // обмежує — додатковий грант чи звуження нижче проєкту нічого не ховає, тож «обмеження ролі» для нього немає.
         => !profile.AdministersAll
            && (AnyBelowProject(profile.Denies) || AnyBelowProject(profile.Grants.Keys)
-               || profile.Scoped.Values.Any(s => s.Narrowed.Count > 0
+               || profile.Scoped.Values.Any(s => s.Narrowed.Any(l => !l.OnlyAddsDocumentRole)
                                                 || AnyBelowProject(s.Denies) || AnyBelowProject(s.Grants.Keys)));
 
     /// <summary>
@@ -340,7 +340,17 @@ public static class DocumentSheetVisibility
         var period = periodKey is { } value ? new PeriodKey(value) : default;
         return sample
             .Where(s => byDocument.ContainsKey(s.Value))
-            .ToDictionary(s => s.Key, s => period.IsValid ? byDocument[s.Value].InPeriod(period) : byDocument[s.Value]);
+            .ToDictionary(
+                s => s.Key,
+                s =>
+                {
+                    // ✎ P-1201-LIMITS: у проєкті, де чужі документи відкриває лише звужена роль, зразком може бути ВЛАСНИЙ документ
+                    // читача, а він видно ширше. Межі фільтра — чужого документа (закрито); рядки власних рахує `ApplyAsync`.
+                    var scope = SeenWithinScopeOnly(profile, s.Key.ProjectId)
+                        ? byDocument[s.Value].ForOtherOwner()
+                        : byDocument[s.Value];
+                    return period.IsValid ? scope.InPeriod(period) : scope;
+                });
     }
 
     /// <summary>
@@ -520,7 +530,7 @@ public static class DocumentSheetVisibility
         // документ) — тоді вони однакові для всіх документів зрізу. Документ, де гранти не діють, — власні межі
         // (ключ — документ), без кешу зрізу: межі чужого документа не дістаються іншому, і навпаки.
         var perDocument = documents
-            .Where(d => !profile.RoleGrantsApplyIn(d.ProjectId, d.OwnerUserId))
+            .Where(d => !profile.RoleGrantsApplyIn(d.ProjectId, d.OwnerUserId) || SeenWithinScopeOnly(profile, d.ProjectId))
             .Select(d => d.Id)
             .ToHashSet();
         IReadOnlyDictionary<long, DocumentReadScope> ownScopes = perDocument.Count == 0
@@ -550,6 +560,10 @@ public static class DocumentSheetVisibility
                 .Select(d => For(d, perDocument.Contains(d.Id) ? ownScopes[d.Id] : scopes[SliceOf(d)], profile.UserId)),
         ];
     }
+
+    /// <summary>Чужі документи проєкту читачеві відкриває лише звужена роль заступника чи супервізора (P-1201-LIMITS).</summary>
+    private static bool SeenWithinScopeOnly(AccessProfile profile, int projectId)
+        => !profile.SeesDocumentsOf(projectId) && profile.HasDocumentRoleScopeIn(projectId);
 
     private static DocumentSlice SliceOf(DocumentSummary document) => new(document.ProjectId, document.TemplateId);
 }

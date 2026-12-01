@@ -114,7 +114,8 @@ public static class ProjectVisibility
             return true;
         }
 
-        return IsKnownByRole(profile, projectId)
+        // ✎ P-1201-LIMITS: звужена роль заступника чи супервізора знає проєкт (календар, шкала версій, шаблони) — лише читання.
+        return IsKnownByRole(profile, projectId) || profile.HasDocumentRoleScopeIn(projectId)
             ? false
             : throw NotFound(projectId);
     }

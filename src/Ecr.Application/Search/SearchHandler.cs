@@ -61,7 +61,7 @@ public sealed class SearchHandler(ISearchStore store, IAccessDecisionService acc
             : [];
         var scope = new SearchScope(
             documentsSearchable
-                ? Documents.ListDocumentsHandler.ReadableProjects(profile, Documents.ListDocumentsHandler.Permission)
+                ? Documents.ListDocumentsHandler.ListedProjects(profile, Documents.ListDocumentsHandler.Permission)
                 : null,
             PermissionCheck.IsGranted(profile, Templates.ListTemplatesHandler.Permission),
             PermissionCheck.IsGranted(profile, Registries.ListRegistriesHandler.Permission),

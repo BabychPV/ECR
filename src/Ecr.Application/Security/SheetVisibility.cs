@@ -44,11 +44,12 @@ public static class SheetVisibility
         {
             if (scoped.Denies.Count > 0
                 || HasLowGrant(scoped.Grants)
-                || scoped.Narrowed.Any(l => l.SheetCodes is not null
-                                            || l.PeriodFrom is not null
-                                            || l.PeriodTo is not null
-                                            || l.Denies.Count > 0
-                                            || HasLowGrant(l.Grants)))
+                || scoped.Narrowed.Any(l => !l.OnlyAddsDocumentRole // P-1201-LIMITS: лише додає область, власного не звужує (AC-2)
+                                            && (l.SheetCodes is not null
+                                                || l.PeriodFrom is not null
+                                                || l.PeriodTo is not null
+                                                || l.Denies.Count > 0
+                                                || HasLowGrant(l.Grants))))
             {
                 return false;
             }

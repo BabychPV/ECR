@@ -238,7 +238,7 @@ public sealed class ListDocumentsHandler(
 
         // ⛔ ФВ-6.14: лише проєкти, де є і грант, і саме право перегляду — оператор з областю «A» бачить документи
         // лише A. Перевірка в проєкті — у ТОМУ САМОМУ методі, що й вхідна (сторож `ProjectPermissionCheckTests`).
-        var visibleProjects = ReadableProjects(profile, Permission);
+        var visibleProjects = ListedProjects(profile, Permission);
         (filter, var scopes, var participant, var bounded) =
             await ReaderBoundsAsync(profile, visibleProjects, projectId, periodKey, filter, ct)
             .ConfigureAwait(false);
@@ -435,7 +435,7 @@ public sealed class ListDocumentsHandler(
     {
         var profile = await ProfileAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         // ⛔ ФВ-6.14: вхід «хоч у якомусь проєкті» — і тут же перевірка в проєкті: лише проєкти з грантом і правом.
-        var visibleProjects = ReadableProjects(profile, Permission);
+        var visibleProjects = ListedProjects(profile, Permission);
         var (filter, _, _, _) = await ReaderBoundsAsync(profile, visibleProjects, projectId, periodKey, default, ct)
             .ConfigureAwait(false);
 
@@ -460,7 +460,7 @@ public sealed class ListDocumentsHandler(
         int? projectId, int? periodKey, CancellationToken ct)
     {
         var profile = await ProfileAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
-        var visibleProjects = ReadableProjects(profile, Permission);
+        var visibleProjects = ListedProjects(profile, Permission);
         var (filter, _, _, _) = await ReaderBoundsAsync(profile, visibleProjects, projectId, periodKey, default, ct)
             .ConfigureAwait(false);
 
@@ -730,6 +730,20 @@ public sealed class ListDocumentsHandler(
     }
 
     /// <summary>
+    /// ✎ P-1201-LIMITS: проєкти ПЕРЕЛІКУ документів — <see cref="ReadableProjects(AccessProfile, string)"/> і ті, чиї документи
+    /// відкриває звужена роль заступника чи супервізора. ⛔ Лише для переліку, зведення над ним і пошуку: там межі читача рахуються
+    /// на документ. Лічильники й довідки «де використано» охоплюють усі аркуші — для такої ролі вони закриті.
+    /// </summary>
+    /// <param name="profile">Профіль.</param>
+    /// <param name="permission">Проєктне право (напр. <c>Document.View</c>).</param>
+    internal static HashSet<int> ListedProjects(AccessProfile profile, string permission)
+    {
+        var ids = ReadableProjects(profile, permission);
+        ids.UnionWith(profile.ProjectsSeenWithinScope().Where(id => PermissionCheck.IsGrantedIn(profile, permission, id)));
+        return ids;
+    }
+
+    /// <summary>
     /// Проєкти, документи яких профіль БАЧИТЬ (<see cref="AccessProfile.SeesDocumentsOf"/>), без
     /// жодного проєктного права — для шляхів, де видимий документ без права дає <c>403</c> із причиною,
     /// а невидимий відсутній (B-08).
@@ -859,18 +873,22 @@ public sealed class GetDocumentHandler(
                 ? null
                 : !profile.IsSimulation && !document.ProjectIsReadOnly && !profile.DeniesProject(document.ProjectId)
                   && ((document.OwnerUserId == profile.UserId && profile.MayOwnDocumentsIn(document.ProjectId))
-                      || profile.ApprovesAnyIn(document.ProjectId)),
+                      || profile.ApprovesSomewhereIn(document.ProjectId, CardPeriod(periodKey))),
             CanDelete = !document.ProjectIsReadOnly
                 && MayDelete(profile, document.ProjectId, document.OwnerUserId),
             AdministersAll = !profile.IsSimulation && profile.AdministersAll,
 
             // ✎ P-1201-DEPUTY: заповнює й подає замість власника.
-            ActsAsDeputy = !profile.IsSimulation && !document.ProjectIsReadOnly && profile.ActsAsDeputyIn(document.ProjectId),
+            // ✎ P-1201-LIMITS: звужений заступник — у періоді картки; у ВЛАСНОМУ документі діє власний доступ (AC-2).
+            ActsAsDeputy = !profile.IsSimulation && !document.ProjectIsReadOnly
+                && (profile.ActsAsDeputyIn(document.ProjectId)
+                    || (document.OwnerUserId != profile.UserId
+                        && profile.ActsAsDeputySomewhereIn(document.ProjectId, CardPeriod(periodKey)))),
             CanReopenSheets = !profile.IsOwnerScoped(document.ProjectId)
                 ? null
                 : !profile.IsSimulation && !document.ProjectIsReadOnly && !profile.DeniesProject(document.ProjectId)
                   && ((document.OwnerUserId == profile.UserId && profile.MayOwnDocumentsIn(document.ProjectId))
-                      || (profile.ApprovesAnyIn(document.ProjectId)
+                      || (profile.ApprovesSomewhereIn(document.ProjectId, CardPeriod(periodKey))
                           && PermissionCheck.IsGrantedIn(profile, "Document.Reopen", document.ProjectId))),
         };
 
@@ -953,5 +971,8 @@ public sealed class GetDocumentHandler(
             ? (profile.SeesDocumentsOf(projectId) ? "Role" : "Participant")
             : ownerUserId == profile.UserId && profile.MayOwnDocumentsIn(projectId)
                 ? "Owner"
-                : profile.SeesDocumentsOf(projectId) ? "ViewAll" : "Participant";
+                : profile.SeesDocumentsOf(projectId) || profile.HasDocumentRoleScopeIn(projectId) ? "ViewAll" : "Participant";
+
+    /// <summary>Період картки для ознак звуженої ролі; без періоду — ключ 0: роль, звужена періодами, ознак не дає (закрито).</summary>
+    private static Ecr.Domain.ValueObjects.PeriodKey CardPeriod(int? periodKey) => new(periodKey ?? 0);
 }
