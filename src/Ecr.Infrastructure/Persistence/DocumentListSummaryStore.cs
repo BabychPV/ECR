@@ -40,9 +40,7 @@ public sealed class DocumentListSummaryStore(
         // ⛔ Схований від читача аркуш не вносить стан (LEFT JOIN нижче його не бачить), а документ
         // проєкту зі звуженням не потрапляє у «З зауваженнями»: збережений підсумок перевірки —
         // по ВСЬОМУ документу, тож рахувати по ньому значить розкрити помилки схованого.
-        var hiddenJson = JsonSerializer.Serialize(
-            (restrictions?.HiddenSheets ?? []).Select(h => new { p = h.ProjectId, c = h.SheetCode }));
-        var narrowedJson = JsonSerializer.Serialize(restrictions?.NarrowedProjects ?? []);
+        var (hiddenJson, narrowedJson) = RestrictionsJson(restrictions);
 
         // Фільтр за проєктом і межа грантів зводяться в ОДИН перелік: сирий
         // запит не вміє «параметр або NULL» без явного типу параметра.
@@ -85,11 +83,11 @@ public sealed class DocumentListSummaryStore(
                 -- b25: сховане — у табличні змінні з ключем: OPENJSON у корельованій перевірці розбирався на КОЖЕН рядок складу
                 -- (виконавець із 200 документами — 11 с на смугу).
                 SET NOCOUNT ON;
-                DECLARE @hidden TABLE (p int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (p, c));
-                INSERT INTO @hidden (p, c)
-                SELECT DISTINCT h.p, h.c COLLATE DATABASE_DEFAULT
-                FROM OPENJSON({hiddenJson}) WITH (p int '$.p', c nvarchar(200) '$.c') h
-                WHERE h.p IS NOT NULL AND h.c IS NOT NULL;
+                DECLARE @hidden TABLE (p int NOT NULL, t int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (p, t, c));   -- t = -1: документ без шаблону
+                INSERT INTO @hidden (p, t, c)
+                SELECT DISTINCT h.p, h.t, h.c COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({hiddenJson}) WITH (p int '$.p', t int '$.t', c nvarchar(200) '$.c') h
+                WHERE h.p IS NOT NULL AND h.t IS NOT NULL AND h.c IS NOT NULL;
                 DECLARE @participantHidden TABLE (d bigint NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, c));
                 INSERT INTO @participantHidden (d, c)
                 SELECT DISTINCT h.d, h.c COLLATE DATABASE_DEFAULT
@@ -117,7 +115,7 @@ public sealed class DocumentListSummaryStore(
                             FROM wf.ValidationResult v
                             WHERE v.DocumentId = d.Id AND v.PeriodKey = {periodKey}
                               AND ((d.Id NOT IN (SELECT CAST(pd2.value AS bigint) FROM OPENJSON({participantDocsJson}) pd2)
-                                    AND d.ProjectId NOT IN (SELECT CAST(n.value AS int) FROM OPENJSON({narrowedJson}) n)
+                                    AND NOT EXISTS (SELECT 1 FROM OPENJSON({narrowedJson}) WITH (p int '$.p', t int '$.t') n WHERE n.p = d.ProjectId AND n.t = ISNULL(d.TemplateId, -1))
                                     AND ({restrict} = 0
                                          OR d.ProjectId IN (SELECT CAST(j2.value AS int) FROM OPENJSON({projectsJson}) j2)
                                          OR (d.CreatedByUserId = {ownedReader}
@@ -139,7 +137,7 @@ public sealed class DocumentListSummaryStore(
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sd
                                      JOIN @hidden h
-                                       ON h.p = d.ProjectId AND h.c = sd.Code COLLATE DATABASE_DEFAULT
+                                       ON h.p = d.ProjectId AND h.t = ISNULL(d.TemplateId, -1) AND h.c = sd.Code COLLATE DATABASE_DEFAULT
                                      WHERE sd.Id = s.SheetDefId)
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sdp
@@ -156,7 +154,7 @@ public sealed class DocumentListSummaryStore(
                        OR (d.Id IN (SELECT CAST(pd.value AS bigint) FROM OPENJSON({participantDocsJson}) pd)
                            AND ({participantProject} = 0 OR d.ProjectId = {participantProject})
                            AND d.ProjectId NOT IN (SELECT CAST(dn.value AS int) FROM OPENJSON({participantDeniedJson}) dn))
-                    GROUP BY d.Id, d.ProjectId, d.CreatedByUserId, nk.p
+                    GROUP BY d.Id, d.ProjectId, d.TemplateId, d.CreatedByUserId, nk.p
                 ) x
                 """)
             .ToListAsync(ct)
@@ -205,11 +203,12 @@ public sealed class DocumentListSummaryStore(
             }
         }
 
-        var narrowed = restrictions?.NarrowedProjects.ToArray() ?? [];
+        // Зрізи «проєкт × шаблон» зі звуженням (той самий ключ, що в переліку — `DocumentStore.SliceKey`).
+        var narrowed = restrictions?.NarrowedSlices.Select(s => DocumentStore.SliceKey(s.ProjectId, s.TemplateId)).ToArray() ?? [];
 
         var visible = db.Documents
             .AsNoTracking()
-            .Where(d => (scope == null || scope.Contains(d.ProjectId)) && !narrowed.Contains(d.ProjectId));
+            .Where(d => scope == null || scope.Contains(d.ProjectId));
 
         // ✎ P-1129-ACCESS (3a): власні документи читача в проєктах режиму власника — до «повних» проєктів (Legacy — без змін).
         var ownedProjects = restrictions?.OwnedProjects?.ToArray() ?? [];
@@ -218,9 +217,8 @@ public sealed class DocumentListSummaryStore(
         {
             visible = db.Documents
                 .AsNoTracking()
-                .Where(d => (scope == null || scope.Contains(d.ProjectId)
-                             || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == ownedReader))
-                            && !narrowed.Contains(d.ProjectId));
+                .Where(d => scope == null || scope.Contains(d.ProjectId)
+                            || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == ownedReader));
         }
 
         // ✎ D-446: документи-надання, видимі учасникові ЦІЛКОМ, — додатково (поза забороненими проєктами, у межах фільтра
@@ -231,11 +229,15 @@ public sealed class DocumentListSummaryStore(
             var denied = restrictions!.Participants!.DeniedProjectIds.ToArray();
             visible = db.Documents
                 .AsNoTracking()
-                .Where(d => ((scope == null || scope.Contains(d.ProjectId))
-                             || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == ownedReader)
-                             || (whole.Contains(d.Id) && !denied.Contains(d.ProjectId)
-                                 && (projectId == null || d.ProjectId == projectId)))
-                            && !narrowed.Contains(d.ProjectId));
+                .Where(d => (scope == null || scope.Contains(d.ProjectId))
+                            || (ownedProjects.Contains(d.ProjectId) && d.CreatedByUserId == ownedReader)
+                            || (whole.Contains(d.Id) && !denied.Contains(d.ProjectId)
+                                && (projectId == null || d.ProjectId == projectId)));
+        }
+
+        if (narrowed.Length > 0)
+        {
+            visible = visible.Where(d => !narrowed.Contains((long)d.ProjectId * DocumentStore.SliceFactor + (d.TemplateId ?? 0)));
         }
 
         if (periodKey is null)
@@ -315,9 +317,7 @@ public sealed class DocumentListSummaryStore(
         var from = year * 100;
         var to = (year + 1) * 100;
 
-        var hiddenJson = JsonSerializer.Serialize(
-            (restrictions?.HiddenSheets ?? []).Select(h => new { p = h.ProjectId, c = h.SheetCode }));
-        var narrowedJson = JsonSerializer.Serialize(restrictions?.NarrowedProjects ?? []);
+        var (hiddenJson, narrowedJson) = RestrictionsJson(restrictions);
 
         IEnumerable<int>? allowed = visibleProjectIds;
         if (projectId is { } single)
@@ -355,11 +355,11 @@ public sealed class DocumentListSummaryStore(
                 -- b25: сховане — у табличні змінні з ключем: OPENJSON у корельованій перевірці розбирався на КОЖЕН рядок складу
                 -- (виконавець із 200 документами — 11 с на смугу).
                 SET NOCOUNT ON;
-                DECLARE @hidden TABLE (p int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (p, c));
-                INSERT INTO @hidden (p, c)
-                SELECT DISTINCT h.p, h.c COLLATE DATABASE_DEFAULT
-                FROM OPENJSON({hiddenJson}) WITH (p int '$.p', c nvarchar(200) '$.c') h
-                WHERE h.p IS NOT NULL AND h.c IS NOT NULL;
+                DECLARE @hidden TABLE (p int NOT NULL, t int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (p, t, c));   -- t = -1: документ без шаблону
+                INSERT INTO @hidden (p, t, c)
+                SELECT DISTINCT h.p, h.t, h.c COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({hiddenJson}) WITH (p int '$.p', t int '$.t', c nvarchar(200) '$.c') h
+                WHERE h.p IS NOT NULL AND h.t IS NOT NULL AND h.c IS NOT NULL;
                 DECLARE @participantHidden TABLE (d bigint NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, c));
                 INSERT INTO @participantHidden (d, c)
                 SELECT DISTINCT h.d, h.c COLLATE DATABASE_DEFAULT
@@ -406,7 +406,7 @@ public sealed class DocumentListSummaryStore(
                                         AND v.PeriodKey > {from} AND v.PeriodKey < {to}
                                       ORDER BY v.RunAt DESC, v.Id DESC) > 0)
                                  AND ((d.Id NOT IN (SELECT CAST(pd2.value AS bigint) FROM OPENJSON({participantDocsJson}) pd2)
-                                       AND d.ProjectId NOT IN (SELECT CAST(n.value AS int) FROM OPENJSON({narrowedJson}) n)
+                                       AND NOT EXISTS (SELECT 1 FROM OPENJSON({narrowedJson}) WITH (p int '$.p', t int '$.t') n WHERE n.p = d.ProjectId AND n.t = ISNULL(d.TemplateId, -1))
                                        AND ({restrict} = 0
                                             OR d.ProjectId IN (SELECT CAST(j2.value AS int) FROM OPENJSON({projectsJson}) j2)
                                          OR (d.CreatedByUserId = {ownedReader}
@@ -425,7 +425,7 @@ public sealed class DocumentListSummaryStore(
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sd
                                      JOIN @hidden h
-                                       ON h.p = d.ProjectId AND h.c = sd.Code COLLATE DATABASE_DEFAULT
+                                       ON h.p = d.ProjectId AND h.t = ISNULL(d.TemplateId, -1) AND h.c = sd.Code COLLATE DATABASE_DEFAULT
                                      WHERE sd.Id = s.SheetDefId)
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sdp
@@ -470,42 +470,55 @@ public sealed class DocumentListSummaryStore(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<int, long>> SampleDocumentPerProjectAsync(
+    public async Task<IReadOnlyDictionary<DocumentSlice, long>> SampleDocumentPerSliceAsync(
         IReadOnlyCollection<int> projectIds, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(projectIds);
+        if (projectIds.Count == 0)
+        {
+            return new Dictionary<DocumentSlice, long>();
+        }
+
         var ids = projectIds.ToArray();
         var rows = await db.Documents
             .AsNoTracking()
             .Where(d => ids.Contains(d.ProjectId))
-            .GroupBy(d => d.ProjectId)
-            .Select(g => new { ProjectId = g.Key, DocumentId = g.Min(d => d.Id) })
+            .GroupBy(d => new { d.ProjectId, d.TemplateId })
+            .Select(g => new { g.Key.ProjectId, g.Key.TemplateId, DocumentId = g.Min(d => d.Id) })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return rows.ToDictionary(r => r.ProjectId, r => r.DocumentId);
+        return rows.ToDictionary(r => new DocumentSlice(r.ProjectId, r.TemplateId), r => r.DocumentId);
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<int, long>> SampleOwnDocumentPerProjectAsync(
+    public async Task<IReadOnlyDictionary<DocumentSlice, long>> SampleOwnDocumentPerSliceAsync(
         IReadOnlyCollection<int> projectIds, int ownerUserId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(projectIds);
         if (projectIds.Count == 0)
         {
-            return new Dictionary<int, long>();
+            return new Dictionary<DocumentSlice, long>();
         }
 
         var ids = projectIds.ToArray();
         var rows = await db.Documents
             .AsNoTracking()
             .Where(d => ids.Contains(d.ProjectId) && d.CreatedByUserId == ownerUserId)
-            .GroupBy(d => d.ProjectId)
-            .Select(g => new { ProjectId = g.Key, DocumentId = g.Min(d => d.Id) })
+            .GroupBy(d => new { d.ProjectId, d.TemplateId })
+            .Select(g => new { g.Key.ProjectId, g.Key.TemplateId, DocumentId = g.Min(d => d.Id) })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return rows.ToDictionary(r => r.ProjectId, r => r.DocumentId);
+        return rows.ToDictionary(r => new DocumentSlice(r.ProjectId, r.TemplateId), r => r.DocumentId);
     }
+
+    /// <summary>Сховане й звужене читача для обох зведень: зріз «проєкт × шаблон», шаблон <c>-1</c> — документ без шаблону.</summary>
+    private static (string Hidden, string Narrowed) RestrictionsJson(SummaryRestrictions? restrictions)
+        => (JsonSerializer.Serialize((restrictions?.HiddenSheets ?? [])
+                .Select(h => new { p = h.Slice.ProjectId, t = h.Slice.TemplateId ?? -1, c = h.SheetCode })),
+            JsonSerializer.Serialize((restrictions?.NarrowedSlices ?? [])
+                .Select(s => new { p = s.ProjectId, t = s.TemplateId ?? -1 })));
 
     /// <summary>Рядок агрегату; імена колонок — імена властивостей.</summary>
     public sealed record SummaryRow(

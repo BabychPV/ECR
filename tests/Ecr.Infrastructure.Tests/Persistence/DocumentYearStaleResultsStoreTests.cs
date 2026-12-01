@@ -134,11 +134,11 @@ public sealed class DocumentYearStaleResultsStoreTests(SqlServerFixture sql)
         foreach (var want in new[] { true, false })
         {
             Assert.Empty(await IdsAsync(
-                store, s, new DocumentListFilter(null, null, ResultsStale: want, NarrowedProjectIds: [s.Chain.ProjectId], Year: s.Year)));
+                store, s, new DocumentListFilter(null, null, ResultsStale: want, NarrowedSlices: [new(s.Chain.ProjectId, null)], Year: s.Year)));
         }
 
         var narrowed = await new DocumentListSummaryStore(db).SummarizeYearAsync(
-            s.Chain.ProjectId, s.Year, [s.Chain.ProjectId], new SummaryRestrictions([], [s.Chain.ProjectId]), Me,
+            s.Chain.ProjectId, s.Year, [s.Chain.ProjectId], new SummaryRestrictions([], [new(s.Chain.ProjectId, null)]), Me,
             CancellationToken.None);
         Assert.Equal((0, 0), (narrowed.StaleResultsCount, narrowed.StaleResultsMineCount));
 

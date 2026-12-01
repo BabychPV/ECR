@@ -213,7 +213,7 @@ public sealed class DocumentYearStatesStoreTests(SqlServerFixture sql)
         var code = (await read.SheetDefs.SingleAsync(s => s.Id == sheet2)).Code;
         var hidden = await new DocumentListSummaryStore(read).SummarizeYearAsync(
             chain.ProjectId, year, visibleProjectIds: null,
-            new SummaryRestrictions([(chain.ProjectId, code)], []), currentUserId: null, CancellationToken.None);
+            new SummaryRestrictions([(new(chain.ProjectId, null), code)], []), currentUserId: null, CancellationToken.None);
         Assert.Equal((0, 2), (hidden.PartlySubmitted, hidden.Submitted));
 
         // Межа грантів: проєкт поза видимими — нулі.

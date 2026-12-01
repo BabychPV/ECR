@@ -103,9 +103,77 @@ public sealed class OwnerModeStoresTests(SqlServerFixture sql)
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
 
         var sample = await new DocumentListSummaryStore(db)
-            .SampleOwnDocumentPerProjectAsync([doc.ProjectId], Other, CancellationToken.None);
+            .SampleOwnDocumentPerSliceAsync([doc.ProjectId], Other, CancellationToken.None);
 
-        Assert.NotEqual(doc.DocumentId, sample[doc.ProjectId]);
+        Assert.NotEqual(doc.DocumentId, sample[new DocumentSlice(doc.ProjectId, null)]);
+    }
+
+    /// <summary>
+    /// P-1201-VERIFY-LIVE (AC-3): проєкт із двома шаблонами, КОД аркуша в них однаковий. Сховане й звужене одного шаблону не
+    /// чіпає документ іншого — ні стану, ні «з зауваженнями», ні вибору власника; за місяць і за рік.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутації: зведення без <c>h.t = ISNULL(d.TemplateId, -1)</c> чи без <c>n.t</c> у звуженому — червоне; <c>WhereOwnerDisclosed</c>
+    /// за проєктом замість зрізу — червоне; зразок на проєкт — червоне «по зразку на зріз».
+    /// </remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-VERIFY-LIVE")]
+    public async Task Межі_одного_шаблону_не_чіпають_документ_іншого_шаблону_проєкту(bool hideSecond)
+    {
+        var (doc, sameOwner) = await TwoOwnersAsync();
+        var second = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE cfg.SheetDef SET Code = {doc.SheetCode} WHERE Id = {second.SheetDefId}");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Period SET State = 1 WHERE ProjectId = {doc.ProjectId} AND PeriodKey = {doc.PeriodKey.Value}");
+        db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
+        var other = new Document(doc.ProjectId, $"OWN{doc.ProjectId}C", Other, DateTime.UtcNow, second.TemplateId);
+        other.IncludeSheet(second.SheetDefId);
+        db.Documents.Add(other);
+        await db.SaveChangesAsync();
+        foreach (var (id, sheet) in new[] { (doc.DocumentId, doc.SheetDefId), (other.Id, second.SheetDefId) })
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, SubmittedAt, SubmittedByUserId)
+                VALUES ({id}, {sheet}, {doc.PeriodKey.Value}, 1, SYSUTCDATETIME(), 1)
+                """);
+            db.ValidationResults.Add(new Ecr.Domain.Entities.Workflow.ValidationResult(id, doc.PeriodKey.Value, DateTime.UtcNow, 3, 0, 0, "[]"));
+        }
+
+        await db.SaveChangesAsync();
+        var store = new DocumentListSummaryStore(db);
+        var first = new DocumentSlice(doc.ProjectId, null);
+        var foreign = new DocumentSlice(doc.ProjectId, second.TemplateId);
+        Assert.Equal(
+            new Dictionary<DocumentSlice, long> { [first] = doc.DocumentId, [foreign] = other.Id },
+            await store.SampleDocumentPerSliceAsync([doc.ProjectId], CancellationToken.None));
+
+        var slice = hideSecond ? foreign : first;
+        var restrictions = new SummaryRestrictions([(slice, doc.SheetCode)], [slice]);
+        var month = await store.SummarizeAsync(
+            doc.ProjectId, doc.PeriodKey.Value, [doc.ProjectId], restrictions, 1, CancellationToken.None);
+        var year = await store.SummarizeYearAsync(
+            doc.ProjectId, doc.PeriodKey.Year, [doc.ProjectId], restrictions, 1, CancellationToken.None);
+        Assert.Equal((1, 1, 1), (month.Submitted, month.WithIssues, month.SheetsTotal - (hideSecond ? 1 : 0)));
+        Assert.Equal((1, 1), (year.Submitted, year.WithIssues));
+
+        var filter = new DocumentListFilter(
+            null, null, OwnerUserId: Other,
+            HiddenTableDefIds: [(doc.ProjectId, hideSecond ? second.TableDefId : doc.TableDefId)],
+            WideHiddenSlices: [slice]);
+        async Task<IEnumerable<long>> OwnedByOtherAsync(DocumentListFilter f)
+            => (await new DocumentStore(db).ListAsync(
+                doc.ProjectId, new PeriodKeyFilter(null), f, new CursorRequest(Limit: 50), [doc.ProjectId], CancellationToken.None))
+                .Items.Select(d => d.Id);
+        Assert.Equal([hideSecond ? sameOwner : other.Id], await OwnedByOtherAsync(filter));
+
+        // Не пораховано зрізів — закрито весь проєкт, у якому щось сховано.
+        Assert.Empty(await OwnedByOtherAsync(filter with { WideHiddenSlices = null }));
     }
 
     /// <summary>Документ будівника (власник 1, ключ <c>OWN{проєкт}A</c>) і другий документ того самого проєкту власника 2.</summary>

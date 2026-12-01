@@ -53,10 +53,12 @@ public sealed class OwnerModeListsTests
 
         _user.UserId.Returns(Me);
         _clock.UtcNow.Returns(Now);
-        _samples.SampleDocumentPerProjectAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns(call => (IReadOnlyDictionary<int, long>)call.Arg<IReadOnlyCollection<int>>().ToDictionary(p => p, _ => Foreign));
-        _samples.SampleOwnDocumentPerProjectAsync(Arg.Any<IReadOnlyCollection<int>>(), Me, Arg.Any<CancellationToken>())
-            .Returns(call => (IReadOnlyDictionary<int, long>)call.Arg<IReadOnlyCollection<int>>().ToDictionary(p => p, _ => Own));
+        _samples.SampleDocumentPerSliceAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyDictionary<DocumentSlice, long>)call.Arg<IReadOnlyCollection<int>>()
+                .ToDictionary(p => new DocumentSlice(p, null), _ => Foreign));
+        _samples.SampleOwnDocumentPerSliceAsync(Arg.Any<IReadOnlyCollection<int>>(), Me, Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyDictionary<DocumentSlice, long>)call.Arg<IReadOnlyCollection<int>>()
+                .ToDictionary(p => new DocumentSlice(p, null), _ => Own));
         _access.ReadScopeAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(call => Scope(call.Arg<AccessProfile>(), call.Arg<long>()));
         _access.ReadScopesAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
@@ -116,7 +118,7 @@ public sealed class OwnerModeListsTests
             Arg.Any<CancellationToken>());
 
         // Межі проєкту — за ВЛАСНИМ документом (B2), а не за першим документом проєкту.
-        await _samples.Received(1).SampleOwnDocumentPerProjectAsync(
+        await _samples.Received(1).SampleOwnDocumentPerSliceAsync(
             Arg.Is<IReadOnlyCollection<int>>(p => p.Contains(Project)), Me, Arg.Any<CancellationToken>());
     }
 
@@ -136,7 +138,7 @@ public sealed class OwnerModeListsTests
             Arg.Any<CursorRequest>(),
             Arg.Is<IReadOnlyCollection<int>?>(ids => ids != null && ids.Count == 1 && ids.Contains(Project)),
             Arg.Any<CancellationToken>());
-        await _samples.DidNotReceiveWithAnyArgs().SampleOwnDocumentPerProjectAsync(default!, default, default);
+        await _samples.DidNotReceiveWithAnyArgs().SampleOwnDocumentPerSliceAsync(default!, default, default);
     }
 
     [Fact]
@@ -145,7 +147,7 @@ public sealed class OwnerModeListsTests
     public async Task B2_межі_чужого_документа_не_беруться_з_кешу_проєкту()
     {
         var author = Author(true).Build();
-        var known = new Dictionary<int, DocumentReadScope> { [Project] = Scope(author, Own) };
+        var known = new Dictionary<DocumentSlice, DocumentReadScope> { [new(Project, null)] = Scope(author, Own) };
 
         var page = await DocumentSheetVisibility.ApplyAsync(
             _access, author, [Doc(Own, Me), Doc(Foreign, Other)], Period, known, default);
@@ -162,7 +164,7 @@ public sealed class OwnerModeListsTests
     public async Task B2_Legacy_межі_на_проєкт_без_жодного_звернення_по_документу()
     {
         var legacy = Author(false).Build();
-        var known = new Dictionary<int, DocumentReadScope> { [Project] = Scope(legacy, Own) };
+        var known = new Dictionary<DocumentSlice, DocumentReadScope> { [new(Project, null)] = Scope(legacy, Own) };
 
         var page = await DocumentSheetVisibility.ApplyAsync(
             _access, legacy, [Doc(Own, Me), Doc(Foreign, Other)], Period, known, default);

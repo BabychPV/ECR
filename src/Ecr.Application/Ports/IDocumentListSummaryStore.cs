@@ -47,37 +47,40 @@ public interface IDocumentListSummaryStore
         int? projectId, int year, IReadOnlyCollection<int>? visibleProjectIds,
         SummaryRestrictions? restrictions, int? currentUserId, CancellationToken ct);
 
-    /// <summary>По одному документу кожного з проєктів — щоб побудувати межі читання проєкту.</summary>
+    /// <summary>
+    /// По одному документу кожного зрізу «проєкт × шаблон документа» — щоб побудувати межі читання зрізу. ⛔ Не одного на
+    /// проєкт: структура документа іншого шаблону інша, і межі чужого шаблону ховали б його аркуші (або не ховали заборонених).
+    /// </summary>
     /// <param name="projectIds">Проєкти.</param>
     /// <param name="ct">Токен скасування.</param>
-    public Task<IReadOnlyDictionary<int, long>> SampleDocumentPerProjectAsync(
+    public Task<IReadOnlyDictionary<DocumentSlice, long>> SampleDocumentPerSliceAsync(
         IReadOnlyCollection<int> projectIds, CancellationToken ct);
 
     /// <summary>
-    /// ✎ P-1129-ACCESS (3a, B2): по одному ВЛАСНОМУ документу користувача (<c>CreatedByUserId</c>) у кожному з проєктів —
-    /// межі ролі в проєкті режиму власника рахуються за власним документом, не за чужим. Немає власного — проєкту немає.
+    /// ✎ P-1129-ACCESS (3a, B2): по одному ВЛАСНОМУ документу користувача (<c>CreatedByUserId</c>) у кожному зрізі проєктів —
+    /// межі ролі в проєкті режиму власника рахуються за власним документом, не за чужим. Немає власного — зрізу немає.
     /// </summary>
     /// <param name="projectIds">Проєкти режиму власника.</param>
     /// <param name="ownerUserId">Власник.</param>
     /// <param name="ct">Токен скасування.</param>
-    public Task<IReadOnlyDictionary<int, long>> SampleOwnDocumentPerProjectAsync(
+    public Task<IReadOnlyDictionary<DocumentSlice, long>> SampleOwnDocumentPerSliceAsync(
         IReadOnlyCollection<int> projectIds, int ownerUserId, CancellationToken ct);
 }
 
-/// <summary>Обмеження читача для зведення: приховані аркуші й проєкти зі звуженням.</summary>
-/// <param name="HiddenSheets">Пари «проєкт, код аркуша», яких читач не бачить.</param>
-/// <param name="NarrowedProjects">Проєкти, де читач не бачить хоч щось (аркуш, таблицю чи колонку).</param>
+/// <summary>Обмеження читача для зведення: приховані аркуші й зрізи «проєкт × шаблон» зі звуженням.</summary>
+/// <param name="HiddenSheets">Пари «зріз, код аркуша», яких читач не бачить (код аркуша належить шаблону, не проєкту).</param>
+/// <param name="NarrowedSlices">Зрізи, де читач не бачить хоч щось (аркуш, таблицю чи колонку).</param>
 /// <param name="Participants">
 /// D-444 (AN-131): документи, відкриті читачеві наданням учасника, — ДОДАТКОВО до проєктів; <c>null</c> — немає.
 /// </param>
 /// <param name="OwnedProjects">
 /// ✎ P-1129-ACCESS (3a): проєкти режиму власника, де читач (<c>currentUserId</c> зведення) бачить лише ВЛАСНІ документи —
 /// додатково до «повних» проєктів, парою «проєкт ∧ <c>CreatedByUserId</c> = читач»; межі — ті самі пари
-/// <paramref name="HiddenSheets"/>/<paramref name="NarrowedProjects"/> (пораховані за власним документом). <c>null</c> — немає.
+/// <paramref name="HiddenSheets"/>/<paramref name="NarrowedSlices"/> (пораховані за власним документом). <c>null</c> — немає.
 /// </param>
 public sealed record SummaryRestrictions(
-    IReadOnlyCollection<(int ProjectId, string SheetCode)> HiddenSheets,
-    IReadOnlyCollection<int> NarrowedProjects,
+    IReadOnlyCollection<(DocumentSlice Slice, string SheetCode)> HiddenSheets,
+    IReadOnlyCollection<DocumentSlice> NarrowedSlices,
     ParticipantSummaryScope? Participants = null,
     IReadOnlyCollection<int>? OwnedProjects = null);
 
