@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/RegistryDeletionApiTests.Retired.cs
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Registries;
 using Ecr.Application.Registries.Deletion;
@@ -136,6 +137,213 @@ public sealed partial class RegistryDeletionApiTests
             await ActAsync(client, other.Code, "archive", "x"), HttpStatusCode.Conflict, RegistryDeletionHandler.InUseKey, app);
     }
 
+    /// <summary>
+    /// ✎ P4 (репетиція 01.12): видалена формула ОПУБЛІКОВАНОЇ версії шаблону й рядки формул живої версії-СКРИПТА — неживі: лише
+    /// показано, архів і видалення проходять. Жива формула тієї самої версії, рушій формул і бібліотека з імпортером на формулах
+    /// блокують (fail-closed).
+    /// </summary>
+    /// <remarks>
+    /// Мутації (build OK): <c>LiveTemplateFormulas</c> без <c>IsDeleted = 0</c> — крок 2 червоний; з <c>1 = 0</c> — крок 1 червоний;
+    /// <c>ExecutableFormulaVersions</c> з <c>1 = 1</c> — крок 2 червоний; <c>Engine &lt;&gt; 1</c> → <c>1 = 0</c> — крок 1 червоний;
+    /// без <c>EXISTS</c> імпорту — крок 3 червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "direct-ref-cleanup")]
+    public async Task Виведений_довідник_видалена_формула_й_формули_версії_скрипта_не_блокують_а_обчислювані_блокують()
+    {
+        await RemoveRetiredAsync();
+        var registryId = await AddRetiredAsync();
+        var formulaId = 0;
+        var versionId = 0;
+        try
+        {
+            (formulaId, _, var templateVersionId, var projectId) = await AddRetiredFormulaAsync(registryId);
+            (var methodologyId, versionId) = await AddMethodologyVersionAsync(
+                null, "1.0", new DateOnly(1901, 1, 1), CleanScript, null, null, MethodologyEngine.Formulas);
+            await using (var db = Context())
+            {
+                await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET Status = 1 WHERE Id = {projectId}");
+                await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {templateVersionId}");
+                var row = new MethodologyFormula(versionId, EcrCode.Create("X"), $"REGFIND('{RetiredCode}', 1)");
+                db.MethodologyFormulas.Add(row);
+                await db.SaveChangesAsync();
+            }
+
+            var user = await AddUserAsync(RegistryDeletionHandler.Permission, "Calculation.View", "Template.View", "Registry.View");
+            using var app = new EcrApiFactory(sql);
+            using var client = await SignedInAsync(app, user.Name);
+            await using (var db = Context())
+            {
+                // Після старту застосунку: той перераховує ArgumentsCsv з виразу.
+                await db.MethodologyFormulas.Where(f => f.MethodologyVersionId == versionId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(f => f.ArgumentsCsv, RetiredCode));
+            }
+
+            async Task<(List<string> Blockers, List<string> Reported)> LocationsAsync()
+            {
+                var preview = await PreviewAsync(client, RetiredCode, app);
+                return (Locations(preview, "blockers"), Locations(preview, "reported"));
+            }
+
+            // 1. Обчислюване блокує: жива формула опублікованої версії з ребром і рядок формули версії з рушієм формул.
+            var template = $"cfg.FormulaDef#{formulaId}";
+            var (blockers, reported) = await LocationsAsync();
+            Assert.Contains(template, blockers);
+            Assert.Contains("cfg.RegistryUse.RegistryDefId", blockers);
+            Assert.Contains(blockers, b => b.EndsWith(" v1.0.X", StringComparison.Ordinal));
+            Assert.Contains(blockers, b => b.EndsWith(" v1.0.X arguments", StringComparison.Ordinal));
+            Assert.DoesNotContain(template, reported);
+            Assert.DoesNotContain(reported, r => r.Contains(" v1.0.X", StringComparison.Ordinal));
+            await AssertProblemAsync(
+                await ActAsync(client, RetiredCode, "archive", "x"), HttpStatusCode.Conflict, RegistryDeletionHandler.InUseKey, app);
+
+            // Лише формула видалена — рядок методології на формулах блокує далі; лише скрипт — формула шаблону блокує далі.
+            await SetDeadAsync(formulaId, deleted: true, versionId, MethodologyEngine.Formulas);
+            (blockers, reported) = await LocationsAsync();
+            Assert.Equal(2, blockers.Count);
+            Assert.All(blockers, b => Assert.Contains(" v1.0.X", b, StringComparison.Ordinal));
+            Assert.Contains(template, reported);
+            await SetDeadAsync(formulaId, deleted: false, versionId, MethodologyEngine.Script);
+            (blockers, reported) = await LocationsAsync();
+            Assert.Equal([template, "cfg.RegistryUse.RegistryDefId"], blockers.Order(StringComparer.Ordinal));
+            Assert.Equal(2, reported.Count(r => r.Contains(" v1.0.X", StringComparison.Ordinal)));
+
+            // 2. Видалена формула й версія-скрипт — лише показано.
+            await SetDeadAsync(formulaId, deleted: true, versionId, MethodologyEngine.Script);
+            (blockers, reported) = await LocationsAsync();
+            Assert.Empty(blockers);
+            Assert.Contains(template, reported);
+            Assert.Contains("cfg.RegistryUse.RegistryDefId", reported);
+            Assert.Equal(2, reported.Count(r => r.Contains(" v1.0.X", StringComparison.Ordinal)));
+
+            // 3. Методологію імпортує версія — її формули може рахувати імпортер на формулах: блокує.
+            await using (var db = Context())
+            {
+                var importer = new Methodology(EcrCode.Create($"P4I_{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"), Text("importer"));
+                db.Methodologies.Add(importer);
+                await db.SaveChangesAsync();
+                var importing = new MethodologyVersion(importer.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1, DateTime.UtcNow);
+                db.MethodologyVersions.Add(importing);
+                await db.SaveChangesAsync();
+                db.MethodologyImports.Add(new MethodologyImport(importing.Id, methodologyId, importer.Id));
+                await db.SaveChangesAsync();
+            }
+
+            Assert.Equal(2, (await LocationsAsync()).Blockers.Count);
+            await using (var db = Context())
+            {
+                await db.MethodologyImports.Where(i => i.ImportedMethodologyId == methodologyId).ExecuteDeleteAsync();
+            }
+
+            // 4. Архів і видалення проходять; рядки лишаються, перелік формул версії відкривається.
+            Assert.Equal(HttpStatusCode.NoContent, (await ActAsync(client, RetiredCode, "archive", "P4")).StatusCode);
+            var purge = await PurgeAsync(client, RetiredCode, RetiredCode, "P4 cleanup");
+            Assert.True(purge.StatusCode == HttpStatusCode.NoContent, $"{purge.StatusCode}: {await purge.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
+            await using (var db = Context())
+            {
+                Assert.False(await db.RegistryDefs.AnyAsync(d => d.Id == registryId));
+                Assert.Equal(0, await UsesAsync(registryId));
+                Assert.True(await db.FormulaDefs.Where(f => f.Id == formulaId).Select(f => f.IsDeleted).SingleAsync());
+            }
+
+            var formulas = await client.GetAsync(new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/formulas", UriKind.Relative));
+            var formulasBody = await formulas.Content.ReadAsStringAsync();
+            Assert.True(formulas.StatusCode == HttpStatusCode.OK, $"{formulas.StatusCode}: {formulasBody}\n{app.ErrorsText}");
+            Assert.Contains(RetiredCode, formulasBody, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await SetDeadAsync(formulaId, deleted: true, versionId, MethodologyEngine.Script);
+            await RemoveRetiredAsync();
+        }
+    }
+
+    /// <summary>Не виведений довідник: видалена формула й рядки формул версії-скрипта блокують, як доти.</summary>
+    /// <remarks>Мутація: <c>RetiredCodes.Contains</c> → <c>true</c> — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "direct-ref-cleanup")]
+    public async Task Інший_довідник_блокують_видалена_формула_й_формули_версії_скрипта()
+    {
+        var other = await AddRegistryAsync("RS", entries: 1);
+        var (_, versionId) = await AddMethodologyVersionAsync(
+            null, "1.0", new DateOnly(1901, 1, 1), CleanScript, null, null, MethodologyEngine.Script);
+        var (formulaId, _, _, _) = await AddRetiredFormulaAsync(other.Id, other.Code);
+        await using (var db = Context())
+        {
+            db.MethodologyFormulas.Add(new MethodologyFormula(versionId, EcrCode.Create("X"), $"REGFIND('{other.Code}', 1)"));
+            await db.SaveChangesAsync();
+        }
+
+        await SetDeadAsync(formulaId, deleted: true, versionId, MethodologyEngine.Script);
+        var user = await AddUserAsync(RegistryDeletionHandler.Permission);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, user.Name);
+
+        var preview = await PreviewAsync(client, other.Code, app);
+        Assert.Empty(preview.GetProperty("reported").EnumerateArray());
+        var blockers = Locations(preview, "blockers");
+        Assert.Contains($"cfg.FormulaDef#{formulaId}", blockers);
+        Assert.Contains("cfg.RegistryUse.RegistryDefId", blockers);
+        Assert.Contains(blockers, b => b.EndsWith(" v1.0.X", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// ✎ P4: чернетка (клон старої версії) з ЖИВОЮ формулою на вже видалений довідник не публікується (<c>expr.registryUnknown</c>),
+    /// а з видаленою — цього зауваження не має.
+    /// </summary>
+    /// <remarks>Мутація: у <c>PublishTemplateVersionHandler</c> прибрати <c>FindRegistryMentions</c> — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "direct-ref-cleanup")]
+    public async Task Чернетка_з_живою_формулою_на_видалений_довідник_не_публікується()
+    {
+        await RemoveRetiredAsync();
+        var registryId = await AddRetiredAsync();
+        var (formulaId, _, versionId, _) = await AddRetiredFormulaAsync(registryId);
+        var user = await AddUserAsync("Template.Publish", "Template.View");
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, user.Name);
+        async Task<string> PublishAsync()
+        {
+            var response = await client.PostAsJsonAsync(
+                new Uri($"/api/v1/template-versions/{versionId}/publish", UriKind.Relative), new { reason = "P4" });
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode is HttpStatusCode.UnprocessableEntity or HttpStatusCode.OK or HttpStatusCode.NoContent, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+            return body;
+        }
+
+        await RemoveRetiredAsync();
+        var refused = await PublishAsync();
+        Assert.Contains("expr.registryUnknown", refused, StringComparison.Ordinal);
+        Assert.Contains(RetiredCode, refused, StringComparison.Ordinal);
+
+        await SetDeadAsync(formulaId, deleted: true, 0, MethodologyEngine.Script);
+        Assert.DoesNotContain("expr.registryUnknown", await PublishAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Стан «неживого»: ознака видалення формули шаблону й рушій версії методології.</summary>
+    private async Task SetDeadAsync(int formulaId, bool deleted, int versionId, MethodologyEngine engine)
+    {
+        await using var db = Context();
+        // ⚠ Формули опублікованої версії заморожено тригером (тож «відвидалити» їх у продукті нічим) — правка через чернетку.
+        await db.Database.ExecuteSqlAsync($"""
+            DECLARE @v int = (SELECT s.TemplateVersionId FROM cfg.FormulaDef AS f JOIN cfg.TableDef AS t ON t.Id = f.TableDefId
+                                JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId WHERE f.Id = {formulaId});
+            DECLARE @published bit = (SELECT CASE WHEN v.Status = 1 THEN 1 ELSE 0 END FROM cfg.TemplateVersion AS v WHERE v.Id = @v);
+            IF @published = 1
+                UPDATE cfg.TemplateVersion SET Status = 0, PublishedAt = NULL, PublishedByUserId = NULL WHERE Id = @v;
+            UPDATE cfg.FormulaDef SET IsDeleted = {deleted} WHERE Id = {formulaId};
+            IF @published = 1
+                UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = @v;
+            """);
+        await db.MethodologyVersions.Where(v => v.Id == versionId).ExecuteUpdateAsync(s => s.SetProperty(v => v.Engine, engine));
+    }
+
     private const string CleanScript = "rows from T1;\nvar x = 1;";
 
     private static string RetiredCode => Hse400CompositionMapping.RegistryCode;
@@ -158,7 +366,8 @@ public sealed partial class RegistryDeletionApiTests
 
     /// <summary>Версія методології зі скриптом, чинна з дати; тест-кейс і ребра — за потреби.</summary>
     private async Task<(int MethodologyId, int VersionId)> AddMethodologyVersionAsync(
-        int? methodologyId, string number, DateOnly from, string script, int? registryId, int? neighbourId)
+        int? methodologyId, string number, DateOnly from, string script, int? registryId, int? neighbourId,
+        MethodologyEngine engine = MethodologyEngine.Formulas)
     {
         await using var db = Context();
         if (methodologyId is null)
@@ -169,7 +378,7 @@ public sealed partial class RegistryDeletionApiTests
             methodologyId = methodology.Id;
         }
 
-        var version = new MethodologyVersion(methodologyId.Value, number, CalculationLevel.Configuration, createdByUserId: 1, DateTime.UtcNow);
+        var version = new MethodologyVersion(methodologyId.Value, number, CalculationLevel.Configuration, createdByUserId: 1, DateTime.UtcNow, engine);
         version.SetScript(script, new byte[32]);
         db.MethodologyVersions.Add(version);
         await db.SaveChangesAsync();
@@ -198,12 +407,12 @@ public sealed partial class RegistryDeletionApiTests
     }
 
     /// <summary>Формула ЧЕРНЕТКИ шаблону на архівному проєкті з ребром використання — нежива.</summary>
-    private async Task<(int FormulaId, int TemplateId, int VersionId, int ProjectId)> AddRetiredFormulaAsync(int registryId)
+    private async Task<(int FormulaId, int TemplateId, int VersionId, int ProjectId)> AddRetiredFormulaAsync(int registryId, string? code = null)
     {
         var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(columnCount: 2, rowCount: 1);
         await using var db = Context();
         var formula = new FormulaDef(
-            document.TableDefId, FormulaScope.Column, $"REGFIELD(REGFIND('{RetiredCode}', 1), 'VALUE')", ExpressionDialect.Template);
+            document.TableDefId, FormulaScope.Column, $"REGFIELD(REGFIND('{code ?? RetiredCode}', 1), 'VALUE')", ExpressionDialect.Template);
         formula.AssignColumn(document.ColumnDefIds[1]);
         db.FormulaDefs.Add(formula);
         await db.SaveChangesAsync();

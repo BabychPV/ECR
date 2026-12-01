@@ -274,20 +274,22 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
     /// </summary>
     private static readonly string DeadUse =
         $"((r.SourceKind = 1 AND r.SourceId NOT IN ({SourceBindingDropSql.LiveMethodologyVersions}))"
-        + " OR (r.SourceKind = 0 AND NOT EXISTS (SELECT 1 FROM cfg.FormulaDef AS uf JOIN cfg.TableDef AS ut ON ut.Id = uf.TableDefId"
-        + " JOIN cfg.SheetDef AS us ON us.Id = ut.SheetDefId"
-        + $" WHERE uf.Id = r.SourceId AND us.TemplateVersionId IN ({SourceBindingDropSql.LiveTemplateVersions}))))";
+        + $" OR (r.SourceKind = 0 AND r.SourceId NOT IN ({SourceBindingDropSql.LiveTemplateFormulas})))";
 
     private async Task<LiveVersions> LiveVersionsAsync(CancellationToken ct)
     {
+        return new LiveVersions(
+            await IdsAsync(SourceBindingDropSql.LiveTemplateFormulas).ConfigureAwait(false),
+            await IdsAsync(SourceBindingDropSql.LiveMethodologyVersions).ConfigureAwait(false),
+            await IdsAsync(SourceBindingDropSql.LiveFormulaVersions).ConfigureAwait(false));
+
+        async Task<HashSet<int>> IdsAsync(string query)
+        {
 #pragma warning disable EF1002 // ⚠ Лише константи.
-        var templates = await db.Database.SqlQueryRaw<int>($"SELECT q.Id AS Value FROM ({SourceBindingDropSql.LiveTemplateVersions}) AS q")
-            .ToListAsync(ct).ConfigureAwait(false);
-        var methodologies = await db.Database
-            .SqlQueryRaw<int>($"SELECT q.Id AS Value FROM ({SourceBindingDropSql.LiveMethodologyVersions}) AS q")
-            .ToListAsync(ct).ConfigureAwait(false);
+            var ids = await db.Database.SqlQueryRaw<int>($"SELECT q.Id AS Value FROM ({query}) AS q").ToListAsync(ct).ConfigureAwait(false);
 #pragma warning restore EF1002
-        return new LiveVersions([.. templates], [.. methodologies]);
+            return [.. ids];
+        }
     }
 
     private async Task<IReadOnlyList<RegistryDeletionBlocker>> ReportedUsesAsync(int id, CancellationToken ct)
@@ -300,7 +302,12 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         return count == 0 ? [] : [new RegistryDeletionBlocker("registryUse", "cfg.RegistryUse.RegistryDefId", count)];
     }
 
-    private sealed record LiveVersions(HashSet<int> Templates, HashSet<int> Methodologies);
+    /// <summary>Те, що продукт обчислює (<see cref="SourceBindingDropSql"/>): формули шаблонів, версії методологій, версії з живими рядками формул.</summary>
+    private sealed record LiveVersions(HashSet<int> TemplateFormulas, HashSet<int> Methodologies, HashSet<int> FormulaVersions)
+    {
+        public bool Executes(string? ownerKind, int owner)
+            => (ownerKind switch { "T" => TemplateFormulas, "F" => FormulaVersions, _ => Methodologies }).Contains(owner);
+    }
 
     private async Task<RegistryDeletionCounts> CountsAsync(int id, CancellationToken ct)
     {
@@ -430,7 +437,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
             .ToList();
 
         var rows = await db.Database.SqlQuery<TextRow>($"""
-            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N'.' + f.Code AS Location, f.Expression AS Text, N'M' AS OwnerKind, v.Id AS OwnerId
+            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N'.' + f.Code AS Location, f.Expression AS Text, N'F' AS OwnerKind, v.Id AS OwnerId
               FROM calc.MethodologyFormula AS f
               JOIN calc.MethodologyVersion AS v ON v.Id = f.MethodologyVersionId
               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId
@@ -451,8 +458,8 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
             SELECT N'methodology ' + m.Code + N' row activity filter', m.RowActivityFilter, NULL, NULL
               FROM calc.Methodology AS m WHERE m.RowActivityFilter LIKE {like}
             UNION ALL
-            SELECT N'cfg.FormulaDef#' + CAST(f.Id AS nvarchar(20)), f.Expression, N'T', s.TemplateVersionId
-              FROM cfg.FormulaDef AS f JOIN cfg.TableDef AS t ON t.Id = f.TableDefId JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+            SELECT N'cfg.FormulaDef#' + CAST(f.Id AS nvarchar(20)), f.Expression, N'T', f.Id
+              FROM cfg.FormulaDef AS f
              WHERE f.Expression LIKE {like}
             UNION ALL
             SELECT N'cfg.ValidationRule#' + CAST(v.Id AS nvarchar(20)), v.Expression, NULL, NULL FROM cfg.ValidationRule AS v WHERE v.Expression LIKE {like}
@@ -489,7 +496,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
             SELECT N'sys_ecr.SystemSetting ' + s.[Key], s.[Value], NULL, NULL FROM sys_ecr.SystemSetting AS s
              WHERE s.[Value] LIKE {like} OR s.[Value] LIKE {likeId}
             UNION ALL
-            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N'.' + f.Code + N' arguments', f.ArgumentsCsv, N'M', v.Id
+            SELECT N'methodology ' + m.Code + N' v' + CAST(v.Version AS nvarchar(20)) + N'.' + f.Code + N' arguments', f.ArgumentsCsv, N'F', v.Id
               FROM calc.MethodologyFormula AS f
               JOIN calc.MethodologyVersion AS v ON v.Id = f.MethodologyVersionId
               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId
@@ -506,11 +513,9 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
              WHERE r.CellDefaultsJson LIKE {like} OR r.CellDefaultsJson LIKE {likeId}
             UNION ALL
             SELECT N'cfg.FormulaDependency#' + CAST(d.Id AS nvarchar(20)) + N' filter', d.FilterJson,
-                   CASE WHEN s.Id IS NULL THEN NULL ELSE N'T' END, s.TemplateVersionId
+                   CASE WHEN f.Id IS NULL THEN NULL ELSE N'T' END, f.Id
               FROM cfg.FormulaDependency AS d
               LEFT JOIN cfg.FormulaDef AS f ON f.Id = d.FormulaDefId
-              LEFT JOIN cfg.TableDef AS t ON t.Id = f.TableDefId
-              LEFT JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
              WHERE d.FilterJson LIKE {like} OR d.FilterJson LIKE {likeId}
             UNION ALL
             SELECT N'project ' + p.Code + N' external settings', p.ExternalSettingsJson, NULL, NULL FROM doc.Project AS p
@@ -523,8 +528,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
                 r.Location,
                 r.Text!,
                 IsScript: false,
-                Blocks: live is null || r.OwnerId is not { } owner
-                        || (r.OwnerKind == "T" ? live.Templates : live.Methodologies).Contains(owner))));
+                Blocks: live is null || r.OwnerId is not { } owner || live.Executes(r.OwnerKind, owner))));
         return result;
     }
 
