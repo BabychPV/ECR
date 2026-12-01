@@ -2764,6 +2764,9 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     }
 
     setOpenConflict(null);
+    // ✎ AC-2 (doc-flow-ui-polish): відмова конфлікту поставила банер «не збережено»; правку відкинуто — банер більше ні до чого.
+    setSaveError(null);
+    setSaveErrorReasons([]);
     void slice.refetch();
   }, [shownConflict, pending, tableInstanceId, periodKey, slice]);
 
@@ -3170,6 +3173,11 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
 
             return row === undefined ? rowKey : rowLabelOf(row);
           }}
+          rowOrdinal={(rowKey) => {
+            const index = data.rows.findIndex((candidate) => candidate.rowKey === rowKey);
+
+            return index < 0 ? null : index + 1;
+          }}
           columnHeader={(code) => data.columns.find((column) => column.code === code)?.header ?? code}
           busy={isPending}
           onKeepMine={() => void keepMine()}
@@ -3253,10 +3261,21 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
        */}
       <div className="ecr-grid-toolbar" data-grid-toolbar="" key={historyRevision}>
       <Group gap="xs" className="ecr-grid-toolbar-zone" data-grid-toolbar-zone="edit">
-        <Button variant="default" disabled={readOnly || !history.current.canUndo} onClick={() => applyHistory(history.current.undo())}>
+        {/* ✎ AC-5 (doc-flow-ui-polish): кнопка вимкнена — коротке пояснення чому (лист лише для читання / нема що скасовувати). */}
+        <Button
+          variant="default"
+          disabled={readOnly || !history.current.canUndo}
+          title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canUndo ? undefined : t('grid.undo.empty')}
+          onClick={() => applyHistory(history.current.undo())}
+        >
           {t('grid.undo')}
         </Button>
-        <Button variant="default" disabled={readOnly || !history.current.canRedo} onClick={() => applyHistory(history.current.redo())}>
+        <Button
+          variant="default"
+          disabled={readOnly || !history.current.canRedo}
+          title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canRedo ? undefined : t('grid.redo.empty')}
+          onClick={() => applyHistory(history.current.redo())}
+        >
           {t('grid.redo')}
         </Button>
         <CellColorMenu
