@@ -551,6 +551,10 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   );
 
   const queryClient = useQueryClient();
+  // ✎ speed-first-open: перший зріз прийшов — сторінка пускає другу чергу читань (`DocumentPage`, ключ `first-slice`).
+  useEffect(() => {
+    if (slice.isSuccess) queryClient.setQueryData(['first-slice', documentId, periodKey], true);
+  }, [slice.isSuccess, queryClient, documentId, periodKey]);
 
   // C1-01: прихована сітка не бере участі в перезапитах після перерахунку (`invalidateSlices`).
   useEffect(

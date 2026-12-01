@@ -249,9 +249,15 @@ export function useYearUnmatchedRows(
   enabled: boolean,
   anchorFinishedAt: string | null,
   yearMonths: readonly number[] = [],
+  /**
+   * ✎ speed-first-open: запит року — найважчий на сервері (≈ 4 с) — не стартує, доки `false`; `pending` лишається
+   * `true`, тож панель не показує «проблем немає», поки відповідь ще не просили.
+   */
+  fetchNow: boolean = true,
 ): YearUnmatchedRows {
-  const originals = useYearCalculationIssues(documentId, anchorPeriodKey, null, enabled);
-  const copy = useYearCalculationIssues(documentId, anchorPeriodKey, activeCopyId, enabled);
+  const now = enabled && fetchNow;
+  const originals = useYearCalculationIssues(documentId, anchorPeriodKey, null, now);
+  const copy = useYearCalculationIssues(documentId, anchorPeriodKey, activeCopyId, now);
   // ✎ Огляд b11 (G): стеля записів року — місяць зрізу й пізніші (з календаря року) читаються кожен окремо.
   const cutFrom = enabled ? yearTruncatedFrom(anchorPeriodKey, originals.data) : null;
   const tailMonths = cutFrom === null ? [] : yearMonths.filter((periodKey) => periodKey >= cutFrom);
