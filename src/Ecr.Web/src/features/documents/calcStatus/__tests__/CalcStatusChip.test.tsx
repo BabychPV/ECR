@@ -107,6 +107,14 @@ describe('calcStatusOf', () => {
     expect(view.status.kind).toBe('upToDate');
     expect(view.lockedMonths.map((month) => month.reason)).toEqual(['closed', 'approved', 'notOpen']);
   });
+
+  it('огляд B26: збій задачі закритого місяця — «збій», не «актуально»; збій при лише approved-довідці — як раніше «актуально»', () => {
+    const failure = { jobId: 'f', failedAt: 'x', errorCode: 'ECR-SYS-0500', correlationId: 'c', kind: 'auto', own: false } as const;
+    const closed = [{ periodKey: 202601, since: null, recalculable: false, lockedReason: 'closed' }] as const;
+    const approved = [{ periodKey: 202602, since: null, recalculable: false, lockedReason: 'approved' }] as const;
+    expect(calcStatusOf(dto({ lastFailure: failure, staleMonths: [...closed] }), NoCard, Idle).status.kind).toBe('failed');
+    expect(calcStatusOf(dto({ lastFailure: failure, staleMonths: [...approved] }), NoCard, Idle).status.kind).toBe('upToDate');
+  });
 });
 
 describe('CalcStatusChip', () => {

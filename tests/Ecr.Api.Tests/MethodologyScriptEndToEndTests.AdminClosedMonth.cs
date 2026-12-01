@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -33,7 +34,29 @@ public sealed partial class MethodologyScriptEndToEndTests
     {
         const int other = 209909;
         var s = await ArrangeAsync(209910, ["OUT_A"], [("gas", 10m), ("gas", 5m)]).ConfigureAwait(true);
-        await s.Builder.AddPeriodInstanceAsync(s.Document, new PeriodKey(other)).ConfigureAwait(true);
+        var otherInstance = await s.Builder.AddPeriodInstanceAsync(s.Document, new PeriodKey(other)).ConfigureAwait(true);
+
+        // ✎ Огляд B26: інший закритий місяць має ВХІДНІ дані (інакше «не рахувався» ніколи не міг би впасти): помилково
+        // порахований, він дав би прогін і результат OUT_A.
+        await using (var seed = s.Builder.CreateContext())
+        {
+            var columns = await seed.ColumnDefs.AsNoTracking()
+                .Where(c => s.Document.ColumnDefIds.Contains(c.Id))
+                .OrderBy(c => c.Ordinal)
+                .ToListAsync().ConfigureAwait(true);
+            for (var i = 0; i < otherInstance.RowIds.Count; i++)
+            {
+                seed.CellValues.Add(new CellValue(
+                    new CellAddress(otherInstance.PeriodKey, otherInstance.RowIds[i], columns[0].Id),
+                    s.Document.TableDefId, new CellValueData { ValueString = "gas" }));
+                seed.CellValues.Add(new CellValue(
+                    new CellAddress(otherInstance.PeriodKey, otherInstance.RowIds[i], columns[1].Id),
+                    s.Document.TableDefId, new CellValueData { ValueNumeric = 7m }));
+            }
+
+            await seed.SaveChangesAsync().ConfigureAwait(true);
+        }
+
         using var app = new EcrApiFactory(sql);
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
 

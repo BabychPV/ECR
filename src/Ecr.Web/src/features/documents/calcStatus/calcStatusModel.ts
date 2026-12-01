@@ -105,7 +105,8 @@ export function calcStatusOf(server: DocumentCalcStatus | undefined, card: CardS
     if (local.running) return { kind: 'running', done: null, total: null, periodKey: null, percent: null, origin: null };
     if (local.failed !== null) return { kind: 'failed', ...local.failed, origin: null };
     const failure = server?.lastFailure ?? null;
-    if (failure !== null && resultsStale !== false) {
+    // ✎ Огляд B26: збій задачі закритого місяця (він «застарів», але resultsStale лишається false) теж показуємо збоєм.
+    if (failure !== null && (resultsStale !== false || lockedMonths.some((month) => month.reason === 'closed'))) {
       return {
         kind: 'failed',
         errorCode: failure.errorCode,
