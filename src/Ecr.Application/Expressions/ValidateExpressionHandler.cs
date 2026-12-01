@@ -83,6 +83,17 @@ public sealed class ValidateExpressionHandler(
             scope,
             diagnostics);
 
+        // ✎ AC-15 (b25): посилання DOCVALUE від версії шаблону не залежать (шаблони-джерела спільні, їх же дають метадані
+        // редактора), тож без версії вони перевіряються так само, як у публікації методології; решта — пропущена, як і була.
+        if (request.TemplateVersionId is null
+            && result is not null
+            && await SourcesAsync(request.Expression, ct).ConfigureAwait(false) is { } sources)
+        {
+            diagnostics.AddRange(Calculations.MethodologySourceChecks
+                .Find([(string.Empty, result.Expression.Root)], sources)
+                .Select(found => found.Diagnostic));
+        }
+
         // ⛔ Названо ЗАВЖДИ, навіть за повного оточення: цикл є властивістю
         // версії, а не виразу, і жодна перевірка одного тексту на нього не
         // відповідає (`02b` §12 п. 4). Мовчання тут читалося б як «циклу
@@ -167,11 +178,7 @@ public sealed class ValidateExpressionHandler(
         var snapshot = PublishChecks.Snapshot(version);
         var catalogue = await unitCatalog.GetAsync(ct).ConfigureAwait(false);
 
-        // ✎ hse400-direct-ref P1 (AC-5): DOCVALUE — невідомий шаблон-джерело, таблиця чи рядок — помилка в редакторі (ті самі
-        // правила, що в публікації); шаблони-джерела читаються лише для виразу з DOCVALUE.
-        var sources = sourceDocuments is not null && Ecr.Expressions.Evaluation.SourceDocumentForms.MayUse(expression)
-            ? new SourceTemplateCatalog(await sourceDocuments.ListSourceTemplatesAsync(ct).ConfigureAwait(false))
-            : null;
+        var sources = await SourcesAsync(expression, ct).ConfigureAwait(false);
 
         return new ExpressionScope(
             formulaEngine,
@@ -179,6 +186,15 @@ public sealed class ValidateExpressionHandler(
             new SnapshotTypeContext(snapshot) { SourceTemplates = sources },
             new SnapshotUnitContext(snapshot, catalogue));
     }
+
+    /// <summary>
+    /// ✎ hse400-direct-ref P1 (AC-5): DOCVALUE — невідомий шаблон-джерело, таблиця чи рядок — помилка в редакторі (ті самі
+    /// правила, що в публікації); шаблони-джерела читаються лише для виразу з DOCVALUE.
+    /// </summary>
+    private async Task<SourceTemplateCatalog?> SourcesAsync(string expression, CancellationToken ct)
+        => sourceDocuments is not null && Ecr.Expressions.Evaluation.SourceDocumentForms.MayUse(expression)
+            ? new SourceTemplateCatalog(await sourceDocuments.ListSourceTemplatesAsync(ct).ConfigureAwait(false))
+            : null;
 }
 
 /// <summary>Запит на перевірку виразу.</summary>
