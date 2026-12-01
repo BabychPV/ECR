@@ -129,6 +129,76 @@ public sealed class DirectSourceProjectCheckTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ P4 AC-5 (L1, AC-17): гілка ФОРМУЛ методології (рушій формул, не скрипт) — <c>DOCVALUE</c> у формулі прив'язаної
+    /// опублікованої методології без джерела в проєкті теж блокує подання.
+    /// </summary>
+    /// <remarks>Мутація: прибрати з <c>FindManyAsync</c> гілку <c>db.MethodologyFormulas</c> — червоний.</remarks>
+    [Fact]
+    [Trait("Requirement", "hse400-direct-ref-AC-17")]
+    public async Task DOCVALUE_у_формулі_прив_язаної_методології_блокує_подання()
+    {
+        var consumer = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(PeriodKeyValue);
+        await FormulaMethodologyAsync(consumer, $"DOCVALUE('MFSRC{_tag}', 'FG_Internal', 'Density20')");
+
+        await using var db = sql.CreateContext();
+        var (_, missing) = await DirectSourceProjectCheck.FindAsync(db, consumer.DocumentId, PeriodKeyValue, CancellationToken.None);
+
+        Assert.Equal([$"MFSRC{_tag}"], missing);
+    }
+
+    /// <summary>
+    /// ✎ P4 AC-5 (L2): проєкт із приєднаним другим шаблоном — документ без <c>TemplateId</c> бачить формули основної версії, а
+    /// документ другого шаблону — лише свої (версію обирає шаблон документа, а не основний шаблон проєкту).
+    /// </summary>
+    /// <remarks>Мутація: у <c>OwnersQuery</c> брати <c>VersionOf</c> для всіх документів — документ другого шаблону бачить чужі формули, червоний.</remarks>
+    [Fact]
+    [Trait("Requirement", "hse400-direct-ref-AC-5")]
+    public async Task Документ_другого_шаблону_і_документ_без_TemplateId_бачать_лише_свої_формули()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var main = await builder.BuildAsync(PeriodKeyValue);
+        var second = await builder.BuildAsync(PeriodKeyValue);
+        long secondDocument;
+        await using (var db = sql.CreateContext())
+        {
+            db.ProjectTemplates.Add(new Ecr.Domain.Entities.Documents.ProjectTemplate(main.ProjectId, main.TemplateId, main.TemplateVersionId));
+            db.ProjectTemplates.Add(new Ecr.Domain.Entities.Documents.ProjectTemplate(main.ProjectId, second.TemplateId, second.TemplateVersionId));
+            var document = new Ecr.Domain.Entities.Documents.Document(
+                main.ProjectId, $"S{_tag}", 1, Now, second.TemplateId);
+            db.Documents.Add(document);
+            await db.SaveChangesAsync();
+            secondDocument = document.Id;
+        }
+
+        await FormulaAsync(main, $"DOCVALUE('MAINSRC{_tag}', 'FG_Internal', 'Density20')");
+        await FormulaAsync(second, $"DOCVALUE('SECSRC{_tag}', 'FG_Internal', 'Density20')");
+
+        await using var read = sql.CreateContext();
+        Assert.Equal(
+            [$"MAINSRC{_tag}"],
+            (await DirectSourceProjectCheck.FindAsync(read, main.DocumentId, PeriodKeyValue, CancellationToken.None)).Missing);
+        Assert.Equal(
+            [$"SECSRC{_tag}"],
+            (await DirectSourceProjectCheck.FindAsync(read, secondDocument, PeriodKeyValue, CancellationToken.None)).Missing);
+    }
+
+    private async Task FormulaMethodologyAsync(TestDocument target, string expression)
+    {
+        await using var db = sql.CreateContext();
+        var methodology = new Methodology(EcrCode.Create($"DMF{_tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now);
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+        db.MethodologyFormulas.Add(new MethodologyFormula(version.Id, EcrCode.Create("OUT_A"), expression));
+        await db.SaveChangesAsync();
+        version.Publish(1, "hse400-direct-ref", new DateOnly(Year, 1, 1), testsPassed: true, Now);
+        db.CalculationBindings.Add(new CalculationBinding(target.TableDefId, target.ColumnDefIds[2], methodology.Id, "OUT_A", "{}"));
+        await db.SaveChangesAsync();
+    }
+
     private async Task<(int Rows, int Queries)> IssuesCountAsync(TestDocument consumer, IReadOnlyCollection<int> periods)
     {
         var counter = new DbCommandCounter();

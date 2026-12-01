@@ -321,6 +321,58 @@ public sealed class DocumentDeletionStoreTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ P4 AC-5 (L5): пряме посилання читає документ СВОГО проєкту, тож видалення документа-джерела торкається споживача лише
+    /// того самого проєкту; споживач іншого проєкту (його джерело — документ ТОГО проєкту) не торкається.
+    /// </summary>
+    /// <remarks>Мутація: прибрати з SQL <c>TouchSourceConsumersAsync</c> умову <c>d.ProjectId = (… src.ProjectId …)</c> — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "hse400-direct-ref-AC-5")]
+    public async Task Видалення_джерела_не_торкається_споживача_іншого_проєкту()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var source = await builder.BuildAsync(columnCount: 1, rowCount: 1);
+        var sameProject = await builder.BuildAsync(columnCount: 2, rowCount: 1);
+        var otherProject = await builder.BuildAsync(columnCount: 2, rowCount: 1);
+        var old = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        await using (var seed = builder.CreateContext())
+        {
+            await Jobs.SourceDependencyWorld.MakeSourceAsync(sql, source.TemplateId);
+            var code = await seed.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
+            await DependencyGraphTestKit.MakeConsumerAsync(seed, sameProject, code);
+            await DependencyGraphTestKit.MakeConsumerAsync(seed, otherProject, code);
+            await seed.Documents.Where(d => d.Id == sameProject.DocumentId)
+                .ExecuteUpdateAsync(x => x.SetProperty(d => d.ProjectId, source.ProjectId));
+            await seed.Database.ExecuteSqlAsync(
+                $"UPDATE doc.Document SET ModifiedAt = {old} WHERE Id IN ({sameProject.DocumentId}, {otherProject.DocumentId})");
+        }
+
+        try
+        {
+            await using (var db = builder.CreateContext())
+            {
+                var store = new DocumentDeletionStore(db, DependencyGraphTestKit.Provider(db));
+                Assert.Equal(1, await store.TouchSourceConsumersAsync(source.DocumentId, 1, At, CancellationToken.None));
+            }
+
+            await using var check = builder.CreateContext();
+            var dates = await check.Documents.AsNoTracking()
+                .Where(d => d.Id == sameProject.DocumentId || d.Id == otherProject.DocumentId)
+                .ToDictionaryAsync(d => d.Id, d => d.ModifiedAt);
+            Assert.Equal(At, dates[sameProject.DocumentId]);
+            Assert.Equal(old, dates[otherProject.DocumentId]);
+        }
+        finally
+        {
+            await using var cleanup = builder.CreateContext();
+            await cleanup.Templates.Where(t => t.Id == source.TemplateId)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, false));
+        }
+    }
+
     private static async Task<int> NewSourceEntityAsync(TestDocumentBuilder builder, string prefix)
     {
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
