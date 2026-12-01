@@ -153,7 +153,7 @@ public sealed class TableInstanceByIdLookupTests(SqlServerFixture sql) : IDispos
                 join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
                 select new Application.Ports.TableInstanceRef(
                     instance.Id, instance.DocumentId, instance.TableDefId,
-                    project.TemplateVersionId, instance.PeriodKeyValue))
+                    project.TemplateVersionId, instance.PeriodKeyValue, null, false, document.ProjectId, document.CreatedByUserId))
             .SingleAsync();
 
     private AccessDecisionService Service(EcrDbContext db)
