@@ -156,7 +156,7 @@ internal sealed partial class SourceImpactAssessor(
                 }
             }
 
-            // ⚠ Контракт оцінки впливу — зв'язка (id, код): без зв'язки — 0 і код шаблону-джерела (пряме посилання).
+            // ⚠ Контракт оцінки впливу (BindingCode) — код шаблону-джерела.
             var found = await ConsumersAsync(
                     binding.SourceTemplateId, binding.Code, binding.RecalculateDependents, targets, templateCodes, withPlan, ct)
                 .ConfigureAwait(false);
