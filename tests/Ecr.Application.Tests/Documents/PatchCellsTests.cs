@@ -2265,7 +2265,7 @@ public sealed partial class PatchCellsTests
         Assert.Null(Assert.Single(Audited()).CorrelationId);
     }
 
-    /// <summary>Рішення на комірку <c>Volume</c> рядка 1001 — правка погоджувача поданого аркуша (D-442).</summary>
+    /// <summary>Рішення на комірку <c>Volume</c> рядка 1001 — задане рішення служби доступу.</summary>
     private void VolumeDecision(EditDecision decision)
         => _access.CanEditCellsAsync(
                    Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(),
@@ -2275,46 +2275,11 @@ public sealed partial class PatchCellsTests
                    [new CellAddress(PeriodKey.Parse(Period), 1001L, VolumeColumnId)] = decision,
                });
 
-    /// <summary>
-    /// D-442: погоджувач поточного кроку править поданий аркуш — під блокуванням аркуш <c>Submitted</c>,
-    /// рішення «чия черга» перечитано й досі його, журнал — <c>ApproverEdit</c>.
-    /// </summary>
-    /// <remarks>
-    /// ⛔ Мутація: у <c>BuildAuditRecords</c> лишити <c>request.Origin</c> — у журналі <c>UserEdit</c>, тест
-    /// червоний; у <c>EnsureSheetStillEditableAsync</c> прибрати гілку погоджувача — 403 DocumentSubmitted.
-    /// </remarks>
+    /// <summary>Насіння перерахунку не несе аркуша погоджувача (D-442 скасовано).</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait("Decision", "D-442")]
-    public async Task D442_погоджувач_поточного_кроку_пише_з_позначкою_правки_погоджувача()
-    {
-        VolumeDecision(EditDecision.AllowByApprover());
-        _gate.EnterEditAsync(700, 1, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-             .Returns(DocumentStatus.Submitted);
-        _access.CanApproveAsync(Arg.Any<AccessProfile>(), 700, 1, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-               .Returns(EditDecision.Allow());
-        _cells.ApplyAsync(Arg.Any<CellChangeSet>(), Arg.Any<CancellationToken>())
-              .Returns(new Dictionary<long, string> { [1001L] = "0x0B" });
-
-        var response = await Handler().HandleAsync(
-            Request(new PatchRow("7001001", "0x0A", [new PatchCell("Volume", 7m)])),
-            CancellationToken.None);
-
-        Assert.Equal(1, response.AppliedCells);
-        Assert.Equal(CellChangeOrigins.ApproverEdit, Assert.Single(Audited()).Origin);
-
-        // ✎ D-442 (борг AN-129): насіння каскаду несе аркуш правки погоджувача — лише з ним задача перерахує
-        // формули поданого аркуша до затвердження. Мутація: не передати `context.ApproverEdit` у
-        // `BuildRecalculationSeeds` — поля немає, тест червоний.
-        var seed = Assert.Single(RecalculationSeedsJson());
-        Assert.Equal(1, seed.GetProperty("ApproverSheetDefId").GetInt32());
-    }
-
-    /// <summary>D-442: звичайна правка чернетки — насіння без позначки погоджувача, форма JSON та сама.</summary>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    [Trait("Decision", "D-442")]
-    public async Task D442_звичайна_правка_ставить_насіння_без_позначки_погоджувача()
+    public async Task Насіння_без_позначки_погоджувача()
     {
         await Handler().HandleAsync(
             Request(new PatchRow("7001001", "0x0A", [new PatchCell("Volume", 7m)])),
@@ -2338,46 +2303,19 @@ public sealed partial class PatchCellsTests
     }
 
     /// <summary>
-    /// D-442: між рішенням і блокуванням крок погоджено (черга перейшла далі) — повторна перевірка під
-    /// блокуванням відхиляє правку тією самою відмовою <c>DocumentSubmitted</c>; ні запису, ні журналу.
-    /// </summary>
-    /// <remarks>
-    /// ⛔ Мутація: у <c>EnsureSheetStillEditableAsync</c> не кликати <c>CanApproveAsync</c> (довіряти рішенню
-    /// поза транзакцією) — правка проходить, тест червоний.
-    /// </remarks>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    [Trait("Decision", "D-442")]
-    public async Task D442_черга_перейшла_під_блокуванням_правку_погоджувача_відхилено()
-    {
-        VolumeDecision(EditDecision.AllowByApprover());
-        _gate.EnterEditAsync(700, 1, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-             .Returns(DocumentStatus.Submitted);
-        _access.CanApproveAsync(Arg.Any<AccessProfile>(), 700, 1, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-               .Returns(EditDecision.Deny(EditDenyReason.NoGrant));
-
-        var ex = await Assert.ThrowsAsync<AccessDeniedException>(() => Handler().HandleAsync(
-            Request(new PatchRow("7001001", "0x0A", [new PatchCell("Volume", 7m)])),
-            CancellationToken.None));
-
-        Assert.Equal(nameof(EditDenyReason.DocumentSubmitted), ex.Details?["reason"]?.ToString());
-        await _cells.DidNotReceive().ApplyAsync(Arg.Any<CellChangeSet>(), Arg.Any<CancellationToken>());
-        await _audit.DidNotReceive().WriteCellChangesAsync(
-            Arg.Any<IReadOnlyList<CellChangeRecord>>(), Arg.Any<CancellationToken>());
-    }
-
-    /// <summary>
-    /// D-442: звичайний дозвіл (не роль погоджувача) на аркуш, що під блокуванням виявився поданим, —
-    /// відмова, як і доти, без читання маршруту.
+    /// P-1201-SUBMIT-LOCK: аркуш, що під блокуванням виявився поданим, — відмова кожному, хоч рішення поза транзакцією
+    /// і дозволило; навіть погоджувачеві (маршрут не читається).
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait("Decision", "D-442")]
-    public async Task D442_не_погоджувач_на_поданому_під_блокуванням_відхиляється_без_читання_маршруту()
+    public async Task Поданий_під_блокуванням_відхиляється_навіть_погоджувачу()
     {
         VolumeDecision(EditDecision.Allow());
         _gate.EnterEditAsync(700, 1, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
              .Returns(DocumentStatus.Submitted);
+        _access.CanApproveAsync(Arg.Any<AccessProfile>(), 700, 1, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+               .Returns(EditDecision.Allow());
 
         var ex = await Assert.ThrowsAsync<AccessDeniedException>(() => Handler().HandleAsync(
             Request(new PatchRow("7001001", "0x0A", [new PatchCell("Volume", 7m)])),
@@ -2389,33 +2327,7 @@ public sealed partial class PatchCellsTests
     }
 
     /// <summary>
-    /// ✎ D-447: імпорт погоджувача поточного кроку на поданому аркуші, рядок перезаписано поверх чужої правки
-    /// (AN-114/D-338) — у журналі ОБИДВІ позначки: <c>Origin = ApproverEdit</c> і <c>IsOverwrite = true</c>.
-    /// Рядок без згоди на перезапис — <c>ApproverEdit</c> без позначки перезапису.
-    /// </summary>
-    /// <remarks>
-    /// ⛔ Мутація: у <c>BuildAuditRecords</c> не передати <c>IsOverwrite</c> (або лишити умову
-    /// <c>!approverEdit</c> у <c>IsOverwriteOf</c>) — перший рядок без позначки, тест червоний; повернути
-    /// <c>ImportOverwrite</c> погоджувачу — червоніє <c>Origin</c>.
-    /// </remarks>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    [Trait("Decision", "D-447")]
-    public void D447_погоджувач_що_перезаписав_чужу_правку_має_обидві_позначки()
-    {
-        var records = AuditFor(approverEdit: true);
-
-        var overwritten = records.Single(r => r.RowKey == "R1");
-        Assert.Equal(CellChangeOrigins.ApproverEdit, overwritten.Origin);
-        Assert.True(overwritten.IsOverwrite);
-
-        var plain = records.Single(r => r.RowKey == "R2");
-        Assert.Equal(CellChangeOrigins.ApproverEdit, plain.Origin);
-        Assert.False(plain.IsOverwrite);
-    }
-
-    /// <summary>
-    /// ✎ D-447: звичайний імпорт (не погоджувач) — походження перезапису лишається <c>ImportOverwrite</c>, як
+    /// ✎ D-447: імпорт — походження перезапису лишається <c>ImportOverwrite</c>, як
     /// до D-447 (фільтри й читачі журналу не ламаються), і прапорець <c>IsOverwrite</c> теж стоїть.
     /// </summary>
     [Fact]
@@ -2423,7 +2335,7 @@ public sealed partial class PatchCellsTests
     [Trait("Decision", "D-447")]
     public void D447_звичайний_перезапис_лишає_ImportOverwrite_і_ставить_прапорець()
     {
-        var records = AuditFor(approverEdit: false);
+        var records = AuditFor();
 
         var overwritten = records.Single(r => r.RowKey == "R1");
         Assert.Equal(CellChangeOrigins.ImportOverwrite, overwritten.Origin);
@@ -2438,7 +2350,7 @@ public sealed partial class PatchCellsTests
     /// Журнал імпорту двох рядків (<c>R1</c> перезаписано за згодою, <c>R2</c> — ні): оновлення в <c>R1</c> і
     /// очищення в <c>R2</c>, щоб обидві гілки <c>BuildAuditRecords</c> (upsert і delete) були під перевіркою.
     /// </summary>
-    private static List<CellChangeRecord> AuditFor(bool approverEdit)
+    private static List<CellChangeRecord> AuditFor()
     {
         var period = PeriodKey.Parse(Period);
         var r1 = new CellAddress(period, 1001L, VolumeColumnId);
@@ -2459,8 +2371,7 @@ public sealed partial class PatchCellsTests
             },
             isLateEdit: false,
             correlationId: null,
-            overwrittenRowKeys: new HashSet<string>(StringComparer.Ordinal) { "R1" },
-            approverEdit: approverEdit);
+            overwrittenRowKeys: new HashSet<string>(StringComparer.Ordinal) { "R1" });
 
         Assert.Equal(2, records.Count);
         return records;

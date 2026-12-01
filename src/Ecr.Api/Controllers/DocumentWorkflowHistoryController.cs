@@ -109,9 +109,8 @@ public sealed class DocumentWorkflowHistoryController(
         => Ok(await recall.CanRecallAsync(id, sheetDefId, periodKey, ct, sheetCopyId).ConfigureAwait(false));
 
     /// <summary>
-    /// Чи може поточний користувач змінювати значення поданого аркуша (D-442/D-445): лише погоджувач поточного
-    /// кроку маршруту. Рішення сервера для сітки й пункту «Імпорт…»; запис перевіряє те саме правило. Право
-    /// <c>Document.View</c>.
+    /// Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject): лише погоджувач поточного кроку
+    /// маршруту. Правити подане не може ніхто (P-1201-SUBMIT-LOCK). Право <c>Document.View</c>.
     /// </summary>
     /// <param name="id">Документ.</param>
     /// <param name="sheetDefId">Аркуш.</param>

@@ -53,17 +53,16 @@ public sealed class FormulaRecalculationDocumentPassQueueTests(SqlServerFixture 
     // ── штамп періоду ────────────────────────────────────────────────────────
 
     [Fact]
-    public void Штамп_пише_період_і_екземпляр_у_кожну_комірку_і_зберігає_позначку_погоджувача()
+    public void Штамп_пише_період_і_екземпляр_у_кожну_комірку()
     {
         var stamped = RecalculationSeed.Stamp(
-            [new RecalculationSeed(10, 1), new RecalculationSeed(11, 2, ApproverSheetDefId: 9)], 202605, 77);
+            [new RecalculationSeed(10, 1), new RecalculationSeed(11, 2)], 202605, 77);
 
         Assert.All(stamped, s =>
         {
             Assert.Equal(202605, s.PeriodKey);
             Assert.Equal(77L, s.TableInstanceId);
         });
-        Assert.Equal(9, stamped[1].ApproverSheetDefId);
 
         // Вже проставлене не перетирається (злиття різних екземплярів).
         var again = RecalculationSeed.Stamp(stamped, 202699, 5);

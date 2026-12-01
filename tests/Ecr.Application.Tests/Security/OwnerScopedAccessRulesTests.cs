@@ -135,7 +135,7 @@ public sealed class OwnerScopedAccessRulesTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "P-1129-ACCESS-SUPER")]
-    public void Супервізор_без_гранта_затверджує_і_правит_поданий()
+    public void Супервізор_без_гранта_затверджує_але_подане_не_правит()
     {
         var supervisor = Supervisor();
 
@@ -143,8 +143,9 @@ public sealed class OwnerScopedAccessRulesTests
         Assert.True(EditRules.CanReopen(supervisor, SheetOf(Other, DocumentStatus.Approved), StepRole).IsAllowed);
         Assert.True(EditRules.ReachesApproval(supervisor, SheetOf(Other, DocumentStatus.Submitted)));
 
-        var submitted = Cell(Other, DocumentStatus.Submitted) with { IsCurrentApprover = true };
-        Assert.True(EditRules.CanEdit(supervisor, submitted).IsAllowed);
+        // P-1201-SUBMIT-LOCK: подане не править ніхто — ні супервізор, ні власник.
+        Assert.Equal(EditDenyReason.DocumentSubmitted, EditRules.CanEdit(supervisor, Cell(Other, DocumentStatus.Submitted)).Reason);
+        Assert.Equal(EditDenyReason.DocumentSubmitted, EditRules.CanEdit(Author().Build(), Cell(Me, DocumentStatus.Submitted)).Reason);
     }
 
     [Fact]

@@ -7,91 +7,65 @@ using Xunit;
 namespace Ecr.Application.Tests.Security;
 
 /// <summary>
-/// D-442 (BRIEF-1021 П.3): поданий аркуш править лише погоджувач ПОТОЧНОГО кроку маршруту
-/// (<see cref="CellAccessContext.IsCurrentApprover"/>), і роль кроку знімає ЛИШЕ заборону «подано».
+/// P-1201-SUBMIT-LOCK (рішення людини 01.12; скасовує правку погоджувача D-442): поданий аркуш не править ніхто —
+/// ні погоджувач, ні власник, ні супервізор, ні адміністратор всього. Правка — лише після Reject/Recall/Reopen.
 /// </summary>
 /// <remarks>
-/// ⛔ Мутації (локально, не комітяться): у <c>EditRules.CanEdit</c> прибрати гілку
-/// <c>Submitted when IsCurrentApprover</c> — червоніє перший тест; поставити її ПЕРЕД перевіркою періоду чи
-/// ознак колонки (повернути <c>Allow</c> одразу) — червоніють «закритий період» і «колонка лише для читання»;
-/// пустити прапорець і на <c>Approved</c> — червоніє «затверджений не відкривається».
+/// ⛔ Мутація (локально, не комітиться): у <c>EditRules.CanEdit</c> прибрати <c>case DocumentStatus.Submitted</c> —
+/// червоніє матриця; поставити його перед станом періоду — червоніє «закритий період має власну причину».
 /// </remarks>
 public sealed class EditRulesApproverEditTests
 {
-    private static AccessProfile Approver()
-        => new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Approve).Build();
+    public static TheoryData<string> Personas => new() { "approver", "manager", "owner", "supervisor", "adminBypass" };
 
-    private static CellAccessContext Submitted(bool isCurrentApprover)
-        => AccessBuilder.Cell(sheet: DocumentStatus.Submitted) with { IsCurrentApprover = isCurrentApprover };
+    private static AccessBuilder OwnerScoped()
+        => new() { OwnerScopedProjects = new HashSet<int> { AccessBuilder.ProjectId } };
 
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    [Trait("Decision", "D-442")]
-    public void Погоджувач_поточного_кроку_править_поданий_аркуш_і_рішення_це_позначає()
+    private static AccessProfile Persona(string who)
     {
-        var decision = EditRules.CanEdit(Approver(), Submitted(isCurrentApprover: true));
-
-        Assert.True(decision.IsAllowed);
-        Assert.True(decision.ByApprover);
+        var builder = new AccessBuilder();
+        return who switch
+        {
+            "approver" => builder.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Approve).Build(),
+            "manager" => builder.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Manage).Build(),
+            "owner" => OwnerScoped().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Approve).Build(),
+            // Суперкористувач погодження режиму власника: лише перегляд усього (Read) — доти саме він піднімався до Write.
+            "supervisor" => OwnerScoped().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build(),
+            _ => builder.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Manage)
+                .Permission("Document.ViewAll").Permission(AccessProfile.AdministerAllPermission).Build(),
+        };
     }
 
-    [Fact]
+    [Theory]
+    [MemberData(nameof(Personas))]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    [Trait("Decision", "D-442")]
-    public void Той_самий_грант_без_ролі_поточного_кроку_поданий_аркуш_не_править()
+    [Trait("Decision", "P-1201-SUBMIT-LOCK")]
+    public void Поданий_аркуш_не_править_ніхто(string who)
     {
-        var decision = EditRules.CanEdit(Approver(), Submitted(isCurrentApprover: false));
+        var decision = EditRules.CanEdit(Persona(who), AccessBuilder.Cell(sheet: DocumentStatus.Submitted));
 
         Assert.False(decision.IsAllowed);
         Assert.Equal(EditDenyReason.DocumentSubmitted, decision.Reason);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(DocumentStatus.Draft)]
+    [InlineData(DocumentStatus.Rejected)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    [Trait("Decision", "D-442")]
-    public void Затверджений_аркуш_прапорець_погоджувача_не_відкриває()
-    {
-        var approved = AccessBuilder.Cell(sheet: DocumentStatus.Approved) with { IsCurrentApprover = true };
-
-        var decision = EditRules.CanEdit(Approver(), approved);
-
-        Assert.False(decision.IsAllowed);
-        Assert.Equal(EditDenyReason.DocumentApproved, decision.Reason);
-    }
+    [Trait("Decision", "P-1201-SUBMIT-LOCK")]
+    public void Після_повернення_аркуш_знову_редаговний(DocumentStatus status)
+        => Assert.True(EditRules.CanEdit(Persona("approver"), AccessBuilder.Cell(sheet: status)).IsAllowed);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    [Trait("Decision", "D-442")]
-    public void Роль_кроку_не_знімає_решти_правил_період_колонка_грант_на_комірку()
+    [Trait("Decision", "P-1201-SUBMIT-LOCK")]
+    public void Закритий_період_і_затверджений_мають_власну_причину()
     {
-        var closed = AccessBuilder.Cell(period: PeriodState.Closed, sheet: DocumentStatus.Submitted)
-                     with { IsCurrentApprover = true };
-        var readOnlyColumn = AccessBuilder.Cell(sheet: DocumentStatus.Submitted, columnReadOnly: true)
-                             with { IsCurrentApprover = true };
-        var columnRead = new AccessBuilder()
-            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Approve)
-            .Grant(ResourceKind.Column, AccessBuilder.ColumnId, GrantLevel.Read)
-            .Build();
+        var closed = AccessBuilder.Cell(period: PeriodState.Closed, sheet: DocumentStatus.Submitted);
+        var approved = AccessBuilder.Cell(sheet: DocumentStatus.Approved);
 
-        Assert.Equal(EditDenyReason.PeriodClosed, EditRules.CanEdit(Approver(), closed).Reason);
-        Assert.Equal(EditDenyReason.ColumnReadOnly, EditRules.CanEdit(Approver(), readOnlyColumn).Reason);
-        Assert.Equal(
-            EditDenyReason.InsufficientGrantLevel,
-            EditRules.CanEdit(columnRead, Submitted(isCurrentApprover: true)).Reason);
-    }
-
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    [Trait("Decision", "D-442")]
-    public void Симуляція_погоджувача_не_пише_навіть_із_прапорцем()
-    {
-        var simulated = new AccessBuilder()
-            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Approve)
-            .Build(simulation: true, simulatedFor: 77);
-
-        Assert.Equal(
-            EditDenyReason.SimulationReadOnly,
-            EditRules.CanEdit(simulated, Submitted(isCurrentApprover: true)).Reason);
+        Assert.Equal(EditDenyReason.PeriodClosed, EditRules.CanEdit(Persona("approver"), closed).Reason);
+        Assert.Equal(EditDenyReason.DocumentApproved, EditRules.CanEdit(Persona("approver"), approved).Reason);
     }
 
     /// <summary>

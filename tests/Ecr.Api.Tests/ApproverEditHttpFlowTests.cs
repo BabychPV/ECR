@@ -4,7 +4,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using ClosedXML.Excel;
@@ -27,25 +26,14 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>
-/// D-442 (BRIEF-1021 П.3) наскрізно через HTTP: після <c>Submit</c> поданий аркуш править ЛИШЕ погоджувач
-/// поточного кроку маршруту; правка — у журналі з позначкою «правка погоджувача»
-/// (<c>aud.CellChange.Origin = ApproverEdit</c>); при затвердженні знімається новий зріз даних із цією правкою.
+/// P-1201-SUBMIT-LOCK (рішення людини 01.12; скасовує D-442/D-445) наскрізно через HTTP: після <c>Submit</c> аркуш замкнений
+/// для ВСІХ — автора, стороннього, менеджера і погоджувача поточного кроку, у сітці й у книзі Excel. Правка — лише після
+/// Reject/Recall/Reopen. Підказка <c>GET …/approver-edit</c> і далі відповідає «чи може вирішувати».
 /// </summary>
 /// <remarks>
-/// Матриця прав на поданому аркуші: погоджувач поточного кроку — так; автор (рівень <c>Submit</c>) — ні;
-/// погоджувач ІНШОГО кроку — ні; сторонній із <c>Write</c> — ні. Після кроку 1 черга переходить — і право
-/// правити переходить разом із нею. Затверджений аркуш не править ніхто.
-///
-/// Мутаційні докази (у локальному worktree, не комітяться):
-/// (а) <c>EditRules.CanEdit</c>: гілку <c>Submitted when IsCurrentApprover</c> прибрати — червоніє крок
-///     «погоджувач першого кроку править» (403 DocumentSubmitted);
-/// (б) <c>AccessDecisionService.IsCurrentApproverAsync</c>: не передавати роль кроку
-///     (<c>CanApprove(profile, ctx)</c> без <c>step?.RoleId</c>) — червоніє «погоджувач ІНШОГО кроку не править»;
-/// (в) <c>PatchCellsHandler.EnsureSheetStillEditableAsync</c>: не перевіряти погоджувача під блокуванням
-///     (одразу <c>ApproverEdit = true</c> при <c>ByApprover</c>) — тут зелено (кроки йдуть послідовно), гонку
-///     ловить <c>PatchCellsTests.D442_черга_перейшла_під_блокуванням_правку_погоджувача_відхилено</c>; (г) <c>BuildAuditRecords</c>: <c>batchOrigin = request.Origin</c> —
-///     червоніє перевірка походження <c>ApproverEdit</c>; (д) <c>ApproveSheetHandler</c>: не кликати
-///     <c>ApprovalSnapshotRefresh.RefreshAsync</c> — червоніє «зріз затвердження містить правку».
+/// Мутаційні докази (у локальному worktree, не комітяться): <c>EditRules.CanEdit</c> без <c>case Submitted</c> — червоніє
+/// матриця й перегляд імпорту; <c>ApproverEditRule</c> завжди <c>false</c> — червоніє підказка;
+/// <c>ApproveSheetHandler</c> без <c>ApprovalSnapshotRefresh.RefreshAsync</c> — червоніє «зріз затвердження».
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class ApproverEditHttpFlowTests(SqlServerFixture sql)
@@ -55,38 +43,46 @@ public sealed class ApproverEditHttpFlowTests(SqlServerFixture sql)
     private static readonly TimeZoneInfo SiteZone = SiteTimeZone.Create("Asia/Atyrau").ToTimeZoneInfo();
     private static readonly JsonSerializerOptions MapJson = new(JsonSerializerDefaults.Web);
 
-    [Fact]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Decision", "D-442")]
+    [Trait("Decision", "P-1201-SUBMIT-LOCK")]
     [Trait("Requirement", "ФВ-5.17")]
-    public async Task Поданий_аркуш_править_лише_погоджувач_поточного_кроку_з_позначкою_і_новим_зрізом()
+    public async Task Поданий_аркуш_не_править_ніхто_а_відхилення_відкриває(bool withRoute)
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
         var submitter = await NewUserAsync(s, GrantLevel.Submit).ConfigureAwait(true);
         var first = await NewUserAsync(s, GrantLevel.Approve).ConfigureAwait(true);
         var second = await NewUserAsync(s, GrantLevel.Approve).ConfigureAwait(true);
+        var manager = await NewUserAsync(s, GrantLevel.Manage).ConfigureAwait(true);
         var outsider = await NewUserAsync(s, GrantLevel.Write).ConfigureAwait(true);
-        await RouteAsync(s, first.RoleId, second.RoleId).ConfigureAwait(true);
+        if (withRoute)
+        {
+            await RouteAsync(s, first.RoleId, second.RoleId).ConfigureAwait(true);
+        }
 
         using var app = new EcrApiFactory(sql);
         using var author = await SignInAsync(app, submitter.Name).ConfigureAwait(true);
         using var firstClient = await SignInAsync(app, first.Name).ConfigureAwait(true);
         using var secondClient = await SignInAsync(app, second.Name).ConfigureAwait(true);
+        using var managerClient = await SignInAsync(app, manager.Name).ConfigureAwait(true);
         using var outsiderClient = await SignInAsync(app, outsider.Name).ConfigureAwait(true);
 
         var column = await NumberColumnCodeAsync(author, s).ConfigureAwait(true);
         var rowKey = $"AE{Guid.NewGuid():N}"[..12];
 
-        // Draft: автор пише й подає.
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(author, s, rowKey, column, 10m, null)).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.NoContent, WorkflowAsync(app, author, s, "submit")).ConfigureAwait(true);
-        Assert.Equal(DocumentStatus.Submitted, await StatusAsync(s).ConfigureAwait(true));
-        Assert.Single(await SnapshotsAsync(s).ConfigureAwait(true));
 
-        // Матриця на кроці 1: автор, сторонній і погоджувач ДРУГОГО кроку — 403 DocumentSubmitted.
-        foreach (var (client, who) in new[] { (author, "автор"), (outsiderClient, "сторонній"), (secondClient, "погоджувач іншого кроку") })
+        foreach (var (client, who) in new[]
+                 {
+                     (author, "автор"), (firstClient, "погоджувач"), (secondClient, "другий погоджувач"),
+                     (managerClient, "менеджер"), (outsiderClient, "сторонній"),
+                 })
         {
+            // Значення наявного рядка, а не лише рішення: PATCH = сітка.
             var denied = await ExpectAsync(
                     app, HttpStatusCode.Forbidden,
                     PatchAsync(client, s, rowKey, column, 99m, await RowVersionAsync(client, s, rowKey).ConfigureAwait(true)))
@@ -95,52 +91,62 @@ public sealed class ApproverEditHttpFlowTests(SqlServerFixture sql)
         }
 
         Assert.Equal(10m, await StoredValueAsync(s, rowKey).ConfigureAwait(true));
+        Assert.Equal(DocumentStatus.Submitted, await StatusAsync(s).ConfigureAwait(true));
 
-        // Погоджувач поточного (першого) кроку править — аркуш лишається Submitted, журнал — ApproverEdit.
+        // Кнопки Approve/Reject погоджувача живі: підказка «може вирішувати» не змінилася, Reject відкриває аркуш.
+        Assert.True(await CanApproverEditAsync(app, firstClient, s).ConfigureAwait(true));
+        await ExpectAsync(app, HttpStatusCode.NoContent, DecideAsync(app, firstClient, s, approved: false)).ConfigureAwait(true);
+        Assert.Equal(DocumentStatus.Rejected, await StatusAsync(s).ConfigureAwait(true));
+
         await ExpectAsync(
                 app, HttpStatusCode.OK,
-                PatchAsync(firstClient, s, rowKey, column, 11m, await RowVersionAsync(firstClient, s, rowKey).ConfigureAwait(true)))
+                PatchAsync(author, s, rowKey, column, 11m, await RowVersionAsync(author, s, rowKey).ConfigureAwait(true)))
             .ConfigureAwait(true);
         Assert.Equal(11m, await StoredValueAsync(s, rowKey).ConfigureAwait(true));
-        Assert.Equal(DocumentStatus.Submitted, await StatusAsync(s).ConfigureAwait(true));
         Assert.Equal(
-            (CellChangeOrigins.ApproverEdit, await UserIdAsync(s, first.Name).ConfigureAwait(true)),
+            (CellChangeOrigins.UserEdit, await UserIdAsync(s, submitter.Name).ConfigureAwait(true)),
             await LastChangeAsync(s).ConfigureAwait(true));
+    }
 
-        // Крок 1 погоджено: новий зріз містить правку погоджувача; черга (і право правити) — у другого.
-        await ExpectAsync(app, HttpStatusCode.NoContent, ApproveAsync(app, firstClient, s)).ConfigureAwait(true);
-        Assert.Equal(DocumentStatus.Submitted, await StatusAsync(s).ConfigureAwait(true));
-        var afterStep = await SnapshotsAsync(s).ConfigureAwait(true);
-        Assert.Equal(2, afterStep.Count);
-        Assert.Equal(11m, CellValue(afterStep[^1], s));
+    /// <summary>
+    /// Зріз при затвердженні знімається заново, коли значення поданого аркуша змінилося після подання (перерахунок), —
+    /// це правило D-442 лишилося: правити подане не можна, а рахувати сервер може.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-442")]
+    public async Task Затвердження_знімає_новий_зріз_коли_значення_змінилося_після_подання()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var submitter = await NewUserAsync(s, GrantLevel.Submit).ConfigureAwait(true);
+        var approver = await NewUserAsync(s, GrantLevel.Approve).ConfigureAwait(true);
 
-        var stale = await ExpectAsync(
-                app, HttpStatusCode.Forbidden,
-                PatchAsync(firstClient, s, rowKey, column, 98m, await RowVersionAsync(firstClient, s, rowKey).ConfigureAwait(true)))
-            .ConfigureAwait(true);
-        Assert.Equal(nameof(EditDenyReason.DocumentSubmitted), ReasonOf(stale));
+        using var app = new EcrApiFactory(sql);
+        using var author = await SignInAsync(app, submitter.Name).ConfigureAwait(true);
+        using var approverClient = await SignInAsync(app, approver.Name).ConfigureAwait(true);
 
-        await ExpectAsync(
-                app, HttpStatusCode.OK,
-                PatchAsync(secondClient, s, rowKey, column, 12m, await RowVersionAsync(secondClient, s, rowKey).ConfigureAwait(true)))
-            .ConfigureAwait(true);
-        Assert.Equal(
-            (CellChangeOrigins.ApproverEdit, await UserIdAsync(s, second.Name).ConfigureAwait(true)),
-            await LastChangeAsync(s).ConfigureAwait(true));
+        var column = await NumberColumnCodeAsync(author, s).ConfigureAwait(true);
+        var rowKey = $"AS{Guid.NewGuid():N}"[..12];
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(author, s, rowKey, column, 7m, null)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.NoContent, WorkflowAsync(app, author, s, "submit")).ConfigureAwait(true);
 
-        // Остаточне затвердження: зріз — з правкою другого; далі не править ніхто.
-        await ExpectAsync(app, HttpStatusCode.NoContent, ApproveAsync(app, secondClient, s)).ConfigureAwait(true);
-        Assert.Equal(DocumentStatus.Approved, await StatusAsync(s).ConfigureAwait(true));
-        var afterApprove = await SnapshotsAsync(s).ConfigureAwait(true);
-        Assert.Equal(3, afterApprove.Count);
-        Assert.Equal(12m, CellValue(afterApprove[^1], s));
+        await using (var db = s.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                 UPDATE c SET ValueNumeric = 12
+                 FROM doc.CellValue c JOIN doc.TableRow r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+                 WHERE c.PeriodKey = {s.PeriodKey} AND r.TableInstanceId = {s.Document.TableInstanceId}
+                   AND r.RowKey = {rowKey} AND c.ColumnDefId = {s.Document.ColumnDefIds[1]}
+                 """).ConfigureAwait(true);
+        }
 
-        var locked = await ExpectAsync(
-                app, HttpStatusCode.Forbidden,
-                PatchAsync(secondClient, s, rowKey, column, 13m, await RowVersionAsync(secondClient, s, rowKey).ConfigureAwait(true)))
-            .ConfigureAwait(true);
-        Assert.Equal(nameof(EditDenyReason.DocumentApproved), ReasonOf(locked));
-        Assert.Equal(12m, await StoredValueAsync(s, rowKey).ConfigureAwait(true));
+        await ExpectAsync(app, HttpStatusCode.NoContent, ApproveAsync(app, approverClient, s)).ConfigureAwait(true);
+
+        var snapshots = await SnapshotsAsync(s).ConfigureAwait(true);
+        Assert.Equal(2, snapshots.Count);
+        Assert.Equal(12m, CellValue(snapshots[^1], s));
     }
 
     [Fact]
@@ -172,182 +178,59 @@ public sealed class ApproverEditHttpFlowTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// ✎ D-445 (пряме слово людини 24.10; замінює закриття імпорту з боргу AN-129): Excel-імпорт поданого аркуша
-    /// відкрито погоджувачу ПОТОЧНОГО кроку — як правку в сітці (D-442). Перегляд показує йому зміну, застосування
-    /// пише значення з позначкою <c>ApproverEdit</c> і ставить перерахунок формул саме цього поданого аркуша
-    /// (<c>RecalculationSeed.ApproverSheetDefId</c>); аркуш лишається <c>Submitted</c>. Автор, сторонній і погоджувач
-    /// іншого кроку — відмова <c>DocumentSubmitted</c> і в перегляді, і в застосуванні плану, побудованого на чернетці.
+    /// P-1201-SUBMIT-LOCK: Excel-імпорт поданого аркуша не пише ніхто (D-445 скасовано). Перегляд після подання — відмова
+    /// <c>DocumentSubmitted</c> кожному; план, побудований на чернетці, застосування відхиляє; перерахунку не поставлено.
     /// </summary>
-    /// <remarks>
-    /// ⛔ Мутації (локально, не комітяться): повернути <c>SubmittedSheetImportGuard.Close</c> у перегляд — червоніє
-    /// «перегляд погоджувача: 1 зміна»; у <c>EnsureWorkbookSheetsEditableAsync</c> лишити безумовний
-    /// <c>CheckSheetStatus</c> — застосування 403; <c>batchOrigin</c> без <c>Import</c> — журнал <c>Import</c>, червоне;
-    /// не передати <c>ApproverEdit</c> у <c>BuildRecalculationSeeds</c> книги — насіння без аркуша, червоне;
-    /// прибрати гілку <c>Submitted when IsCurrentApprover</c> у <c>EditRules</c> — перегляд погоджувача без змін.
-    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Decision", "D-445")]
+    [Trait("Decision", "P-1201-SUBMIT-LOCK")]
     [Trait("Requirement", "ФВ-4.3")]
-    public async Task Імпорт_погоджувача_поточного_кроку_на_поданому_аркуші_пише_з_позначкою_і_перерахунком()
+    public async Task Імпорт_поданого_аркуша_відмовляє_всім_у_перегляді_і_застосуванні()
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
         var submitter = await NewUserAsync(s, GrantLevel.Submit, "Document.Import").ConfigureAwait(true);
         var first = await NewUserAsync(s, GrantLevel.Approve, "Document.Import").ConfigureAwait(true);
-        var second = await NewUserAsync(s, GrantLevel.Approve, "Document.Import").ConfigureAwait(true);
         var outsider = await NewUserAsync(s, GrantLevel.Write, "Document.Import").ConfigureAwait(true);
-        await RouteAsync(s, first.RoleId, second.RoleId).ConfigureAwait(true);
+        await RouteAsync(s, first.RoleId).ConfigureAwait(true);
 
         var recalculations = new ConcurrentQueue<string>();
-        using var app = App(recalculations, approveDenied: null);
+        using var app = App(recalculations);
         using var author = await SignInAsync(app, submitter.Name).ConfigureAwait(true);
         using var firstClient = await SignInAsync(app, first.Name).ConfigureAwait(true);
-        using var secondClient = await SignInAsync(app, second.Name).ConfigureAwait(true);
         using var outsiderClient = await SignInAsync(app, outsider.Name).ConfigureAwait(true);
+        var everyone = new[] { (author, "автор"), (firstClient, "погоджувач"), (outsiderClient, "сторонній") };
 
         var column = await NumberColumnCodeAsync(author, s).ConfigureAwait(true);
         var rowKey = $"AI{Guid.NewGuid():N}"[..12];
-
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(author, s, rowKey, column, 10m, null)).ConfigureAwait(true);
 
-        // Чернетка: автор і сторонній (Write) імпорт пишуть — їхні плани застосовні, доки аркуш не подано.
-        var authorDraft = await PreviewAsync(app, author, s, Book(s, column, rowKey, 55m)).ConfigureAwait(true);
-        var outsiderDraft = await PreviewAsync(app, outsiderClient, s, Book(s, column, rowKey, 55m)).ConfigureAwait(true);
-        Assert.Equal(1, authorDraft.GetProperty("changes").GetArrayLength());
-        Assert.Equal(1, outsiderDraft.GetProperty("changes").GetArrayLength());
+        var draftPlans = new List<(HttpClient Client, JsonElement Plan, string Who)>();
+        foreach (var (client, who) in everyone)
+        {
+            var plan = await PreviewAsync(app, client, s, Book(s, column, rowKey, 55m)).ConfigureAwait(true);
+            Assert.Equal(1, plan.GetProperty("changes").GetArrayLength());
+            draftPlans.Add((client, plan, who));
+        }
 
         await ExpectAsync(app, HttpStatusCode.NoContent, WorkflowAsync(app, author, s, "submit")).ConfigureAwait(true);
+        recalculations.Clear();
 
-        // Поданий: автор, сторонній і погоджувач ДРУГОГО кроку — перегляд без змін, відмова «подано».
-        foreach (var (client, who) in new[] { (author, "автор"), (outsiderClient, "сторонній"), (secondClient, "погоджувач іншого кроку") })
+        foreach (var (client, who) in everyone)
         {
             var preview = await PreviewAsync(app, client, s, Book(s, column, rowKey, 77m)).ConfigureAwait(true);
             AssertRejected(preview, rowKey, EditDenyReason.DocumentSubmitted, who);
         }
 
-        // Плани чернетки автора і стороннього — відмова під блокуванням аркуша; значення не змінилося.
-        foreach (var (client, plan, who) in new[] { (author, authorDraft, "автор"), (outsiderClient, outsiderDraft, "сторонній") })
+        foreach (var (client, plan, who) in draftPlans)
         {
             var denied = await ExpectAsync(app, HttpStatusCode.Forbidden, ApplyAsync(client, s, plan)).ConfigureAwait(true);
             Assert.True(denied.Contains(nameof(EditDenyReason.DocumentSubmitted), StringComparison.Ordinal), $"{who}: {denied}");
         }
 
         Assert.Equal(10m, await StoredValueAsync(s, rowKey).ConfigureAwait(true));
-
-        // Погоджувач поточного (першого) кроку: перегляд показує зміну, застосування пише — як правка в сітці.
-        var approverPlan = await PreviewAsync(app, firstClient, s, Book(s, column, rowKey, 66m)).ConfigureAwait(true);
-        Assert.Equal(1, approverPlan.GetProperty("changes").GetArrayLength());
-        Assert.Equal(0, approverPlan.GetProperty("rejected").GetArrayLength());
-
-        recalculations.Clear();
-        await ExpectAsync(app, HttpStatusCode.OK, ApplyAsync(firstClient, s, approverPlan)).ConfigureAwait(true);
-
-        Assert.Equal(66m, await StoredValueAsync(s, rowKey).ConfigureAwait(true));
         Assert.Equal(DocumentStatus.Submitted, await StatusAsync(s).ConfigureAwait(true));
-        Assert.Equal(
-            (CellChangeOrigins.ApproverEdit, await UserIdAsync(s, first.Name).ConfigureAwait(true)),
-            await LastChangeAsync(s).ConfigureAwait(true));
-
-        // Перерахунок формул — з аркушем погоджувача в насінні: лише так каскад пише в поданий аркуш (D-442).
-        var seeds = recalculations
-            .SelectMany(payload => JsonDocument.Parse(payload).RootElement.GetProperty("Cells").EnumerateArray()
-                .Select(cell => cell.TryGetProperty("ApproverSheetDefId", out var sheet) ? sheet.GetInt32() : (int?)null))
-            .ToList();
-        Assert.True(seeds.Count > 0, "імпорт погоджувача не поставив перерахунку формул");
-        Assert.All(seeds, sheet => Assert.Equal(s.Document.SheetDefId, sheet));
-    }
-
-    /// <summary>
-    /// ✎ D-445: імпорт погоджувача на поданому аркуші — лише поки черга його. Крок погоджено між переглядом і
-    /// застосуванням — план колишнього погоджувача відмовляє <c>DocumentSubmitted</c>; аркуш затверджено між
-    /// переглядом і застосуванням — <c>DocumentApproved</c>; перегляд затвердженого — відмова.
-    /// </summary>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Decision", "D-445")]
-    public async Task Імпорт_на_поданому_після_переходу_черги_і_на_затвердженому_відмовляє()
-    {
-        var s = await ArrangeAsync().ConfigureAwait(true);
-        var submitter = await NewUserAsync(s, GrantLevel.Submit).ConfigureAwait(true);
-        var first = await NewUserAsync(s, GrantLevel.Approve, "Document.Import").ConfigureAwait(true);
-        var second = await NewUserAsync(s, GrantLevel.Approve, "Document.Import").ConfigureAwait(true);
-        await RouteAsync(s, first.RoleId, second.RoleId).ConfigureAwait(true);
-
-        using var app = new EcrApiFactory(sql);
-        using var author = await SignInAsync(app, submitter.Name).ConfigureAwait(true);
-        using var firstClient = await SignInAsync(app, first.Name).ConfigureAwait(true);
-        using var secondClient = await SignInAsync(app, second.Name).ConfigureAwait(true);
-
-        var column = await NumberColumnCodeAsync(author, s).ConfigureAwait(true);
-        var rowKey = $"AQ{Guid.NewGuid():N}"[..12];
-
-        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(author, s, rowKey, column, 10m, null)).ConfigureAwait(true);
-        await ExpectAsync(app, HttpStatusCode.NoContent, WorkflowAsync(app, author, s, "submit")).ConfigureAwait(true);
-
-        // Перегляд погоджувача першого кроку — зміна; далі він погоджує крок, і черга переходить до другого.
-        var firstPlan = await PreviewAsync(app, firstClient, s, Book(s, column, rowKey, 55m)).ConfigureAwait(true);
-        Assert.Equal(1, firstPlan.GetProperty("changes").GetArrayLength());
-        await ExpectAsync(app, HttpStatusCode.NoContent, ApproveAsync(app, firstClient, s)).ConfigureAwait(true);
-
-        var stale = await ExpectAsync(app, HttpStatusCode.Forbidden, ApplyAsync(firstClient, s, firstPlan)).ConfigureAwait(true);
-        Assert.Contains(nameof(EditDenyReason.DocumentSubmitted), stale, StringComparison.Ordinal);
-        Assert.Equal(10m, await StoredValueAsync(s, rowKey).ConfigureAwait(true));
-
-        // Другий крок: перегляд — зміна; аркуш затверджено до застосування — план відмовляє «затверджено».
-        var secondPlan = await PreviewAsync(app, secondClient, s, Book(s, column, rowKey, 66m)).ConfigureAwait(true);
-        Assert.Equal(1, secondPlan.GetProperty("changes").GetArrayLength());
-        await ExpectAsync(app, HttpStatusCode.NoContent, ApproveAsync(app, secondClient, s)).ConfigureAwait(true);
-        Assert.Equal(DocumentStatus.Approved, await StatusAsync(s).ConfigureAwait(true));
-
-        var approved = await ExpectAsync(app, HttpStatusCode.Forbidden, ApplyAsync(secondClient, s, secondPlan)).ConfigureAwait(true);
-        Assert.Contains(nameof(EditDenyReason.DocumentApproved), approved, StringComparison.Ordinal);
-        Assert.Equal(10m, await StoredValueAsync(s, rowKey).ConfigureAwait(true));
-
-        var afterApprove = await PreviewAsync(app, secondClient, s, Book(s, column, rowKey, 77m)).ConfigureAwait(true);
-        AssertRejected(afterApprove, rowKey, EditDenyReason.DocumentApproved, "погоджувач після затвердження");
-    }
-
-    /// <summary>
-    /// ✎ D-445: «чия черга» під блокуванням аркуша — та сама повторна перевірка (<c>CanApproveAsync</c>), що й у
-    /// правки в сітці. Рішення зрізу ще дає погоджувачеві запис, а перевірка під блокуванням каже «вже не його»
-    /// (крок погоджено в ту саму мить) — застосування відмовляє <c>DocumentSubmitted</c>, нічого не записано.
-    /// </summary>
-    /// <remarks>
-    /// ⛔ Мутація: у <c>EnsureWorkbookSheetsEditableAsync</c> не кликати <c>StillCurrentApproverAsync</c> (довіряти
-    /// <c>ByApprover</c>) — значення записано, тест червоний.
-    /// </remarks>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Decision", "D-445")]
-    public async Task Імпорт_погоджувача_перевіряє_чергу_під_блокуванням_аркуша()
-    {
-        var s = await ArrangeAsync().ConfigureAwait(true);
-        var submitter = await NewUserAsync(s, GrantLevel.Submit).ConfigureAwait(true);
-        var approver = await NewUserAsync(s, GrantLevel.Approve, "Document.Import").ConfigureAwait(true);
-        await RouteAsync(s, approver.RoleId).ConfigureAwait(true);
-
-        var approveDenied = new StrongBox<bool>(false);
-        using var app = App(recalculations: null, approveDenied);
-        using var author = await SignInAsync(app, submitter.Name).ConfigureAwait(true);
-        using var approverClient = await SignInAsync(app, approver.Name).ConfigureAwait(true);
-
-        var column = await NumberColumnCodeAsync(author, s).ConfigureAwait(true);
-        var rowKey = $"AL{Guid.NewGuid():N}"[..12];
-
-        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(author, s, rowKey, column, 10m, null)).ConfigureAwait(true);
-        await ExpectAsync(app, HttpStatusCode.NoContent, WorkflowAsync(app, author, s, "submit")).ConfigureAwait(true);
-
-        var plan = await PreviewAsync(app, approverClient, s, Book(s, column, rowKey, 55m)).ConfigureAwait(true);
-        Assert.Equal(1, plan.GetProperty("changes").GetArrayLength());
-
-        approveDenied.Value = true;
-        var denied = await ExpectAsync(app, HttpStatusCode.Forbidden, ApplyAsync(approverClient, s, plan)).ConfigureAwait(true);
-        Assert.Contains(nameof(EditDenyReason.DocumentSubmitted), denied, StringComparison.Ordinal);
-        Assert.Equal(10m, await StoredValueAsync(s, rowKey).ConfigureAwait(true));
-        Assert.Equal(DocumentStatus.Submitted, await StatusAsync(s).ConfigureAwait(true));
+        Assert.Empty(recalculations);
     }
 
     /// <summary>
@@ -399,39 +282,18 @@ public sealed class ApproverEditHttpFlowTests(SqlServerFixture sql)
             new Uri($"/api/v1/documents/{s.Document.DocumentId}/import/apply", UriKind.Relative),
             new { previewToken = preview.GetProperty("previewToken").GetString() });
 
-    /// <summary>
-    /// Застосунок із записом постановок перерахунку формул (<paramref name="recalculations"/>) і перемикачем
-    /// «<c>CanApproveAsync</c> відмовляє» (<paramref name="approveDenied"/>); <c>null</c> — без підміни.
-    /// </summary>
-    private EcrApiFactory App(ConcurrentQueue<string>? recalculations, StrongBox<bool>? approveDenied)
+    /// <summary>Застосунок із записом постановок перерахунку формул (<paramref name="recalculations"/>).</summary>
+    private EcrApiFactory App(ConcurrentQueue<string> recalculations)
         => new(sql)
         {
-            ExtraServices = services =>
+            ExtraServices = services => Decorate<IBackgroundJobScheduler>(services, target =>
             {
-                if (recalculations is not null)
-                {
-                    Decorate<IBackgroundJobScheduler>(services, target =>
-                    {
-                        var proxy = DispatchProxy.Create<IBackgroundJobScheduler, RecordingSchedulerProxy>();
-                        var recorder = (RecordingSchedulerProxy)(object)proxy;
-                        recorder.Target = target;
-                        recorder.Recalculations = recalculations;
-                        return proxy;
-                    });
-                }
-
-                if (approveDenied is not null)
-                {
-                    Decorate<IAccessDecisionService>(services, target =>
-                    {
-                        var proxy = DispatchProxy.Create<IAccessDecisionService, ApproveSwitchProxy>();
-                        var gate = (ApproveSwitchProxy)(object)proxy;
-                        gate.Target = target;
-                        gate.Denied = approveDenied;
-                        return proxy;
-                    });
-                }
-            },
+                var proxy = DispatchProxy.Create<IBackgroundJobScheduler, RecordingSchedulerProxy>();
+                var recorder = (RecordingSchedulerProxy)(object)proxy;
+                recorder.Target = target;
+                recorder.Recalculations = recalculations;
+                return proxy;
+            }),
         };
 
     private static void Decorate<T>(IServiceCollection services, Func<T, T> wrap)
@@ -482,23 +344,6 @@ public sealed class ApproverEditHttpFlowTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>Пересилає все справжній службі доступу; <c>CanApproveAsync</c> відмовляє, поки ввімкнено перемикач.</summary>
-    public class ApproveSwitchProxy : DispatchProxy
-    {
-        public IAccessDecisionService Target { get; set; } = null!;
-
-        public StrongBox<bool> Denied { get; set; } = null!;
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            ArgumentNullException.ThrowIfNull(targetMethod);
-
-            return Denied.Value && targetMethod.Name == nameof(IAccessDecisionService.CanApproveAsync)
-                ? Task.FromResult(EditDecision.Deny(EditDenyReason.NoGrant))
-                : Forward(targetMethod, Target, args);
-        }
-    }
-
     private static async Task<JsonElement> PreviewAsync(EcrApiFactory app, HttpClient client, Scenario s, byte[] book)
     {
         using var content = new MultipartFormDataContent();
@@ -536,7 +381,7 @@ public sealed class ApproverEditHttpFlowTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// ✎ борг D-445: підказка клієнту <c>GET …/approver-edit</c> — та сама матриця, що й запис: на
+    /// ✎ борг D-445 → P-1201-SUBMIT-LOCK: підказка <c>GET …/approver-edit</c> = «може вирішувати» (Approve/Reject): на
     /// поданому аркуші <c>true</c> лише погоджувачу ПОТОЧНОГО кроку; автор і погоджувач іншого кроку — <c>false</c>.
     /// Після погодження кроку 1 черга (і підказка) переходить до другого; чернетка — <c>false</c> усім.
     /// </summary>
@@ -635,12 +480,15 @@ public sealed class ApproverEditHttpFlowTests(SqlServerFixture sql)
             new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey }).ConfigureAwait(false);
     }
 
-    private static async Task<HttpResponseMessage> ApproveAsync(EcrApiFactory app, HttpClient client, Scenario s)
+    private static Task<HttpResponseMessage> ApproveAsync(EcrApiFactory app, HttpClient client, Scenario s)
+        => DecideAsync(app, client, s, approved: true);
+
+    private static async Task<HttpResponseMessage> DecideAsync(EcrApiFactory app, HttpClient client, Scenario s, bool approved)
     {
         await DocumentRecalculationWait.UntilSettledAsync(app, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(false);
         return await client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Document.DocumentId}/approve", UriKind.Relative),
-            new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, approved = true, reason = (string?)null })
+            new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, approved, reason = approved ? null : "повернуто" })
             .ConfigureAwait(false);
     }
 

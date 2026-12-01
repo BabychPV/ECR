@@ -6,13 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DocumentActionBar } from '../DocumentActionBar';
 
 /**
- * ✎ D-445: імпорт Excel поданого аркуша відкрито погоджувачу поточного кроку — як правку в сітці (D-442).
- *
- * ⛔ Доти пункт «Import…» ховався на будь-якому аркуші «лише для читання» (`canImport && !readOnly`), тож
- * погоджувач, якому сервер уже дозволяє писати поданий аркуш, не мав входу в імпорт. Тепер пункт є, коли аркуш
- * поданий і правки в ньому вирішує сервер (`approverImport`) і людина може погоджувати; хто саме з погоджувачів
- * на поточному кроці — каже перегляд імпорту на сервері. Мутація: повернути `canImport && !readOnly` — червоніє
- * перший тест; прибрати умову `actions.approve !== null` — червоніє другий.
+ * P-1201-SUBMIT-LOCK (людина 01.12; скасовує D-445): на поданому аркуші пункту «Import…» немає нікому, зокрема погоджувачеві
+ * поточного кроку, — Approve/Reject лишаються. Мутація: `showImport = canImport` без `!readOnly` — червоніє.
  */
 
 const Feb = 202602;
@@ -57,7 +52,7 @@ function mockFetch(grant: 'Approve' | 'Write'): void {
   );
 }
 
-function show(approverImport: boolean): void {
+function show(): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(['document', 1, Feb], {
     businessKey: 'DOC-1',
@@ -81,7 +76,6 @@ function show(approverImport: boolean): void {
           state="Submitted"
           lock={null}
           readOnly
-          approverImport={approverImport}
           language="en"
           canImport
           canExport={false}
@@ -109,31 +103,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('DocumentActionBar: імпорт поданого аркуша погоджувачем (D-445)', () => {
-  it('погоджувач на поданому аркуші бачить «Import…» у «More»', async () => {
+describe('DocumentActionBar: на поданому аркуші імпорту немає (P-1201-SUBMIT-LOCK)', () => {
+  it('погоджувач поточного кроку — Approve/Reject є, «Import…» немає', async () => {
     mockFetch('Approve');
-    show(true);
+    show();
 
-    // Право погоджувати доїхало: на панелі — рішення погоджувача.
     await screen.findByRole('button', { name: '⟦workflow.approve⟧' });
-    await openMore();
-
-    expect(await screen.findByRole('menuitem', { name: /import\.pick/ })).toBeTruthy();
-  });
-
-  it('без права погоджувати (Write) — на поданому аркуші пункту немає', async () => {
-    mockFetch('Write');
-    show(true);
     await openMore();
 
     expect(importItem()).toBeNull();
   });
 
-  it('поданий аркуш під замком чи на вузькому екрані (approverImport = false) — пункту немає навіть погоджувачу', async () => {
-    mockFetch('Approve');
-    show(false);
-
-    await screen.findByRole('button', { name: '⟦workflow.approve⟧' });
+  it('без права погоджувати (Write) — пункту немає', async () => {
+    mockFetch('Write');
+    show();
     await openMore();
 
     expect(importItem()).toBeNull();

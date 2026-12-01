@@ -8,9 +8,8 @@ import { DocumentPage } from '@/pages/DocumentPage';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ борг D-445: поданий аркуш править і імпортує лише погоджувач ПОТОЧНОГО кроку маршруту. Хто це —
- * знає сервер (`GET …/approver-edit`); клієнт за його відповіддю відкриває сітку й «Імпорт…» або лишає лише
- * читання. Доти погоджувач ІНШОГО кроку (право погоджувати є, черга не його) бачив обидва, а сервер відмовляв.
+ * P-1201-SUBMIT-LOCK (людина 01.12; скасовує D-442/D-445): поданий аркуш не править і не імпортує ніхто — і погоджувач
+ * поточного кроку. Відповідь `GET …/approver-edit` лишилася лише для Approve/Reject.
  */
 
 vi.mock('@/features/methodologies/CalculationResultsPanel', () => ({
@@ -165,17 +164,18 @@ afterEach(() => {
   approverEditAsked.count = 0;
 });
 
-describe('DocumentPage: правка поданого аркуша — лише погоджувач поточного кроку (борг D-445)', () => {
+describe('DocumentPage: поданий аркуш замкнений для всіх (P-1201-SUBMIT-LOCK)', () => {
   it(
-    'погоджувач поточного кроку: «Імпорт…» є, сітка редаговна',
+    'погоджувач поточного кроку: Approve/Reject є, «Імпорт…» немає, сітка лише для читання',
     async () => {
       show(true);
 
       const row = await screen.findByTestId('document-actions', {}, { timeout: SlowEnvTimeout });
       await within(row).findByRole('button', { name: '⟦workflow.approve⟧' }, { timeout: SlowEnvTimeout });
+      await within(row).findByRole('button', { name: '⟦workflow.reject⟧' }, { timeout: SlowEnvTimeout });
 
-      expect(await screen.findByRole('button', { name: 'import-stub' }, { timeout: SlowEnvTimeout })).toBeTruthy();
-      await gridHint('edit');
+      await gridHint('read-only');
+      expect(screen.queryByRole('button', { name: 'import-stub' })).toBeNull();
     },
     SlowEnvTimeout,
   );
@@ -196,7 +196,6 @@ describe('DocumentPage: правка поданого аркуша — лише 
       expect(within(row).queryByRole('button', { name: '⟦workflow.approve⟧' })).toBeNull();
       expect(within(row).queryByRole('button', { name: '⟦workflow.reject⟧' })).toBeNull();
 
-      // Мутація «approverEditable без canApproverEdit» повертає і пункт імпорту, і редаговну сітку.
       expect(screen.queryByRole('button', { name: 'import-stub' })).toBeNull();
     },
     SlowEnvTimeout,
