@@ -229,6 +229,9 @@ public sealed class RecalculationLimitsTests
             var rows = Substitute.For<IRowStore>();
             var cells = Substitute.For<ICellStore>();
 
+            var rowIdsByTable = new Dictionary<long, IReadOnlyDictionary<string, long>>();
+            var slices = new Dictionary<long, IReadOnlyList<CellRecord>>();
+
             for (var i = 0; i < bindings; i++)
             {
                 var methodologyId = FirstMethodology + i;
@@ -256,7 +259,15 @@ public sealed class RecalculationLimitsTests
 
                 rows.GetRowIdsAsync(table, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(rowIds);
                 cells.ReadSliceAsync(table, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(slice);
+                rowIdsByTable[table] = rowIds;
+                slices[table] = slice;
             }
+
+            // ✎ calc-speedup-2 (AC-4): за кількох прив'язок рядки й зрізи фази читаються пакетом — ті самі дані, що й поодинці.
+            rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+                .Returns(rowIdsByTable);
+            cells.ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+                .Returns(slices);
 
             var periods = Substitute.For<IPeriodStore>();
             periods.FindPeriodBoundsAsync(DocumentId, Period, Arg.Any<CancellationToken>())
