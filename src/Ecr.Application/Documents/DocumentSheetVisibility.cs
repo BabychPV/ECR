@@ -61,9 +61,16 @@ public static class DocumentSheetVisibility
         ArgumentNullException.ThrowIfNull(profile);
 
         return !profile.IsIntegrationWriter
-               && (profile.HasDocumentParticipations
-                   || !profile.RoleGrantsApplyIn(projectId, ownerUserId)
-                   || HasRoleRestrictions(profile));
+               && (!profile.RoleGrantsApplyIn(projectId, ownerUserId) || HasRestrictionsWhereGrantsApply(profile));
+    }
+
+    /// <summary>✎ b25: <see cref="HasRestrictions"/> без режиму власника — для документів, де рольові гранти діють.</summary>
+    /// <param name="profile">Профіль прав.</param>
+    public static bool HasRestrictionsWhereGrantsApply(AccessProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        return !profile.IsIntegrationWriter && (profile.HasDocumentParticipations || HasRoleRestrictions(profile));
     }
 
     /// <summary>Обмеження нижче проєкту від самих ролей (без режиму власника й надань).</summary>

@@ -173,6 +173,14 @@ public static class DocumentVisibility
             return;
         }
 
+        // ✎ b25: режим власника деінде не звужує документ, який читач бачить цілком: поведінка — як без обмежень.
+        if (!DocumentSheetVisibility.HasRestrictionsWhereGrantsApply(profile)
+            && !await DocumentSheetVisibility
+                .IsRestrictedInAsync(access, profile, documentId, period.Value, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
         if (!await documents.HasSheetAsync(documentId, sheetDefId, ct).ConfigureAwait(false)
             || !(await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false))
                 .InPeriod(period).CanReadSheet(sheetDefId))

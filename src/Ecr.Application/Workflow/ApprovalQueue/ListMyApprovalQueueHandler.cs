@@ -100,7 +100,10 @@ public sealed class ListMyApprovalQueueHandler(
         }
 
         var routes = await store.ListActiveRoutesAsync(ct).ConfigureAwait(false);
-        var restricted = DocumentSheetVisibility.HasRestrictions(profile);
+
+        // ✎ b25: кандидат за ролями — лише там, де рольові гранти діють (Legacy, ViewAll, власний документ), тож режим
+        // власника сам по собі черги не звужує (інакше один такий проєкт вимагав складу документа в усіх інших).
+        var restricted = DocumentSheetVisibility.HasRestrictionsWhereGrantsApply(profile);
         var projectIds = projects.Keys.ToList();
         var participatedIds = participations.Keys.ToList();
 

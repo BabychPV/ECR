@@ -6,6 +6,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Projects;
 using Ecr.Application.Security;
 using Ecr.Application.Workflow;
+using Ecr.Application.Workflow.ApprovalQueue;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -22,7 +23,7 @@ namespace Ecr.Application.Tests.Security;
 /// ⛔ МУТАЦІЇ: M1 <c>IsKnownByRole</c> без гілки режиму власника; M2 без умови заборони проєкту; M3
 /// <c>RequireKnownByRole</c> нічого не вимагає; M4 <c>HasRestrictionsIn</c> без <c>RoleGrantsApplyIn</c>; M5
 /// <c>Restricts</c> = <c>HasRestrictions</c>; M6 <c>Restricts</c> без <c>IsProjectNarrowed</c>; M7 <c>values</c> не питає
-/// <c>SeesDocumentsOf</c>.
+/// <c>SeesDocumentsOf</c>; M8 черга знову з <c>HasRestrictions</c>; M9 <c>RequireSheetVisibleAsync</c> без винятку документа, видимого цілком.
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait("Requirement", "P-1129-ACCESS-A")]
@@ -173,6 +174,55 @@ public sealed class OwnerModeProjectManageTests
         {
             Assert.Empty(rows);
         }
+    }
+
+    /// <summary>Документ без рядків складу: бачить цілком — як без обмежень (Legacy поряд із проєктом режиму власника); чужий — 404.</summary>
+    [Fact]
+    public async Task Аркуш_документа_без_складу_видимий_тому_хто_бачить_документ_цілком()
+    {
+        async Task<bool> Visible(AccessProfile profile, int? owner)
+        {
+            _access.ReadScopeAsync(default!, default, default).ReturnsForAnyArgs(Scope(profile, owner));
+            var documents = Substitute.For<IDocumentStore>();
+            documents.HasSheetAsync(DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(false);
+            var refused = await Record.ExceptionAsync(() => DocumentVisibility.RequireSheetVisibleAsync(
+                documents, _access, profile, DocumentId, AccessBuilder.SheetId, new PeriodKey(Period), default));
+            Assert.True(refused is null or NotFoundException, refused?.ToString());
+            return refused is null;
+        }
+
+        Assert.True(await Visible(Manager(OtherProject).Build(), Other));
+        Assert.True(await Visible(Manager(Project).Build(), Me));
+        Assert.False(await Visible(Manager(Project).Build(), Other));
+        Assert.False(await Visible(Manager(OtherProject).Deny(ResourceKind.Sheet, AccessBuilder.SheetId + 1).Build(), Other));
+    }
+
+    /// <summary>Черга погодження не вимагає складу документа лише тому, що десь є проєкт режиму власника.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Черга_вимагає_складу_лише_звуженому_ролями(bool denied, bool required)
+    {
+        var builder = Manager(OtherProject);
+        if (denied)
+        {
+            builder.Deny(ResourceKind.Sheet, AccessBuilder.SheetId);
+        }
+
+        _access.BuildProfileAsync(Me, Arg.Any<CancellationToken>()).Returns(builder.Build());
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(Me);
+        var queue = Substitute.For<IApprovalQueueStore>();
+        queue.ListProjectsAsync(Arg.Any<CancellationToken>())
+            .Returns([new ApprovalQueueProject(Project, "P", 1, "T", ProjectStatus.Active, false)]);
+        queue.ListActiveRoutesAsync(Arg.Any<CancellationToken>()).Returns(new ApprovalQueueRoutes([], new Dictionary<int, string>()));
+        queue.ListSubmittedAsync(default!, default, default, default, default!, default).ReturnsForAnyArgs([]);
+
+        await new ListMyApprovalQueueHandler(queue, _access, Substitute.For<IMetadataCache>(), user).HandleAsync(null, null, default);
+
+        await queue.Received(1).ListSubmittedAsync(
+            Arg.Any<IReadOnlyCollection<int>>(), required, Arg.Any<ApprovalQueueCursor?>(), Arg.Any<int>(),
+            Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>());
     }
 
     private static DocumentReadScope Scope(AccessProfile profile, int? owner)
