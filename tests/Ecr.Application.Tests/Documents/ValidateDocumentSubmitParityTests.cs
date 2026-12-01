@@ -1,0 +1,171 @@
+// tests/Ecr.Application.Tests/Documents/ValidateDocumentSubmitParityTests.cs
+using Ecr.Application.Common;
+using Ecr.Application.Documents;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Application.Validation;
+using Ecr.Application.Workflow;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Evaluation;
+using Ecr.TestKit;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Application.Tests.Documents;
+
+/// <summary>
+/// ✎ validate-submit-parity (P-1201-VALIDATE-ISSUES, AC-3; картка <c>integ-validate-submit-parity</c>): «Перевірити» повідомляє те,
+/// на чому зупинить «Подати» — місяць джерела не затверджено, каскад іде, осиротілі рядки, застарілі результати методологій, —
+/// ТІЄЮ САМОЮ перевіркою, що й <c>SubmitSheetHandler</c> (<c>SubmitBlockChecks</c>, <c>*.FindAsync</c>), а не другою копією умов.
+/// </summary>
+public sealed class ValidateDocumentSubmitParityTests
+{
+    private const long DocumentId = 700;
+    private const int Period = 202601;
+    private const int TemplateVersionId = 2;
+
+    private readonly IRowStore _rows = Substitute.For<IRowStore>();
+    private readonly ICellStore _cells = Substitute.For<ICellStore>();
+    private readonly IMetadataCache _metadata = Substitute.For<IMetadataCache>();
+    private readonly IValidationResultStore _results = Substitute.For<IValidationResultStore>();
+    private readonly IAccessDecisionService _access = Substitute.For<IAccessDecisionService>();
+    private readonly ICurrentUser _user = Substitute.For<ICurrentUser>();
+    private readonly ISourceMonthApprovalGate _sourceGate = Substitute.For<ISourceMonthApprovalGate>();
+    private readonly ISourceCascadePendingGate _cascadeGate = Substitute.For<ISourceCascadePendingGate>();
+    private readonly IMethodologyStore _methodologies = Substitute.For<IMethodologyStore>();
+    private readonly TemplateVersionSnapshot _snapshot;
+    private readonly AccessProfile _profile;
+    private ValidationSummary? _saved;
+
+    public ValidateDocumentSubmitParityTests()
+    {
+        var sheet = new SheetDef(2, EcrCode.Create("Water"), Text("Water"), 1);
+        var table = new TableDef(3, EcrCode.Create("T3"), Text("T3"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        SetId(table, 3);
+        sheet.AddTable(table);
+        _snapshot = new TemplateVersionSnapshot(TemplateVersionId, 0, [sheet],
+            new Dictionary<int, ColumnDef>(), new Dictionary<(int, string), RowDef>());
+        _metadata.GetAsync(TemplateVersionId, Arg.Any<CancellationToken>()).Returns(_snapshot);
+
+        _rows.GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new List<TableInstanceRef> { new(500, DocumentId, 3, TemplateVersionId, Period) });
+        _rows.GetOrphanedRowIdsAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<long>>([]));
+        _cells.ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<long, IReadOnlyList<CellRecord>>());
+
+        _user.UserId.Returns(9);
+        _profile = new AccessBuilder { UserId = 9 }.Permission("Document.View").Build();
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(_profile);
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(EditDecision.Allow());
+        _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(DocumentReadScope.For(
+                new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build(),
+                AccessBuilder.ProjectId, _snapshot));
+        _results.SaveAsync(Arg.Do<ValidationSummary>(s => _saved = s), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
+        var headers = Substitute.For<IDocumentHeaderStore>();
+        headers.GetExpressionValuesAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<string, ExpressionValue>());
+        _headers = headers;
+    }
+
+    private readonly IDocumentHeaderStore _headers;
+
+    private static LocalizedText Text(string s) => new(new Dictionary<string, string> { ["en"] = s });
+
+    private static void SetId<T>(T e, int id) where T : Entity<int>
+        => typeof(Entity<int>).GetProperty("Id")!.SetValue(e, id);
+
+    private ValidateDocumentHandler Handler() => new(
+        _cells, _rows, _metadata, _results, new ValidationEngine(Substitute.For<IFormulaEngine>()),
+        _headers, Substitute.For<IClock>(), Substitute.For<IUnitOfWork>(), _access, _user,
+        Substitute.For<IRegistryStore>(), Substitute.For<ITemplateVersionStore>(),
+        methodologies: _methodologies, sourceMonthGate: _sourceGate, cascadeGate: _cascadeGate);
+
+    private async Task<IReadOnlyList<ValidationMessage>> RunAsync()
+        => await Handler().HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
+
+    /// <summary>Мутація: прибрати <c>AddSubmitBlocksAsync</c> у <c>ValidateDocumentHandler</c> — тест червоніє.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Місяць_джерела_не_затверджено_Перевірити_каже_те_саме_що_відмова_подання()
+    {
+        _sourceGate.FindUnapprovedSourceMonthAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(new UnapprovedSourceMonth(11, 202601, "P-HSE", "HSE400"));
+
+        var result = await RunAsync();
+
+        var message = Assert.Single(result);
+        Assert.Equal(SourceMonthApprovalCheck.MessageKey, message.MessageKey);
+        Assert.Equal(ValidationSeverity.Error, message.Severity);
+        Assert.Equal("11", message.Params!["sourceDocumentId"]);
+        Assert.Equal(1, _saved!.ErrorCount);
+
+        // Та сама відмова, що кидає «Подати» (одна перевірка, не копія).
+        var refusal = await SourceMonthApprovalCheck.FindAsync(_sourceGate, DocumentId, Period, "Подання", CancellationToken.None);
+        Assert.Equal(refusal!.Message, message.Message);
+        Assert.Equal(refusal.ErrorCode, message.RuleCode);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Каскад_іде_Перевірити_показує_відмову_подання()
+    {
+        _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(CascadePendingReason.OwnRecalculation);
+
+        var message = Assert.Single(await RunAsync());
+
+        Assert.Equal(SourceCascadePendingCheck.OwnRecalculationMessageKey, message.MessageKey);
+        Assert.Equal(ValidationSeverity.Error, message.Severity);
+        Assert.False(HiddenValidationIssues.IsPlaceholder(message));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Осиротілі_рядки_Перевірити_називає_число_як_відмова_подання()
+    {
+        _rows.GetOrphanedRowIdsAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<long>>([71, 72]));
+
+        var message = Assert.Single(await RunAsync());
+
+        Assert.Equal(SubmitBlockChecks.OrphanedRowsMessageKey, message.MessageKey);
+        Assert.Equal("2", message.Params!["rowCount"]);
+        Assert.False(message.Params.ContainsKey("rowIds"));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Застарілі_результати_методологій_Перевірити_каже_те_саме_що_відмова_подання()
+    {
+        _methodologies.GetMethodologyIdsBoundToTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([5]));
+        _methodologies.GetCalculationFreshnessAsync(DocumentId, Period, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
+            .Returns(new CalculationFreshness(new DateTime(2026, 1, 5, 10, 0, 0, DateTimeKind.Utc), new DateTime(2026, 1, 5, 11, 0, 0, DateTimeKind.Utc)));
+
+        var message = Assert.Single(await RunAsync());
+
+        Assert.Equal(SubmitBlockChecks.StaleMethodologyMessageKey, message.MessageKey);
+        Assert.Equal(3, message.TableDefId);
+        Assert.Equal(ValidationSeverity.Error, message.Severity);
+        Assert.Contains("2026-01-05T11:00:00", message.Params!["inputsChangedAt"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Нічого_не_блокує_Перевірити_чисте()
+    {
+        _methodologies.GetMethodologyIdsBoundToTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([5]));
+        _methodologies.GetCalculationFreshnessAsync(DocumentId, Period, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
+            .Returns(new CalculationFreshness(new DateTime(2026, 1, 5, 10, 0, 0, DateTimeKind.Utc), null));
+
+        Assert.Empty(await RunAsync());
+        Assert.Equal(0, _saved!.ErrorCount);
+    }
+}

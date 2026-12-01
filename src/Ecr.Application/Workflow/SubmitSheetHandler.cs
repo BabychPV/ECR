@@ -329,44 +329,14 @@ public sealed class SubmitSheetHandler(
             .EnsureNotPendingAsync(cascadeGate, documentId, periodKey, "Подання", ct)
             .ConfigureAwait(false);
 
-        // ⚠ Рядки з IsOrphaned блокують подання (ФВ-8.13). До Етапу 4 прапорець
-        // ніхто не ставить — перевірка коректна і завжди пропускає; це не
-        // несправність, а порядок робіт.
-        //
-        // ⚠ Саме GetOrphanedRowIdsAsync, а не GetOrphanFlagsAsync: у другого
-        // перший аргумент — TableInstanceId, і передача documentId туди
-        // компілювалася, але не знаходила нічого ніколи.
-        var orphaned = await rowStore.GetOrphanedRowIdsAsync(documentId, key, ct).ConfigureAwait(false);
-        if (orphaned.Count > 0)
+        // ⚠ Рядки з IsOrphaned блокують подання (ФВ-8.13): спільна перевірка з «Перевірити» (SubmitBlockChecks).
+        // Перевірка коректна й пропускає, поки прапорець ніхто не ставить.
+        var orphanRefusal = await SubmitBlockChecks
+            .FindOrphanedRowsAsync(rowStore, access, profile, documentId, key, ct)
+            .ConfigureAwait(false);
+        if (orphanRefusal is not null)
         {
-            // ⛔ S6 (ФВ-6.6): блокують УСІ сироти документа, але тіло відмови
-            // називає лише рядки таблиць, які подавач бачить. Рядки прихованих
-            // таблиць не входять ні в `rowIds`, ні в число; коли видимих немає —
-            // одне знеособлене зауваження без числа й адреси (як у валідації).
-            // Межі читання й відповідність «рядок → таблиця» — лише на шляху
-            // відмови: успішне подання не платить за них жодним запитом.
-            var visibleOrphans = await VisibleOrphansAsync(profile, documentId, key, orphaned, ct)
-                .ConfigureAwait(false);
-            if (visibleOrphans.Count == 0)
-            {
-                throw new BusinessRuleException(
-                    ErrorCodes.SubmitBlocked,
-                    "Подання неможливе: є зауваження поза вашою видимістю.",
-                    new Dictionary<string, object?>
-                    {
-                        ["messageKey"] = Validation.HiddenValidationIssues.MessageKey,
-                    });
-            }
-
-            throw new BusinessRuleException(
-                ErrorCodes.SubmitBlocked,
-                $"Подання неможливе: рядків із втраченим посиланням на реєстр — {visibleOrphans.Count}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-SUB-4221.orphanedRows",
-                    ["rowCount"] = visibleOrphans.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["rowIds"] = visibleOrphans,
-                });
+            throw orphanRefusal;
         }
 
         // ⛔ Структура АРКУША, який подають, потрібна вже тут — до перевірки
@@ -441,41 +411,13 @@ public sealed class SubmitSheetHandler(
 
         if (sheetHasMethodologyBinding)
         {
-            // ⛔ Не лише таблиці аркуша, а їхнє ЗАМИКАННЯ за графом формул.
-            // Формула таблиці цього аркуша може читати таблицю ІНШОГО аркуша
-            // (`FormulaDef.IsCrossSheet`); похідна клітинка тоді — вхід
-            // методології, але її перезапис каскадом має `Origin =
-            // Recalculation`, який стор навмисно не рахує, а сама правка лежить
-            // у чужій таблиці. Без замикання подання проходило із застарілим
-            // числом методології.
-            var freshnessTables = await FreshnessTablesAsync(
-                snapshot, templateVersionId, tables.Keys, boundMethodologyIds, ct).ConfigureAwait(false);
-            var freshness = await methodologies
-                .GetCalculationFreshnessAsync(documentId, periodKey, freshnessTables, ct)
-                .ConfigureAwait(false);
-            if (freshness.IsStale)
+            // ⛔ Застарілість результатів методологій — спільна перевірка з «Перевірити» (SubmitBlockChecks).
+            var staleRefusal = await SubmitBlockChecks.FindStaleMethodologyResultsAsync(
+                methodologies, versions, scriptRuntime, access, profile, snapshot, templateVersionId,
+                tables.Keys, boundMethodologyIds, documentId, periodKey, ct).ConfigureAwait(false);
+            if (staleRefusal is not null)
             {
-                // ⛔ S6 (ФВ-6.6): `inputsChangedAt` — час правки, яка могла лежати
-                // в прихованій таблиці замикання. Подавач, що не бачить бодай
-                // однієї таблиці замикання, отримує те саме блокування без цього
-                // часу (`null`). `calculatedAt` — час прогону, не даних таблиць.
-                // Замикання `null` — перевірка по всьому документу, тож і
-                // видимим мусить бути весь документ.
-                var readable = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-                var seesAllInputs = freshnessTables is null
-                    ? readable.HiddenTableIds().Count == 0
-                    : freshnessTables.All(readable.CanReadTable);
-
-                throw new BusinessRuleException(
-                    ErrorCodes.SubmitBlocked,
-                    "Подання неможливе: результати методологій застаріли — "
-                    + "входи документа змінилися після прогону розрахунку.",
-                    new Dictionary<string, object?>
-                    {
-                        ["messageKey"] = "err.ECR-SUB-4221.staleMethodologyResults",
-                        ["calculatedAt"] = freshness.CalculatedAt,
-                        ["inputsChangedAt"] = seesAllInputs ? freshness.InputsChangedAt : null,
-                    });
+                throw staleRefusal;
             }
         }
 
@@ -837,29 +779,6 @@ public sealed class SubmitSheetHandler(
                 : null,
         })];
 
-    /// <summary>Осиротілі рядки, які подавач має право бачити (S6).</summary>
-    /// <remarks>
-    /// ⚠ Документ без жодної прихованої таблиці — список як є, без запиту
-    /// «рядок → таблиця». Інакше рядок невідомої таблиці — невидимий (закрито
-    /// за замовчуванням, як у <see cref="DocumentReadScope"/>).
-    /// </remarks>
-    private async Task<IReadOnlyList<long>> VisibleOrphansAsync(
-        AccessProfile profile, long documentId, PeriodKey key, IReadOnlyList<long> orphaned, CancellationToken ct)
-    {
-        var readable = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        if (readable.HiddenTableIds().Count == 0)
-        {
-            return orphaned;
-        }
-
-        var tableOfRow = await rowStore.GetTableDefIdsOfRowsAsync(orphaned, key, ct).ConfigureAwait(false);
-        return
-        [
-            .. orphaned.Where(rowId => tableOfRow.TryGetValue(rowId, out var tableDefId)
-                                       && readable.CanReadTable(tableDefId)),
-        ];
-    }
-
     /// <summary>Зріз, стан аркуша й проведення в звітність — усе під транзакцією.</summary>
     private async Task SubmitCoreAsync(
         long documentId,
@@ -1021,83 +940,6 @@ public sealed class SubmitSheetHandler(
                 .ThenBy(ColumnPosition)
                 .ThenBy(m => m.RuleCode, StringComparer.Ordinal),
         ];
-    }
-
-    /// <summary>
-    /// Таблиці, зміна входів у яких робить результат методології аркуша
-    /// застарілим: таблиці аркуша плюс транзитивне замикання того, що читають
-    /// їхні формули (<c>cfg.FormulaDependency</c>).
-    /// </summary>
-    /// <remarks>
-    /// ⚠ Замикання будується тим самим <see cref="Recalculation.RecalculationReadScope.Compute"/>,
-    /// що звужує читання каскадного перерахунку, — другого графа тут немає.
-    /// Один крок <c>Compute</c> дає прямі читання формул; повторюємо, доки
-    /// набір таблиць росте (A читає B, B читає C → правка в C каскадом
-    /// переписує B, потім A, і всі перезаписи — <c>Recalculation</c>).
-    ///
-    /// ⚠ Граф версії порожній, а формули в замиканні Є — версія, для якої граф
-    /// не наповнювали (до <c>A7-63</c>): що формули читають, невідомо, тож
-    /// перевірка йде по всьому документу (<c>null</c>), як до звуження.
-    /// </remarks>
-    private async Task<IReadOnlyCollection<int>?> FreshnessTablesAsync(
-        Domain.Entities.Configuration.TemplateVersionSnapshot snapshot,
-        int templateVersionId,
-        IEnumerable<int> sheetTableIds,
-        IReadOnlyCollection<int> boundMethodologyIds,
-        CancellationToken ct)
-    {
-        var scope = new HashSet<int>(sheetTableIds);
-
-        // ✎ MS (§13.1, §13.9): методологія-скрипт аркуша читає й ІНШІ таблиці (`table T = …`) і результати інших
-        // методологій — правка там робить її число застарілим так само, як правка власної таблиці. Замикання: самі
-        // методології аркуша + джерела їхніх результатів (транзитивно); додаються таблиці, які вони читають, і
-        // таблиці, до яких прив'язані виходи джерел (там лежать входи джерел).
-        await ScriptFreshnessScope.ExtendAsync(scriptRuntime, snapshot, scope, boundMethodologyIds, ct).ConfigureAwait(false);
-
-        var tableByFormula = snapshot.Sheets
-            .SelectMany(s => s.Tables)
-            .Where(t => !t.IsDeleted)
-            .SelectMany(t => t.Formulas.Where(f => !f.IsDeleted).Select(f => (FormulaId: f.Id, TableId: t.Id)))
-            .ToDictionary(p => p.FormulaId, p => p.TableId);
-
-        IReadOnlyList<Domain.Entities.Configuration.FormulaDependency>? dependencies = null;
-
-        while (true)
-        {
-            var targets = tableByFormula
-                .Where(p => scope.Contains(p.Value))
-                .Select(p => p.Key)
-                .ToList();
-            if (targets.Count == 0)
-            {
-                break;
-            }
-
-            // Граф читається лише тоді, коли в замиканні взагалі є формули.
-            dependencies ??= await versions
-                .ListFormulaDependenciesAsync(templateVersionId, ct)
-                .ConfigureAwait(false) ?? [];
-            if (dependencies.Count == 0)
-            {
-                return null;
-            }
-
-            var reads = Recalculation.RecalculationReadScope.Compute(
-                dependencies, targets, tableByFormula, targetsWithUnknownReads: []);
-            if (reads.TableDefIds is null)
-            {
-                return null;
-            }
-
-            var before = scope.Count;
-            scope.UnionWith(reads.TableDefIds);
-            if (scope.Count == before)
-            {
-                break;
-            }
-        }
-
-        return [.. scope.Order()];
     }
 
     /// <summary>Версія шаблону, за якою живе документ.</summary>

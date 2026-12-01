@@ -40,7 +40,15 @@ public sealed class ValidateDocumentHandler(
 
     // ✎ D-577 (L6, Q6): порожні обов'язкові входи методологій — у знахідках «Перевірити» (Block — помилка, як блокує подання).
     // `null` (тести) — вимкнено.
-    RequiredInputs.RequiredInputsScanner? requiredInputs = null)
+    RequiredInputs.RequiredInputsScanner? requiredInputs = null,
+
+    // ✎ validate-submit-parity (P-1201-VALIDATE-ISSUES, AC-3): «Перевірити» показує те, на чому зупинить ПОДАННЯ, — ті самі
+    // перевірки (`SubmitBlockChecks`, `SourceMonthApprovalCheck.FindAsync`, `SourceCascadePendingCheck.FindAsync`), а не
+    // друга копія умов. `null` (тестові фабрики) — відповідна перевірка вимкнена, як у `SubmitSheetHandler`.
+    IMethodologyStore? methodologies = null,
+    IScriptRuntimeStore? scriptRuntime = null,
+    ISourceMonthApprovalGate? sourceMonthGate = null,
+    ISourceCascadePendingGate? cascadeGate = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -267,6 +275,11 @@ public sealed class ValidateDocumentHandler(
                 currentUser.Language));
         }
 
+        // ✎ validate-submit-parity (AC-3): те, що зупинить «Подати» і чого немає в правилах таблиць, — ті самі перевірки, що в
+        // `SubmitSheetHandler` (один код на обидва шляхи): місяць джерела не затверджено, каскад іде, осиротілі рядки,
+        // застарілі результати методологій. Знахідка = відмова подання (код, ключ каталогу, параметри), рівень Error.
+        await AddSubmitBlocksAsync(messages, profile, documentId, periodKey, instances, ct).ConfigureAwait(false);
+
         var summary = new ValidationSummary(
             documentId,
             periodKey.Value,
@@ -305,4 +318,65 @@ public sealed class ValidateDocumentHandler(
         return ValidationColumnHeaders.With(shown, shownSnapshot, currentUser.Language);
     }
 
+    /// <summary>
+    /// ✎ validate-submit-parity: додає до знахідок відмови, на яких зупинило б подання (див. <c>SubmitBlockChecks</c>).
+    /// Рівень документа (джерело, каскад, сироти) — <c>TableDefId = 0</c>; застарілі методології — на першу таблицю аркуша.
+    /// </summary>
+    private async Task AddSubmitBlocksAsync(
+        List<ValidationMessage> messages,
+        Security.AccessProfile profile,
+        long documentId,
+        PeriodKey periodKey,
+        List<TableInstanceRef> instances,
+        CancellationToken ct)
+    {
+        var sourceMonth = await Workflow.SourceMonthApprovalCheck
+            .FindAsync(sourceMonthGate, documentId, periodKey.Value, "Подання", ct).ConfigureAwait(false);
+        if (sourceMonth is not null)
+        {
+            messages.Add(HiddenValidationIssues.FromSubmitRefusal(sourceMonth));
+        }
+
+        var cascade = await Workflow.SourceCascadePendingCheck
+            .FindAsync(cascadeGate, documentId, periodKey.Value, "Подання", ct).ConfigureAwait(false);
+        if (cascade is not null)
+        {
+            messages.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));
+        }
+
+        var orphans = await Workflow.SubmitBlockChecks
+            .FindOrphanedRowsAsync(rowStore, access, profile, documentId, periodKey, ct).ConfigureAwait(false);
+        if (orphans is not null)
+        {
+            // Усі сироти поза видимістю читача — знеособлене зауваження (як у відмові подання), а не адреси.
+            messages.Add(orphans.Details?.GetValueOrDefault("messageKey") as string == HiddenValidationIssues.MessageKey
+                ? HiddenValidationIssues.Placeholder
+                : HiddenValidationIssues.FromSubmitRefusal(orphans));
+        }
+
+        if (methodologies is null || instances.Count == 0)
+        {
+            return;
+        }
+
+        var snapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
+        var present = instances.Select(i => i.TableDefId).ToHashSet();
+        foreach (var sheet in snapshot.Sheets)
+        {
+            var tableIds = sheet.Tables.Where(t => !t.IsDeleted && present.Contains(t.Id)).Select(t => t.Id).ToList();
+            if (tableIds.Count == 0)
+            {
+                continue;
+            }
+
+            var bound = await methodologies.GetMethodologyIdsBoundToTablesAsync(tableIds, ct).ConfigureAwait(false) ?? [];
+            var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
+                methodologies, templateVersions, scriptRuntime, access, profile, snapshot, instances[0].TemplateVersionId,
+                tableIds, bound, documentId, periodKey.Value, ct).ConfigureAwait(false);
+            if (stale is not null)
+            {
+                messages.Add(HiddenValidationIssues.FromSubmitRefusal(stale, tableIds[0]));
+            }
+        }
+    }
 }
