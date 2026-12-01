@@ -598,7 +598,7 @@ public sealed class ExcelImporter(
                             DocumentId = documentId,
                             TableInstanceId = seedTableInstanceId,
                             plan.PeriodKey,
-                            Cells = RecalculationSeed.Stamp(seeds, plan.PeriodKey, seedTableInstanceId),
+                            Cells = ClosedPeriodEditSeeds.Cells(seeds, plan.PeriodKey, seedTableInstanceId, uow),
                         },
                         token)
                     .ConfigureAwait(false);
@@ -614,7 +614,7 @@ public sealed class ExcelImporter(
                             DocumentId = documentId,
                             owner.TableInstanceId,
                             owner.PeriodKey,
-                            Cells = RecalculationSeed.Stamp(owner.Seeds, owner.PeriodKey, owner.TableInstanceId),
+                            Cells = ClosedPeriodEditSeeds.Cells(owner.Seeds, owner.PeriodKey, owner.TableInstanceId, uow),
                         },
                         token)
                     .ConfigureAwait(false);

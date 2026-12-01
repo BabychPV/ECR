@@ -157,6 +157,23 @@ public sealed class EditAutoRecalculationQuartzReviewTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// ✎ P-1201-LIMITS: закритий період правки адміністратора переживає злиття на Quartz (live) у будь-якому порядку — і в
+    /// задачу без нього, і разом із пізнішою звичайною постановкою; різні — об'єднанням.
+    /// </summary>
+    /// <remarks>Мутація (локально): прибрати гілку <c>adminClosedPeriods</c> у <c>QuartzRecalculationMerge</c> — червоний.</remarks>
+    [Theory]
+    [InlineData("{}", """{"adminClosedPeriods":[202604]}""", "202604")]
+    [InlineData("""{"adminClosedPeriods":null}""", """{"adminClosedPeriods":[202604]}""", "202604")]
+    [InlineData("""{"adminClosedPeriods":[202604]}""", """{"adminClosedPeriods":null}""", "202604")]
+    [InlineData("""{"adminClosedPeriods":[202605]}""", """{"adminClosedPeriods":[202604,202605]}""", "202604,202605")]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public void Закритий_період_правки_адміністратора_зливається_об_єднанням(string waiting, string added, string expected)
+        => Assert.Equal(
+            expected,
+            string.Join(',', JsonNode.Parse(QuartzRecalculationMerge.Merge(waiting, added))!["adminClosedPeriods"]!.AsArray()
+                .Select(n => n!.GetValue<int>())));
+
+    /// <summary>
     /// ✎ Огляд «тестові прогалини»: правки під час прогону автоперерахунку дають РІВНО одну наступну задачу (злиті), не по
     /// задачі на правку і не жодної.
     /// </summary>

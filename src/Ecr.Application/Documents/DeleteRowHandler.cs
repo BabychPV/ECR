@@ -619,7 +619,7 @@ public sealed class DeleteRowHandler(
                 DocumentId = instance.DocumentId,
                 TableInstanceId = instance.TableInstanceId,
                 PeriodKey = instance.PeriodKey,
-                Cells = RecalculationSeed.Stamp(seeds, instance.PeriodKey, instance.TableInstanceId),
+                Cells = ClosedPeriodEditSeeds.Cells(seeds, instance.PeriodKey, instance.TableInstanceId, uow),
             },
             ct,
             createdByUserId: editorUserId);

@@ -26,11 +26,15 @@ public static class RowsClauseWriter
 
         var sb = new StringBuilder("rows from ").Append(string.Join(", ", clause.TableCodes));
 
+        // ✎ b26 ms-status-dedup: `active when` обчислюється ДО `where` (ScriptRowActivity.Classify), тож умова правила, що
+        // дослівно повторює умову активності (та сама колонка й той самий запис довідника), у `where` завжди істинна — не друкуємо.
+        var rulesToWrite = clause.Rules.Select(r => WithoutActiveRepeats(r, clause.ActiveColumns)).ToList();
+
         // Порожнє правило {} — «усі рядки»: «або» з ним є істиною, тож where немає.
-        var catchAll = clause.Rules.Any(r => r.Pairs.Count == 0);
+        var catchAll = rulesToWrite.Any(r => r.Pairs.Count == 0);
         if (!catchAll)
         {
-            var rules = clause.Rules.Select(WriteRule).ToList();
+            var rules = rulesToWrite.Select(WriteRule).ToList();
             sb.Append("\n    where ");
             if (rules.Count == 1)
             {
@@ -50,6 +54,22 @@ public static class RowsClauseWriter
         }
 
         return sb.Append(";\n").ToString();
+    }
+
+    private static SourceRule WithoutActiveRepeats(SourceRule rule, IReadOnlyList<SourceActiveColumn> active)
+    {
+        if (active.Count == 0)
+        {
+            return rule;
+        }
+
+        var kept = rule.Pairs
+            .Where(p => !(p.Value.IsEntry && active.Any(a =>
+                string.Equals(a.ColumnCode, p.ColumnCode, StringComparison.Ordinal)
+                && string.Equals(a.RegistryCode, p.Value.RegistryCode, StringComparison.Ordinal)
+                && string.Equals(a.EntryCode, p.Value.EntryCode, StringComparison.Ordinal))))
+            .ToList();
+        return kept.Count == rule.Pairs.Count ? rule : rule with { Pairs = kept };
     }
 
     private static string WriteRule(SourceRule rule)

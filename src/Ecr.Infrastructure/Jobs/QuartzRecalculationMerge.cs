@@ -16,6 +16,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// <item><c>approverSheets</c> (M5, D-442) — ПЕРЕТИН: аркуш без позначки «після подання» лише тоді, коли кожна злита правка — правка
 /// погоджувача цього аркуша; постановка без поля знімає звільнення (консервативно — позначка).</item>
 /// <item><c>skipIfFresh</c> — лише коли обидві його мають: злитий запит без нього (натискання, хук джерела, збір) має виконатись.</item>
+/// <item><c>adminClosedPeriods</c> (AC-45, P-1201-LIMITS) — ОБ'ЄДНАННЯ: правка адміністратора в закритому періоді не губиться.</item>
 /// </list>
 /// </remarks>
 public static class QuartzRecalculationMerge
@@ -23,6 +24,7 @@ public static class QuartzRecalculationMerge
     private const string Hop = "sourceHop";
     private const string Approver = "approverSheets";
     private const string SkipIfFresh = "skipIfFresh";
+    private const string AdminClosed = "adminClosedPeriods";
 
     /// <summary>Злиття (тіло задачі, що чекає; тіло нової постановки) → нове тіло.</summary>
     /// <param name="baseJson">Тіло задачі, що чекає.</param>
@@ -68,6 +70,12 @@ public static class QuartzRecalculationMerge
             {
                 target[Approver] = new JsonArray([.. kept.Select(id => (JsonNode)JsonValue.Create(id))]);
             }
+        }
+
+        if (add[AdminClosed] is JsonArray closed)
+        {
+            var periods = closed.Concat(target[AdminClosed] as JsonArray ?? []).Select(IntOf).Distinct().Order().ToList();
+            target[AdminClosed] = new JsonArray([.. periods.Select(p => (JsonNode)JsonValue.Create(p))]);
         }
 
         if (BoolOf(target[SkipIfFresh]) && !BoolOf(add[SkipIfFresh]))

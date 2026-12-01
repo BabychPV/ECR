@@ -204,6 +204,25 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
     }
 
     /// <summary>
+    /// ✎ P-1201-LIMITS: злиття в черзі в базі — період правки адміністратора додається до задачі, що вже чекає, і лишається після
+    /// пізнішої звичайної постановки; сама по собі звичайна постановка його не має.
+    /// </summary>
+    /// <remarks>Мутація (локально): прибрати блок <c>adminClosedPeriods</c> у <c>DbJobQueue.MergePressFieldsSql</c> — червоний.</remarks>
+    [Fact]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task Закритий_період_правки_адміністратора_переживає_злиття()
+    {
+        await using var host = NewHost();
+        var trigger = Trigger(host, PeriodState.Open);
+        var jobId = await trigger.RequestAfterEditAsync(Document, Period, CancellationToken.None);
+        Assert.DoesNotContain("\"adminClosedPeriods\":[", await PayloadAsync(jobId!), StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(jobId, await trigger.RequestAfterClosedEditAsync(Document, Period, null, CancellationToken.None));
+        Assert.Equal(jobId, await trigger.RequestAfterEditAsync(Document, Period, CancellationToken.None));
+        Assert.Contains("\"adminClosedPeriods\":[202604]", await PayloadAsync(jobId!), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// ✎ Огляд H1: період, у який хук документа-джерела вже поставив власний перерахунок (з місяцями правки), автоперерахунок
     /// не ставить (інакше злиття без місяців розширило б його на весь рік).
     /// </summary>

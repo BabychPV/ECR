@@ -92,10 +92,23 @@ public sealed class CalculationTrigger(
     /// аркуші, які правив погоджувач поточного кроку (<paramref name="approverSheetDefIds"/>), — без позначки «перераховано після
     /// подання» (<c>ApproverSheets</c>).
     /// </remarks>
-    public async Task<string?> RequestAfterEditAsync(
+    public Task<string?> RequestAfterEditAsync(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? approverSheetDefIds, CancellationToken ct)
+        => EnqueueAfterEditAsync(documentId, periodKey, approverSheetDefIds, adminClosed: false, ct);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ P-1201-LIMITS: та сама ціль, вікно й злиття; різниця — закритий стан не відмовляє, а payload називає саме цей період
+    /// (<c>AdminClosedPeriods</c>, AC-45). Хто обійшов закриття — подія <c>AdminBypass</c> самої правки; задача системна.
+    /// </remarks>
+    public Task<string?> RequestAfterClosedEditAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? approverSheetDefIds, CancellationToken ct)
+        => EnqueueAfterEditAsync(documentId, periodKey, approverSheetDefIds, adminClosed: true, ct);
+
+    private async Task<string?> EnqueueAfterEditAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? approverSheetDefIds, bool adminClosed, CancellationToken ct)
     {
-        if (!await WritableAsync(documentId, periodKey, ct).ConfigureAwait(false))
+        if (!await WritableAsync(documentId, periodKey, ct, adminClosed: adminClosed).ConfigureAwait(false))
         {
             return null;
         }
@@ -110,6 +123,7 @@ public sealed class CalculationTrigger(
             RecalculateSubmitted = true,
             SkipIfFresh = true,
             ApproverSheets = approver,
+            AdminClosedPeriods = adminClosed ? new[] { periodKey.Value } : null,
         };
 
         return await jobs
@@ -426,13 +440,15 @@ public sealed class CalculationTrigger(
     /// </para>
     /// </remarks>
     private async Task<bool> WritableAsync(
-        long documentId, PeriodKey periodKey, CancellationToken ct, bool ignoreAllApproved = false, DocumentWritability? document = null)
+        long documentId, PeriodKey periodKey, CancellationToken ct, bool ignoreAllApproved = false, DocumentWritability? document = null,
+        bool adminClosed = false)
     {
         var state = document?.States is { } states && states.TryGetValue(periodKey.Value, out var known)
             ? known
             : await periods.FindPeriodStateAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
         if (state is not { } periodState || periodState == PeriodState.Scheduled
-            || RecalculationWritePolicy.Check(periodState, hasSubmittedSheets: false) != RecalculationWriteDenial.None)
+            || (!adminClosed
+                && RecalculationWritePolicy.Check(periodState, hasSubmittedSheets: false) != RecalculationWriteDenial.None))
         {
             return false;
         }

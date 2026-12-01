@@ -553,11 +553,15 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         trigger.RequestAfterEditAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
             .Returns("auto");
 
+        // ✎ P-1201-LIMITS: позначка «закритий місяць правив адміністратор» діє лише на свій період (202606), не на читачів (202607).
+        trigger.RequestAfterClosedEditAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
+            .Returns("closed");
         var approverSeed = Seed(world, 5) with { ApproverSheetDefId = world.Doc.SheetDefId };
         await RunJobAsync(
             world,
             new FormulaRecalculationRequest(
-                world.Instance(4).InstanceId, Period(4), [Seed(world, 4), approverSeed], world.Doc.DocumentId),
+                world.Instance(4).InstanceId, Period(4),
+                [Seed(world, 4), approverSeed, new DirtyCell(0, 0, PeriodKey: Period(6), AdminClosed: true)], world.Doc.DocumentId),
             new RecordingAuditWriter(),
             hook,
             db => new EditAutoRecalculation(db, trigger));
@@ -568,7 +572,10 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         await trigger.Received(1).RequestAfterEditAsync(
             world.Doc.DocumentId, new PeriodKey(Period(5)),
             Arg.Is<IReadOnlyCollection<int>?>(s => s != null && s.Single() == world.Doc.SheetDefId), Arg.Any<CancellationToken>());
-        await trigger.Received(1).RequestAfterEditAsync(world.Doc.DocumentId, new PeriodKey(Period(6)), Arg.Any<CancellationToken>());
+        await trigger.DidNotReceive().RequestAfterEditAsync(world.Doc.DocumentId, new PeriodKey(Period(6)), Arg.Any<CancellationToken>());
+        await trigger.ReceivedWithAnyArgs(1).RequestAfterClosedEditAsync(default, default, default, default);
+        await trigger.Received(1).RequestAfterClosedEditAsync(
+            world.Doc.DocumentId, new PeriodKey(Period(6)), null, Arg.Any<CancellationToken>());
         await trigger.Received(1).RequestAfterEditAsync(world.Doc.DocumentId, new PeriodKey(Period(7)), Arg.Any<CancellationToken>());
     }
 

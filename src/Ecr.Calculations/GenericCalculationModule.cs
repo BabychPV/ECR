@@ -698,7 +698,7 @@ public sealed class GenericCalculationModule(
 
             // B66: вихід без результату через помилку — проблема рядка StepError (раніше лише трейс, а на Off — ніде).
             StepError = trace.FirstFailure is { } failure
-                ? new CalculationStepError(failure.Code, failure.Error, trace.FailedStepCount)
+                ? new CalculationStepError(failure.Code, failure.Error, trace.FailedStepCount, trace.AllFailuresAreMissingArgument)
                 : null,
         };
     }

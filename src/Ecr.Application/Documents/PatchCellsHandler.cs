@@ -3495,7 +3495,7 @@ public sealed partial class PatchCellsHandler(
                 DocumentId = documentId,
                 TableInstanceId = instanceId,
                 PeriodKey = period,
-                Cells = RecalculationSeed.Stamp(seeds, period, instanceId),
+                Cells = ClosedPeriodEditSeeds.Cells(seeds, period, instanceId, uow), // P-1201-LIMITS
             },
             ct,
             createdByUserId: editorUserId)

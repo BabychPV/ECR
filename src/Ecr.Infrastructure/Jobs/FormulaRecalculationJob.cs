@@ -58,9 +58,18 @@ public sealed partial class FormulaRecalculationJob(
         // L2: задача одна на ДОКУМЕНТ — перелік зачеплених періодів. Кожен елемент `cells` несе свій період
         // (`PeriodKey`), а без позначки — період тіла (старий формат у черзі й прямі виклики).
         var work = new SortedDictionary<int, PeriodWork>();
+
+        // ✎ P-1201-LIMITS: закриті періоди, які правив адміністратор (`ClosedPeriodEditSeeds`) — елемент без адреси комірки.
+        var adminClosedPeriods = new HashSet<int>();
         foreach (var cell in request.Cells)
         {
             var cellPeriod = cell.PeriodKey ?? request.PeriodKey;
+            if (cell.AdminClosed == true)
+            {
+                adminClosedPeriods.Add(cellPeriod);
+                continue;
+            }
+
             if (!work.TryGetValue(cellPeriod, out var item))
             {
                 work[cellPeriod] = item = new PeriodWork();
@@ -403,6 +412,7 @@ public sealed partial class FormulaRecalculationJob(
                         TemplateVersionIds = shared.TemplateVersionsOf(documentId, editedPeriods),
                         ChangedColumns = changedColumnsByPeriod.ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value),
                         ApproverSheets = approverSheetsByPeriod,
+                        AdminClosedPeriods = adminClosedPeriods,
                         Claimed = (completionHook as IOwnRecalculationClaims)?.OwnRecalculationQueued(documentId),
                     },
                     ct)
@@ -599,6 +609,10 @@ public sealed record FormulaRecalculationRequest(
 /// документ, тож період несе кожен елемент; <c>null</c> — період тіла задачі (старий формат у черзі).
 /// </param>
 /// <param name="TableInstanceId">L2: екземпляр таблиці комірки-насіння; <c>null</c> — екземпляр тіла задачі.</param>
+/// <param name="AdminClosed">
+/// ✎ P-1201-LIMITS: елемент — не комірка, а позначка «цей закритий період правив адміністратор» (<c>ClosedPeriodEditSeeds</c>).
+/// </param>
 public sealed record DirtyCell(
     long RowId, int ColumnDefId, int? TableDefId = null, int? SourcePeriod = null, int? Hops = null,
-    int? ApproverSheetDefId = null, bool? OwnerInput = null, int? PeriodKey = null, long? TableInstanceId = null);
+    int? ApproverSheetDefId = null, bool? OwnerInput = null, int? PeriodKey = null, long? TableInstanceId = null,
+    bool? AdminClosed = null);

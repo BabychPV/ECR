@@ -268,6 +268,26 @@ public sealed class ExcelImporterAtomicApplyTests
         Assert.Equal("formula-job-1", response.RecalculationJobId);
     }
 
+    /// <summary>✎ P-1201-LIMITS: книга адміністратора в закритий період — насіння несе позначку періоду; звичайна — ні.</summary>
+    /// <remarks>Мутація (локально): у <c>ExcelImporter</c> повернути <c>RecalculationSeed.Stamp</c> — червоний.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task Книга_адміністратора_в_закритий_період_несе_позначку(bool bypassed)
+    {
+        _uow.BypassedClosedPeriod(Arg.Any<int>()).Returns(bypassed);
+
+        await Importer().ApplyAsync(DocumentId, Token, CancellationToken.None);
+
+        var payload = _jobs.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
+            .GetArguments()[1];
+        Assert.Equal(
+            bypassed, JsonSerializer.Serialize(payload, Options).Contains("\"adminClosed\":true", StringComparison.Ordinal));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "DAT-05")]
