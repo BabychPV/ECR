@@ -584,7 +584,10 @@ public sealed record CalculationOutput(
 /// <param name="StepCode">Код першого такого виходу.</param>
 /// <param name="ErrorCode">Код помилки, що дійшла до виходу (<c>#VALUE</c>…).</param>
 /// <param name="FailedSteps">Скільки різних виходів рядка без результату (≥ 1).</param>
-public sealed record CalculationStepError(string StepCode, string ErrorCode, int FailedSteps);
+/// <param name="AllMissingArgument">Усі такі виходи впали з <c>#ARG</c> (аргументу немає): коли рядок ще й названий у
+/// MissingInputs, StepError повторював би ту саму причину.</param>
+public sealed record CalculationStepError(
+    string StepCode, string ErrorCode, int FailedSteps, bool AllMissingArgument = false);
 
 /// <summary>Один обчислений вихід — рядок <c>calc.CalculationResult</c>.</summary>
 /// <param name="MethodologyVersionId">Версія, що дала число.</param>

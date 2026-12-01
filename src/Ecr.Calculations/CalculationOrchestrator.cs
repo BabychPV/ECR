@@ -728,8 +728,12 @@ public sealed class CalculationOrchestrator(
                     // B66: крок методики впав (#VALUE, #ARG…) — проблема рядка, а не лише трейс (doc 96: 64 #VALUE,
                     // 0 проблем). Рядок БЕЗ жодного значення, що вже має MissingInputs, другої проблеми не отримує: його #ARG —
                     // наслідок відсутніх входів, і дія та сама («заповніть комірки»). ✎ Огляд M3 (D-578): рядок з ЧАСТИНОЮ
-                    // виходів має обидві — його StepError (наявна проблема, її тотожність) не зникає через нову MissingInputs.
+                    // виходів мав обидві. ✎ b26 land-stationary-arg (doc 96, Stationary Equipment: 3 рядки мали «крок упав» і
+                    // «бракує входів» на ті самі порожні Running hours): якщо ВСІ невдалі виходи впали з #ARG, а рядок названий у
+                    // MissingInputs, StepError лише повторює її — одна проблема на рядок; StepError лишається, коли є помилка
+                    // іншого коду (#VALUE…) чи MissingInputs не названа. Значення без змін.
                     if (output.StepError is { } stepError
+                        && !(stepError.AllMissingArgument && output.MissingArguments is { Count: > 0 })
                         && (output.MissingArguments is not { Count: > 0 } || output.Values.Count > 0))
                     {
                         stepErrors.Add(new StepErrorRow(

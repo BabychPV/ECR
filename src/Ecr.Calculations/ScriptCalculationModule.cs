@@ -321,7 +321,7 @@ public sealed class ScriptCalculationModule(
                 ? MissingArgumentsOf(runtime.Program, arguments, context.ReadFields)
                 : null,
             StepError = trace.FirstFailure is { } failure
-                ? new CalculationStepError(failure.Code, failure.Error, trace.FailedStepCount)
+                ? new CalculationStepError(failure.Code, failure.Error, trace.FailedStepCount, trace.AllFailuresAreMissingArgument)
                 : null,
         };
 
