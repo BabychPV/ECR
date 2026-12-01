@@ -98,10 +98,12 @@ public sealed class GetCalculationIssuesHandler(
         }
 
         // Рік: проблеми кожного місяця — тим самим шляхом, що й один період (межі читання СВОГО місяця), потім разом.
+        // ⚡ b27: читання рядків/комірок періодів-власників і правил версій — спільні для місяців однієї відповіді.
+        var shared = new CalculationReasonsReadCache();
         var parts = new List<CalculationIssuesDto>(months.Count);
         foreach (var month in months)
         {
-            parts.Add(await PeriodAsync(profile, documentId, month, sheetCopyId, month % 100, ct).ConfigureAwait(false));
+            parts.Add(await PeriodAsync(profile, documentId, month, sheetCopyId, month % 100, ct, shared).ConfigureAwait(false));
         }
 
         var errors = parts.Where(p => p.FormulaErrors is not null).SelectMany(p => p.FormulaErrors!).ToList();
@@ -205,7 +207,8 @@ public sealed class GetCalculationIssuesHandler(
 
     /// <summary>Проблеми одного періоду (межі читання цього періоду); <paramref name="monthNumber"/> — позначка рядків.</summary>
     private async Task<CalculationIssuesDto> PeriodAsync(
-        AccessProfile profile, long documentId, int periodKey, long? sheetCopyId, int? monthNumber, CancellationToken ct)
+        AccessProfile profile, long documentId, int periodKey, long? sheetCopyId, int? monthNumber, CancellationToken ct,
+        CalculationReasonsReadCache? shared = null)
     {
         var rows = await issues.ListAsync(documentId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
         IReadOnlyList<FormulaErrorView> errorRows = formulaErrors is null
@@ -250,7 +253,7 @@ public sealed class GetCalculationIssuesHandler(
         var rejected = visible.Where(r => HasRuleReason(r.Kind)).ToList();
         var why = reasons is null || rejected.Count == 0 || !key.IsValid
             ? new Dictionary<(int, string, int?), CalculationRejectionReason>()
-            : await reasons.BuildAsync(documentId, key, sheetCopyId, rejected, readable.CanReadColumn, CanReadInOwner, ct)
+            : await reasons.BuildAsync(documentId, key, sheetCopyId, rejected, readable.CanReadColumn, CanReadInOwner, ct, shared)
                 .ConfigureAwait(false);
 
         return new CalculationIssuesDto(
