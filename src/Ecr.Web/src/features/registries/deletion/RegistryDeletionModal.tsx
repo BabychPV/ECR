@@ -28,7 +28,6 @@ const KindLabels: Readonly<Record<string, () => string>> = {
   registryUse: () => t('registries.deletion.kind.registryUse'),
   methodologyScript: () => t('registries.deletion.kind.methodologyScript'),
   expression: () => t('registries.deletion.kind.expression'),
-  sourceBinding: () => t('registries.deletion.kind.sourceBinding'),
   externalSource: () => t('registries.deletion.kind.externalSource'),
   externalKey: () => t('registries.deletion.kind.externalKey'),
   permit: () => t('registries.deletion.kind.permit'),
@@ -155,6 +154,21 @@ export function RegistryDeletionModal({
                 </Text>
                 <List size="sm">
                   {blockers.map((b) => (
+                    <List.Item key={`${b.kind}-${b.location}`}>
+                      {t('registries.deletion.blocker', { kind: kindLabel(b.kind), location: b.location, count: b.count })}
+                    </List.Item>
+                  ))}
+                </List>
+              </Alert>
+            )}
+
+            {action === 'purge' && (data.reported ?? []).length > 0 && (
+              <Alert color="gray" variant="light" data-registry-delete-blocker="reported">
+                <Text size="sm" fw={500}>
+                  {t('registries.deletion.reported')}
+                </Text>
+                <List size="sm">
+                  {(data.reported ?? []).map((b) => (
                     <List.Item key={`${b.kind}-${b.location}`}>
                       {t('registries.deletion.blocker', { kind: kindLabel(b.kind), location: b.location, count: b.count })}
                     </List.Item>

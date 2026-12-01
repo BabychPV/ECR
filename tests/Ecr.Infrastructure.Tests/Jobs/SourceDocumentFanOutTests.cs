@@ -31,7 +31,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
 
     /// <summary>
     /// Обсяг «місяць»: лише період-власник місяця зміни, у кожного документа-споживача — і в того, що не має жодного
-    /// результату; затверджений аркуш пропущено, поданий — поставлено; закритий період і чужий шаблон — ні.
+    /// результату; затверджений аркуш пропущено, поданий — поставлено; чужий шаблон — ні (закритий період — окремий тест).
     /// </summary>
     /// <remarks>
     /// Мутації: ігнорувати обсяг (завжди рік: <c>onlyMonth</c> = <c>null</c>) — червоний (9 і 11 поставлено); брати
@@ -41,20 +41,18 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     public async Task Обсяг_місяць_ставить_лише_місяць_зміни_кожного_споживача_без_результату()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
-        var (_, otherCode) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
+        var (_, otherCode) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var consumer = await world.DocumentAsync([9, Month, 11], code);
         var submitted = await world.DocumentAsync([Month], code);
         var approved = await world.DocumentAsync([Month], code);
-        var closed = await world.DocumentAsync([Month], code);
         var stranger = await world.DocumentAsync([Month], otherCode);
         await world.SetSheetAsync(submitted, Month, DocumentStatus.Submitted);
         await world.SetSheetAsync(approved, Month, DocumentStatus.Approved);
-        await world.CloseAsync(closed, Month);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        var queued = await RunAsync(Request(registryId, bindingId, Month, hop: 0));
+        var queued = await RunAsync(Request(bindingId, Month, hop: 0));
 
         Assert.Equal(
             new[]
@@ -76,13 +74,13 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     public async Task Споживач_без_результату_в_періоді_Grace_ставиться()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var grace = await world.DocumentAsync([Month], code);
-        await world.GraceAsync(grace, Month);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
+        await world.GraceAsync(grace, Month);
 
-        var queued = await RunAsync(Request(registryId, bindingId, Month, hop: 0));
+        var queued = await RunAsync(Request(bindingId, Month, hop: 0));
 
         Assert.Contains(SourceDependencyWorld.DependentsTarget(grace, Month), queued.Keys);
     }
@@ -97,7 +95,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     public async Task Затверджений_аркуш_споживача_пропускається_поданий_ставиться()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var approved = await world.DocumentAsync([Month], code);
         var submitted = await world.DocumentAsync([Month], code);
@@ -105,7 +103,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         await world.SetSheetAsync(submitted, Month, DocumentStatus.Submitted);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        var queued = await RunAsync(Request(registryId, bindingId, Month, hop: 0));
+        var queued = await RunAsync(Request(bindingId, Month, hop: 0));
 
         Assert.DoesNotContain(SourceDependencyWorld.DependentsTarget(approved, Month), queued.Keys);
         Assert.Contains(SourceDependencyWorld.DependentsTarget(submitted, Month), queued.Keys);
@@ -123,13 +121,15 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     public async Task Закритий_період_споживача_не_ставиться()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var closed = await world.DocumentAsync([Month], code);
-        await world.CloseAsync(closed, Month);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        var queued = await RunAsync(Request(registryId, bindingId, Month, hop: 0));
+        // Періоди — проєкту (споживач у проєкті джерела): закрити після приєднання.
+        await world.CloseAsync(closed, Month);
+
+        var queued = await RunAsync(Request(bindingId, Month, hop: 0));
         Assert.DoesNotContain(SourceDependencyWorld.DependentsTarget(closed, Month), queued.Keys);
 
         await using var db = Sql.CreateContext();
@@ -144,12 +144,12 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     public async Task Без_місяця_ставиться_увесь_рік_споживача()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var consumer = await world.DocumentAsync([9, Month, 11], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        var queued = await RunAsync(Request(registryId, bindingId, month: null, hop: 0));
+        var queued = await RunAsync(Request(bindingId, month: null, hop: 0));
 
         Assert.Equal(
             new[] { 9, Month, 11 }.Select(m => SourceDependencyWorld.DependentsTarget(consumer, m)).Order(StringComparer.Ordinal),
@@ -162,13 +162,13 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     public async Task Ланка_на_стелі_задача_нічого_не_ставить()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([Month]);
         await world.DocumentAsync([Month], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        Assert.Empty(await RunAsync(Request(registryId, bindingId, Month, RegistryImpactRecalculationRequest.MaxHops)));
-        Assert.Single(await RunAsync(Request(registryId, bindingId, Month, RegistryImpactRecalculationRequest.MaxHops - 1)));
+        Assert.Empty(await RunAsync(Request(bindingId, Month, RegistryImpactRecalculationRequest.MaxHops)));
+        Assert.Single(await RunAsync(Request(bindingId, Month, RegistryImpactRecalculationRequest.MaxHops - 1)));
     }
 
     /// <summary>Цикл через зв'язку (шаблон-джерело читає власний довідник): споживач у циклі не ставиться.</summary>
@@ -177,12 +177,12 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     public async Task Споживач_у_циклі_з_джерелом_не_ставиться()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([Month], code);
         var consumer = await world.DocumentAsync([Month], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
-        var queued = await RunAsync(Request(registryId, bindingId, Month, hop: 0));
+        var queued = await RunAsync(Request(bindingId, Month, hop: 0));
 
         Assert.Equal([SourceDependencyWorld.DependentsTarget(consumer, Month)], queued.Keys);
     }
@@ -194,8 +194,8 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     public async Task Ланцюжок_трьох_рівнів_іде_по_порядку_з_ланками()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (r1, code1) = await world.RegistryAsync();
-        var (r2, code2) = await world.RegistryAsync();
+        var (r1, code1) = world.Link();
+        var (r2, code2) = world.Link();
         var s = await world.DocumentAsync([Month]);
         var a = await world.DocumentAsync([Month], code1);
         var b = await world.DocumentAsync([Month], code2);
@@ -216,8 +216,8 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         Assert.Contains("\"sourceHop\":2", toB.Payload, StringComparison.Ordinal);
     }
 
-    private static RegistryImpactRecalculationRequest Request(int registryId, int bindingId, int? month, int hop)
-        => new(registryId, [], "B179 test", SourceDependencyWorld.Year, bindingId, month, hop);
+    private static RegistryImpactRecalculationRequest Request(int bindingId, int? month, int hop)
+        => new(0, [], "B179 test", SourceDependencyWorld.Year, month, hop, SourceTemplateId: bindingId);
 
     /// <summary>Виконує задачу на справжньому сховищі, графі й тригері; повертає ціль → payload поставлених перерахунків.</summary>
     private async Task<Dictionary<string, string>> RunAsync(RegistryImpactRecalculationRequest request)
@@ -262,7 +262,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
 
     private async Task RunQueuedParentAsync(int bindingId)
     {
-        var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(bindingId, SourceDependencyWorld.Year, Month)}";
+        var target = $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(bindingId, SourceDependencyWorld.Year, Month, SourceDependencyWorld.ProjectOf(bindingId))}";
         await using var host = NewHost();
         var row = await host.Db.JobProgresses.AsNoTracking().SingleAsync(p => p.TargetKey == target && p.State == "Queued");
         await Job(host.Db, Scheduler(host)).ExecuteAsync(row.Payload, Substitute.For<IJobProgress>(), CancellationToken.None);

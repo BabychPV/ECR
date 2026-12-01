@@ -28,11 +28,6 @@ public interface IRegistryImpactRecalculationJob : IBackgroundJob;
 /// HSE400 3b: змінився документ-джерело даних довідника — рік періодів, у яких шукати залежні документи; тоді
 /// <paramref name="DocumentIds"/> порожній — набір визначає задача під час виконання.
 /// </param>
-/// <param name="BindingId">
-/// B179 L2: зв'язка <c>cfg.DocumentSourceBinding</c>, документ-джерело якої змінився (<c>SourceDocumentChanged</c>):
-/// споживачі — з графа залежностей (<see cref="IDependencyGraphProvider"/>), а не з результатів. <c>null</c> — старі
-/// форми (перелік людини; FLERT — довідник × рік).
-/// </param>
 /// <param name="Month">B179 L2: місяць зміни джерела (1…12); <c>null</c> — увесь рік <paramref name="Year"/>.</param>
 /// <param name="Hop">
 /// B179 L2: ланка ланцюжка джерел (0 — зміна людиною; споживач, що сам є джерелом, ставить наступну з +1); стеля —
@@ -41,7 +36,7 @@ public interface IRegistryImpactRecalculationJob : IBackgroundJob;
 /// <param name="IncludeApproved">
 /// B80 N5 (D-554, рішення людини 19.11): явне перекриття адміністратора — залежні перераховуються і ЗАТВЕРДЖЕНІ
 /// (право <c>Calculation.RecalculateApprovedDependents</c> перевіряє ендпоінт). Окрема ціль черги
-/// (<see cref="RegistryImpactRecalculationTarget.ForSourceChange"/>): не зливається з постановкою без нього.
+/// (<see cref="RegistryImpactRecalculationTarget.ForDirectSourceChange"/>): не зливається з постановкою без нього.
 /// </param>
 /// <param name="OverrideUserId">Хто ввімкнув перекриття.</param>
 /// <param name="OverrideReason">Причина перекриття (обов'язкова, в журнал записів аркушів).</param>
@@ -51,8 +46,8 @@ public interface IRegistryImpactRecalculationJob : IBackgroundJob;
 /// документ, що читає обидва довідники, перераховувався двічі). <c>null</c>/порожньо — лише <paramref name="RegistryDefId"/>.
 /// </param>
 /// <param name="SourceTemplateId">
-/// ✎ hse400-direct-ref P2 (DESIGN §3): шаблон-джерело, документ якого змінився — ключ споживачів у графі (зв'язка й пряме
-/// посилання <c>DOCVALUE</c>). <c>null</c> — старі payload (лише <paramref name="BindingId"/>: шаблон — шаблон зв'язки).
+/// ✎ hse400-direct-ref P2 (DESIGN §3): шаблон-джерело, документ якого змінився — ключ споживачів у графі (пряме
+/// посилання <c>DOCVALUE</c>). <c>null</c> — старі форми (перелік людини; FLERT — довідник × рік).
 /// </param>
 /// <param name="SourceProjectId">
 /// ✎ hse400-direct-ref P2 (P-1130-HSE400-PROJ): проєкт документа-джерела — ребра лише прямого посилання будять споживачів
@@ -63,7 +58,6 @@ public sealed record RegistryImpactRecalculationRequest(
     IReadOnlyList<long> DocumentIds,
     string Reason,
     int? Year = null,
-    int? BindingId = null,
     int? Month = null,
     int Hop = 0,
     bool IncludeApproved = false,
@@ -88,11 +82,10 @@ public sealed record RegistryImpactRecalculationRequest(
     public bool IsSourceChange => Year is > 0;
 
     /// <summary>
-    /// B179 L2: змінився документ-джерело зв'язки <see cref="BindingId"/> (споживачі — з графа). ✎ hse400-direct-ref P2: або
-    /// шаблону-джерела <see cref="SourceTemplateId"/> (пряме посилання, зв'язки може не бути).
+    /// B179 L2: змінився документ шаблону-джерела <see cref="SourceTemplateId"/> (споживачі — з графа).
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsSourceDocumentChange => IsSourceChange && (BindingId is > 0 || SourceTemplateId is > 0);
+    public bool IsSourceDocumentChange => IsSourceChange && SourceTemplateId is > 0;
 
     /// <summary>Розбирає завдання черги: типізоване або JSON.</summary>
     /// <param name="payload">Завдання.</param>
@@ -171,27 +164,6 @@ public static class RegistryImpactRecalculationTarget
         return ids.Count == 1
             ? ForYear(ids[0], year)
             : string.Create(CultureInfo.InvariantCulture, $"registry-impact-r{string.Join('+', ids)}-y{year}");
-    }
-
-    /// <summary>B179 L2: ціль «зв'язка × рік × місяць» для зміни документа-джерела.</summary>
-    /// <param name="bindingId">Зв'язка.</param>
-    /// <param name="year">Рік.</param>
-    /// <param name="month">Місяць; <c>null</c> — увесь рік.</param>
-    /// <param name="includeApproved">
-    /// B80 N5: перекриття адміністратора («й затверджені») — суфікс <c>-approved</c>: задача з перекриттям не зливається з
-    /// задачею без нього (злиття лишає payload ОДНІЄЇ постановки).
-    /// </param>
-    /// <returns>Ключ цілі.</returns>
-    /// <remarks>
-    /// ⛔ Місяць — у КЛЮЧІ, а не в payload: злиття лишає payload однієї постановки, тож сплеск правок одного місяця дає
-    /// одну задачу, а правки різних місяців — окремі (≤ 13 цілей на рік). Ні документа, ні ланки в ключі немає.
-    /// </remarks>
-    public static string ForSourceChange(int bindingId, int year, int? month, bool includeApproved = false)
-    {
-        var key = month is { } m
-            ? string.Create(CultureInfo.InvariantCulture, $"source-change-b{bindingId}-y{year}-m{m}")
-            : string.Create(CultureInfo.InvariantCulture, $"source-change-b{bindingId}-y{year}");
-        return includeApproved ? key + "-approved" : key;
     }
 
     /// <summary>

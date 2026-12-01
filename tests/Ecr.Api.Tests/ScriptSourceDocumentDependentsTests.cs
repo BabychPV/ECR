@@ -67,16 +67,7 @@ public sealed class ScriptSourceDocumentDependentsTests(SqlServerFixture sql)
     public async Task Правка_джерела_сама_перераховує_скриптових_споживачів_і_читача_їхніх_результатів_точними_числами()
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql)
-        {
-            ExtraServices = services => services.AddScoped<IRegistrySnapshotLoader>(sp => new Hse400CompositionSnapshotLoader(
-                sp.GetRequiredService<RegistrySnapshotLoader>(),
-                sp.GetRequiredService<EcrDbContext>(),
-                sp.GetRequiredService<ICalculationResultStore>(),
-                enabled: null,
-                registryCode: s.RegistryCode,
-                templateCode: s.SourceTemplateCode)),
-        };
+        using var app = new EcrApiFactory(sql);
         using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
 
         await PatchAsync(app, client, s, 0.81m).ConfigureAwait(true);
@@ -178,10 +169,9 @@ public sealed class ScriptSourceDocumentDependentsTests(SqlServerFixture sql)
 
             var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
             var firstScript = $"rows from {firstTable.Code};\n"
-                + $"output DENS : kg = REGFIELD(REGFIND(\"{registryCode}\", period.Year, period.Month, \"FG_Internal\", \"Vddg\"), \"VALUE\");";
+                + $"output DENS : kg = DOCVALUE(\"{sourceTemplateCode}\", \"FG_Internal\", \"Vddg\");";
             var (firstMethodology, firstVersion) = await AddScriptAsync(db, tag + "A", firstScript, "DENS", first.TableDefId, dens.Id, unit, now)
                 .ConfigureAwait(false);
-            db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(firstVersion, "script", registryId, fieldPath: null));
 
             var secondScript = $"rows from {secondTable.Code};\ntable Src = {firstTable.Code};\noutput TOT : kg = Sum(Src.DENS);";
             var (secondMethodology, secondVersion) = await AddScriptAsync(db, tag + "B", secondScript, "TOT", secondTable.Id, total.Id, unit, now)
@@ -197,14 +187,15 @@ public sealed class ScriptSourceDocumentDependentsTests(SqlServerFixture sql)
 
         await using (var db = builder.CreateContext())
         {
-            db.DocumentSourceBindings.Add(new DocumentSourceBinding($"MSB179_{tag}", source.TemplateId, registryId));
-            await db.SaveChangesAsync().ConfigureAwait(false);
+            await db.Templates.Where(t => t.Id == source.TemplateId)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true)).ConfigureAwait(false);
         }
 
         string userName;
         await using (var db = builder.CreateContext())
         {
-            userName = await NewUserAsync(db, source.ProjectId).ConfigureAwait(false);
+            await DependencyGraphTestKit.MoveDocumentAsync(db, source.DocumentId, first.ProjectId).ConfigureAwait(false);
+            userName = await NewUserAsync(db, first.ProjectId).ConfigureAwait(false);
         }
 
         return new Scenario(builder, source, sourceInstance, sourceTemplateCode, registryCode, first, userName);

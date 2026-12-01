@@ -22,18 +22,17 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 {
     /// <summary>
     /// Ребро «місяць» (<c>[Period].Year, [Period].Sequence</c>), місячне джерело: правка місячної колонки джерела в березні будить
-    /// березень; «рік» (<c>[Period].Year</c>) і річне джерело (період року володіє всіма місяцями) — усі. Доти (рівень документа)
+    /// березень; «рік» (<c>[Period].Year</c>) — усі. (P4: «річне джерело місячного споживача» зникло — пряме посилання живе в одному проєкті.) Доти (рівень документа)
     /// рядок «місяць» давав усі шість місяців.
     /// </summary>
     [Theory]
     [InlineData("month", new[] { 202601, 202603 })]
     [InlineData("year", new[] { 202601, 202602, 202603, 202604, 202605, 202606 })]
-    [InlineData("yearly-source", new[] { 202601, 202602, 202603, 202604, 202605, 202606 })]
     public async Task Зміна_джерела_за_березень_будить_лише_місяці_що_читають_березень(string edge, int[] expected)
     {
         _withGraph = true;
         var (builder, document) = await ArrangeAsync();
-        var registryCode = await ConsumerReadsSourceAsync(builder, document, edge, yearlySource: edge == "yearly-source");
+        var registryCode = await ConsumerReadsSourceAsync(builder, document, edge);
 
         // Правка джерела й новий актуальний прогін його березня — після базових прогонів споживача.
         var (source, sourcePeriod) = registryCode;
@@ -47,37 +46,28 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
     /// <summary>
     /// Зв'язка «джерело → довідник», споживач (шаблон <paramref name="document"/>) читає довідник формулою з ключами за
-    /// <paramref name="edge"/>; документ джерела — березень (місячний проєкт) або рік (річний).
+    /// <paramref name="edge"/>; документ джерела — березень того самого проєкту.
     /// </summary>
     private async Task<(TestDocument Source, int Period)> ConsumerReadsSourceAsync(
-        TestDocumentBuilder builder, TestDocument document, string edge, bool yearlySource)
+        TestDocumentBuilder builder, TestDocument document, string edge)
     {
-        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        var sourcePeriod = yearlySource ? 202601 : 202603;
+        const int sourcePeriod = 202603;
         var source = await builder.BuildAsync(periodKey: sourcePeriod, monthColumns: 12);
         await using var db = builder.CreateContext();
-        if (yearlySource)
-        {
-            await db.Projects.Where(p => p.Id == source.ProjectId)
-                .ExecuteUpdateAsync(s => s.SetProperty(p => p.PeriodKind, PeriodKind.Yearly));
-        }
-
-        var registry = new RegistryDef(
-            EcrCode.Create($"P6BR{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "p6b" }), isTemporal: false);
-        db.RegistryDefs.Add(registry);
-        await db.SaveChangesAsync();
-
-        var keys = edge == "year" ? "[Period].Year" : "[Period].Year, [Period].Sequence";
+        await SourceDependencyWorld.MakeSourceAsync(Sql, source.TemplateId);
+        var code = await db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
         var formula = new FormulaDef(
-            document.TableDefId, FormulaScope.Column,
-            $"REGFIELD(REGFIND('{registry.Code}', {keys}, 'S', 'I'), 'VALUE')", ExpressionDialect.Template);
+            document.TableDefId, FormulaScope.Column, $"DOCVALUE('{code}', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
         formula.AssignColumn(document.ColumnDefIds[2]);
         db.FormulaDefs.Add(formula);
-
-        // ✎ B179 L7 (D-574): ручного переліку споживачів немає — споживача називає граф за формулою вище.
-        var binding = new DocumentSourceBinding($"P6B_{tag}", source.TemplateId, registry.Id);
-        db.DocumentSourceBindings.Add(binding);
         await db.SaveChangesAsync();
-        return (source, sourcePeriod);
+        if (edge == "year")
+        {
+            SourceDependencyWorld.OverrideScope(document.TemplateId, "[Period].Year");
+        }
+
+        // Кожен проєкт читає свій документ: джерело — у проєкті споживача (його базові прогони лишаються дійсними).
+        await SourceDependencyWorld.MoveAsync(Sql, source.DocumentId, document.ProjectId);
+        return (source with { ProjectId = document.ProjectId }, sourcePeriod);
     }
 }

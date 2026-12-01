@@ -716,29 +716,20 @@ public static class DependencyInjection
         services.AddScoped<RegistrySnapshotLoader>();
         services.AddSingleton<Hse400CompositionCache>(); // PERF-11
         services.AddScoped<IYearEditWindowFacts, YearEditWindowFacts>(); // b14 D-579: вікно року — правка й перерахунок
-        services.AddScoped<IRegistrySnapshotLoader>(sp => new Hse400CompositionSnapshotLoader(
-            sp.GetRequiredService<RegistrySnapshotLoader>(),
-            sp.GetRequiredService<EcrDbContext>(),
-            sp.GetRequiredService<ICalculationResultStore>(),
-            // P-0118-31/33: лише біт зв'язки cfg.DocumentSourceBinding.ReadFromDocument (ключ виведено, не читається).
-            enabled: null,
-            // PERF-11: склад із документів HSE400 не перечитується кожним прогоном (відбиток входів, пам'ять процесу).
-            cache: sp.GetRequiredService<Hse400CompositionCache>(),
-            logger: sp.GetService<Microsoft.Extensions.Logging.ILogger<Hse400CompositionSnapshotLoader>>()));
+        services.AddScoped<IRegistrySnapshotLoader>(sp => sp.GetRequiredService<RegistrySnapshotLoader>()); // P4: без шару підміни складу HSE400
 
         // ✎ hse400-direct-ref P1: DOCVALUE — документ HSE400 ПРОЄКТУ документа прогону (той самий кеш PERF-11, область з проєктом).
         services.AddScoped<ISourceDocumentValues>(sp => new Hse400DocumentReader(
             sp.GetRequiredService<EcrDbContext>(),
             sp.GetRequiredService<ICalculationResultStore>(),
             sp.GetRequiredService<Hse400CompositionCache>(),
-            sp.GetService<Microsoft.Extensions.Logging.ILogger<Hse400CompositionSnapshotLoader>>()));
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<Hse400CompositionReader>>()));
 
         // PERMITS: types — типи дозволів над реєстрами (PM-03)
         services.AddScoped<IPermitTypeStore, PermitTypeStore>();
         services.AddScoped<IPermitListStore, PermitListStore>(); // PM-08e
         services.AddScoped<IPermitGroupStore, PermitGroupStore>(); // PRMG: групи типів як ціль Lookup
-        services.AddScoped<IDocumentSourceBindingStore, DocumentSourceBindingStore>(); // B80 N1
-        services.AddSingleton<IDocumentSourceFlagOverrides>(new DocumentSourceFlagOverrides()); // B80 N1; P-0118-31/33: перекриття немає
+        services.AddScoped<IDocumentSourceStore, DocumentSourceStore>(); // P4
         services.AddScoped<IPermitDataMonthsReader, PermitDataMonthsReader>(); // rule (h): months with data of a document
         services.AddSingleton<IPermitRegistryIndex, PermitRegistryIndex>(); // rule (h): permit-type targets, in memory (hot PATCH path)
 

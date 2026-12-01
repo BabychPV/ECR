@@ -80,10 +80,7 @@ public sealed class GetSystemFactsHandler(
                 host.SignInMode,
                 [.. languages.Select(l => l.Code)],
                 snapshot.LastErrorAt),
-            SystemFactsCalculationsDto.Of(
-                host.Hse400CompositionFromDocument,
-                host.Hse400CompositionSource,
-                snapshot));
+            SystemFactsCalculationsDto.Of(snapshot));
     }
 
     /// <summary>Стан транспорту за відповіддю порту.</summary>
@@ -137,22 +134,12 @@ public sealed class GetPartitionScriptHandler(IAccessDecisionService access, ICu
 /// Режим входу за зареєстрованими схемами автентифікації: <c>Windows</c>, <c>Local</c>,
 /// <c>WindowsAndLocal</c> або <c>None</c> (лише мітка, без деталей схем).
 /// </param>
-/// <param name="Hse400CompositionFromDocument">
-/// B105: перекриття читання складу HSE400 з боку хоста. ✎ P-0118-31/33: ключ
-/// <c>Calculations:Hse400CompositionFromDocument</c> виведено — контролер передає <c>false</c>, а дієве значення дає біт
-/// зв'язки <c>ReadFromDocument</c> (<see cref="SystemFactsCalculationsDto.Of(bool, string, SystemHealthSnapshot)"/>).
-/// </param>
-/// <param name="Hse400CompositionSource">
-/// Мітка джерела з боку хоста; ✎ P-0118-31/33 — завжди <c>Default</c>, і тоді мітку <c>Binding</c> ставить біт зв'язки.
-/// </param>
 public sealed record SystemHostFacts(
     string? InformationalVersion,
     DateTime StartedAtUtc,
     string EnvironmentName,
     string? LogDirectory,
-    string SignInMode = SystemHostFacts.SignInNone,
-    bool Hse400CompositionFromDocument = false,
-    string Hse400CompositionSource = SystemHostFacts.SourceDefault)
+    string SignInMode = SystemHostFacts.SignInNone)
 {
     /// <summary>Жодної схеми входу не зареєстровано.</summary>
     public const string SignInNone = "None";
@@ -197,22 +184,8 @@ public sealed record SystemFactsResponse(
     SystemFactsCalculationsDto Calculations);
 
 /// <summary>Прапори розрахунків цього процесу (B105).</summary>
-/// <param name="Hse400CompositionFromDocument">
-/// Дієве значення біта зв'язки HSE400 → Land <c>ReadFromDocument</c>: <c>true</c> — Land читає склад газу з
-/// документа HSE400, <c>false</c> — з довідника <c>LAND_HSE400_COMPOSITION</c> (зокрема коли зв'язки немає). Ключ
-/// конфігурації <c>Calculations:Hse400CompositionFromDocument</c> виведено (P-0118-31/33) і не читається.
-/// </param>
-/// <param name="Hse400CompositionSource">
-/// Джерело значення: <c>Binding</c> — біт зв'язки; <c>Default</c> — зв'язки немає (читання вимкнено). Лише мітка, без
-/// шляху.
-/// </param>
-/// <param name="Hse400CompositionWarning">
-/// <c>true</c> — читання з документа вимкнено (біт зв'язки <c>ReadFromDocument</c> = 0 або зв'язки немає), а
-/// опублікований шаблон HSE400 і документ HSE400 поточного року є: Land мовчки читає довідник. Увімкнення біта діє
-/// без перезапуску.
-/// </param>
 /// <param name="Hse400SourceState">
-/// B80 (N1): стан-ворота зв'язки HSE400 → Land — <c>any</c> або <c>approvedOnly</c>; <c>null</c> — зв'язки немає.
+/// B80 (N1): стан-ворота джерела HSE400 — <c>any</c> або <c>approvedOnly</c>; <c>null</c> — джерела немає.
 /// </param>
 /// <param name="Hse400ApprovedMonths">
 /// B80: затверджених місяців обраного документа HSE400 поточного року (0–12); <c>null</c> — зв'язки або документа
@@ -223,53 +196,24 @@ public sealed record SystemFactsResponse(
 /// на <c>approvedOnly</c>, а місяць із введеними даними не затверджений (Land цього місяця без складу).
 /// </param>
 public sealed record SystemFactsCalculationsDto(
-    bool Hse400CompositionFromDocument,
-    string Hse400CompositionSource,
-    bool Hse400CompositionWarning,
     string? Hse400SourceState = null,
     int? Hse400ApprovedMonths = null,
     bool Hse400SourceWarning = false)
 {
-    /// <summary>Мітка джерела, коли значення дає біт зв'язки (B80; ✎ P-0118-31/33 — єдине джерело за наявної зв'язки).</summary>
-    public const string SourceBinding = "Binding";
-
-    /// <summary>Складає блок; попередження — лише за вимкненого прапора й наявного документа поточного року.</summary>
-    /// <param name="enabled">Дієве значення прапора.</param>
-    /// <param name="source">Мітка джерела значення.</param>
-    /// <param name="hse400DocumentInCurrentYear">Чи є документ HSE400 поточного року з опублікованим шаблоном.</param>
-    public static SystemFactsCalculationsDto Of(bool enabled, string source, bool hse400DocumentInCurrentYear)
-        => new(enabled, source, !enabled && hse400DocumentInCurrentYear);
-
-    /// <summary>
-    /// B80: блок із фактами зв'язки. Ключ не задано (<paramref name="source"/> = <c>Default</c>), а зв'язка є — дієве
-    /// значення дає її біт, мітка <see cref="SourceBinding"/>.
-    /// </summary>
-    /// <param name="enabled">Значення ключа (за незаданого — <c>false</c>).</param>
-    /// <param name="source">Мітка джерела ключа.</param>
-    /// <param name="snapshot">Знімок фактів.</param>
-    public static SystemFactsCalculationsDto Of(bool enabled, string source, SystemHealthSnapshot snapshot)
+    /// <summary>Факти джерела HSE400 зі знімка.</summary>
+    /// <param name="snapshot">Знімок.</param>
+    public static SystemFactsCalculationsDto Of(SystemHealthSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        var facts = snapshot.Hse400Source;
-        if (facts is not null && source == SystemHostFacts.SourceDefault)
+        if (snapshot.Hse400Source is not { } facts)
         {
-            enabled = facts.ReadFromDocument;
-            source = SourceBinding;
+            return new SystemFactsCalculationsDto();
         }
 
-        var basic = Of(enabled, source, snapshot.Hse400DocumentInCurrentYear);
-        if (facts is null)
-        {
-            return basic;
-        }
-
-        var hasDocument = facts.ApprovedMonths is not null;
-        return basic with
-        {
-            Hse400SourceState = facts.ApprovedOnly ? "approvedOnly" : "any",
-            Hse400ApprovedMonths = facts.ApprovedMonths,
-            Hse400SourceWarning = hasDocument && (!facts.ApprovedOnly || facts.UnapprovedMonthWithData),
-        };
+        return new SystemFactsCalculationsDto(
+            facts.ApprovedOnly ? "approvedOnly" : "any",
+            facts.ApprovedMonths,
+            facts.ApprovedMonths is not null && (!facts.ApprovedOnly || facts.UnapprovedMonthWithData));
     }
 }
 

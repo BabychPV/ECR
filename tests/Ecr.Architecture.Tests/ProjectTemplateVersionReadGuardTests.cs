@@ -38,6 +38,9 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         // ✎ B74 P3 (D-576): обробник бере версію пари (проєкт, шаблон) зі сховища - читань у ньому немає.
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (2, Kind.Current),
 
+        // direct-ref P4: «чи жива виведена версія шаблону» — чинна версія незаархівованого проєкту (поряд — пара і шкала періодів).
+        ["src/Ecr.Infrastructure/Persistence/SourceBindingDropSql.cs"] = (1, Kind.Current),
+
         // Нові документи/періоди й аудит - за чинною версією.
         ["src/Ecr.Application/Documents/GetDocumentTemplateHandler.cs"] = (1, Kind.Current),
         ["src/Ecr.Application/Periods/ReopenPeriodHandler.cs"] = (1, Kind.Current),

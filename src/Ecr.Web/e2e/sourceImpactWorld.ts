@@ -3,16 +3,16 @@ import path from 'node:path';
 import { expect, type APIResponse, type Page } from '@playwright/test';
 
 /**
- * Самодостатні дані для `sourceImpact.spec.ts` (B80 N5, D-554): документ-джерело на шаблоні із зв'язкою
- * `cfg.DocumentSourceBinding` у стані `ApprovedOnly` і документи-споживачі (затверджений та лише поданий місяць).
+ * Самодостатні дані для `sourceImpact.spec.ts` (B80 N5, D-554): документ-джерело на шаблоні зі станом
+ * воріт (`cfg.Template.SourceState`) `ApprovedOnly` і документи-споживачі (затверджений та лише поданий місяць).
  *
  * Усе, що дає API, заводиться API: довідник, шаблон-джерело (таблиця `FG_Internal` — потік складу HSE400, за яким
- * зв'язка впізнає свої таблиці), шаблон-споживач (формула читає довідник — так граф залежностей знаходить споживача),
- * проєкти, документи, подання й затвердження. API НЕ дає лише самої зв'язки й політики (`Warn / ConfirmWithReason /
- * Block`) — їх вставляє `tools/e2e/source-impact-binding.sql` через `sqlcmd` у тимчасову базу стенда (змінні
+ * шаблон-споживач (формула `DOCVALUE` читає документ-джерело — так граф залежностей знаходить споживача),
+ * проєкти, документи, подання й затвердження. API НЕ дає лише політики (`Warn / ConfirmWithReason /
+ * Block`) — її й `ApprovedOnly` ставить `tools/e2e/source-impact-settings.sql` через `sqlcmd` у тимчасову базу стенда (змінні
  * `ECR_E2E_SQL_*` виставляє `tools/e2e-stand.ps1`). Тестових ендпоінтів у продукті немає й не додається.
  *
- * ⚠ Кожен «світ» має власні шаблони, довідник і зв'язку (унікальний `stamp`), тож сценарії не заважають один одному й
+ * ⚠ Кожен «світ» має власні шаблони й налаштування джерела (унікальний `stamp`), тож сценарії не заважають один одному й
  * сусіднім специфікаціям: завантажувач бере лише документ САМЕ цього шаблону-джерела.
  */
 export const Admin = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
@@ -23,6 +23,9 @@ const PolicyCode: Record<Policy, number> = { None: 0, Warn: 1, ConfirmWithReason
 
 /** Код таблиці — один із потоків складу HSE400 (`Hse400CompositionMapping.Streams`). */
 const StreamTableCode = 'FG_Internal';
+
+/** Рядок таблиці-потоку, який читає формула споживача. */
+const StreamRowKey = 'Density20';
 
 export async function signIn(page: Page): Promise<void> {
   await page.goto('/login');
@@ -112,33 +115,29 @@ export interface ImpactWorld {
   readonly bindingCode: string;
 }
 
-/** Чи є в оточенні все, щоб вставити зв'язку (`tools/e2e-stand.ps1` виставляє `ECR_E2E_SQL_*`). */
+/** Чи є в оточенні все, щоб виставити налаштування джерела (`tools/e2e-stand.ps1` виставляє `ECR_E2E_SQL_*`). */
 export function bindingSqlAvailable(): boolean {
   return (process.env['ECR_E2E_SQL_SERVER'] ?? '') !== '' && (process.env['ECR_E2E_SQL_DATABASE'] ?? '') !== '';
 }
 
-/** Вставляє зв'язку HSE400-типу для шаблону-джерела й довідника: `ApprovedOnly`, читання й перерахунок увімкнено. */
-function insertBinding(bindingCode: string, sourceTemplateCode: string, registryCode: string, policy: Policy): void {
+/** Ставить стан-ворота (ApprovedOnly), політику й перерахунок залежних шаблону-джерела (cfg.Template; API політики не вміє). */
+function applySourceSettings(sourceTemplateCode: string, policy: Policy): void {
   const server = process.env['ECR_E2E_SQL_SERVER'] ?? '';
   const database = process.env['ECR_E2E_SQL_DATABASE'] ?? '';
   const login = process.env['ECR_E2E_SQL_LOGIN'] ?? '';
-  for (const [name, value] of [['bindingCode', bindingCode], ['sourceTemplateCode', sourceTemplateCode], ['registryCode', registryCode]] as const) {
-    // Значення вставляються у sqlcmd -v: лише літери, цифри, підкреслення (власні коди світу).
-    expect(value, `${name} для SQL`).toMatch(/^[A-Za-z0-9_]+$/);
-  }
+  // Значення вставляються у sqlcmd -v: лише літери, цифри, підкреслення (власний код світу).
+  expect(sourceTemplateCode, 'sourceTemplateCode для SQL').toMatch(/^[A-Za-z0-9_]+$/);
 
-  const script = path.resolve(process.cwd(), '..', '..', 'tools', 'e2e', 'source-impact-binding.sql');
+  const script = path.resolve(process.cwd(), '..', '..', 'tools', 'e2e', 'source-impact-settings.sql');
   const args = ['-S', server, ...(login === '' ? ['-E'] : ['-U', login]), '-C', '-b', '-d', database, '-i', script, '-v',
-    `BindingCode=${bindingCode}`, `SourceTemplateCode=${sourceTemplateCode}`, `RegistryCode=${registryCode}`,
-    `Policy=${String(PolicyCode[policy])}`];
+    `SourceTemplateCode=${sourceTemplateCode}`, `Policy=${String(PolicyCode[policy])}`];
   try {
     execFileSync('sqlcmd', args, { encoding: 'utf8', stdio: 'pipe' });
   } catch (error) {
     const failure = error as { stdout?: string; stderr?: string };
-    throw new Error(`sqlcmd (зв'язка ${bindingCode}): ${failure.stdout ?? ''} ${failure.stderr ?? ''}`);
+    throw new Error(`sqlcmd (джерело ${sourceTemplateCode}): ${failure.stdout ?? ''} ${failure.stderr ?? ''}`);
   }
 }
-
 async function createTemplate(
   page: Page,
   code: string,
@@ -188,16 +187,16 @@ async function createProject(page: Page, code: string, versionId: number): Promi
 async function createDocument(
   page: Page,
   project: { readonly id: number; readonly code: string },
-  versionId: number,
-  base: string,
+  template: { readonly templateId: number; readonly versionId: number; readonly base: string },
 ): Promise<DocRef> {
   const projectId = project.id;
-  const structure = await ok<{ sheets: { id: number; code: string }[] }>(await page.request.get(`${base}/structure`), 'структура');
+  const structure = await ok<{ sheets: { id: number; code: string }[] }>(await page.request.get(`${template.base}/structure`), 'структура');
   const sheet = structure.sheets[0];
   expect(sheet, 'у шаблоні немає аркуша').toBeDefined();
   const created = await ok<{ documentId: number }>(
     await page.request.post('/api/v1/documents', {
-      data: { projectId, sheetDefIds: [sheet?.id], templateVersionId: versionId },
+      // B74: проєкт із кількома шаблонами — документ називає свій шаблон.
+      data: { projectId, sheetDefIds: [sheet?.id], templateId: template.templateId, templateVersionId: template.versionId },
     }),
     'документ',
   );
@@ -291,21 +290,12 @@ async function fillConsumer(page: Page, doc: DocRef, periodKey: number): Promise
 
 /**
  * Будує «світ»: джерело (затверджене), споживач із затвердженим місяцем і споживач із поданим; потім вставляє
- * зв'язку з політикою й чекає, поки сервер побачить обох залежних (граф залежностей кешується з вікном ревізії).
+ * налаштування джерела й чекає, поки сервер побачить обох залежних (граф залежностей кешується з вікном ревізії).
  */
 export async function createImpactWorld(page: Page, policy: Policy): Promise<ImpactWorld> {
   const stamp = `${String(Date.now())}${String(Math.floor(Math.random() * 1000))}`;
-  const registryCode = `E2E_SI_REG_${stamp}`;
   const sourceCode = `E2ESISRC${stamp}`;
   const consumerCode = `E2ESICON${stamp}`;
-  const bindingCode = `E2E_SI_${stamp}`;
-
-  await ok(
-    await page.request.post('/api/v1/registries', {
-      data: { code: registryCode, nameL10n: { en: `E2E impact registry ${stamp}` }, isTemporal: false },
-    }),
-    'довідник',
-  );
 
   // Джерело: аркуш з таблицею-потоком складу.
   const source = await createTemplate(page, sourceCode, async (base) => {
@@ -317,14 +307,27 @@ export async function createImpactWorld(page: Page, policy: Policy): Promise<Imp
     );
     const table = await ok<{ id: number }>(
       await page.request.put(`${base}/sheets/S1/tables/${StreamTableCode}`, {
-        data: { nameL10n: { en: StreamTableCode }, ordinal: 0, layoutKind: 'Static', rowMode: 'Dynamic', maxDynamicRows: 50 },
+        data: { nameL10n: { en: StreamTableCode }, ordinal: 0, layoutKind: 'Static', rowMode: 'Fixed', maxDynamicRows: null },
       }),
       'таблиця потоку',
     );
     await ok(await page.request.put(`${base}/tables/${String(table.id)}/columns/A`, { data: column(0, 'A', 'Decimal') }), 'колонка джерела');
+    await ok(
+      await page.request.put(`${base}/tables/${String(table.id)}/rows/${StreamRowKey}`, {
+        data: { labelL10n: { en: StreamRowKey }, ordinal: 1, rowKind: 'Item', parentRowKey: null, isReadOnly: false },
+      }),
+      'рядок джерела',
+    );
   });
+  // P4: `DOCVALUE` читає лише шаблон «один документ на проєкт» (як справжній HSE400) — інакше публікація споживача 422.
+  await ok(
+    await page.request.put(`/api/v1/templates/${String(source.templateId)}/document-policy`, {
+      data: { singleDocumentPerProject: true },
+    }),
+    'один документ джерела на проєкт',
+  );
 
-  // Споживач: формула читає довідник — за цим граф залежностей знаходить шаблон-споживача.
+  // Споживач: формула читає документ-джерело напряму (DOCVALUE) — за цим граф залежностей знаходить шаблон-споживача.
   const consumer = await createTemplate(page, consumerCode, async (base) => {
     await ok(
       await page.request.put(`${base}/sheets/S1`, {
@@ -352,22 +355,26 @@ export async function createImpactWorld(page: Page, policy: Policy): Promise<Imp
     const formulaColumn = draft.sheets[0]?.tables[0]?.columns.find((candidate) => candidate.code === 'F')?.id ?? 0;
     await ok(
       await page.request.put(`${base}/tables/${String(table.id)}/formulas/column/${String(formulaColumn)}`, {
-        data: { dialect: 'Template', expression: `REGCOUNT('${registryCode}', ROW.VALUE > 0)` },
+        // Чисел у джерелі немає (#N/A блокував би подання споживача) — світ перевіряє вплив і ребро графа, а не значення.
+        data: { dialect: 'Template', expression: `IFERROR(DOCVALUE('${sourceCode}', '${StreamTableCode}', '${StreamRowKey}'), 0)` },
       }),
       'формула споживача',
     );
   });
 
-  const sourceProjectCode = `E2ESISP${stamp}`;
-  const consumerProjectCode = `E2ESICP${stamp}`;
-  const sourceProject = { id: await createProject(page, sourceProjectCode, source.versionId), code: sourceProjectCode };
-  const consumerProject = { id: await createProject(page, consumerProjectCode, consumer.versionId), code: consumerProjectCode };
-  const sourceDoc = await createDocument(page, sourceProject, source.versionId, source.base);
-  const approvedConsumer = await createDocument(page, consumerProject, consumer.versionId, consumer.base);
-  const pendingConsumer = await createDocument(page, consumerProject, consumer.versionId, consumer.base);
+  // P2/P4: пряме посилання читає документ СВОГО проєкту — джерело й споживачі в одному проєкті з двома шаблонами.
+  const projectCode = `E2ESIP${stamp}`;
+  const project = { id: await createProject(page, projectCode, source.versionId), code: projectCode };
+  await ok(
+    await page.request.post(`/api/v1/projects/${String(project.id)}/templates`, { data: { templateVersionId: consumer.versionId } }),
+    'шаблон споживача в проєкті',
+  );
+  const sourceDoc = await createDocument(page, project, source);
+  const approvedConsumer = await createDocument(page, project, consumer);
+  const pendingConsumer = await createDocument(page, project, consumer);
 
   const calendar = await ok<{ periods: { periodKey: number; state: string }[] }>(
-    await page.request.get(`/api/v1/projects/${String(sourceProject.id)}/periods`),
+    await page.request.get(`/api/v1/projects/${String(project.id)}/periods`),
     'календар джерела',
   );
   const periodKey = (calendar.periods.find((item) => item.state === 'Open') ?? calendar.periods[0])?.periodKey ?? 0;
@@ -390,7 +397,7 @@ export async function createImpactWorld(page: Page, policy: Policy): Promise<Imp
   await submitSheet(page, approvedConsumer, periodKey, true);
   await submitSheet(page, pendingConsumer, periodKey, false);
 
-  insertBinding(bindingCode, sourceCode, registryCode, policy);
+  applySourceSettings(sourceCode, policy);
 
   const world: ImpactWorld = {
     stamp,
@@ -400,11 +407,11 @@ export async function createImpactWorld(page: Page, policy: Policy): Promise<Imp
     consumerTemplateCode: consumerCode,
     approvedConsumer,
     pendingConsumer,
-    bindingCode,
+    bindingCode: sourceCode,
   };
   await expect
     .poll(async () => (await fetchImpact(page, world, 'reopen')).dependentCount, {
-      message: 'сервер не побачив залежних: зв’язка/граф не підхопилися',
+      message: 'сервер не побачив залежних: налаштування/граф не підхопилися',
       timeout: 90_000,
       intervals: [1_000, 2_000, 5_000],
     })

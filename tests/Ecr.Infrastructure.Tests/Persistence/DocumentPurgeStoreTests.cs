@@ -39,8 +39,6 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
         var consumer = await builder.BuildAsync(periodKey: (Year * 100) + 1, columnCount: 1, rowCount: 1);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
-        int bindingId;
-        int registryId;
         long ownConsumerId;
         await using (var db = builder.CreateContext())
         {
@@ -53,18 +51,8 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
                 .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
             db.TableInstances.Add(new TableInstance(source.PeriodKey, instanceId, source.DocumentId, table.Id, At));
 
-            var registry = new RegistryDef(EcrCode.Create($"HD{tag}"), Name("Composition"), isTemporal: false);
-            db.RegistryDefs.Add(registry);
-            await db.SaveChangesAsync();
-
-            var binding = new DocumentSourceBinding($"DPURGE_{tag}", source.TemplateId, registry.Id);
-            db.DocumentSourceBindings.Add(binding);
-            await db.SaveChangesAsync();
-            await db.DocumentSourceBindings.Where(x => x.Id == binding.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.ReadFromDocument, true));
-
-            bindingId = binding.Id;
-            registryId = registry.Id;
+            await db.Templates.Where(x => x.Id == source.TemplateId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.SingleDocumentPerProject, true));
 
             // Документ шаблону-споживача в ТОМУ САМОМУ проєкті, що й джерело: проєкт лишається — отже, залежний.
             var own = new Document(source.ProjectId, $"OWN{tag}", 1, At);
@@ -77,15 +65,17 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
             ownConsumerId = own.Id;
         }
 
-        var graph = Graph(new TemplateDependency(source.TemplateId, consumer.TemplateId, bindingId, registryId, default, true, false));
+        var graph = Graph(new TemplateDependency(source.TemplateId, consumer.TemplateId, default, true, false, Direct: true));
 
         await using var read = builder.CreateContext();
         var facts = await Store(read, graph).ReadFactsAsync(source.DocumentId, lockForDelete: false, CancellationToken.None);
 
-        Assert.Equal(
-            new[] { consumer.DocumentId, ownConsumerId }.Order(),
-            facts!.Dependants.Select(d => d.DocumentId).Order());
-        Assert.All(facts.Dependants, d => Assert.Equal($"SourceBinding:DPURGE_{tag}:{Year}", d.Reason));
+        // Правило (координатор 30.11): пряме посилання зв'язує документи лише в межах проєкту; інший проєкт — не залежний.
+        var sourceCode = await read.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code).SingleAsync();
+        var dependant = Assert.Single(facts!.Dependants);
+        Assert.Equal(ownConsumerId, dependant.DocumentId);
+        Assert.Equal($"Source:{sourceCode}:{Year}", dependant.Reason);
+        Assert.DoesNotContain(facts.Dependants, d => d.DocumentId == consumer.DocumentId);
         Assert.Equal(PurgeDocumentHandler.DependantsKey, PurgeDocumentHandler.BlockerKey(facts));
 
         // Споживач сам нікого не годує: його видаленню залежні не заважають.
@@ -125,24 +115,20 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
 
     /// <summary>
     /// ✎ hse400-direct-ref AC-22: документ-джерело прямого посилання (<c>DOCVALUE</c>) — залежний документ ТОГО САМОГО проєкту
-    /// блокує видалення; документ того ж шаблону в іншому проєкті (він читає СВІЙ HSE400) — ні. І коли зв'язка B80 теж є, а
-    /// обране в усіх проєктах джерело — чуже (новіший документ іншого проєкту).
+    /// блокує видалення; документ того ж шаблону в іншому проєкті (він читає СВІЙ HSE400) — ні.
+    /// І коли є новіший документ-джерело іншого проєкту (вибір «в усіх проєктах» узяв би його).
     /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "hse400-direct-ref-AC-22")]
-    public async Task Документ_джерело_DOCVALUE_блокує_споживач_свого_проєкту(bool withBinding)
+    public async Task Документ_джерело_DOCVALUE_блокує_споживач_свого_проєкту()
     {
         const int Year = 2026;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var source = await builder.BuildAsync(periodKey: (Year * 100) + 1, columnCount: 1, rowCount: 1);
         var consumer = await builder.BuildAsync(periodKey: (Year * 100) + 1, columnCount: 1, rowCount: 1);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        int? bindingId = null;
-        int? registryId = null;
         long ownConsumerId;
         await using (var db = builder.CreateContext())
         {
@@ -163,17 +149,6 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
             // Новіший документ-джерело в ІНШОМУ проєкті (споживача): вибір «в усіх проєктах» бере його, а не наш.
             var foreignSource = new Document(consumer.ProjectId, $"FSRC{tag}", 1, At);
             db.Documents.AddRange(own, foreignSource);
-            if (withBinding)
-            {
-                var registry = new RegistryDef(EcrCode.Create($"HE{tag}"), Name("Composition"), isTemporal: false);
-                db.RegistryDefs.Add(registry);
-                await db.SaveChangesAsync();
-                var binding = new DocumentSourceBinding($"DPURGE2_{tag}", source.TemplateId, registry.Id);
-                db.DocumentSourceBindings.Add(binding);
-                await db.SaveChangesAsync();
-                (bindingId, registryId) = (binding.Id, registry.Id);
-            }
-
             await db.SaveChangesAsync();
             await InstanceAsync(own.Id, consumer.TableDefId);
             await InstanceAsync(foreignSource.Id, table.Id);
@@ -183,8 +158,7 @@ public sealed class DocumentPurgeStoreTests(SqlServerFixture sql)
 
         TemplateDependency[] edges =
         [
-            new TemplateDependency(source.TemplateId, consumer.TemplateId, null, null, default, true, false, Direct: true),
-            .. withBinding ? [new TemplateDependency(source.TemplateId, consumer.TemplateId, bindingId, registryId, default, true, false)] : Array.Empty<TemplateDependency>(),
+            new TemplateDependency(source.TemplateId, consumer.TemplateId, default, true, false, Direct: true),
         ];
         var graph = Graph(edges);
         await using var read = builder.CreateContext();

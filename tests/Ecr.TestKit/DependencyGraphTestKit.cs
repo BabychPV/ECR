@@ -5,13 +5,14 @@ using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.DocumentDependencies;
 using Ecr.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace Ecr.TestKit;
 
 /// <summary>
 /// B179 L6: помічники тестів, яким потрібен граф залежностей документів замість ручного
-/// <c>cfg.DocumentSourceBindingConsumer</c>: справжній постачальник графа без мемоїзації ревізії й споживач — шаблон із
+/// переліку споживачів: справжній постачальник графа без мемоїзації ревізії й споживач — шаблон із
 /// формулою, що читає довідник.
 /// </summary>
 public static class DependencyGraphTestKit
@@ -32,19 +33,19 @@ public static class DependencyGraphTestKit
     }
 
     /// <summary>
-    /// Робить шаблон документа споживачем довідника: формула колонки читає довідник (<c>REGCOUNT</c>), версія
-    /// опублікована — граф бачить ребро «довідник → шаблон» за AST.
+    /// Робить шаблон документа споживачем джерела: формула колонки читає документ шаблону-джерела (<c>DOCVALUE</c>), версія
+    /// опублікована — граф бачить ребро «джерело → шаблон» за AST.
     /// </summary>
     /// <param name="db">Контекст.</param>
     /// <param name="document">Документ-споживач.</param>
-    /// <param name="registryCode">Код довідника.</param>
-    public static async Task MakeConsumerAsync(EcrDbContext db, TestDocument document, string registryCode)
+    /// <param name="sourceTemplateCode">Код шаблону-джерела.</param>
+    public static async Task MakeConsumerAsync(EcrDbContext db, TestDocument document, string sourceTemplateCode)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(document);
 
         var formula = new FormulaDef(
-            document.TableDefId, FormulaScope.Column, $"REGCOUNT('{registryCode}', ROW.VALUE > 0)", ExpressionDialect.Template);
+            document.TableDefId, FormulaScope.Column, $"DOCVALUE('{sourceTemplateCode}', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
         formula.AssignColumn(document.ColumnDefIds[1]);
         db.FormulaDefs.Add(formula);
         var version = await db.TemplateVersions.FindAsync(document.TemplateVersionId).ConfigureAwait(false)
@@ -55,5 +56,42 @@ public static class DependencyGraphTestKit
         }
 
         await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Переносить документ (разом з періодами, яких у проєкті ще немає) у проєкт як документ приєднаного шаблону: пряме
+    /// посилання (<c>DOCVALUE</c>) зв'язує документи лише одного проєкту.
+    /// </summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="projectId">Проєкт.</param>
+    public static async Task MoveDocumentAsync(EcrDbContext db, long documentId, int projectId)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        var old = await db.Documents.Where(d => d.Id == documentId).Select(d => d.ProjectId).SingleAsync().ConfigureAwait(false);
+        if (old == projectId)
+        {
+            return;
+        }
+
+        // Документ у чужому проєкті — документ приєднаного шаблону (doc.ProjectTemplate), інакше шаблон періоду взято б із проєкту-цілі.
+        var own = await (
+                from i in db.TableInstances
+                where i.DocumentId == documentId
+                join d in db.TableDefs on i.TableDefId equals d.Id
+                join s in db.SheetDefs on d.SheetDefId equals s.Id
+                join v in db.TemplateVersions on s.TemplateVersionId equals v.Id
+                select new { v.TemplateId, VersionId = v.Id })
+            .FirstAsync().ConfigureAwait(false);
+        // Проєкт із парами шаблонів: кожен його документ — документ свого шаблону (і той, що жив на версії проєкту).
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId) SELECT p.Id, v.TemplateId, v.Id FROM doc.Project AS p JOIN cfg.TemplateVersion AS v ON v.Id = p.TemplateVersionId WHERE p.Id = {projectId} AND NOT EXISTS (SELECT 1 FROM doc.ProjectTemplate AS x WHERE x.ProjectId = p.Id AND x.TemplateId = v.TemplateId); UPDATE d SET TemplateId = v.TemplateId FROM doc.Document AS d JOIN doc.Project AS p ON p.Id = d.ProjectId JOIN cfg.TemplateVersion AS v ON v.Id = p.TemplateVersionId WHERE d.ProjectId = {projectId} AND d.TemplateId IS NULL;").ConfigureAwait(false);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId) SELECT {projectId}, {own.TemplateId}, {own.VersionId} WHERE NOT EXISTS (SELECT 1 FROM doc.ProjectTemplate WHERE ProjectId = {projectId} AND TemplateId = {own.TemplateId})").ConfigureAwait(false);
+        await db.Documents.Where(d => d.Id == documentId).ExecuteUpdateAsync(x => x
+            .SetProperty(d => d.ProjectId, projectId)
+            .SetProperty(d => d.TemplateId, (int?)own.TemplateId)).ConfigureAwait(false);
+        await db.Periods.Where(p => p.ProjectId == old && !db.Periods.Any(o => o.ProjectId == projectId && o.PeriodKeyValue == p.PeriodKeyValue))
+            .ExecuteUpdateAsync(x => x.SetProperty(p => p.ProjectId, projectId)).ConfigureAwait(false);
     }
 }

@@ -107,9 +107,6 @@ export function diagnostics({ ready, db, facts, checkedAt }: DiagnosticsInput): 
 
     const calculations = (facts as Partial<SystemFacts>).calculations;
     if (calculations !== undefined) {
-      lines.push(
-        `Hse400ReadFromDocument: ${String(calculations.hse400CompositionFromDocument)} (${calculations.hse400CompositionSource})${calculations.hse400CompositionWarning ? ' · WARNING: off while an HSE400 document for the current year exists' : ''}`,
-      );
       // ✎ B80 N6: ворота зв'язки HSE400 → Land (N1) — у копію для підтримки, мовою сервера.
       if (calculations.hse400SourceState != null) {
         lines.push(
@@ -373,17 +370,6 @@ export function HealthPage(): JSX.Element {
           </AsyncBoundary>
         )}
 
-        {/* B105: прапор складу HSE400 вимкнено, а документ HSE400 поточного року є — Land мовчки читає
-            довідник. Лише коли сервер це сказав; старий процес без блоку `calculations` банера не дає. */}
-        {(facts.data as Partial<SystemFacts> | undefined)?.calculations?.hse400CompositionWarning === true && (
-          <Banner
-            tone="warning"
-            testId="health-hse400-warning"
-            title={t('health.hse400CompositionOff.title')}
-            text={<Text size="sm">{t('health.hse400CompositionOff.text')}</Text>}
-          />
-        )}
-
         {/* ✎ B80 N6: документ HSE400 поточного року є, а джерело Land не «чисте»: ворота ще `any` (Land читає й
             незатверджене) або `approvedOnly`, але місяць із даними не затверджений (Land цього місяця без складу).
             Текст — за станом воріт; без прапора сервера банера немає. */}
@@ -517,8 +503,6 @@ function factItems(facts: SystemFacts): { label: string; value: ReactNode }[] {
     },
     // `null` — файл журналу не пишеться; пару без значення `KeyValue` не малює.
     { label: t('health.facts.logDirectory'), value: facts.logDirectory },
-    // B105: дієвий прапор складу HSE400 для Land і його джерело (мітка сервера, не переклад — як `transport.kind`).
-    { label: t('health.facts.hse400Composition'), value: hse400Composition(facts) },
     // ✎ B80 N6: ворота зв'язки HSE400 → Land і затверджені місяці; немає зв'язки — рядка немає (`D15-06`).
     { label: t('health.facts.hse400Source'), value: hse400Source(facts) },
   ];
@@ -565,22 +549,6 @@ function hse400SourceBanner(calculations: CalculationFacts | undefined): JSX.Ele
       }
     />
   );
-}
-
-/**
- * B105: «Увімкнено · Environment» — значення прапора й звідки воно. `null` — сервер блоку не віддав (старий
- * процес), і рядка тоді немає (`D15-06`).
- */
-function hse400Composition(facts: SystemFacts): string | null {
-  const calculations = (facts as Partial<SystemFacts>).calculations;
-
-  if (calculations === undefined) return null;
-
-  const state = calculations.hse400CompositionFromDocument
-    ? t('health.facts.hse400Composition.on')
-    : t('health.facts.hse400Composition.off');
-
-  return `${state} · ${calculations.hse400CompositionSource}`;
 }
 
 /**

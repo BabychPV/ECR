@@ -32,7 +32,7 @@ public sealed record Hse400CompositionRow(int Year, int Month, string Stream, st
 /// порядку. «Колонка існує» імпорту тут — «рядок із таким показником є в таблиці шаблону»: шаблон HSE400 збудовано
 /// з тих самих колонок старих таблиць, тож перевірка існування точна, а не наближена.
 ///
-/// Чиста логіка без БД: читання документа — <c>Hse400CompositionSnapshotLoader</c> (Infrastructure).
+/// Чиста логіка без БД: читання документа — <c>Hse400CompositionReader</c> (Infrastructure).
 /// </remarks>
 public static partial class Hse400CompositionMapping
 {
@@ -192,96 +192,13 @@ public static partial class Hse400CompositionMapping
         return result;
     }
 
-    /// <summary>
-    /// Підміняє в джерелі знімка рядки довідника складу рядками документа — ЦІЛИМИ РОКАМИ: рік, за який є документ
-    /// HSE400, береться з документа повністю, роки без документа лишаються з довідника.
-    /// </summary>
-    /// <param name="inner">Джерело, прочитане з <c>dic.*</c>.</param>
-    /// <param name="registryCode">Код довідника складу.</param>
-    /// <param name="rows">Рядки документа.</param>
-    /// <param name="documentYears">Роки, за які є документ (і порожній документ витісняє довідник за свій рік).</param>
-    /// <returns>Нове джерело; <paramref name="inner"/> — якщо довідника чи одного з його п'яти полів немає.</returns>
-    /// <remarks>
-    /// Змішувати джерела в межах року не можна: місяць, якого в документі ще не заповнили, інакше мовчки рахувався б
-    /// за старим імпортом, і користувач не мав би як це побачити.
-    /// </remarks>
-    public static RegistrySnapshotSource Overlay(
-        RegistrySnapshotSource inner,
-        string registryCode,
-        IReadOnlyList<Hse400CompositionRow> rows,
-        IReadOnlyCollection<int> documentYears)
-    {
-        ArgumentNullException.ThrowIfNull(inner);
-        ArgumentNullException.ThrowIfNull(rows);
-        ArgumentNullException.ThrowIfNull(documentYears);
-
-        var registry = inner.Registries.FirstOrDefault(
-            r => string.Equals(r.Code, registryCode, StringComparison.OrdinalIgnoreCase));
-        if (registry is null || documentYears.Count == 0)
-        {
-            return inner;
-        }
-
-        var year = Field(registry, "YEAR");
-        var month = Field(registry, "MONTH");
-        var stream = Field(registry, "STREAM");
-        var indicator = Field(registry, "INDICATOR");
-        var value = Field(registry, "VALUE");
-        if (year is null || month is null || stream is null || indicator is null || value is null)
-        {
-            return inner;
-        }
-
-        var ownEntries = inner.Entries.Where(e => e.RegistryDefId == registry.Id).Select(e => e.Id).ToHashSet();
-        var dropped = inner.Values
-            .Where(v => v.FieldDefId == year.Id && v.Numeric is { } y && ownEntries.Contains(v.EntryId)
-                        && y == decimal.Truncate(y) && documentYears.Contains((int)y))
-            .Select(v => v.EntryId)
-            .ToHashSet();
-
-        var entries = inner.Entries.Where(e => !dropped.Contains(e.Id)).ToList();
-        var values = inner.Values.Where(v => !dropped.Contains(v.EntryId)).ToList();
-
-        for (var i = 0; i < rows.Count; i++)
-        {
-            var row = rows[i];
-            var id = -(i + 1L);
-            var code = EntryCode(row);
-            entries.Add(RegistryEntry.ForSnapshot(
-                id, registry.Id, EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = code }), i));
-            values.Add(new RegistrySnapshotValue(id, year.Id, row.Year, null, null, null, null, null, null));
-            values.Add(new RegistrySnapshotValue(id, month.Id, row.Month, null, null, null, null, null, null));
-            values.Add(new RegistrySnapshotValue(id, stream.Id, null, row.Stream, null, null, null, null, null));
-            values.Add(new RegistrySnapshotValue(id, indicator.Id, null, row.Indicator, null, null, null, null, null));
-            values.Add(new RegistrySnapshotValue(id, value.Id, row.Value, null, null, null, null, null, null));
-        }
-
-        return new RegistrySnapshotSource(inner.Registries, inner.PrimaryKeys, entries, values);
-    }
-
-    /// <summary>Код запису — як у імпорті: <c>H{рік}{місяць}_{потік}_{показник}</c>, не довший за 64.</summary>
-    internal static string EntryCode(Hse400CompositionRow row)
-    {
-        var code = string.Create(
-            CultureInfo.InvariantCulture,
-            $"H{row.Year:D4}{row.Month:D2}_{row.Stream}_{NonCode().Replace(row.Indicator, "_")}");
-        code = NonCode().Replace(code, "_");
-        return code.Length > 64 ? code[..64] : code;
-    }
-
     /// <summary>Канонічне ім'я показника: <c>Density_20</c> → <c>Density20</c>, <c>X_0</c> → <c>X0</c>.</summary>
     internal static string Canonical(string name)
         => Zero().Replace(Twenty().Replace(name, "20"), "0");
-
-    private static RegistryFieldDef? Field(RegistryDef registry, string code)
-        => registry.Fields.FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase));
 
     [GeneratedRegex("_20(?=$|_)")]
     private static partial Regex Twenty();
 
     [GeneratedRegex("_0(?=$|_)")]
     private static partial Regex Zero();
-
-    [GeneratedRegex("[^A-Za-z0-9_]")]
-    private static partial Regex NonCode();
 }

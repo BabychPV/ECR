@@ -15,7 +15,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <para>
 /// Ті самі правила, що ворота подання N2b (<see cref="DocumentSourceMonthGate.FindUnapprovedSourceMonthAsync"/>): зв'язки
 /// споживача в стані <c>ApprovedOnly</c> (<see cref="DocumentSourceMonthGate.ConsumerBindingsAsync"/>), читання з
-/// документа (явний ключ перекриває біт), обраний документ року (<see cref="DocumentSourceBindingStore"/>), затверджені
+/// документа (явний ключ перекриває біт), обраний документ року (<see cref="DocumentSourceStore"/>), затверджені
 /// місяці (<see cref="DocumentSourceGate.ApprovedMonthTimesAsync"/>, лише оригінал аркуша; кілька таблиць — місяць
 /// затверджено, якщо затверджено будь-яку, момент — найпізніший).
 /// </para>
@@ -30,12 +30,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// </remarks>
 /// <param name="db">Контекст.</param>
-/// <param name="readOverride">
-/// Перекриття біта зв'язки <c>ReadFromDocument</c> (<see cref="Ecr.Application.Ports.IDocumentSourceFlagOverrides"/>;
-/// у DI завжди <c>null</c> — ключ конфігурації виведено, P-0118-31/33); <c>null</c> — біт зв'язки.
-/// </param>
 /// <param name="graph">Граф залежностей документів: споживачі зв'язки (B179 L6; ручний перелік не читається).</param>
-internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, IDependencyGraphProvider graph)
+internal sealed class DocumentSourceIssues(EcrDbContext db, IDependencyGraphProvider graph)
 {
     /// <summary>Причина <c>SourceChangedAfterApproval</c>: місяць джерела зараз не затверджено.</summary>
     public const string ReasonNotApproved = "notApproved";
@@ -63,13 +59,8 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
     public static async Task<bool> AnyApprovedOnlyAsync(EcrDbContext db, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        return await db.DocumentSourceBindings.AsNoTracking()
-                   .AnyAsync(b => b.SourceState == DocumentSourceState.ApprovedOnly, ct).ConfigureAwait(false)
-               || await db.Templates.AsNoTracking()
-                   .AnyAsync(
-                       t => t.SourceState == DocumentSourceState.ApprovedOnly
-                            && !db.DocumentSourceBindings.Any(b => b.SourceTemplateId == t.Id),
-                       ct).ConfigureAwait(false);
+        return await db.Templates.AsNoTracking()
+            .AnyAsync(t => t.SourceState == DocumentSourceState.ApprovedOnly, ct).ConfigureAwait(false);
     }
 
     /// <summary>Проблеми джерела документа за періоди.</summary>
@@ -90,8 +81,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
 
-        // Явне «не читати з документа» — Land читає довідник, джерело не потрібне: жодного запиту.
-        if (readOverride == false || periodKeys.Count == 0)
+        if (periodKeys.Count == 0)
         {
             return [];
         }
@@ -140,8 +130,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
 
             foreach (var binding in bindings)
             {
-                if (!binding.Link.Reads(readOverride)
-                    || (binding.State == DocumentSourceState.Any && approvedAt is null))
+                if (binding.State == DocumentSourceState.Any && approvedAt is null)
                 {
                     continue;
                 }
@@ -232,7 +221,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
     /// <param name="ct">Токен скасування.</param>
     /// <returns>JSON <c>{"{зв'язка}:{документ}:{період}": "{відбиток}"}</c> (порожній об'єкт — джерел немає).</returns>
     /// <remarks>
-    /// ⛔ Що читає споживач (<see cref="Hse400CompositionSnapshotLoader"/>): лише екземпляри ОРИГІНАЛУ таблиць зв'язки обраного
+    /// ⛔ Що читає споживач (<see cref="Hse400CompositionReader"/>): лише екземпляри ОРИГІНАЛУ таблиць зв'язки обраного
     /// документа (<c>SheetCopyId = NULL</c>) — комірки рядків і розрахункові <c>F_&lt;X&gt;</c> актуальних прогонів; ні
     /// копій аркушів, ні полів шапки (інших відображень зв'язки, ніж склад HSE400, немає — <c>MappingKind</c>). Тому
     /// додавання/видалення копії й шапка в стан не входять — числа споживача від них не залежать.
@@ -242,14 +231,14 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
         var states = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var periodKeys = years.SelectMany(y => Enumerable.Range(1, 12).Select(m => (y * 100) + m)).ToList();
         var kinds = await BindingKindsAsync(ct).ConfigureAwait(false);
-        if (kinds.Any && readOverride != false && periodKeys.Count > 0)
+        if (kinds.Any && periodKeys.Count > 0)
         {
             var bindingsByPeriod = await DocumentSourceMonthGate
                 .ConsumerBindingsByPeriodAsync(db, graph, documentId, periodKeys, ct, includeAny: true).ConfigureAwait(false);
             var done = new HashSet<(int Source, int Year)>();
             foreach (var (periodKey, bindings) in bindingsByPeriod)
             {
-                foreach (var binding in bindings.Where(b => b.State == DocumentSourceState.Any && b.Link.Reads(readOverride)))
+                foreach (var binding in bindings.Where(b => b.State == DocumentSourceState.Any))
                 {
                     var year = periodKey / 100;
                     if (!done.Add((binding.Id, year)) || await SourceYearAsync(binding, year, ct).ConfigureAwait(false) is not { } source)
@@ -534,7 +523,6 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
         }
 
         var found = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
-            .Where(l => l.State == DocumentSourceState.ApprovedOnly || readOverride == true || l.ReadFromDocument)
             .Select(l => l.State)
             .ToHashSet();
 
@@ -571,7 +559,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, bool? readOverride, 
             return cached;
         }
 
-        var store = new DocumentSourceBindingStore(db, graph);
+        var store = new DocumentSourceStore(db, graph);
         var tableIds = await SourceLinks.TableIdsAsync(db, binding.Link.SourceTemplateId, ct).ConfigureAwait(false);
         var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct, binding.SourceProjectId).ConfigureAwait(false);
         SourceYear? result = null;

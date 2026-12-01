@@ -269,6 +269,17 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
             new { versionIds = new[] { s.MainVersionId, s.LibraryVersionId }, engine = "Script", reason = "туди" },
             HttpStatusCode.OK).ConfigureAwait(true);
 
+        string mass;
+        await using (var db = Context())
+        {
+            mass = await db.MethodologyFormulas.Where(f => f.MethodologyVersionId == s.MainVersionId && f.Code == "Mass")
+                .Select(f => f.Expression).SingleAsync().ConfigureAwait(true);
+        }
+
+        Task<int> SetMassAsync(EcrDbContext db, string expression)
+            => db.MethodologyFormulas.Where(f => f.MethodologyVersionId == s.MainVersionId && f.Code == "Mass")
+                .ExecuteUpdateAsync(x => x.SetProperty(f => f.Expression, expression));
+
         // Скрипт «читає» чужу методологію й довідник: такі ребра лягли б при його матеріалізації.
         await using (var db = Context())
         {
@@ -278,6 +289,24 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
         }
 
         Assert.Equal(3, (await EdgesAsync(s, foreign, registryId).ConfigureAwait(true)).Count);
+
+        // P4: «мертвий» рядок формули називає довідник, якого вже немає (виведений довідник видаляють і з такими рядками), —
+        // назад на формули 422, рушії лишаються скриптом, а не тихий #REF у наступному прогоні.
+        await using (var db = Context())
+        {
+            await SetMassAsync(db, "REGFIELD(REGFIND('P4_GONE', 1), 'VALUE')").ConfigureAwait(true);
+        }
+
+        var gone = await PostAsync(
+            app, u.Publisher, Url + "/switch",
+            new { versionIds = new[] { s.MainVersionId, s.LibraryVersionId }, engine = "Formulas", reason = "назад" },
+            HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
+        Assert.Equal("expr.registryUnknown", gone.GetProperty("messageKey").GetString());
+        Assert.Equal([MethodologyEngine.Script, MethodologyEngine.Script], await EnginesAsync(s).ConfigureAwait(true));
+        await using (var db = Context())
+        {
+            await SetMassAsync(db, mass).ConfigureAwait(true);
+        }
 
         await PostAsync(
             app, u.Publisher, Url + "/switch",
@@ -401,31 +430,25 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
         using var app = new EcrApiFactory(sql);
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
 
-        var registryCode = "B179SW" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         string templateCode;
         await using (var db = Context())
         {
-            var registry = new RegistryDef(EcrCode.Create(registryCode), Name(registryCode), isTemporal: false);
-            db.RegistryDefs.Add(registry);
+            // Таблиця-потік у чинній версії шаблону: він — джерело прямого посилання (DOCVALUE), яке замикає цикл.
+            var stream = new TableDef(
+                s.Document.SheetDefId, EcrCode.Create("FG_Internal"), Name("FG_Internal"), 50, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+            await db.TemplateVersions.Where(v => v.Id == s.Document.TemplateVersionId)
+                .ExecuteUpdateAsync(x => x.SetProperty(v => v.Status, TemplateVersionStatus.Draft)).ConfigureAwait(true);
+            db.TableDefs.Add(stream);
             await db.SaveChangesAsync().ConfigureAwait(true);
-            var fields = new List<RegistryFieldDef>();
-            foreach (var (code, type, ordinal) in new[]
-                     {
-                         ("YEAR", CellDataType.Int, 1), ("MONTH", CellDataType.Int, 2), ("STREAM", CellDataType.String, 3),
-                         ("INDICATOR", CellDataType.String, 4), ("VALUE", CellDataType.Decimal, 5),
-                     })
-            {
-                var field = new RegistryFieldDef(registry.Id, EcrCode.Create(code), Name(code), type, ordinal);
-                field.Update(Name(code), ordinal, ordinal < 5);
-                db.RegistryFieldDefs.Add(field);
-                fields.Add(field);
-                await db.SaveChangesAsync().ConfigureAwait(true);
-            }
-
-            db.RegistryKeyDefs.Add(new RegistryKeyDef(
-                registry.Id, EcrCode.Create("PK"), Name("PK"), [.. fields.Take(4)], isPrimary: true, ignoreCase: true, 1, Now));
-            db.DocumentSourceBindings.Add(new DocumentSourceBinding("B179SW_" + registryCode, s.Document.TemplateId, registry.Id));
+            db.RowDefs.Add(new RowDef(stream.Id, RowKey.Create("Density_20"), 1, Name("Density_20"), RowKind.Item));
             await db.SaveChangesAsync().ConfigureAwait(true);
+            await db.TemplateVersions.Where(v => v.Id == s.Document.TemplateVersionId)
+                .ExecuteUpdateAsync(x => x
+                    .SetProperty(v => v.Status, TemplateVersionStatus.Published)
+                    .SetProperty(v => v.PublishedAt, Now)
+                    .SetProperty(v => v.PublishedByUserId, 1)).ConfigureAwait(true);
+            await db.Templates.Where(t => t.Id == s.Document.TemplateId)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true)).ConfigureAwait(true);
             templateCode = await db.Templates.Where(t => t.Id == s.Document.TemplateId).Select(t => t.Code).SingleAsync().ConfigureAwait(true);
         }
 
@@ -434,7 +457,7 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
         var lines = main.Text.ReplaceLineEndings(Environment.NewLine).Split(Environment.NewLine).ToList();
         var at = lines.FindIndex(l => l.TrimStart().StartsWith("output ", StringComparison.Ordinal));
         Assert.True(at >= 0, main.Text);
-        lines.Insert(at, $"var reg = REGFIELD(REGFIND(\"{registryCode}\", period.Year, period.Month, \"a\", \"b\"), \"VALUE\");");
+        lines.Insert(at, $"var reg = DOCVALUE(\"{templateCode}\", \"FG_Internal\", \"Density20\");");
         var cyclic = string.Join(Environment.NewLine, lines);
 
         await SetShadowAsync(s, cyclic, library.Text).ConfigureAwait(true);
@@ -445,7 +468,7 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
         Assert.Equal("ECR-TMPL-0422", refused.GetProperty("errorCode").GetString());
         Assert.Equal("err.ECR-TMPL-0422.dependencyCycle", refused.GetProperty("messageKey").GetString());
         Assert.Equal(
-            $"{s.MainCode} → {templateCode} → {registryCode} → {s.MainCode}",
+            $"{s.MainCode} → {templateCode} → {s.MainCode}",
             refused.GetProperty("cycle").GetString());
         Assert.Equal([MethodologyEngine.Formulas, MethodologyEngine.Formulas], await EnginesAsync(s).ConfigureAwait(true));
         Assert.Equal(0, await AuditCountAsync(s.MainVersionId, "cycle").ConfigureAwait(true));

@@ -40,7 +40,7 @@ public sealed partial class SourceBindingConsumerTableReadGuardTests
     public void Продуктовий_C_sharp_не_називає_знятої_таблиці()
     {
         var files = SourceTree.Production().ToList();
-        Assert.Contains(files, f => f.Path == "src/Ecr.Domain/Entities/Configuration/DocumentSourceBinding.cs");
+        Assert.Contains(files, f => f.Path == "src/Ecr.Infrastructure/Persistence/DocumentSourceStore.cs");
 
         var readers = files
             .Where(f => !f.Path.Contains("/Migrations/", StringComparison.Ordinal))
@@ -85,9 +85,10 @@ public sealed partial class SourceBindingConsumerTableReadGuardTests
             .Select(e => $"{e.GetSchema()}.{e.GetTableName()}")
             .ToList();
 
-        // Не порожня перевірка: сама зв'язка в моделі лишається.
-        Assert.Contains("cfg.DocumentSourceBinding", tables);
+        // Не порожня перевірка: налаштування джерела — на шаблоні; ✎ P4: знято й саму зв'язку.
+        Assert.Contains("cfg.Template", tables);
         Assert.DoesNotContain("cfg.DocumentSourceBindingConsumer", tables);
+        Assert.DoesNotContain("cfg.DocumentSourceBinding", tables);
     }
 
     [Fact]

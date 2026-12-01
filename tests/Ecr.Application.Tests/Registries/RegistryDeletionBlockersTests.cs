@@ -23,7 +23,6 @@ public sealed class RegistryDeletionBlockersTests
     [InlineData("stream_case")]
     [InlineData("GAS_COMPOSITION")]
     [InlineData("COMPONENT")]
-    [InlineData("LAND_HSE400_COMPOSITION")]
     [InlineData("LAND_GENERIC_EQUIPSTATUS")]
     [InlineData("FLARE_LOCATION")]
     [InlineData("NAE_TREE")]
@@ -84,6 +83,30 @@ public sealed class RegistryDeletionBlockersTests
         Assert.Equal(
             RegistryDeletionHandler.InUseKey,
             RegistryDeletionHandler.PurgeBlockerKey(archived, [new RegistryDeletionBlocker("templateColumn", "cfg.ColumnDef.LookupRegistryDefId", 1)]));
+    }
+
+    /// <summary>✎ P4: виведений довідник — не системний; текст неживої версії лише показується, живої — блокує.</summary>
+    /// <remarks>Мутація: у <c>Blockers</c> прибрати <c>Where(t =&gt; t.Blocks)</c> → червоний; повернути код у <c>SystemCodes</c> → червоний.</remarks>
+    [Fact]
+    [Trait("Finding", "direct-ref-cleanup")]
+    public void Виведений_довідник_блокує_лише_жива_версія()
+    {
+        const string code = "LAND_HSE400_COMPOSITION";
+        var dead = new RegistryTextSource("cfg.FormulaDef#1", $"REGFIND('{code}', 1)", IsScript: false, Blocks: false);
+        var live = new RegistryTextSource("cfg.FormulaDef#2", $"REGFIND('{code}', 1)", IsScript: false);
+
+        var onlyDead = Facts(code, archived: true, dead);
+        Assert.Empty(RegistryDeletionHandler.Blockers(onlyDead));
+        Assert.Equal("cfg.FormulaDef#1", Assert.Single(RegistryDeletionHandler.Reported(onlyDead)).Location);
+        Assert.Null(RegistryDeletionHandler.PurgeBlockerKey(onlyDead, RegistryDeletionHandler.Blockers(onlyDead)));
+
+        var both = Facts(code, archived: true, dead, live);
+        var blockers = RegistryDeletionHandler.Blockers(both);
+        Assert.Equal("cfg.FormulaDef#2", Assert.Single(blockers).Location);
+        Assert.Equal(RegistryDeletionHandler.InUseKey, RegistryDeletionHandler.PurgeBlockerKey(both, blockers));
+
+        Assert.DoesNotContain(code, RegistryDeletionHandler.SystemCodes);
+        Assert.Equal([code], RegistryDeletionHandler.RetiredCodes);
     }
 
     private static RegistryDeletionFacts Facts(string code, bool archived, params RegistryTextSource[] texts)

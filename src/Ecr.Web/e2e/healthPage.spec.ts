@@ -56,11 +56,14 @@ test.describe('Health: банер, секції, Check now, Copy diagnostics (UI
     await page.getByRole('button', { name: /Check now|Проверить сейчас|Қазір тексеру/ }).click();
     expect((await recheck).status()).toBeLessThan(600);
 
-    // B105: прапор складу HSE400 — рядок фактів (значення · джерело). Чекаємо його ДО копіювання: діагностика
-    // бере факти лише тоді, коли вони вже прийшли.
+    // Картка фактів малюється, коли факти прийшли. Чекаємо її ДО копіювання: діагностика бере факти лише тоді.
+    const facts = page.locator('[data-health-facts]');
+    await expect(facts.getByText(/^(Started at|Время запуска|Іске қосылған уақыты)$/)).toBeVisible({ timeout: 30_000 });
+
+    // P4: прапора «склад HSE400 з документа» більше немає (рядок B105 знято).
     await expect(
-      page.locator('[data-health-facts]').getByText(/Land: HSE400 gas composition from document|Land: состав газа|Land: газ құрамы/),
-    ).toBeVisible({ timeout: 30_000 });
+      facts.getByText(/Land: HSE400 gas composition from document|Land: состав газа|Land: газ құрамы/),
+    ).toHaveCount(0);
 
     await page.getByRole('button', { name: /Copy diagnostics|Копировать диагностику|Диагностиканы көшіру/ }).click();
     const text = await page.evaluate(() => navigator.clipboard.readText());
@@ -69,8 +72,8 @@ test.describe('Health: банер, секції, Check now, Copy diagnostics (UI
     expect(text).toContain('Overall: ');
     expect(text).toMatch(/^db: /m);
     expect(text).not.toMatch(/Password|Server=|Data Source=|unreadableKeyCertificates/i);
-    expect(text).toMatch(
-      /^Hse400ReadFromDocument: (true|false) \((Default|Binding|Environment|ProgramData|AppSettings|CommandLine|Other)\)/m,
-    );
+    expect(text).toMatch(/^Version: \S+/m);
+    expect(text).toMatch(/^Environment: \S+/m);
+    expect(text).not.toContain('Hse400ReadFromDocument');
   });
 });

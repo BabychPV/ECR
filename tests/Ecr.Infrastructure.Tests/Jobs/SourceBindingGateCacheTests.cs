@@ -30,7 +30,7 @@ public sealed class SourceBindingGateCacheTests(SqlServerFixture sql) : DbJobQue
     public async Task Теплі_ворота_не_джерело_0_звернень_джерело_1()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var stranger = await world.DocumentAsync([Month]);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
@@ -58,7 +58,7 @@ public sealed class SourceBindingGateCacheTests(SqlServerFixture sql) : DbJobQue
     public async Task Нова_версія_шаблону_після_знімка_перечитує_ворота()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var stranger = await world.DocumentAsync([Month]);
         var cache = new SourceBindingGateCache();
 
@@ -81,7 +81,7 @@ public sealed class SourceBindingGateCacheTests(SqlServerFixture sql) : DbJobQue
     public async Task Без_версій_хук_ставить_задачу_джерела_як_доти()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
@@ -118,7 +118,7 @@ public sealed class SourceBindingGateCacheTests(SqlServerFixture sql) : DbJobQue
 
     private async Task<List<string>> ParentRowsAsync(int bindingId)
     {
-        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-";
+        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-";
         await using var db = Sql.CreateContext();
         return await db.JobProgresses.AsNoTracking()
             .Where(p => p.TargetKey!.StartsWith(prefix))

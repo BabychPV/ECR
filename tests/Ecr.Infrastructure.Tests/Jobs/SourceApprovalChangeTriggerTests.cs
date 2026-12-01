@@ -74,7 +74,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
         Assert.Equal(TargetKey(world.BindingId, Month), row.TargetKey);
         Assert.Equal("Queued", row.State);
         Assert.Equal(ActorId, row.CreatedByUserId);
-        Assert.Contains($"\"bindingId\":{world.BindingId}", row.Payload, StringComparison.Ordinal);
+        Assert.Contains($"\"sourceTemplateId\":{world.BindingId}", row.Payload, StringComparison.Ordinal);
         Assert.Contains($"\"month\":{Month}", row.Payload, StringComparison.Ordinal);
         Assert.Contains("approved", row.Payload, StringComparison.Ordinal);
 
@@ -111,7 +111,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
         Assert.Equal(2, rows.Count);
         var plain = Assert.Single(rows, r => r.TargetKey == TargetKey(world.BindingId, Month));
         Assert.DoesNotContain("\"includeApproved\":true", plain.Payload, StringComparison.Ordinal);
-        var over = Assert.Single(rows, r => r.TargetKey == TargetKey(world.BindingId, Month) + "-approved");
+        var over = Assert.Single(rows, r => r.TargetKey == TargetKey(world.BindingId, Month) + "-appr");
         Assert.Contains("\"includeApproved\":true", over.Payload, StringComparison.Ordinal);
         Assert.Contains($"\"overrideUserId\":{ActorId}", over.Payload, StringComparison.Ordinal);
         Assert.Contains("\"overrideReason\":\"Act 12\"", over.Payload, StringComparison.Ordinal);
@@ -143,7 +143,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
         Assert.Equal(1, await trigger.RequestApprovedDependentsRecalculationAsync(
             world.Source.DocumentId, world.Source.SheetDefId, period, ovr, CancellationToken.None));
         var row = Assert.Single(await RowsAsync(world.BindingId));
-        Assert.Equal(TargetKey(world.BindingId, Month) + "-approved", row.TargetKey);
+        Assert.Equal(TargetKey(world.BindingId, Month) + "-appr", row.TargetKey);
         Assert.Equal(ActorId, row.CreatedByUserId);
         Assert.Contains("\"includeApproved\":true", row.Payload, StringComparison.Ordinal);
     }
@@ -160,7 +160,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
             var deletion = await trigger.PrepareDocumentDeletionAsync(world.Source.DocumentId, CancellationToken.None);
             Assert.NotNull(deletion);
             Assert.Equal([SourceDependencyWorld.Year], deletion.Years);
-            Assert.Equal([world.BindingId], deletion.BindingIds);
+            Assert.Equal([world.BindingId], deletion.SourceTemplateIds);
 
             await trigger.OnSourceDocumentDeletedAsync(deletion, ActorId, CancellationToken.None);
         }
@@ -250,11 +250,11 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
             new JobQueueSignal());
 
     private static string TargetKey(int bindingId, int? month)
-        => $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(bindingId, SourceDependencyWorld.Year, month)}";
+        => $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForDirectSourceChange(bindingId, SourceDependencyWorld.Year, month, SourceDependencyWorld.ProjectOf(bindingId))}";
 
     private async Task<List<JobProgress>> RowsAsync(int bindingId)
     {
-        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-";
+        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-";
         await using var db = Sql.CreateContext();
         return await db.JobProgresses.AsNoTracking().Where(p => p.TargetKey!.StartsWith(prefix)).ToListAsync();
     }
@@ -262,7 +262,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
     private async Task<(TestDocument Source, int BindingId)> ArrangeAsync(DocumentSourceState state)
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, _) = await world.RegistryAsync();
+        var (registryId, _) = world.Link();
         var source = await world.DocumentAsync([Month]);
         return (source, await world.BindingAsync(source.TemplateId, registryId, state));
     }
@@ -270,7 +270,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
     private async Task SetStateAsync(int bindingId, DocumentSourceState state)
     {
         await using var db = Sql.CreateContext();
-        await db.DocumentSourceBindings.Where(b => b.Id == bindingId)
+        await db.Templates.Where(b => b.Id == bindingId)
             .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourceState, state));
     }
 }

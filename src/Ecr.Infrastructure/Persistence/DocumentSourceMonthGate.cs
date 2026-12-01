@@ -17,7 +17,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <para>
 /// Перший запит — зв'язки споживача, і лише в стані <c>ApprovedOnly</c>: за <c>Any</c> і без зв'язки це єдиний запит
 /// (порожній результат). Далі — ті самі правила, що в завантажувачі: таблиці й обраний документ
-/// (<see cref="DocumentSourceBindingStore"/>, найбільший id за рік, без проєкту золотих тестів), затверджені місяці
+/// (<see cref="DocumentSourceStore"/>, найбільший id за рік, без проєкту золотих тестів), затверджені місяці
 /// (<see cref="DocumentSourceGate.ApprovedMonthsAsync"/>, лише оригінал аркуша, період-власник місяця).
 /// </para>
 /// <para>
@@ -31,12 +31,11 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// </remarks>
 /// <param name="db">Контекст.</param>
-/// <param name="readOverride">Перекриття для тестів; у DI — <c>null</c>: біт зв'язки (ключ виведено, P-0118-31/33).</param>
 /// <param name="graph">Граф залежностей документів: споживачі зв'язки (B179 L6; ручний перелік не читається).</param>
 /// <param name="emptyMonths">✎ land-gas-silent-zero: місяці джерела без складу; <c>null</c> (тести воріт) — не читаються.</param>
 /// <param name="mentions">b25: кеш формул версій із <c>DOCVALUE</c>; <c>null</c> — без кешу.</param>
 public sealed class DocumentSourceMonthGate(
-    EcrDbContext db, bool? readOverride, IDependencyGraphProvider graph, SourceEmptyMonths? emptyMonths = null,
+    EcrDbContext db, IDependencyGraphProvider graph, SourceEmptyMonths? emptyMonths = null,
     FormulaMentionCache? mentions = null)
     : ISourceMonthApprovalGate, ISourceIssueReader
 {
@@ -45,7 +44,7 @@ public sealed class DocumentSourceMonthGate(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
         => emptyMonths is null ? [] : await emptyMonths.ListAsync(documentId, periodKeys, ct).ConfigureAwait(false);
 
-    /// <summary>Ворота без перекриття: вирішує біт <c>ReadFromDocument</c> зв'язки (P-0118-31/33, ключ виведено).</summary>
+    /// <summary>Ворота з місяцями джерела без складу.</summary>
     /// <param name="sp">Провайдер.</param>
     public static DocumentSourceMonthGate Create(IServiceProvider sp)
     {
@@ -55,10 +54,9 @@ public sealed class DocumentSourceMonthGate(
         var mentions = sp.GetService<FormulaMentionCache>();
         return new DocumentSourceMonthGate(
             db,
-            readOverride: null,
             graph,
             new SourceEmptyMonths(
-                db, readOverride: null, graph, sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<Hse400CompositionCache>(),
+                db, graph, sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<Hse400CompositionCache>(),
                 mentions: mentions),
             mentions);
     }
@@ -76,24 +74,13 @@ public sealed class DocumentSourceMonthGate(
             return missing;
         }
 
-        // Явне «не читати з документа» — Land читає довідник, джерело не потрібне: жодного запиту.
-        if (readOverride == false)
-        {
-            return null;
-        }
-
         var bindings = (await ConsumerBindingsByPeriodAsync(db, graph, documentId, [periodKey], ct, owners: owners).ConfigureAwait(false))
             .GetValueOrDefault(periodKey) ?? [];
 
         var year = periodKey / 100;
-        var store = new DocumentSourceBindingStore(db, graph);
+        var store = new DocumentSourceStore(db, graph);
         foreach (var binding in bindings)
         {
-            if (!binding.Link.Reads(readOverride))
-            {
-                continue;
-            }
-
             // ✎ hse400-direct-ref P2: ключ — шаблон-джерело; лише пряме посилання — документ ПРОЄКТУ споживача.
             var tableIds = await SourceLinks.TableIdsAsync(db, binding.Link.SourceTemplateId, ct).ConfigureAwait(false);
             var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct, binding.SourceProjectId).ConfigureAwait(false);
@@ -146,7 +133,7 @@ public sealed class DocumentSourceMonthGate(
         return
         [
             .. DirectSourceProjectCheck.Rows(found, periodKeys),
-            .. (await new DocumentSourceIssues(db, readOverride, graph).ListAsync(documentId, periodKeys, ct, owners).ConfigureAwait(false))
+            .. (await new DocumentSourceIssues(db, graph).ListAsync(documentId, periodKeys, ct, owners).ConfigureAwait(false))
                 .Select(f => f.Row),
         ];
     }
@@ -161,13 +148,13 @@ public sealed class DocumentSourceMonthGate(
     {
         ArgumentNullException.ThrowIfNull(approved);
         var result = new Dictionary<long, IReadOnlyList<int>>();
-        if (readOverride == false || approved.All(a => a.Value.Count == 0)
+        if (approved.All(a => a.Value.Count == 0)
             || (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies.Count == 0)
         {
             return result;
         }
 
-        var issues = new DocumentSourceIssues(db, readOverride, graph);
+        var issues = new DocumentSourceIssues(db, graph);
         foreach (var (documentId, periods) in approved.Where(a => a.Value.Count > 0).OrderBy(a => a.Key))
         {
             var changed = (await issues.ListAsync(documentId, periods, ct).ConfigureAwait(false))
@@ -259,7 +246,7 @@ public sealed class DocumentSourceMonthGate(
             var edges = templateSources.GetValueOrDefault(o.TemplateId) ?? [];
             var found = links
                 .Where(l => edges.Exists(e => e.EdgeKey == l.EdgeKey))
-                .Select(l => new ConsumerBinding(l, o.PeriodKind, l.BindingId is null ? o.ProjectId : null))
+                .Select(l => new ConsumerBinding(l, o.PeriodKind, o.ProjectId))
                 .ToList();
             if (found.Count > 0)
             {
@@ -337,9 +324,6 @@ internal sealed record ConsumerBinding(SourceLink Link, PeriodKind PeriodKind, i
 {
     /// <summary>Ключ ребра джерела.</summary>
     public int Id => Link.EdgeKey;
-
-    /// <summary>Біт «читати з документа».</summary>
-    public bool ReadFromDocument => Link.ReadFromDocument;
 
     /// <summary>Стан-ворота джерела.</summary>
     public DocumentSourceState State => Link.State;

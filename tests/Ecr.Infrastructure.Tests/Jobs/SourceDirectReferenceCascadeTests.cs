@@ -19,7 +19,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <summary>
 /// ✎ hse400-direct-ref P2 (DESIGN §3, AC-3/AC-7): каскад B80 ключований шаблоном-джерелом на справжній черзі в базі —
 /// зміна документа-джерела, який споживач читає напряму (<c>DOCVALUE</c>, без зв'язки), будить споживачів ЛИШЕ проєкту
-/// джерела; поки зв'язка є (Land v24 із REGFIND, до P4), її споживачі будяться як доти — у всіх проєктах (не замовкають).
+/// джерела.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -28,9 +28,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </para>
 /// <para>
 /// Мутації (локально, build OK): у хуку не брати прямі джерела (<c>SourceLinks.LoadAsync</c> лише зі зв'язками) →
-/// <see cref="Правка_джерела_без_зв_язки_будить_лише_споживача_свого_проєкту"/> червоний; у <c>SourceCascadeRouting</c>
-/// фільтрувати проєкт і для ребер зі зв'язкою → <see cref="Зі_зв_язкою_REGFIND_споживач_іншого_проєкту_не_замовкає_AC7"/>
-/// червоний; у воротах <c>DirectSourceChange</c> не звіряти проєкт → <see cref="Ворота_тримають_лише_споживача_проєкту_джерела"/>
+/// <see cref="Правка_джерела_без_зв_язки_будить_лише_споживача_свого_проєкту"/> червоний; у воротах <c>DirectSourceChange</c> не звіряти проєкт → <see cref="Ворота_тримають_лише_споживача_проєкту_джерела"/>
 /// червоний.
 /// </para>
 /// </remarks>
@@ -59,32 +57,6 @@ public sealed class SourceDirectReferenceCascadeTests(SqlServerFixture sql) : Db
 
         await RunParentAsync(parent.Payload!);
 
-        Assert.Single(await RecalculationRowsAsync(w.Own));
-        Assert.Empty(await RecalculationRowsAsync(w.Foreign));
-    }
-
-    [Fact]
-    [Trait("Requirement", "hse400-direct-ref-AC-7")]
-    public async Task Зі_зв_язкою_REGFIND_споживач_іншого_проєкту_не_замовкає_AC7()
-    {
-        var w = await ArrangeAsync();
-        var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
-        var legacy = await world.DocumentAsync([9, Month, 11], code);
-        var bindingId = await world.BindingAsync(w.Source.TemplateId, registryId);
-
-        await RunHookAsync(w.Source, [Month]);
-
-        // Зв'язка — своя ціль, як доти (без проєкту); пряме посилання — своя.
-        var parent = Assert.Single(await ParentRowsAsync($"source-change-b{bindingId}"));
-        Assert.Equal(
-            $"{nameof(IRegistryImpactRecalculationJob)}~{RegistryImpactRecalculationTarget.ForSourceChange(bindingId, SourceDependencyWorld.Year, Month)}",
-            parent.TargetKey);
-        await RunParentAsync(parent.Payload!);
-        await RunParentAsync(Assert.Single(await ParentRowsAsync($"src-t{w.Source.TemplateId}")).Payload!);
-
-        // REGFIND-споживач зв'язки (інший проєкт) — як доти; DOCVALUE-споживач свого проєкту — теж; чужий DOCVALUE — ні.
-        Assert.Single(await RecalculationRowsAsync(legacy));
         Assert.Single(await RecalculationRowsAsync(w.Own));
         Assert.Empty(await RecalculationRowsAsync(w.Foreign));
     }

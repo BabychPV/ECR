@@ -147,14 +147,19 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
         DocumentSourceState state = DocumentSourceState.Any, bool closeApprovedJanuary = false)
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await YearlySourceAsync();
+        await using (var streamDb = Sql.CreateContext())
+        {
+            await StreamAsync(streamDb, source);
+        }
+
         var consumer = await world.DocumentAsync([1, 2, 3], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId, state);
         await using (var policyDb = Sql.CreateContext())
         {
-            await policyDb.DocumentSourceBindings.Where(b => b.Id == bindingId)
-                .ExecuteUpdateAsync(b => b.SetProperty(x => x.Policy, DocumentSourcePolicy.Warn));
+            await policyDb.Templates.Where(b => b.Id == bindingId)
+                .ExecuteUpdateAsync(b => b.SetProperty(x => x.SourcePolicy, DocumentSourcePolicy.Warn));
         }
 
         await using var db = Sql.CreateContext();
@@ -166,6 +171,7 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
             db.FormulaDefs.Add(formula);
             await db.SaveChangesAsync();
             db.FormulaDependencies.Add(FormulaDependency.ForFormula(formula.Id, 0, source.TableDefId, "R1", source.MonthColumnDefIds[3], null, null, 0));
+            await db.SaveChangesAsync();
         }
 
         if (crossMonth)
@@ -173,7 +179,6 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
             await CrossMonthAsync(db, consumer);
         }
 
-        await StreamAsync(db, source);
         if (approveFebruary)
         {
             await world.SetSheetAsync(consumer, 2, DocumentStatus.Approved);
@@ -270,7 +275,7 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql)
         }
 
         // (3) Задачі зв'язки → задача каскаду споживача.
-        foreach (var parent in await RowsAsync($"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-"))
+        foreach (var parent in await RowsAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-"))
         {
             await using var host = NewHost();
             await new RegistryImpactRecalculationJob(

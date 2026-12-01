@@ -64,17 +64,19 @@ public sealed class Template : Entity<int>
 
     /// <summary>
     /// ✎ hse400-direct-ref P2 (DESIGN §3, AC-12): стан-ворота шаблону як ДЖЕРЕЛА прямого посилання
-    /// (<c>DOCVALUE('&lt;код&gt;', …)</c>): з якого стану документа споживачі беруть дані. Переїхало з
-    /// <see cref="DocumentSourceBinding.SourceState"/> (дані — міграцією P2); до P4 зв'язка, якщо є, лишається
-    /// джерелом налаштувань, а її перемикачі дзеркаляться сюди.
+    /// (<c>DOCVALUE('&lt;код&gt;', …)</c>): з якого стану документа споживачі беруть дані. ✎ P4: єдине місце
+    /// налаштування (таблицю <c>cfg.DocumentSourceBinding</c> знято).
     /// </summary>
     public DocumentSourceState SourceState { get; private set; } = DocumentSourceState.Any;
 
-    /// <summary>✎ hse400-direct-ref P2: політика згоди на зміну джерела (як <see cref="DocumentSourceBinding.Policy"/>).</summary>
+    /// <summary>✎ hse400-direct-ref P2: політика згоди на зміну джерела.</summary>
     public DocumentSourcePolicy SourcePolicy { get; private set; } = DocumentSourcePolicy.ConfirmWithReason;
 
     /// <summary>✎ hse400-direct-ref P2: ставити перерахунок залежних після зміни документа-джерела (аварійний вимикач).</summary>
     public bool SourceRecalculateDependents { get; private set; } = true;
+
+    /// <summary>✎ P4: остання зміна стану-воріт джерела, UTC (нічний прогін перераховує залежних після неї); <c>null</c> — не змінювався.</summary>
+    public DateTime? SourceStateChangedAt { get; private set; }
 
     /// <summary>Версії шаблону.</summary>
     public IReadOnlyList<TemplateVersion> Versions => _versions;
@@ -134,6 +136,21 @@ public sealed class Template : Entity<int>
         SourceState = state;
         SourcePolicy = policy;
         SourceRecalculateDependents = recalculateDependents;
+        return true;
+    }
+
+    /// <summary>✎ P4 (direct-ref-2 AC-1): перемикає стан-ворота джерела; <c>false</c> — стан той самий.</summary>
+    /// <param name="state">Новий стан.</param>
+    /// <param name="utcNow">Момент зміни, UTC.</param>
+    public bool SwitchSourceState(DocumentSourceState state, DateTime utcNow)
+    {
+        if (SourceState == state)
+        {
+            return false;
+        }
+
+        SetSourceSettings(state, SourcePolicy, SourceRecalculateDependents);
+        SourceStateChangedAt = utcNow;
         return true;
     }
 

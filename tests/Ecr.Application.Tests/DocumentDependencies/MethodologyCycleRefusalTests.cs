@@ -27,22 +27,22 @@ public sealed class MethodologyCycleRefusalTests
     private static readonly int[] Reader = [8];
 
     /// <summary>
-    /// HSE400 (10) наповнює склад (100); методологія C (7) читає склад і пише в Land (20); скрипт S (8) читає РЕЗУЛЬТАТИ C
-    /// й пише в шаблон-джерело (10 або 30). Якщо S пише в 10 - цикл 10 - склад - C - S - 10.
+    /// методологія C (7) читає документ HSE400 (10, DOCVALUE) і пише в Land (20); скрипт S (8) читає РЕЗУЛЬТАТИ C
+    /// й пише в шаблон-джерело (10 або 30). Якщо S пише в 10 - цикл 10 - C - S - 10.
     /// </summary>
     private static DependencyGraphSnapshot Graph(int readerWritesInto)
         => DependencyGraphAssembler.Assemble(new DependencyGraphInputs(
             "r",
             new Dictionary<int, string> { [10] = "HSE400", [20] = "LAND", [30] = "REPORT" },
-            new Dictionary<int, string> { [100] = "COMPOSITION" },
+            new Dictionary<int, string>(),
             new Dictionary<int, string> { [7] = "C", [8] = "S" },
-            [new SourceBindingRow(1, 10, 100, DocumentSourceState.Any)],
             [],
-            [new MethodologyScopedRead(7, 70, 100, "F1", PeriodScope.Year)],
+            [],
             [new MethodologyTemplateWrite(7, 20, 900, "t"), new MethodologyTemplateWrite(8, readerWritesInto, 901, "t")],
             [],
             [])
         {
+            MethodologyDocumentReads = [new MethodologyDocumentRead(7, 70, 10, "F1", PeriodScope.Year)],
             MethodologyResultReads = [new MethodologyResultRead(8, 7)],
         });
 
@@ -65,7 +65,7 @@ public sealed class MethodologyCycleRefusalTests
 
         Assert.Equal("ECR-TMPL-0422", error.ErrorCode);
         Assert.Equal(DependencyCyclePublishCheck.MessageKey, error.Details!["messageKey"]);
-        Assert.Equal("S → HSE400 → COMPOSITION → C → S", error.Details["cycle"]);
+        Assert.Equal("S → HSE400 → C → S", error.Details["cycle"]);
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class MethodologyCycleRefusalTests
         var error = await Assert.ThrowsAsync<BusinessRuleException>(
             () => DependencyCyclePublishCheck.RefuseMethodologiesAsync(provider, Reader, new HashSet<int>(), default));
 
-        Assert.Equal("S → HSE400 → COMPOSITION → C → S", error.Details!["cycle"]);
+        Assert.Equal("S → HSE400 → C → S", error.Details!["cycle"]);
         await provider.DidNotReceive().GetAsync(Arg.Any<CancellationToken>());
     }
 
@@ -129,13 +129,13 @@ public sealed class MethodologyCycleRefusalTests
 
         var error = await Assert.ThrowsAsync<BusinessRuleException>(
             () => DependencyCyclePublishCheck.RefuseMethodologiesAsync(provider, group, before, default));
-        Assert.Equal("S → HSE400 → COMPOSITION → C → S", error.Details!["cycle"]);
+        Assert.Equal("S → HSE400 → C → S", error.Details!["cycle"]);
     }
 
     [Fact]
     public async Task У_групі_виправдана_лише_та_що_вже_лежала_на_циклі_інша_відмовляє()
     {
-        // Обидві - С (7) і S (8) - лежать на циклі S → HSE400 → COMPOSITION → C → S.
+        // Обидві - С (7) і S (8) - лежать на циклі S → HSE400 → C → S.
         var provider = Provider(Graph(readerWritesInto: 10));
         int[] group = [7, 8];
 

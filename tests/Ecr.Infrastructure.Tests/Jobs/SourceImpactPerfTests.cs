@@ -49,7 +49,7 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
     public async Task Оцінка_впливу_на_200_споживачів_GET_і_перевірка_в_транзакції()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([.. Enumerable.Range(1, 12)]);
         var first = await world.DocumentAsync([.. Enumerable.Range(1, 12)], code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId, DocumentSourceState.ApprovedOnly);
@@ -97,11 +97,11 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
     private async Task ArrangeAsync(TestDocument source, TestDocument first, int bindingId)
     {
         await using var db = Sql.CreateContext();
-        await db.DocumentSourceBindings.Where(b => b.Id == bindingId)
-            .ExecuteUpdateAsync(b => b.SetProperty(x => x.Policy, DocumentSourcePolicy.Warn));
+        await db.Templates.Where(b => b.Id == bindingId)
+            .ExecuteUpdateAsync(b => b.SetProperty(x => x.SourcePolicy, DocumentSourcePolicy.Warn));
         var stream = new TableDef(
-            source.SheetDefId, EcrCode.Create("FG_Internal"),
-            new LocalizedText(new Dictionary<string, string> { ["en"] = "FG_Internal" }), 50,
+            source.SheetDefId, EcrCode.Create("FG_Flare"),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "FG_Flare" }), 50,
             TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
         db.TableDefs.Add(stream);
         await db.SaveChangesAsync();
@@ -119,27 +119,11 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         db.FormulaDependencies.Add(FormulaDependency.ForFormula(formula.Id, 0, first.TableDefId, "R1", first.ColumnDefIds[1], null, -1, 0));
         await db.SaveChangesAsync();
 
-        var policyId = await db.PeriodPolicies.Select(p => p.Id).FirstAsync();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         for (var i = 1; i < Consumers; i++)
         {
-            var project = new Project(
-                EcrCode.Create($"SIPC{tag}{i}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "c" }),
-                new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), first.TemplateVersionId, PeriodKind.Monthly, policyId,
-                "Asia/Atyrau");
-            db.Projects.Add(project);
-            await db.SaveChangesAsync();
-            var document = new Document(project.Id, $"SIPD{tag}{i}", 1, Now);
+            var document = new Document(source.ProjectId, $"SIPD{tag}{i}", 1, Now, first.TemplateId);
             db.Documents.Add(document);
-            for (var m = 1; m <= 12; m++)
-            {
-                var period = new Period(
-                    project.Id, new PeriodKey(SourceDependencyWorld.Period(m)), (byte)m,
-                    new DateOnly(2099, m, 1), new DateOnly(2099, m, DateTime.DaysInMonth(2099, m)));
-                period.AdvanceTo(PeriodState.Open, Now);
-                db.Periods.Add(period);
-            }
-
             await db.SaveChangesAsync();
             var firstId = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 12, CancellationToken.None);
             for (var m = 1; m <= 12; m++)

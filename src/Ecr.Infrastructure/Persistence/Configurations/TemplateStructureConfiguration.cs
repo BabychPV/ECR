@@ -40,6 +40,7 @@ public sealed class TemplateConfiguration : IEntityTypeConfiguration<Template>
                .HasDefaultValue(DocumentSourcePolicy.ConfirmWithReason, "DF_Template_SourcePolicy").ValueGeneratedNever();
         builder.Property(x => x.SourceRecalculateDependents)
                .HasDefaultValue(true, "DF_Template_SourceRecalculateDependents").ValueGeneratedNever();
+        builder.Property(x => x.SourceStateChangedAt).HasColumnType("datetime2(3)"); // P4
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("CK_Template_SourceState", "[SourceState] IN (0, 1)");

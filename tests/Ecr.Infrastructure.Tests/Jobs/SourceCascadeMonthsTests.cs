@@ -53,7 +53,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
     public async Task Правка_місяця_3_ставить_споживачу_одну_задачу_лише_з_місяцями_що_його_читають()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([3]);
         var monthly = await world.DocumentAsync(HalfYear, code);
         var yearly = await world.DocumentAsync(HalfYear, code, "[Period].Year");
@@ -62,7 +62,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
         await using var host = NewHost();
-        await Job(host).ExecuteAsync(Request(registryId, bindingId, 3), Substitute.For<IJobProgress>(), CancellationToken.None);
+        await Job(host).ExecuteAsync(Request(bindingId, 3), Substitute.For<IJobProgress>(), CancellationToken.None);
 
         var rows = await CascadeRowsAsync();
         Assert.Equal([Period(3)], rows[monthly.DocumentId].Periods);
@@ -81,7 +81,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
     public async Task Споживач_за_обсягом_усе_отримує_задачу_на_кожен_рік()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([3]);
         var consumer = await world.DocumentAsync([1, 2], code, "[Period].Year - 1");
         await using (var db = Sql.CreateContext())
@@ -101,7 +101,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
         var bindingId = await world.BindingAsync(source.TemplateId, registryId);
 
         await using var host = NewHost();
-        await Job(host).ExecuteAsync(Request(registryId, bindingId, 3), Substitute.For<IJobProgress>(), CancellationToken.None);
+        await Job(host).ExecuteAsync(Request(bindingId, 3), Substitute.For<IJobProgress>(), CancellationToken.None);
 
         var targets = await RowsAsync(consumer.DocumentId);
         Assert.Equal(
@@ -124,7 +124,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
     public async Task Дві_правки_за_вікно_дають_одну_задачу_споживача_з_обома_місяцями_а_пізніша_окрему()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([3, 5, 7]);
         var first = await world.DocumentAsync(HalfYear.Append(7).ToArray(), code);
         var second = await world.DocumentAsync(HalfYear.Append(7).ToArray(), code);
@@ -186,7 +186,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
     public async Task ApprovedOnly_правка_не_ставить_споживачів_а_затвердження_ставить_лише_свій_місяць()
     {
         var world = new SourceDependencyWorld(Sql);
-        var (registryId, code) = await world.RegistryAsync();
+        var (registryId, code) = world.Link();
         var source = await world.DocumentAsync([3]);
         var consumer = await world.DocumentAsync(HalfYear, code);
         var bindingId = await world.BindingAsync(source.TemplateId, registryId, DocumentSourceState.ApprovedOnly);
@@ -288,8 +288,8 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
 
     private static string Target(string target) => $"{nameof(IRecalculationJob)}~{target}";
 
-    private static RegistryImpactRecalculationRequest Request(int registryId, int bindingId, int? month)
-        => new(registryId, [], "PERF-06 test", SourceDependencyWorld.Year, bindingId, month, 0);
+    private static RegistryImpactRecalculationRequest Request(int bindingId, int? month)
+        => new(0, [], "PERF-06 test", SourceDependencyWorld.Year, month, 0, SourceTemplateId: bindingId);
 
     private static RecalculationRequest Parse(string? payload)
         => JsonSerializer.Deserialize<RecalculationRequest>(payload!, JsonSerializerOptions.Web)!;
@@ -308,7 +308,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
 
     private async Task RunQueuedParentsAsync(int bindingId)
     {
-        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-";
+        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-";
         await using var host = NewHost();
         foreach (var row in await host.Db.JobProgresses.AsNoTracking()
                      .Where(p => p.TargetKey!.StartsWith(prefix) && p.State == "Queued").ToListAsync())
@@ -321,7 +321,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
 
     private async Task<int> ParentsAsync(int bindingId)
     {
-        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~source-change-b{bindingId}-";
+        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-";
         await using var db = Sql.CreateContext();
         return await db.JobProgresses.CountAsync(p => p.TargetKey!.StartsWith(prefix));
     }

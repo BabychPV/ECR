@@ -65,11 +65,11 @@ public static class ProjectPurgeWarnings
 /// <param name="Cells">Скільки комірок зі значеннями.</param>
 public sealed record ProjectPurgeDocument(long DocumentId, string BusinessKey, string? TemplateCode, long Cells);
 
-/// <summary>Документ ІНШОГО проєкту, що читає дані цього (B80: зв'язка документа-джерела).</summary>
+/// <summary>Документ ІНШОГО проєкту, що читає дані цього (B80/P4: джерело прямого посилання).</summary>
 /// <param name="DocumentId">Документ-споживач.</param>
 /// <param name="BusinessKey">Його ключ.</param>
 /// <param name="ProjectCode">Його проєкт.</param>
-/// <param name="Reason">Чим залежить: <c>SourceBinding:&lt;код зв'язки&gt;:&lt;рік&gt;</c> або <c>SourceEventMap</c>.</param>
+/// <param name="Reason">Чим залежить: <c>Source:&lt;код шаблону-джерела&gt;:&lt;рік&gt;</c> або <c>SourceEventMap</c>.</param>
 public sealed record ProjectPurgeDependant(long DocumentId, string BusinessKey, string ProjectCode, string Reason);
 
 /// <summary>Кількості рядків, що зникнуть разом із проєктом.</summary>

@@ -580,7 +580,7 @@ public sealed class ConsistencyCheckJob(
             return [];
         }
 
-        var stale = await new StaleApprovedDependentCheck(db, readOverride: null, dependencyGraph).RunAsync(MaxIssues, ct).ConfigureAwait(false);
+        var stale = await new StaleApprovedDependentCheck(db, dependencyGraph).RunAsync(MaxIssues, ct).ConfigureAwait(false);
 
         return [.. stale.Select(s => new ConsistencyIssue(
             StaleApprovedDependentRule,

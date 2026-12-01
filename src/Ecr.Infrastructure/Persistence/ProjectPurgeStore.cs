@@ -109,7 +109,7 @@ public sealed class ProjectPurgeStore(
         // ✎ R3 C2-b: мапи подій на ВЛАСНІ документи — окремий перелік (інша причина й інший вихід: прибрати в Sources),
         // а не «залежні інших проєктів».
         var eventMaps = await EventMapDependantsAsync(db, row.Code, docIds, ct).ConfigureAwait(false);
-        var dependants = await SourceBindingDependantsAsync(db, graph, projectId, row.Code, docIds, ct).ConfigureAwait(false);
+        var dependants = await SourceDependantsAsync(db, graph, projectId, row.Code, docIds, ct).ConfigureAwait(false);
 
         // ✎ R3 C2-f: місяці із затвердженими аркушами — видаляються без повернення; у перегляд і журнал.
         var approvedMonths = await db.ApprovalStates.AsNoTracking()
@@ -271,7 +271,7 @@ public sealed class ProjectPurgeStore(
 
     /// <summary>
     /// B80: документ цього проєкту — ОБРАНЕ джерело зв'язки за рік (той самий вибір, що в завантажувачі:
-    /// <see cref="DocumentSourceBindingStore.ChosenSourceDocumentAsync(IReadOnlyCollection{int}, int, CancellationToken, int?)"/>),
+    /// <see cref="DocumentSourceStore.ChosenSourceDocumentAsync(IReadOnlyCollection{int}, int, CancellationToken, int?)"/>),
     /// і за той рік є документи-споживачі в інших проєктах (шаблон-споживач — з графа залежностей).
     /// </summary>
     /// <remarks>
@@ -289,7 +289,7 @@ public sealed class ProjectPurgeStore(
     /// <param name="projectCode">Код проєкту документів-джерел.</param>
     /// <param name="docIds">Документи, що видаляються.</param>
     /// <param name="ct">Скасування.</param>
-    internal static async Task<List<ProjectPurgeDependant>> SourceBindingDependantsAsync(
+    internal static async Task<List<ProjectPurgeDependant>> SourceDependantsAsync(
         EcrDbContext db, IDependencyGraphProvider graph, int? excludeProjectId, string projectCode, List<long> docIds, CancellationToken ct)
     {
         // ⚠ Проєкт золотих тестів джерелом не обирається ніколи (синтетичний ввід) — залежних у нього немає.
@@ -299,21 +299,20 @@ public sealed class ProjectPurgeStore(
         }
 
         var bindings = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
-            .Where(l => l.ReadFromDocument)
-            .Select(l => new { Id = l.SourceTemplateId, l.EdgeKey, Direct = l.BindingId is null, l.Code })
+            .Select(l => new { Id = l.SourceTemplateId, l.EdgeKey, l.Code })
             .ToList();
         if (bindings.Count == 0)
         {
             return [];
         }
 
-        var store = new DocumentSourceBindingStore(db, graph);
+        var store = new DocumentSourceStore(db, graph);
         var dependencies = (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies;
         var result = new List<ProjectPurgeDependant>();
         foreach (var binding in bindings)
         {
             // Пряме посилання залежить лише від документа СВОГО проєкту: видалення проєкту прибирає обох, видалення документа — ні.
-            var consumers = binding.Direct && excludeProjectId is not null
+            var consumers = excludeProjectId is not null
                 ? []
                 : dependencies.Where(d => d.EdgeKey == binding.EdgeKey).Select(d => d.ConsumerTemplateId).Distinct().ToList();
             if (consumers.Count == 0)
@@ -334,11 +333,9 @@ public sealed class ProjectPurgeStore(
                     .ToListAsync(ct).ConfigureAwait(false))
                 .Order();
 
-            // Зв'язка — обране джерело в усіх проєктах; пряме посилання — у проєкті документа, що видаляється.
-            List<int?> projects = binding.Direct
-                ? await db.Documents.AsNoTracking().Where(d => docIds.Contains(d.Id)).Select(d => (int?)d.ProjectId).Distinct()
-                    .ToListAsync(ct).ConfigureAwait(false)
-                : [null];
+            // Пряме посилання — обране джерело в проєкті документа, що видаляється.
+            List<int?> projects = await db.Documents.AsNoTracking().Where(d => docIds.Contains(d.Id)).Select(d => (int?)d.ProjectId).Distinct()
+                    .ToListAsync(ct).ConfigureAwait(false);
             foreach (var (year, sourceProject) in years.SelectMany(y => projects.Select(project => (y, project))))
             {
                 var chosen = await store.ChosenSourceDocumentAsync(tableIds, year, ct, sourceProject).ConfigureAwait(false);
@@ -369,7 +366,7 @@ public sealed class ProjectPurgeStore(
                 result.AddRange(found
                     .OrderBy(f => f.Id)
                     .Select(f => new ProjectPurgeDependant(
-                        f.Id, f.BusinessKey, f.ProjectCode, $"SourceBinding:{binding.Code}:{year.ToString(System.Globalization.CultureInfo.InvariantCulture)}")));
+                        f.Id, f.BusinessKey, f.ProjectCode, $"Source:{binding.Code}:{year.ToString(System.Globalization.CultureInfo.InvariantCulture)}")));
             }
         }
 

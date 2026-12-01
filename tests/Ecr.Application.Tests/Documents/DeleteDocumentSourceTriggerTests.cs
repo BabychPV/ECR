@@ -26,7 +26,7 @@ public sealed class DeleteDocumentSourceTriggerTests
     private readonly IDocumentDeletionStore _deletion = Substitute.For<IDocumentDeletionStore>();
     private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
     private readonly ISourceApprovalChangeTrigger _trigger = Substitute.For<ISourceApprovalChangeTrigger>();
-    private readonly SourceDocumentDeletion _prepared = new(DocumentId, BindingIds: [7], Years: [2099]);
+    private readonly SourceDocumentDeletion _prepared = new(DocumentId, Years: [2099], ProjectId, SourceTemplateIds: [7]);
 
     public DeleteDocumentSourceTriggerTests()
     {

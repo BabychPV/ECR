@@ -98,27 +98,38 @@ public sealed partial class SeedTextUpdateTests
     }
 
     /// <remarks>
-    /// B183 (P-0118-31/33): ключ <c>Calculations:Hse400CompositionFromDocument</c> виведено — банер «Здоров'я системи» не
-    /// радить його задавати, а називає біт зв'язки <c>ReadFromDocument</c>. Мутація: повернути старий текст у будь-яку
-    /// мову каталогу — червоний.
+    /// B183 → direct-ref P4: читання складу з документа вимкнути нічим (довідник і зв'язку знято), тож і банера, і фактів
+    /// «Land читає довідник» немає; наявні бази прибирають їх рядками «Прибрані ключі». Мутація: повернути рядок каталогу чи
+    /// прибрати рядок зі списку прибраних — червоний.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     [Trait("Directive", "HSE400")]
-    public void Попередження_складу_HSE400_називає_біт_зв_язки_а_не_виведений_ключ()
+    public void Ключі_перемикача_складу_HSE400_прибрано_з_каталогу_й_наявних_баз()
     {
+        string[] keys =
+        [
+            "health.hse400CompositionOff.title", "health.hse400CompositionOff.text", "health.facts.hse400Composition",
+            "health.facts.hse400Composition.on", "health.facts.hse400Composition.off",
+        ];
         var catalog = CatalogRows(SeedSql.Text);
+        var removed = Section(SeedSql.Text, RemovedTail, RemovedRow())
+            .Concat(FeatureRows(SeedSql.Text, FeatureRemovedInsert, RemovedRow()))
+            .Select(m => (Unquote(m.Groups[1].Value), m.Groups[2].Value))
+            .ToHashSet();
 
-        foreach (var lang in new[] { "en", "ru", "kz" })
+        foreach (var (key, lang) in keys.SelectMany(k => CatalogLangs.Select(l => (k, l))))
         {
-            Assert.True(
-                catalog.TryGetValue(("health.hse400CompositionOff.text", lang), out var value),
-                $"health.hse400CompositionOff.text ({lang}) немає в каталозі.");
-            Assert.Contains("ReadFromDocument", value, StringComparison.Ordinal);
-            Assert.DoesNotContain("Hse400CompositionFromDocument", value, StringComparison.Ordinal);
+            Assert.False(catalog.ContainsKey((key, lang)), $"{key} ({lang}) повернувся в каталог.");
+            Assert.True(removed.Contains((key, lang)), $"{key} ({lang}) немає серед прибраних — лишиться в наявних базах.");
         }
+
+        Assert.DoesNotContain(catalog, r => r.Value.Contains("ReadFromDocument", StringComparison.Ordinal)
+                                            || r.Value.Contains("DocumentSourceBinding", StringComparison.Ordinal));
     }
+
+    private static readonly string[] CatalogLangs = ["en", "ru", "kz"];
 
     /// <summary>
     /// Рядки змінених текстів: спільна секція прологу плюс порції

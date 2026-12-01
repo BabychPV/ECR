@@ -247,7 +247,7 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Документ_джерело_B80_дає_залежних_з_інших_проєктів()
+    public async Task Документ_джерело_не_дає_залежних_з_інших_проєктів()
     {
         const int Year = 2026;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -255,8 +255,6 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
         var consumer = await builder.BuildAsync(periodKey: (Year * 100) + 1, columnCount: 1, rowCount: 1);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
-        int bindingId;
-        int registryId;
         await using (var db = builder.CreateContext())
         {
             var table = new TableDef(
@@ -268,21 +266,10 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
                 .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
             db.TableInstances.Add(new TableInstance(source.PeriodKey, instanceId, source.DocumentId, table.Id, At));
 
-            var registry = new RegistryDef(EcrCode.Create($"HP{tag}"), Name("Composition"), isTemporal: false);
-            db.RegistryDefs.Add(registry);
-            await db.SaveChangesAsync();
+            await db.Templates.Where(x => x.Id == source.TemplateId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.SingleDocumentPerProject, true));
 
-            var binding = new DocumentSourceBinding($"PURGE_{tag}", source.TemplateId, registry.Id);
-            db.DocumentSourceBindings.Add(binding);
-            await db.SaveChangesAsync();
-            await db.DocumentSourceBindings.Where(x => x.Id == binding.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.ReadFromDocument, true));
-
-            bindingId = binding.Id;
-            registryId = registry.Id;
-
-            // ⚠ Документ шаблону-споживача і в САМОМУ проєкті-джерелі: він зникне разом із проєктом, тож залежним
-            // (тим, що блокує) не є — лише документи ІНШИХ проєктів.
+            // ⚠ Документ шаблону-споживача в САМОМУ проєкті-джерелі: він зникне разом із проєктом, тож не блокує.
             var own = new Document(source.ProjectId, $"OWN{tag}", 1, At);
             db.Documents.Add(own);
             await db.SaveChangesAsync();
@@ -292,15 +279,15 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
         }
 
-        var graph = Graph(new TemplateDependency(source.TemplateId, consumer.TemplateId, bindingId, registryId, default, true, false));
+        var graph = Graph(new TemplateDependency(source.TemplateId, consumer.TemplateId, default, true, false, Direct: true));
 
         await using var read = builder.CreateContext();
         var facts = await Store(read, graph).ReadFactsAsync(source.ProjectId, lockForDelete: false, CancellationToken.None);
 
-        var dependant = Assert.Single(facts!.Dependants);
-        Assert.Equal(consumer.DocumentId, dependant.DocumentId);
-        Assert.Equal($"SourceBinding:PURGE_{tag}:{Year}", dependant.Reason);
-        Assert.Equal(Ecr.Application.Projects.PurgeProjectHandler.DependantsKey, Ecr.Application.Projects.PurgeProjectHandler.BlockerKey(facts));
+        // Правило (координатор 30.11): пряме посилання — лише в межах проєкту. Споживач свого проєкту зникає разом із ним,
+        // документ іншого проєкту читає СВІЙ HSE400 — видаленню проєкту ніхто не заважає.
+        Assert.Empty(facts!.Dependants);
+        Assert.Null(Ecr.Application.Projects.PurgeProjectHandler.BlockerKey(facts));
 
         // Проєкт-споживач сам нікого не годує: його видаленню залежні не заважають.
         var consumerFacts = await Store(read, graph).ReadFactsAsync(consumer.ProjectId, lockForDelete: false, CancellationToken.None);

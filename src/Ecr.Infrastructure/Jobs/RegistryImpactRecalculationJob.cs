@@ -205,9 +205,9 @@ public sealed partial class RegistryImpactRecalculationJob(
     private async Task<IReadOnlyList<RegistryImpactRow>> SourceDocumentConsumersAsync(
         RegistryImpactRecalculationRequest request, CancellationToken ct)
     {
-        // ✎ hse400-direct-ref P2: зв'язка (і payload до P2) — її ребра; лише шаблон-джерело — пряме посилання.
-        var edgeKey = request.BindingId is > 0 ? request.BindingId.Value : -request.SourceTemplateId!.Value;
-        var sourceKey = string.Create(CultureInfo.InvariantCulture, $"{(edgeKey > 0 ? "b" : "t")}{Math.Abs(edgeKey)}");
+        // Payload до P4 теж несе шаблон-джерело — ключ завжди він.
+        var edgeKey = -request.SourceTemplateId!.Value;
+        var sourceKey = string.Create(CultureInfo.InvariantCulture, $"t{-edgeKey}");
         if (request.Hop >= RegistryImpactRecalculationRequest.MaxHops)
         {
             LogHopCapReached(_logger, sourceKey, request.Hop);

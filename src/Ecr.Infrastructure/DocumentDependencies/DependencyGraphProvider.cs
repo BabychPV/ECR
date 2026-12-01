@@ -49,8 +49,6 @@ public sealed class DependencyGraphProvider(
 
     private const string RevisionKey = "dependency-graph:rev";
 
-    private const int MaxBindings = 1000;
-
     /// <summary>Скільки розборів формул тримати в пам'яті процесу; понад — кеш скидається цілком.</summary>
     private const int MaxParsedScopes = 50_000;
 
@@ -93,15 +91,6 @@ public sealed class DependencyGraphProvider(
             .ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
-    /// <remarks>
-    /// ✎ hse400-direct-ref P2: і шаблон, документ якого формули інших шаблонів читають напряму (<c>DOCVALUE</c>, ребро виду 6
-    /// за фільтрованим індексом) — у нього теж є вихідні ребра.
-    /// </remarks>
-    public async Task<bool> FillsRegistryAsync(int templateId, CancellationToken ct)
-        => await db.DocumentSourceBindings.AsNoTracking().AnyAsync(b => b.SourceTemplateId == templateId, ct).ConfigureAwait(false)
-           || await db.FormulaDependencies.AsNoTracking().AnyAsync(d => d.SourceTemplateId == templateId, ct).ConfigureAwait(false);
-
     /// <summary>Ревізія графа: повна (ключ графа) і структурна — без документів і періодів (<see cref="ReadAsync"/>).</summary>
     private sealed record GraphRevision(string Full, string Structure);
 
@@ -122,10 +111,6 @@ public sealed class DependencyGraphProvider(
             .GroupBy(_ => 1).Select(g => new { Count = g.Count(), Max = g.Max(d => d.Id) })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var openPeriods = await db.Periods.AsNoTracking().CountAsync(p => p.State != PeriodState.Closed, ct).ConfigureAwait(false);
-        var bindings = await db.DocumentSourceBindings.AsNoTracking()
-            .GroupBy(_ => 1)
-            .Select(g => new { Count = g.Count(), Sum = g.Sum(b => (long)b.Id * (b.SourceTemplateId + b.RegistryDefId)), Updated = g.Max(b => b.UpdatedAt) })
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var registries = await db.RegistryDefs.AsNoTracking()
             .GroupBy(_ => 1)
             .Select(g => new { Count = g.Count(), Definition = g.Sum(r => (long)r.DefinitionVersion), Updated = g.Max(r => r.DefinitionUpdatedAt) })
@@ -139,7 +124,7 @@ public sealed class DependencyGraphProvider(
         var structure = string.Create(
             CultureInfo.InvariantCulture,
             $"tv{versions?.Count}:{versions?.Published?.Ticks}:{versions?.Deprecated?.Ticks}"
-            + $"|sb{bindings?.Count}:{bindings?.Sum}:{bindings?.Updated?.Ticks}|r{registries?.Count}:{registries?.Definition}:{registries?.Updated?.Ticks}"
+            + $"|r{registries?.Count}:{registries?.Definition}:{registries?.Updated?.Ticks}"
             + $"|rr{rules?.Count}:{rules?.Max}|{methodology}");
         var revision = new GraphRevision(
             string.Create(CultureInfo.InvariantCulture, $"{structure}|d{documents?.Count}:{documents?.Max}:{openPeriods}"), structure);
@@ -205,13 +190,6 @@ public sealed class DependencyGraphProvider(
             .ToDictionary(g => g.Key, g => g.Min(r => r.Key), StringComparer.OrdinalIgnoreCase);
 
         var templateReads = await TemplateReadsAsync(versions, versionIds, registryByCode, diagnostics, ct).ConfigureAwait(false);
-
-        // Зв'язок одиниці (зараз одна); стеля — проти «віддати все» (правило 6), не обмеження продукту.
-        var bindings = await db.DocumentSourceBindings.AsNoTracking()
-            .OrderBy(b => b.Id)
-            .Take(MaxBindings)
-            .Select(b => new SourceBindingRow(b.Id, b.SourceTemplateId, b.RegistryDefId, b.SourceState))
-            .ToListAsync(ct).ConfigureAwait(false);
 
         var rules = await (
                 from use in db.RegistryUses.AsNoTracking()
@@ -284,7 +262,6 @@ public sealed class DependencyGraphProvider(
         var methodologyDocumentReads = await MethodologyDocumentReadsAsync(methodologyCodes, diagnostics, ct).ConfigureAwait(false);
 
         var templateIds = versions.Values
-            .Concat(bindings.Select(b => b.SourceTemplateId))
             .Concat(templateDocumentReads.Select(r => r.SourceTemplateId))
             .Concat(methodologyDocumentReads.Select(r => r.SourceTemplateId))
             .Distinct()
@@ -295,7 +272,7 @@ public sealed class DependencyGraphProvider(
             .ToDictionaryAsync(t => t.Id, t => t.Code, ct).ConfigureAwait(false);
 
         return new DependencyGraphInputs(
-            revision, templateCodes, registries, methodologyCodes, bindings, templateReads, methodologyReads, writes, rules, diagnostics)
+            revision, templateCodes, registries, methodologyCodes, templateReads, methodologyReads, writes, rules, diagnostics)
         {
             MethodologyResultReads = resultReads,
             TemplateDocumentReads = templateDocumentReads,
@@ -431,6 +408,16 @@ public sealed class DependencyGraphProvider(
             found.AddRange(byCode
                 .Where(b => ids.ContainsKey(b.Code))
                 .Select(b => (b.Id, b.VersionId, b.TableDefId, b.ColumnDefId, b.Expression, ids[b.Code], "ast")));
+
+            // Версія без збережених ребер — видно на екрані графа (те саме, що для читання довідника); без дубля.
+            diagnostics.AddRange(byCode
+                .Where(b => ids.ContainsKey(b.Code))
+                .Select(b => b.VersionId)
+                .Distinct()
+                .Order()
+                .Select(v => new DependencyGraphDiagnostic("astFallback", $"template version {v}"))
+                .Where(d => !diagnostics.Contains(d))
+                .ToList());
         }
 
         if (found.Count == 0)

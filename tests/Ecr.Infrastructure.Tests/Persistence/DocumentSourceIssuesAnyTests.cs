@@ -135,7 +135,7 @@ public sealed class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
         Assert.Equal(expected, (await ListAsync(w.World.Land.DocumentId)).Count == 1);
 
         await using var check = sql.CreateContext();
-        var gate = new DocumentSourceMonthGate(check, readOverride: null, DependencyGraphTestKit.Provider(check));
+        var gate = new DocumentSourceMonthGate(check, DependencyGraphTestKit.Provider(check));
         var changed = await gate.ListSourceChangedPeriodsAsync(
             new Dictionary<long, IReadOnlyList<int>> { [w.World.Land.DocumentId] = [March] }, CancellationToken.None);
         Assert.Equal(expected, changed.ContainsKey(w.World.Land.DocumentId));
@@ -165,23 +165,6 @@ public sealed class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task Читання_з_документа_вимкнено_бітом_зв_язки_проблем_немає()
-    {
-        var w = await ArrangeAsync();
-        await ApproveLandAsync(w);
-        await ChangeAsync(w.World.Source.DocumentId, w.BoundColumnId, Approved.AddHours(1));
-        Assert.Single(await ListAsync(w.World.Land.DocumentId));
-
-        await using (var db = sql.CreateContext())
-        {
-            await db.DocumentSourceBindings.Where(b => b.Id == w.World.BindingId)
-                .ExecuteUpdateAsync(s => s.SetProperty(b => b.ReadFromDocument, false));
-        }
-
-        Assert.Empty(await ListAsync(w.World.Land.DocumentId));
-    }
-
-    [Fact]
     public async Task Перелік_документів_називає_затверджений_період_зі_зміненим_джерелом()
     {
         var w = await ArrangeAsync();
@@ -189,7 +172,7 @@ public sealed class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
         var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: March);
 
         await using var db = sql.CreateContext();
-        var gate = new DocumentSourceMonthGate(db, readOverride: null, DependencyGraphTestKit.Provider(db));
+        var gate = new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db));
         var request = new Dictionary<long, IReadOnlyList<int>> { [w.World.Land.DocumentId] = [March], [other.DocumentId] = [March] };
         Assert.Empty(await gate.ListSourceChangedPeriodsAsync(request, CancellationToken.None));
 
@@ -219,7 +202,6 @@ public sealed class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
         // Шаблон Land — ще й споживач зв'язки ApprovedOnly (опубліковану версію формулою не доповнити — ребро графа додано
         // до справжнього знімка): документ стає кандидатом нічної перевірки.
         var real = await DependencyGraphTestKit.Provider(db).GetAsync(CancellationToken.None);
-        var registryId = await db.DocumentSourceBindings.Where(b => b.Id == approvedOnly.BindingId).Select(b => b.RegistryDefId).SingleAsync();
         var graph = NSubstitute.Substitute.For<Ecr.Application.Ports.IDependencyGraphProvider>();
         graph.GetAsync(Arg.Any<CancellationToken>()).Returns(real with
         {
@@ -227,16 +209,16 @@ public sealed class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
             [
                 .. real.TemplateDependencies,
                 new Ecr.Application.DocumentDependencies.TemplateDependency(
-                    approvedOnly.Source.TemplateId, w.World.Land.TemplateId, approvedOnly.BindingId, registryId,
-                    new Ecr.Expressions.Binding.PeriodScope(Ecr.Expressions.Binding.PeriodScopeKind.Month, 0), true, false),
+                    approvedOnly.Source.TemplateId, w.World.Land.TemplateId,
+                    new Ecr.Expressions.Binding.PeriodScope(Ecr.Expressions.Binding.PeriodScopeKind.Month, 0), true, false, Direct: true),
             ],
         });
 
-        var findings = await new DocumentSourceIssues(db, readOverride: null, graph).ListAsync(w.World.Land.DocumentId, [March], CancellationToken.None);
+        var findings = await new DocumentSourceIssues(db, graph).ListAsync(w.World.Land.DocumentId, [March], CancellationToken.None);
         var only = Assert.Single(findings);
         Assert.Equal(DocumentSourceIssues.ReasonChanged, only.Reason);
 
-        var stale = await new Ecr.Infrastructure.Jobs.StaleApprovedDependentCheck(db, readOverride: null, graph)
+        var stale = await new Ecr.Infrastructure.Jobs.StaleApprovedDependentCheck(db, graph)
             .RunAsync(10_000, CancellationToken.None);
         Assert.DoesNotContain(stale, s => s.DocumentId == w.World.Land.DocumentId);
     }
@@ -276,7 +258,7 @@ public sealed class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
     }
 
     private static Task<string> StatesAsync(EcrDbContext db, AnyWorld w)
-        => new DocumentSourceIssues(db, readOverride: null, DependencyGraphTestKit.Provider(db))
+        => new DocumentSourceIssues(db, DependencyGraphTestKit.Provider(db))
             .SourceStatesJsonAsync(w.World.Land.DocumentId, [March / 100], CancellationToken.None);
 
     private async Task ChangeAsync(long documentId, int columnDefId, DateTime at, string origin = "UserEdit")
@@ -290,14 +272,14 @@ public sealed class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
     private async Task<IReadOnlyList<SourceIssueRow>> ListAsync(long documentId)
     {
         await using var db = sql.CreateContext();
-        return await new DocumentSourceMonthGate(db, readOverride: null, DependencyGraphTestKit.Provider(db))
+        return await new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db))
             .ListSourceIssuesAsync(documentId, [March], CancellationToken.None);
     }
 
     private async Task<List<SourceIssueFinding>> FindingsAsync(long documentId)
     {
         await using var db = sql.CreateContext();
-        return await new DocumentSourceIssues(db, readOverride: null, DependencyGraphTestKit.Provider(db))
+        return await new DocumentSourceIssues(db, DependencyGraphTestKit.Provider(db))
             .ListAsync(documentId, [March], CancellationToken.None);
     }
 }
