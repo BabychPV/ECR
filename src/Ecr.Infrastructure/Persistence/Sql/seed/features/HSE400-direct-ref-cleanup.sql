@@ -33,6 +33,12 @@ GO
 INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
 SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
   FROM (VALUES
+    (N'err.ECR-REQ-0422.sourceFlagsInvalid', N'en', N'Give at least one link switch: "read from document" or "recalculate dependents".', N'Specify the "recalculate dependents" switch (true or false).'),
+    (N'err.ECR-REQ-0422.sourceFlagsInvalid', N'ru', N'Укажите хотя бы один переключатель связи: «читать из документа» или «пересчитывать зависимые».', N'Укажите переключатель «пересчитывать зависимые» (да или нет).'),
+    (N'err.ECR-REQ-0422.sourceFlagsInvalid', N'kz', N'Байланыстың кемінде бір ауыстырғышын көрсетіңіз: «құжаттан оқу» немесе «тәуелділерді қайта есептеу».', N'«Тәуелділерді қайта есептеу» ауыстырғышын көрсетіңіз (иә немесе жоқ).'),
+    (N'err.ECR-CALC-0404.sourceBinding', N'en', N'The document source binding was not found.', N'The document source was not found.'),
+    (N'err.ECR-CALC-0404.sourceBinding', N'ru', N'Связь документа-источника не найдена.', N'Источник документа не найден.'),
+    (N'err.ECR-CALC-0404.sourceBinding', N'kz', N'Дереккөз құжатының байланысы табылмады.', N'Құжат дереккөзі табылмады.'),
     (N'dependencyGraph.reads.from', N'en', N'{source} → registry {registry}', N'Reads document {source} directly'),
     (N'dependencyGraph.reads.from', N'ru', N'{source} → справочник {registry}', N'Читает документ {source} напрямую'),
     (N'dependencyGraph.reads.from', N'kz', N'{source} → {registry} анықтамалығы', N'{source} құжатын тікелей оқиды'),

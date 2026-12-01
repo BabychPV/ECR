@@ -4,8 +4,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'permission.Calculation.ManageSourceBinding', N'ru', N'Управлять связями документа-источника'),
     (N'permission.Calculation.ManageSourceBinding', N'kz', N'Дереккөз құжатының байланыстарын басқару'),
-    (N'err.ECR-CALC-0404.sourceBinding', N'ru', N'Связь документа-источника не найдена.'),
-    (N'err.ECR-CALC-0404.sourceBinding', N'kz', N'Дереккөз құжатының байланысы табылмады.'),
+    (N'err.ECR-CALC-0404.sourceBinding', N'ru', N'Источник документа не найден.'),
+    (N'err.ECR-CALC-0404.sourceBinding', N'kz', N'Құжат дереккөзі табылмады.'),
     (N'err.ECR-REQ-0422.sourceStateInvalid', N'ru', N'Состояние источника должно быть any или approvedOnly.'),
     (N'err.ECR-REQ-0422.sourceStateInvalid', N'kz', N'Дереккөз күйі any немесе approvedOnly болуы керек.'),
     (N'err.ECR-CALC-0409.sourceBindingNoDocument', N'ru', N'«Только утверждённое» не включается: за текущий год нет документа-источника.'),
@@ -23,7 +23,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'permission.Calculation.ManageSourceBinding', N'en', N'Manage document source bindings', 1),
-    (N'err.ECR-CALC-0404.sourceBinding', N'en', N'The document source binding was not found.', 1),
+    (N'err.ECR-CALC-0404.sourceBinding', N'en', N'The document source was not found.', 1),
     (N'err.ECR-REQ-0422.sourceStateInvalid', N'en', N'The source state must be any or approvedOnly.', 1),
     (N'err.ECR-CALC-0409.sourceBindingNoDocument', N'en', N'«Approved only» cannot be turned on: there is no source document for the current year.', 1),
     (N'err.ECR-CALC-0409.sourceBindingNotMonthly', N'en', N'«Approved only» cannot be turned on: the source document of the current year is not in a monthly project. Rebuild it in a monthly project first.', 1),
