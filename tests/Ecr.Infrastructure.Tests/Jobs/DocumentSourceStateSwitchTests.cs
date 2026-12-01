@@ -79,7 +79,8 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
     {
         var a = await ArrangeAsync();
 
-        var on = await SwitchAsync(a, "approvedOnly");
+        // Регістр назви — без різниці, як у решти enum-значень API (JsonStringEnumConverter); відповідь — канонічна.
+        var on = await SwitchAsync(a, "ApprovedOnly");
 
         Assert.True(on.Changed);
         Assert.Equal("approvedOnly", on.Source.SourceState);
@@ -116,8 +117,11 @@ public sealed class DocumentSourceStateSwitchTests(SqlServerFixture sql) : DbJob
     {
         var a = await ArrangeAsync();
 
-        var invalid = await Assert.ThrowsAsync<BusinessRuleException>(() => SwitchAsync(a, "ApprovedOnly"));
-        Assert.Equal("err.ECR-REQ-0422.sourceStateInvalid", invalid.Details!["messageKey"]);
+        foreach (var value in new[] { "approved", "1", "", " any", null! })
+        {
+            var invalid = await Assert.ThrowsAsync<BusinessRuleException>(() => SwitchAsync(a, value));
+            Assert.Equal("err.ECR-REQ-0422.sourceStateInvalid", invalid.Details!["messageKey"]);
+        }
 
         var missing = await Assert.ThrowsAsync<NotFoundException>(() => SwitchAsync(a with { TemplateId = int.MaxValue }, "any"));
         Assert.Equal("err.ECR-CALC-0404.sourceBinding", missing.Details!["messageKey"]);
