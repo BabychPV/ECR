@@ -391,7 +391,7 @@ public sealed partial class OwnerModeApiTests(SqlServerFixture sql)
             await ApproveAsync(author, world, app).ConfigureAwait(true);
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = SiteToday();
         int assignmentId;
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
@@ -480,7 +480,7 @@ public sealed partial class OwnerModeApiTests(SqlServerFixture sql)
 
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
         using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = SiteToday();
         var assigned = await admin.PutAsJsonAsync(
             new Uri($"/api/v1/users/{Num(person.Id)}/roles", UriKind.Relative),
             new
@@ -684,6 +684,10 @@ public sealed partial class OwnerModeApiTests(SqlServerFixture sql)
 
     private static async Task<JsonElement> UndefinedModeAsync(HttpClient client, Scenario s, EcrApiFactory app)
         => await JsonAsync(await CreateProjectAsync(client, s, 7).ConfigureAwait(false), HttpStatusCode.UnprocessableEntity, app).ConfigureAwait(false);
+
+    /// <summary>P-1201-LIMITS: доба строку ролі — місцева доба проєкту сценарію (Asia/Atyrau), а не UTC.</summary>
+    private static DateOnly SiteToday()
+        => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Asia/Atyrau")));
 
     private static string Num(long value) => value.ToString(CultureInfo.InvariantCulture);
 

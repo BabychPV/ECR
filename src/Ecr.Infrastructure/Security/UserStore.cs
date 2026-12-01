@@ -77,9 +77,13 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
 
         // Чинність строкового призначення рахує домен (`IsEffectiveOn`, `H-23a`):
         // підміна «з понеділка» чи вже прострочена bootstrap не вимикає.
-        var today = DateOnly.FromDateTime(utcNow);
-        return candidates.Any(a => a.IsEffectiveOn(today));
+        var calendar = await RoleValidityZones.LoadAsync(db, utcNow, ct).ConfigureAwait(false);
+        return candidates.Any(calendar.IsEffective);
     }
+
+    /// <inheritdoc />
+    public Task<Ecr.Application.Security.RoleValidityCalendar> RoleValidityCalendarAsync(DateTime utcNow, CancellationToken ct)
+        => RoleValidityZones.LoadAsync(db, utcNow, ct);
 
     /// <inheritdoc />
     public async Task<int> CountActivePermissionHoldersAsync(
@@ -105,8 +109,8 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .ConfigureAwait(false);
 
         // Чинність підміни рахує домен (`IsEffectiveOn`), а не друга копія умови в SQL (`H-23a`).
-        var today = DateOnly.FromDateTime(utcNow);
-        return candidates.Where(c => c.Assignment.IsEffectiveOn(today)).Select(c => c.Id).Distinct().Count();
+        var calendar = await RoleValidityZones.LoadAsync(db, utcNow, ct).ConfigureAwait(false);
+        return candidates.Where(c => calendar.IsEffective(c.Assignment)).Select(c => c.Id).Distinct().Count();
     }
 
     /// <inheritdoc />
@@ -194,6 +198,8 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
     public async Task<IReadOnlyList<Ecr.Application.Security.UserRoleAssignmentView>> ListUserRoleAssignmentsAsync(
         int userId, CancellationToken ct)
     {
+        // ⚠ Тут потрібні лише ПОЯСИ; «сьогодні» календаря не читається.
+        var calendar = await RoleValidityZones.LoadAsync(db, DateTime.UnixEpoch, ct).ConfigureAwait(false);
         var rows = await db.RoleAssignments
             .AsNoTracking()
             .Where(a => a.UserId == userId)
@@ -212,7 +218,10 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
                 x.Code,
                 x.Assignment.ValidFrom,
                 x.Assignment.ValidTo,
-                Ecr.Application.Security.RoleScopeDto.FromStored(x.Assignment.ScopeJson)))
+                Ecr.Application.Security.RoleScopeDto.FromStored(x.Assignment.ScopeJson))
+            {
+                ValidityZones = calendar.ZonesOf(x.Assignment.ScopeJson),
+            })
             .ToList();
     }
 
@@ -702,8 +711,9 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
 
     /// <inheritdoc />
     public async Task<Ecr.Application.Security.RoleCarriers> ListRoleCarriersAsync(
-        int roleId, DateOnly asOf, CancellationToken ct)
+        int roleId, DateTime utcNow, CancellationToken ct)
     {
+        var calendar = await RoleValidityZones.LoadAsync(db, utcNow, ct).ConfigureAwait(false);
         var rows = await db.RoleAssignments
             .AsNoTracking()
             .Where(a => a.RoleId == roleId)
@@ -713,7 +723,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .ConfigureAwait(false);
 
         // Чинність рахує домен (`IsEffectiveOn`, `H-23a`), а не копія умови в запиті.
-        var effective = rows.Where(a => a.IsEffectiveOn(asOf)).ToList();
+        var effective = rows.Where(calendar.IsEffective).ToList();
         var userIds = effective.Where(a => a.UserId != null).Select(a => a.UserId!.Value).Distinct().ToList();
         var groupSids = effective.Where(a => a.PrincipalSid != null).Select(a => a.PrincipalSid!).Distinct().ToList();
 
@@ -737,7 +747,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var otherRoleIds = others.Where(a => a.IsEffectiveOn(asOf)).Select(a => a.RoleId).Distinct().ToList();
+        var otherRoleIds = others.Where(calendar.IsEffective).Select(a => a.RoleId).Distinct().ToList();
         var permissionsByRole = (await db.RolePermissions
                 .AsNoTracking()
                 .Where(rp => otherRoleIds.Contains(rp.RoleId))
@@ -753,7 +763,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
                 u.UserName,
                 u.DisplayName,
                 [.. others
-                    .Where(a => a.UserId == u.Id && a.IsEffectiveOn(asOf))
+                    .Where(a => a.UserId == u.Id && calendar.IsEffective(a))
                     .SelectMany(a => permissionsByRole.GetValueOrDefault(a.RoleId) ?? [])
                     .Distinct(StringComparer.Ordinal)
                     .Order(StringComparer.Ordinal)]))],
@@ -772,9 +782,10 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<Ecr.Application.Security.RoleAssignmentTrace>> ListAssignmentsAsync(
-        int userId, IReadOnlyList<string> groupSids, DateOnly asOf, CancellationToken ct)
+        int userId, IReadOnlyList<string> groupSids, DateTime utcNow, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(groupSids);
+        var calendar = await RoleValidityZones.LoadAsync(db, utcNow, ct).ConfigureAwait(false);
 
         // ⛔ Умова відбору ДОСЛІВНО та сама, що будує профіль
         // (`AccessDecisionService.LoadAsync`): особисті призначення плюс ті,
@@ -790,13 +801,14 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return [.. rows.Select(x => Trace(x.Assignment, x.Code, asOf))];
+        return [.. rows.Select(x => Trace(x.Assignment, x.Code, calendar))];
     }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<Ecr.Application.Security.RoleAssignmentTrace>> ListGroupAssignmentsAsync(
-        DateOnly asOf, CancellationToken ct)
+        DateTime utcNow, CancellationToken ct)
     {
+        var calendar = await RoleValidityZones.LoadAsync(db, utcNow, ct).ConfigureAwait(false);
         var rows = await db.RoleAssignments
             .AsNoTracking()
             .Where(a => a.PrincipalSid != null)
@@ -807,7 +819,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return [.. rows.Select(x => Trace(x.Assignment, x.Code, asOf))];
+        return [.. rows.Select(x => Trace(x.Assignment, x.Code, calendar))];
     }
 
     /// <inheritdoc />
@@ -823,11 +835,16 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        var calendar = await RoleValidityZones.LoadAsync(db, DateTime.UnixEpoch, ct).ConfigureAwait(false);
+
         // ⚠ Область (ФВ-6.14) розбирає ДОМЕН — той самий розбір, що й у
         // профілі: зіпсована область показується порожньою, як і діє.
         return [.. rows.Select(x => new GroupRoleAssignmentView(
             x.a.Id, x.a.RoleId, x.Code, x.a.PrincipalSid!, null, x.a.ValidFrom, x.a.ValidTo,
-            Ecr.Application.Security.RoleScopeDto.FromStored(x.a.ScopeJson)))];
+            Ecr.Application.Security.RoleScopeDto.FromStored(x.a.ScopeJson))
+        {
+            ValidityZones = calendar.ZonesOf(x.a.ScopeJson),
+        })];
     }
 
     /// <inheritdoc />
@@ -843,7 +860,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
     /// <summary>Переводить призначення у зріз для діагностики доступу.</summary>
     /// <param name="assignment">Призначення, вичитане з бази.</param>
     /// <param name="roleCode">Код ролі — його називають в аудиті й у грантах.</param>
-    /// <param name="asOf">Дата, на яку рахується чинність.</param>
+    /// <param name="calendar">Календар, за яким рахується чинність.</param>
     /// <remarks>
     /// ⛔ Чинність рахує ДОМЕН (<c>RoleAssignment.IsEffectiveOn</c>), а не
     /// копія його умови в запиті (`H-23a`). Помічник існує, щоб цей виклик
@@ -851,14 +868,14 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
     /// розійшлися б на першій же правці — і розійшлися б тихо.
     /// </remarks>
     private static Ecr.Application.Security.RoleAssignmentTrace Trace(
-        RoleAssignment assignment, string roleCode, DateOnly asOf)
+        RoleAssignment assignment, string roleCode, Ecr.Application.Security.RoleValidityCalendar calendar)
         => new(
             assignment.RoleId,
             roleCode,
             assignment.PrincipalSid,
             assignment.ValidFrom,
             assignment.ValidTo,
-            assignment.IsEffectiveOn(asOf));
+            calendar.IsEffective(assignment));
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<string>> FilterUnknownAsync(
@@ -931,9 +948,9 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
 
         // Прострочене не дає нічого; чинне і ще не чинне — рахуються. Чинність — доменним
         // методом (`IsEffectiveOn`), а не копією умови в SQL (`H-23a`).
-        var today = DateOnly.FromDateTime(utcNow);
+        var calendar = await RoleValidityZones.LoadAsync(db, utcNow, ct).ConfigureAwait(false);
         var live = rows
-            .Where(r => r.Assignment.IsEffectiveOn(today) || r.Assignment.ValidFrom > today)
+            .Where(r => !calendar.IsExpired(r.Assignment))
             .ToList();
 
         var isBootstrap = live.Exists(r => string.Equals(r.Code, BootstrapAdmin.RoleCode, StringComparison.Ordinal))

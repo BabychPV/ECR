@@ -176,7 +176,7 @@ public sealed class PreviewRolePermissionsHandler(
             : (await users.FilterDangerousAsync(added, ct).ConfigureAwait(false)).Order(StringComparer.Ordinal).ToArray();
 
         var carriers = await users
-            .ListRoleCarriersAsync(roleId, DateOnly.FromDateTime(clock.UtcNow), ct)
+            .ListRoleCarriersAsync(roleId, clock.UtcNow, ct)
             .ConfigureAwait(false);
 
         var impact = carriers.Users

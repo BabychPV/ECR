@@ -38768,6 +38768,8 @@ export interface components {
              * @description Кінець дії (включно); `null` — безстроково.
              */
             validTo: null | string;
+            /** @description P-1201-LIMITS: пояси (IANA), за місцевою північчю яких діють дати: майданчика (роль на всі проєкти) або проєктів області. */
+            validityZones?: string[];
         };
         /** @description A group row is a data-area row with no keys whose only content is a label in one column. */
         GroupRowSpec: {
@@ -49902,6 +49904,8 @@ export interface components {
              * @description Кінець дії; `null` — безстроково.
              */
             validTo: null | string;
+            /** @description P-1201-LIMITS: пояси (IANA), за місцевою північчю яких діють дати: майданчика (роль на всі проєкти) або проєктів області. */
+            validityZones?: string[];
         };
         /** @description Обліковий запис у переліку. */
         UserView: {

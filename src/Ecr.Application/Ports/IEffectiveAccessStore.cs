@@ -65,7 +65,7 @@ public interface IEffectiveAccessStore
     /// <param name="kind">Вид ресурсу.</param>
     /// <param name="resourceId">Ідентифікатор ресурсу.</param>
     /// <param name="permissionCodes">Функціональні права, які теж дають доступ до ресурсу.</param>
-    /// <param name="asOf">Дата, на яку рахується чинність призначень.</param>
+    /// <param name="utcNow">Момент (UTC), на який рахується чинність призначень (місцева доба).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Відбір призначень — той самий, що будує профіль (<c>AccessDecisionService.LoadAsync</c>):
@@ -78,6 +78,6 @@ public interface IEffectiveAccessStore
         ResourceKind kind,
         int resourceId,
         IReadOnlyCollection<string> permissionCodes,
-        DateOnly asOf,
+        DateTime utcNow,
         CancellationToken ct);
 }

@@ -55,7 +55,13 @@ public sealed record RoleValidityWindow(DateOnly? ValidFrom, DateOnly? ValidTo);
 /// (<see cref="Ecr.Domain.Entities.Security.RoleAssignment.ScopedProjectIds"/>).
 /// </param>
 public sealed record UserRoleAssignmentView(
-    string RoleCode, DateOnly? ValidFrom, DateOnly? ValidTo, RoleScopeDto? Scope);
+    string RoleCode, DateOnly? ValidFrom, DateOnly? ValidTo, RoleScopeDto? Scope)
+{
+    /// <summary>
+    /// P-1201-LIMITS: пояси (IANA), за місцевою північчю яких діють дати: майданчика (роль на всі проєкти) або проєктів області.
+    /// </summary>
+    public IReadOnlyList<string> ValidityZones { get; init; } = [];
+}
 
 /// <summary>Обліковий запис у переліку.</summary>
 /// <remarks>⛔ Ні хеша пароля, ні солі, ні <c>SecurityStamp</c> тут немає (ФВ-6.11).</remarks>

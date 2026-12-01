@@ -20,7 +20,13 @@ namespace Ecr.Application.Security;
 /// <param name="Scope">Область дії (ФВ-6.14); <c>null</c> — роль діє в усіх проєктах.</param>
 public sealed record GroupRoleAssignmentView(
     int Id, int RoleId, string RoleCode, string PrincipalSid, string? PrincipalName,
-    DateOnly? ValidFrom, DateOnly? ValidTo, RoleScopeDto? Scope = null);
+    DateOnly? ValidFrom, DateOnly? ValidTo, RoleScopeDto? Scope = null)
+{
+    /// <summary>
+    /// P-1201-LIMITS: пояси (IANA), за місцевою північчю яких діють дати: майданчика (роль на всі проєкти) або проєктів області.
+    /// </summary>
+    public IReadOnlyList<string> ValidityZones { get; init; } = [];
+}
 
 /// <summary>Наслідок призначення ролі групі.</summary>
 /// <param name="Id">Ідентифікатор нового призначення.</param>

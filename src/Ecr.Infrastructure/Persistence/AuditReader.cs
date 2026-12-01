@@ -1406,17 +1406,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
     /// </summary>
     /// <param name="projects">Різні пари «пояс, стан» проєктів.</param>
     public static string? SiteTimeZone(IEnumerable<(string Zone, Ecr.Domain.Enums.ProjectStatus Status)> projects)
-    {
-        ArgumentNullException.ThrowIfNull(projects);
-
-        var zones = projects
-            .Where(p => p.Status != Ecr.Domain.Enums.ProjectStatus.Draft)
-            .Select(p => p.Zone)
-            .Distinct(StringComparer.Ordinal)
-            .Take(2)
-            .ToList();
-        return zones.Count == 1 ? zones[0] : null;
-    }
+        => Ecr.Application.Security.RoleValidityCalendar.SiteZoneOf(projects); // P-1201-LIMITS: одне правило з датами ролей
 
     /// <summary>Різні пари «пояс, стан» проєктів — правило <see cref="SiteTimeZone"/> саме відкидає чернетки.</summary>
     private static async Task<IReadOnlyCollection<(string Zone, Ecr.Domain.Enums.ProjectStatus Status)>> ProjectZonesAsync(

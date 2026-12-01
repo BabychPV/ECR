@@ -90,7 +90,7 @@ public sealed class EffectiveAccessStore(EcrDbContext db) : IEffectiveAccessStor
         ResourceKind kind,
         int resourceId,
         IReadOnlyCollection<string> permissionCodes,
-        DateOnly asOf,
+        DateTime utcNow,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(groupSids);
@@ -136,11 +136,13 @@ public sealed class EffectiveAccessStore(EcrDbContext db) : IEffectiveAccessStor
                 .ConfigureAwait(false);
         var permissions = permissionRows.ToLookup(p => p.RoleId, p => p.PermissionCode);
 
+        // P-1201-LIMITS: чинність — доба цього проєкту (область) або майданчика.
+        var calendar = await RoleValidityZones.LoadAsync(db, utcNow, ct).ConfigureAwait(false);
         var rows = new List<AccessSourceRow>();
         foreach (var assignment in assignments)
         {
             var roleCode = codes.TryGetValue(assignment.RoleId, out var code) ? code : assignment.RoleId.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var effective = assignment.IsEffectiveOn(asOf);
+            var effective = calendar.IsEffectiveIn(assignment, kind == ResourceKind.Project ? resourceId : null);
 
             foreach (var grant in grants[assignment.RoleId])
             {

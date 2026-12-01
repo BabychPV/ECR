@@ -12446,6 +12446,13 @@
               "null",
               "string"
             ]
+          },
+          "validityZones": {
+            "description": "P-1201-LIMITS: пояси (IANA), за місцевою північчю яких діють дати: майданчика (роль на всі проєкти) або проєктів області.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -36495,6 +36502,13 @@
               "null",
               "string"
             ]
+          },
+          "validityZones": {
+            "description": "P-1201-LIMITS: пояси (IANA), за місцевою північчю яких діють дати: майданчика (роль на всі проєкти) або проєктів області.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
