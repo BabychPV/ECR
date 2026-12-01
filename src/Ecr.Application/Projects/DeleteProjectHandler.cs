@@ -118,40 +118,39 @@ public sealed class DeleteProjectHandler(
 
         if (facts.Status != ProjectStatus.Draft)
         {
-            throw new ConcurrencyConflictException(
-                "ECR-PRD-0409",
-                $"Проєкт {projectId} у стані {facts.Status}: видалити можна лише чернетку без документів.",
-                Details(
-                    seesDocuments ? "err.ECR-PRD-0409.deleteNotDraft" : "err.ECR-PRD-0409.deleteNotDraftHidden",
-                    ("status", facts.Status.ToString())));
-        }
-
-        if (facts.DocumentCount > 0)
-        {
-            throw new ConcurrencyConflictException(
-                "ECR-PRD-0409",
-                $"Проєкт {projectId} має документи: видалити можна лише чернетку без документів.",
-                Details(seesDocuments ? "err.ECR-PRD-0409.deleteHasDocuments" : "err.ECR-PRD-0409.deleteHasDocumentsHidden"));
-        }
-
-        Dictionary<string, object?> Details(string key, params (string Name, object? Value)[] extra)
-        {
             var details = new Dictionary<string, object?>
             {
-                ["messageKey"] = key,
+                ["messageKey"] = seesDocuments ? "err.ECR-PRD-0409.deleteNotDraft" : "err.ECR-PRD-0409.deleteNotDraftHidden",
                 ["projectId"] = id,
+                ["status"] = facts.Status.ToString(),
             };
-            foreach (var (name, value) in extra)
-            {
-                details[name] = value;
-            }
-
             if (seesDocuments)
             {
                 details["documentCount"] = documents;
             }
 
-            return details;
+            throw new ConcurrencyConflictException(
+                "ECR-PRD-0409",
+                $"Проєкт {projectId} у стані {facts.Status}: видалити можна лише чернетку без документів.",
+                details);
+        }
+
+        if (facts.DocumentCount > 0)
+        {
+            var details = new Dictionary<string, object?>
+            {
+                ["messageKey"] = seesDocuments ? "err.ECR-PRD-0409.deleteHasDocuments" : "err.ECR-PRD-0409.deleteHasDocumentsHidden",
+                ["projectId"] = id,
+            };
+            if (seesDocuments)
+            {
+                details["documentCount"] = documents;
+            }
+
+            throw new ConcurrencyConflictException(
+                "ECR-PRD-0409",
+                $"Проєкт {projectId} має документи: видалити можна лише чернетку без документів.",
+                details);
         }
 
         if (facts.HistoryCount > 0)
