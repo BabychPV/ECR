@@ -4,6 +4,7 @@ import type { CellConflictDto } from '@/api/types';
 import { isHumanOrigin } from '@/features/audit/api';
 import { t } from '@/shared/i18n';
 import { cellText } from './cellValue';
+import { rowKeyText } from './rowKeyText';
 import { conflictTimeLabel } from './useCellPatch';
 
 /** Конфлікт версії, який людина ще не розв'язала (`B-09`). */
@@ -21,6 +22,9 @@ interface ConflictPanelProps {
 
   /** Підпис рядка, яким його бачить людина (`label`, інакше ключ). */
   readonly rowLabel: (rowKey: string) => string;
+
+  /** Номер рядка на екрані (1-based) — для рядка без підпису; не задано — «this row». */
+  readonly rowOrdinal?: ((rowKey: string) => number | null) | undefined;
 
   /** Заголовок колонки; невідома колонка — її код. */
   readonly columnHeader: (columnCode: string) => string;
@@ -54,11 +58,19 @@ export function ConflictPanel({
   conflict,
   rowLabel,
   columnHeader,
+  rowOrdinal,
   busy,
   onKeepMine,
   onDiscardMine,
 }: ConflictPanelProps): JSX.Element {
   const canKeep = conflict.conflicts.some(hasCurrentVersion);
+  // ✎ doc-flow-ui-polish AC-1: рядок без підпису (доданий користувачем) має ключ-GUID — людині «Row N» (за номером на екрані,
+  // якщо сітка його знає), а не 32 символи hex.
+  const rowText = (rowKey: string): string => {
+    const label = rowLabel(rowKey);
+
+    return label === rowKey ? rowKeyText(rowKey, rowOrdinal?.(rowKey) ?? null) : label;
+  };
 
   return (
     <Alert color="statusWarning" title={t('grid.conflictTitle')} data-testid="grid-conflict">
@@ -68,9 +80,9 @@ export function ConflictPanel({
         {conflict.conflicts.map((item) => (
           <List.Item key={`${item.rowKey}:${item.columnCode}`} data-conflict-cell={`${item.rowKey}:${item.columnCode}`}>
             {!hasCurrentVersion(item)
-              ? t('grid.conflictRowGone', { row: rowLabel(item.rowKey) })
+              ? t('grid.conflictRowGone', { row: rowText(item.rowKey) })
               : t('grid.conflictItem', {
-                  row: rowLabel(item.rowKey),
+                  row: rowText(item.rowKey),
                   column: columnHeader(item.columnCode),
                   // ⚠ `cellText`, не `String(...)`: обидва значення приходять
                   // десятковим рядком сховища, і «12.4000000000» поруч із «12.4»
