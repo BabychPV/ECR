@@ -34,7 +34,8 @@ namespace Ecr.Infrastructure.Notifications;
 /// налаштовано не до кінця.
 /// </remarks>
 public sealed class SmtpChannelSender(
-    INotificationSender transport, EcrDbContext? db = null, IUiStringCatalog? catalog = null)
+    INotificationSender transport, EcrDbContext? db = null, IUiStringCatalog? catalog = null,
+    Ecr.Domain.Abstractions.IClock? clock = null)
     : INotificationChannelSender
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -144,13 +145,21 @@ public sealed class SmtpChannelSender(
             return [];
         }
 
-        var users = await (
+        var rows = await (
                 from link in db.NotificationChannelRoles
                 join a in db.RoleAssignments on link.RoleId equals a.RoleId
                 join u in db.Users on a.UserId equals u.Id
                 where link.ChannelId == channelId && u.IsActive && u.Email != null
-                select new { u.Id, Email = u.Email! })
-            .Distinct().OrderBy(u => u.Id).ToListAsync(ct).ConfigureAwait(false);
+                select new { u.Id, Email = u.Email!, Assignment = a })
+            .AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+
+        // ✎ b27 (role-dates-mail): призначення, що ще/вже не діє, адресата не дає — те саме правило, що в профілі доступу
+        // (`RoleValidityCalendar`: доба в поясі проєкту області, межі включні).
+        var calendar = await Security.RoleValidityZones.LoadAsync(db, clock?.UtcNow ?? DateTime.UtcNow, ct).ConfigureAwait(false);
+        var users = rows
+            .Where(r => calendar.IsEffective(r.Assignment))
+            .Select(r => new { r.Id, r.Email })
+            .Distinct().OrderBy(u => u.Id).ToList();
 
         var ids = users.Select(u => u.Id).ToList();
         var prefs = await db.UserPreferences.AsNoTracking()

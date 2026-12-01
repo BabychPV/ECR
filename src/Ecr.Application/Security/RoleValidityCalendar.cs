@@ -81,22 +81,37 @@ public sealed class RoleValidityCalendar
     {
         ArgumentNullException.ThrowIfNull(assignment);
 
-        return assignment.ScopedProjectIds() is { Count: > 0 } projects
-            ? projects.Any(p => assignment.IsEffectiveOn(TodayIn(p)))
-            : assignment.IsEffectiveOn(SiteToday);
+        return IsEffective(assignment.ScopeJson, assignment.ValidFrom, assignment.ValidTo);
     }
 
-    /// <summary>Чи діє призначення зараз у проєкті; проєкт поза областю (чи <c>null</c>) — як <see cref="IsEffective"/>.</summary>
+    /// <summary>Те саме правило над збереженими стовпцями призначення (читачі, що беруть із бази не сутність).</summary>
+    /// <param name="scopeJson">Збережена область; <c>null</c> — на всі проєкти.</param>
+    /// <param name="validFrom">Початок дії.</param>
+    /// <param name="validTo">Кінець дії.</param>
+    public bool IsEffective(string? scopeJson, DateOnly? validFrom, DateOnly? validTo)
+        => RoleAssignment.ScopedProjectIds(scopeJson) is { Count: > 0 } projects
+            ? projects.Any(p => RoleAssignment.IsEffectiveOn(validFrom, validTo, TodayIn(p)))
+            : RoleAssignment.IsEffectiveOn(validFrom, validTo, SiteToday);
+
+    /// <summary>Чи діє призначення зараз у проєкті; проєкт поза областю (чи <c>null</c>) — як <see cref="IsEffective(RoleAssignment)"/>.</summary>
     /// <param name="assignment">Призначення.</param>
     /// <param name="projectId">Проєкт.</param>
     public bool IsEffectiveIn(RoleAssignment assignment, int? projectId)
     {
         ArgumentNullException.ThrowIfNull(assignment);
 
-        return projectId is { } project && assignment.ScopedProjectIds()?.Contains(project) == true
-            ? assignment.IsEffectiveOn(TodayIn(project))
-            : IsEffective(assignment);
+        return IsEffectiveIn(assignment.ScopeJson, assignment.ValidFrom, assignment.ValidTo, projectId);
     }
+
+    /// <summary>Те саме над збереженими стовпцями призначення.</summary>
+    /// <param name="scopeJson">Збережена область; <c>null</c> — на всі проєкти.</param>
+    /// <param name="validFrom">Початок дії.</param>
+    /// <param name="validTo">Кінець дії.</param>
+    /// <param name="projectId">Проєкт.</param>
+    public bool IsEffectiveIn(string? scopeJson, DateOnly? validFrom, DateOnly? validTo, int? projectId)
+        => projectId is { } project && RoleAssignment.ScopedProjectIds(scopeJson)?.Contains(project) == true
+            ? RoleAssignment.IsEffectiveOn(validFrom, validTo, TodayIn(project))
+            : IsEffective(scopeJson, validFrom, validTo);
 
     /// <summary>Чи сплив строк скрізь (останній день минув у кожному проєкті області / на майданчику).</summary>
     /// <param name="assignment">Призначення.</param>

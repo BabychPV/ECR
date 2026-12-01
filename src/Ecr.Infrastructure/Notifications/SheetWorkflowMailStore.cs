@@ -2,9 +2,11 @@
 using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
@@ -15,8 +17,10 @@ namespace Ecr.Infrastructure.Notifications;
 /// </summary>
 /// <remarks>
 /// ⚠ Лише передфільтр: хто з кандидатів справді отримає лист, вирішує <c>SheetWorkflowNotifier</c> рішенням про
-/// доступ кожного (<see cref="ISheetWorkflowMailStore"/>). Тому тут немає ні областей ролей, ні заборон, ні строків
-/// дії призначень — лише «хто взагалі може бути адресатом», з запасом.
+/// доступ кожного (<see cref="ISheetWorkflowMailStore"/>). Тому тут немає ні областей ролей, ні заборон — лише «хто
+/// взагалі може бути адресатом», з запасом.
+/// ✎ b27: строки дії призначень тут УЖЕ враховано (<c>RoleValidityCalendar</c>): людина, чия роль ще/вже не діє, не
+/// адресат і не займає місця в переліку.
 /// </remarks>
 public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfiguration configuration)
     : ISheetWorkflowMailStore
@@ -76,12 +80,18 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<int>> RoleHoldersAsync(int roleId, CancellationToken ct)
-        => await (
+    {
+        // ✎ b27 (role-dates-mail): призначення, що ще/вже не діє, адресата не дає — те саме правило, що в профілі доступу
+        // (`RoleValidityCalendar`: доба в поясі проєкту області, межі включні). Правило в пам'яті: пояс — не SQL.
+        var rows = await (
                 from a in db.RoleAssignments.AsNoTracking()
                 join u in db.Users.AsNoTracking() on a.UserId equals u.Id
                 where a.RoleId == roleId && u.IsActive && u.Email != null
-                select u.Id)
-            .Distinct().OrderBy(id => id).ToListAsync(ct).ConfigureAwait(false);
+                select new Holder(u.Id, a))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return await EffectiveAsync(rows, null, ct).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<int>> ApproverRoleHoldersAsync(CancellationToken ct)
@@ -90,12 +100,31 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
             .Where(g => !g.IsDeny && g.Level >= GrantLevel.Approve)
             .Select(g => g.RoleId);
 
-        return await (
+        var rows = await (
                 from a in db.RoleAssignments.AsNoTracking()
                 join u in db.Users.AsNoTracking() on a.UserId equals u.Id
                 where approverRoles.Contains(a.RoleId) && u.IsActive && u.Email != null
-                select u.Id)
-            .Distinct().OrderBy(id => id).ToListAsync(ct).ConfigureAwait(false);
+                select new Holder(u.Id, a))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return await EffectiveAsync(rows, null, ct).ConfigureAwait(false);
+    }
+
+    private sealed record Holder(int UserId, RoleAssignment Assignment);
+
+    /// <summary>Носії, чиє призначення діє зараз (у проєкті, якщо відомий); без повторів, за Id.</summary>
+    private async Task<IReadOnlyList<int>> EffectiveAsync(IReadOnlyList<Holder> rows, int? projectId, CancellationToken ct)
+    {
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var calendar = await RoleValidityZones.LoadAsync(db, clock.UtcNow, ct).ConfigureAwait(false);
+
+        return [.. rows
+            .Where(r => calendar.IsEffectiveIn(r.Assignment, projectId))
+            .Select(r => r.UserId).Distinct().Order()];
     }
 
     /// <inheritdoc />
@@ -105,7 +134,7 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
                 from d in db.Documents.AsNoTracking()
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
                 where d.Id == documentId
-                select new { d.CreatedByUserId, p.DocumentAccessMode })
+                select new { d.CreatedByUserId, d.ProjectId, p.DocumentAccessMode })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (document is null || document.DocumentAccessMode != DocumentAccessMode.OwnerScoped)
         {
@@ -119,13 +148,21 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
                                                         && v.PermissionCode == Application.Security.AccessProfile.ViewAllPermission))
             .Select(rp => rp.RoleId);
 
-        return await (
-                from u in db.Users.AsNoTracking()
-                where u.IsActive && u.Email != null
-                      && (u.Id == owner
-                          || db.RoleAssignments.Any(a => a.UserId == u.Id && supervisorRoles.Contains(a.RoleId)))
-                select u.Id)
-            .Distinct().OrderBy(id => id).ToArrayAsync(ct).ConfigureAwait(false);
+        var ownerId = await db.Users.AsNoTracking()
+            .Where(u => u.IsActive && u.Email != null && u.Id == owner)
+            .Select(u => (int?)u.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+        // ✎ b27 (role-dates-mail): суперкористувач — лише з призначенням, що діє зараз у проєкті документа.
+        var supervisors = await (
+                from a in db.RoleAssignments.AsNoTracking()
+                join u in db.Users.AsNoTracking() on a.UserId equals u.Id
+                where u.IsActive && u.Email != null && supervisorRoles.Contains(a.RoleId)
+                select new Holder(u.Id, a))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var effective = await EffectiveAsync(supervisors, document.ProjectId, ct).ConfigureAwait(false);
+
+        return [.. effective.Concat(ownerId is { } o ? [o] : []).Distinct().Order()];
     }
 
     /// <inheritdoc />

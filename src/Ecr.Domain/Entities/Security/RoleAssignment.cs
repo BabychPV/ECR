@@ -81,8 +81,12 @@ public sealed class RoleAssignment : Entity<int>
     /// ніде), а не <c>null</c>: помилка в даних має відбирати права, а не
     /// роздавати їх по всіх проєктах.
     /// </remarks>
-    public IReadOnlyList<int>? ScopedProjectIds()
-        => ScopeJson is null ? null : RoleAssignmentScope.TryParse(ScopeJson)?.ProjectIds ?? [];
+    public IReadOnlyList<int>? ScopedProjectIds() => ScopedProjectIds(ScopeJson);
+
+    /// <summary>Те саме правило над збереженою областю (читачі, що беруть із бази лише стовпці, а не сутність).</summary>
+    /// <param name="scopeJson">Збережена область; <c>null</c> — діє скрізь.</param>
+    public static IReadOnlyList<int>? ScopedProjectIds(string? scopeJson)
+        => scopeJson is null ? null : RoleAssignmentScope.TryParse(scopeJson)?.ProjectIds ?? [];
 
     /// <summary>Початок дії призначення; <c>null</c> — від завжди.</summary>
     /// <remarks>
@@ -120,8 +124,14 @@ public sealed class RoleAssignment : Entity<int>
     /// наповнюється тільки нами. Тому тут <c>&gt;=</c> лишається, і саме тому
     /// поруч стоїть це пояснення, а не мовчазна нерівність.
     /// </remarks>
-    public bool IsEffectiveOn(DateOnly on)
-        => (ValidFrom is null || ValidFrom <= on) && (ValidTo is null || ValidTo >= on);
+    public bool IsEffectiveOn(DateOnly on) => IsEffectiveOn(ValidFrom, ValidTo, on);
+
+    /// <summary>Те саме правило меж над збереженими датами (єдине формулювання; див. <see cref="IsEffectiveOn(DateOnly)"/>).</summary>
+    /// <param name="validFrom">Початок дії; <c>null</c> — від завжди.</param>
+    /// <param name="validTo">Кінець дії; <c>null</c> — безстроково.</param>
+    /// <param name="on">Місцева дата.</param>
+    public static bool IsEffectiveOn(DateOnly? validFrom, DateOnly? validTo, DateOnly on)
+        => (validFrom is null || validFrom <= on) && (validTo is null || validTo >= on);
 
     /// <summary>
     /// Виставляє межі чинності — підміна ролі на час відпустки (ФВ-6.16,

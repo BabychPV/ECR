@@ -359,7 +359,9 @@ public sealed class StepApproversResolverTests(SqlServerFixture sql)
             Assert.NotNull(facts);
             Assert.Equal(StepApproversResolver.MaxCandidates, facts.Candidates.Count);
             Assert.True(facts.Capped);
-            Assert.True(seen.Total <= 3, seen.Format());
+            // ✎ b27 (role-dates-mail): + один запит поясів проєктів для строків ролей (`RoleValidityCalendar`) — стала
+            // кількість, від числа носіїв не залежить.
+            Assert.True(seen.Total <= 4, seen.Format());
 
             // Ціле поле (передфільтр + профілі + рішення), холодний кеш профілів: не більше 8 звернень НЕЗАЛЕЖНО від числа
             // кандидатів (раніше — ~8 на кандидата).
@@ -369,7 +371,7 @@ public sealed class StepApproversResolverTests(SqlServerFixture sql)
             var (names, truncated) = await resolver.ResolveAsync(
                 w.Doc.DocumentId, w.Doc.PeriodKey.Value, CancellationToken.None);
             var field = counter.Tally.Snapshot();
-            Assert.True(field.Total <= 8, field.Format());
+            Assert.True(field.Total <= 9, field.Format());
 
             Assert.True(truncated);
             Assert.NotNull(names);
