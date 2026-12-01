@@ -96,23 +96,35 @@ internal static partial class DirectSourceProjectCheck
                      where v.Status == TemplateVersionStatus.Published
                      select new { s.TemplateVersionId, v.Id })
             .Distinct();
+        // ⚠ Формули незмінних версій — з кешу; чернетка незмінною не є, і її тексти йдуть тим самим запитом, що й методології
+        // (стеля звернень `SubmissionTargetQueryCountTests`).
+        var drafts = owners.Where(o => o.Status == TemplateVersionStatus.Draft).Select(o => o.VersionId).Distinct().ToList();
         var formulaTexts = await (mentions ?? new FormulaMentionCache())
-            .GetAsync(db, versionIds, Ecr.Expressions.Evaluation.SourceDocumentForms.Name, ct).ConfigureAwait(false);
-        var methodologyTexts = await (
-                from b in bound
-                join f in db.MethodologyFormulas.AsNoTracking() on b.Id equals f.MethodologyVersionId
-                where EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%")
-                select new { b.TemplateVersionId, Text = f.Expression })
+            .GetAsync(db, [.. versionIds.Except(drafts)], Ecr.Expressions.Evaluation.SourceDocumentForms.Name, ct).ConfigureAwait(false);
+        var texts = (from b in bound
+                     join f in db.MethodologyFormulas.AsNoTracking() on b.Id equals f.MethodologyVersionId
+                     where EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%")
+                     select new { b.TemplateVersionId, Text = f.Expression })
             .Concat(
                 from b in bound
                 join v in db.MethodologyVersions.AsNoTracking() on b.Id equals v.Id
                 where v.ScriptText != null
                       && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%")
-                select new { b.TemplateVersionId, Text = v.ScriptText! })
-            .ToListAsync(ct).ConfigureAwait(false);
-        var versionTexts = formulaTexts
+                select new { b.TemplateVersionId, Text = v.ScriptText! });
+        if (drafts.Count > 0)
+        {
+            texts = texts.Concat(
+                from s in db.SheetDefs.AsNoTracking()
+                where drafts.Contains(s.TemplateVersionId)
+                join t in db.TableDefs.AsNoTracking() on s.Id equals t.SheetDefId
+                join f in db.FormulaDefs.AsNoTracking() on t.Id equals f.TableDefId
+                where !f.IsDeleted && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), MethodologyRegistryEdges.BinaryCollation), "%DOCVALUE%")
+                select new { s.TemplateVersionId, Text = f.Expression });
+        }
+
+        var queriedTexts = await texts.ToListAsync(ct).ConfigureAwait(false);        var versionTexts = formulaTexts
             .SelectMany(v => v.Value.Select(f => (TemplateVersionId: v.Key, Text: f.Expression)))
-            .Concat(methodologyTexts.Select(m => (m.TemplateVersionId, m.Text)))
+            .Concat(queriedTexts.Select(m => (m.TemplateVersionId, m.Text)))
             .ToList();
         if (versionTexts.Count == 0)
         {
@@ -211,7 +223,7 @@ internal static partial class DirectSourceProjectCheck
            where pv.Id == (d.TemplateId == null
                ? EcrDbContext.VersionOf(d.ProjectId, per.PeriodKeyValue)
                : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
-           select new Owner { PeriodKey = per.PeriodKeyValue, ProjectId = d.ProjectId, ProjectCode = p.Code, VersionId = pv.Id, TemplateId = d.TemplateId ?? pv.TemplateId, PeriodKind = p.PeriodKind };
+           select new Owner { PeriodKey = per.PeriodKeyValue, ProjectId = d.ProjectId, ProjectCode = p.Code, VersionId = pv.Id, Status = pv.Status, TemplateId = d.TemplateId ?? pv.TemplateId, PeriodKind = p.PeriodKind };
 
     private sealed class Owner
     {
@@ -222,6 +234,8 @@ internal static partial class DirectSourceProjectCheck
         public string ProjectCode { get; init; } = string.Empty;
 
         public int VersionId { get; init; }
+
+        public TemplateVersionStatus Status { get; init; }
 
         public int TemplateId { get; init; }
 
