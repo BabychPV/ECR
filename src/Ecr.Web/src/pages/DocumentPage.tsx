@@ -478,7 +478,7 @@ export function DocumentPage(): JSX.Element {
             <Text size="sm" component="span">
               {text}
             </Text>
-            <Button variant="subtle" size="compact-sm" onClick={requestIssuesTab}>
+            <Button variant="subtle" size="xs" onClick={requestIssuesTab}>
               {t('document.notices.showIssues')}
             </Button>
           </Group>
