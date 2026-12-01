@@ -25,8 +25,7 @@ public sealed class Hse400DirectRefGeneratorGuardTests
     /// <summary>Файл → (скільки рядків із кодом довідника, чому лишаються).</summary>
     private static readonly Dictionary<string, (int Lines, string Reason)> Allowed = new(StringComparer.Ordinal)
     {
-        ["src/Ecr.Infrastructure/Persistence/Sql/seed/99-epilogue.sql"] =
-            (2, "рядок зв'язки HSE400_LAND_COMPOSITION потрібен до P4: другий набір ребер B80 і відкат на v24 (AC-7)"),
+        // ✎ P4: рядка зв'язки HSE400_LAND_COMPOSITION у 99-epilogue.sql більше немає (зв'язку знято) — запис прибрано, перелік звужено.
         ["tools/land/Import-LandHse400Composition.ps1"] =
             (3, "імпорт у сам довідник, закритий ключем -AllowDeprecatedRegistry; потрібен лише для відкату, зникає з довідником у P4"),
         ["tools/land/LandHse400Composition.Lib.ps1"] =
