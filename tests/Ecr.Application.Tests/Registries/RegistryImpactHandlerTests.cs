@@ -161,6 +161,37 @@ public sealed class RegistryImpactHandlerTests
         Assert.Equal(1, result.Total);
     }
 
+    /// <summary>
+    /// P-1201-VERIFY-LIVE: у проєкті документи двох шаблонів — схований аркуш другого прибирає лише його документ, і навпаки
+    /// (раніше межі бралися з першого документа проєкту).
+    /// </summary>
+    /// <remarks>Мутація: межі першого документа проєкту для всіх рядків — червоне.</remarks>
+    [Theory]
+    [InlineData(1L)]
+    [InlineData(2L)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "P-1201-VERIFY-LIVE")]
+    public async Task Межі_беруться_з_документа_рядка_а_не_з_першого_документа_проєкту(long narrowedDocument)
+    {
+        GlobalRoleProfile(b => b.Deny(ResourceKind.Sheet, 777));
+        Rows(Row(1, MyProject, 202601, "HSE301"), Row(2, MyProject, 202601, "HSE301"));
+        TemplateVersionSnapshot Snapshot(int sheetId)
+        {
+            var template = new TemplateBuilder { NextId = sheetId };
+            template.Column(template.Table(template.Sheet("S1"), "T1"), "C1");
+            return template.Build();
+        }
+
+        _access.ReadScopesAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyDictionary<long, DocumentReadScope>)call.Arg<IReadOnlyCollection<long>>()
+                .ToDictionary(
+                    id => id, id => DocumentReadScope.For(call.Arg<AccessProfile>(), MyProject, Snapshot(id == narrowedDocument ? 777 : 10))));
+
+        var result = await Handler().HandleAsync(Code, default);
+
+        Assert.Equal([3 - narrowedDocument], result.Items.Select(i => i.DocumentId));
+    }
+
     private GetRegistryImpactHandler Handler() => new(_registries, _impact, _access, _user);
 
     /// <summary>Сховище, що поводиться як справжнє: фільтр проєктів — до стелі.</summary>

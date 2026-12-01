@@ -336,7 +336,7 @@ public sealed class ListDocumentsHandler(
     /// <c>visibleProjects</c> — проєкти з грантом і правом (<see cref="ReadableProjects(AccessProfile, string)"/>) —
     /// рахує викликач, у тому самому методі, що й вхідну перевірку (ФВ-6.14).
     /// </remarks>
-    private async Task<(DocumentListFilter Filter, IReadOnlyDictionary<int, DocumentReadScope>? Scopes,
+    private async Task<(DocumentListFilter Filter, IReadOnlyDictionary<DocumentSlice, DocumentReadScope>? Scopes,
         bool Participant, HashSet<long> Bounded)> ReaderBoundsAsync(
         AccessProfile profile, HashSet<int> visibleProjects, int? projectId, int? periodKey, DocumentListFilter filter,
         CancellationToken ct)
@@ -356,7 +356,7 @@ public sealed class ListDocumentsHandler(
         // (✎ D-446: у документі-наданні — власних меж учасника, див. нижче).
         // ⛔ N1-01: межі ідуть ПАРАМИ «проєкт, Id» (версія шаблону спільна для кількох проєктів).
         // ⛔ N1-02: межі рахуються лише для `projectId` (якщо задано) і ті самі йдуть в `ApplyAsync` нижче —
-        // без другого кола `ReadScopeAsync` по тих самих проєктах.
+        // без другого кола `ReadScopeAsync` по тих самих зрізах «проєкт × шаблон» (P-1201-VERIFY-LIVE).
         // ✎ D-443: межі-фільтри цілого проєкту — лише за РОЛЯМИ: надання учасника відкриває один документ, і
         // його межі не поширюються на інші документи проєкту (інакше фільтр за станом знаходив би їх за аркушем,
         // відкритим лише в документі-наданні).
@@ -829,9 +829,8 @@ public sealed class GetDocumentHandler(
         // позначку й фільтр `hasLateEdits` (`ParticipantScopesAsync`), тож картка й рядок переліку не розходяться.
         if (narrowed.HasLateEdits && DocumentSheetVisibility.HasRestrictions(profile))
         {
-            var scope = (await DocumentSheetVisibility
-                .ScopesAsync(access, profile, [(document.ProjectId, document.Id)], periodKey, ct)
-                .ConfigureAwait(false))[document.ProjectId];
+            var scope = await DocumentSheetVisibility
+                .ScopeAsync(access, profile, document.Id, periodKey, ct).ConfigureAwait(false);
 
             narrowed = narrowed with
             {
@@ -922,9 +921,8 @@ public sealed class GetDocumentHandler(
 
         if (DocumentSheetVisibility.HasRestrictions(profile))
         {
-            var scope = (await DocumentSheetVisibility
-                .ScopesAsync(access, profile, [(document.ProjectId, document.Id)], periodKey, ct)
-                .ConfigureAwait(false))[document.ProjectId];
+            var scope = await DocumentSheetVisibility
+                .ScopeAsync(access, profile, document.Id, periodKey, ct).ConfigureAwait(false);
             if (DocumentSheetVisibility.IsNarrowedFor(document, scope))
             {
                 return result;

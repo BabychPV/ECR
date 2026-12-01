@@ -243,7 +243,12 @@ public sealed record DocumentSummary(
     bool? CanDelete = null,
     bool? AdministersAll = null,
     bool? ActsAsDeputy = null,
-    bool? CanReopenSheets = null);
+    bool? CanReopenSheets = null)
+{
+    /// <summary>Шаблон документа — лише для зрізу меж читача (<see cref="DocumentSlice"/>); у відповіді — <c>TemplateCode</c>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? TemplateId { get; init; }
+}
 
 /// <summary>
 /// ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа
@@ -340,12 +345,12 @@ public sealed record DocumentSheetState(
 /// Лише документи зі (<c>true</c>) застарілими або без (<c>false</c>) <see cref="DocumentSummary.ResultsStale"/>
 /// за період; <c>null</c> — без фільтра. Той самий предикат, що дає позначку в рядку. Потребує періоду або (✎ g4)
 /// року <paramref name="Year"/> — тоді застарілий хоч в одному періоді року; без обох сховище фільтр ігнорує, а
-/// обробник відмовляє 422. Документи проєктів з <paramref name="NarrowedProjectIds"/>
+/// обробник відмовляє 422. Документи зрізів <paramref name="NarrowedSlices"/>
 /// виключаються в обох напрямках (не оракул); ✎ D-446 — так само документи-надання з
 /// <see cref="DocumentParticipationFilter.NarrowedDocumentIds"/> (видимі учасникові цілком — у фільтрі як звичайно).
 /// </param>
 /// <param name="StaleByUserId">Лише застарілі через правки цього користувача (<c>ChangedByUserId</c>); діє разом із <paramref name="ResultsStale"/>.</param>
-/// <param name="NarrowedProjectIds">Проєкти, де читач не бачить хоч щось (аркуш, таблицю, колонку): їхні документи поза фільтром <paramref name="ResultsStale"/>.</param>
+/// <param name="NarrowedSlices">Зрізи «проєкт × шаблон», де читач не бачить хоч щось (аркуш, таблицю, колонку): їхні документи поза фільтром <paramref name="ResultsStale"/>.</param>
 /// <param name="Participation">
 /// D-443: документи, відкриті наданням учасника, — ДОДАТКОВО до проєктів із грантом; <c>null</c> — лише проєкти.
 /// </param>
@@ -392,6 +397,11 @@ public sealed record DocumentSheetState(
 /// парою «проєкт з переліку ∧ <c>CreatedByUserId</c> = <paramref name="ReaderUserId"/>» (без читача — нічого). <c>null</c>
 /// чи порожньо — запит рівно попередній (Legacy).
 /// </param>
+/// <param name="WideHiddenSlices">
+/// ✎ P-1201-VERIFY-LIVE: зрізи «проєкт × шаблон», де читачеві схована таблиця чи колонка: у КОЖНОМУ документі такого зрізу ім'я
+/// власника не віддається, тож вибір і фільтр власника їх не беруть. <c>null</c> — не пораховано: тоді закрито весь проєкт, у
+/// якому є хоч одна пара <paramref name="HiddenTableDefIds"/> чи <paramref name="HiddenColumnDefIds"/>.
+/// </param>
 public readonly record struct DocumentListFilter(
     DocumentStatus? State, int? MineUserId, bool? HasLateEdits = null,
     IReadOnlyCollection<(int ProjectId, int Id)>? HiddenSheetDefIds = null,
@@ -400,7 +410,7 @@ public readonly record struct DocumentListFilter(
     string? Query = null,
     bool? ResultsStale = null,
     int? StaleByUserId = null,
-    IReadOnlyCollection<int>? NarrowedProjectIds = null,
+    IReadOnlyCollection<DocumentSlice>? NarrowedSlices = null,
     DocumentParticipationFilter? Participation = null,
     int? OwnerUserId = null,
     IReadOnlyCollection<string>? TemplateVersions = null,
@@ -412,7 +422,16 @@ public readonly record struct DocumentListFilter(
     DateTime? AsOfUtc = null,
     string? TemplateCode = null,
     bool NoApproval = false,
-    IReadOnlyCollection<int>? OwnedProjectIds = null);
+    IReadOnlyCollection<int>? OwnedProjectIds = null,
+    IReadOnlyCollection<DocumentSlice>? WideHiddenSlices = null);
+
+/// <summary>
+/// Зріз «проєкт × шаблон документа» (B74: у проєкті бувають документи кількох шаблонів) — у ньому структура документів одна,
+/// тож межі читача за ролями спільні для всіх документів зрізу й НЕ спільні для проєкту.
+/// </summary>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="TemplateId">Шаблон документа (<c>Document.TemplateId</c>); <c>null</c> — документ без шаблону.</param>
+public readonly record struct DocumentSlice(int ProjectId, int? TemplateId);
 
 /// <summary>Напрямок сортування переліку документів за версією шаблону.</summary>
 public enum DocumentVersionSort
@@ -456,7 +475,7 @@ public sealed record DocumentTemplateVersionOptions(IReadOnlyList<DocumentTempla
 /// <param name="NarrowedDocumentIds">
 /// ✎ D-446: документи-надання, де учасник не бачить хоч щось (аркуш, таблицю чи колонку): застарілість результатів —
 /// по ВСЬОМУ документу, тож для нього вона не визначена, і фільтр <see cref="DocumentListFilter.ResultsStale"/>
-/// виключає такі документи в обох напрямках (як <see cref="DocumentListFilter.NarrowedProjectIds"/>). <c>null</c> —
+/// виключає такі документи в обох напрямках (як <see cref="DocumentListFilter.NarrowedSlices"/>). <c>null</c> —
 /// фільтра застарілості немає.
 /// </param>
 /// <param name="DocumentIds">

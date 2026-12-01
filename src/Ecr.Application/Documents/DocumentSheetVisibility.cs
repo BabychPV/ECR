@@ -149,38 +149,20 @@ public static class DocumentSheetVisibility
     private static bool AnyBelowProject(IEnumerable<string> keys)
         => keys.Any(k => BelowProject.Any(p => k.StartsWith(p, StringComparison.Ordinal)));
 
-    /// <summary>Межі читання для кожного проєкту переліку (один зворот до метаданих на проєкт).</summary>
+    /// <summary>Межі читання документа в періоді запиту.</summary>
     /// <param name="access">Служба доступу.</param>
     /// <param name="profile">Профіль читача.</param>
-    /// <param name="documents">Документи сторінки.</param>
+    /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Період запиту; <c>null</c> — без періоду.</param>
     /// <param name="ct">Скасування.</param>
-    public static async Task<IReadOnlyDictionary<int, DocumentReadScope>> ScopesAsync(
-        IAccessDecisionService access, AccessProfile profile, IEnumerable<(int ProjectId, long DocumentId)> documents,
-        int? periodKey, CancellationToken ct)
+    public static async Task<DocumentReadScope> ScopeAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, int? periodKey, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(access);
         ArgumentNullException.ThrowIfNull(profile);
-        ArgumentNullException.ThrowIfNull(documents);
 
-        var scopes = new Dictionary<int, DocumentReadScope>();
-        foreach (var (projectId, documentId) in documents)
-        {
-            if (scopes.ContainsKey(projectId))
-            {
-                continue;
-            }
-
-            var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-            if (periodKey is { } value && new PeriodKey(value).IsValid)
-            {
-                scope = scope.InPeriod(new PeriodKey(value));
-            }
-
-            scopes[projectId] = scope;
-        }
-
-        return scopes;
+        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        return periodKey is { } value && new PeriodKey(value).IsValid ? scope.InPeriod(new PeriodKey(value)) : scope;
     }
 
     /// <summary>
@@ -249,7 +231,7 @@ public static class DocumentSheetVisibility
     /// (і навпаки — фільтр <c>state</c> брав би стан аркуша, схованого лише в A). Пара діє лише на документи
     /// свого проєкту — як <c>SummaryRestrictions.HiddenSheets</c> зведення.
     /// </remarks>
-    public static async Task<(DocumentListFilter Filter, IReadOnlyDictionary<int, DocumentReadScope>? Scopes)>
+    public static async Task<(DocumentListFilter Filter, IReadOnlyDictionary<DocumentSlice, DocumentReadScope>? Scopes)>
         HiddenFilterAsync(
             IDocumentListSummaryStore samples, IAccessDecisionService access, AccessProfile profile,
             IReadOnlyCollection<int> projects, IReadOnlyCollection<int> ownedProjects, int? projectId, int? periodKey,
@@ -269,23 +251,45 @@ public static class DocumentSheetVisibility
 
         var narrowedFilter = filter with
         {
-            HiddenSheetDefIds = new HiddenPairCollection<int>(scopes.OrderBy(s => s.Key).Select(s => (s.Key, s.Value.HiddenSheetIds()))),
-            HiddenTableDefIds = new HiddenPairCollection<int>(scopes.OrderBy(s => s.Key).Select(s => (s.Key, s.Value.HiddenTableIds()))),
-            HiddenColumnDefIds = new HiddenPairCollection<int>(scopes.OrderBy(s => s.Key).Select(s => (s.Key, s.Value.HiddenColumnIds()))),
+            HiddenSheetDefIds = Pairs(scopes, s => s.HiddenSheetIds()),
+            HiddenTableDefIds = Pairs(scopes, s => s.HiddenTableIds()),
+            HiddenColumnDefIds = Pairs(scopes, s => s.HiddenColumnIds()),
+            WideHiddenSlices =
+            [
+                .. Ordered(scopes).Where(s => s.Value.HiddenTableIds().Count > 0 || s.Value.HiddenColumnIds().Count > 0).Select(s => s.Key),
+            ],
 
-            // ⛔ Фільтр resultsStale не бачить проєктів зі звуженням (та сама межа, що й у зведенні): список
+            // ⛔ Фільтр resultsStale не бачить зрізів зі звуженням (та сама межа, що й у зведенні): список
             // потрібен лише йому, тож решту запитів фільтр не обтяжує і не змінює.
-            NarrowedProjectIds = filter.ResultsStale is null
-                ? filter.NarrowedProjectIds
-                : [.. scopes.Where(s => IsProjectNarrowed(s.Value)).Select(s => s.Key).Order()],
+            NarrowedSlices = filter.ResultsStale is null
+                ? filter.NarrowedSlices
+                : [.. Ordered(scopes).Where(s => IsProjectNarrowed(s.Value)).Select(s => s.Key)],
         };
 
         return (narrowedFilter, scopes);
     }
 
     /// <summary>
-    /// Межі ролі для кожного проєкту переліку (по одному зразку документа на проєкт) — «повні» проєкти за будь-яким своїм
-    /// документом, проєкти режиму власника «лише власні документи» — за ВЛАСНИМ документом читача (B2, P-1129-ACCESS 3a).
+    /// Сховане парами «проєкт, Id» з УСІХ зрізів проєкту. Ідентифікатори належать версії шаблону, тож об'єднання шаблонів
+    /// одного проєкту не ховає нічого зайвого; ключ — проєкт (N1-01: одна версія буває в кількох проєктах).
+    /// </summary>
+    private static HiddenPairCollection<int> Pairs(
+        Dictionary<DocumentSlice, DocumentReadScope> scopes, Func<DocumentReadScope, IReadOnlyList<int>> hidden)
+        => new(scopes
+            .GroupBy(s => s.Key.ProjectId)
+            .OrderBy(g => g.Key)
+            .Select(g => g.Count() == 1
+                ? (g.Key, hidden(g.First().Value))
+                : (g.Key, (IReadOnlyList<int>)[.. g.SelectMany(s => hidden(s.Value)).Distinct().Order()])));
+
+    private static IEnumerable<KeyValuePair<DocumentSlice, DocumentReadScope>> Ordered(
+        Dictionary<DocumentSlice, DocumentReadScope> scopes)
+        => scopes.OrderBy(s => s.Key.ProjectId).ThenBy(s => s.Key.TemplateId);
+
+    /// <summary>
+    /// Межі ролі для кожного ЗРІЗУ «проєкт × шаблон» переліку (по одному зразку документа на зріз) — «повні» проєкти за
+    /// будь-яким документом зрізу, проєкти режиму власника «лише власні документи» — за ВЛАСНИМ документом читача (B2,
+    /// P-1129-ACCESS 3a). Усі зразки — одним викликом: кількість звернень не залежить ні від документів, ні від проєктів.
     /// </summary>
     /// <param name="samples">Порт зразків.</param>
     /// <param name="access">Служба доступу.</param>
@@ -299,8 +303,10 @@ public static class DocumentSheetVisibility
     /// ⛔ B2: межі проєкту за ПЕРШИМ документом проєкту в режиму власника були б межами чужого документа (закриті) або,
     /// гірше, документа з іншими наданнями. Зразок для такого проєкту — лише власний документ читача; немає власного —
     /// меж немає, і документів цього проєкту в переліку теж немає (предикат власника).
+    /// ⛔ P-1201-VERIFY-LIVE: зразок — на ЗРІЗ, не на проєкт. Межі HSE401, застосовані до Land того самого проєкту, ховали
+    /// власника, стани й лічильники від усіх (у режимі власника межі рахуються кожному), а заборону аркуша Land — не ховали.
     /// </remarks>
-    public static async Task<Dictionary<int, DocumentReadScope>> ProjectScopesAsync(
+    public static async Task<Dictionary<DocumentSlice, DocumentReadScope>> ProjectScopesAsync(
         IDocumentListSummaryStore samples, IAccessDecisionService access, AccessProfile profile,
         IReadOnlyCollection<int> projects, IReadOnlyCollection<int> ownedProjects, int? projectId, int? periodKey,
         CancellationToken ct)
@@ -311,24 +317,30 @@ public static class DocumentSheetVisibility
 
         // ⛔ N1-02: запит звужений до одного проєкту — межі інших проєктів не потрібні ні фільтру, ні сторінці.
         IReadOnlyCollection<int> scoped = projectId is { } only ? [.. projects.Where(p => p == only)] : projects;
-        var sample = await samples.SampleDocumentPerProjectAsync(scoped, ct).ConfigureAwait(false);
-        var scopes = new Dictionary<int, DocumentReadScope>(
-            await ScopesAsync(access, profile, sample.Select(s => (s.Key, s.Value)), periodKey, ct).ConfigureAwait(false));
+        var sample = new Dictionary<DocumentSlice, long>(await samples.SampleDocumentPerSliceAsync(scoped, ct).ConfigureAwait(false));
 
         IReadOnlyCollection<int> owned = projectId is { } single
             ? [.. ownedProjects.Where(p => p == single)]
             : ownedProjects;
         if (owned.Count > 0)
         {
-            var own = await samples.SampleOwnDocumentPerProjectAsync(owned, profile.UserId, ct).ConfigureAwait(false);
-            foreach (var (project, scope) in await ScopesAsync(
-                         access, profile, own.Select(s => (s.Key, s.Value)), periodKey, ct).ConfigureAwait(false))
+            foreach (var (slice, document) in await samples
+                         .SampleOwnDocumentPerSliceAsync(owned, profile.UserId, ct).ConfigureAwait(false))
             {
-                scopes[project] = scope;
+                sample[slice] = document;
             }
         }
 
-        return scopes;
+        if (sample.Count == 0)
+        {
+            return [];
+        }
+
+        var byDocument = await access.ReadScopesAsync(profile, [.. sample.Values.Order()], ct).ConfigureAwait(false);
+        var period = periodKey is { } value ? new PeriodKey(value) : default;
+        return sample
+            .Where(s => byDocument.ContainsKey(s.Value))
+            .ToDictionary(s => s.Key, s => period.IsValid ? byDocument[s.Value].InPeriod(period) : byDocument[s.Value]);
     }
 
     /// <summary>
@@ -477,13 +489,13 @@ public static class DocumentSheetVisibility
     /// <param name="documents">Документи зі сховища.</param>
     /// <param name="periodKey">Період запиту.</param>
     /// <param name="known">
-    /// Межі, вже пораховані <see cref="HiddenFilterAsync"/> (N1-02): проєкти з них не будуються вдруге;
-    /// проєкт, якого там нема, добудовується як звичайно. <c>null</c> — нічого не відомо.
+    /// Межі, вже пораховані <see cref="HiddenFilterAsync"/> (N1-02): зрізи з них не будуються вдруге;
+    /// зріз, якого там нема, добудовується як звичайно. <c>null</c> — нічого не відомо.
     /// </param>
     /// <param name="ct">Скасування.</param>
     public static async Task<List<DocumentSummary>> ApplyAsync(
         IAccessDecisionService access, AccessProfile profile, IReadOnlyList<DocumentSummary> documents,
-        int? periodKey, IReadOnlyDictionary<int, DocumentReadScope>? known, CancellationToken ct)
+        int? periodKey, IReadOnlyDictionary<DocumentSlice, DocumentReadScope>? known, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(documents);
 
@@ -504,9 +516,9 @@ public static class DocumentSheetVisibility
             return [.. documents.Where(d => own.ContainsKey(d.Id)).Select(d => For(d, own[d.Id], profile.UserId))];
         }
 
-        // ⛔ B2 (P-1129-ACCESS 3a): межі ділиться на проєкт лише там, де діють рольові гранти (Legacy, ViewAll, власний
-        // документ) — тоді вони однакові для всіх документів проєкту. Документ, де гранти не діють, — власні межі
-        // (ключ — документ), без кешу проєкту: межі чужого документа не дістаються іншому, і навпаки.
+        // ⛔ B2 (P-1129-ACCESS 3a): межі діляться на зріз «проєкт × шаблон» лише там, де діють рольові гранти (Legacy, ViewAll, власний
+        // документ) — тоді вони однакові для всіх документів зрізу. Документ, де гранти не діють, — власні межі
+        // (ключ — документ), без кешу зрізу: межі чужого документа не дістаються іншому, і навпаки.
         var perDocument = documents
             .Where(d => !profile.RoleGrantsApplyIn(d.ProjectId, d.OwnerUserId))
             .Select(d => d.Id)
@@ -520,17 +532,13 @@ public static class DocumentSheetVisibility
         }
 
         var scopes = known is null
-            ? new Dictionary<int, DocumentReadScope>()
-            : new Dictionary<int, DocumentReadScope>(known);
-        var missing = documents
-            .Where(d => !perDocument.Contains(d.Id) && !scopes.ContainsKey(d.ProjectId))
-            .Select(d => (d.ProjectId, d.Id))
-            .ToList();
-        if (missing.Count > 0)
+            ? new Dictionary<DocumentSlice, DocumentReadScope>()
+            : new Dictionary<DocumentSlice, DocumentReadScope>(known);
+        foreach (var document in documents.Where(d => !perDocument.Contains(d.Id)))
         {
-            foreach (var (project, scope) in await ScopesAsync(access, profile, missing, periodKey, ct).ConfigureAwait(false))
+            if (!scopes.ContainsKey(SliceOf(document)))
             {
-                scopes[project] = scope;
+                scopes[SliceOf(document)] = await ScopeAsync(access, profile, document.Id, periodKey, ct).ConfigureAwait(false);
             }
         }
 
@@ -539,7 +547,9 @@ public static class DocumentSheetVisibility
         [
             .. documents
                 .Where(d => !perDocument.Contains(d.Id) || ownScopes.ContainsKey(d.Id))
-                .Select(d => For(d, perDocument.Contains(d.Id) ? ownScopes[d.Id] : scopes[d.ProjectId], profile.UserId)),
+                .Select(d => For(d, perDocument.Contains(d.Id) ? ownScopes[d.Id] : scopes[SliceOf(d)], profile.UserId)),
         ];
     }
+
+    private static DocumentSlice SliceOf(DocumentSummary document) => new(document.ProjectId, document.TemplateId);
 }

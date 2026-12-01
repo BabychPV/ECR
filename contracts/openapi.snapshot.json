@@ -67417,6 +67417,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "description": "Лише цілі Lookup цього документа (колонки й шапка), які читач може обирати: право - `Registry.View` (глобально чи з\nролі на проєкт документа) або грант; без полів опису й лічильників. Невидимий документ - 404.",
+            "in": "query",
+            "name": "documentId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -68549,6 +68558,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Документ, у комірку якого обирається запис: право `Registry.View` береться й з ролі на його проєкт. Набір записів\nне змінює (на відміну від documentId) - діє asOf. Невидимий документ - 404.",
+            "in": "query",
+            "name": "accessDocumentId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -69114,6 +69132,15 @@
             "schema": {
               "format": "int64",
               "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Документ, у якому показується назва запису: право `Registry.View` береться й з ролі на його проєкт - тоді без значень\nполів. Невидимий документ - 404.",
+            "in": "query",
+            "name": "accessDocumentId",
+            "schema": {
+              "format": "int64",
               "type": "integer"
             }
           }

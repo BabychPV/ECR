@@ -114,15 +114,15 @@ public sealed class GetDocumentListSummaryHandler(
             .ConfigureAwait(false);
         var ownedInScope = owned.Where(p => projectId is null || p == projectId).Order().ToList();
 
-        var hidden = new List<(int ProjectId, string SheetCode)>();
-        var narrowed = new List<int>();
-        foreach (var (project, scope) in scopes)
+        var hidden = new List<(DocumentSlice Slice, string SheetCode)>();
+        var narrowed = new List<DocumentSlice>();
+        foreach (var (slice, scope) in scopes)
         {
             var codes = scope.HiddenSheetCodes();
-            hidden.AddRange(codes.Select(c => (project, c)));
-            if (codes.Count > 0 || scope.HiddenTableIds().Count > 0 || scope.HiddenColumnIds().Count > 0)
+            hidden.AddRange(codes.Select(c => (slice, c)));
+            if (DocumentSheetVisibility.IsProjectNarrowed(scope))
             {
-                narrowed.Add(project);
+                narrowed.Add(slice);
             }
         }
 

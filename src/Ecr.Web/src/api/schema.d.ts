@@ -21106,6 +21106,9 @@ export interface paths {
                     /** @description `true` - додатково віддати реєстри шапок опублікованих типів дозволів (код `PRM_` + код типу) як ціль Lookup
                      *     поля шапки й колонки шаблону. Права ті самі; за замовчуванням ці реєстри приховані. */
                     includePermitHeaders?: boolean;
+                    /** @description Лише цілі Lookup цього документа (колонки й шапка), які читач може обирати: право - `Registry.View` (глобально чи з
+                     *     ролі на проєкт документа) або грант; без полів опису й лічильників. Невидимий документ - 404. */
+                    documentId?: number;
                 };
                 header?: never;
                 path?: never;
@@ -21923,6 +21926,9 @@ export interface paths {
                     documentId?: number;
                     /** @description HSE401: код рівня ієрархічного довідника (`level=` із фільтра колонки) - лише записи цього рівня. */
                     level?: string;
+                    /** @description Документ, у комірку якого обирається запис: право `Registry.View` береться й з ролі на його проєкт. Набір записів
+                     *     не змінює (на відміну від documentId) - діє asOf. Невидимий документ - 404. */
+                    accessDocumentId?: number;
                 };
                 header?: never;
                 path: {
@@ -22268,7 +22274,11 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Документ, у якому показується назва запису: право `Registry.View` береться й з ролі на його проєкт - тоді без значень
+                     *     полів. Невидимий документ - 404. */
+                    accessDocumentId?: number;
+                };
                 header?: never;
                 path: {
                     /** @description Код довідника. */

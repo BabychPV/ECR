@@ -285,7 +285,10 @@ public sealed class DocumentStore(
             ReopenedPeriods: reopened,
             WorkflowMode: workflowMode?.ToString(),
             ProjectStatus: document.ProjectStatus?.ToString(),
-            TemplateCode: document.TemplateCode);
+            TemplateCode: document.TemplateCode)
+        {
+            TemplateId = document.TemplateId,
+        };
     }
 
     /// <summary>
@@ -512,7 +515,7 @@ public sealed class DocumentStore(
             }
 
             // resultsStale: той самий предикат, що дає позначку в рядку (`StaleResultsQuery`), - підзапитом ДО `Take`.
-            // ⛔ Проєкти зі звуженням виключаються в обох напрямках (`false` теж): інакше «не застарілі» = решта,
+            // ⛔ Зрізи «проєкт × шаблон» зі звуженням виключаються в обох напрямках (`false` теж): інакше «не застарілі» = решта,
             // тобто те саме знання навиворіт. Без періоду фільтр діє лише за роком (✎ g4: застарілий хоч в одному
             // періоді року); без обох — не діє (обробник відмовляє 422).
             // ✎ D-446: документ-надання, видимий учасникові ЦІЛКОМ, — у фільтрі як звичайний; частково схований — поза ним.
@@ -520,12 +523,16 @@ public sealed class DocumentStore(
             // карту (без другого читання відбитка й без гонки з фоновим оновленням між двома зверненнями).
             if (filter.ResultsStale is { } wantStale && (period.Value is not null || staleYearKeys is not null))
             {
-                var narrowed = filter.NarrowedProjectIds?.ToArray() ?? [];
+                var narrowed = filter.NarrowedSlices?.Select(s => SliceKey(s.ProjectId, s.TemplateId)).ToArray() ?? [];
 
                 // ✎ D-446: так само документи-надання, де учасник не бачить хоч щось: застарілість — по ВСЬОМУ документу,
                 // тож для нього вона не визначена (рядок — `null`), і «не застарілі» без них не стають знанням навиворіт.
                 var narrowedDocuments = filter.Participation?.NarrowedDocumentIds?.ToArray() ?? [];
-                documents = documents.Where(d => !narrowed.Contains(d.ProjectId));
+                if (narrowed.Length > 0)
+                {
+                    documents = documents.Where(d => !narrowed.Contains((long)d.ProjectId * SliceFactor + (d.TemplateId ?? 0)));
+                }
+
                 if (narrowedDocuments.Length > 0)
                 {
                     documents = documents.Where(d => !narrowedDocuments.Contains(d.Id));
@@ -728,7 +735,10 @@ public sealed class DocumentStore(
                 // ✎ B147: режим погодження версії документа за період рядка; без періоду — `null` (рік — у `PeriodStates`).
                 WorkflowMode: period.Value is null
                     ? null
-                    : (d.WorkflowNone ? WorkflowMode.None : WorkflowMode.SubmitApprove).ToString()));
+                    : (d.WorkflowNone ? WorkflowMode.None : WorkflowMode.SubmitApprove).ToString())
+            {
+                TemplateId = d.TemplateId,
+            });
         }
 
         var next = !hasMore
@@ -794,7 +804,7 @@ public sealed class DocumentStore(
     internal static long SliceKey(int projectId, int? templateId) => (long)projectId * SliceFactor + (templateId ?? 0);
 
     /// <summary>Множник ключа зрізу: більший за будь-який <c>cfg.Template.Id</c> (int).</summary>
-    private const long SliceFactor = 4_294_967_296L;
+    internal const long SliceFactor = 4_294_967_296L;
 
     /// <summary>
     /// Версія шаблону кожного проєкту ДЛЯ ПЕРІОДУ (<c>null</c> — без версії). Єдине місце, що дає версію переліку:
@@ -1056,12 +1066,21 @@ public sealed class DocumentStore(
         // 0 — жодного користувача (Id ≥ 1): без читача виняток не діє.
         var reader = filter.ReaderUserId ?? 0;
 
-        var projectWide = HiddenPairKeys.Of<int>(filter.HiddenTableDefIds)
-            .Concat(HiddenPairKeys.Of<int>(filter.HiddenColumnDefIds))
-            .Distinct()
-            .Order()
-            .ToArray();
-        if (projectWide.Length > 0)
+        // ✎ P-1201-VERIFY-LIVE: схована таблиця чи колонка звужує документи СВОГО шаблону, не всього проєкту.
+        if (filter.WideHiddenSlices is { } wideSlices)
+        {
+            var wide = wideSlices.Select(s => SliceKey(s.ProjectId, s.TemplateId)).Order().ToArray();
+            if (wide.Length > 0)
+            {
+                documents = documents.Where(d => d.CreatedByUserId == reader
+                                                 || !wide.Contains((long)d.ProjectId * SliceFactor + (d.TemplateId ?? 0)));
+            }
+        }
+        else if (HiddenPairKeys.Of<int>(filter.HiddenTableDefIds)
+                     .Concat(HiddenPairKeys.Of<int>(filter.HiddenColumnDefIds))
+                     .Distinct()
+                     .Order()
+                     .ToArray() is { Length: > 0 } projectWide)
         {
             documents = documents.Where(d => d.CreatedByUserId == reader || !projectWide.Contains(d.ProjectId));
         }
