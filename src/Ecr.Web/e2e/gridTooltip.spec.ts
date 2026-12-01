@@ -67,6 +67,17 @@ function installStand(texts: { longHeader: string; longValue: string; groupedHea
     })),
   };
 
+  const StandProfile = {
+    userId: 9_001,
+    userName: 'stand',
+    language: 'en',
+    permissions: ['Registry.View'],
+    denies: [],
+    grants: {},
+    mustChangePassword: false,
+    isSimulation: false,
+    simulatedForUserId: null,
+  };
   const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   const original = window.fetch.bind(window);
 
@@ -77,6 +88,8 @@ function installStand(texts: { longHeader: string; longValue: string; groupedHea
     if (/\/documents\/9001\/tables\/9001$/.test(path)) return json(slice);
     if (/\/documents\/9001\/cells$/.test(path) && init?.method === 'PATCH') return json({ appliedCells: 0, rowVersions: {}, validation: [] });
     if (/\/(registries|units|me\/preferences)$/.test(path)) return json([]);
+    // `DocumentGrid` читає профіль (цілі Lookup за правом `Registry.View`); без цього стенд мав би 401 → редірект на /login.
+    if (/\/api\/v1\/me$/.test(path)) return json(StandProfile);
 
     return original(input, init);
   };

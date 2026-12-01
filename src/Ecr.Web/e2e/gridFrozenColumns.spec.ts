@@ -118,6 +118,20 @@ function installWideStand(config: { documentId: number; tableInstanceId: number;
       return json(slice());
     }
     if (/\/(registries|units)$/.test(path)) return json([]);
+    // `DocumentGrid` читає профіль (цілі Lookup за правом `Registry.View`); без цього стенд мав би 401 → редірект на /login.
+    if (/\/api\/v1\/me$/.test(path)) {
+      return json({
+        userId: 9_001,
+        userName: 'stand',
+        language: 'en',
+        permissions: ['Registry.View'],
+        denies: [],
+        grants: {},
+        mustChangePassword: false,
+        isSimulation: false,
+        simulatedForUserId: null,
+      });
+    }
     if (/\/me\/preferences$/.test(path)) return json(readPrefs());
 
     const single = /\/me\/preferences\/([^/]+)$/.exec(path);
