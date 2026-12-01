@@ -229,9 +229,11 @@ public sealed class FormulaManualOverrideHttpFlowTests(SqlServerFixture sql)
             .ConfigureAwait(true);
         Assert.Equal(nameof(EditDenyReason.DocumentSubmitted), ReasonOf(byAuthor));
 
-        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(approverClient, s, s.Rows[1], s.FCode, "42", "погоджувач",
+        // ✎ Нове правило людини (P-1201): поданий місяць закритий для всіх, зокрема погоджувача; D-442 скасовано.
+        var byApprover = await ExpectAsync(app, HttpStatusCode.Forbidden, PatchAsync(approverClient, s, s.Rows[1], s.FCode, "42", "погоджувач",
             await VersionAsync(approverClient, s, s.Rows[1]).ConfigureAwait(true))).ConfigureAwait(true);
-        Assert.Equal((CellChangeOrigins.FormulaOverride, "погоджувач"), await LastChangeAsync(s, s.Rows[1]).ConfigureAwait(true));
+        Assert.Equal(nameof(EditDenyReason.DocumentSubmitted), ReasonOf(byApprover));
+        Assert.Equal(1, await MarksAsync(s).ConfigureAwait(true)); // позначка лишилась одна (r4): правки погоджувача немає
 
         // ── Перенос версії: клон, де формула НЕ дозволяє ручне значення, — сухий прогін звітує втрати ──
         var clone = Json(await ExpectAsync(app, HttpStatusCode.Created, adminClient.PostAsJsonAsync(
@@ -244,10 +246,11 @@ public sealed class FormulaManualOverrideHttpFlowTests(SqlServerFixture sql)
         var dryRun = Json(await ExpectAsync(app, HttpStatusCode.OK, adminClient.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Document.DocumentId}/migrate-version", UriKind.Relative),
             new { targetVersionId = clone, mode = "Safe", dryRun = true })).ConfigureAwait(true));
-        Assert.Equal(2, dryRun.GetProperty("lostFormulaOverrides").GetInt64());
+        // Лишилась одна ручна комірка (r4): правка погоджувача на поданому аркуші відмовлена.
+        Assert.Equal(1, dryRun.GetProperty("lostFormulaOverrides").GetInt64());
         Assert.Contains(
             dryRun.GetProperty("items").EnumerateArray(),
-            i => i.GetProperty("kind").GetString() == "OverrideLost" && i.GetProperty("values").GetInt64() == 2);
+            i => i.GetProperty("kind").GetString() == "OverrideLost" && i.GetProperty("values").GetInt64() == 1);
     }
 
     /// <summary>

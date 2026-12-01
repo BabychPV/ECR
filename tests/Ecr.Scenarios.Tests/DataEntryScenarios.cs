@@ -323,7 +323,8 @@ public sealed class DataEntryScenarios(SqlServerFixture sql)
     {
         using var app = new EcrApiFactory(sql);
         var admin = await Provisioning.AdministratorAsync(
-            app, "S17a", ["Project.Manage", "Document.View", "Document.Create", "Template.Edit", "Template.Publish"]);
+            app, "S17a", ["Project.Manage", "Document.View", "Document.ViewAll", "Document.Create", "Template.Edit", "Template.Publish"]);
+        // ✎ P-1201-LIMITS: у режимі власника архівує лише той, хто бачить документи всіх власників (Document.ViewAll).
 
         var structure = await BuildTemplateStructureAsync(admin.Client, "S17a", "Dynamic", null, app);
         var projectId = await CreateOldProjectAsync(admin.Client, "S17a", structure.VersionId);
