@@ -142,7 +142,11 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
     {
         var s = await ArrangeAsync(methodology: true).ConfigureAwait(true);
 
-        using var app = new EcrApiFactory(sql);
+        using var app = new EcrApiFactory(sql)
+        {
+            ExtraServices = services => services.AddScoped<ICalculationRunner>(sp => new DensityMethodology(
+                sp.GetRequiredService<Ecr.Calculations.CalculationOrchestrator>(), sp.GetRequiredService<EcrDbContext>(), s)),
+        };
         using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
 
         // Methane M10 = 80.756271 → F_Density20 = 0.7302 → споживач 0.7302.
