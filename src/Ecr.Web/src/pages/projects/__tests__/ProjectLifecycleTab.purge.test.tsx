@@ -188,7 +188,7 @@ describe('ProjectLifecycleTab: Delete project with all data (✎ 25.11)', () => 
     async () => {
       const state = respond(Admin, {
         blocker: 'err.ECR-PRD-0409.purgeHasDependants',
-        dependants: [{ documentId: 501, businessKey: 'LAND-2026', projectCode: 'LANDUI2026', reason: 'SourceBinding:HSE400:2026' }],
+        dependants: [{ documentId: 501, businessKey: 'LAND-2026', projectCode: 'LANDUI2026', reason: 'Source:HSE400:2026' }],
       });
       show();
       const dialog = await openDialog();

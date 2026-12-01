@@ -60,8 +60,8 @@ public sealed class ChangedPeriodsDictionary : Dictionary<long, int[]>
 /// ✎ hse400-direct-ref P2 (DESIGN §3): джерело — ШАБЛОН (<see cref="SourceLink"/>: зв'язка B80 до P4 або пряме посилання
 /// <c>DOCVALUE</c>); ціль задачі — шаблон-джерело, рік, місяць і проєкт документа-джерела (споживачі прямого посилання — лише
 /// цього проєкту). Нижче — опис B179 у термінах зв'язки, правила ті самі.
-/// B179 L2 (рішення людини P-0118-33, Q1/Q2): після успішного перерахунку документа, шаблон якого — ДЖЕРЕЛО зв'язки
-/// <c>cfg.DocumentSourceBinding</c> у стані <see cref="DocumentSourceState.Any"/> з бітом <c>RecalculateDependents</c>,
+/// B179 L2 (рішення людини P-0118-33, Q1/Q2): після успішного перерахунку документа, шаблон якого — ДЖЕРЕЛО прямого посилання (✎ P4: зв'язку
+/// <c>cfg.DocumentSourceBinding</c> знято, налаштування — на шаблоні, <c>cfg.Template.Source*</c>) у стані <see cref="DocumentSourceState.Any"/> з бітом <c>RecalculateDependents</c>,
 /// — одна злита задача <see cref="IRegistryImpactRecalculationJob"/> на (зв'язку, рік, місяць); споживачів вона бере з
 /// графа залежностей у момент виконання.
 /// </summary>
