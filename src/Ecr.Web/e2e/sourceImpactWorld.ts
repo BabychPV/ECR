@@ -187,16 +187,16 @@ async function createProject(page: Page, code: string, versionId: number): Promi
 async function createDocument(
   page: Page,
   project: { readonly id: number; readonly code: string },
-  versionId: number,
-  base: string,
+  template: { readonly templateId: number; readonly versionId: number; readonly base: string },
 ): Promise<DocRef> {
   const projectId = project.id;
-  const structure = await ok<{ sheets: { id: number; code: string }[] }>(await page.request.get(`${base}/structure`), 'структура');
+  const structure = await ok<{ sheets: { id: number; code: string }[] }>(await page.request.get(`${template.base}/structure`), 'структура');
   const sheet = structure.sheets[0];
   expect(sheet, 'у шаблоні немає аркуша').toBeDefined();
   const created = await ok<{ documentId: number }>(
     await page.request.post('/api/v1/documents', {
-      data: { projectId, sheetDefIds: [sheet?.id], templateVersionId: versionId },
+      // B74: проєкт із кількома шаблонами — документ називає свій шаблон.
+      data: { projectId, sheetDefIds: [sheet?.id], templateId: template.templateId, templateVersionId: template.versionId },
     }),
     'документ',
   );
@@ -355,7 +355,8 @@ export async function createImpactWorld(page: Page, policy: Policy): Promise<Imp
     const formulaColumn = draft.sheets[0]?.tables[0]?.columns.find((candidate) => candidate.code === 'F')?.id ?? 0;
     await ok(
       await page.request.put(`${base}/tables/${String(table.id)}/formulas/column/${String(formulaColumn)}`, {
-        data: { dialect: 'Template', expression: `DOCVALUE('${sourceCode}', '${StreamTableCode}', '${StreamRowKey}')` },
+        // Чисел у джерелі немає (#N/A блокував би подання споживача) — світ перевіряє вплив і ребро графа, а не значення.
+        data: { dialect: 'Template', expression: `IFERROR(DOCVALUE('${sourceCode}', '${StreamTableCode}', '${StreamRowKey}'), 0)` },
       }),
       'формула споживача',
     );
@@ -368,9 +369,9 @@ export async function createImpactWorld(page: Page, policy: Policy): Promise<Imp
     await page.request.post(`/api/v1/projects/${String(project.id)}/templates`, { data: { templateVersionId: consumer.versionId } }),
     'шаблон споживача в проєкті',
   );
-  const sourceDoc = await createDocument(page, project, source.versionId, source.base);
-  const approvedConsumer = await createDocument(page, project, consumer.versionId, consumer.base);
-  const pendingConsumer = await createDocument(page, project, consumer.versionId, consumer.base);
+  const sourceDoc = await createDocument(page, project, source);
+  const approvedConsumer = await createDocument(page, project, consumer);
+  const pendingConsumer = await createDocument(page, project, consumer);
 
   const calendar = await ok<{ periods: { periodKey: number; state: string }[] }>(
     await page.request.get(`/api/v1/projects/${String(project.id)}/periods`),
