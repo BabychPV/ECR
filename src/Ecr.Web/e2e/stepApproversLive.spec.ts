@@ -128,9 +128,18 @@ test.describe('stepApprovers: «Can approve now» у швидкому перег
       }
       expect(written, 'жодна з перших колонок рядка 0 не прийняла значення (PATCH …/cells)').toBe(true);
 
-      const submitted = await admin.request.post(`/api/v1/documents/${DocumentId}/submit`, {
-        data: { sheetDefId, periodKey: Number(PeriodKey), acknowledgeWarnings: true },
-      });
+      // ⚠ Правка вище ставить власний перерахунок документа; ворота `ownRecalculationPending` свідомо відмовляють
+      // поданню, поки він живий — чекаємо його кінця (як `sheetLogLive.spec.ts`), а не гонимося з воротами.
+      const submitOnce = () =>
+        admin.request.post(`/api/v1/documents/${DocumentId}/submit`, {
+          data: { sheetDefId, periodKey: Number(PeriodKey), acknowledgeWarnings: true },
+        });
+      let submitted = await submitOnce();
+      for (let attempt = 0; attempt < 60 && submitted.status() === 422; attempt += 1) {
+        if (!(await submitted.text()).includes('ownRecalculationPending')) break;
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        submitted = await submitOnce();
+      }
       expect(submitted.status(), `submit: ${await submitted.text()}`).toBe(204);
 
       // ── 2. API: список імен непорожній, серед них погоджувач стенда ─────────────────────────
