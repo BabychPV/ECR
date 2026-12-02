@@ -28,7 +28,7 @@ function documentsResponse() {
   return { items: [], nextCursor: null, totalCount: 0 };
 }
 
-function mockFetch(): void {
+function mockFetch(calendarsHang = false): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -51,6 +51,10 @@ function mockFetch(): void {
         );
       }
 
+      if (url.includes('/api/v1/documents/years')) {
+        return new Response(JSON.stringify({ years: [2026, 2025] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
       if (url.includes('/api/v1/documents')) {
         return new Response(JSON.stringify(documentsResponse()), {
           status: 200,
@@ -60,6 +64,7 @@ function mockFetch(): void {
 
       // ✎ Projects/Documents 08.11: варіанти «Year» — лише роки з календарів проєктів (тут 2025 і 2026).
       if (/\/api\/v1\/projects\/\d+\/periods/.test(url)) {
+        if (calendarsHang) return new Promise<Response>(() => undefined);
         return new Response(
           JSON.stringify({
             periods: [
@@ -149,6 +154,27 @@ describe('DocumentsPage: вибір року справді фільтрує (la
       // Перелік ніколи не просить місяць: periodKey зі старої адреси дає лише рік.
       expect(lists().every((u) => !u.searchParams.has('periodKey'))).toBe(true);
       expect(lists().some((u) => u.searchParams.get('year') === '2026')).toBe(true);
+    },
+    SlowEnvTimeout,
+  );
+
+  // ✎ b27 (documents-years, AC-2): список «Year» повний після ОДНОГО запиту GET /documents/years — календарі проєктів
+  // (пачками по 4) для нього не потрібні: тут вони ніколи не відповідають, а варіанти вже є.
+  it(
+    'варіанти «Year» повні, поки календарі проєктів ще вантажаться (роки — з /documents/years)',
+    async () => {
+      mockFetch(true);
+      show('/');
+
+      const year = await screen.findByLabelText('⟦documents.year⟧', {}, { timeout: SlowEnvTimeout });
+      await waitFor(
+        () => expect([...(year as HTMLSelectElement).options].map((option) => option.value)).toEqual(['2026', '2025']),
+        { timeout: SlowEnvTimeout },
+      );
+
+      const requests = vi.mocked(fetch).mock.calls.map(([requestInput]) => String(requestInput));
+      expect(requests.filter((url) => url.includes('/api/v1/documents/years'))).toHaveLength(1);
+      expect(requests.some((url) => /\/api\/v1\/projects\/\d+\/periods/.test(url))).toBe(true);
     },
     SlowEnvTimeout,
   );

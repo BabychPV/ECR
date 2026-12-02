@@ -55,6 +55,7 @@ function serve(): void {
       if (url.includes('/api/v1/documents/summary')) {
         return json({ draft: 0, submitted: 0, approved: 0, rejected: 0, withIssues: 0, partlySubmitted: 0 });
       }
+      if (url.includes('/api/v1/documents/years')) return json({ years: [] });
       if (url.includes('/api/v1/documents/template-versions')) return json({ items: [], withoutVersionCount: 0 });
       if (url.includes('/api/v1/documents')) return json({ items: [], nextCursor: null, totalCount: 0 });
       if (/\/api\/v1\/projects\/1\/periods/.test(url)) return json(calendar);

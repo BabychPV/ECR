@@ -27,7 +27,8 @@ import '@/features/documents/documentsList.css';
 import { LateEditsMark } from '@/features/documents/LateEditsMark';
 import { SourceChangedMark } from '@/features/documents/SourceChangedMark';
 import { DocumentYearStrip, DocumentYearStripHeader, DocumentYearStripLegend } from '@/features/documents/DocumentYearStrip';
-import { calendarYears, yearsWithProjects } from '@/features/projects/projectYear';
+import { calendarYears } from '@/features/projects/projectYear';
+import { listDocumentYears, withSelectedYear } from '@/features/documents/documentYears';
 import { mergePages, nextCursorOf } from '@/features/common/infiniteList/mergePages';
 import type { PeriodCalendarDto } from '@/api/types';
 import { useCalendarsOf } from '@/features/projects/projectCalendars';
@@ -250,6 +251,7 @@ export function DocumentsPage(): JSX.Element {
    * (неподаний місяць бере стан періоду: відкритий, заблокований, ще не відкритий) —
    * для всіх проєктів одним запитом-обгорткою (`useCalendarsOf`, пачки по 4 — N4-08; бюджет маршруту D-132).
    */
+  const yearsQuery = useQuery({ queryKey: ['documents', 'years'], queryFn: listDocumentYears, staleTime: 60_000 });
   const calendars = useCalendarsOf((projects.data?.items ?? []).map((project) => project.id));
   const calendarOf = (projectId: number): PeriodCalendarDto | undefined =>
     calendars[(projects.data?.items ?? []).findIndex((project) => project.id === projectId)];
@@ -261,15 +263,10 @@ export function DocumentsPage(): JSX.Element {
       ? undefined
       : new Set((calendar.periods ?? []).filter((period) => period.state !== 'Scheduled').map((period) => period.periodKey));
   };
-  const yearOptions = yearsWithProjects(
-    calendars,
-    year,
-  );
+  // ✎ b27: роки — одним запитом (`GET /documents/years`), а не з календарів проєктів, що вантажаться пачками.
+  const yearOptions = withSelectedYear(yearsQuery.data, year);
   // Найновіший рік із проєктами — ціль кнопки порожнього стану («Show 2026»).
-  const latestYear = yearsWithProjects(
-    calendars,
-    null,
-  )[0];
+  const latestYear = yearsQuery.data?.[0];
   const projectsOfYear = (projects.data?.items ?? []).filter((project) =>
     calendarYears(calendarOf(project.id)).includes(year),
   );

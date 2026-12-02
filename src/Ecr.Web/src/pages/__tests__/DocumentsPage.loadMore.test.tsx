@@ -43,6 +43,7 @@ function mockFetch(mode: ListMode = 'plain'): void {
         return json({ denies: [], grants: {}, isSimulation: false, language: 'en', mustChangePassword: false, permissions: [], simulatedForUserId: null, userId: 1, userName: 'tester' });
       }
       if (url.includes('/api/v1/documents/summary')) return json({ draft: 2, submitted: 0, approved: 0, rejected: 0, withIssues: 0 });
+      if (url.includes('/api/v1/documents/years')) return json({ years: [] });
       if (url.includes('/api/v1/documents/template-versions')) return json({ versions: [] });
       if (url.includes('/api/v1/documents?')) {
         if (url.includes('cursor=c2')) {

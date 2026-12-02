@@ -63,6 +63,7 @@ function mockFetch(answer: (params: URLSearchParams) => typeof Items = () => Ite
         return json({ denies: [], grants: {}, isSimulation: false, language: 'en', mustChangePassword: false, permissions: [], simulatedForUserId: null, userId: 1, userName: 'tester' });
       }
       if (url.includes('/api/v1/documents/summary')) return json({ draft: 4, submitted: 0, approved: 0, rejected: 0, withIssues: 0 });
+      if (url.includes('/api/v1/documents/years')) return json({ years: [] });
       if (url.includes('/api/v1/documents/template-versions')) {
         optionRequests.push(url);
         return optionsAnswer === null ? new Response('{}', { status: 500 }) : json(optionsAnswer);

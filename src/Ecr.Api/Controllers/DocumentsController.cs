@@ -21,6 +21,7 @@ namespace Ecr.Api.Controllers;
 public sealed class DocumentsController(
     ListDocumentsHandler listDocuments,
     GetDocumentListSummaryHandler listSummary,
+    ListDocumentYearsHandler listYears,
     GetDocumentHandler getDocument,
     CreateDocumentHandler create,
     ValidateDocumentHandler validate,
@@ -150,6 +151,19 @@ public sealed class DocumentsController(
     public async Task<IActionResult> TemplateVersions(
         [FromQuery] int? projectId, [FromQuery] int? periodKey, CancellationToken ct)
         => Ok(await listDocuments.HandleTemplateVersionsAsync(projectId, periodKey, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ b27: роки, у яких видимі читачеві проєкти мають періоди, — варіанти фільтра «Year» переліку. Право
+    /// <c>Document.View</c>.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Межа — та сама, що в переліку (проєкти з грантом читання і правом <c>Document.View</c>): рік лише невидимих
+    /// проєктів не називається. Один запит замість календаря кожного проєкту.
+    /// </remarks>
+    [HttpGet("years")]
+    [ProducesResponseType<DocumentYearsResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Years(CancellationToken ct)
+        => Ok(await listYears.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>Зведення переліку за період (<c>BE-09</c>). Право <c>Document.View</c>.</summary>
     /// <remarks>
