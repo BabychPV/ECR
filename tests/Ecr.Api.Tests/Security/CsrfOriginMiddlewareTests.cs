@@ -64,6 +64,32 @@ public sealed class CsrfOriginMiddlewareTests
         Assert.False(nextCalled.Value);
     }
 
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "PT2-5")]
+    [InlineData("none")]
+    [InlineData("NONE")]
+    public async Task Sec_Fetch_Site_none_з_чужим_Origin_відхилено(string site)
+    {
+        // `none` — дія користувача без сайту-джерела: Origin такий запит не несе. З чужим Origin це суперечність.
+        // ⛔ Мутаційний доказ (лише локально): повернути `none` до безумовно дозволених — тест червоніє.
+        var (context, nextCalled) = Request("POST", origin: "https://evil.example", site: site);
+
+        await Assert.ThrowsAsync<AccessDeniedException>(() => Invoke(context, nextCalled)).ConfigureAwait(true);
+        Assert.False(nextCalled.Value);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "PT2-5")]
+    public async Task Sec_Fetch_Site_none_зі_своїм_Origin_проходить()
+    {
+        var (context, nextCalled) = Request("POST", origin: $"https://{Host}", site: "none");
+
+        await Invoke(context, nextCalled).ConfigureAwait(true);
+        Assert.True(nextCalled.Value);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "L1-04")]
