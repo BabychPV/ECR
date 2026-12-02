@@ -144,9 +144,30 @@ public sealed class ProjectPurgeStore(
     {
         ArgumentNullException.ThrowIfNull(documentIds);
 
+        return await GuardConcurrentChangeAsync(projectId, () => PurgeCoreAsync(projectId, documentIds, ct)).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<ProjectPurgeResult> PurgeDocumentsAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        return await GuardConcurrentChangeAsync(projectId, () => PurgeDocumentsCoreAsync(documentIds, ct)).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task PurgeProjectRowsAsync(int projectId, CancellationToken ct)
+        => await GuardConcurrentChangeAsync(projectId, async () =>
+        {
+            await PurgeProjectRowsCoreAsync(projectId, ct).ConfigureAwait(false);
+            return 0;
+        }).ConfigureAwait(false);
+
+    private static async Task<T> GuardConcurrentChangeAsync<T>(int projectId, Func<Task<T>> action)
+    {
         try
         {
-            return await PurgeCoreAsync(projectId, documentIds, ct).ConfigureAwait(false);
+            return await action().ConfigureAwait(false);
         }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 547)
         {
@@ -164,6 +185,13 @@ public sealed class ProjectPurgeStore(
     }
 
     private async Task<ProjectPurgeResult> PurgeCoreAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct)
+    {
+        var result = await PurgeDocumentsCoreAsync(documentIds, ct).ConfigureAwait(false);
+        await PurgeProjectRowsCoreAsync(projectId, ct).ConfigureAwait(false);
+        return result;
+    }
+
+    private async Task<ProjectPurgeResult> PurgeDocumentsCoreAsync(IReadOnlyList<long> documentIds, CancellationToken ct)
     {
         // ✎ R3 C2-d: задачі документів проєкту — та сама семантика, що «Скасувати» в черзі (DbJobQueue.RequestCancelAsync):
         // у черзі — Cancelled одразу, виконувана — позначка CancelRequestedAt (робітник зупиниться на найближчій перевірці).
@@ -202,6 +230,11 @@ public sealed class ProjectPurgeStore(
             cells += await documents.DeleteAsync(documentId, ct).ConfigureAwait(false);
         }
 
+        return new ProjectPurgeResult(cells, cancelledJobs);
+    }
+
+    private async Task PurgeProjectRowsCoreAsync(int projectId, CancellationToken ct)
+    {
         // Прогони рівня проєкту (DocumentId = NULL): кроки, входи, результати й проблеми — FK на прогін.
         var runs = await db.CalculationRuns.AsNoTracking()
             .Where(r => r.ProjectId == projectId)
@@ -238,7 +271,6 @@ public sealed class ProjectPurgeStore(
             """, ct).ConfigureAwait(false);
 
         await projects.DeleteAsync(projectId, ct).ConfigureAwait(false);
-        return new ProjectPurgeResult(cells, cancelledJobs);
     }
 
     private Task<long> CellCountAsync(long documentId, CancellationToken ct)

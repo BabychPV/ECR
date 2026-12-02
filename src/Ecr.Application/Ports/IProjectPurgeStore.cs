@@ -37,6 +37,25 @@ public interface IProjectPurgeStore
     /// (FK 547), — транзакція відкочується, нічого не видалено.
     /// </exception>
     public Task<ProjectPurgeResult> PurgeAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ b29 (project-delete-large): лише документи порції — перша половина <see cref="PurgeAsync"/> (задачі, історія
+    /// погодження, <see cref="IDocumentDeletionStore.DeleteAsync"/>), БЕЗ прогонів проєкту й рядка проєкту. Кличеться у
+    /// СВОЇЙ транзакції порції: проєкт із ~200 Land-документами не тримає блокувань усіх документів одночасно.
+    /// </summary>
+    /// <param name="projectId">Проєкт (для відмови 409 <c>purgeConcurrentChange</c>).</param>
+    /// <param name="documentIds">Документи порції.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Скільки комірок видалено і скільки задач скасовано — у слід порції.</returns>
+    public Task<ProjectPurgeResult> PurgeDocumentsAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ b29: друга половина <see cref="PurgeAsync"/> — прогони рівня проєкту, похідні рядки й сам проєкт; документів у
+    /// проєкті вже немає (інакше FK 547 → 409 <c>purgeConcurrentChange</c>, як у <see cref="PurgeAsync"/>).
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task PurgeProjectRowsAsync(int projectId, CancellationToken ct);
 }
 
 /// <summary>Підсумок видалення.</summary>

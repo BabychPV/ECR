@@ -117,6 +117,112 @@ public sealed class PurgeProjectTests
             Arg.Any<CancellationToken>());
     }
 
+    private static ProjectPurgeFacts FactsOf(params ProjectPurgeDocument[] documents)
+        => new(
+            Code, ProjectStatus.Active, false, 2, documents,
+            new ProjectPurgeCounts(documents.Sum(d => d.Cells), 0, 0, 0, 0, 0, 0, 1),
+            [202601], [], [], [], [], []);
+
+    private static ProjectPurgeDocument Big(long id) => new(id, $"LAND-{id}", "LAND", PurgeProjectHandler.PortionCellBudget);
+
+    private int Transactions => _uow.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IUnitOfWork.ExecuteInTransactionAsync));
+
+    /// <remarks>
+    /// b29 (project-delete-large, ~200 Land-документів): проєкт, що не вміщається в одну порцію, не видаляється однією
+    /// транзакцією з усіма блокуваннями. Мутація: прибрати гілку <c>Portions(...).Count &gt; 1</c> — <c>PurgeAsync</c> викликається
+    /// один раз, транзакцій одна: тест червоніє.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public async Task Великий_проєкт_видаляється_порціями_кожна_у_своїй_транзакції()
+    {
+        _purge.ReadFactsAsync(ProjectId, Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(FactsOf(Big(101), Big(102), Big(103)), FactsOf());
+        _purge.PurgeDocumentsAsync(ProjectId, Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>())
+            .Returns(new ProjectPurgeResult(PurgeProjectHandler.PortionCellBudget, 1));
+
+        await Handler().HandleAsync(ProjectId, Request(), CancellationToken.None);
+
+        // Перевірка + 3 порції + фінальна: п'ять транзакцій, а не одна на весь проєкт.
+        Assert.Equal(5, Transactions);
+        await _purge.DidNotReceive().PurgeAsync(Arg.Any<int>(), Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>());
+        foreach (var id in new long[] { 101, 102, 103 })
+        {
+            await _purge.Received(1).PurgeDocumentsAsync(
+                ProjectId, Arg.Is<IReadOnlyList<long>>(ids => ids.SequenceEqual(new[] { id })), Arg.Any<CancellationToken>());
+            await _gate.Received(1).EnterStructureAsync(id, true, Arg.Any<CancellationToken>());
+        }
+
+        await _purge.Received(1).PurgeProjectRowsAsync(ProjectId, Arg.Any<CancellationToken>());
+        await _audit.Received(3).WriteSecurityEventAsync(
+            Arg.Is<SecurityEventRecord>(e => e.EventType == PurgeProjectHandler.PortionEventType), Arg.Any<CancellationToken>());
+        await _audit.Received(1).WriteSecurityEventAsync(
+            Arg.Is<SecurityEventRecord>(e => e.EventType == PurgeProjectHandler.DeletedEventType
+                && e.DetailsJson!.Contains("\"cells\":" + 3 * PurgeProjectHandler.PortionCellBudget)
+                && e.DetailsJson.Contains("\"cancelledJobs\":3")),
+            Arg.Any<CancellationToken>());
+        await _audit.Received(1).WriteStructureChangeAsync(
+            Arg.Is<StructureChangeRecord>(r => r.EntityId == ProjectId && r.Operation == "Delete"), Arg.Any<CancellationToken>());
+    }
+
+    /// <remarks>
+    /// b29: збій у другій порції — перша лишається видаленою (її транзакція зафіксована, запис журналу є), проєкт не
+    /// видалено; повторний запуск читає факти заново (там лише залишок) і ПРОДОВЖУЄ: ті самі документи вдруге не чіпає.
+    /// Мутація: у <c>PurgePortionedAsync</c> брати документи з першого читання фактів при повторі — перший документ видаляється двічі.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public async Task Збій_у_другій_порції_лишає_першу_видаленою_а_повторний_запуск_продовжує()
+    {
+        _purge.ReadFactsAsync(ProjectId, Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(FactsOf(Big(101), Big(102), Big(103)), FactsOf(Big(102), Big(103)), FactsOf());
+        _purge.PurgeDocumentsAsync(ProjectId, Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>())
+            .Returns(
+                _ => new ProjectPurgeResult(1, 0),
+                _ => throw new InvalidOperationException("збій у другій порції"),
+                _ => new ProjectPurgeResult(1, 0),
+                _ => new ProjectPurgeResult(1, 0));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Handler().HandleAsync(ProjectId, Request(), CancellationToken.None));
+
+        await _purge.DidNotReceive().PurgeProjectRowsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await _audit.DidNotReceive().WriteStructureChangeAsync(Arg.Any<StructureChangeRecord>(), Arg.Any<CancellationToken>());
+        await _audit.Received(1).WriteSecurityEventAsync(
+            Arg.Is<SecurityEventRecord>(e => e.EventType == PurgeProjectHandler.PortionEventType), Arg.Any<CancellationToken>());
+
+        await Handler().HandleAsync(ProjectId, Request(), CancellationToken.None);
+
+        // Документ 101 видалено першим запуском і другим не чіпано; 102 (збій) і 103 — продовження.
+        await _purge.Received(1).PurgeDocumentsAsync(
+            ProjectId, Arg.Is<IReadOnlyList<long>>(ids => ids.SequenceEqual(new long[] { 101 })), Arg.Any<CancellationToken>());
+        await _purge.Received(2).PurgeDocumentsAsync(
+            ProjectId, Arg.Is<IReadOnlyList<long>>(ids => ids.SequenceEqual(new long[] { 102 })), Arg.Any<CancellationToken>());
+        await _purge.Received(1).PurgeDocumentsAsync(
+            ProjectId, Arg.Is<IReadOnlyList<long>>(ids => ids.SequenceEqual(new long[] { 103 })), Arg.Any<CancellationToken>());
+        await _purge.Received(1).PurgeProjectRowsAsync(ProjectId, Arg.Any<CancellationToken>());
+    }
+
+    /// <remarks>b29: порції за бюджетом комірок; малий проєкт — одна порція (однією транзакцією, як і раніше).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public void Порції_за_бюджетом_комірок_а_малий_проєкт_одна_порція()
+    {
+        var docs = Enumerable.Range(1, 200).Select(i => new ProjectPurgeDocument(i, $"L{i}", "LAND", 1_368)).ToList();
+
+        var portions = PurgeProjectHandler.Portions(docs);
+
+        // 200 документів по 1 368 комірок: бюджет (100 тис.) вмістив би по 73, але порція не більша за PortionMaxDocuments (25).
+        Assert.Equal(8, portions.Count);
+        Assert.All(portions, p => Assert.InRange(p.Count, 1, PurgeProjectHandler.PortionMaxDocuments));
+        Assert.Equal(200, portions.Sum(p => p.Count));
+        Assert.All(portions, p => Assert.InRange(p.Sum(d => d.Cells), 1, PurgeProjectHandler.PortionCellBudget));
+        Assert.Single(PurgeProjectHandler.Portions(
+            [new ProjectPurgeDocument(1, "A", "T", 40), new ProjectPurgeDocument(2, "B", "T", 2)]));
+        Assert.Empty(PurgeProjectHandler.Portions([]));
+        Assert.Equal(2, PurgeProjectHandler.Portions([Big(1), Big(2)]).Count);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     public async Task Без_права_DeleteWithData_відмова_403_навіть_з_Project_Manage_і_грантом()

@@ -176,6 +176,8 @@ public sealed class PurgeProjectHandler(
                 });
         }
 
+        // ✎ b29 (project-delete-large): проєкт, що не вміщається в одну порцію, видаляється ПОРЦІЯМИ — див. PurgePortionedAsync.
+        ProjectPurgeFacts? portioned = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             var facts = await purge.ReadFactsAsync(projectId, lockForDelete: true, innerCt).ConfigureAwait(false)
@@ -197,6 +199,13 @@ public sealed class PurgeProjectHandler(
             Refuse(
                 projectId, facts, await VisibleAsync(profile, facts.Dependants, innerCt).ConfigureAwait(false),
                 await VisibleAsync(profile, facts.EventMaps, innerCt).ConfigureAwait(false));
+
+            if (Portions(facts.Documents).Count > 1)
+            {
+                // Перевірки пройдено; ця транзакція нічого не видаляла — порції ідуть кожна у СВОЇЙ транзакції.
+                portioned = facts;
+                return;
+            }
 
             // ⛔ Структура кожного документа — ВИНЯТКОВО, як у видаленні документа (X8-05): запис, що вже в транзакції,
             // або завершується до видалення (і зникає разом із рештою), або чекає й бачить 404.
@@ -245,6 +254,184 @@ public sealed class PurgeProjectHandler(
                     ChangeClass: ChangeClass.Guarded,
                     Operation: DeleteProjectHandler.AuditOperation,
                     OldJson: JsonSerializer.Serialize(new { code = facts.Code, status = facts.Status.ToString(), documents = documentIds.Count }),
+                    NewJson: null,
+                    ChangeReason: reason,
+                    ChangedByUserId: userId,
+                    CorrelationId: currentUser.CorrelationId),
+                innerCt).ConfigureAwait(false);
+
+            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+
+        if (portioned is not null)
+        {
+            await PurgePortionedAsync(projectId, reason, userId, portioned, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Бюджет комірок однієї порції. Виміряно (<c>ProjectPurgeLargeTests</c>, 02.12, машина під навантаженням): 200 документів,
+    /// 273 600 комірок — однією транзакцією 22,0 с (≈80 мс на 1000 комірок, 110 мс на документ), і ВСІ 200 документів під
+    /// виключним блокуванням структури до кінця; порціями — 8 порцій по ≤ 34 200 комірок, найдовша транзакція 3,3 с.
+    /// Час пропорційний комірках, тож 100 тис. комірок ≈ 8 с блокування однієї порції. Live-копія документа Land (8,2 с на одному
+    /// документі, AC-4 project-delete) показує, що на живих обсягах однією транзакцією було б значно довше за 30 с.
+    /// </summary>
+    public const long PortionCellBudget = 100_000;
+
+    /// <summary>Найбільше документів в одній порції (порожні документи не мають вартості в комірках).</summary>
+    public const int PortionMaxDocuments = 25;
+
+    /// <summary>Подія журналу безпеки — порція документів, видалена в окремій транзакції.</summary>
+    public const string PortionEventType = "ProjectDocumentsDeletedWithData";
+
+    /// <summary>
+    /// Розбиває документи на порції за бюджетом комірок: документ більший за бюджет — порція з одного документа; кожна
+    /// порція не більша за <see cref="PortionMaxDocuments"/>. Один документ не ділиться (це одиниця блокування).
+    /// </summary>
+    /// <param name="documents">Документи проєкту.</param>
+    /// <returns>Порції в порядку ідентифікаторів; порожній проєкт — одна порожня порція не створюється.</returns>
+    public static IReadOnlyList<IReadOnlyList<ProjectPurgeDocument>> Portions(IReadOnlyList<ProjectPurgeDocument> documents)
+    {
+        ArgumentNullException.ThrowIfNull(documents);
+
+        var result = new List<IReadOnlyList<ProjectPurgeDocument>>();
+        var current = new List<ProjectPurgeDocument>();
+        long cells = 0;
+        foreach (var document in documents.OrderBy(d => d.DocumentId))
+        {
+            if (current.Count > 0 && (cells + document.Cells > PortionCellBudget || current.Count >= PortionMaxDocuments))
+            {
+                result.Add(current);
+                current = [];
+                cells = 0;
+            }
+
+            current.Add(document);
+            cells += document.Cells;
+        }
+
+        if (current.Count > 0)
+        {
+            result.Add(current);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// ✎ b29: видалення великого проєкту порціями. Кожна порція — своя транзакція (структура документів порції виключно,
+    /// видалення, запис журналу безпеки <see cref="PortionEventType"/>); останньою — транзакція з прогонами проєкту, рядком
+    /// проєкту й підсумковим записом.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Це змінює гарантію «усе або нічого» для ВЕЛИКОГО проєкту (мале видаляється як і раніше однією транзакцією): збій
+    /// посередині лишає проєкт без вже видалених документів, кожне видалення має свій запис журналу, а повторний запуск
+    /// (код і причина вводяться знову) читає факти заново й ПРОДОВЖУЄ з документів, що лишились. Блокування документів
+    /// тримається на порцію, а не на весь проєкт.
+    /// </remarks>
+    private async Task PurgePortionedAsync(
+        int projectId, string reason, int userId, ProjectPurgeFacts first, CancellationToken ct)
+    {
+        var portions = Portions(first.Documents);
+        long cells = 0;
+        var cancelledJobs = 0;
+        var index = 0;
+        foreach (var portion in portions)
+        {
+            index++;
+            var number = index;
+            await uow.ExecuteInTransactionAsync(async innerCt =>
+            {
+                foreach (var document in portion.OrderBy(d => d.DocumentId))
+                {
+                    await structureGate.EnterStructureAsync(document.DocumentId, exclusive: true, innerCt).ConfigureAwait(false);
+                }
+
+                var result = await purge
+                    .PurgeDocumentsAsync(projectId, [.. portion.Select(d => d.DocumentId).Order()], innerCt)
+                    .ConfigureAwait(false);
+                cells += result.Cells;
+                cancelledJobs += result.CancelledJobs;
+
+                await audit.WriteSecurityEventAsync(
+                    new SecurityEventRecord(
+                        clock.UtcNow,
+                        PortionEventType,
+                        TargetUserId: null,
+                        TargetRoleId: null,
+                        JsonSerializer.Serialize(new
+                        {
+                            projectId,
+                            code = first.Code,
+                            reason,
+                            portion = number,
+                            portions = portions.Count,
+                            cells = result.Cells,
+                            cancelledJobs = result.CancelledJobs,
+                            documents = portion.Select(d => new { d.DocumentId, d.BusinessKey, d.TemplateCode, d.Cells }),
+                        }),
+                        userId,
+                        currentUser.CorrelationId),
+                    innerCt).ConfigureAwait(false);
+
+                await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
+        }
+
+        await uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            var facts = await purge.ReadFactsAsync(projectId, lockForDelete: true, innerCt).ConfigureAwait(false)
+                        ?? throw ProjectVisibility.NotFound(projectId);
+
+            // Документ, що з'явився між порціями, — зміна під час видалення (409); повторний запуск видалить і його.
+            if (facts.Documents.Count > 0)
+            {
+                throw new ConcurrencyConflictException(
+                    "ECR-PRD-0409",
+                    $"Проєкт {projectId} змінився під час видалення: з'явились документи ({facts.Documents.Count}). Повторіть — видалення продовжиться.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = ConcurrentChangeKey,
+                        ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                    });
+            }
+
+            await purge.PurgeProjectRowsAsync(projectId, innerCt).ConfigureAwait(false);
+
+            await audit.WriteSecurityEventAsync(
+                new SecurityEventRecord(
+                    clock.UtcNow,
+                    DeletedEventType,
+                    TargetUserId: null,
+                    TargetRoleId: null,
+                    JsonSerializer.Serialize(new
+                    {
+                        projectId,
+                        code = first.Code,
+                        status = first.Status.ToString(),
+                        reason,
+                        cells,
+                        counts = first.Counts,
+                        months = first.DataMonths,
+                        approvedMonthsDeletedWithoutReopen = first.ApprovedMonths,
+                        cancelledJobs,
+                        warnings = first.Warnings,
+                        portions = portions.Count,
+                        documents = first.Documents.Select(d => new { d.DocumentId, d.BusinessKey, d.TemplateCode, d.Cells }),
+                    }),
+                    userId,
+                    currentUser.CorrelationId),
+                innerCt).ConfigureAwait(false);
+
+            await audit.WriteStructureChangeAsync(
+                new StructureChangeRecord(
+                    clock.UtcNow,
+                    TemplateVersionId: facts.TemplateVersionId,
+                    EntityType: DeleteProjectHandler.AuditEntityType,
+                    EntityId: projectId,
+                    ChangeClass: ChangeClass.Guarded,
+                    Operation: DeleteProjectHandler.AuditOperation,
+                    OldJson: JsonSerializer.Serialize(new { code = first.Code, status = first.Status.ToString(), documents = first.Documents.Count }),
                     NewJson: null,
                     ChangeReason: reason,
                     ChangedByUserId: userId,
