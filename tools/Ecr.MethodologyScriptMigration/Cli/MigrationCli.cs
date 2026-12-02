@@ -64,6 +64,7 @@ public static class MigrationCli
           Ecr.MethodologyScriptMigration switch  --connection <рядок> --in <eligible.json> --engine Script|Formulas --reason <текст> --as-user <id>
           Ecr.MethodologyScriptMigration finalize --connection <рядок копії> --in <finalize-request.json> --as-user <id> [--out <f>]
           Ecr.MethodologyScriptMigration script-version --connection <рядок копії> --from <versionId> --text <ecrs> --golden <proposal.json> --reason <текст> --as-user <id> [--out <f>]
+          Ecr.MethodologyScriptMigration applicability --in <чинна.ecrs> --out <нова.ecrs> [--report <звіт.md>]   (b29: when (…) за категоріями; без бази)
 
         convert — для кожної версії рівня Configuration з рушієм Formulas пише <Код>/<Версія>.ecrs і convert-report.json.
         shadow  — записує тексти як тіньові (SetScript) у базу; лише в базу з "copy|test|upg|dev|stand" в імені
@@ -136,6 +137,19 @@ public static class MigrationCli
             catch (Exception ex) when (ex is SqlException or InvalidOperationException or Domain.Abstractions.DomainException)
             {
                 await error.WriteLineAsync($"Помилка середовища: {ex.Message}").ConfigureAwait(false);
+                return UsageOrEnvironment;
+            }
+        }
+
+        if (command == "applicability")
+        {
+            try
+            {
+                return await ApplicabilityCommand.RunAsync(args, output, error, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException)
+            {
+                await error.WriteLineAsync($"Помилка: {ex.Message}").ConfigureAwait(false);
                 return UsageOrEnvironment;
             }
         }

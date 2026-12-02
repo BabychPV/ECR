@@ -116,7 +116,11 @@ public abstract record StatementSyntax(ScriptSpan Span) : ItemSyntax(Span);
 public sealed record VarSyntax(bool IsVisible, string Name, ScriptSpan NameSpan, UnitRef? Unit, Expr Init, ScriptSpan Span) : StatementSyntax(Span);
 
 /// <summary><c>output</c>.</summary>
-public sealed record OutputSyntax(string Code, ScriptSpan CodeSpan, string? PerVar, ScriptSpan PerSpan, UnitRef Unit, Expr Init, ScriptSpan Span) : StatementSyntax(Span);
+/// <remarks>
+/// ✎ b29 na-not-applicable (варіант 2): <c>Applies</c> — речення застосовності <c>when (умова)</c> між одиницею і <c>=</c>;
+/// <c>null</c> — вихід застосовний завжди.
+/// </remarks>
+public sealed record OutputSyntax(string Code, ScriptSpan CodeSpan, string? PerVar, ScriptSpan PerSpan, UnitRef Unit, Expr Init, ScriptSpan Span, Expr? Applies = null) : StatementSyntax(Span);
 
 /// <summary><c>reject when</c>.</summary>
 public sealed record RejectSyntax(Expr Cond, ScriptSpan Span) : StatementSyntax(Span);
