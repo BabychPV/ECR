@@ -556,6 +556,12 @@ public sealed record RowMatchOutcome(
     /// stored per row in <c>calc.CalculationRowStatus</c>. Never <c>null</c>.
     /// </summary>
     public IReadOnlyCollection<string> ExcludedEmpty { get; init; } = [];
+
+    /// <summary>
+    /// ✎ integ-water-v3: rows the script excluded explicitly by identity (a <c>where</c> conjunct on <c>row.key</c> only, e.g.
+    /// <c>row.key != "S3_9"</c>) — excluded by design: neither NoMatchingRule nor inactive. Not in <see cref="Excluded"/>.
+    /// </summary>
+    public IReadOnlyCollection<string> ExcludedByKey { get; init; } = [];
 }
 
 /// <summary>Рядок і правило, яке його закрило.</summary>

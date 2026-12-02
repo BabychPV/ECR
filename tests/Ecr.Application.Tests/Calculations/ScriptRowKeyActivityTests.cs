@@ -101,6 +101,39 @@ public sealed class ScriptRowKeyActivityTests
 
         Assert.Equal(RowExclusionOutcome.NotMatched, ScriptRowActivity.Classify(clauses, Status(null), NoEntry, "S3_9"));
     }
+
+    /// <summary>
+    /// ✎ integ-water-v3 (AC-1): виключення за ключем — лише кон'юнкт `where`, що згадує тільки <c>row.key</c> і хибний для рядка.
+    /// Мутація: у <c>ScriptRowActivity.ExcludedByKey</c> повернути <c>false</c> — червоніє перша перевірка.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public void Виключення_за_ключем_лише_для_кон_юнкта_на_ключ()
+    {
+        var water = Clauses(Water);
+        Assert.True(ScriptRowActivity.ExcludedByKey(water, Status(null), NoEntry, "S3_9"));
+        Assert.True(ScriptRowActivity.ExcludedByKey(water, Status("NOTRUNNING"), NoEntry, "S3_9"));
+        Assert.False(ScriptRowActivity.ExcludedByKey(water, Status("RUNNING"), NoEntry, "T1"));
+
+        var anded = Clauses("""
+            rows from T7b_00 where row.key != "S3_9" && row.Land_Status == "RUNNING";
+            output O : t = 1;
+            """);
+        Assert.True(ScriptRowActivity.ExcludedByKey(anded, Status("RUNNING"), NoEntry, "S3_9"));
+        Assert.False(ScriptRowActivity.ExcludedByKey(anded, Status("NOTRUNNING"), NoEntry, "T1"));
+
+        var mixed = Clauses("""
+            rows from T7b_00 where row.key != "S3_9" || row.Land_Status == "RUNNING";
+            output O : t = 1;
+            """);
+        Assert.False(ScriptRowActivity.ExcludedByKey(mixed, Status(null), NoEntry, "S3_9"));
+
+        var columnOnly = Clauses("""
+            rows from T7b_00 where row.Land_Status == "RUNNING";
+            output O : t = 1;
+            """);
+        Assert.False(ScriptRowActivity.ExcludedByKey(columnOnly, Status(null), NoEntry, "S3_9"));
+    }
 }
 
 

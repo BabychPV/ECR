@@ -98,6 +98,58 @@ public static class ScriptRowActivity
             : RowExclusionOutcome.ExcludedInactive;
     }
 
+    /// <summary>
+    /// ✎ integ-water-v3: чи рядок, якого скрипт не вибрав (<see cref="RowExclusionOutcome.NotMatched"/>), виключено ЯВНО за
+    /// ідентичністю — «за задумом», а не «немає правила».
+    /// </summary>
+    /// <remarks>
+    /// Так, якщо в бодай одному реченні, де рядок активний, <c>where</c> має кон'юнкт верхнього рівня (через <c>&amp;&amp;</c>), що
+    /// згадує ЛИШЕ <c>row.key</c> і для рядка хибний (напр. <c>where row.key != "S3_9"</c>). Умова, що змішує ключ з колонками
+    /// (<c>row.key != "X" || row.Fuel == …</c>), або лише колонки — не виключення за ключем: рядок і далі «немає правила».
+    /// </remarks>
+    /// <param name="clauses">Речення таблиці (<c>ClausesFor</c>).</param>
+    /// <param name="columnText">Текст колонки рядка за кодом; <c>null</c> — порожньо.</param>
+    /// <param name="entryIdText">Текст Id запису за (довідник, код); <c>null</c> — запису немає.</param>
+    /// <param name="rowKey">Ключ рядка (<c>row.key</c>).</param>
+    public static bool ExcludedByKey(
+        IReadOnlyList<RowsClause> clauses,
+        Func<string, string?> columnText,
+        Func<string, string, string?> entryIdText,
+        string? rowKey)
+    {
+        ArgumentNullException.ThrowIfNull(clauses);
+        ArgumentNullException.ThrowIfNull(columnText);
+        ArgumentNullException.ThrowIfNull(entryIdText);
+
+        var cellText = columnText;
+        string? Text(string column) => MatchColumns.IsSpecial(column) ? rowKey : cellText(column);
+
+        foreach (var clause in clauses)
+        {
+            if (clause.Where is null
+                || (clause.Active is { } active && !MatchEvaluator.Evaluate(active, Text, entryIdText)))
+            {
+                continue;
+            }
+
+            foreach (var conjunct in ConjunctsOf(clause.Where))
+            {
+                var columns = ColumnsOf(conjunct).ToList();
+                if (columns.Count > 0
+                    && columns.TrueForAll(MatchColumns.IsSpecial)
+                    && !MatchEvaluator.Evaluate(conjunct, Text, entryIdText))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<MatchNode> ConjunctsOf(MatchNode node)
+        => node is MatchAnd and ? ConjunctsOf(and.Left).Concat(ConjunctsOf(and.Right)) : [node];
+
     /// <summary>Коди колонок, які згадує умова.</summary>
     /// <param name="node">Умова; <c>null</c> — жодної.</param>
     public static IEnumerable<string> ColumnsOf(MatchNode? node)
