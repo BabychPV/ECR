@@ -160,7 +160,8 @@ describe('структура', () => {
     expect(screen.getByText('Unique rows: Permit + Water_body + Sub_period')).toBeTruthy();
     expect(screen.getByText('Under the hood')).toBeTruthy();
     expect(screen.getAllByText('PRM_WaterDischarge_Discharge').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByRole('row', { name: 'Annual' }).textContent).toContain('t/yr');
+    // Одиниці приходять окремим запитом (react-query 5.108 пізніше сповіщає підписників) - чекаємо.
+    await waitFor(() => expect(screen.getByRole('row', { name: 'Annual' }).textContent).toContain('t/yr'));
   });
 
   it('вибір таблиці у дереві міняє заголовок і адресу, знімає інспектор', async () => {

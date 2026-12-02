@@ -146,6 +146,8 @@ describe('CL-02 · адресна інвалідація', () => {
   it('імпорт без аркуша бере всі таблиці документа того самого періоду', async () => {
     const { client, reads, stop } = stand();
     await vi.waitFor(() => expect(reads(800)).toBe(1));
+    // Початкові читання мають ЗАВЕРШИТИСЬ до інвалідації: успіх у польоті скидає позначку (react-query 5.108 завершує пізніше).
+    await vi.waitFor(() => expect(client.isFetching()).toBe(0));
 
     await invalidateSlices(client, { documentId: DocumentId, periodKey: PeriodKey });
 
@@ -159,6 +161,8 @@ describe('CL-02 · адресна інвалідація', () => {
   it('без переліку таблиць у кеші намір звужується періодом, а не зникає', async () => {
     const { client, reads, stop } = stand({ tables: null });
     await vi.waitFor(() => expect(reads(700)).toBe(1));
+    // Початкові читання мають ЗАВЕРШИТИСЬ до інвалідації: успіх у польоті скидає позначку (react-query 5.108 завершує пізніше).
+    await vi.waitFor(() => expect(client.isFetching()).toBe(0));
 
     await invalidateSlices(client, { documentId: DocumentId, periodKey: PeriodKey, sheetDefId: 1 });
 

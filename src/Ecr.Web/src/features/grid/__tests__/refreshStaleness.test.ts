@@ -73,6 +73,8 @@ describe('refreshStaleness', () => {
     });
     const unsubscribe = observer.subscribe(() => undefined);
     await vi.waitFor(() => expect(fetchSummary).toHaveBeenCalledTimes(1));
+    // Перший запит має ЗАВЕРШИТИСЬ до інвалідації: успіх у польоті скидає позначку «застаріле» (react-query 5.108 завершує його пізніше).
+    await vi.waitFor(() => expect(client.getQueryState(['documents', 'summary', 202609])?.fetchStatus).toBe('idle'));
     fetchSummary.mockClear();
 
     refreshStaleness(client, 7, 202609);

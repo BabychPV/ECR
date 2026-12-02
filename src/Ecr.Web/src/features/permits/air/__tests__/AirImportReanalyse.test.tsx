@@ -91,8 +91,12 @@ async function toMapping(file: File = xlsx()): Promise<void> {
   await pick(text('permits.air.import.area.label'), /^Offshore/);
   fireEvent.click(button('wizard.next'));
   await screen.findByRole('heading', { name: text('permits.air.import.step.file') });
-  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
-  if (input === null) throw new Error('file input');
+  // Поле файлу з'являється, коли профілі імпорту завантажено (react-query 5.108 пізніше сповіщає підписників).
+  const input = await waitFor(() => {
+    const found = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (found === null) throw new Error('file input');
+    return found;
+  });
   await userEvent.upload(input, file);
   fireEvent.click(button('permits.air.import.analyse'));
   await screen.findByTestId('air-header-report');
