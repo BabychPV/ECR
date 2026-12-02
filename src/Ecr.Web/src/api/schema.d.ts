@@ -49320,7 +49320,7 @@ export interface components {
             requiredAdditions: string[];
             /** @description Хто її потребує (обрізаний перелік). */
             requiredBy: string[];
-            /** @description `same`, `missing`, `differs`, `incompatible`. */
+            /** @description `same`, `missing`, `differs`, `incompatible`, `inaccessible`. */
             status: string;
         };
         /** @description Зауваження плану. */

@@ -394,11 +394,11 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
     }
 
-    /// <summary>Доповнення довідника під забороною (Deny) — 403 з кодом права, без назви довідника.</summary>
+    /// <summary>Доповнення довідника під забороною (Deny): план — inaccessible, запис — 422 (раніше 403 з кодом права).</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Заборона_на_довідник_при_доповненні_403()
+    public async Task Заборона_на_довідник_при_доповненні_план_inaccessible_запис_422()
     {
         var seeded = await SeedAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
@@ -422,13 +422,92 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
 
         var plan = await JsonAsync(await PostAsync(client, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
             .ConfigureAwait(true);
+        // ⚠ Заборона читання виграє вже в плані: довідник — `inaccessible` (блокер), запис — 422, а не 403 «бракує права».
+        Assert.Equal(
+            "inaccessible",
+            plan.GetProperty("registries").EnumerateArray()
+                .Single(r => r.GetProperty("code").GetString() == seeded.RegistryCode).GetProperty("status").GetString());
         var problem = await JsonAsync(
                 await PostAsync(client, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
+                HttpStatusCode.UnprocessableEntity)
+            .ConfigureAwait(true);
+
+        Assert.Contains("templateImportBlocked", problem.ToString(), StringComparison.Ordinal);
+        Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// ⛔ План порівнює пакет з наявними довідниками: без <c>Registry.View</c> — 403 з назвою права (і сухий прогін, і запис),
+    /// а не звіт <c>same/differs</c> про довідник, якого викликач не бачить.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task План_з_залежністю_без_Registry_View_403(bool dryRun)
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var exporter = await SignedInAsync(app, All).ConfigureAwait(true);
+        var package = await ExportAsync(exporter, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "V";
+        using var client = await SignedInAsync(app, ["Template.View", "Template.Import"]).ConfigureAwait(true);
+        var before = await CountsAsync().ConfigureAwait(true);
+
+        var problem = await JsonAsync(
+                await PostAsync(client, package, dryRun, planHash: dryRun ? null : "x").ConfigureAwait(true),
                 HttpStatusCode.Forbidden)
             .ConfigureAwait(true);
 
-        Assert.Equal("Registry.EditData", problem.GetProperty("permission").GetString());
+        Assert.Equal("Registry.View", problem.GetProperty("permission").GetString());
         Assert.DoesNotContain(seeded.RegistryCode, problem.ToString(), StringComparison.Ordinal);
+        Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// ⛔ Наявний довідник під забороною (Deny): план не розкриває його вміст — один статус <c>inaccessible</c> із блокером
+    /// <c>dependencyInaccessible</c>, без переліків полів, записів і розбіжностей; запис відмовляє 422.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Заборонений_наявний_довідник_у_плані_inaccessible_без_вмісту()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var exporter = await SignedInAsync(app, All).ConfigureAwait(true);
+        var package = await ExportAsync(exporter, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "I";
+        var entries = package["dependencies"]!["registries"]!.AsArray()
+            .Single(r => r!["code"]!.GetValue<string>() == seeded.RegistryCode)!["entries"]!.AsArray();
+        var extra = entries.Single()!.DeepClone();
+        extra["code"] = "SECRETDIFF";
+        entries.Add(extra);
+        using var client = await SignedInAsync(app, app, Creator, denyRegistryCode: seeded.RegistryCode).ConfigureAwait(true);
+        var before = await CountsAsync().ConfigureAwait(true);
+
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+
+        var dependency = plan.GetProperty("registries").EnumerateArray()
+            .Single(r => r.GetProperty("code").GetString() == seeded.RegistryCode);
+        Assert.Equal("inaccessible", dependency.GetProperty("status").GetString());
+        Assert.Equal(0, dependency.GetProperty("existingDifferencesTotal").GetInt32());
+        Assert.Equal(0, dependency.GetProperty("existingDifferences").GetArrayLength());
+        Assert.Equal(0, dependency.GetProperty("requiredAdditions").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, dependency.GetProperty("additions").ValueKind);
+        Assert.Contains(
+            plan.GetProperty("blockers").EnumerateArray(),
+            b => b.GetProperty("kind").GetString() == "dependencyInaccessible" && b.GetProperty("location").GetString() == seeded.RegistryCode);
+        Assert.DoesNotContain("SECRETDIFF", plan.GetProperty("registries").ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRETDIFF", plan.GetProperty("warnings").ToString(), StringComparison.Ordinal);
+
+        var problem = await JsonAsync(
+                await PostAsync(client, package, dryRun: false, plan.GetProperty("planHash").GetString()).ConfigureAwait(true),
+                HttpStatusCode.UnprocessableEntity)
+            .ConfigureAwait(true);
+        Assert.Contains("templateImportBlocked", problem.ToString(), StringComparison.Ordinal);
         Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
     }
 

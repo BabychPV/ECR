@@ -7367,3 +7367,15 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   коміту (обробники скидають їх у своєму блоці — до справжнього коміту). Подія `TemplatePackageImported` несе ще
   `createdPermitTypes`, `extendedPermitTypes`, `createdPermitGroups`, `extendedPermitGroups`. Ключ
   `err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable` прибрано (`#UiRemoved`).
+
+## ✎ 2026-12-03 Пакет шаблону: план не розкриває недоступні довідники; нові зауваження плану
+
+- Якщо пакет має залежності-довідники, типи чи групи дозволів, план (сухий прогін І запис) вимагає **`Registry.View`**
+  (`403` `err.ECR-AUTH-0403.permission`, `permission = Registry.View`), інакше звіт `same/differs` розкривав би наявні довідники.
+- Наявний довідник, тип чи група, на які в викликача **Deny** (та сама перевірка `RegistryAccess` рівня Read, що й в експорті),
+  у звіті мають єдиний статус **`inaccessible`** (без `additions`, `requiredAdditions`, `existingDifferences`), причина —
+  `dependencyInaccessible`, а в `blockers` — вид `dependencyInaccessible` (місце — код залежності). Вміст такої залежності не
+  потрапляє ні у звіт, ні в `planHash`. Запис — `422 templateImportBlocked`.
+- Нові зауваження плану (`warnings`): `registryRulesValidatedOnApply` (довідник, що створюється, має правила — їхні вирази
+  перевіряє запис, не план; повторити перевірку без запису неможливо) і `permitInactiveItemsSkipped` (неактивні перевірки й
+  значення списків «лише для типу» типу дозволу не переносяться; у `detail` — лічильники). Форма DTO не змінилась.

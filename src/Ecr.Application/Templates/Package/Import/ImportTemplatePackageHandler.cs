@@ -77,8 +77,18 @@ public sealed class ImportTemplatePackageHandler(
         TemplatePackageLimits.Validate(request?.Package);
         var package = request!.Package;
 
+        // ⛔ План порівнює пакет з наявними довідниками й типами дозволів, тож без права читати довідники його не дають
+        // (ні сухий прогін, ні запис): інакше `same/differs` було б способом дізнатись про довідник, якого не бачиш.
+        var dependsOnRegistries = package.Dependencies.Registries.Count + package.Dependencies.PermitTypes.Count
+            + package.Dependencies.PermitGroups.Count > 0;
+        if (dependsOnRegistries)
+        {
+            await PermissionCheck.RequireAsync(access, currentUser, ExportTemplatePackageHandler.RegistryReadPermission, ct).ConfigureAwait(false);
+        }
+
         var current = await state.ReadAsync(package, ct).ConfigureAwait(false);
-        var report = TemplateImportPlanner.Plan(package, current, request.Accept, formulaEngine);
+        var inaccessible = await InaccessibleAsync(current, ct).ConfigureAwait(false);
+        var report = TemplateImportPlanner.Plan(package, current, request.Accept, formulaEngine, inaccessible);
         report = report with { MissingPermissions = MissingPermissions(report, profile) };
         if (dryRun)
         {
@@ -182,6 +192,61 @@ public sealed class ImportTemplatePackageHandler(
             PublishBlockersPartial = true, // ⚠ лише вирази формул (`PublishChecks.Run`), без типів/одиниць і правил публікації
             Renames = [.. final.Renames.Where(r => r.Kind != "relation"), .. written.Renames],
         };
+    }
+
+    /// <summary>
+    /// Наявні довідники, типи й групи дозволів, на які в викликача заборона читання (та сама перевірка, що в експорті:
+    /// <see cref="Registries.RegistryAccess"/>, рівень Read; заборона виграє). Їхній вміст у план не потрапляє.
+    /// </summary>
+    private async Task<TemplateImportInaccessible> InaccessibleAsync(TemplateImportState current, CancellationToken ct)
+    {
+        var registries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var types = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var groups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var registry in current.Registries)
+        {
+            var definition = await registryStore.FindDefinitionAsync(registry.Code, ct).ConfigureAwait(false);
+            if (definition is not null && !await CanReadAsync(definition.Id, ct).ConfigureAwait(false))
+            {
+                registries.Add(registry.Code);
+            }
+        }
+
+        foreach (var type in current.PermitTypes)
+        {
+            if (await permitStore.FindByCodeAsync(type.Code, ct).ConfigureAwait(false) is { } found
+                && !await CanReadAsync(found.HeaderRegistryDefId, ct).ConfigureAwait(false))
+            {
+                types.Add(type.Code);
+            }
+        }
+
+        foreach (var group in current.PermitGroups)
+        {
+            if (await groupStore.FindByCodeAsync(group.Code, ct).ConfigureAwait(false) is { } found
+                && !await CanReadAsync(found.RegistryDefId, ct).ConfigureAwait(false))
+            {
+                groups.Add(group.Code);
+            }
+        }
+
+        return new TemplateImportInaccessible(registries, types, groups);
+    }
+
+    private async Task<bool> CanReadAsync(int registryDefId, CancellationToken ct)
+    {
+        try
+        {
+            await Registries.RegistryAccess
+                .RequireAsync(access, currentUser, ExportTemplatePackageHandler.RegistryReadPermission, Domain.Enums.GrantLevel.Read, registryDefId, ct)
+                .ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is AccessDeniedException or NotFoundException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

@@ -98,7 +98,7 @@ public sealed record TemplateImportTemplatePlanDto(
 
 /// <summary>Залежність (довідник, тип чи група дозволів).</summary>
 /// <param name="Code">Код.</param>
-/// <param name="Status"><c>same</c>, <c>missing</c>, <c>differs</c>, <c>incompatible</c>.</param>
+/// <param name="Status"><c>same</c>, <c>missing</c>, <c>differs</c>, <c>incompatible</c>, <c>inaccessible</c>.</param>
 /// <param name="Required">Чи без неї шаблон не працює.</param>
 /// <param name="RequiredBy">Хто її потребує (обрізаний перелік).</param>
 /// <param name="Additions">Що буде додано (missing — усе; differs — відсутнє).</param>
@@ -188,3 +188,32 @@ public sealed record TemplateImportState(
 /// <param name="Renames">Перейменування під час запису (коди зв'язків).</param>
 public sealed record TemplateImportWriteResult(
     int TemplateId, int TemplateVersionId, IReadOnlyList<TemplateImportRenameDto> Renames);
+
+/// <summary>Наявні залежності, яких викликач не має права читати (коди).</summary>
+/// <param name="Registries">Довідники.</param>
+/// <param name="PermitTypes">Типи дозволів.</param>
+/// <param name="PermitGroups">Групи типів дозволів.</param>
+public sealed record TemplateImportInaccessible(
+    IReadOnlySet<string> Registries,
+    IReadOnlySet<string> PermitTypes,
+    IReadOnlySet<string> PermitGroups)
+{
+    /// <summary>Нічого не заборонено.</summary>
+    public static TemplateImportInaccessible None { get; } = new(
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Стан без заборонених залежностей (їхній вміст не потрапляє ні у звіт, ні в хеш плану).</summary>
+    /// <param name="state">Стан бази.</param>
+    public TemplateImportState Strip(TemplateImportState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state with
+        {
+            Registries = [.. state.Registries.Where(r => !Registries.Contains(r.Code))],
+            PermitTypes = [.. state.PermitTypes.Where(t => !PermitTypes.Contains(t.Code))],
+            PermitGroups = [.. state.PermitGroups.Where(g => !PermitGroups.Contains(g.Code))],
+        };
+    }
+}

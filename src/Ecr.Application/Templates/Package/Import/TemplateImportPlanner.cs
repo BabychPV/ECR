@@ -38,12 +38,16 @@ public static class TemplateImportPlanner
     /// <param name="state">Стан бази.</param>
     /// <param name="accept">Згоди; <c>null</c> — жодної.</param>
     /// <param name="formulaEngine">Рушій виразів; <c>null</c> — вирази не перевіряються (попередження).</param>
+    /// <param name="inaccessible">
+    /// Наявні залежності, які викликачу читати заборонено: у звіті лише статус <c>inaccessible</c> без вмісту й порівняння.
+    /// </param>
     /// <returns>Звіт із <c>outcome</c> <c>planned</c>, <c>blocked</c> або <c>unchanged</c>.</returns>
     public static TemplateImportReportDto Plan(
         TemplatePackageDto package,
         TemplateImportState state,
         TemplateImportAcceptDto? accept,
-        IFormulaEngine? formulaEngine)
+        IFormulaEngine? formulaEngine,
+        TemplateImportInaccessible? inaccessible = null)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(state);
@@ -100,6 +104,13 @@ public static class TemplateImportPlanner
             .Select(g => PermitGroup(g, state.PermitGroups.FirstOrDefault(e => Same(e.Code, g.Code)), permits))
             .ToList();
 
+        // ⛔ Наявна залежність, яку викликачу читати заборонено: жодного порівняння з пакетом (воно розкрило б вміст) —
+        // лише статус `inaccessible`. Заміна ДО перевірки записів і згод, щоб ні вони, ні їхні попередження нічого не розкрили.
+        inaccessible ??= TemplateImportInaccessible.None;
+        registries = [.. registries.Select(r => inaccessible.Registries.Contains(r.Code) ? Inaccessible(r) with { OwnedBy = r.OwnedBy } : r)];
+        permitTypes = [.. permitTypes.Select(t => inaccessible.PermitTypes.Contains(t.Code) ? Inaccessible(t) : t)];
+        permitGroups = [.. permitGroups.Select(g => inaccessible.PermitGroups.Contains(g.Code) ? Inaccessible(g) : g)];
+
         // ⛔ Реєстри типів і груп дозволів пише ручний шлях типу чи групи (публікація, створення групи), а не запис довідників:
         // їхні рішення, згоди й блокери — на власникові; рядок реєстру лише показує, що з ним станеться.
         registries = [.. registries.Select(r => r.OwnedBy is not null
@@ -117,6 +128,12 @@ public static class TemplateImportPlanner
         // ⚠ Групи типів дозволів — під тими самими згодами, що й типи (окремих переліків формат запиту не має).
         Accept(permitGroups, accept?.CreatePermitTypes, accept?.ExtendPermitTypes, "permitGroup", blockers, warnings);
         GroupMembersAccepted(permitTypes, permitGroups, accept, blockers);
+
+        foreach (var denied in registries.Concat(permitTypes).Concat(permitGroups).Where(d => d.Status == InaccessibleStatus))
+        {
+            blockers.Add(new TemplateImportIssueDto(
+                "dependencyInaccessible", denied.Code, "Залежність уже є в базі, але вам не можна її читати: порівняння неможливе."));
+        }
 
         foreach (var incompatible in registries.Where(r => r.OwnedBy is null).Concat(permitTypes).Concat(permitGroups)
                      .Where(d => d.Status == "incompatible"))
@@ -143,6 +160,8 @@ public static class TemplateImportPlanner
         {
             renames.Add(new TemplateImportRenameDto("relation", relation.Code, relation.Code + "_v<id нової версії>"));
         }
+
+        AddDependencyNotes(package, registries, permitTypes, warnings);
 
         foreach (var warning in package.Warnings ?? [])
         {
@@ -177,7 +196,7 @@ public static class TemplateImportPlanner
             DryRun: true,
             Applied: false,
             outcome,
-            PlanHash(packageSha, state),
+            PlanHash(packageSha, inaccessible.Strip(state)),
             packageSha,
             templatePlan,
             registries,
@@ -372,6 +391,61 @@ public static class TemplateImportPlanner
             set.Add(code);
         }
     }
+
+    /// <summary>
+    /// Мовчазні місця переносу, які людина має бачити ДО згоди: правила довідника, що створюється, перевіряються лише при
+    /// записі (перевірка потребує описів усіх довідників у пам'яті й тут недоступна без запису), а неактивні перевірки й
+    /// значення «лише для типу» наявного в пакеті типу дозволу не переносяться.
+    /// </summary>
+    private static void AddDependencyNotes(
+        TemplatePackageDto package,
+        List<TemplateImportDependencyDto> registries,
+        List<TemplateImportDependencyDto> permitTypes,
+        List<TemplateImportIssueDto> warnings)
+    {
+        foreach (var plan in registries.Where(r => r.Status == "missing" && r.OwnedBy is null))
+        {
+            var registry = package.Dependencies.Registries.FirstOrDefault(r => Same(r.Code, plan.Code));
+            if (registry?.Rules is { Count: > 0 } rules)
+            {
+                warnings.Add(new TemplateImportIssueDto(
+                    "registryRulesValidatedOnApply", "registry " + plan.Code,
+                    $"Правил у довіднику, що створюється: {rules.Count.ToString(CultureInfo.InvariantCulture)}; їхні вирази перевірить запис, а не цей план."));
+            }
+        }
+
+        var byCode = package.Dependencies.Registries.ToDictionary(r => r.Code, StringComparer.OrdinalIgnoreCase);
+        foreach (var plan in permitTypes.Where(t => t.Status is "missing" or "differs"))
+        {
+            var type = package.Dependencies.PermitTypes.FirstOrDefault(t => Same(t.Code, plan.Code));
+            if (type is null)
+            {
+                continue;
+            }
+
+            var ruleRegistries = type.Tables.Select(t => t.Registry).Append(type.HeaderRegistry)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var inactiveRules = ruleRegistries.Sum(code => byCode.TryGetValue(code, out var r) ? (r.Rules ?? []).Count(x => !x.IsActive) : 0);
+            var inactiveChoices = type.Fields
+                .Where(f => f.ListScope == PermitListScope.TypeOnly && f.ListRegistry is not null)
+                .Select(f => f.ListRegistry!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Sum(code => byCode.TryGetValue(code, out var l) ? l.Entries.Count(e => !e.IsActive) : 0);
+            if (inactiveRules + inactiveChoices > 0)
+            {
+                warnings.Add(new TemplateImportIssueDto(
+                    "permitInactiveItemsSkipped", "permitType " + plan.Code,
+                    $"Неактивні не переносяться: перевірок — {inactiveRules.ToString(CultureInfo.InvariantCulture)}, "
+                    + $"значень списків «лише для типу» — {inactiveChoices.ToString(CultureInfo.InvariantCulture)}."));
+            }
+        }
+    }
+
+    /// <summary>Статус залежності, яку викликач не має права читати.</summary>
+    public const string InaccessibleStatus = "inaccessible";
+
+    private static TemplateImportDependencyDto Inaccessible(TemplateImportDependencyDto plan)
+        => new(plan.Code, InaccessibleStatus, plan.Required, plan.RequiredBy, null, [], [], 0, "dependencyInaccessible");
 
     private static TemplateImportDependencyDto Registry(
         TemplatePackageRegistryDto package, TemplatePackageRegistryDto? existing, Needs needs)

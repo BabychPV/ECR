@@ -574,6 +574,85 @@ public sealed class TemplateImportPlannerTests
         Assert.Equal(["rule:R9 (неактивне)"], merged.Differences);
     }
 
+    /// <summary>Наявний довідник під забороною: один статус <c>inaccessible</c>, без вмісту, порівнянь і попереджень про нього.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Заборонений_наявний_довідник_inaccessible_без_вмісту_і_блокер()
+    {
+        var package = Package();
+        var statuses = package.Dependencies.Registries.Single(r => r.Code == "STATUSES");
+        var existing = statuses with { Entries = [.. statuses.Entries, Choice("SECRET", "Secret", 9)] };
+        var baseState = SameState(package);
+        var state = baseState with { Registries = [.. baseState.Registries.Where(r => r.Code != "STATUSES"), existing] };
+        var denied = new TemplateImportInaccessible(
+            new HashSet<string>(["STATUSES"], StringComparer.OrdinalIgnoreCase),
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+        var report = TemplateImportPlanner.Plan(package, state, AcceptAll, Engine, denied);
+
+        var dependency = report.Registries.Single(r => r.Code == "STATUSES");
+        Assert.Equal("inaccessible", dependency.Status);
+        Assert.Null(dependency.Additions);
+        Assert.Empty(dependency.RequiredAdditions);
+        Assert.Empty(dependency.ExistingDifferences);
+        Assert.Equal(0, dependency.ExistingDifferencesTotal);
+        Assert.Contains(report.Blockers, b => b is { Kind: "dependencyInaccessible", Location: "STATUSES" });
+        Assert.Equal("blocked", report.Outcome);
+        Assert.DoesNotContain("SECRET", System.Text.Json.JsonSerializer.Serialize(report), StringComparison.Ordinal);
+
+        // Хеш плану не залежить від вмісту забороненого довідника.
+        var other = baseState with { Registries = [.. baseState.Registries.Where(r => r.Code != "STATUSES")] };
+        Assert.Equal(report.PlanHash, TemplateImportPlanner.Plan(package, other, AcceptAll, Engine, denied).PlanHash);
+    }
+
+    /// <summary>Правила довідника, що створюється, перевіряє запис, а не план: про це — попередження для кожного такого довідника.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Правила_створюваного_довідника_перевіряє_запис_і_план_про_це_попереджає()
+    {
+        var state = EmptyState() with { UnitCodes = ["t"], MethodologyCodes = ["M1", "M2"] };
+
+        var created = TemplateImportPlanner.Plan(Package(), state, AcceptAll, Engine);
+        var package = Package();
+        var same = TemplateImportPlanner.Plan(package, SameState(package), accept: null, Engine);
+
+        Assert.Contains(created.Warnings, w => w is { Kind: "registryRulesValidatedOnApply", Location: "registry STATUSES" });
+        Assert.DoesNotContain(same.Warnings, w => w.Kind == "registryRulesValidatedOnApply");
+    }
+
+    /// <summary>Неактивні перевірки й значення «лише для типу» не переносяться: попередження з лічильниками.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Неактивне_у_типі_дозволу_не_переноситься_і_план_рахує_його()
+    {
+        var package = Package();
+        var (registries, type) = Permit(choices: [Choice("V001", "Stack", 1), Choice("V002", "Old", 2, active: false)]);
+        registries[0] = registries[0] with
+        {
+            Rules = [.. registries[0].Rules!, new("H2", RegistryRuleKind.Expression, "1 = 1", ValidationSeverity.Warning, L("Off"), null, false)],
+        };
+        package = package with
+        {
+            Dependencies = package.Dependencies with
+            {
+                Registries = [.. package.Dependencies.Registries.Where(r => !r.Code.StartsWith("PRM_PT1", StringComparison.Ordinal)), .. registries],
+                PermitTypes = [type],
+            },
+        };
+        var state = EmptyState() with { UnitCodes = ["t"], MethodologyCodes = ["M1", "M2"] };
+
+        var report = TemplateImportPlanner.Plan(package, state, AcceptAll, Engine);
+
+        var warning = Assert.Single(report.Warnings, w => w.Kind == "permitInactiveItemsSkipped");
+        Assert.Equal("permitType PT1", warning.Location);
+        Assert.Contains("перевірок — 1", warning.Detail, StringComparison.Ordinal);
+        Assert.Contains("значень списків «лише для типу» — 1", warning.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            TemplateImportPlanner.Plan(Package(), state, AcceptAll, Engine).Warnings,
+            w => w.Kind == "permitInactiveItemsSkipped");
+    }
+
     // ── Опора ─────────────────────────────────────────────────────────────
 
     /// <summary>
