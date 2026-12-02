@@ -6,13 +6,6 @@ import { applyTextSize, setTextSize, useTextSize, type TextSize } from '@/shared
 /** Видимі підписи кнопок: рівно «A / A+ / A++» (однакові в усіх мовах). */
 const Marks: Record<TextSize, string> = { normal: 'A', large: 'A+', xlarge: 'A++' };
 
-/** Англійські запасні підписи для екрана входу: ключі каталогу області «private» там недоступні. */
-const PublicNames: Record<TextSize, string> = {
-  normal: 'Text size: standard',
-  large: 'Text size: large',
-  xlarge: 'Text size: extra large',
-};
-
 const Order: readonly TextSize[] = ['normal', 'large', 'xlarge'];
 
 /**
@@ -20,14 +13,11 @@ const Order: readonly TextSize[] = ['normal', 'large', 'xlarge'];
  *
  * ⚠ Три кнопки з `aria-pressed`, а не випадний список: людина зі слабким зором має бачити всі
  * три варіанти одразу. Підписи для читалки — повні слова (`aria-label`), видимий текст — A/A+/A++.
- * `publicScope` — екран входу: каталог `private` ще недоступний, тож підписи — літерали.
  */
-export function TextSizeSwitcher({ publicScope = false }: { publicScope?: boolean }): JSX.Element {
+export function TextSizeSwitcher(): JSX.Element {
   const current = useTextSize();
 
   const name = (size: TextSize): string => {
-    if (publicScope) return PublicNames[size];
-
     return t(size === 'normal' ? 'profile.textSizeNormal' : size === 'large' ? 'profile.textSizeLarge' : 'profile.textSizeXLarge');
   };
 
@@ -39,18 +29,15 @@ export function TextSizeSwitcher({ publicScope = false }: { publicScope?: boolea
 
   return (
     <div data-testid="text-size-switcher">
-      {!publicScope && (
-        <Text size="xs" c="dimmed" mb="xs" id="ecr-text-size-label">
-          {t('profile.textSize')}
-        </Text>
-      )}
+      <Text size="xs" c="dimmed" mb="xs" id="ecr-text-size-label">
+        {t('profile.textSize')}
+      </Text>
 
       <Group
         gap="xs"
         wrap="nowrap"
         role="group"
-        aria-labelledby={publicScope ? undefined : 'ecr-text-size-label'}
-        aria-label={publicScope ? 'Text size' : undefined}
+        aria-labelledby="ecr-text-size-label"
       >
         {Order.map((size) => (
           <Button
