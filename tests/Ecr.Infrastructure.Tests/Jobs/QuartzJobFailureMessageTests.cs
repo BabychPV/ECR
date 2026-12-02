@@ -96,7 +96,7 @@ public sealed class QuartzJobFailureMessageTests(SqlServerFixture sql)
         var triggerData = new JobDataMap();
         if (attempt > 0)
         {
-            triggerData.Put(QuartzJobScheduler.RetryAttemptKey, attempt.ToString(CultureInfo.InvariantCulture));
+            triggerData[QuartzJobScheduler.RetryAttemptKey] = attempt.ToString(CultureInfo.InvariantCulture);
         }
 
         var trigger = Substitute.For<ITrigger>();

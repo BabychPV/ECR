@@ -130,7 +130,7 @@
 | SQL Server | сервер БД | не нижче 2016 SP1 (`13.0.4001`), редакція зі SQL Server Agent (Standard і вище) |
 | .NET SDK | лише машина збірки | `10.0.100` (`rollForward`: `latestFeature`), цільова платформа `net10.0` |
 | WiX CLI | лише машина збірки | `5.0.2` |
-| dotnet-ef | лише машина збірки (генерує `migration.sql`) | `10.0.13` |
+| dotnet-ef | лише машина збірки (генерує `migration.sql`) | `10.0.15` |
 | Node.js | лише розробка й збірка клієнта; на сервері з MSI НЕ потрібен | `22` |
 <!-- /generated:prereqs -->
 
