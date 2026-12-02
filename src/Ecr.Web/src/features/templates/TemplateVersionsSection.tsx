@@ -10,6 +10,7 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { TruncatedListNote } from '@/shared/ui/TruncatedListNote';
 import { t } from '@/shared/i18n';
 import { NewTemplateVersionModal } from './NewTemplateVersionModal';
+import { TemplateExportButton } from './TemplateExportButton';
 import { versionLabel } from './versionLabel';
 import './templateVersionsTimeline.css';
 
@@ -48,9 +49,12 @@ export function TemplateVersionsSection({
   templateId,
   editable,
   newVersionIsPrimary = false,
+  templateCode = 'template',
 }: {
   templateId: number;
   editable: boolean;
+  /** Код шаблону — лише для запасного імені файлу експорту (основне називає сервер). */
+  templateCode?: string;
   /**
    * b4b (макет: «New draft from vX» — головна дія картки, коли чернетки немає):
    * тоді «New version» — заповнена кнопка; коли чернетка є, головна —
@@ -123,6 +127,12 @@ export function TemplateVersionsSection({
                           {t('templates.currentVersion')}
                         </Text>
                       )}
+                      {/* Експорт пакета версії (`Template.View`, кнопку ховає сам компонент). */}
+                      <TemplateExportButton
+                        templateVersionId={version.id}
+                        templateCode={templateCode}
+                        version={version.version}
+                      />
                       {/* ✎ AC-14: лічильник правок вигляду — технічний, у переліку його немає (лишається в деталях версії). */}
                     </Group>
                     {version.publishedAt !== null && (
