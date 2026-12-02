@@ -134,6 +134,46 @@ public sealed class ScriptRowKeyActivityTests
             """);
         Assert.False(ScriptRowActivity.ExcludedByKey(columnOnly, Status(null), NoEntry, "S3_9"));
     }
+
+    /// <summary>
+    /// ✎ R3 (HIGH): кілька речень на таблицю (<c>T</c> і <c>Шаблон.T</c>) — «за ключем» лише якщо КОЖНЕ речення, де рядок
+    /// активний, відкидає його за ключем. Мутація: ранній <c>return true</c> на першому такому реченні — червоніє перша перевірка.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public void Кілька_речень_за_ключем_лише_коли_всі_активні_відкидають_за_ключем()
+    {
+        static IReadOnlyList<RowsClause> Two(string text)
+        {
+            var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, false)).Script;
+            Assert.NotNull(compiled);
+            var clauses = ScriptRowActivity.ClausesFor(compiled!, "T7b_00", "LAND");
+            Assert.Equal(2, clauses.Count);
+            return clauses;
+        }
+
+        var whitelist = Two("""
+            rows from T7b_00 where row.key == "S3_9";
+            rows from LAND.T7b_00 where row.Land_Status == "RUNNING";
+            output O : t = 1;
+            """);
+        Assert.False(ScriptRowActivity.ExcludedByKey(whitelist, Status("NOTRUNNING"), NoEntry, "X"));
+
+        var bothByKey = Two("""
+            rows from T7b_00 where row.key != "S3_9" && row.Land_Status == "RUNNING";
+            rows from LAND.T7b_00 where row.key != "S3_9";
+            output O : t = 1;
+            """);
+        Assert.True(ScriptRowActivity.ExcludedByKey(bothByKey, Status(null), NoEntry, "S3_9"));
+
+        // Речення, де рядок неактивний, не рахується: лишається одне активне, і воно відкидає за ключем.
+        var inactiveSecond = Two("""
+            rows from T7b_00 where row.key != "S3_9";
+            rows from LAND.T7b_00 where row.Land_Status == "RUNNING" active when row.Land_Status == "RUNNING";
+            output O : t = 1;
+            """);
+        Assert.True(ScriptRowActivity.ExcludedByKey(inactiveSecond, Status(null), NoEntry, "S3_9"));
+    }
 }
 
 

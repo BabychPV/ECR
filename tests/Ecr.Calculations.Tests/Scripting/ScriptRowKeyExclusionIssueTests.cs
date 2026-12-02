@@ -24,6 +24,7 @@ namespace Ecr.Calculations.Tests.Scripting;
 /// <remarks>
 /// Мутація (локально, не комітити): у <c>CalculationOrchestrator.UnmatchedRowsOf</c> не додавати <c>ExcludedByKeyKeys</c> до
 /// закритих — <c>Службовий_рядок_виключений_за_ключем_не_дає_проблем</c> червоніє (S3_9 повертається як NoMatchingRule).
+/// ✎ R3: виключення за ключем — лише коли ВСІ речення, де рядок активний, відкидають його за ключем (тести з кількома реченнями).
 /// </remarks>
 public sealed class ScriptRowKeyExclusionIssueTests
 {
@@ -100,6 +101,63 @@ public sealed class ScriptRowKeyExclusionIssueTests
         Assert.Equal([new UnmatchedRow(Instance, 1, "S3_9", DocumentId, MethodologyId)], profile.UnmatchedRows);
     }
 
+    /// <summary>
+    /// ✎ R3 (HIGH): білий список за ключем + речення за колонкою — рядок, якого не взяло жодне, НЕ «виключено за ключем».
+    /// Мутація: повернути ранній <c>return true</c> у <c>ExcludedByKey</c> (досить одного речення) — тест червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "integ-water-v3-AC-1")]
+    public async Task Білий_список_за_ключем_і_речення_за_колонкою_лишають_NoMatchingRule()
+    {
+        var stand = new Stand("""
+            rows from T7b_00 where row.key == "S3_9";
+            rows from LAND.T7b_00 where row.Land_Status == "RUNNING";
+            output S : kg = row.V;
+            """, templateCode: "LAND");
+
+        var (profile, _) = await stand.RunAsync();
+
+        // T3 (NOTRUNNING) не взяло жодне речення: перше відкинуло його за ключем, друге — за колонкою.
+        Assert.Equal([new UnmatchedRow(Instance, 4, "T3", DocumentId, MethodologyId)], profile.UnmatchedRows);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "integ-water-v3-AC-1")]
+    public async Task Білий_список_in_і_речення_за_колонкою_лишають_NoMatchingRule()
+    {
+        var stand = new Stand("""
+            rows from T7b_00 where row.key in ("S3_9", "T1");
+            rows from LAND.T7b_00 where row.Land_Status == "NOTRUNNING";
+            output S : kg = row.V;
+            """, templateCode: "LAND");
+
+        var (profile, _) = await stand.RunAsync();
+
+        Assert.Equal([new UnmatchedRow(Instance, 3, "T2", DocumentId, MethodologyId)], profile.UnmatchedRows);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "integ-water-v3-AC-1")]
+    public async Task Два_речення_обидва_виключають_за_ключем_проблеми_немає()
+    {
+        var stand = new Stand("""
+            rows from T7b_00 where row.key != "S3_9" && row.Land_Status == "RUNNING";
+            rows from LAND.T7b_00 where row.key != "S3_9" && row.Land_Status == "NOTRUNNING";
+            output S : kg = row.V;
+            """, templateCode: "LAND");
+
+        var (profile, written) = await stand.RunAsync();
+
+        Assert.Empty(profile.UnmatchedRows);
+        Assert.Empty(profile.InactiveTables);
+        Assert.Equal(
+            new Dictionary<string, decimal> { ["T1"] = 2m, ["T2"] = 5m, ["T3"] = 7m },
+            written.ToDictionary(o => o.SourceRowKey!, o => o.Values.Single().Value));
+    }
+
     /// <summary>Стенд: справжні оркестратор, резолвер, селектор, збирач входів і модуль скрипта; сховища — підміни.</summary>
     private sealed class Stand
     {
@@ -107,7 +165,12 @@ public sealed class ScriptRowKeyExclusionIssueTests
         private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
         private readonly ICalculationResultStore _results = Substitute.For<ICalculationResultStore>();
 
-        public Stand(string script)
+        /// <param name="script">Текст скрипта.</param>
+        /// <param name="templateCode">
+        /// Код шаблону версії шаблону стенда: два речення на одну таблицю можливі лише як <c>T</c> і <c>Шаблон.T</c>
+        /// (<c>duplicateTable</c> забороняє однакові); <c>null</c> — селектор без кодів шаблонів.
+        /// </param>
+        public Stand(string script, string? templateCode = null)
         {
             var store = Substitute.For<IMethodologyStore>();
             var version = PublishedScriptVersion(script);
@@ -179,7 +242,20 @@ public sealed class ScriptRowKeyExclusionIssueTests
             services.AddScoped<MethodologyResolver>();
             services.AddScoped<CalculationInputBuilder>();
             services.AddScoped<CalculationOutputWriter>();
-            services.AddScoped<ScriptRowSelector>();
+            if (templateCode is null)
+            {
+                services.AddScoped<ScriptRowSelector>();
+            }
+            else
+            {
+                // Лише селектору: модуль скрипта лишається без сховища рантайму, як і в інших стендах.
+                var templates = Substitute.For<IScriptRuntimeStore>();
+                templates.GetTemplateCodesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+                    .Returns((IReadOnlyDictionary<int, string>)new Dictionary<int, string> { [TemplateVersionId] = templateCode });
+                services.AddScoped(p => new ScriptRowSelector(
+                    p.GetRequiredService<MethodologyResolver>(), p.GetRequiredService<IMetadataCache>(), templates));
+            }
+
             services.AddScoped<ScriptCalculationModule>();
             services.AddScoped<ICalculationModule>(p => p.GetRequiredService<ScriptCalculationModule>());
             _provider = services.BuildServiceProvider();

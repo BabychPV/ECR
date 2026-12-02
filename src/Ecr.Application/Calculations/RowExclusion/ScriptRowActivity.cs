@@ -103,7 +103,7 @@ public static class ScriptRowActivity
     /// ідентичністю — «за задумом», а не «немає правила».
     /// </summary>
     /// <remarks>
-    /// Так, якщо в бодай одному реченні, де рядок активний, <c>where</c> має кон'юнкт верхнього рівня (через <c>&amp;&amp;</c>), що
+    /// Так, якщо в КОЖНОМУ реченні, де рядок активний (і таке речення є), <c>where</c> має кон'юнкт верхнього рівня (через <c>&amp;&amp;</c>), що
     /// згадує ЛИШЕ <c>row.key</c> і для рядка хибний (напр. <c>where row.key != "S3_9"</c>). Умова, що змішує ключ з колонками
     /// (<c>row.key != "X" || row.Fuel == …</c>), або лише колонки — не виключення за ключем: рядок і далі «немає правила».
     /// </remarks>
@@ -124,27 +124,33 @@ public static class ScriptRowActivity
         var cellText = columnText;
         string? Text(string column) => MatchColumns.IsSpecial(column) ? rowKey : cellText(column);
 
+        // ✎ R3: КОЖНЕ речення, де рядок активний, мусить відкинути його за ключем — інакше (`where row.key == "S3_9"` +
+        // `where row.Fuel == "Gas"`) рядок, якого не взяло речення за колонкою, мовчки зник би з NoMatchingRule.
+        var any = false;
         foreach (var clause in clauses)
         {
-            if (clause.Where is null
-                || (clause.Active is { } active && !MatchEvaluator.Evaluate(active, Text, entryIdText)))
+            if (clause.Active is { } active && !MatchEvaluator.Evaluate(active, Text, entryIdText))
             {
                 continue;
             }
 
-            foreach (var conjunct in ConjunctsOf(clause.Where))
+            if (clause.Where is null || !ConjunctsOf(clause.Where).Any(KeyOnlyAndFalse))
             {
-                var columns = ColumnsOf(conjunct).ToList();
-                if (columns.Count > 0
-                    && columns.TrueForAll(MatchColumns.IsSpecial)
-                    && !MatchEvaluator.Evaluate(conjunct, Text, entryIdText))
-                {
-                    return true;
-                }
+                return false;
             }
+
+            any = true;
         }
 
-        return false;
+        return any;
+
+        bool KeyOnlyAndFalse(MatchNode conjunct)
+        {
+            var columns = ColumnsOf(conjunct).ToList();
+            return columns.Count > 0
+                   && columns.TrueForAll(MatchColumns.IsSpecial)
+                   && !MatchEvaluator.Evaluate(conjunct, Text, entryIdText);
+        }
     }
 
     private static IEnumerable<MatchNode> ConjunctsOf(MatchNode node)
