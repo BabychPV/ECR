@@ -603,7 +603,7 @@ BEGIN
             @plainAgg nvarchar(max), @plainCnt int, @numRef nvarchar(max), @strRef nvarchar(max),
             @famAgg nvarchar(max), @pkExpr nvarchar(16), @rvRef nvarchar(8), @fromSql nvarchar(max), @tiAp nvarchar(max), @rowApply nvarchar(max);
     -- RS (копії аркушів): службові колонки _SheetCopyOrdinal/_SheetDisplayName — у КІНЦІ списку (адитивні, як <Код>_Text).
-    DECLARE @sheetNameLit nvarchar(max), @copyCols nvarchar(max);
+    DECLARE @sheetNameLit nvarchar(max), @copyCols nvarchar(max), @sheetGroupJoin nvarchar(max);
     -- Q-17.slotmap: агрегати за слотом (pc / sc), літерал імені вʼюхи, бажані рядки rpt.ViewSlot і чи їх треба переписати.
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit;
     DECLARE @mCodes nvarchar(max), @mNeed bit, @mAction nvarchar(16);   -- ✎ D-573: вʼюха _m
@@ -1216,10 +1216,16 @@ JOIN doc.TableRow      AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId 
                                                          FROM cfg.SheetDef AS sdn WHERE sdn.Id = @sheet), N''), N'''', N'''''') + N'''';
         SET @copyCols = CONCAT(N',
        CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS _SheetCopyOrdinal,
-       (SELECT CONCAT(COALESCE(JSON_VALUE(MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END), N''$.en''), ', @sheetNameLit, N'),
-                      CASE WHEN ti.SheetCopyId IS NOT NULL OR MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) = 1
-                           THEN CONCAT(N'' '', COALESCE(dsh.CopyOrdinal, 1)) ELSE N'''' END)
-        FROM doc.DocumentSheet AS g WHERE g.DocumentId = d.Id AND g.SheetDefId = ', CAST(@sheet AS nvarchar(10)), N') AS _SheetDisplayName');
+       CONCAT(COALESCE(JSON_VALUE(gsn.NameOverride, N''$.en''), ', @sheetNameLit, N'),
+              CASE WHEN ti.SheetCopyId IS NOT NULL OR COALESCE(gsn.HasCopies, 0) = 1
+                   THEN CONCAT(N'' '', COALESCE(dsh.CopyOrdinal, 1)) ELSE N'''' END) AS _SheetDisplayName');
+        -- ✎ b29 (rpt-sheetname-perf): група аркушів документа читається ОДНИМ наборовим з'єднанням (раніше — корельований
+        -- агрегат по doc.DocumentSheet на кожен рядок вʼюхи: scan count = числу рядків). Без рядків групи - та сама назва аркуша.
+        SET @sheetGroupJoin = CONCAT(N'
+LEFT JOIN (SELECT g.DocumentId,
+                  MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
+                  MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
+             FROM doc.DocumentSheet AS g WHERE g.SheetDefId = ', CAST(@sheet AS nvarchar(10)), N' GROUP BY g.DocumentId) AS gsn ON gsn.DocumentId = d.Id');
         -- ✎ B138 (B75, D-537): _WorkflowMode - режим погодження ЦІЄЇ версії (cfg.TemplateVersion.WorkflowMode: 0 SubmitApprove, 1 None),
         -- константа вʼюхи (опублікована версія незмінна), ОСТАННЬОЮ колонкою. _Status не змінюється (для None лишається 0).
         SET @copyCols = CONCAT(@copyCols, N',
@@ -1244,7 +1250,7 @@ LEFT JOIN wf.ApprovalState AS a ON a.DocumentId = d.Id AND a.SheetDefId = ', CAS
 N' AND a.PeriodKey = ti.PeriodKey
                                AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
 LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id
-LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId', @joins, N'
+LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId', @sheetGroupJoin, @joins, N'
 WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- b14 (D-579, review L-7): a PerPeriodInstance table of a YearWithMonthColumns version is year-scoped (all values live in
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
@@ -1826,7 +1832,7 @@ BEGIN
     DECLARE @rvPred bit, @rvRef nvarchar(8), @conflictCodes nvarchar(1500), @hasText bit, @hasId bit, @extra int;
     DECLARE @limText int, @lastRc bit;   -- B6 L8 / B170: column budget; Rc of the latest version of the code
     -- RS (копії аркушів): службові колонки _SheetCopyOrdinal/_SheetDisplayName — у КІНЦІ списку (адитивні).
-    DECLARE @sheetNameCase nvarchar(max), @copyCols nvarchar(max);
+    DECLARE @sheetNameCase nvarchar(max), @copyCols nvarchar(max), @sheetGroupJoin nvarchar(max);
     -- Q-17.slotmap: як у rpt.usp_GenerateTemplateViews - агрегати за слотом і бажані рядки rpt.ViewSlot (усі Id коду й аліасів).
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit, @slotAgg nvarchar(max);
     DECLARE @mCodes nvarchar(max), @mNeed bit, @mAction nvarchar(16);   -- ✎ D-573: вʼюха _m
@@ -2465,10 +2471,15 @@ LEFT JOIN rpt.ViewProjectScope AS vsc ON vsc.TemplateId = ' + CAST(COALESCE(@tid
                            WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) ORDER BY x.TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)') + N' END';
         SET @copyCols = CONCAT(N',
        CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS _SheetCopyOrdinal,
-       (SELECT CONCAT(COALESCE(JSON_VALUE(MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END), N''$.en''), ', @sheetNameCase, N'),
-                      CASE WHEN ti.SheetCopyId IS NOT NULL OR MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) = 1
-                           THEN CONCAT(N'' '', COALESCE(dsh.CopyOrdinal, 1)) ELSE N'''' END)
-        FROM doc.DocumentSheet AS g WHERE g.DocumentId = d.Id AND g.SheetDefId = ', @sheetCase, N') AS _SheetDisplayName');
+       CONCAT(COALESCE(JSON_VALUE(gsn.NameOverride, N''$.en''), ', @sheetNameCase, N'),
+              CASE WHEN ti.SheetCopyId IS NOT NULL OR COALESCE(gsn.HasCopies, 0) = 1
+                   THEN CONCAT(N'' '', COALESCE(dsh.CopyOrdinal, 1)) ELSE N'''' END) AS _SheetDisplayName');
+        -- ✎ b29 (rpt-sheetname-perf): група аркушів — наборове з'єднання за (документ, аркуш рядка), не корельований агрегат на рядок.
+        SET @sheetGroupJoin = CONCAT(N'
+LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
+                  MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
+                  MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
+             FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn ON gsn.DocumentId = d.Id AND gsn.SheetDefId = ', @sheetCase);
 
         SET @selHead = CONCAT(
 N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
@@ -2490,7 +2501,7 @@ LEFT JOIN wf.ApprovalState AS a ON a.DocumentId = d.Id AND a.SheetDefId = ', @sh
 N' AND a.PeriodKey = ti.PeriodKey
                                AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
 LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id
-LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId', @joins, N'
+LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId', @sheetGroupJoin, @joins, N'
 WHERE ti.TableDefId IN (', @tids, N')',
              -- b14 (D-579, review L-7): empty mirror rows of year-scoped PerPeriodInstance tables (as in the versioned view)
              CASE WHEN @ysTids IS NULL THEN N'' ELSE CONCAT(N'

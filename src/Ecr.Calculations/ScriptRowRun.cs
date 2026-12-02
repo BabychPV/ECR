@@ -221,8 +221,10 @@ internal sealed class ScriptRowRun(
     }
 
     private ExpressionValue Step(string code, string text, AstNode expression, string? unitCode, bool visible)
+        => Finish(code, text, Evaluate(expression), expression, unitCode, visible);
+
+    private ExpressionValue Finish(string code, string text, ExpressionValue result, AstNode expression, string? unitCode, bool visible)
     {
-        var result = Evaluate(expression);
         return CalculationSteps.FinishStep(
             code,
             text,
@@ -265,11 +267,68 @@ internal sealed class ScriptRowRun(
         }
     }
 
+    /// <summary>Застосовність виходу до рядка за реченням <c>when (…)</c>.</summary>
+    private enum Applicability : byte
+    {
+        Applies,
+        NotApplicable,
+        Undecided,
+    }
+
+    /// <summary>
+    /// ✎ b29 na-not-applicable (варіант 2): умова <c>when (…)</c> виходу. Без речення — застосовний; <c>true</c> —
+    /// застосовний; <c>false</c> — ні; помилка, порожнеча чи не-логічне значення — невідомо (вихід без результату з
+    /// причиною, як гілки <c>if</c> з такою умовою).
+    /// </summary>
+    private Applicability AppliesTo(OutputStatement statement, out string? error)
+    {
+        error = null;
+        if (statement.Applies is not { } applies)
+        {
+            return Applicability.Applies;
+        }
+
+        var condition = Evaluate(applies);
+        if (condition is { Type: ExpressionValueType.Boolean, Value: bool flag })
+        {
+            return flag ? Applicability.Applies : Applicability.NotApplicable;
+        }
+
+        error = condition.IsError
+            ? condition.ErrorCode!
+            : condition.IsNull ? TraceRecorder.NoValueError : Expressions.ExpressionErrors.BadValue;
+        return Applicability.Undecided;
+    }
+
     private void Output(OutputStatement statement)
     {
+        var applicability = AppliesTo(statement, out var undecided);
+        if (applicability == Applicability.Undecided)
+        {
+            // Невідомо, чи застосовний вихід: значення не пишеться, причина — помилка умови (StepError, крім #NULL).
+            trace.Failed(statement.Code, statement.AppliesText, undecided!);
+            trace.OutputFailed(statement.Code, undecided!);
+            context.SetVariable(statement.Code, ExpressionValue.Error(undecided!), statement.UnitCode);
+            Record(statement.Code, ScriptValueKind.Output, ExpressionValue.Error(undecided!));
+            return;
+        }
+
+        var raw = Evaluate(statement.Expr);
+
+        // ⛔ Незастосовний вихід: помилка чи порожнеча виразу — НЕ проблема (вихід порожній, StepError немає), крок
+        // «OutputNotApplicable» — у трейсі. Число, якщо вираз його все ж дав (коротке замикання `X == 0 ? 0 : …`), іде
+        // звичайним шляхом нижче: значення не змінюються (паритет, рішення людини 02.12).
+        if (applicability == Applicability.NotApplicable && (raw.IsError || raw.IsNull))
+        {
+            trace.Step("OutputNotApplicable", statement.Code, value: null);
+            context.SetVariable(statement.Code, ExpressionValue.Null, statement.UnitCode);
+            Record(statement.Code, ScriptValueKind.Output, ExpressionValue.Null);
+            return;
+        }
+
         // Рівень Module: крок успішної формули на ErrorsOnly не пишеться (як у формульної версії без IsVisible).
-        var value = Step(
-            statement.Code, statement.SourceText, statement.Expr, statement.UnitCode,
+        var value = Finish(
+            statement.Code, statement.SourceText, raw, statement.Expr, statement.UnitCode,
             visible: _version.Level != CalculationLevel.Module);
         context.SetVariable(statement.Code, value, statement.UnitCode);
         Record(statement.Code, ScriptValueKind.Output, value);

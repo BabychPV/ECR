@@ -170,6 +170,10 @@ internal sealed class CalculationRejectionReasons(
         var tablesOf = new Dictionary<int, TableDef?>();
         var snapshotsOf = new Dictionary<int, TemplateVersionSnapshot>();
         var cells = new Dictionary<CellAddress, CellValueData>();
+
+        // ⚡ b29 issues-year-perf: комірки ВСІХ таблиць періоду читаються разом (за періодом і пачкою рядків), а не окремим
+        // зверненням на кожну таблицю — розбір (хто кого затіняє) лишається по таблицях, нижче, тим самим кодом.
+        var reads = new List<(OwnerReadPlan? Owners, List<CellAddress> Addresses, List<(CellAddress Owner, CellAddress Logical)> Pairs)>();
         foreach (var group in resolved.GroupBy(r => r.Instance.TableInstanceId))
         {
             var first = group.First();
@@ -218,15 +222,26 @@ internal sealed class CalculationRejectionReasons(
                     ? []
                     : [.. chunk.SelectMany(row => owners.ByRow.TryGetValue(row, out var pairs) ? pairs : [])];
 
-                var read = await cache
-                    .ReadCellsAsync(cellStore, [.. addresses, .. ownerPairs.Select(p => p.Owner)], ct)
-                    .ConfigureAwait(false);
+                reads.Add((owners, addresses, ownerPairs));
+            }
+        }
 
+        if (reads.Count > 0)
+        {
+            var read = await ReadBatchedAsync(
+                    cache, cellStore, [.. reads.SelectMany(r => r.Addresses)], [.. reads.SelectMany(r => r.Pairs)], ct)
+                .ConfigureAwait(false);
+
+            foreach (var (owners, addresses, ownerPairs) in reads)
+            {
                 if (owners is null)
                 {
-                    foreach (var (address, value) in read)
+                    foreach (var address in addresses)
                     {
-                        cells[address] = value;
+                        if (read.TryGetValue(address, out var plain))
+                        {
+                            cells[address] = plain;
+                        }
                     }
 
                     continue;
@@ -467,6 +482,31 @@ internal sealed class CalculationRejectionReasons(
     }
 
     /// <summary>
+    /// ⚡ b29 issues-year-perf: комірки всіх таблиць періоду — пачками по <see cref="ReadChunkRows"/> рядків ПЕРІОДУ перегляду
+    /// (разом із комірками їхніх власників; той самий розмір пачки, що й при читанні по таблиці). Рядок належить одній
+    /// таблиці, тож пачка не змішує чужих комірок, а сховище читає по одному запиту на період пачки.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadBatchedAsync(
+        CalculationReasonsReadCache cache, ICellStore cellStore, IReadOnlyList<CellAddress> addresses,
+        IReadOnlyList<(CellAddress Owner, CellAddress Logical)> pairs, CancellationToken ct)
+    {
+        var result = new Dictionary<CellAddress, CellValueData>();
+        foreach (var rows in addresses.Select(a => a.TableRowId).Distinct().Chunk(ReadChunkRows))
+        {
+            var wanted = rows.ToHashSet();
+            var batch = addresses.Where(a => wanted.Contains(a.TableRowId))
+                .Concat(pairs.Where(p => wanted.Contains(p.Logical.TableRowId)).Select(p => p.Owner))
+                .ToList();
+            foreach (var (address, value) in await cache.ReadCellsAsync(cellStore, batch, ct).ConfigureAwait(false))
+            {
+                result[address] = value;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// AN-164b: аргументи, яких бракувало рядкам у прогоні, — з профілю актуального прогону документа за період (той
     /// самий прогін, що записав проблеми). Немає сховища чи профілю — порожньо (читання візьме здогад за формулами).
     /// </summary>
@@ -549,7 +589,7 @@ internal sealed class CalculationRejectionReasons(
                     continue; // екземпляра власника немає — у сітці ці колонки порожні
                 }
 
-                var ownerRows = await cache.RowIdsAsync(rowStore, instance.TableInstanceId, byOwner.Key, ct).ConfigureAwait(false);
+                var ownerRows = await cache.RowIdsAsync(rowStore, documentId, instance.TableInstanceId, byOwner.Key, ct).ConfigureAwait(false);
                 foreach (var (rowId, rowKey) in rows)
                 {
                     if (!ownerRows.TryGetValue(rowKey, out var ownerRowId))

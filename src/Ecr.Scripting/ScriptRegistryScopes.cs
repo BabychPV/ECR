@@ -113,6 +113,11 @@ public static class ScriptRegistryScopes
                 break;
             case OutputStatement o:
                 yield return o.Expr;
+                if (o.Applies is { } applies)
+                {
+                    yield return applies;
+                }
+
                 break;
             case RejectStatement r:
                 yield return r.Cond;

@@ -367,6 +367,10 @@ internal sealed class ScriptBinder
 
             var found = new List<string>();
             CollectStepReferences(expression, found, new HashSet<string>(StringComparer.Ordinal));
+            if (statement is OutputStatement { Applies: { } applies })
+            {
+                CollectStepReferences(applies, found, new HashSet<string>(StringComparer.Ordinal));
+            }
             result[name] = [.. found.Where(n => n != name).Distinct(StringComparer.Ordinal)];
         }
 
@@ -975,6 +979,7 @@ internal sealed class ScriptBinder
         }
 
         var init = Lower(o.Init);
+        var applies = o.Applies is { } condition ? Lower(condition) : null;
         AddUnit(o.Unit);
         if (!topLevel)
         {
@@ -983,7 +988,9 @@ internal sealed class ScriptBinder
 
         RegisterOutput(o, topLevel);
         scope.Declare(o.Code, Sym.Output);
-        return new OutputStatement(o.Code, o.Unit.Code, o.PerVar, init, Slice(o.Init.Span), o.CodeSpan.Line);
+        return new OutputStatement(
+            o.Code, o.Unit.Code, o.PerVar, init, Slice(o.Init.Span), o.CodeSpan.Line,
+            applies, o.Applies is { } text ? Slice(text.Span) : null);
     }
 
     private void RegisterOutput(OutputSyntax o, bool topLevel)

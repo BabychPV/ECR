@@ -56,6 +56,9 @@ public sealed class CalculationOrchestrator(
     /// </remarks>
     private readonly ConcurrentDictionary<long, RegistrySnapshotCache> _registries = new();
 
+    /// <summary>Розклади, складені до фази формул (<see cref="EnsureSchedulableAsync"/>), за документом і періодом.</summary>
+    private readonly ConcurrentDictionary<(long DocumentId, int PeriodKey), PreparedSchedule> _prepared = new();
+
     /// <inheritdoc />
     /// <param name="calculationRunId">Прогін, створений use-case.</param>
     /// <param name="documentId">Документ.</param>
@@ -122,32 +125,14 @@ public sealed class CalculationOrchestrator(
                 nameof(registryAsOfUtc));
         }
 
-        var onDate = await PeriodDateAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        // ✎ b29 recalc-whole-doc (AC-1): розклад (версії за датою, ребра скриптів, перевірка циклу) могла вже скласти
+        // задача ДО фази формул (`EnsureSchedulableAsync`) — тоді він береться готовим, без другого читання.
+        var prepared = TakePrepared(documentId, periodKey, bindings)
+            ?? await PrepareAsync(documentId, periodKey, bindings, ct).ConfigureAwait(false);
+        var onDate = prepared.OnDate;
+        var resolved = prepared.Resolved;
 
-        // 1. Версія методології — за ДАТОЮ ПЕРІОДУ, не за «поточною» (ФВ-9.3).
-        var resolved = new List<ResolvedBinding>(bindings.Count);
-        var skippedUnpublished = new SortedSet<int>();
-        foreach (var binding in bindings)
-        {
-            var resolution = await resolver
-                .ResolveBindingVersionAsync(binding.MethodologyId, onDate, ct)
-                .ConfigureAwait(false);
-
-            // ⛔ G14: привʼязана методологія без опублікованої версії пропускається з попередженням,
-            // а не валить увесь прогін (раніше — ECR-CALC-0422 на весь документ).
-            if (resolution.NoPublishedVersion)
-            {
-                skippedUnpublished.Add(binding.MethodologyId);
-                continue;
-            }
-
-            if (resolution.Descriptor is not null)
-            {
-                resolved.Add(new ResolvedBinding(binding.TableInstanceId, resolution.Descriptor));
-            }
-        }
-
-        profile.RecordSkippedUnpublished(skippedUnpublished);
+        profile.RecordSkippedUnpublished(prepared.SkippedUnpublished);
 
         // ✎ D-565 (PERF-03): прапор «трасувати проміжні кроки» — одним читанням на прогін. Без прапора (типово)
         // запис відкидає кроки трейсу; обчислення, результати й входи від прапора не залежать.
@@ -188,7 +173,7 @@ public sealed class CalculationOrchestrator(
         // у пізнішій пачці за неї; цикл — відмова всього прогону до першого розрахунку.
         // Вузол розкладу — прив'язка (версія × екземпляр таблиці), а не ціла версія: версія з прив'язками на двох таблицях
         // може стояти в різних пачках, і «A читає B, B читає A» на різних таблицях — не цикл значень.
-        var scriptDependencies = await ScriptDependenciesAsync(resolved, onDate, ct).ConfigureAwait(false);
+        var scriptDependencies = prepared.ScriptDependencies;
         var nodes = resolved
             .Select((r, index) => (Key: (Version: r.Descriptor.MethodologyVersionId, Instance: r.TableInstanceId), Index: index, Binding: r))
             .GroupBy(n => n.Key)
@@ -779,6 +764,65 @@ public sealed class CalculationOrchestrator(
     /// цьому ж проєкті явно уникає тим самим способом — через реальні межі
     /// періоду, а не арифметику ключа).
     /// </remarks>
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ b29 recalc-whole-doc (AC-1): складає розклад періоду (версії за датою, ребра скриптів) і кидає
+    /// <c>ECR-CALC-0422 scriptResultCycle</c> ДО будь-якого запису. Складений розклад запам'ятовується до
+    /// <see cref="RunAsync(long, long, PeriodKey, IReadOnlyList{CalculationBindingRef}, IJobProgress, DateTime?, CancellationToken)"/>
+    /// того самого документа й періоду з тими самими прив'язками — версії й ребра не читаються двічі.
+    /// </remarks>
+    public async Task EnsureSchedulableAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyList<CalculationBindingRef> bindings, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(bindings);
+        if (bindings.Count == 0)
+        {
+            return;
+        }
+
+        _prepared[(documentId, periodKey.Value)] =
+            await PrepareAsync(documentId, periodKey, bindings, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Розклад, складений <see cref="EnsureSchedulableAsync"/>, якщо прив'язки ті самі; забирається один раз.</summary>
+    private PreparedSchedule? TakePrepared(long documentId, PeriodKey periodKey, IReadOnlyList<CalculationBindingRef> bindings)
+        => _prepared.TryRemove((documentId, periodKey.Value), out var prepared) && prepared.Bindings.SequenceEqual(bindings)
+            ? prepared
+            : null;
+
+    /// <summary>Версії методологій за датою періоду (ФВ-9.3) і ребра скриптів; цикл — відмова.</summary>
+    private async Task<PreparedSchedule> PrepareAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyList<CalculationBindingRef> bindings, CancellationToken ct)
+    {
+        var onDate = await PeriodDateAsync(documentId, periodKey, ct).ConfigureAwait(false);
+
+        // 1. Версія методології — за ДАТОЮ ПЕРІОДУ, не за «поточною» (ФВ-9.3).
+        var resolved = new List<ResolvedBinding>(bindings.Count);
+        var skippedUnpublished = new SortedSet<int>();
+        foreach (var binding in bindings)
+        {
+            var resolution = await resolver
+                .ResolveBindingVersionAsync(binding.MethodologyId, onDate, ct)
+                .ConfigureAwait(false);
+
+            // ⛔ G14: привʼязана методологія без опублікованої версії пропускається з попередженням,
+            // а не валить увесь прогін (раніше — ECR-CALC-0422 на весь документ).
+            if (resolution.NoPublishedVersion)
+            {
+                skippedUnpublished.Add(binding.MethodologyId);
+                continue;
+            }
+
+            if (resolution.Descriptor is not null)
+            {
+                resolved.Add(new ResolvedBinding(binding.TableInstanceId, resolution.Descriptor));
+            }
+        }
+
+        var scriptDependencies = await ScriptDependenciesAsync(resolved, onDate, ct).ConfigureAwait(false);
+        return new PreparedSchedule([.. bindings], onDate, resolved, skippedUnpublished, scriptDependencies);
+    }
+
     /// <summary>
     /// Залежності прив'язок-скриптів за результатами (MS, план §13.9): прив'язки (версія × екземпляр таблиці) цього
     /// прогону, чиї числа скрипт читає колонками <c>Calculated</c>. Ребро веде до прив'язки (методологія-джерело,
@@ -849,14 +893,19 @@ public sealed class CalculationOrchestrator(
         if (cycle is not null)
         {
             var tables = new Dictionary<long, string>();
+            var sheets = new Dictionary<long, string>();
             foreach (var instance in cycle.Select(c => c.Instance).Distinct())
             {
                 tables[instance] = await module.TableCodeOfInstanceAsync(instance, ct).ConfigureAwait(false);
+                sheets[instance] = await module.SheetNameOfInstanceAsync(instance, ct).ConfigureAwait(false);
             }
 
             var path = string.Join(
                 " → ",
-                cycle.Select(c => $"{labels.GetValueOrDefault(c, c.Version.ToString(CultureInfo.InvariantCulture))}, таблиця {tables[c.Instance]}"));
+                cycle.Select(c => $"{labels.GetValueOrDefault(c, c.Version.ToString(CultureInfo.InvariantCulture))}, аркуш «{sheets[c.Instance]}», таблиця {tables[c.Instance]}"));
+
+            // ✎ b29 recalc-whole-doc (AC-1): людина бачить АРКУШІ циклу (параметр `sheets` ключа каталогу), а не коди таблиць.
+            var sheetPath = string.Join(" → ", cycle.Append(cycle[0]).Select(c => sheets[c.Instance]));
             throw new Domain.Abstractions.DomainException(
                 "ECR-CALC-0422",
                 "Методології читають результати одна одної по колу: " + path,
@@ -866,6 +915,7 @@ public sealed class CalculationOrchestrator(
                     ["methodologyVersionIds"] = cycle.Select(c => c.Version).ToList(),
                     ["tableInstanceIds"] = cycle.Select(c => c.Instance).ToList(),
                     ["tables"] = cycle.Select(c => tables[c.Instance]).ToList(),
+                    ["sheets"] = sheetPath,
                     ["cyclePath"] = path,
                 });
         }
@@ -970,6 +1020,14 @@ public sealed class CalculationOrchestrator(
 
     /// <summary>Прив'язка з уже підібраною версією.</summary>
     private sealed record ResolvedBinding(long TableInstanceId, MethodologyDescriptor Descriptor);
+
+    /// <summary>Складений розклад періоду (b29 recalc-whole-doc): прив'язки, дата, версії, пропущені, ребра скриптів.</summary>
+    private sealed record PreparedSchedule(
+        IReadOnlyList<CalculationBindingRef> Bindings,
+        DateOnly OnDate,
+        List<ResolvedBinding> Resolved,
+        SortedSet<int> SkippedUnpublished,
+        IReadOnlyDictionary<(int Version, long Instance), IReadOnlyList<(int Version, long Instance)>> ScriptDependencies);
 }
 
 

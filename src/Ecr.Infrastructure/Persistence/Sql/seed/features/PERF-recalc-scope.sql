@@ -29,7 +29,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'workflow.recalculateFull',     N'en', N'Full recalculation', 1),
-    (N'workflow.recalculateFullHint', N'en', N'Recomputes all open months of the year. The normal Recalculate recomputes only the months whose inputs changed and the month on screen.', 1),
+    (N'workflow.recalculateFullHint', N'en', N'Recalculates this sheet for all open months of the year. The normal Recalculate recomputes only the months whose inputs changed and the month on screen. To recalculate every sheet, use Recalculate whole document.', 1),
     (N'jobs.queuePosition',           N'en', N'Queued: position {position}', 1),
     (N'jobs.queueEta',                N'en', N'≈ starts in about {minutes} min (estimate)', 1),
     (N'jobs.queueEtaSoon',            N'en', N'Starts shortly (estimate)', 1)
@@ -44,8 +44,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'workflow.recalculateFull', N'ru', N'Полный пересчёт'),
     (N'workflow.recalculateFull', N'kz', N'Толық қайта есептеу'),
-    (N'workflow.recalculateFullHint', N'ru', N'Пересчитывает все открытые месяцы года. Обычный пересчёт обновляет только месяцы с изменёнными входами и месяц на экране.'),
-    (N'workflow.recalculateFullHint', N'kz', N'Жылдың барлық ашық айларын қайта есептейді. Қарапайым қайта есептеу тек кірістері өзгерген айларды және экрандағы айды жаңартады.'),
+    (N'workflow.recalculateFullHint', N'ru', N'Пересчитывает этот лист за все открытые месяцы года. Обычный пересчёт обновляет только месяцы с изменёнными входами и месяц на экране. Чтобы пересчитать все листы, используйте «Пересчитать весь документ».'),
+    (N'workflow.recalculateFullHint', N'kz', N'Осы парақты жылдың барлық ашық айлары бойынша қайта есептейді. Қарапайым қайта есептеу тек кірістері өзгерген айларды және экрандағы айды жаңартады. Барлық парақтарды қайта есептеу үшін «Бүкіл құжатты қайта есептеу» пәрменін пайдаланыңыз.'),
     (N'jobs.queuePosition', N'ru', N'В очереди: позиция {position}'),
     (N'jobs.queuePosition', N'kz', N'Кезекте: орны {position}'),
     (N'jobs.queueEta', N'ru', N'≈ начнётся примерно через {minutes} мин (оценка)'),

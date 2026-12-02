@@ -228,6 +228,21 @@ export function DocumentActionBar({
         </Text>
       </Menu.Item>
     ) : null,
+    // ✎ b29 (P-1202-RECALC-FULL-DOC): увесь документ — усі незатверджені аркуші в порядку залежностей; право
+    // Calculation.Recalculate (межа — на сервері), затверджені — переліком пропущених.
+    actions.recalculate?.runWholeDocument != null ? (
+      <Menu.Item
+        key="recalculate-whole"
+        disabled={actions.recalculate.loading}
+        onClick={actions.recalculate.runWholeDocument}
+        data-testid="document-recalculate-whole"
+      >
+        <Text size="sm">{t('workflow.recalculateWholeDocument')}</Text>
+        <Text size="xs" c="dimmed" maw={280}>
+          {t('workflow.recalculateWholeDocumentHint')}
+        </Text>
+      </Menu.Item>
+    ) : null,
     // ✎ D-6 (п. 4): відкликання — по пункту на кожен місяць, який людина може відкликати («Recall: <місяць>»), окремо
     // від цілі «Approve»: автор не погоджує, і ціль рішення йому нічого не каже.
     ...actions.recall.map((recall) => (

@@ -129,6 +129,41 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
         });
     }
 
+    /// <summary>
+    /// b29 role-scope-lows (AC-1, LOW огляду role-sheet-scope): переліки межі читача (проєкти, власні, надання, заборонені,
+    /// звужена роль) у смузі за період і за рік — у табличних змінних; у головному запиті OPENJSON лишається лише приєднання
+    /// ключів «без погодження» смуги періоду. Доти — по OPENJSON на кожну перевірку рядка документа (13 у смузі року).
+    /// </summary>
+    /// <remarks>Мутація: повернути будь-який <c>IN (SELECT … FROM OPENJSON({projectsJson}) …)</c> у предикат — червоний.</remarks>
+    [Fact]
+    public async Task Смуга_тримає_переліки_межі_читача_в_табличних_змінних_а_не_в_предикаті_рядка()
+    {
+        var seen = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        var recorder = new Recorder();
+        await using var db = sql.CreateContext(recorder);
+        var restrictions = new SummaryRestrictions([], [], new ParticipantSummaryScope([seen.DocumentId], [], []));
+
+        var period = await new DocumentListSummaryStore(db)
+            .SummarizeAsync(null, Period, [seen.ProjectId], restrictions, 1, CancellationToken.None);
+        var year = await new DocumentListSummaryStore(db)
+            .SummarizeYearAsync(null, Year, [seen.ProjectId], restrictions, 1, CancellationToken.None);
+
+        var summaries = recorder.Texts.Where(t => t.Contains("SheetsTotal", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, summaries.Count);
+        Assert.All(summaries, t =>
+        {
+            var main = t[t.IndexOf("AS Draft", StringComparison.Ordinal)..];
+            Assert.True(
+                main.Split("OPENJSON", StringSplitOptions.None).Length - 1 <= 1,
+                "OPENJSON у головному запиті смуги: " + (main.Split("OPENJSON", StringSplitOptions.None).Length - 1));
+            Assert.Contains("FROM @projects", t, StringComparison.Ordinal);
+        });
+
+        // Документ свого проєкту лишається в смузі (поведінка та сама).
+        Assert.True(period.Draft + period.PartlySubmitted + period.Submitted + period.Approved + period.Rejected + period.NoApproval >= 1);
+        Assert.True(year.Draft + year.PartlySubmitted + year.Submitted + year.Approved + year.Rejected + year.NoApproval >= 1);
+    }
+
     [Fact]
     public async Task Пряме_посилання_за_рік_читає_тексти_раз_на_версію_і_без_функції_версії()
     {

@@ -37,6 +37,75 @@ public interface IProjectPurgeStore
     /// (FK 547), — транзакція відкочується, нічого не видалено.
     /// </exception>
     public Task<ProjectPurgeResult> PurgeAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ b29 (project-delete-large): лише документи порції — перша половина <see cref="PurgeAsync"/> (задачі, історія
+    /// погодження, <see cref="IDocumentDeletionStore.DeleteAsync"/>), БЕЗ прогонів проєкту й рядка проєкту. Кличеться у
+    /// СВОЇЙ транзакції порції: проєкт із ~200 Land-документами не тримає блокувань усіх документів одночасно.
+    /// </summary>
+    /// <param name="projectId">Проєкт (для відмови 409 <c>purgeConcurrentChange</c>).</param>
+    /// <param name="documentIds">Документи порції.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Скільки комірок видалено і скільки задач скасовано — у слід порції.</returns>
+    public Task<ProjectPurgeResult> PurgeDocumentsAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ b29: друга половина <see cref="PurgeAsync"/> — прогони рівня проєкту, похідні рядки й сам проєкт; документів у
+    /// проєкті вже немає (інакше FK 547 → 409 <c>purgeConcurrentChange</c>, як у <see cref="PurgeAsync"/>).
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task PurgeProjectRowsAsync(int projectId, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ b29 AC-5 (P-1202-PURGE-PORTIONS): маркер «видалення не завершено» — у вже наявній колонці проєкту
+    /// (<c>ExternalSettingsJson.purgePending</c>, без DDL; той самий прийом, що й <c>migratingTo</c>). Пишеться в транзакції
+    /// порції разом із видаленням, тож збій порції не лишає лічильник попереду даних; зникає разом із рядком проєкту.
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="progress">Скільки документів видалено з скількох.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task MarkPurgeIncompleteAsync(int projectId, ProjectPurgeProgress progress, CancellationToken ct);
+}
+
+/// <summary>
+/// ✎ b29 AC-5: прогрес незавершеного видалення проєкту порціями — видалено <paramref name="Deleted"/> з
+/// <paramref name="Total"/> документів.
+/// </summary>
+/// <param name="Deleted">Видалено документів.</param>
+/// <param name="Total">Документів було на початку видалення.</param>
+public sealed record ProjectPurgeProgress(int Deleted, int Total)
+{
+    /// <summary>Назва властивості-маркера в <c>ExternalSettingsJson</c>.</summary>
+    public const string MarkerProperty = "purgePending";
+
+    /// <summary>Читає маркер з <c>ExternalSettingsJson</c> проєкту; немає маркера чи JSON зіпсований — <c>null</c>.</summary>
+    /// <param name="json">Вміст колонки.</param>
+    public static ProjectPurgeProgress? Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json) || !json.Contains(MarkerProperty, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && document.RootElement.TryGetProperty(MarkerProperty, out var marker)
+                && marker.TryGetProperty("deleted", out var deleted) && deleted.TryGetInt32(out var d)
+                && marker.TryGetProperty("total", out var total) && total.TryGetInt32(out var t))
+            {
+                return new ProjectPurgeProgress(d, t);
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Не наш JSON — маркера немає.
+        }
+
+        return null;
+    }
 }
 
 /// <summary>Підсумок видалення.</summary>
@@ -104,6 +173,7 @@ public sealed record ProjectPurgeCounts(
 /// <param name="EventMaps">Документи ЦЬОГО проєкту з мапами подій джерела (<c>ext.SourceEventMap</c>) — їх прибирають у Sources.</param>
 /// <param name="ApprovedMonths">Ключі періодів, у яких є затверджені аркуші (видаляються без повернення — у журнал).</param>
 /// <param name="Warnings">Попередження без блокування (<see cref="ProjectPurgeWarnings"/>).</param>
+/// <param name="Incomplete">✎ b29 AC-5: попереднє видалення порціями обірвалось — скільки вже видалено; <c>null</c> — ні.</param>
 public sealed record ProjectPurgeFacts(
     string Code,
     ProjectStatus Status,
@@ -116,4 +186,5 @@ public sealed record ProjectPurgeFacts(
     IReadOnlyList<ProjectPurgeDependant> Dependants,
     IReadOnlyList<ProjectPurgeDependant> EventMaps,
     IReadOnlyList<int> ApprovedMonths,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    ProjectPurgeProgress? Incomplete = null);

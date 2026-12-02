@@ -47,6 +47,7 @@ export interface MultiSheetDocument {
   readonly periodKey: number;
   /** ✎ 10.11: щоб завести ДРУГИЙ документ того самого проєкту (`addDocument`). */
   readonly projectId: number;
+  readonly projectCode: string;
   readonly templateVersionId: number;
   readonly sheetDefIds: readonly number[];
 }
@@ -81,6 +82,7 @@ export async function createMultiSheetDocument(
     'заведення версії шаблону',
   );
   const base = `/api/v1/template-versions/${String(version.versionId)}`;
+  const projectCode = `E2EBottomPrj${stamp}`;
 
   for (let n = 1; n <= sheetCount; n += 1) {
     const code = `S${String(n)}`;
@@ -113,7 +115,7 @@ export async function createMultiSheetDocument(
     await page.request.post('/api/v1/projects', {
       data: {
         documentAccessMode: 'Legacy', // AC-35: a new project starts in owner mode; this world relies on role grants
-        code: `E2EBottomPrj${stamp}`,
+        code: projectCode,
         nameL10n: { en: `E2E bottom project ${stamp}` },
         periodKind: 'Monthly',
         timeZoneId: 'UTC',
@@ -143,6 +145,7 @@ export async function createMultiSheetDocument(
     documentId: document.documentId,
     periodKey: period?.periodKey ?? 0,
     projectId: project.projectId,
+    projectCode,
     templateVersionId: version.versionId,
     sheetDefIds: structure.sheets.map((sheet) => sheet.id),
   };

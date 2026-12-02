@@ -211,6 +211,12 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
 
   return (
     <>
+      {/* ✎ b29 AC-5: видалення проєкту обірвалось — видно всім, хто відкрив проєкт; продовжити може лише носій права. */}
+      {project.purgeIncomplete != null && (
+        <Alert color="statusError" mb="sm" data-purge-incomplete-banner="">
+          {t('projects.purge.incomplete', { deleted: project.purgeIncomplete.deleted, total: project.purgeIncomplete.total })}
+        </Alert>
+      )}
       <div className="ecr-lifecycle" data-project-lifecycle="">
         <ActionRow
           id="activate"
@@ -283,7 +289,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
             reason={null}
             button={(describedBy) => (
               <Button variant="outline" color="statusError" onClick={() => setPurging(true)} aria-describedby={describedBy}>
-                {t('projects.lifecycle.purge')}
+                {project.purgeIncomplete == null ? t('projects.lifecycle.purge') : t('projects.lifecycle.purge.continue')}
               </Button>
             )}
           />

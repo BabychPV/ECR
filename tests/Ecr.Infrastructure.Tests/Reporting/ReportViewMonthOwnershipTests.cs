@@ -293,6 +293,11 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             @"\r?\n\s+AND \(a\.SheetCopyId = ti\.SheetCopyId OR \(a\.SheetCopyId IS NULL AND ti\.SheetCopyId IS NULL\)\)", "");
         withoutCopies = System.Text.RegularExpressions.Regex.Replace(
             withoutCopies, @"\r?\nLEFT JOIN doc\.DocumentSheet AS dsh ON dsh\.Id = ti\.SheetCopyId", "");
+        // b29 (rpt-sheetname-perf): наборове приєднання групи аркушів (gsn) замість корельованого підзапиту — теж адитивне:
+        // рівно одне, службова колонка _SheetDisplayName його читає.
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(withoutCopies, @"\) AS gsn ON gsn\.DocumentId = d\.Id"));
+        withoutCopies = System.Text.RegularExpressions.Regex.Replace(
+            withoutCopies, @"\r?\nLEFT JOIN \(SELECT g\.DocumentId,[\s\S]*?\) AS gsn ON gsn\.DocumentId = d\.Id", "");
         Assert.Equal(golden, System.Text.RegularExpressions.Regex.Replace(
             withoutCopies, @",\r?\n\s+CASE WHEN c\d+\.ValueNumeric IS NULL THEN c\d+\.ValueString END AS \[[^\]]+_Text\]", ""));
 

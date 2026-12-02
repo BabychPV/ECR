@@ -1,5 +1,6 @@
 // tests/Ecr.Adapters.Tests/CollectionRunnerMessageEnvelopeTests.cs
 using Ecr.Adapters.PiAf;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
@@ -38,6 +39,9 @@ public sealed class CollectionRunnerMessageEnvelopeTests
         "jobs.collectionTimeout", "jobs.collectionCancelled", "jobs.collectionRuleFailed",
         "jobs.collectionRunFailed", "jobs.collectionCloseFailed", "jobs.collectionAuthRefused",
         "jobs.collectionAbandoned",
+        // b29 (adapters-language): збій джерела й прогону — ключі з параметрами, не англійський текст.
+        "jobs.collectionSourceHttp", "jobs.collectionSourceDatabase", "jobs.collectionSourceUnexpected",
+        "jobs.collectionRunFailedInternal", "jobs.collectionCloseFailedInternal", "jobs.collectionRuleFailedKeyed",
     ];
 
     [Fact]
@@ -88,10 +92,10 @@ public sealed class CollectionRunnerMessageEnvelopeTests
 
         Assert.Equal("jobs.collectionRunReason", reason.Key);
         Assert.Equal("ECR-INT-0503", reason.Params!["code"]);
-        Assert.Equal("jobs.collectionSourceError", reason.Inner!.Key);
-        var detail = reason.Inner.Params!["detail"];
-        Assert.Contains("ECR-SYS-0500", detail, StringComparison.Ordinal);
-        Assert.Contains("correlation", detail, StringComparison.Ordinal);
+        // b29 (adapters-language): ключ каталогу з кодом і кореляцією, а не англійське речення в `detail`.
+        Assert.Equal("jobs.collectionSourceUnexpected", reason.Inner!.Key);
+        Assert.Equal("ECR-SYS-0500", reason.Inner.Params!["code"]);
+        Assert.False(string.IsNullOrWhiteSpace(reason.Inner.Params["correlation"]));
         foreach (var secret in new[] { "Secret123", "sqlq-db01", "secret.cfg", "sec.User", "pi01.internal" })
         {
             Assert.DoesNotContain(secret, raw!, StringComparison.Ordinal);
@@ -118,9 +122,9 @@ public sealed class CollectionRunnerMessageEnvelopeTests
 
         await world.Runner.RunAsync(SourceEntityId, Now.AddDays(-1), Now, world.Progress, CancellationToken.None);
 
-        var detail = Decode(FinishedMessage(world.Store, "Degraded")).Inner!.Params!["detail"];
-        var inText = System.Text.RegularExpressions.Regex.Match(detail, @"correlation ([0-9a-f]{8,32})");
-        Assert.True(inText.Success, detail);
+        var correlation = Decode(FinishedMessage(world.Store, "Degraded")).Inner!.Params!["correlation"];
+        var inText = System.Text.RegularExpressions.Regex.Match(correlation, @"^([0-9a-f]{8,32})$");
+        Assert.True(inText.Success, correlation);
         var entry = Assert.Single(log.Entries, e => e.Exception is not null);
         var inLog = System.Text.RegularExpressions.Regex.Match(entry.Text, @"кореляція ([0-9a-f]{8,32})\.");
         Assert.True(inLog.Success, entry.Text);
@@ -158,9 +162,14 @@ public sealed class CollectionRunnerMessageEnvelopeTests
         await world.Runner.RunAsync(SourceEntityId, Now.AddDays(-1), Now, world.Progress, CancellationToken.None);
 
         var raw = FinishedMessage(world.Store, "Degraded");
-        var detail = Decode(raw).Inner!.Params!["detail"];
 
-        Assert.StartsWith("The source answered HTTP 503", detail, StringComparison.Ordinal);
+        // b29 (adapters-language): причина — КЛЮЧ каталогу з кодом відповіді, а не англійське речення параметром
+        // `detail`. Мутація: повернути `SourceDetail(outcome.Message)` для HTTP-відмови — ключ `jobs.collectionSourceError`.
+        var reason = Decode(raw).Inner!;
+        Assert.Equal("jobs.collectionSourceHttp", reason.Key);
+        Assert.Equal("503", reason.Params!["status"]);
+        Assert.False(string.IsNullOrWhiteSpace(reason.Params["correlation"]));
+        Assert.DoesNotContain("The source answered", raw!, StringComparison.Ordinal);
         Assert.DoesNotContain("pi01.internal", raw!, StringComparison.Ordinal);
     }
 
@@ -198,13 +207,51 @@ public sealed class CollectionRunnerMessageEnvelopeTests
 
         var reason = Decode(FinishedMessage(world.Store, "Failed"));
 
-        Assert.Equal("jobs.collectionRunFailed", reason.Key);
+        // b29 (adapters-language): ключ із типом, кодом і номером прогону — не англійське речення в параметрі `error`.
+        Assert.Equal("jobs.collectionRunFailedInternal", reason.Key);
         // ⛔ SEC (TIER2): тип і код каталогу, без `Message` (рядок підключення, шлях); повний
         // виняток — у журналі за номером прогону (77). Мутація: повернути
         // `GetBaseException().Message` у `Describe` — тест червоний.
-        Assert.Equal(
-            "InvalidOperationException (ECR-SYS-0500); the details are in the server log for run 77",
-            reason.Params!["error"]);
+        Assert.Equal("InvalidOperationException", reason.Params!["type"]);
+        Assert.Equal("ECR-SYS-0500", reason.Params["code"]);
+        Assert.Equal("77", reason.Params["run"]);
+        Assert.DoesNotContain("Secret123", FinishedMessage(world.Store, "Failed")!, StringComparison.Ordinal);
+    }
+
+    /// <remarks>
+    /// b29 (adapters-language): правило з ключем у <c>Details</c> зупиняє прогін вкладеною причиною-ключем, а не українським
+    /// реченням параметром <c>error</c>. Мутація: повернути в <c>RuleFailedReason</c> завжди <c>jobs.collectionRuleFailed</c> з
+    /// <c>ex.Message</c> — ключ інший, тест червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "U12")]
+    public async Task Правило_з_ключем_зупиняє_прогін_вкладеною_причиною_мовою_читача()
+    {
+        var world = new World();
+        world.Source.ReadAsync(Arg.Any<CollectionRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new CollectionResult([], [], null));
+        world.Progress.ReportAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new BusinessRuleException(
+                "ECR-INT-0422",
+                "Українське речення правила.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0422.sourceUnitMismatch",
+                    ["sourcePath"] = "tagA",
+                }));
+
+        await Assert.ThrowsAsync<BusinessRuleException>(
+            () => world.Runner.RunAsync(SourceEntityId, Now.AddDays(-1), Now, world.Progress, CancellationToken.None));
+
+        var raw = FinishedMessage(world.Store, "Failed");
+        var reason = Decode(raw);
+
+        Assert.Equal("jobs.collectionRuleFailedKeyed", reason.Key);
+        Assert.Equal("ECR-INT-0422", reason.Params!["code"]);
+        Assert.Equal("err.ECR-INT-0422.sourceUnitMismatch", reason.Inner!.Key);
+        Assert.Equal("tagA", reason.Inner.Params!["sourcePath"]);
+        Assert.DoesNotContain("Українське речення", raw!, StringComparison.Ordinal);
     }
 
     [Theory]

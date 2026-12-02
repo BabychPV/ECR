@@ -588,7 +588,7 @@ public sealed partial class CollectionRunner(
                     runId,
                     "Failed",
                     retrieved,
-                    Encode(Reason("jobs.collectionRuleFailed", ("code", ex.ErrorCode), ("error", Trim(ex.Message)))),
+                    Encode(RuleFailedReason(ex)),
                     CancellationToken.None)
                 .ConfigureAwait(false);
 
@@ -659,7 +659,7 @@ public sealed partial class CollectionRunner(
             // (`FailAuthenticationAsync`).
             await CloseAfterFailureAsync(
                     runId, sourceEntityId, CoveredWithInFlight(), CollectionFailure.FailedStatus, retrieved,
-                    Encode(Reason("jobs.collectionRunFailed", ("error", Trim(Describe(ex, runId))))),
+                    Encode(FailureReason("jobs.collectionRunFailed", "jobs.collectionRunFailedInternal", ex, runId)),
                     ex)
                 .ConfigureAwait(false);
             throw;
@@ -690,7 +690,7 @@ public sealed partial class CollectionRunner(
             // повтор додав би ті самі інтервали ще раз поверх уже відстежених.
             await CloseAfterFailureAsync(
                     runId, sourceEntityId, [], CollectionFailure.FailedStatus, retrieved,
-                    Encode(Reason("jobs.collectionCloseFailed", ("error", Trim(Describe(ex, runId))))),
+                    Encode(FailureReason("jobs.collectionCloseFailed", "jobs.collectionCloseFailedInternal", ex, runId)),
                     ex)
                 .ConfigureAwait(false);
             throw;
@@ -1135,8 +1135,51 @@ public sealed partial class CollectionRunner(
             => new ReadOutcome(null, coded.ErrorCode, coded.Message, Reason: CodedReason(coded.Details, coded.Message)),
         DomainException coded when IsCatalogCode(coded.ErrorCode)
             => new ReadOutcome(null, coded.ErrorCode, coded.Message, Reason: CodedReason(coded.Details, coded.Message)),
-        _ => new ReadOutcome(null, SourceUnavailable, UnexpectedSourceFailure(ex)),
+        _ => UnexpectedSourceOutcome(ex),
     };
+
+    /// <summary>
+    /// Сирий виняток транспорту: <see cref="ReadOutcome.Message"/> лишається англійським текстом для журналу, а причина
+    /// для читача — КЛЮЧ каталогу (b29, adapters-language): раніше цей текст їхав у <c>jobs.collectionSourceError</c>
+    /// параметром <c>detail</c> як є, тобто англійською в російському чи казахському інтерфейсі.
+    /// </summary>
+    private ReadOutcome UnexpectedSourceOutcome(Exception ex)
+    {
+        var message = UnexpectedSourceFailure(ex, out var correlationId);
+
+        // Власний виняток продукту (без коду каталогу) несе власний текст розробника — він іде як є (`SourceDetail`).
+        JobProgressMessageEnvelope? reason = ex switch
+        {
+            HttpRequestException { StatusCode: { } status }
+                => Reason("jobs.collectionSourceHttp", ("status", Number((int)status)), ("correlation", correlationId)),
+            _ when SafeErrorText.IsOwn(ex) => null,
+            _ when SafeErrorText.IsDatabaseError(ex)
+                => Reason("jobs.collectionSourceDatabase", ("correlation", correlationId)),
+            _ => Reason("jobs.collectionSourceUnexpected", ("code", SafeErrorText.CodeOf(ex)), ("correlation", correlationId)),
+        };
+
+        return new ReadOutcome(null, SourceUnavailable, message, Reason: reason);
+    }
+
+    /// <summary>
+    /// Правило, що зупинило прогін: з ключем каталогу в <c>Details</c> — вкладена причина мовою читача
+    /// (<c>jobs.collectionRuleFailedKeyed</c>); без ключа — речення винятку як є (<c>jobs.collectionRuleFailed</c>, старі рядки).
+    /// </summary>
+    private static JobProgressMessageEnvelope RuleFailedReason(BusinessRuleException ex)
+        => ex.Details?.GetValueOrDefault("messageKey") is string { Length: > 0 }
+            ? Reason("jobs.collectionRuleFailedKeyed", ("code", ex.ErrorCode)) with { Inner = CodedReason(ex.Details, ex.Message) }
+            : Reason("jobs.collectionRuleFailed", ("code", ex.ErrorCode), ("error", Trim(ex.Message)));
+
+    /// <summary>
+    /// Причина збою прогону: власний виняток — його текст (<paramref name="ownKey"/>, параметр <c>error</c>); решта —
+    /// ключ <paramref name="internalKey"/> із типом, кодом і номером прогону (текст винятку в журнал сервера, ФВ-6.11).
+    /// </summary>
+    private static JobProgressMessageEnvelope FailureReason(string ownKey, string internalKey, Exception ex, long runId)
+        => SafeErrorText.IsOwn(ex)
+            ? Reason(ownKey, ("error", Trim(Describe(ex, runId))))
+            : Reason(
+                internalKey, ("type", ex.GetType().Name), ("code", SafeErrorText.CodeOf(ex)),
+                ("run", runId.ToString(CultureInfo.InvariantCulture)));
 
     /// <summary>Текст відмови сирого винятку транспорту — без його <c>Message</c>.</summary>
     /// <remarks>
@@ -1146,9 +1189,9 @@ public sealed partial class CollectionRunner(
     /// сповіщень. Тепер: код відповіді HTTP (якщо є) або код каталогу плюс кореляція;
     /// повний виняток — у журналі сервера за тією ж кореляцією.
     /// </remarks>
-    private string UnexpectedSourceFailure(Exception ex)
+    private string UnexpectedSourceFailure(Exception ex, out string correlationId)
     {
-        var correlationId = SafeErrorText.NewCorrelationId();
+        correlationId = SafeErrorText.NewCorrelationId();
         LogSourceReadFailed(log, correlationId, ex);
 
         return ex is HttpRequestException { StatusCode: { } status }

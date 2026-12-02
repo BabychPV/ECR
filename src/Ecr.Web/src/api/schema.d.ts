@@ -43260,6 +43260,7 @@ export interface components {
             documents: components["schemas"]["ProjectPurgeDocument"][];
             /** @description Документи ЦЬОГО проєкту з мапами подій джерела — прибрати в Sources (✎ R3 C2-b). */
             eventMaps: components["schemas"]["ProjectPurgeDependant"][];
+            incomplete?: null | components["schemas"]["ProjectPurgeProgress"];
             /**
              * Format: int32
              * @description Проєкт.
@@ -43269,6 +43270,20 @@ export interface components {
             status: string;
             /** @description Попередження без блокування (ProjectPurgeWarnings): рішення за людиною. */
             warnings: string[];
+        };
+        /** @description ✎ b29 AC-5: прогрес незавершеного видалення проєкту порціями — видалено Deleted з
+         *     Total документів. */
+        ProjectPurgeProgress: {
+            /**
+             * Format: int32
+             * @description Видалено документів.
+             */
+            deleted: number;
+            /**
+             * Format: int32
+             * @description Документів було на початку видалення.
+             */
+            total: number;
         };
         /** @description Прийнятий у чергу перерахунок УСЬОГО проєкту (Q-151). */
         ProjectRecalculationAcceptedResponse: {
@@ -43338,6 +43353,7 @@ export interface components {
             periodCount: number;
             /** @description Періодичність. */
             periodKind: components["schemas"]["PeriodKind"];
+            purgeIncomplete?: null | components["schemas"]["ProjectPurgeProgress"];
             /** @description Стан проєкту. */
             status: components["schemas"]["ProjectStatus"];
             /** @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`). */

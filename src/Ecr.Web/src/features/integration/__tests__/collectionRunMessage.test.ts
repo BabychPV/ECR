@@ -75,6 +75,38 @@ describe('collectionRunErrorText', () => {
     );
   });
 
+  it('b29: сирий збій джерела й збій прогону — ключі з параметрами, а не англійський текст (adapters-language)', () => {
+    const http = JSON.stringify({
+      k: 'jobs.collectionRunReason',
+      p: { code: 'ECR-INT-0503' },
+      i: { k: 'jobs.collectionSourceHttp', p: { status: '503', correlation: 'c1' } },
+    });
+    expect(collectionRunErrorText(http)).toBe(
+      '⟦jobs.collectionRunReason (code=ECR-INT-0503, message=⟦jobs.collectionSourceHttp (status=503, correlation=c1)⟧)⟧',
+    );
+
+    for (const key of ['jobs.collectionSourceDatabase', 'jobs.collectionSourceUnexpected']) {
+      expect(collectionRunErrorText(JSON.stringify({ k: key, p: { correlation: 'c1' } }))).toBe(
+        `⟦${key} (correlation=c1)⟧`,
+      );
+    }
+
+    for (const key of ['jobs.collectionRunFailedInternal', 'jobs.collectionCloseFailedInternal']) {
+      expect(collectionRunErrorText(JSON.stringify({ k: key, p: { type: 'X', code: 'ECR-SYS-0500', run: '77' } }))).toBe(
+        `⟦${key} (type=X, code=ECR-SYS-0500, run=77)⟧`,
+      );
+    }
+
+    const rule = JSON.stringify({
+      k: 'jobs.collectionRuleFailedKeyed',
+      p: { code: 'ECR-INT-0422' },
+      i: { k: 'err.ECR-INT-0422.sourceUnitMismatch', p: { sourcePath: 'tagA' } },
+    });
+    expect(collectionRunErrorText(rule)).toBe(
+      '⟦jobs.collectionRuleFailedKeyed (code=ECR-INT-0422, message=⟦err.ECR-INT-0422.sourceUnitMismatch (sourcePath=tagA)⟧)⟧',
+    );
+  });
+
   it('подія `SourceDataRefused` — два рівні вкладення, кожен через каталог', () => {
     const raw = JSON.stringify({
       k: 'coverageEvents.sourceDataRefused',

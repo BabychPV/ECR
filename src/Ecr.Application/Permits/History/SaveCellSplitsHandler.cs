@@ -92,6 +92,17 @@ public sealed class SaveCellSplitsHandler(
         var now = clock.UtcNow;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            // ✎ b28 (огляд R3, MED): усі замки аркушів пакета — наперед, одним проходом (аркуш ↑, копія ↑, період ↑).
+            // Перевірки й PATCH нижче перезапитують уже взяті спільні замки; без цього змішаний пакет (вересень без суми +
+            // січень із сумою) брав їх навхрест до власника місяців року за зростанням — дедлок (`SplitBatchLocks`).
+            await SplitBatchLocks
+                .EnterAsync(
+                    sheetGate, documentId,
+                    [.. plans.Select(p => new SplitBatchLocks.Item(
+                        p.Table.SheetDefId, p.Instance.SheetCopyId, p.Instance.PeriodKey, p.Decision, p.Total is not null))],
+                    innerCt)
+                .ConfigureAwait(false);
+
             // ✎ B79 (Q9): річні рішення (не-місячна числова колонка річної таблиці) — повторно під замками аркушів року,
             // до будь-якого запису. Частини без суми (jh3) не йдуть через PATCH, тож без цього місяць, затверджений між
             // рішенням і комітом, їх би не зупинив. Порядок — за аркушем і копією: замки двох поділів не беруться навхрест.

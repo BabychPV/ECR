@@ -2,6 +2,7 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -174,12 +175,22 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ b29 required-inputs-server (P-1202-REQUIRED-SUBMITTED-NO-MARKS): «бракує входів» (<c>MissingInputs</c>, Warn) аркуша,
+    /// ПОДАНОГО чи ЗАТВЕРДЖЕНОГО за цей період, не віддається — рівно за станом <c>wf.ApprovalState</c> цього ж аркуша й копії.
+    /// Рядок у базі лишається: повернення в чернетку (чи відхилення) повертає його. Один фільтр на читання для будь-якої
+    /// розкладки (місячний шаблон і річна — де кожен місяць читається окремо за своїм періодом).
+    /// </remarks>
     public async Task<IReadOnlyList<CalculationIssueRow>> ListAsync(
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct)
         => await (
                 from i in db.CalculationIssues.AsNoTracking()
                 where i.DocumentId == documentId && i.PeriodKey == periodKey && i.SheetCopyId == sheetCopyId
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                where i.Kind != ICalculationIssueStore.MissingInputs
+                      || !db.ApprovalStates.Any(a => a.DocumentId == documentId && a.PeriodKey == periodKey
+                                                     && a.SheetDefId == t.SheetDefId && a.SheetCopyId == sheetCopyId
+                                                     && (a.Status == DocumentStatus.Submitted || a.Status == DocumentStatus.Approved))
                 join m in db.Methodologies.AsNoTracking() on i.MethodologyId equals (int?)m.Id into methods
                 from m in methods.DefaultIfEmpty()
                 orderby t.Id, i.RowNumber
