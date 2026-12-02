@@ -1,5 +1,6 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import { openDocumentMore } from './documentMore';
+import { createMultiSheetDocument } from './multiSheet';
 
 /**
  * ✎ b29 (P-1202-RECALC-FULL-DOC, AC-2): сторінка документа → «More» → «Recalculate whole document» — справжній сервер
@@ -30,44 +31,21 @@ async function ok<T>(response: APIResponse, what: string): Promise<T> {
   return (text === '' ? null : JSON.parse(text)) as T;
 }
 
-/** Активний проєкт (клон першого активного проєкту стенда) з одним документом на всі аркуші шаблону. */
-async function victim(page: Page, code: string): Promise<{ projectId: number; documentId: number; periodKey: number }> {
-  const list = await ok<{ items: { id: number; status: string }[] }>(
-    await page.request.get('/api/v1/projects?limit=50'),
-    'перелік проєктів',
-  );
-  const source = list.items.find((item) => item.status === 'Active') ?? list.items[0];
-  expect(source, 'у стенда немає проєкту').toBeDefined();
-
-  const clone = await ok<{ projectId: number }>(
-    await page.request.post(`/api/v1/projects/${String(source?.id)}/clone`, { data: { code } }),
-    'клон проєкту',
-  );
-  await ok(await page.request.post(`/api/v1/projects/${String(clone.projectId)}/activate`), 'активація');
-  const template = await ok<{ templateVersionId: number; sheets: { id: number }[] }>(
-    await page.request.get(`/api/v1/projects/${String(clone.projectId)}/document-template`),
-    'шаблон документа',
-  );
-  const created = await ok<{ documentId: number }>(
-    await page.request.post('/api/v1/documents', {
-      data: {
-        projectId: clone.projectId,
-        templateVersionId: template.templateVersionId,
-        sheetDefIds: template.sheets.map((sheet) => sheet.id),
-      },
-    }),
-    'документ',
-  );
+/**
+ * Жертва: свіжий проєкт поточного року з відкритим періодом (клон проєкту стенда мав лише ще не відкриті періоди →
+ * дані заблоковані → пункту «Recalculate whole document» немає за задумом продукту). Без мовчазного запасного періоду.
+ */
+async function victim(page: Page): Promise<{ projectId: number; projectCode: string; documentId: number; periodKey: number }> {
+  const created = await createMultiSheetDocument(page, 1, 1);
   const calendar = await ok<{ periods: { periodKey: number; state: string }[] }>(
-    await page.request.get(`/api/v1/projects/${String(clone.projectId)}/periods`),
+    await page.request.get(`/api/v1/projects/${String(created.projectId)}/periods`),
     'календар проєкту',
   );
-  const period = calendar.periods.find((item) => item.state === 'Open') ?? calendar.periods[0];
-  expect(period, 'у проєкту немає періодів').toBeDefined();
+  const open = calendar.periods.find((item) => item.state === 'Open');
+  expect(open, `у проєкту немає відкритого періоду: ${JSON.stringify(calendar.periods.map((item) => item.state))}`).toBeDefined();
 
-  return { projectId: clone.projectId, documentId: created.documentId, periodKey: period?.periodKey ?? 0 };
+  return { projectId: created.projectId, projectCode: created.projectCode, documentId: created.documentId, periodKey: open?.periodKey ?? 0 };
 }
-
 test.describe('Перерахунок усього документа (More)', () => {
   test.skip(PeriodKey === '', 'ECR_E2E_OPTIONAL: стенда немає. Стенд: tools/e2e-stand.ps1.');
   test.describe.configure({ timeout: 240_000 });
@@ -76,8 +54,7 @@ test.describe('Перерахунок усього документа (More)', (
     await page.setViewportSize({ width: 1280, height: 900 });
     await signIn(page);
 
-    const code = `E2EWHOLE${String(Date.now()).slice(-6)}`;
-    const { projectId, documentId, periodKey } = await victim(page, code);
+    const { projectId, projectCode, documentId, periodKey } = await victim(page);
 
     try {
       await page.goto(`/documents/${String(documentId)}?periodKey=${String(periodKey)}`);
@@ -121,7 +98,7 @@ test.describe('Перерахунок усього документа (More)', (
       }
     } finally {
       await ok(
-        await page.request.post(`/api/v1/projects/${String(projectId)}/purge`, { data: { code, reason: 'e2e cleanup' } }),
+        await page.request.post(`/api/v1/projects/${String(projectId)}/purge`, { data: { code: projectCode, reason: 'e2e cleanup' } }),
         'прибирання',
       );
     }
