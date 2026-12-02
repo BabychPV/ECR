@@ -470,6 +470,12 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE ProjectId = {s.Document.ProjectId} AND Status = N'Current';")
             .ConfigureAwait(true);
+
+        // ✎ b30: і режим власника назад — проєкт режиму власника ховає лічильники аркушів огляду кампанії всім читачам без
+        // Document.ViewAll (OwnerScopedProjectIds — по всій базі) і ламав би контроль HiddenSheetRouteMatrixTests у шарді.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.Legacy} WHERE Id = {s.Document.ProjectId};")
+            .ConfigureAwait(true);
     }
 
     private static async Task<HttpClient> SignedInAsync(EcrApiFactory app, string userName)

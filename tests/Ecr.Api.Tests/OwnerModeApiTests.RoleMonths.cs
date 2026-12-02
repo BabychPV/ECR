@@ -4,6 +4,7 @@ using System.Text.Json;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -32,6 +33,22 @@ public sealed partial class OwnerModeApiTests
     public async Task Заступник_на_місяць_не_бачить_даних_інших_місяців_документа()
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
+        try
+        {
+            await DeputyMonthsAsync(s).ConfigureAwait(true);
+        }
+        finally
+        {
+            // Спільна тестова база: проєкт режиму власника ховає лічильники аркушів огляду кампанії ВСІМ читачам без
+            // Document.ViewAll (OwnerScopedProjectIds — по всій базі), тож режим повертається, щоб не впливати на інші класи.
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.Legacy} WHERE Id = {s.ProjectId};").ConfigureAwait(true);
+        }
+    }
+
+    private async Task DeputyMonthsAsync(Scenario s)
+    {
         var person = s.Executor;
         var february = s.PeriodKey + 1;
         long januaryRun, februaryRun;
