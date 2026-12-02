@@ -91,12 +91,7 @@ public sealed class AuthController(
         // ⛔ V-06: вихід закриває й сеанс симуляції цього входу — інакше він
         // лишався б відкритим в `aud.SimulationSession` назавжди, і журнал
         // стверджував би, що адміністратор досі дивиться чужими очима.
-        if (currentUser.SimulationSessionId is { } sessionId
-            && await simulation.GetActorAsync(sessionId, ct).ConfigureAwait(false) is { } actor
-            && actor == currentUser.UserId)
-        {
-            await simulation.EndAsync(sessionId, ct).ConfigureAwait(false);
-        }
+        await EndOwnSimulationAsync(ct).ConfigureAwait(false);
 
         // ⛔ S21: не лише стерти cookie в браузері, а й зробити її (і копії)
         // недійсною на сервері — ротацією штампа. Наслідок і його ціна — у
@@ -127,6 +122,11 @@ public sealed class AuthController(
     public async Task<IActionResult> LogoutIdle(CancellationToken ct)
     {
         var minutes = await idleTimeout.GetMinutesAsync(ct).ConfigureAwait(false);
+
+        // ⛔ PT2-1: вихід через бездіяльність — теж вихід: сеанс симуляції цього входу закривається (V-06), інакше він
+        // лишався відкритим в `aud.SimulationSession` назавжди.
+        await EndOwnSimulationAsync(ct).ConfigureAwait(false);
+
         await IdleSession.AuditIdleSignOutAsync(HttpContext, User, minutes, by: "client").ConfigureAwait(false);
 
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -178,6 +178,18 @@ public sealed class AuthController(
             view.SimulationSessionId,
             await idleTimeout.GetMinutesAsync(ct).ConfigureAwait(false),
             view.OwnsDocumentsIn));
+    }
+
+    /// <summary>Закриває сеанс симуляції ЦЬОГО входу, якщо його відкрив сам користувач (V-06, PT2-1).</summary>
+    /// <param name="ct">Токен скасування.</param>
+    private async Task EndOwnSimulationAsync(CancellationToken ct)
+    {
+        if (currentUser.SimulationSessionId is { } sessionId
+            && await simulation.GetActorAsync(sessionId, ct).ConfigureAwait(false) is { } actor
+            && actor == currentUser.UserId)
+        {
+            await simulation.EndAsync(sessionId, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
