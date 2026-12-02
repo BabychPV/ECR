@@ -141,7 +141,51 @@ public sealed partial class UserFacingMessageLanguageTests
     [
         "err.ECR-UOM-4221.differentDimension",
         "periodState.skipped.backward",
+        "notify.delivery.duplicateSuppressed",
+        "notify.delivery.noSender",
+        "notify.delivery.noRecipients",
     ];
+
+    [GeneratedRegex(@"(?:\bAppendAsync|\bMarkFailed)\s*\(")]
+    private static partial Regex DeliveryFailureSite();
+
+    /// <summary>
+    /// AC-3 (✎ 25.11): причина відмови доставки сповіщення (журнал доставок, outbox) пишеться конвертом
+    /// <c>StoredMessage.Encode(ключ, …)</c>, а не українським літералом: читач бачить її мовою інтерфейсу.
+    /// </summary>
+    /// <remarks>
+    /// Мутація: повернути в <c>NotificationDispatcher</c> «Відправника для транспорту … не зареєстровано» літералом — червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Причина_відмови_доставки_сповіщення_не_пишеться_українським_літералом()
+    {
+        var files = SourceTree.Production("Ecr.Infrastructure")
+            .Where(f => f.Path.Contains("Notifications", StringComparison.Ordinal)
+                        || f.Path.EndsWith("OutboxDispatcher.cs", StringComparison.Ordinal))
+            .ToList();
+        var offenders = new List<string>();
+        var sites = 0;
+        foreach (var file in files)
+        {
+            var text = StripLineComments(file.Text);
+            foreach (Match site in DeliveryFailureSite().Matches(text))
+            {
+                sites++;
+                if (CyrillicLiteral().IsMatch(Arguments(text, site.Index + site.Length - 1)))
+                {
+                    offenders.Add($"{file.Path}:{LineOf(text, site.Index)}");
+                }
+            }
+        }
+
+        Assert.True(sites > 0, "Не знайдено жодного місця запису відмови доставки — сторож зламався.");
+        Assert.True(
+            offenders.Count == 0,
+            "Причина відмови доставки — літерал: передай StoredMessage.Encode(ключ) і заведи ключ у сід (✎ 25.11):"
+            + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
 
     [GeneratedRegex(@"""[^""\n]*[Ѐ-ӿ][^""\n]*""\s*,\s*null\s*\)")]
     private static partial Regex CyrillicTextWithoutDetails();

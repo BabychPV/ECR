@@ -1,4 +1,4 @@
-﻿// src/Ecr.Infrastructure/Notifications/NotificationDispatcher.cs
+// src/Ecr.Infrastructure/Notifications/NotificationDispatcher.cs
 using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -79,9 +79,9 @@ public sealed partial class NotificationDispatcher(
                     key,
                     now,
                     NotificationDeliveryStatus.Suppressed,
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"Та сама подія вже пішла в цей канал протягом {DeduplicationWindow.TotalMinutes:0} хв."),
+                    StoredMessage.Encode(
+                        "notify.delivery.duplicateSuppressed",
+                        ("minutes", DeduplicationWindow.TotalMinutes.ToString("0", CultureInfo.InvariantCulture))),
                     ct)
                     .ConfigureAwait(false);
 
@@ -98,7 +98,7 @@ public sealed partial class NotificationDispatcher(
                 // екрані доставок, а не лише в коді.
                 await AppendAsync(
                     channel, notification, key, now, NotificationDeliveryStatus.Failed,
-                    $"Відправника для транспорту {channel.Kind} не зареєстровано.", ct)
+                    StoredMessage.Encode("notify.delivery.noSender", ("kind", channel.Kind)), ct)
                     .ConfigureAwait(false);
 
                 failed++;

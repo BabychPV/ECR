@@ -117,3 +117,28 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- I18N:period-state-and-middleware-en ── кінець секції ──
+-- I18N:notify-delivery ── ru/kz AC-3: причини відмов доставки сповіщень у журналі доставок (конверт + ключ); власна порція ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'notify.delivery.duplicateSuppressed', N'ru', N'То же событие уже отправлялось в этот канал в течение {minutes} мин.'),
+    (N'notify.delivery.duplicateSuppressed', N'kz', N'Дәл осы оқиға осы арнаға соңғы {minutes} мин ішінде жіберілген.'),
+    (N'notify.delivery.noSender', N'ru', N'Для транспорта {kind} не зарегистрирован отправитель.'),
+    (N'notify.delivery.noSender', N'kz', N'{kind} транспорты үшін жіберуші тіркелмеген.'),
+    (N'notify.delivery.noRecipients', N'ru', N'Адресатов нет: ни у одного активного пользователя не включено получение алертов и почты.'),
+    (N'notify.delivery.noRecipients', N'kz', N'Алушылар жоқ: бірде-бір белсенді пайдаланушыда ескертулер мен пошта алу қосылмаған.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- I18N:notify-delivery ── кінець секції ──
+-- I18N:notify-delivery-en ── en до секції вище ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'notify.delivery.duplicateSuppressed', N'en', N'The same event was already sent to this channel within the last {minutes} min.', 1),
+    (N'notify.delivery.noSender', N'en', N'No sender is registered for the transport {kind}.', 1),
+    (N'notify.delivery.noRecipients', N'en', N'No recipients: no active user has alerts and email enabled.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- I18N:notify-delivery-en ── кінець секції ──
