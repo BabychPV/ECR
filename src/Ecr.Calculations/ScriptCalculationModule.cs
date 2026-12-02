@@ -449,6 +449,26 @@ public sealed class ScriptCalculationModule(
         return ScriptRuntime.TableCodeOf(snapshot, instance.TableDefId);
     }
 
+    /// <summary>
+    /// ✎ b29 recalc-whole-doc (AC-1): назва аркуша, якому належить таблиця екземпляра, — для повідомлення про цикл (людина
+    /// бачить аркуші, а не коди таблиць). Назва англійською (мова повідомлень сервера), інакше будь-яка, інакше код аркуша.
+    /// </summary>
+    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task<string> SheetNameOfInstanceAsync(long tableInstanceId, CancellationToken ct)
+    {
+        var instance = await rows.ResolveTableInstanceAsync(tableInstanceId, ct).ConfigureAwait(false);
+        var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
+        var sheet = snapshot.Sheets.FirstOrDefault(s => s.Tables.Any(t => t.Id == instance.TableDefId));
+        if (sheet is null)
+        {
+            return string.Empty;
+        }
+
+        var name = sheet.NameL10n.Get("en") ?? sheet.NameL10n.Values.Values.FirstOrDefault();
+        return string.IsNullOrWhiteSpace(name) ? sheet.Code : name;
+    }
+
     // ───── допоміжне ─────
 
     private static readonly IReadOnlyDictionary<string, byte?> EmptyScales =

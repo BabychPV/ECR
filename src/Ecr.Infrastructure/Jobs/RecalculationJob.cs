@@ -588,39 +588,10 @@ public sealed partial class RecalculationJob(
                     }
                 }
 
-                var stepChanged = chain ? new Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>() : null;
-                var cells = await FormulasAsync(
-                        docRequest, periods, submittedChanges, ct, annualOnly, stepChanged, WakesLaterReaders(docRequest, chain))
-                    .ConfigureAwait(false);
-
-                // ✎ PERF-01 (D-564a, огляд H1): план вужчий за рік — пізніші місяці, що читають обчислені числа цього кроку
-                // (формули з [Period:-k]/[Period:#k], місячні розрахункові колонки), дописуються в план (CrossReadsAsync).
-                if (chain && stepPeriod is { } extendFrom && stepChanged is not null
-                    && openPeriods.Any(p => p > extendFrom && !remaining.Contains(p)))
-                {
-                    remaining = await ExtendWithLaterReadersAsync(docRequest, extendFrom, openPeriods, remaining, ct)
-                        .ConfigureAwait(false);
-                    chainProgress!.Total = chainProgress.Done + 1 + remaining.Count;
-                }
-
                 // ✎ LAND-YEAR B24: методології закритого якоря не рахуються (результати — місяця, а він закритий).
                 IReadOnlyList<int> methodologyScope = annualOnly.Count == 0
                     ? periods
                     : [.. periods.Where(p => !annualOnly.ContainsKey(p))];
-
-                await progress
-                    .ReportAsync(
-                        formulaCeiling,
-                        JobProgressMessageCodec.Encode(WithDocumentPrefix(
-                            new JobProgressMessageEnvelope(
-                                "jobs.recalcFormulasDone",
-                                new Dictionary<string, string>(StringComparer.Ordinal)
-                                {
-                                    ["cells"] = cells.ToString(CultureInfo.InvariantCulture),
-                                }),
-                            documentId, i + 1, documentIds.Count)),
-                        ct)
-                    .ConfigureAwait(false);
 
                 // ⛔ RC15 (P2-A): перерахунок УСЬОГО документа пропускає ЗАТВЕРДЖЕНІ аркуші: ні їхні комірки
                 // (їх не пише `RecalculationService`), ні результати методологій (прив'язки пропускаються нижче;
@@ -643,6 +614,11 @@ public sealed partial class RecalculationJob(
                     ? await ApprovedStatePeriodsAsync(documentId, ct).ConfigureAwait(false)
                     : [];
 
+                // ✎ b29 recalc-whole-doc (AC-1): прив'язки методологій і їхній розклад — ДО фази формул. Порядок усередині
+                // документа задає граф залежностей (формули — порядок публікації шаблону через аркуші, методології — пачки за
+                // ребрами читання результатів), а не Id аркуша; цикл між методологіями відмовляє ДО будь-якого запису —
+                // ні комірок формул, ні результатів (раніше формули періоду вже були записані, коли цикл знаходився).
+                // Прив'язки не залежать від чисел, які пише фаза формул (екземпляри, прив'язки, затверджені аркуші).
                 var bindingPlan = await BindingsAsync(docRequest, methodologyScope, skippedSheets, ct).ConfigureAwait(false);
                 var bindingsByPeriod = bindingPlan.Bindings;
                 jobCache.Cache.Announce(bindingsByPeriod.Values.SelectMany(b => b).Select(b => b.MethodologyId));
@@ -651,6 +627,46 @@ public sealed partial class RecalculationJob(
                 {
                     LogRecomputedOutsideScope(logger, documentId, bindingPlan.RecomputedOnInactive);
                 }
+
+                var methodologyPeriods = request.PeriodKey is { } namedPeriod
+                    ? (annualOnly.ContainsKey(namedPeriod) || awaitingOpen.Contains(namedPeriod) ? [] : (IReadOnlyList<int>)[namedPeriod])
+                    : methodologyScope;
+                foreach (var period in methodologyPeriods)
+                {
+                    await orchestrator
+                        .EnsureSchedulableAsync(
+                            documentId, new PeriodKey(period), bindingsByPeriod.GetValueOrDefault(period) ?? [], ct)
+                        .ConfigureAwait(false);
+                }
+
+                var stepChanged = chain ? new Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>() : null;
+                var cells = await FormulasAsync(
+                        docRequest, periods, submittedChanges, ct, annualOnly, stepChanged, WakesLaterReaders(docRequest, chain))
+                    .ConfigureAwait(false);
+
+                // ✎ PERF-01 (D-564a, огляд H1): план вужчий за рік — пізніші місяці, що читають обчислені числа цього кроку
+                // (формули з [Period:-k]/[Period:#k], місячні розрахункові колонки), дописуються в план (CrossReadsAsync).
+                if (chain && stepPeriod is { } extendFrom && stepChanged is not null
+                    && openPeriods.Any(p => p > extendFrom && !remaining.Contains(p)))
+                {
+                    remaining = await ExtendWithLaterReadersAsync(docRequest, extendFrom, openPeriods, remaining, ct)
+                        .ConfigureAwait(false);
+                    chainProgress!.Total = chainProgress.Done + 1 + remaining.Count;
+                }
+
+                await progress
+                    .ReportAsync(
+                        formulaCeiling,
+                        JobProgressMessageCodec.Encode(WithDocumentPrefix(
+                            new JobProgressMessageEnvelope(
+                                "jobs.recalcFormulasDone",
+                                new Dictionary<string, string>(StringComparer.Ordinal)
+                                {
+                                    ["cells"] = cells.ToString(CultureInfo.InvariantCulture),
+                                }),
+                            documentId, i + 1, documentIds.Count)),
+                        ct)
+                    .ConfigureAwait(false);
 
                 // ⛔ КРОК 2 — методології, і лише тепер: їхні входи щойно
                 // стали актуальними.
@@ -717,9 +733,7 @@ public sealed partial class RecalculationJob(
                 // періоди це екземпляри таблиць. Підставити туди нуль і був
                 // початковий дефект.
                 // ✎ D-575: названий не відкритий місяць — без прогону методологій (як закритий якір).
-                var methodologyPeriods = request.PeriodKey is { } namedPeriod
-                    ? (annualOnly.ContainsKey(namedPeriod) || awaitingOpen.Contains(namedPeriod) ? [] : (IReadOnlyList<int>)[namedPeriod])
-                    : methodologyScope;
+                // ✎ b29: перелік періодів методологій складено вище, до фази формул (`methodologyPeriods`).
                 scopeByDocument[documentId] = [.. methodologyScope.Union(methodologyPeriods)];
 
                 // ⛔ RC14 (приймальна №10, P2-4) + RC15 (P2-C): прогін області аркуша чи документа з пропущеними

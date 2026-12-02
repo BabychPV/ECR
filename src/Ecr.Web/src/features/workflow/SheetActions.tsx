@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type JSX } from 'react';
-import { Anchor, Button, Divider, Stack, Text } from '@mantine/core';
+import { Anchor, Button, Divider, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -48,7 +48,7 @@ import { queueText } from '@/features/jobs/queueEta';
 import { useSettledAction } from '@/features/grid/settleEdits';
 import { isRecalculateKey, isTypingOrDialogTarget } from '@/features/grid/shortcutKey';
 import { useNarrowScreen } from '@/shared/narrowScreen';
-import type { RecalcRequestOutcome } from './RecalcSkippedList';
+import { RecalcSkippedList, type RecalcRequestOutcome } from './RecalcSkippedList';
 import { isAllowed, type WorkflowAction } from './transitions';
 import { clearDecisionTarget, pickDecisionMonth, publishDecisionView, useDecisionPicks, type DecisionKind } from './decisionTarget';
 import { editsDeferToServer, isEditable } from './sheetEditability';
@@ -588,6 +588,11 @@ export interface SheetActionsModel {
         readonly blockedReason: string | null;
         /** «Full recalculation» (`full: true`): лише з правом `Calculation.Recalculate` і для річного документа; інакше `null`. */
         readonly runFull: (() => void) | null;
+        /**
+         * ✎ b29 (P-1202-RECALC-FULL-DOC): «Recalculate whole document» — `sheetDefId: null`, усі аркуші в порядку залежностей
+         * (для річного документа — усі відкриті місяці року). Лише з правом `Calculation.Recalculate`; інакше `null`.
+         */
+        readonly runWholeDocument: (() => void) | null;
         /** «Queued: position N …» — лише коли сервер віддав позицію в черзі; інакше `null`. */
         readonly queueText: string | null;
         /** ✎ DOCUX L4: власна задача цього екрана в черзі (ще не почалась). */
@@ -1129,6 +1134,37 @@ export function useSheetActions({
   });
 
   /**
+   * ✎ b29 (P-1202-RECALC-FULL-DOC): «Recalculate whole document» — `sheetDefId: null`: сервер ставить ОДНУ задачу на весь
+   * документ, яка рахує всі незатверджені аркуші в порядку графа залежностей (формули — порядок публікації шаблону через
+   * аркуші, методології — пачки за читанням результатів), а не по аркушах за Id. Річний документ — `full: true` (усі
+   * відкриті місяці року). Затверджені аркуші сервер пропускає й повертає переліком — його показує `RecalcSkippedList`.
+   */
+  const [wholeOutcome, setWholeOutcome] = useState<RecalcRequestOutcome | null>(null);
+  const recalculateWhole = useMutation({
+    mutationFn: (at: ActionTarget) =>
+      apiFetch<RecalcRequestOutcome>(`/api/v1/documents/${documentId}/recalculate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          periodKey: at.periodKey,
+          sheetDefId: null,
+          full: yearLayout,
+        } satisfies RecalculateDocumentRequest),
+      }),
+    onSuccess: (outcome, at) => {
+      if (outcome.jobId === null || outcome.jobId === undefined) {
+        setWholeOutcome({ ...outcome, nothingToRecalculate: true });
+        showDone(t('recalc.nothingToRecalculate'));
+        return;
+      }
+
+      setRecalc({ jobId: outcome.jobId, documentId, sheetDefId: at.sheetDefId, periodKey: at.periodKey });
+      showSheetRecalcQueued(outcome.jobId, can(session.data, 'System.ViewHealth'));
+      if ((outcome.skipped?.length ?? 0) > 0) setWholeOutcome(outcome);
+    },
+    onError: (error, at) => showSheetError(error, at.sheetName),
+  });
+
+  /**
    * ⛔ Захист від подвійного кліку — СИНХРОННИЙ, не через `isPending`.
    * Mantine `Button` вимикається лише разом із `loading`, а той оновлюється
    * лише на НАСТУПНОМУ рендері React — швидкий подвійний клік встигає
@@ -1140,7 +1176,9 @@ export function useSheetActions({
    * single-flight на весь шлях «зберегти -> дія -> відповідь».
    */
   const narrow = useNarrowScreen();
-  const settled = useSettledAction(submit.isPending || decide.isPending || recalculate.isPending);
+  const settled = useSettledAction(
+    submit.isPending || decide.isPending || recalculate.isPending || recalculateWhole.isPending,
+  );
 
   /*
    * ✎ B80 N5 (D-554, рішення людини 19.11): ПЕРША правка аркуша-джерела за сесію показує, хто з залежних буде перерахований,
@@ -1214,7 +1252,7 @@ export function useSheetActions({
   // `ФВ-14.26`, а не з першого кадру (храповик `pendingSpinner.ratchet`).
   const submitLoading = usePendingLoading(submit.isPending);
   const decideLoading = usePendingLoading(decide.isPending);
-  const recalculateLoading = usePendingLoading(recalculate.isPending);
+  const recalculateLoading = usePendingLoading(recalculate.isPending || recalculateWhole.isPending);
 
   const recalcJob = useQuery({
     queryKey: ['job', recalcJobId],
@@ -1673,6 +1711,16 @@ export function useSheetActions({
 
   const dialogs = (
     <>
+      {/* ✎ b29: «Recalculate whole document» пропустив затверджені аркуші — перелік із посиланнями (AC-2). */}
+      <Modal
+        opened={wholeOutcome !== null}
+        onClose={() => setWholeOutcome(null)}
+        title={t('workflow.recalculateWholeDocument')}
+        data-recalc-whole-outcome=""
+      >
+        {wholeOutcome !== null && <RecalcSkippedList outcome={wholeOutcome} />}
+      </Modal>
+
       <LazyConfirmModal
         opened={warnings !== null}
         title={t('workflow.submitWarningsTitle')}
@@ -1807,6 +1855,11 @@ export function useSheetActions({
             yearLayout && can(me, 'Calculation.Recalculate') && recalcBlockedReason === null
               ? () => void settled.run(() => recalculate.mutateAsync({ ...here, full: true }))
               : null,
+          // ⚠ Без умови `recalcBlockedReason`: вона про ЦЕЙ аркуш (поданий сусід тощо), а весь документ пропускає затверджені
+          // аркуші сам і каже, які саме (межа — на сервері: право без звуження, стан періоду).
+          runWholeDocument: can(me, 'Calculation.Recalculate')
+            ? () => void settled.run(() => recalculateWhole.mutateAsync(here))
+            : null,
           queueText: recalcIsHere && outcome === 'running' && recalcJob.data?.state === 'Queued' ? queueText(recalcJob.data) : null,
           queued: recalcIsHere && outcome === 'running' && recalcJob.data?.state === 'Queued',
           failed:

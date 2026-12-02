@@ -66,6 +66,21 @@ public interface ICalculationRunner
         DateTime? registryAsOfUtc,
         CancellationToken ct)
         => RunAsync(calculationRunId, documentId, periodKey, bindings, progress, ct);
+
+    /// <summary>
+    /// ✎ b29 recalc-whole-doc (AC-1): складає розклад методологій періоду ДО фази формул і відмовляє, якщо він неможливий
+    /// (цикл читання результатів між методологіями, <c>ECR-CALC-0422 scriptResultCycle</c>): прогін тоді не пише НІЧОГО —
+    /// ні комірок формул, ні результатів.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="bindings">Ті самі прив'язки, що підуть у <c>RunAsync</c> цього періоду.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Завершення перевірки.</returns>
+    /// <remarks>Типова реалізація нічого не перевіряє — так поводяться фейки в тестах, що розкладу не складають.</remarks>
+    public Task EnsureSchedulableAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyList<CalculationBindingRef> bindings, CancellationToken ct)
+        => Task.CompletedTask;
 }
 
 /// <summary>Прив'язка методології до таблиці документа.</summary>

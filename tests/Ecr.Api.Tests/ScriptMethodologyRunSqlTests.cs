@@ -270,6 +270,61 @@ public sealed partial class ScriptMethodologyRunSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// b29 recalc-whole-doc (AC-1): цикл читання результатів між методологіями двох аркушів відмовляє «Перерахувати весь
+    /// документ» ДО фази формул — формула шаблону не записана (жодного часткового запису), а відмова називає обидва аркуші.
+    /// </summary>
+    /// <remarks>
+    /// Доти цикл знаходив оркестратор уже ПІСЛЯ фази формул: обчислена комірка документа була записана, а прогін — «впав».
+    /// Мутація (локально): прибрати виклик <c>EnsureSchedulableAsync</c> у <c>RecalculationJob</c> — формула записана
+    /// (червоне на «без часткового запису»), відмова та сама.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1202-RECALC-FULL-DOC")]
+    public async Task Цикл_між_аркушами_відмовляє_до_фази_формул_без_часткового_запису_і_називає_аркуші()
+    {
+        var f = await ArrangeAsync(209912);
+        await InsertValuesAsync(f, ("gas", 10m));
+        var second = await CreateSecondTableAsync(f);
+        var outA = await ColumnCodeByIdAsync(f, f.OutAColumnId);
+        var outB = await ColumnCodeByIdAsync(f, second.OutBColumnId);
+        var formulaColumn = f.Document.ColumnDefIds[2];
+        string firstSheet;
+        await using (var db = f.Builder.CreateContext())
+        {
+            var formula = new FormulaDef(f.Document.TableDefId, FormulaScope.Column, $"[{f.C2}] * 3", ExpressionDialect.Template);
+            formula.AssignColumn(formulaColumn);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+            firstSheet = (await db.SheetDefs.SingleAsync(s => s.Id == f.Document.SheetDefId)).NameL10n.Get("en")!;
+        }
+
+        await PublishScriptAsync(
+            f, "A", $"rows from {f.TableCode};\ntable Src = {second.TableCode};\noutput Y: kg = Sum(Src.{outB});",
+            [("Y", f.OutAColumnId)]);
+        await PublishScriptAsync(
+            f, "B", $"rows from {second.TableCode};\ntable Src = {f.TableCode};\noutput Z: kg = Sum(Src.{outA});",
+            [("Z", second.OutBColumnId)], tableDefId: second.TableDefId);
+
+        var error = await Assert.ThrowsAsync<Ecr.Domain.Abstractions.DomainException>(
+            () => RunJobAsync(f.Document, sheetDefId: null));
+
+        Assert.Equal("err.ECR-CALC-0422.scriptResultCycle", error.Details!["messageKey"]);
+        var sheets = Assert.IsType<string>(error.Details["sheets"]);
+        Assert.Contains("Sheet B", sheets, StringComparison.Ordinal);
+        Assert.Contains(firstSheet, sheets, StringComparison.Ordinal);
+        Assert.Contains("аркуш «Sheet B»", error.Message, StringComparison.Ordinal);
+
+        // Без часткового запису: ні результатів методологій, ні обчисленої комірки формули шаблону.
+        Assert.Empty(await ShapeAsync(f));
+        await using var check = f.Builder.CreateContext();
+        var rowId = f.Document.RowIds[0];
+        Assert.False(await check.CellValues.AnyAsync(c =>
+            c.PeriodKeyValue == f.Document.PeriodKey.Value && c.TableRowId == rowId && c.ColumnDefId == formulaColumn));
+    }
+
+    /// <summary>
     /// MS (рецензія 2, п.2): граф залежностей результатів — на рівні (версія, екземпляр таблиці), а не версії. Методологія
     /// A рахує і T1, і T3; на T3 вона читає власну колонку <c>Calculated</c> RES (вихід B), а B (рахує T3) читає колонку
     /// A у T1. Значення не по колу: A@T1 → B@T3 → A@T3. На рівні версій це «A ↔ B» — хибний цикл, прогін відмовляв.
