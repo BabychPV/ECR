@@ -247,6 +247,51 @@ public sealed class CalculationIssueStoreTests(SqlServerFixture sql)
         Assert.Equal(40, Assert.Single(rows, r => r.Kind == ICalculationIssueStore.RowInactive).AffectedCount);
     }
 
+    /// <remarks>
+    /// ✎ b29 required-inputs-server (P-1202-REQUIRED-SUBMITTED-NO-MARKS, AC-1): «бракує входів» ПОДАНОГО/ЗАТВЕРДЖЕНОГО місяця
+    /// читання не віддає (будь-який шаблон — місячний і річна розкладка); чернетка й повернений у чернетку — віддає; інші види
+    /// проблем і копія аркуша (власний стан) не зачеплені. Мутація: прибрати умову стану в <c>ListAsync</c> — червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task MissingInputs_поданого_і_затвердженого_місяця_не_читаються_а_у_чернетці_повертаються()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202706);
+        await using var db = f.Builder.CreateContext();
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        var store = new CalculationIssueStore(db, new TestClock(T0));
+        var table = f.Document.TableInstanceId;
+        await store.ReplaceAsync(
+            run,
+            [table],
+            [
+                new CalculationIssueInput(table, 1, "R1", f.MethodologyId, ICalculationIssueStore.MissingInputs),
+                Issue(table, 2),
+            ],
+            CancellationToken.None);
+        db.CalculationIssues.Add(new CalculationIssue(
+            f.Document.DocumentId, f.Period, f.Document.TableDefId, sheetCopyId: 77, "RC", 9, f.MethodologyId, run, T0,
+            ICalculationIssueStore.MissingInputs));
+        await db.SaveChangesAsync();
+        Assert.Equal([1, 2], await RowNumbersAsync(store, f, null));
+
+        var state = new Ecr.Domain.Entities.Workflow.ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Period);
+        db.ApprovalStates.Add(state);
+        state.Submit(userId: 1, T0);
+        await db.SaveChangesAsync();
+        Assert.Equal([2], await RowNumbersAsync(store, f, null));
+        Assert.Equal([9], await RowNumbersAsync(store, f, 77));
+
+        state.Approve(userId: 1, T0);
+        await db.SaveChangesAsync();
+        Assert.Equal([2], await RowNumbersAsync(store, f, null));
+
+        state.Reopen(userId: 1, "правка", T0);
+        await db.SaveChangesAsync();
+        Assert.Equal([1, 2], await RowNumbersAsync(store, f, null));
+    }
+
     private static CalculationIssueInput Issue(long tableInstanceId, int row, int? methodologyId = null)
         => new(tableInstanceId, row, $"R{row}", methodologyId);
 
