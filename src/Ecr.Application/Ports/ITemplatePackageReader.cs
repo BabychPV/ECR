@@ -12,5 +12,8 @@ public interface ITemplatePackageReader
     /// <summary>Граф версії; <c>null</c> — версії немає.</summary>
     /// <param name="templateVersionId">Версія шаблону.</param>
     /// <param name="ct">Токен скасування.</param>
-    public Task<TemplatePackageSource?> ReadAsync(int templateVersionId, CancellationToken ct);
+    /// <param name="includeDependencies">
+    /// <c>false</c> — лише структура версії, без довідників і типів дозволів (порівняння версій за кодами в імпорті).
+    /// </param>
+    public Task<TemplatePackageSource?> ReadAsync(int templateVersionId, CancellationToken ct, bool includeDependencies = true);
 }

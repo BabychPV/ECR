@@ -1,0 +1,48 @@
+using Ecr.Api.Security;
+using Ecr.Application.Templates.Package.Import;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+
+namespace Ecr.Api.Controllers;
+
+/// <summary>Імпорт пакета шаблону <c>ecr-template-package</c> v1.</summary>
+/// <remarks>
+/// ⚠ Окремий контролер: імпорт не адресується жодною версією чи шаблоном — він їх створює (як імпорт методологій).
+/// </remarks>
+[ApiController]
+[Route("api/v1/templates")]
+[Authorize]
+public sealed class TemplateImportController(ImportTemplatePackageHandler import) : ControllerBase
+{
+    /// <summary>
+    /// План імпорту пакета шаблону: шаблон (новий чи нова версія наявного, завжди чернетка), кожна залежність, блокери,
+    /// вплив на звіти SSRS і хеш плану. Право <c>Template.Import</c>.
+    /// </summary>
+    /// <param name="request">Пакет, згоди на залежності, хеш плану.</param>
+    /// <param name="dryRun"><c>true</c> — лише звіт, нічого не пишеться.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>
+    /// Формат чи межі пакета — <c>422 ECR-REQ-0422</c>; блокери — <c>422 ECR-TMPL-0422</c> зі звітом; план застарів —
+    /// <c>409 ECR-TMPL-0409</c> з новим звітом. Запис (<c>dryRun=false</c>) у цій збірці ще недоступний.
+    /// </remarks>
+    [HttpPost("import")]
+
+    // ⛔ Право — ДО читання тіла (`RequirePermissionsBeforeBody`): без права пакет до 8 МБ не приймається й не
+    // розбирається. Обробник перевіряє його повторно. Звичайним коментарем, щоб не потрапило в контракт OpenAPI.
+    [RequirePermissionsBeforeBody(ImportTemplatePackageHandler.Permission)]
+    [RequestSizeLimit(8 * 1024 * 1024)]
+    [EnableRateLimiting(TemplateImportRateLimitPolicy.PolicyName)]
+    [ProducesResponseType<TemplateImportReportDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<TemplateImportReportDto>> Import(
+        [FromBody] TemplateImportRequest request, [FromQuery] bool dryRun, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return Ok(await import.HandleAsync(request, dryRun, ct).ConfigureAwait(false));
+    }
+}

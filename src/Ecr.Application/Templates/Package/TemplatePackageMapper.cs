@@ -115,6 +115,39 @@ public static class TemplatePackageMapper
             context.Warnings);
     }
 
+    /// <summary>
+    /// Лише залежності — тим самим перетворенням, що й у пакеті: імпорт порівнює наявні в базі довідники й типи дозволів
+    /// із пакетом у ТІЙ САМІЙ формі (за кодами), тож розбіжність формату між експортом і порівнянням неможлива.
+    /// </summary>
+    /// <param name="registries">Довідники (без замикання — які дали).</param>
+    /// <param name="permitTypes">Типи дозволів.</param>
+    /// <param name="permitGroups">Групи типів дозволів.</param>
+    /// <param name="units">Каталог одиниць.</param>
+    /// <param name="entryKeys">Коди записів поза вивантаженими.</param>
+    /// <returns>Залежності й попередження перетворення.</returns>
+    public static (TemplatePackageDependenciesDto Dependencies, IReadOnlyList<string> Warnings) MapDependencies(
+        IReadOnlyList<TemplatePackageRegistrySource> registries,
+        IReadOnlyList<TemplatePackagePermitTypeSource> permitTypes,
+        IReadOnlyList<PermitGroup> permitGroups,
+        IReadOnlyDictionary<int, TemplatePackageUnitSource> units,
+        IReadOnlyDictionary<long, TemplatePackageEntryKey> entryKeys)
+    {
+        // ⚠ Порожня версія-заглушка: контекст перетворення будує словники ідентичностей версії, а тут версії немає.
+        var placeholder = new TemplatePackageSource(
+            new Template(Ecr.Domain.ValueObjects.EcrCode.Create("DEPENDENCIES"), new Ecr.Domain.ValueObjects.LocalizedText(), 0, DateTime.UnixEpoch),
+            new TemplateVersion(0, "0", 0, DateTime.UnixEpoch),
+            [], [], [], [], [], [], units, registries, entryKeys, permitTypes, permitGroups);
+        var context = new MapContext(placeholder);
+
+        var dependencies = new TemplatePackageDependenciesDto(
+            [],
+            [],
+            [.. registries.OrderBy(r => r.Definition.Code, StringComparer.Ordinal).Select(context.RegistryDto)],
+            [.. permitTypes.OrderBy(p => p.Definition.Code, StringComparer.Ordinal).Select(context.PermitType)],
+            [.. permitGroups.OrderBy(g => g.Code, StringComparer.Ordinal).Select(context.PermitGroup)]);
+        return (dependencies, context.Warnings);
+    }
+
     private static TemplatePackageStyleDto Style(StyleDef s)
         => new(
             s.Code, s.FontName, Number(s.FontSize), s.IsBold, s.IsItalic, s.ForegroundArgb, s.BackgroundArgb,

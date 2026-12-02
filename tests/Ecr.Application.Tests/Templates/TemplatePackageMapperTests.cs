@@ -209,7 +209,7 @@ public sealed class TemplatePackageMapperTests
 
     private static TemplatePackageDto Map() => TemplatePackageMapper.Map(Source(), Now, "1.2.3");
 
-    private static TemplatePackageSource Source()
+    internal static TemplatePackageSource Source()
     {
         var builder = new TemplateBuilder { TemplateVersionId = 9_200_001, NextId = 9_100_001 };
         var sheet = builder.Sheet("S1");
@@ -250,7 +250,7 @@ public sealed class TemplatePackageMapperTests
         builder.Formula(t1, "3 + 3", FormulaScope.Column, column: deleted);
 
         var rule = new ValidationRule(
-            t1.Id, EcrCode.Create("V1"), ValidationSeverity.Error, 1, "QTY >= 0", Text("neg"), qty.Id);
+            t1.Id, EcrCode.Create("V1"), ValidationSeverity.Error, 1, "[QTY] >= 0", Text("neg"), qty.Id);
         SetId(rule, 9_100_801);
         t1.AddValidationRule(rule);
 
@@ -368,7 +368,7 @@ public sealed class TemplatePackageMapperTests
         return group;
     }
 
-    private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+    internal static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
     private static void SetId(Entity<int> entity, int id)
         => typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(entity, id);

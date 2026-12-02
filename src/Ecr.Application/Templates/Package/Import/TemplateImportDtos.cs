@@ -1,0 +1,158 @@
+// src/Ecr.Application/Templates/Package/Import/TemplateImportDtos.cs
+using System.Text.Json.Serialization;
+using Ecr.Domain.Enums;
+
+namespace Ecr.Application.Templates.Package.Import;
+
+// ⚠ XML-коментарі тут навмисно КОРОТКІ (кеш XML-коментарів OpenAPI на межі стеку, див. `TemplateStructureDto.cs`).
+// ⛔ Невідомі властивості JSON відхиляються (`JsonUnmappedMemberHandling.Disallow`): тіло імпорту — не місце для
+// «зайвих» полів, які сьогодні мовчки ігноруються, а завтра щось означатимуть (mass assignment).
+
+/// <summary>Запит імпорту пакета шаблону.</summary>
+/// <param name="Package">Пакет <c>ecr-template-package</c> v1.</param>
+/// <param name="Accept">Явні згоди на створення й доповнення залежностей.</param>
+/// <param name="PlanHash">Хеш плану зі звіту сухого прогону (для запису обов'язковий).</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TemplateImportRequest(
+    TemplatePackageDto Package,
+    TemplateImportAcceptDto? Accept,
+    string? PlanHash);
+
+/// <summary>Згоди на залежності: без коду в переліку залежність не чіпається.</summary>
+/// <param name="CreateRegistries">Відсутні довідники, які створити.</param>
+/// <param name="ExtendRegistries">Наявні довідники, у які додати відсутнє.</param>
+/// <param name="CreatePermitTypes">Відсутні типи дозволів, які створити.</param>
+/// <param name="ExtendPermitTypes">Наявні типи дозволів, у які додати відсутнє.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TemplateImportAcceptDto(
+    IReadOnlyList<string>? CreateRegistries,
+    IReadOnlyList<string>? ExtendRegistries,
+    IReadOnlyList<string>? CreatePermitTypes,
+    IReadOnlyList<string>? ExtendPermitTypes);
+
+/// <summary>Звіт імпорту — однаковий для сухого прогону й запису.</summary>
+/// <param name="DryRun">Чи сухий прогін.</param>
+/// <param name="Applied">Чи записано хоч щось.</param>
+/// <param name="Outcome"><c>planned</c>, <c>created</c>, <c>unchanged</c>, <c>blocked</c>, <c>conflict</c>.</param>
+/// <param name="PlanHash">Хеш плану: надіслати з записом.</param>
+/// <param name="PackageSha256">SHA-256 пакета.</param>
+/// <param name="Template">Що буде з шаблоном.</param>
+/// <param name="Registries">Довідники-залежності.</param>
+/// <param name="PermitTypes">Типи дозволів.</param>
+/// <param name="PermitGroups">Групи типів дозволів.</param>
+/// <param name="Blockers">Що не дає імпортувати.</param>
+/// <param name="Warnings">Попередження.</param>
+/// <param name="SsrsImpact">Вплив на звіти (лише нова версія наявного шаблону).</param>
+/// <param name="Renames">Перейменування під час імпорту.</param>
+public sealed record TemplateImportReportDto(
+    bool DryRun,
+    bool Applied,
+    string Outcome,
+    string PlanHash,
+    string PackageSha256,
+    TemplateImportTemplatePlanDto Template,
+    IReadOnlyList<TemplateImportDependencyDto> Registries,
+    IReadOnlyList<TemplateImportDependencyDto> PermitTypes,
+    IReadOnlyList<TemplateImportDependencyDto> PermitGroups,
+    IReadOnlyList<TemplateImportIssueDto> Blockers,
+    IReadOnlyList<TemplateImportIssueDto> Warnings,
+    TemplateImportSsrsImpactDto? SsrsImpact,
+    IReadOnlyList<TemplateImportRenameDto> Renames);
+
+/// <summary>План шаблону.</summary>
+/// <param name="Code">Код шаблону.</param>
+/// <param name="Mode"><c>new</c> або <c>newVersionOfExisting</c>.</param>
+/// <param name="Version">Номер чернетки, яку буде створено.</param>
+/// <param name="RequestedVersion">Номер із пакета, якщо він зайнятий і замінений.</param>
+/// <param name="Sheets">Аркушів.</param>
+/// <param name="Tables">Таблиць.</param>
+/// <param name="Columns">Колонок.</param>
+/// <param name="Rows">Рядків.</param>
+/// <param name="Formulas">Формул.</param>
+public sealed record TemplateImportTemplatePlanDto(
+    string Code,
+    string Mode,
+    string Version,
+    string? RequestedVersion,
+    int Sheets,
+    int Tables,
+    int Columns,
+    int Rows,
+    int Formulas);
+
+/// <summary>Залежність (довідник, тип чи група дозволів).</summary>
+/// <param name="Code">Код.</param>
+/// <param name="Status"><c>same</c>, <c>missing</c>, <c>differs</c>, <c>incompatible</c>.</param>
+/// <param name="Required">Чи без неї шаблон не працює.</param>
+/// <param name="RequiredBy">Хто її потребує (обрізаний перелік).</param>
+/// <param name="Additions">Що буде додано (missing — усе; differs — відсутнє).</param>
+/// <param name="RequiredAdditions">Відсутнє, без чого шаблон не працює.</param>
+/// <param name="ExistingDifferences">Розбіжності наявного (не змінюються).</param>
+/// <param name="ExistingDifferencesTotal">Скільки розбіжностей усього.</param>
+/// <param name="Reason">Причина несумісності.</param>
+public sealed record TemplateImportDependencyDto(
+    string Code,
+    string Status,
+    bool Required,
+    IReadOnlyList<string> RequiredBy,
+    TemplateImportAdditionsDto? Additions,
+    IReadOnlyList<string> RequiredAdditions,
+    IReadOnlyList<string> ExistingDifferences,
+    int ExistingDifferencesTotal,
+    string? Reason);
+
+/// <summary>Що буде додано в залежність.</summary>
+/// <param name="Total">Скільки всього.</param>
+/// <param name="Items">Перелік (обрізаний): <c>field:CODE</c>, <c>level:CODE</c>, <c>entry:CODE</c>, <c>table:CODE</c>, <c>member:CODE</c>.</param>
+public sealed record TemplateImportAdditionsDto(int Total, IReadOnlyList<string> Items);
+
+/// <summary>Зауваження плану.</summary>
+/// <param name="Kind">Вид.</param>
+/// <param name="Location">Де (аркуш/таблиця/…).</param>
+/// <param name="Detail">Подробиця.</param>
+public sealed record TemplateImportIssueDto(string Kind, string Location, string Detail);
+
+/// <summary>Вплив на стабільні в'юхи SSRS (порівняння з опублікованими версіями за кодами).</summary>
+/// <param name="NewColumns">Нові колонки — в'юхи розширяться.</param>
+/// <param name="RemovedColumns">Колонки, яких немає в новій версії — лишаться порожніми.</param>
+/// <param name="TypeFamilyChanges">Зміна родини типу — публікацію буде відхилено (D-478).</param>
+/// <param name="RemovedTables">Аркуші/таблиці, чиї коди зникли.</param>
+/// <param name="WideTables">Таблиці понад 1000 колонок.</param>
+public sealed record TemplateImportSsrsImpactDto(
+    IReadOnlyList<string> NewColumns,
+    IReadOnlyList<string> RemovedColumns,
+    IReadOnlyList<string> TypeFamilyChanges,
+    IReadOnlyList<string> RemovedTables,
+    IReadOnlyList<string> WideTables);
+
+/// <summary>Перейменування під час імпорту.</summary>
+/// <param name="Kind"><c>version</c> або <c>relation</c>.</param>
+/// <param name="From">Код у пакеті.</param>
+/// <param name="To">Код у базі.</param>
+public sealed record TemplateImportRenameDto(string Kind, string From, string To);
+
+/// <summary>Версія наявного шаблону (стан бази для плану).</summary>
+/// <param name="Version">Номер.</param>
+/// <param name="Status">Стан.</param>
+/// <param name="Content">Вміст у формі пакета; <c>null</c> — не читався (не потрібен планові).</param>
+public sealed record TemplateImportExistingVersion(
+    string Version, TemplateVersionStatus Status, TemplatePackageVersionDto? Content);
+
+/// <summary>Стан бази для плану імпорту.</summary>
+/// <param name="TemplateExists">Чи є шаблон із кодом пакета.</param>
+/// <param name="Versions">Його версії (вміст — лише опублікованих/застарілих і чернетки з тим самим номером).</param>
+/// <param name="Registries">Наявні довідники з кодами з пакета, у формі пакета.</param>
+/// <param name="PermitTypes">Наявні типи дозволів із кодами з пакета.</param>
+/// <param name="PermitGroups">Наявні групи з кодами з пакета.</param>
+/// <param name="UnitCodes">Які коди одиниць із пакета є в каталозі.</param>
+/// <param name="MethodologyCodes">Які коди методологій із пакета є.</param>
+/// <param name="TakenRelationCodes">Які коди зв'язків із пакета вже зайняті.</param>
+public sealed record TemplateImportState(
+    bool TemplateExists,
+    IReadOnlyList<TemplateImportExistingVersion> Versions,
+    IReadOnlyList<TemplatePackageRegistryDto> Registries,
+    IReadOnlyList<TemplatePackagePermitTypeDto> PermitTypes,
+    IReadOnlyList<TemplatePackagePermitGroupDto> PermitGroups,
+    IReadOnlyList<string> UnitCodes,
+    IReadOnlyList<string> MethodologyCodes,
+    IReadOnlyList<string> TakenRelationCodes);

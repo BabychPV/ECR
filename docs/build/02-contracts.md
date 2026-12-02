@@ -5158,6 +5158,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/template-versions/{id}/month-input-aliases` | `Template.Edit` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/structure` | `Template.View` | 1 |
 | `GET` | `/api/v1/template-versions/{id}/export` | `Template.View` | 7 |
+| `POST` | `/api/v1/templates/import` | `Template.Import` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |
@@ -7283,3 +7284,27 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   відданих байтів, `bytes`, `registries`, `permitTypes`, `warnings`).
 - Сторож `TemplatePackageFieldMapTests` (Architecture): кожна збережувана властивість сутностей шаблону (модель EF) —
   або в пакеті, або в переліку «не експортується» з причиною (`TemplatePackageFieldMap`).
+
+## ✎ 2026-12-02 Пакет шаблону: план імпорту (слайс 2a, DESIGN-TEMPLATE-PACKAGE-2026-12-02 §4)
+
+- Нове право **`Template.Import`** (глобальне, безпечне; `SystemAdministrator` — шаблоном `%`, `TemplateAdministrator` —
+  `Template.%`), рядок каталогу — секція `TPLPKG:import` у `00-prelude.sql` (за прецедентом `Registry.Delete`).
+- **`POST /api/v1/templates/import?dryRun=true|false`**, тіло `TemplateImportRequest { package, accept { createRegistries,
+  extendRegistries, createPermitTypes, extendPermitTypes }, planHash }`; невідомі властивості JSON — `400`
+  (`JsonUnmappedMemberHandling.Disallow`). Право перевіряється ДО читання тіла (`RequirePermissionsBeforeBody`), стеля тіла
+  8 МБ (`413`), межа частоти `template-import` (`Security:RateLimit:TemplateImportPermitPerMinute`, типово 4/хв на
+  користувача, `429` `tooManyTemplateImports`). Формат чи межі пакета (`TemplatePackageLimits`) — **422 `ECR-REQ-0422`**
+  `templatePackageFormat` / `templatePackageLimit` (`limit`, `actual`, `max`).
+- Відповідь — `TemplateImportReportDto`: `outcome` (`planned`/`blocked`/`unchanged`), `planHash`, `packageSha256`,
+  `template` (`new` / `newVersionOfExisting`, номер чернетки; зайнятий номер → наступний вільний + `renames`), `registries`,
+  `permitTypes`, `permitGroups` (кожна: `same`/`missing`/`differs`/`incompatible`, `required`, `requiredBy`, `additions`,
+  `requiredAdditions`, `existingDifferences`, `reason`), `blockers`, `warnings`, `ssrsImpact` (нові/зниклі колонки, зміна
+  родини типу D-478, зниклі таблиці, таблиці понад 1000 колонок), `renames` (номер версії, коди зв'язків).
+  Нічого не прийнято наперед: обов'язкова відсутня/неповна залежність без коду в `accept` — блокер
+  `dependencyNotAccepted`. Групи типів дозволів — під згодами типів дозволів.
+- `dryRun=false`: `planHash` не збігається — **409 `ECR-TMPL-0409`** `templateImportPlanStale` з новим звітом; блокери —
+  **422 `ECR-TMPL-0422`** `templateImportBlocked` зі звітом; тотожна чернетка того самого номера — `200 unchanged`. Сам
+  ЗАПИС у цій збірці ще не реалізовано — **422** `templateImportApplyUnavailable`, нічого не записано.
+- Порт **`ITemplateImportStateReader`** (`ReadAsync(package)` → `TemplateImportState`): наявний шаблон і версії (вміст
+  опублікованих/застарілих і чернетки того самого номера — у формі пакета), наявні довідники/типи/групи з кодами пакета
+  (тим самим мапером, що й експорт), одиниці, методології, зайняті коди зв'язків; реалізація `TemplatePackageReader`.

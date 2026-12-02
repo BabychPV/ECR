@@ -4505,6 +4505,13 @@
         ],
         "type": "object"
       },
+      "CellStorageMode": {
+        "description": "Фізична модель зберігання комірок таблиці (D-21).",
+        "enum": [
+          "Normalized",
+          "Hybrid"
+        ]
+      },
       "CellStyleAccessDto": {
         "description": "Чи можна фарбувати комірки таблиці (CELL-STYLE P1A): те, що клієнт має знати, щоб не вмикати «Заливку»/«Колір\nтексту» там, де `PATCH …/cell-styles` однаково відмовить 403.",
         "properties": {
@@ -19159,6 +19166,15 @@
         ],
         "type": "object"
       },
+      "PermitCategory": {
+        "description": "Категорія дозволу (`cfg.PermitTypeDef.Category`, PM-02).",
+        "enum": [
+          "Air",
+          "Water",
+          "Waste",
+          "Other"
+        ]
+      },
       "PermitDto": {
         "description": "Дозвіл: шапка, життєвий цикл, таблиці й хто його читає.",
         "properties": {
@@ -20033,6 +20049,14 @@
         ],
         "type": "object"
       },
+      "PermitListScope": {
+        "enum": [
+          "SharedRegistry",
+          "TypeOnly",
+          "SamePermitTable",
+          null
+        ]
+      },
       "PermitListUseDto": {
         "description": "Стовпець типу дозволу, що бере значення зі списку.",
         "properties": {
@@ -20713,6 +20737,13 @@
           "severity"
         ],
         "type": "object"
+      },
+      "PermitTypeStatus": {
+        "description": "Стан типу дозволу (`cfg.PermitTypeDef.Status`): лише `Draft → Published`, назад не повертається.",
+        "enum": [
+          "Draft",
+          "Published"
+        ]
       },
       "PermitTypeTableDto": {
         "description": "Таблиця типу дозволу.",
@@ -34790,6 +34821,441 @@
         ],
         "type": "object"
       },
+      "TemplateImportAcceptDto": {
+        "additionalProperties": false,
+        "description": "Згоди на залежності: без коду в переліку залежність не чіпається.",
+        "properties": {
+          "createPermitTypes": {
+            "description": "Відсутні типи дозволів, які створити.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "createRegistries": {
+            "description": "Відсутні довідники, які створити.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "extendPermitTypes": {
+            "description": "Наявні типи дозволів, у які додати відсутнє.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "extendRegistries": {
+            "description": "Наявні довідники, у які додати відсутнє.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "createRegistries",
+          "extendRegistries",
+          "createPermitTypes",
+          "extendPermitTypes"
+        ],
+        "type": "object"
+      },
+      "TemplateImportAdditionsDto": {
+        "description": "Що буде додано в залежність.",
+        "properties": {
+          "items": {
+            "description": "Перелік (обрізаний): `field:CODE`, `level:CODE`, `entry:CODE`, `table:CODE`, `member:CODE`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "Скільки всього.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "items"
+        ],
+        "type": "object"
+      },
+      "TemplateImportDependencyDto": {
+        "description": "Залежність (довідник, тип чи група дозволів).",
+        "properties": {
+          "additions": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TemplateImportAdditionsDto",
+                "description": "Що буде додано (missing — усе; differs — відсутнє)."
+              }
+            ]
+          },
+          "code": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "existingDifferences": {
+            "description": "Розбіжності наявного (не змінюються).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "existingDifferencesTotal": {
+            "description": "Скільки розбіжностей усього.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Причина несумісності.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "required": {
+            "description": "Чи без неї шаблон не працює.",
+            "type": "boolean"
+          },
+          "requiredAdditions": {
+            "description": "Відсутнє, без чого шаблон не працює.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "requiredBy": {
+            "description": "Хто її потребує (обрізаний перелік).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "`same`, `missing`, `differs`, `incompatible`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "required",
+          "requiredBy",
+          "additions",
+          "requiredAdditions",
+          "existingDifferences",
+          "existingDifferencesTotal",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "TemplateImportIssueDto": {
+        "description": "Зауваження плану.",
+        "properties": {
+          "detail": {
+            "description": "Подробиця.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Вид.",
+            "type": "string"
+          },
+          "location": {
+            "description": "Де (аркуш/таблиця/…).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "location",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "TemplateImportRenameDto": {
+        "description": "Перейменування під час імпорту.",
+        "properties": {
+          "from": {
+            "description": "Код у пакеті.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`version` або `relation`.",
+            "type": "string"
+          },
+          "to": {
+            "description": "Код у базі.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "TemplateImportReportDto": {
+        "description": "Звіт імпорту — однаковий для сухого прогону й запису.",
+        "properties": {
+          "applied": {
+            "description": "Чи записано хоч щось.",
+            "type": "boolean"
+          },
+          "blockers": {
+            "description": "Що не дає імпортувати.",
+            "items": {
+              "$ref": "#/components/schemas/TemplateImportIssueDto"
+            },
+            "type": "array"
+          },
+          "dryRun": {
+            "description": "Чи сухий прогін.",
+            "type": "boolean"
+          },
+          "outcome": {
+            "description": "`planned`, `created`, `unchanged`, `blocked`, `conflict`.",
+            "type": "string"
+          },
+          "packageSha256": {
+            "description": "SHA-256 пакета.",
+            "type": "string"
+          },
+          "permitGroups": {
+            "description": "Групи типів дозволів.",
+            "items": {
+              "$ref": "#/components/schemas/TemplateImportDependencyDto"
+            },
+            "type": "array"
+          },
+          "permitTypes": {
+            "description": "Типи дозволів.",
+            "items": {
+              "$ref": "#/components/schemas/TemplateImportDependencyDto"
+            },
+            "type": "array"
+          },
+          "planHash": {
+            "description": "Хеш плану: надіслати з записом.",
+            "type": "string"
+          },
+          "registries": {
+            "description": "Довідники-залежності.",
+            "items": {
+              "$ref": "#/components/schemas/TemplateImportDependencyDto"
+            },
+            "type": "array"
+          },
+          "renames": {
+            "description": "Перейменування під час імпорту.",
+            "items": {
+              "$ref": "#/components/schemas/TemplateImportRenameDto"
+            },
+            "type": "array"
+          },
+          "ssrsImpact": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TemplateImportSsrsImpactDto",
+                "description": "Вплив на звіти (лише нова версія наявного шаблону)."
+              }
+            ]
+          },
+          "template": {
+            "$ref": "#/components/schemas/TemplateImportTemplatePlanDto",
+            "description": "Що буде з шаблоном."
+          },
+          "warnings": {
+            "description": "Попередження.",
+            "items": {
+              "$ref": "#/components/schemas/TemplateImportIssueDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dryRun",
+          "applied",
+          "outcome",
+          "planHash",
+          "packageSha256",
+          "template",
+          "registries",
+          "permitTypes",
+          "permitGroups",
+          "blockers",
+          "warnings",
+          "ssrsImpact",
+          "renames"
+        ],
+        "type": "object"
+      },
+      "TemplateImportRequest": {
+        "additionalProperties": false,
+        "description": "Запит імпорту пакета шаблону.",
+        "properties": {
+          "accept": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TemplateImportAcceptDto",
+                "description": "Явні згоди на створення й доповнення залежностей."
+              }
+            ]
+          },
+          "package": {
+            "$ref": "#/components/schemas/TemplatePackageDto",
+            "description": "Пакет `ecr-template-package` v1."
+          },
+          "planHash": {
+            "description": "Хеш плану зі звіту сухого прогону (для запису обов'язковий).",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "package",
+          "accept",
+          "planHash"
+        ],
+        "type": "object"
+      },
+      "TemplateImportSsrsImpactDto": {
+        "description": "Вплив на стабільні в'юхи SSRS (порівняння з опублікованими версіями за кодами).",
+        "properties": {
+          "newColumns": {
+            "description": "Нові колонки — в'юхи розширяться.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removedColumns": {
+            "description": "Колонки, яких немає в новій версії — лишаться порожніми.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removedTables": {
+            "description": "Аркуші/таблиці, чиї коди зникли.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "typeFamilyChanges": {
+            "description": "Зміна родини типу — публікацію буде відхилено (D-478).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "wideTables": {
+            "description": "Таблиці понад 1000 колонок.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "newColumns",
+          "removedColumns",
+          "typeFamilyChanges",
+          "removedTables",
+          "wideTables"
+        ],
+        "type": "object"
+      },
+      "TemplateImportTemplatePlanDto": {
+        "description": "План шаблону.",
+        "properties": {
+          "code": {
+            "description": "Код шаблону.",
+            "type": "string"
+          },
+          "columns": {
+            "description": "Колонок.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "formulas": {
+            "description": "Формул.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "mode": {
+            "description": "`new` або `newVersionOfExisting`.",
+            "type": "string"
+          },
+          "requestedVersion": {
+            "description": "Номер із пакета, якщо він зайнятий і замінений.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rows": {
+            "description": "Рядків.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheets": {
+            "description": "Аркушів.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "tables": {
+            "description": "Таблиць.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "version": {
+            "description": "Номер чернетки, яку буде створено.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "mode",
+          "version",
+          "requestedVersion",
+          "sheets",
+          "tables",
+          "columns",
+          "rows",
+          "formulas"
+        ],
+        "type": "object"
+      },
       "TemplateLayout": {
         "description": "D-474: розкладка ВЕРСІЇ шаблону — скільки «копій» документа бачить користувач у році.",
         "enum": [
@@ -34813,6 +35279,1644 @@
         "required": [
           "templateVersionId",
           "layout"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageColumnDto": {
+        "additionalProperties": false,
+        "description": "Колонка.",
+        "properties": {
+          "cascadeFrom": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TemplatePackageColumnRefDto"
+              }
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "dataType": {
+            "$ref": "#/components/schemas/CellDataType"
+          },
+          "defaultValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayFormat": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "headerGroup": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "headerL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "isBusinessKey": {
+            "type": "boolean"
+          },
+          "isHidden": {
+            "type": "boolean"
+          },
+          "isIndexed": {
+            "type": "boolean"
+          },
+          "isMonthColumn": {
+            "type": "boolean"
+          },
+          "isReadOnly": {
+            "type": "boolean"
+          },
+          "isRequired": {
+            "type": "boolean"
+          },
+          "isScopeField": {
+            "type": "boolean"
+          },
+          "lookupFilter": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lookupRegistry": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "monthNumber": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "precision": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "scale": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "style": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "widthPx": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "headerL10n",
+          "ordinal",
+          "dataType",
+          "precision",
+          "scale",
+          "isReadOnly",
+          "isRequired",
+          "isHidden",
+          "widthPx",
+          "headerGroup",
+          "isMonthColumn",
+          "monthNumber",
+          "defaultValue",
+          "displayFormat",
+          "lookupRegistry",
+          "lookupFilter",
+          "cascadeFrom",
+          "unit",
+          "isBusinessKey",
+          "isScopeField",
+          "isIndexed",
+          "style"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageColumnRefDto": {
+        "additionalProperties": false,
+        "description": "Колонка версії за кодами.",
+        "properties": {
+          "column": {
+            "type": "string"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheet",
+          "table",
+          "column"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageConditionalFormatDto": {
+        "additionalProperties": false,
+        "description": "Правило умовного форматування.",
+        "properties": {
+          "backgroundHex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "columnCode": {
+            "type": "string"
+          },
+          "foregroundHex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isBold": {
+            "type": "boolean"
+          },
+          "operator": {
+            "type": "string"
+          },
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pattern": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refColumnCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "scope": {
+            "type": "string"
+          },
+          "tableCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "valueTo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "columnCode",
+          "ordinal",
+          "operator",
+          "value",
+          "valueTo",
+          "backgroundHex",
+          "foregroundHex",
+          "isBold",
+          "scope",
+          "tableCode",
+          "rowKeys",
+          "refColumnCode",
+          "pattern"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageDependenciesDto": {
+        "additionalProperties": false,
+        "description": "Залежності версії.",
+        "properties": {
+          "methodologies": {
+            "description": "Методології (лише посилання).",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageMethodologyRefDto"
+            },
+            "type": "array"
+          },
+          "permitGroups": {
+            "description": "Групи типів дозволів.",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackagePermitGroupDto"
+            },
+            "type": "array"
+          },
+          "permitTypes": {
+            "description": "Типи дозволів.",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackagePermitTypeDto"
+            },
+            "type": "array"
+          },
+          "registries": {
+            "description": "Довідники з описом і записами.",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageRegistryDto"
+            },
+            "type": "array"
+          },
+          "units": {
+            "description": "Одиниці (лише посилання).",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageUnitRefDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "units",
+          "methodologies",
+          "registries",
+          "permitTypes",
+          "permitGroups"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageDto": {
+        "additionalProperties": false,
+        "description": "Пакет `ecr-template-package` v1: версія шаблону з залежностями, без Id бази.",
+        "properties": {
+          "dependencies": {
+            "$ref": "#/components/schemas/TemplatePackageDependenciesDto",
+            "description": "Залежності за кодами."
+          },
+          "exportedAt": {
+            "description": "Момент експорту, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "exportedFrom": {
+            "$ref": "#/components/schemas/TemplatePackageOriginDto",
+            "description": "Звідки експортовано."
+          },
+          "format": {
+            "description": "Завжди `ecr-template-package`.",
+            "type": "string"
+          },
+          "template": {
+            "$ref": "#/components/schemas/TemplatePackageTemplateDto",
+            "description": "Налаштування шаблону."
+          },
+          "templateVersion": {
+            "$ref": "#/components/schemas/TemplatePackageVersionDto",
+            "description": "Версія шаблону."
+          },
+          "version": {
+            "description": "Версія формату (1).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "warnings": {
+            "description": "Посилання, які експорт не зміг назвати кодом.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "version",
+          "exportedAt",
+          "exportedFrom",
+          "template",
+          "templateVersion",
+          "dependencies",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageEntryRefDto": {
+        "additionalProperties": false,
+        "description": "Запис довідника за кодами.",
+        "properties": {
+          "entry": {
+            "type": "string"
+          },
+          "registry": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry",
+          "entry"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageFormulaDto": {
+        "additionalProperties": false,
+        "description": "Формула.",
+        "properties": {
+          "allowManualOverride": {
+            "type": "boolean"
+          },
+          "column": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dialect": {
+            "$ref": "#/components/schemas/ExpressionDialect"
+          },
+          "expression": {
+            "type": "string"
+          },
+          "isCrossSheet": {
+            "type": "boolean"
+          },
+          "isSnapshot": {
+            "type": "boolean"
+          },
+          "rowKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/FormulaScope"
+          }
+        },
+        "required": [
+          "scope",
+          "column",
+          "rowKey",
+          "dialect",
+          "expression",
+          "isCrossSheet",
+          "isSnapshot",
+          "allowManualOverride"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageHeaderFieldDto": {
+        "additionalProperties": false,
+        "description": "Поле шапки документа.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "dataType": {
+            "$ref": "#/components/schemas/CellDataType"
+          },
+          "isRequired": {
+            "type": "boolean"
+          },
+          "labelL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "lookupRegistry": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "labelL10n",
+          "ordinal",
+          "dataType",
+          "isRequired",
+          "lookupRegistry"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageHeaderGroupDto": {
+        "additionalProperties": false,
+        "description": "Група заголовків колонок.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "headerL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "parent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "parent",
+          "ordinal",
+          "headerL10n"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageMethodologyRefDto": {
+        "additionalProperties": false,
+        "description": "Методологія за кодом.",
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageMonthInputAliasDto": {
+        "additionalProperties": false,
+        "description": "Псевдонім місячного входу.",
+        "properties": {
+          "alias": {
+            "type": "string"
+          },
+          "column": {
+            "type": "string"
+          },
+          "monthNumber": {
+            "format": "uint8",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "alias",
+          "monthNumber",
+          "column"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageOriginDto": {
+        "additionalProperties": false,
+        "description": "Походження пакета.",
+        "properties": {
+          "productVersion": {
+            "description": "Версія продукту.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "productVersion"
+        ],
+        "type": "object"
+      },
+      "TemplatePackagePermitFieldDto": {
+        "additionalProperties": false,
+        "description": "Надбудова дозволу над полем реєстру.",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "groupCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "listRegistry": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "listScope": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PermitListScope"
+              }
+            ]
+          },
+          "listSiblingTableCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "precision": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "registry": {
+            "type": "string"
+          },
+          "scale": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "registry",
+          "field",
+          "groupCode",
+          "precision",
+          "scale",
+          "listScope",
+          "listRegistry",
+          "listSiblingTableCode"
+        ],
+        "type": "object"
+      },
+      "TemplatePackagePermitGroupDto": {
+        "additionalProperties": false,
+        "description": "Група типів дозволів.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "descriptionL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackagePermitGroupMemberDto"
+            },
+            "type": "array"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "registry": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "nameL10n",
+          "descriptionL10n",
+          "registry",
+          "isActive",
+          "members"
+        ],
+        "type": "object"
+      },
+      "TemplatePackagePermitGroupMemberDto": {
+        "additionalProperties": false,
+        "description": "Тип дозволу в складі групи.",
+        "properties": {
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "permitType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "permitType",
+          "ordinal"
+        ],
+        "type": "object"
+      },
+      "TemplatePackagePermitTableDto": {
+        "additionalProperties": false,
+        "description": "Таблиця типу дозволу.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "registry": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "nameL10n",
+          "ordinal",
+          "registry"
+        ],
+        "type": "object"
+      },
+      "TemplatePackagePermitTypeDto": {
+        "additionalProperties": false,
+        "description": "Тип дозволу.",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/PermitCategory"
+          },
+          "code": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackagePermitFieldDto"
+            },
+            "type": "array"
+          },
+          "headerRegistry": {
+            "type": "string"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PermitTypeStatus"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackagePermitTableDto"
+            },
+            "type": "array"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "nameL10n",
+          "category",
+          "headerRegistry",
+          "version",
+          "status",
+          "tables",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageRegistryDto": {
+        "additionalProperties": false,
+        "description": "Довідник: опис і записи.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "codeMode": {
+            "$ref": "#/components/schemas/RegistryCodeMode"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageRegistryEntryDto"
+            },
+            "type": "array"
+          },
+          "entriesOmitted": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageRegistryFieldDto"
+            },
+            "type": "array"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isHierarchical": {
+            "type": "boolean"
+          },
+          "isTemporal": {
+            "type": "boolean"
+          },
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageRegistryKeyDto"
+            },
+            "type": "array"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageRegistryLevelDto"
+            },
+            "type": "array"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "sourceKind": {
+            "$ref": "#/components/schemas/RegistrySourceKind"
+          }
+        },
+        "required": [
+          "code",
+          "nameL10n",
+          "isTemporal",
+          "sourceKind",
+          "isHierarchical",
+          "codeMode",
+          "isActive",
+          "fields",
+          "levels",
+          "keys",
+          "entries",
+          "entriesOmitted"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageRegistryEntryDto": {
+        "additionalProperties": false,
+        "description": "Запис довідника.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "displayL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "parent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageRegistryValueDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "displayL10n",
+          "validFrom",
+          "validTo",
+          "ordinal",
+          "isActive",
+          "parent",
+          "level",
+          "values"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageRegistryFieldDto": {
+        "additionalProperties": false,
+        "description": "Поле довідника.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "dataType": {
+            "$ref": "#/components/schemas/CellDataType"
+          },
+          "isKey": {
+            "type": "boolean"
+          },
+          "isRequired": {
+            "type": "boolean"
+          },
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "onParentDelete": {
+            "$ref": "#/components/schemas/ParentDeletePolicy"
+          },
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "refRegistry": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "relationKind": {
+            "$ref": "#/components/schemas/RegistryRelationKind"
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "nameL10n",
+          "dataType",
+          "ordinal",
+          "isRequired",
+          "isKey",
+          "unit",
+          "refRegistry",
+          "relationKind",
+          "onParentDelete",
+          "level"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageRegistryKeyDto": {
+        "additionalProperties": false,
+        "description": "Ключ довідника.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ignoreCase": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isPrimary": {
+            "type": "boolean"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          }
+        },
+        "required": [
+          "code",
+          "nameL10n",
+          "isPrimary",
+          "ignoreCase",
+          "isActive",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageRegistryLevelDto": {
+        "additionalProperties": false,
+        "description": "Рівень ієрархічного довідника.",
+        "properties": {
+          "allowsSelfNesting": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": "string"
+          },
+          "isOptional": {
+            "type": "boolean"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "ordinal",
+          "nameL10n",
+          "isOptional",
+          "allowsSelfNesting"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageRegistryValueDto": {
+        "additionalProperties": false,
+        "description": "Значення поля запису.",
+        "properties": {
+          "bool": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "date": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "field": {
+            "type": "string"
+          },
+          "numeric": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ref": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TemplatePackageEntryRefDto"
+              }
+            ]
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "field",
+          "numeric",
+          "text",
+          "date",
+          "bool",
+          "ref",
+          "unit"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageRelationDto": {
+        "additionalProperties": false,
+        "description": "Зв'язок таблиць.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "mapJson": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "matchJson": {
+            "type": "string"
+          },
+          "onSourceChange": {
+            "format": "uint8",
+            "type": "integer"
+          },
+          "relationKind": {
+            "$ref": "#/components/schemas/TableRelationKind"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TemplatePackageTableRefDto"
+          },
+          "target": {
+            "$ref": "#/components/schemas/TemplatePackageTableRefDto"
+          }
+        },
+        "required": [
+          "code",
+          "source",
+          "target",
+          "relationKind",
+          "matchJson",
+          "mapJson",
+          "onSourceChange",
+          "isActive"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageRowDto": {
+        "additionalProperties": false,
+        "description": "Рядок таблиці.",
+        "properties": {
+          "cellDefaults": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "isReadOnly": {
+            "type": "boolean"
+          },
+          "labelL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "parentRowKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowKey": {
+            "type": "string"
+          },
+          "rowKind": {
+            "$ref": "#/components/schemas/RowKind"
+          },
+          "style": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "rowKey",
+          "ordinal",
+          "labelL10n",
+          "rowKind",
+          "parentRowKey",
+          "isReadOnly",
+          "style",
+          "cellDefaults"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageRowExclusionDto": {
+        "additionalProperties": false,
+        "description": "Правило «рядок не рахується».",
+        "properties": {
+          "countedEntries": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageEntryRefDto"
+            },
+            "type": "array"
+          },
+          "emptyIsExcluded": {
+            "type": "boolean"
+          },
+          "statusColumn": {
+            "type": "string"
+          },
+          "statusRequired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "statusColumn",
+          "countedEntries",
+          "emptyIsExcluded",
+          "statusRequired"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageSheetDto": {
+        "additionalProperties": false,
+        "description": "Аркуш.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "isCopyable": {
+            "type": "boolean"
+          },
+          "isMandatory": {
+            "type": "boolean"
+          },
+          "isVisible": {
+            "type": "boolean"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetGroup": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageTableDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "nameL10n",
+          "ordinal",
+          "sheetGroup",
+          "isMandatory",
+          "isCopyable",
+          "isVisible",
+          "tables"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageSheetGroupRuleDto": {
+        "additionalProperties": false,
+        "description": "Правило складу групи аркушів.",
+        "properties": {
+          "ruleKind": {
+            "format": "uint8",
+            "type": "integer"
+          },
+          "sheetGroup": {
+            "type": "string"
+          },
+          "targetGroup": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sheetGroup",
+          "ruleKind",
+          "targetGroup"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageStyleDto": {
+        "additionalProperties": false,
+        "description": "Стиль версії.",
+        "properties": {
+          "backgroundArgb": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "borderJson": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "fontName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fontSize": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "foregroundArgb": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "horizontalAlign": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isBold": {
+            "type": "boolean"
+          },
+          "isItalic": {
+            "type": "boolean"
+          },
+          "numberFormat": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "verticalAlign": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "wrapText": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "fontName",
+          "fontSize",
+          "isBold",
+          "isItalic",
+          "foregroundArgb",
+          "backgroundArgb",
+          "borderJson",
+          "horizontalAlign",
+          "verticalAlign",
+          "wrapText",
+          "numberFormat"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageTableDto": {
+        "additionalProperties": false,
+        "description": "Таблиця аркуша.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageColumnDto"
+            },
+            "type": "array"
+          },
+          "formulas": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageFormulaDto"
+            },
+            "type": "array"
+          },
+          "headerGroups": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageHeaderGroupDto"
+            },
+            "type": "array"
+          },
+          "headerStyle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "layoutKind": {
+            "$ref": "#/components/schemas/TableLayoutKind"
+          },
+          "maxDynamicRows": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "monthInputAliases": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageMonthInputAliasDto"
+            },
+            "type": "array"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "ordinal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowExclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TemplatePackageRowExclusionDto"
+              }
+            ]
+          },
+          "rowMode": {
+            "$ref": "#/components/schemas/TableRowMode"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageRowDto"
+            },
+            "type": "array"
+          },
+          "storageMode": {
+            "$ref": "#/components/schemas/CellStorageMode"
+          },
+          "validationRules": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageValidationRuleDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "nameL10n",
+          "ordinal",
+          "layoutKind",
+          "rowMode",
+          "maxDynamicRows",
+          "headerStyle",
+          "storageMode",
+          "headerGroups",
+          "columns",
+          "rows",
+          "formulas",
+          "validationRules",
+          "monthInputAliases",
+          "rowExclusion"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageTableRefDto": {
+        "additionalProperties": false,
+        "description": "Таблиця версії за кодами.",
+        "properties": {
+          "sheet": {
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheet",
+          "table"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageTemplateDto": {
+        "additionalProperties": false,
+        "description": "Налаштування шаблону.",
+        "properties": {
+          "code": {
+            "description": "Код шаблону.",
+            "type": "string"
+          },
+          "maxDocumentsPerProject": {
+            "description": "Ліміт документів на проєкт.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Назва."
+          },
+          "singleDocumentPerProject": {
+            "description": "Один документ на проєкт.",
+            "type": "boolean"
+          },
+          "tags": {
+            "description": "Теги.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "yearEditWindow": {
+            "description": "Вікно правки року.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "nameL10n",
+          "tags",
+          "singleDocumentPerProject",
+          "yearEditWindow",
+          "maxDocumentsPerProject"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageUnitRefDto": {
+        "additionalProperties": false,
+        "description": "Одиниця за кодом каталогу.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "symbolL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          }
+        },
+        "required": [
+          "code",
+          "symbolL10n"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageValidationRuleDto": {
+        "additionalProperties": false,
+        "description": "Правило валідації.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "column": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expression": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "messageL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "scope": {
+            "format": "uint8",
+            "type": "integer"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/ValidationSeverity"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "scope",
+          "column",
+          "expression",
+          "messageL10n",
+          "isActive"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageVersionDto": {
+        "additionalProperties": false,
+        "description": "Версія шаблону пакета.",
+        "properties": {
+          "conditionalFormats": {
+            "description": "Умовне форматування.",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageConditionalFormatDto"
+            },
+            "type": "array"
+          },
+          "headerFields": {
+            "description": "Поля шапки.",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageHeaderFieldDto"
+            },
+            "type": "array"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/TemplateLayout",
+            "description": "Розкладка."
+          },
+          "relations": {
+            "description": "Зв'язки таблиць.",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageRelationDto"
+            },
+            "type": "array"
+          },
+          "sheetGroupRules": {
+            "description": "Правила груп аркушів.",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageSheetGroupRuleDto"
+            },
+            "type": "array"
+          },
+          "sheets": {
+            "description": "Аркуші.",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageSheetDto"
+            },
+            "type": "array"
+          },
+          "styles": {
+            "description": "Стилі.",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageStyleDto"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "Номер версії.",
+            "type": "string"
+          },
+          "workflowMode": {
+            "$ref": "#/components/schemas/WorkflowMode",
+            "description": "Режим погодження."
+          }
+        },
+        "required": [
+          "version",
+          "layout",
+          "workflowMode",
+          "styles",
+          "headerFields",
+          "sheetGroupRules",
+          "conditionalFormats",
+          "sheets",
+          "relations"
         ],
         "type": "object"
       },
@@ -81317,6 +83421,148 @@
         ]
       }
     },
+    "/api/v1/templates/import": {
+      "post": {
+        "description": "Формат чи межі пакета — `422 ECR-REQ-0422`; блокери — `422 ECR-TMPL-0422` зі звітом; план застарів —\n`409 ECR-TMPL-0409` з новим звітом. Запис (`dryRun=false`) у цій збірці ще недоступний.",
+        "parameters": [
+          {
+            "description": "`true` — лише звіт, нічого не пишеться.",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateImportRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateImportRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateImportRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateImportReportDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateImportReportDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateImportReportDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Payload Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "План імпорту пакета шаблону: шаблон (новий чи нова версія наявного, завжди чернетка), кожна залежність, блокери,\nвплив на звіти SSRS і хеш плану. Право `Template.Import`.",
+        "tags": [
+          "TemplateImport"
+        ]
+      }
+    },
     "/api/v1/templates/versions": {
       "get": {
         "description": "⛔ BR-07: перелік шаблонів (`/admin/templates`) читав версії ОКРЕМИМ\nзапитом на КОЖЕН рядок (N+1 на клієнті) — підтверджений 2026-09-25\nпробіл продуктивності. Тут — один запит на весь видимий перелік.\n\n⚠ Повторювані `ids=`, а не через кому — той самий патерн, що вже\nв `GET /api/v1/methodologies?ids=` (`RD-06`, стандартний біндинг\nASP.NET для масиву в query-рядку). Маршрут — літерал `versions`,\nа не `{id:int}`, тож неоднозначності з Task&lt;IActionResult&gt; TemplatesController.ListVersions(int id, int limit, string? cursor, CancellationToken ct)\nпоруч немає.",
@@ -84457,6 +86703,9 @@
     },
     {
       "name": "TableDiscussions"
+    },
+    {
+      "name": "TemplateImport"
     },
     {
       "name": "TemplatePackage"

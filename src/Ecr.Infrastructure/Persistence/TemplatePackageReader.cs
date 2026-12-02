@@ -31,10 +31,109 @@ namespace Ecr.Infrastructure.Persistence;
 /// версії (<c>PermitSheetBinding</c>; самі прив'язки не переносяться — рішення 3, але тип для них потрібен на місці).
 /// </para>
 /// </remarks>
-public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageReader
+public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageReader, ITemplateImportStateReader
 {
     /// <inheritdoc />
-    public async Task<TemplatePackageSource?> ReadAsync(int templateVersionId, CancellationToken ct)
+    /// <remarks>
+    /// ⚠ Наявні довідники, типи й групи читаються ТИМ САМИМ шляхом і мапером, що й експорт (без замикання — лише коди з
+    /// пакета), тож план порівнює дві однакові форми. Вміст версій — лише тих, що потрібні плану: опублікованих і
+    /// застарілих (вплив на SSRS) та чернетки з тим самим номером (повторний імпорт — <c>unchanged</c>).
+    /// </remarks>
+    public async Task<Application.Templates.Package.Import.TemplateImportState> ReadAsync(
+        TemplatePackageDto package, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+
+        var template = await db.Templates.AsNoTracking()
+            .Where(t => t.Code == package.Template.Code)
+            .Select(t => new { t.Id })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+        var versions = new List<Application.Templates.Package.Import.TemplateImportExistingVersion>();
+        if (template is not null)
+        {
+            var rows = await db.TemplateVersions.AsNoTracking()
+                .Where(v => v.TemplateId == template.Id)
+                .OrderBy(v => v.Id)
+                .Select(v => new { v.Id, v.Version, v.Status })
+                .ToListAsync(ct).ConfigureAwait(false);
+
+            foreach (var row in rows)
+            {
+                TemplatePackageVersionDto? content = null;
+                if (row.Status is Domain.Enums.TemplateVersionStatus.Published or Domain.Enums.TemplateVersionStatus.Deprecated
+                    || (row.Status == Domain.Enums.TemplateVersionStatus.Draft
+                        && string.Equals(row.Version, package.TemplateVersion.Version, StringComparison.Ordinal)))
+                {
+                    var includeDependencies = row.Status == Domain.Enums.TemplateVersionStatus.Draft;
+                    var source = await ReadAsync(row.Id, ct, includeDependencies).ConfigureAwait(false);
+                    content = source is null ? null : TemplatePackageMapper.Map(source, DateTime.UnixEpoch, null).TemplateVersion;
+                }
+
+                versions.Add(new Application.Templates.Package.Import.TemplateImportExistingVersion(row.Version, row.Status, content));
+            }
+        }
+
+        var registryCodes = package.Dependencies.Registries.Select(r => r.Code).ToList();
+        var registryIds = (await db.RegistryDefs.AsNoTracking()
+                .Where(r => registryCodes.Contains(r.Code))
+                .Select(r => r.Id)
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToHashSet();
+        var registries = await ReadRegistriesAsync(registryIds, closure: false, ct).ConfigureAwait(false);
+
+        var permitCodes = package.Dependencies.PermitTypes.Select(p => p.Code).ToList();
+        var permitDefs = await db.PermitTypeDefs.AsNoTracking()
+            .Where(p => permitCodes.Contains(p.Code))
+            .ToListAsync(ct).ConfigureAwait(false);
+        var permitIds = permitDefs.Select(p => p.Id).ToList();
+        var permitTables = (await db.PermitTypeTables.AsNoTracking()
+                .Where(t => permitIds.Contains(t.PermitTypeDefId))
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(t => t.PermitTypeDefId);
+        var permitFields = (await db.PermitFieldMetas.AsNoTracking()
+                .Where(f => permitIds.Contains(f.PermitTypeDefId))
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(f => f.PermitTypeDefId);
+        List<TemplatePackagePermitTypeSource> permitTypes =
+            [.. permitDefs.Select(p => new TemplatePackagePermitTypeSource(p, [.. permitTables[p.Id]], [.. permitFields[p.Id]]))];
+
+        var groupCodes = package.Dependencies.PermitGroups.Select(g => g.Code).ToList();
+        var groups = await db.PermitGroups.AsNoTracking()
+            .Include(g => g.Members)
+            .Where(g => groupCodes.Contains(g.Code))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var unitIds = registries.SelectMany(r => r.Fields).Select(f => f.UnitId)
+            .Concat(registries.SelectMany(r => r.Values).Select(v => v.ValueUnitId))
+            .OfType<int>()
+            .Distinct()
+            .ToList();
+        var units = await ReadUnitsAsync(unitIds, ct).ConfigureAwait(false);
+        var entryKeys = await ReadForeignEntryKeysAsync(null, registries, ct).ConfigureAwait(false);
+        var (dependencies, _) = TemplatePackageMapper.MapDependencies(registries, permitTypes, groups, units, entryKeys);
+
+        var unitCodes = package.Dependencies.Units.Select(u => u.Code).ToList();
+        var methodologyCodes = package.Dependencies.Methodologies.Select(m => m.Code).ToList();
+        var relationCodes = package.TemplateVersion.Relations.Select(r => r.Code).ToList();
+
+        return new Application.Templates.Package.Import.TemplateImportState(
+            template is not null,
+            versions,
+            dependencies.Registries,
+            dependencies.PermitTypes,
+            dependencies.PermitGroups,
+            [.. (await db.Units.AsNoTracking().Where(u => unitCodes.Contains(u.Code)).Select(u => u.Code)
+                .ToListAsync(ct).ConfigureAwait(false)).Order(StringComparer.Ordinal)],
+            [.. (await db.Methodologies.AsNoTracking().Where(m => methodologyCodes.Contains(m.Code)).Select(m => m.Code)
+                .ToListAsync(ct).ConfigureAwait(false)).Order(StringComparer.Ordinal)],
+            [.. (await db.TableRelations.AsNoTracking().Where(r => relationCodes.Contains(r.Code)).Select(r => r.Code)
+                .ToListAsync(ct).ConfigureAwait(false)).Order(StringComparer.Ordinal)]);
+    }
+
+    /// <inheritdoc />
+    public async Task<TemplatePackageSource?> ReadAsync(
+        int templateVersionId, CancellationToken ct, bool includeDependencies = true)
     {
         var version = await db.TemplateVersions
             .AsNoTracking()
@@ -91,8 +190,9 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
             .OfType<int>()
             .ToHashSet();
 
-        var (permitTypes, permitGroups) = await ReadPermitsAsync(templateVersionId, lookupRegistryIds, ct)
-            .ConfigureAwait(false);
+        var (permitTypes, permitGroups) = includeDependencies
+            ? await ReadPermitsAsync(templateVersionId, lookupRegistryIds, ct).ConfigureAwait(false)
+            : ([], []);
 
         var registryIds = new HashSet<int>(lookupRegistryIds);
         foreach (var permit in permitTypes)
@@ -104,7 +204,9 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
 
         registryIds.UnionWith(permitGroups.Select(g => g.RegistryDefId));
 
-        var registries = await ReadRegistriesAsync(registryIds, ct).ConfigureAwait(false);
+        var registries = includeDependencies
+            ? await ReadRegistriesAsync(registryIds, closure: true, ct).ConfigureAwait(false)
+            : [];
 
         // Лише одиниці, на які справді посилаються колонки версії й поля та значення довідників.
         var unitIds = version.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Select(c => c.UnitId)
@@ -113,11 +215,7 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
             .OfType<int>()
             .Distinct()
             .ToList();
-        var units = (await db.Units.AsNoTracking()
-                .Where(u => unitIds.Contains(u.Id))
-                .Select(u => new { u.Id, u.Code, u.SymbolL10n })
-                .ToListAsync(ct).ConfigureAwait(false))
-            .ToDictionary(u => u.Id, u => new TemplatePackageUnitSource(u.Code, u.SymbolL10n));
+        var units = await ReadUnitsAsync(unitIds, ct).ConfigureAwait(false);
 
         var entryKeys = await ReadForeignEntryKeysAsync(version, registries, ct).ConfigureAwait(false);
 
@@ -182,12 +280,19 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
             groups);
     }
 
+    private async Task<Dictionary<int, TemplatePackageUnitSource>> ReadUnitsAsync(List<int> unitIds, CancellationToken ct)
+        => (await db.Units.AsNoTracking()
+                .Where(u => unitIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.Code, u.SymbolL10n })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToDictionary(u => u.Id, u => new TemplatePackageUnitSource(u.Code, u.SymbolL10n));
+
     private async Task<List<TemplatePackageRegistrySource>> ReadRegistriesAsync(
-        HashSet<int> seed, CancellationToken ct)
+        HashSet<int> seed, bool closure, CancellationToken ct)
     {
         // Замикання за полями-посиланнями: довідник, на який посилається поле довідника, теж їде в пакеті.
         var all = new HashSet<int>(seed);
-        var frontier = seed.ToList();
+        var frontier = closure ? seed.ToList() : [];
         while (frontier.Count > 0)
         {
             var referenced = await db.RegistryFieldDefs.AsNoTracking()
@@ -265,13 +370,13 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
     /// дозволів, записи поза замиканням): правило «рядок не рахується», батьки й посилання значень.
     /// </summary>
     private async Task<Dictionary<long, TemplatePackageEntryKey>> ReadForeignEntryKeysAsync(
-        Domain.Entities.Configuration.TemplateVersion version,
+        Domain.Entities.Configuration.TemplateVersion? version,
         List<TemplatePackageRegistrySource> registries,
         CancellationToken ct)
     {
         var loaded = registries.SelectMany(r => r.Entries).Select(e => e.Id).ToHashSet();
 
-        var wanted = version.Sheets.Where(s => !s.IsDeleted)
+        var wanted = (version?.Sheets ?? []).Where(s => !s.IsDeleted)
             .SelectMany(s => s.Tables.Where(t => !t.IsDeleted))
             .SelectMany(t => t.RowExclusion?.CountedEntryIds ?? [])
             .Concat(registries.SelectMany(r => r.Entries).Select(e => e.ParentEntryId).OfType<long>())

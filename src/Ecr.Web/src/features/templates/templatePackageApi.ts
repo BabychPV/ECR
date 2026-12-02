@@ -1,4 +1,5 @@
-import { apiFetchResponse } from '@/api/client';
+import { apiFetch, apiFetchResponse } from '@/api/client';
+import type { components } from '@/api/schema';
 import { fileNameOf } from '@/features/audit/fileName';
 
 /** Завантажений пакет шаблону: тіло й ім'я, яке запропонував сервер (або `null`). */
@@ -25,4 +26,25 @@ export async function fetchTemplatePackage(templateVersionId: number): Promise<T
     blob: await response.blob(),
     fileName: fileNameOf(response.headers.get('Content-Disposition')),
   };
+}
+
+/** Запит імпорту пакета шаблону (пакет, згоди на залежності, хеш плану). */
+export type TemplateImportRequest = components['schemas']['TemplateImportRequest'];
+
+/** Звіт-план імпорту пакета шаблону. */
+export type TemplateImportReport = components['schemas']['TemplateImportReportDto'];
+
+/**
+ * План імпорту пакета шаблону (`dryRun=true`): шаблон, кожна залежність, блокери, вплив на SSRS і `planHash`. Право
+ * `Template.Import`. Запис (`dryRun=false`) сервер у цій збірці ще не виконує.
+ */
+export function planTemplateImport(request: TemplateImportRequest, dryRun = true): Promise<TemplateImportReport> {
+  return apiFetch<TemplateImportReport>(
+    `/api/v1/templates/import?dryRun=${dryRun ? 'true' : 'false'}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    },
+  );
 }

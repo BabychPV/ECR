@@ -1,4 +1,5 @@
 // src/Ecr.Application/Templates/Package/TemplatePackageDtos.cs
+using System.Text.Json.Serialization;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
@@ -21,6 +22,7 @@ namespace Ecr.Application.Templates.Package;
 /// <param name="TemplateVersion">Версія шаблону.</param>
 /// <param name="Dependencies">Залежності за кодами.</param>
 /// <param name="Warnings">Посилання, які експорт не зміг назвати кодом.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageDto(
     string Format,
     int Version,
@@ -33,6 +35,7 @@ public sealed record TemplatePackageDto(
 
 /// <summary>Походження пакета.</summary>
 /// <param name="ProductVersion">Версія продукту.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageOriginDto(string? ProductVersion);
 
 /// <summary>Налаштування шаблону.</summary>
@@ -42,6 +45,7 @@ public sealed record TemplatePackageOriginDto(string? ProductVersion);
 /// <param name="SingleDocumentPerProject">Один документ на проєкт.</param>
 /// <param name="YearEditWindow">Вікно правки року.</param>
 /// <param name="MaxDocumentsPerProject">Ліміт документів на проєкт.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageTemplateDto(
     string Code,
     LocalizedText NameL10n,
@@ -60,6 +64,7 @@ public sealed record TemplatePackageTemplateDto(
 /// <param name="ConditionalFormats">Умовне форматування.</param>
 /// <param name="Sheets">Аркуші.</param>
 /// <param name="Relations">Зв'язки таблиць.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageVersionDto(
     string Version,
     TemplateLayout Layout,
@@ -72,6 +77,7 @@ public sealed record TemplatePackageVersionDto(
     IReadOnlyList<TemplatePackageRelationDto> Relations);
 
 /// <summary>Стиль версії.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageStyleDto(
     string Code,
     string? FontName,
@@ -88,6 +94,7 @@ public sealed record TemplatePackageStyleDto(
 
 // LookupRegistry: Код довідника списку.
 /// <summary>Поле шапки документа.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageHeaderFieldDto(
     string Code,
     LocalizedText LabelL10n,
@@ -97,9 +104,11 @@ public sealed record TemplatePackageHeaderFieldDto(
     string? LookupRegistry);
 
 /// <summary>Правило складу групи аркушів.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageSheetGroupRuleDto(string SheetGroup, byte RuleKind, string? TargetGroup);
 
 /// <summary>Правило умовного форматування.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageConditionalFormatDto(
     string ColumnCode,
     int Ordinal,
@@ -116,6 +125,7 @@ public sealed record TemplatePackageConditionalFormatDto(
     string? Pattern);
 
 /// <summary>Аркуш.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageSheetDto(
     string Code,
     LocalizedText NameL10n,
@@ -129,6 +139,7 @@ public sealed record TemplatePackageSheetDto(
 // HeaderStyle: Код стилю шапки.
 // RowExclusion: Правило «рядок не рахується».
 /// <summary>Таблиця аркуша.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageTableDto(
     string Code,
     LocalizedText NameL10n,
@@ -148,6 +159,7 @@ public sealed record TemplatePackageTableDto(
 
 // Parent: Код батьківської групи.
 /// <summary>Група заголовків колонок.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageHeaderGroupDto(string Code, string? Parent, int Ordinal, LocalizedText HeaderL10n);
 
 // HeaderGroup: Код групи заголовків.
@@ -156,6 +168,7 @@ public sealed record TemplatePackageHeaderGroupDto(string Code, string? Parent, 
 // Unit: Код одиниці.
 // Style: Код стилю.
 /// <summary>Колонка.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageColumnDto(
     string Code,
     LocalizedText HeaderL10n,
@@ -182,15 +195,18 @@ public sealed record TemplatePackageColumnDto(
     string? Style);
 
 /// <summary>Колонка версії за кодами.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageColumnRefDto(string Sheet, string Table, string Column);
 
 /// <summary>Таблиця версії за кодами.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageTableRefDto(string Sheet, string Table);
 
 // ParentRowKey: Ключ батьківського рядка.
 // Style: Код стилю.
 // CellDefaults: Дефолти комірок: код колонки → текст.
 /// <summary>Рядок таблиці.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRowDto(
     string RowKey,
     int Ordinal,
@@ -204,6 +220,7 @@ public sealed record TemplatePackageRowDto(
 // Column: Код колонки-цілі.
 // RowKey: Ключ рядка-цілі.
 /// <summary>Формула.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageFormulaDto(
     FormulaScope Scope,
     string? Column,
@@ -216,6 +233,7 @@ public sealed record TemplatePackageFormulaDto(
 
 // Column: Код колонки (правило рівня колонки).
 /// <summary>Правило валідації.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageValidationRuleDto(
     string Code,
     ValidationSeverity Severity,
@@ -226,10 +244,12 @@ public sealed record TemplatePackageValidationRuleDto(
     bool IsActive);
 
 /// <summary>Псевдонім місячного входу.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageMonthInputAliasDto(string Alias, byte MonthNumber, string Column);
 
 // CountedEntries: Записи довідника, при яких рядок рахується.
 /// <summary>Правило «рядок не рахується».</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRowExclusionDto(
     string StatusColumn,
     IReadOnlyList<TemplatePackageEntryRefDto> CountedEntries,
@@ -237,9 +257,11 @@ public sealed record TemplatePackageRowExclusionDto(
     bool StatusRequired);
 
 /// <summary>Запис довідника за кодами.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageEntryRefDto(string Registry, string Entry);
 
 /// <summary>Зв'язок таблиць.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRelationDto(
     string Code,
     TemplatePackageTableRefDto Source,
@@ -256,6 +278,7 @@ public sealed record TemplatePackageRelationDto(
 /// <param name="Registries">Довідники з описом і записами.</param>
 /// <param name="PermitTypes">Типи дозволів.</param>
 /// <param name="PermitGroups">Групи типів дозволів.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageDependenciesDto(
     IReadOnlyList<TemplatePackageUnitRefDto> Units,
     IReadOnlyList<TemplatePackageMethodologyRefDto> Methodologies,
@@ -264,13 +287,16 @@ public sealed record TemplatePackageDependenciesDto(
     IReadOnlyList<TemplatePackagePermitGroupDto> PermitGroups);
 
 /// <summary>Одиниця за кодом каталогу.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageUnitRefDto(string Code, LocalizedText SymbolL10n);
 
 /// <summary>Методологія за кодом.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageMethodologyRefDto(string Code);
 
 // EntriesOmitted: Чому записів немає (permitData); null — записи всі.
 /// <summary>Довідник: опис і записи.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRegistryDto(
     string Code,
     LocalizedText NameL10n,
@@ -288,6 +314,7 @@ public sealed record TemplatePackageRegistryDto(
 // RefRegistry: Код довідника посилання.
 // Level: Код рівня.
 /// <summary>Поле довідника.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRegistryFieldDto(
     string Code,
     LocalizedText NameL10n,
@@ -302,17 +329,20 @@ public sealed record TemplatePackageRegistryFieldDto(
     string? Level);
 
 /// <summary>Рівень ієрархічного довідника.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRegistryLevelDto(
     string Code, int Ordinal, LocalizedText NameL10n, bool IsOptional, bool AllowsSelfNesting);
 
 // Fields: Коди полів у порядку ключа.
 /// <summary>Ключ довідника.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRegistryKeyDto(
     string Code, LocalizedText NameL10n, bool IsPrimary, bool IgnoreCase, bool IsActive, IReadOnlyList<string> Fields);
 
 // Parent: Код батьківського запису.
 // Level: Код рівня.
 /// <summary>Запис довідника.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRegistryEntryDto(
     string Code,
     LocalizedText DisplayL10n,
@@ -328,6 +358,7 @@ public sealed record TemplatePackageRegistryEntryDto(
 // Ref: Запис, на який посилається значення.
 // Unit: Код одиниці значення.
 /// <summary>Значення поля запису.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRegistryValueDto(
     string Field,
     string? Numeric,
@@ -339,6 +370,7 @@ public sealed record TemplatePackageRegistryValueDto(
 
 // HeaderRegistry: Код реєстру шапки.
 /// <summary>Тип дозволу.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackagePermitTypeDto(
     string Code,
     LocalizedText NameL10n,
@@ -350,12 +382,14 @@ public sealed record TemplatePackagePermitTypeDto(
     IReadOnlyList<TemplatePackagePermitFieldDto> Fields);
 
 /// <summary>Таблиця типу дозволу.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackagePermitTableDto(string Code, LocalizedText NameL10n, int Ordinal, string Registry);
 
 // Registry: Код реєстру поля.
 // Field: Код поля.
 // ListRegistry: Код реєстру переліку.
 /// <summary>Надбудова дозволу над полем реєстру.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackagePermitFieldDto(
     string Registry,
     string Field,
@@ -368,6 +402,7 @@ public sealed record TemplatePackagePermitFieldDto(
 
 // Registry: Код прихованого реєстру групи.
 /// <summary>Група типів дозволів.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackagePermitGroupDto(
     string Code,
     LocalizedText NameL10n,
@@ -377,4 +412,5 @@ public sealed record TemplatePackagePermitGroupDto(
     IReadOnlyList<TemplatePackagePermitGroupMemberDto> Members);
 
 /// <summary>Тип дозволу в складі групи.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackagePermitGroupMemberDto(string PermitType, int Ordinal);
