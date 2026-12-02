@@ -185,6 +185,34 @@ public static partial class UiStringResolver
         };
     }
 
+    /// <summary>Ім'я подробиці з ключем каталогу предмета відмови (<c>{what}</c>), ✎ 25.11.</summary>
+    public const string WhatKeyDetail = "whatKey";
+
+    /// <summary>
+    /// Підміняє <c>{what}</c> текстом каталогу за ключем <see cref="WhatKeyDetail"/>: предмет відмови («склад формул»,
+    /// «Константа») доходив до читача українським літералом. Ключа чи тексту немає — лишається запасний <c>what</c>.
+    /// </summary>
+    /// <param name="catalog">Каталог мови запиту.</param>
+    /// <param name="parameters">Підстановки з <see cref="Parameters"/>.</param>
+    public static IReadOnlyDictionary<string, string> WithLocalizedWhat(
+        UiStringCatalog catalog, IReadOnlyDictionary<string, string> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(parameters);
+
+        if (!parameters.TryGetValue(WhatKeyDetail, out var key)
+            || !catalog.Strings.TryGetValue(key, out var text)
+            || string.IsNullOrWhiteSpace(text))
+        {
+            return parameters;
+        }
+
+        return new Dictionary<string, string>(parameters, StringComparer.Ordinal)
+        {
+            ["what"] = text,
+        };
+    }
+
     /// <summary>Підстановки-ключі періоду (<c>yyyyMM</c>), які в тексті відмови показуються назвою місяця.</summary>
     private static readonly string[] PeriodKeyParameters = ["sourcePeriodKey"];
 

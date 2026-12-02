@@ -125,7 +125,7 @@ public sealed class MethodologyVersion : Entity<int>
     /// </remarks>
     public void SetModes(NumericMode numericMode, CalendarMode calendarMode, TraceLevel traceLevel)
     {
-        RequireDraft("режими обчислення");
+        RequireDraft(DraftPart.CalcModes);
 
         NumericMode = numericMode;
         CalendarMode = calendarMode;
@@ -150,7 +150,7 @@ public sealed class MethodologyVersion : Entity<int>
 
         if (Status != TemplateVersionStatus.Draft && Engine != MethodologyEngine.Formulas)
         {
-            RequireDraft("текст скрипта");
+            RequireDraft(DraftPart.ScriptText);
         }
 
         ScriptText = text;
@@ -165,7 +165,7 @@ public sealed class MethodologyVersion : Entity<int>
     /// </exception>
     public void SwitchEngine(MethodologyEngine engine)
     {
-        RequireDraft("рушій");
+        RequireDraft(DraftPart.Engine);
 
         if (engine == MethodologyEngine.Script && string.IsNullOrWhiteSpace(ScriptText))
         {
@@ -230,7 +230,7 @@ public sealed class MethodologyVersion : Entity<int>
     public void SetContentHash(byte[] hash)
     {
         ArgumentNullException.ThrowIfNull(hash);
-        RequireDraft("контрольну суму");
+        RequireDraft(DraftPart.ContentHash);
 
         ContentHash = hash;
     }
@@ -260,7 +260,7 @@ public sealed class MethodologyVersion : Entity<int>
         bool testsPassed,
         DateTime utcNow)
     {
-        RequireDraft("публікацію");
+        RequireDraft(DraftPart.Publish);
 
         // Причина обов'язкова (ФВ-14.7). Порожній рядок і пробіли — те саме,
         // що її відсутність: за півроку «оновлення» пояснює рівно нічого.
@@ -409,7 +409,7 @@ public sealed class MethodologyVersion : Entity<int>
     public MethodologyFormula AddFormula(
         EcrCode code, string expression, FormulaResultType resultType, int? outputUnitId)
     {
-        RequireDraft("склад формул");
+        RequireDraft(DraftPart.FormulaSet);
 
         var formula = new MethodologyFormula(Id, code, expression);
         Apply(formula, expression, resultType, outputUnitId);
@@ -438,7 +438,7 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(formula);
 
-        RequireDraft("формули");
+        RequireDraft(DraftPart.Formulas);
         RequireOwn(formula);
 
         Apply(formula, expression, resultType, outputUnitId);
@@ -459,7 +459,7 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(formula);
 
-        RequireDraft("склад формул");
+        RequireDraft(DraftPart.FormulaSet);
         RequireOwn(formula);
     }
 
@@ -477,7 +477,7 @@ public sealed class MethodologyVersion : Entity<int>
     /// </remarks>
     public MethodologyConstant AddNumericConstant(EcrCode code, decimal value, int unitId)
     {
-        RequireDraft("склад констант");
+        RequireDraft(DraftPart.ConstantSet);
 
         return new MethodologyConstant(Id, code, value, unitId);
     }
@@ -493,7 +493,7 @@ public sealed class MethodologyVersion : Entity<int>
     /// </exception>
     public MethodologyConstant AddTextConstant(EcrCode code, string text, ConstantKind kind)
     {
-        RequireDraft("склад констант");
+        RequireDraft(DraftPart.ConstantSet);
 
         return MethodologyConstant.OfText(Id, code, text, kind);
     }
@@ -512,8 +512,8 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(constant);
 
-        RequireDraft("константи");
-        RequireOwn(constant.MethodologyVersionId, "Константа", constant.Code);
+        RequireDraft(DraftPart.Constants);
+        RequireOwn(constant.MethodologyVersionId, OwnPart.Constant, constant.Code);
 
         constant.Rewrite(value, unitId, text, kind);
     }
@@ -526,7 +526,7 @@ public sealed class MethodologyVersion : Entity<int>
     /// <exception cref="DomainException"><c>ECR-CALC-0409</c> — версія не чернетка.</exception>
     public MethodologyRule AddRule(EcrCode code, string matchJson, int priority)
     {
-        RequireDraft("склад правил");
+        RequireDraft(DraftPart.RuleSet);
 
         return new MethodologyRule(Id, code, matchJson, priority);
     }
@@ -543,8 +543,8 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(rule);
 
-        RequireDraft("правила");
-        RequireOwn(rule.MethodologyVersionId, "Правило", rule.Code);
+        RequireDraft(DraftPart.Rules);
+        RequireOwn(rule.MethodologyVersionId, OwnPart.Rule, rule.Code);
 
         rule.Update(matchJson, priority);
         rule.SetActive(isActive);
@@ -569,14 +569,14 @@ public sealed class MethodologyVersion : Entity<int>
     public MethodologyCategoryRule SetCategoryRule(
         MethodologyCategoryRule? existing, string expression, DateTime utcNow)
     {
-        RequireDraft("правило категорії");
+        RequireDraft(DraftPart.CategoryRule);
 
         if (existing is null)
         {
             return new MethodologyCategoryRule(Id, expression, utcNow);
         }
 
-        RequireOwn(existing.MethodologyVersionId, "Правило категорії", "category-rule");
+        RequireOwn(existing.MethodologyVersionId, OwnPart.CategoryRule, "category-rule");
         existing.Update(expression, utcNow);
 
         return existing;
@@ -592,8 +592,8 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(rule);
 
-        RequireDraft("правило категорії");
-        RequireOwn(rule.MethodologyVersionId, "Правило категорії", "category-rule");
+        RequireDraft(DraftPart.CategoryRule);
+        RequireOwn(rule.MethodologyVersionId, OwnPart.CategoryRule, "category-rule");
     }
 
     /// <summary>Заводить категорію констант у переліку версії. Лише для чернетки.</summary>
@@ -607,7 +607,7 @@ public sealed class MethodologyVersion : Entity<int>
     /// </remarks>
     public MethodologyCategory AddCategory(string code, int ordinal)
     {
-        RequireDraft("перелік категорій");
+        RequireDraft(DraftPart.CategoryList);
 
         return new MethodologyCategory(Id, code, ordinal);
     }
@@ -622,8 +622,8 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(category);
 
-        RequireDraft("перелік категорій");
-        RequireOwn(category.MethodologyVersionId, "Категорію", category.Code);
+        RequireDraft(DraftPart.CategoryList);
+        RequireOwn(category.MethodologyVersionId, OwnPart.Category, category.Code);
 
         category.Describe(description, ordinal, isRetired);
     }
@@ -636,8 +636,8 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(category);
 
-        RequireDraft("перелік категорій");
-        RequireOwn(category.MethodologyVersionId, "Категорію", category.Code);
+        RequireDraft(DraftPart.CategoryList);
+        RequireOwn(category.MethodologyVersionId, OwnPart.Category, category.Code);
     }
 
     /// <summary>Додає речовину до складу версії. Лише для чернетки (ФВ-8.8).</summary>
@@ -651,7 +651,7 @@ public sealed class MethodologyVersion : Entity<int>
     /// </remarks>
     public MethodologySubstance AddSubstance(long substanceEntryId, int ordinal)
     {
-        RequireDraft("склад речовин");
+        RequireDraft(DraftPart.SubstanceSet);
 
         return new MethodologySubstance(Id, substanceEntryId, ordinal);
     }
@@ -666,10 +666,10 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(substance);
 
-        RequireDraft("склад речовин");
+        RequireDraft(DraftPart.SubstanceSet);
         RequireOwn(
             substance.MethodologyVersionId,
-            "Речовину",
+            OwnPart.Substance,
             substance.SubstanceEntryId.ToString(CultureInfo.InvariantCulture));
 
         substance.SetOrdinal(ordinal);
@@ -685,10 +685,10 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(substance);
 
-        RequireDraft("склад речовин");
+        RequireDraft(DraftPart.SubstanceSet);
         RequireOwn(
             substance.MethodologyVersionId,
-            "Речовину",
+            OwnPart.Substance,
             substance.SubstanceEntryId.ToString(CultureInfo.InvariantCulture));
     }
 
@@ -704,7 +704,7 @@ public sealed class MethodologyVersion : Entity<int>
     public MethodologyRequiredInput AddRequiredInput(
         int columnDefId, RequiredInputSeverity severity, LocalizedText? hint)
     {
-        RequireDraft("обов'язкові вхідні колонки");
+        RequireDraft(DraftPart.RequiredInputs);
 
         return new MethodologyRequiredInput(Id, columnDefId, severity, hint);
     }
@@ -721,10 +721,10 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(requiredInput);
 
-        RequireDraft("обов'язкові вхідні колонки");
+        RequireDraft(DraftPart.RequiredInputs);
         RequireOwn(
             requiredInput.MethodologyVersionId,
-            "Обов'язкову вхідну колонку",
+            OwnPart.RequiredInput,
             requiredInput.ColumnDefId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         requiredInput.Update(severity, hint);
@@ -743,10 +743,10 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(requiredInput);
 
-        RequireDraft("обов'язкові вхідні колонки");
+        RequireDraft(DraftPart.RequiredInputs);
         RequireOwn(
             requiredInput.MethodologyVersionId,
-            "Обов'язкову вхідну колонку",
+            OwnPart.RequiredInput,
             requiredInput.ColumnDefId.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
@@ -758,7 +758,7 @@ public sealed class MethodologyVersion : Entity<int>
     /// <exception cref="DomainException"><c>ECR-CALC-0409</c> — версія не чернетка.</exception>
     public MethodologyOutput AddOutput(EcrCode code, int unitId, int ordinal)
     {
-        RequireDraft("склад виходів");
+        RequireDraft(DraftPart.OutputSet);
 
         return new MethodologyOutput(Id, code, unitId, ordinal);
     }
@@ -774,8 +774,8 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(output);
 
-        RequireDraft("виходи");
-        RequireOwn(output.MethodologyVersionId, "Вихід", output.Code);
+        RequireDraft(DraftPart.Outputs);
+        RequireOwn(output.MethodologyVersionId, OwnPart.Output, output.Code);
 
         output.Update(unitId, ordinal);
     }
@@ -796,7 +796,7 @@ public sealed class MethodologyVersion : Entity<int>
     public MethodologyTestCaseEntity AddTestCase(
         string code, string inputJson, string expectedJson, decimal tolerance)
     {
-        RequireDraft("склад тестів");
+        RequireDraft(DraftPart.TestSet);
         RequireTolerance(code, tolerance);
 
         return new MethodologyTestCaseEntity(Id, code, inputJson, expectedJson, tolerance);
@@ -835,8 +835,8 @@ public sealed class MethodologyVersion : Entity<int>
     {
         ArgumentNullException.ThrowIfNull(testCase);
 
-        RequireDraft("тести");
-        RequireOwn(testCase.MethodologyVersionId, "Тест", testCase.Code);
+        RequireDraft(DraftPart.Tests);
+        RequireOwn(testCase.MethodologyVersionId, OwnPart.Test, testCase.Code);
         RequireTolerance(testCase.Code, tolerance);
 
         testCase.Update(inputJson, expectedJson, tolerance);
@@ -895,7 +895,7 @@ public sealed class MethodologyVersion : Entity<int>
 
     /// <summary>Відхиляє дочірній запис, який належить іншій версії.</summary>
     /// <param name="ownerVersionId">Версія, якій запис належить насправді.</param>
-    /// <param name="what">Як називається запис у повідомленні.</param>
+    /// <param name="part">Як називається запис у повідомленні (ключ каталогу + запасний український текст).</param>
     /// <param name="code">Код запису.</param>
     /// <remarks>
     /// ⛔ Та сама причина, що й у <see cref="RequireOwn(MethodologyFormula)"/>,
@@ -903,18 +903,19 @@ public sealed class MethodologyVersion : Entity<int>
     /// ОКРЕМИМИ запитами, і без звірки правив би вміст опублікованої версії,
     /// тримаючи в руках чернетку.
     /// </remarks>
-    private void RequireOwn(int ownerVersionId, string what, string code)
+    private void RequireOwn(int ownerVersionId, MethodologyPart part, string code)
     {
         if (ownerVersionId != Id)
         {
             throw new DomainException(
                 "ECR-CALC-0409",
-                $"{what} «{code}» належить версії {ownerVersionId}, а не {Id}: "
+                $"{part.Fallback} «{code}» належить версії {ownerVersionId}, а не {Id}: "
                 + "правити його через цю версію не можна.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-CALC-0409.childWrongVersion",
-                    ["what"] = what,
+                    ["what"] = part.Fallback,
+                    [MethodologyPart.KeyDetail] = part.CatalogKey,
                     ["code"] = code,
                     ["ownerVersionId"] = ownerVersionId.ToString(CultureInfo.InvariantCulture),
                     ["versionId"] = Id.ToString(CultureInfo.InvariantCulture),
@@ -923,21 +924,79 @@ public sealed class MethodologyVersion : Entity<int>
     }
 
     /// <summary>Відхиляє зміну опублікованої версії.</summary>
-    private void RequireDraft(string what)
+    private void RequireDraft(MethodologyPart part)
     {
         if (Status != TemplateVersionStatus.Draft)
         {
             throw new DomainException(
                 "ECR-CALC-0409",
-                $"Версія {Version} у стані {Status}: змінювати {what} не можна. "
+                $"Версія {Version} у стані {Status}: змінювати {part.Fallback} не можна. "
                 + "Опублікована версія незмінна — зміна це клон і нове вікно дії (ФВ-13.2).",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-CALC-0409.draftRequired",
-                    ["what"] = what,
+                    ["what"] = part.Fallback,
+                    [MethodologyPart.KeyDetail] = part.CatalogKey,
                     ["version"] = Version,
                     ["status"] = Status.ToString(),
                 });
         }
+    }
+
+    /// <summary>
+    /// Предмет відмови «змінювати/правити не можна»: ключ каталогу (<c>methodology.part.*</c>) для мови читача й
+    /// запасний український текст для журналу. Текст для людини сервер збирає за <see cref="CatalogKey"/> (✎ 25.11).
+    /// </summary>
+    /// <param name="Code">Код частини; з нього складається ключ каталогу.</param>
+    /// <param name="Fallback">Український текст — лише запасний (журнал, каталог недоступний).</param>
+    /// <param name="Prefix">Родина ключів: <c>methodology.part</c> (що змінюємо) або <c>methodology.child</c> (чий запис).</param>
+    private readonly record struct MethodologyPart(string Code, string Fallback, string Prefix)
+    {
+        /// <summary>Ім'я подробиці з ключем каталогу предмета (<c>{what}</c> у тексті).</summary>
+        public const string KeyDetail = "whatKey";
+
+        /// <summary>Ключ каталогу назви предмета.</summary>
+        public string CatalogKey => $"{Prefix}.{Code}";
+    }
+
+    /// <summary>Що саме змінюють у версії (для <c>RequireDraft</c>).</summary>
+    private static class DraftPart
+    {
+        private const string Family = "methodology.part";
+
+        public static readonly MethodologyPart CalcModes = new("calcModes", "режими обчислення", Family);
+        public static readonly MethodologyPart ScriptText = new("scriptText", "текст скрипта", Family);
+        public static readonly MethodologyPart Engine = new("engine", "рушій", Family);
+        public static readonly MethodologyPart ContentHash = new("contentHash", "контрольну суму", Family);
+        public static readonly MethodologyPart Publish = new("publish", "публікацію", Family);
+        public static readonly MethodologyPart FormulaSet = new("formulaSet", "склад формул", Family);
+        public static readonly MethodologyPart Formulas = new("formulas", "формули", Family);
+        public static readonly MethodologyPart ConstantSet = new("constantSet", "склад констант", Family);
+        public static readonly MethodologyPart Constants = new("constants", "константи", Family);
+        public static readonly MethodologyPart RuleSet = new("ruleSet", "склад правил", Family);
+        public static readonly MethodologyPart Rules = new("rules", "правила", Family);
+        public static readonly MethodologyPart CategoryRule = new("categoryRule", "правило категорії", Family);
+        public static readonly MethodologyPart CategoryList = new("categoryList", "перелік категорій", Family);
+        public static readonly MethodologyPart SubstanceSet = new("substanceSet", "склад речовин", Family);
+        public static readonly MethodologyPart RequiredInputs = new("requiredInputs", "обов'язкові вхідні колонки", Family);
+        public static readonly MethodologyPart OutputSet = new("outputSet", "склад виходів", Family);
+        public static readonly MethodologyPart Outputs = new("outputs", "виходи", Family);
+        public static readonly MethodologyPart TestSet = new("testSet", "склад тестів", Family);
+        public static readonly MethodologyPart Tests = new("tests", "тести", Family);
+    }
+
+    /// <summary>Чий запис опинився не у своїй версії (для <c>RequireOwn</c>).</summary>
+    private static class OwnPart
+    {
+        private const string Family = "methodology.child";
+
+        public static readonly MethodologyPart Constant = new("constant", "Константа", Family);
+        public static readonly MethodologyPart Rule = new("rule", "Правило", Family);
+        public static readonly MethodologyPart CategoryRule = new("categoryRule", "Правило категорії", Family);
+        public static readonly MethodologyPart Category = new("category", "Категорію", Family);
+        public static readonly MethodologyPart Output = new("output", "Вихід", Family);
+        public static readonly MethodologyPart Test = new("test", "Тест", Family);
+        public static readonly MethodologyPart Substance = new("substance", "Речовину", Family);
+        public static readonly MethodologyPart RequiredInput = new("requiredInput", "Обов'язкову вхідну колонку", Family);
     }
 }

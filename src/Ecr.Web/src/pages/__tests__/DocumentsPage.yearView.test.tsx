@@ -74,6 +74,7 @@ function serve(emptyYears: readonly string[] = []): void {
       if (url.includes('/api/v1/documents/summary')) {
         return json({ draft: 1, submitted: 0, approved: 0, rejected: 0, withIssues: 0, partlySubmitted: 0 });
       }
+      if (url.includes('/api/v1/documents/years')) return json({ years: [2026] });
       if (url.includes('/api/v1/documents/template-versions')) return json({ items: [], withoutVersionCount: 0 });
       if (url.includes('/api/v1/documents')) {
         const year = new URL(url, 'http://x').searchParams.get('year') ?? '';

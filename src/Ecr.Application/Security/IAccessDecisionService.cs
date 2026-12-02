@@ -121,6 +121,18 @@ public interface IAccessDecisionService
         AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct);
 
     /// <summary>
+    /// ✎ P-1201-LIMITS (R3): з поданих документів — ті, які відкриває звужена роль заступника чи супервізора
+    /// (<see cref="AccessProfile.SeesWithinRoleScope"/>: аркуш області в складі, період у проміжку). Профіль без такої ролі —
+    /// порожньо без бази; інакше один запит складу.
+    /// </summary>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="documentIds">Документи.</param>
+    /// <param name="periodKey">Період запиту; <c>null</c> — будь-який період області.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlySet<long>> DocumentsWithinRoleScopeAsync(
+        AccessProfile profile, IReadOnlyCollection<long> documentIds, int? periodKey, CancellationToken ct);
+
+    /// <summary>
     /// D-443: чи має користувач діюче надання хоча б в одному документі проєкту (календар періодів проєкту для
     /// сторінки документа учасника).
     /// </summary>

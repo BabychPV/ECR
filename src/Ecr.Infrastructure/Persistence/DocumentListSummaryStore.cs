@@ -70,6 +70,7 @@ public sealed class DocumentListSummaryStore(
         // Без них (Legacy) — порожній масив: та сама кількість запитів і ті самі рядки.
         var ownedJson = JsonSerializer.Serialize(restrictions?.OwnedProjects ?? []);
         var ownedReader = currentUserId ?? 0;
+        var (rsProjects, rsSheets, rsOwned, rsReader) = DocumentRoleScopeQuery.Json(restrictions?.RoleScope);
 
         // ✎ B147 (B75): документ, чия версія шаблону за період — без подання й затвердження, має ВЛАСНИЙ стан
         // «без погодження»: у п'ять плиток стану й у лічильники аркушів не входить (старі стани після переносу версії
@@ -93,6 +94,12 @@ public sealed class DocumentListSummaryStore(
                 SELECT DISTINCT h.d, h.c COLLATE DATABASE_DEFAULT
                 FROM OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') h
                 WHERE h.d IS NOT NULL AND h.c IS NOT NULL;
+                -- ✎ P-1201-LIMITS (R3), b25: пари області звуженої ролі — раз у табличну змінну (c = NULL — будь-який аркуш проєкту).
+                DECLARE @roleSheets TABLE (p int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NULL, INDEX ix_p (p));
+                INSERT INTO @roleSheets (p, c)
+                SELECT DISTINCT r.p, r.code COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({rsSheets}) WITH (p int '$.p', code nvarchar(200) '$.c') r
+                WHERE r.p IS NOT NULL;
                 SELECT
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Submitted = 0 AND x.Approved = 0 THEN 1 ELSE 0 END), 0) AS Draft,
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Draft > 0 AND x.Submitted + x.Approved > 0 THEN 1 ELSE 0 END), 0) AS PartlySubmitted,
@@ -147,13 +154,23 @@ public sealed class DocumentListSummaryStore(
                     LEFT JOIN wf.ApprovalState a
                       ON a.DocumentId = s.DocumentId AND a.SheetDefId = s.SheetDefId AND a.PeriodKey = {periodKey}
                      AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
-                    WHERE {restrict} = 0
+                    WHERE ({restrict} = 0
                        OR d.ProjectId IN (SELECT CAST(j.value AS int) FROM OPENJSON({projectsJson}) j)
                        OR (d.CreatedByUserId = {ownedReader}
                            AND d.ProjectId IN (SELECT CAST(o.value AS int) FROM OPENJSON({ownedJson}) o))
                        OR (d.Id IN (SELECT CAST(pd.value AS bigint) FROM OPENJSON({participantDocsJson}) pd)
                            AND ({participantProject} = 0 OR d.ProjectId = {participantProject})
-                           AND d.ProjectId NOT IN (SELECT CAST(dn.value AS int) FROM OPENJSON({participantDeniedJson}) dn))
+                           AND d.ProjectId NOT IN (SELECT CAST(dn.value AS int) FROM OPENJSON({participantDeniedJson}) dn)))
+                      -- ✎ P-1201-LIMITS (R3): чужий документ проєкту звуженої ролі — лише з аркушем області в складі (`DocumentRoleScopeQuery`).
+                      AND (d.ProjectId NOT IN (SELECT CAST(rp.value AS int) FROM OPENJSON({rsProjects}) rp)
+                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT CAST(ro.value AS int) FROM OPENJSON({rsOwned}) ro))
+                           OR d.Id IN (SELECT CAST(rpd.value AS bigint) FROM OPENJSON({participantDocsJson}) rpd)
+                           OR EXISTS (SELECT 1
+                                      FROM doc.DocumentSheet rs
+                                      JOIN cfg.SheetDef rsd ON rsd.Id = rs.SheetDefId AND rsd.IsDeleted = 0
+                                      JOIN @roleSheets rk
+                                        ON rk.p = d.ProjectId AND (rk.c IS NULL OR rk.c = rsd.Code COLLATE DATABASE_DEFAULT)
+                                      WHERE rs.DocumentId = d.Id AND rs.IsIncluded = 1))
                     GROUP BY d.Id, d.ProjectId, d.TemplateId, d.CreatedByUserId, nk.p
                 ) x
                 """)
@@ -239,6 +256,10 @@ public sealed class DocumentListSummaryStore(
         {
             visible = visible.Where(d => !narrowed.Contains((long)d.ProjectId * DocumentStore.SliceFactor + (d.TemplateId ?? 0)));
         }
+
+        // ✎ P-1201-LIMITS (R3): та сама межа звуженої ролі, що в переліку й агрегаті вище (документ-надання — поза нею).
+        visible = DocumentRoleScopeQuery.Apply(
+            db, visible, restrictions?.RoleScope, whole.Length > 0 ? whole : null);
 
         if (periodKey is null)
         {
@@ -340,6 +361,7 @@ public sealed class DocumentListSummaryStore(
         // Без них (Legacy) — порожній масив: та сама кількість запитів і ті самі рядки.
         var ownedJson = JsonSerializer.Serialize(restrictions?.OwnedProjects ?? []);
         var ownedReader = currentUserId ?? 0;
+        var (rsProjects, rsSheets, rsOwned, rsReader) = DocumentRoleScopeQuery.Json(restrictions?.RoleScope);
 
         // ✎ B147 (B75): рік — ПО ПЕРІОДАХ. Клітинки періоду, де версія документа без подання й затвердження, у правило
         // п'яти станів не входять (версія може змінитися посеред року: місяці з погодженням рахуються як завжди).
@@ -365,6 +387,12 @@ public sealed class DocumentListSummaryStore(
                 SELECT DISTINCT h.d, h.c COLLATE DATABASE_DEFAULT
                 FROM OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') h
                 WHERE h.d IS NOT NULL AND h.c IS NOT NULL;
+                -- ✎ P-1201-LIMITS (R3), b25: пари області звуженої ролі — раз у табличну змінну (c = NULL — будь-який аркуш проєкту).
+                DECLARE @roleSheets TABLE (p int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NULL, INDEX ix_p (p));
+                INSERT INTO @roleSheets (p, c)
+                SELECT DISTINCT r.p, r.code COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({rsSheets}) WITH (p int '$.p', code nvarchar(200) '$.c') r
+                WHERE r.p IS NOT NULL;
                 DECLARE @none TABLE (p int NOT NULL, k int NOT NULL, t int NOT NULL, PRIMARY KEY (p, k, t));   -- t = -1: документ без шаблону
                 INSERT INTO @none (p, k, t)
                 SELECT DISTINCT n.p, n.k, ISNULL(n.t, -1)
@@ -454,6 +482,16 @@ public sealed class DocumentListSummaryStore(
                       -- в переліку, `DocumentStore.WhereProjectYear`); раніше рік без проєктів рахував чужі документи Draft.
                       AND EXISTS (SELECT 1 FROM doc.Period py
                                   WHERE py.ProjectId = d.ProjectId AND py.PeriodKey > {from} AND py.PeriodKey < {to})
+                      -- ✎ P-1201-LIMITS (R3): чужий документ проєкту звуженої ролі — лише з аркушем області в складі (`DocumentRoleScopeQuery`).
+                      AND (d.ProjectId NOT IN (SELECT CAST(rp.value AS int) FROM OPENJSON({rsProjects}) rp)
+                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT CAST(ro.value AS int) FROM OPENJSON({rsOwned}) ro))
+                           OR d.Id IN (SELECT CAST(rpd.value AS bigint) FROM OPENJSON({participantDocsJson}) rpd)
+                           OR EXISTS (SELECT 1
+                                      FROM doc.DocumentSheet rs
+                                      JOIN cfg.SheetDef rsd ON rsd.Id = rs.SheetDefId AND rsd.IsDeleted = 0
+                                      JOIN @roleSheets rk
+                                        ON rk.p = d.ProjectId AND (rk.c IS NULL OR rk.c = rsd.Code COLLATE DATABASE_DEFAULT)
+                                      WHERE rs.DocumentId = d.Id AND rs.IsIncluded = 1))
                     GROUP BY d.Id, d.ProjectId, d.TemplateId, d.CreatedByUserId
                 ) x
                 """)

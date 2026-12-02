@@ -853,6 +853,24 @@ public sealed class DocumentStore(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> ListYearsAsync(
+        DocumentListFilter filter, IReadOnlyCollection<int> visibleProjectIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(visibleProjectIds);
+
+        // ✎ b27 documents-years: той самий базовий запит, що й перелік (власні документи, надання, звужена роль), — не
+        // лише проєкти з грантом: власник одного документа без гранту проєкту інакше бачив порожній вибір року.
+        var projects = VisibleDocuments(null, 0, filter, [.. visibleProjectIds]).Select(d => d.ProjectId);
+        return await db.Periods.AsNoTracking()
+            .Where(p => projects.Contains(p.ProjectId))
+            .Select(p => p.PeriodKeyValue / 100)
+            .Distinct()
+            .OrderByDescending(year => year)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<DocumentTemplateVersionOptions> ListTemplateVersionsAsync(
         int? projectId,
         PeriodKeyFilter period,
@@ -985,11 +1003,13 @@ public sealed class DocumentStore(
         var reader = owned?.Reader ?? 0;
 
         IQueryable<Document> documents;
+        IQueryable<long>? participatedQuery = null;
         if (filter.Participation is { } participation && allowedProjects is not null)
         {
             // ✎ D-443: документи, відкриті наданням учасника, — ПІДЗАПИТОМ у тому самому запиті (0 нових звернень),
             // поза проєктами з забороною ролі. Без учасника — рівно попередній запит (гілка нижче).
             var participated = EditAssignmentFactsReader.ParticipatedDocuments(db, participation.UserId, participation.AsOfUtc);
+            participatedQuery = participated;
             var denied = participation.DeniedProjectIds.ToArray();
             documents = owned is null
                 ? db.Documents
@@ -1036,7 +1056,8 @@ public sealed class DocumentStore(
                             && (allowedProjects == null || allowedProjects.Contains(d.ProjectId)));
         }
 
-        return documents;
+        // ✎ P-1201-LIMITS (R3): чужий документ проєкту звуженої ролі — лише з аркушем області в складі.
+        return DocumentRoleScopeQuery.Apply(db, documents, filter.RoleScope, participatedQuery: participatedQuery);
     }
 
     /// <summary>

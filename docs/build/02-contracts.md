@@ -4133,6 +4133,14 @@ public interface ISearchStore
 }
 ```
 
+#### ~~`IProjectYearsReader`~~ → `IDocumentStore.ListYearsAsync`
+
+✎ b27 (documents-years): варіанти фільтра «Year» переліку документів (`GET /api/v1/documents/years`) — різні роки
+(`PeriodKey / 100`) періодів проєктів документів, ВИДИМИХ читачеві, від новішого. Межа — базовий запит переліку
+(`ListDocumentsHandler.HandleYearsAsync` → `ReaderBoundsAsync` → `VisibleDocuments`): власні документи режиму власника,
+документи-надання, звужена роль. Окремий порт за проєктами з грантом (`IProjectYearsReader`) прибрано: власник документа
+без «повного» гранту бачив порожній вибір року.
+
 #### `ICampaignSummaryStore`
 
 Огляд кампанії звітності за період (`BE-22`): проєкти з лічильниками етапів,
@@ -5227,6 +5235,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/summary` | `Document.View` | 6 |
 | `GET` | `/api/v1/documents/owners` | `Document.View` (✎ D-450: власники лише серед видимих викликачу документів; без імені — поза переліком) | 6 |
 | `GET` | `/api/v1/documents/template-versions` | `Document.View` (усі версії шаблону лише серед видимих викликачу документів; `projectId`, `periodKey` → `{ items: [{ version, count }], withoutVersionCount }`, природний порядок, ≤ 200) | 6 |
+| `GET` | `/api/v1/documents/years` | `Document.View` (✎ b27: роки періодів проєктів, які викликач бачить — межа `ReadableProjects` переліку; → `{ years: [int] }`, від новішого; варіанти фільтра «Year») | 6 |
 | `POST` | `/api/v1/documents` | `Document.Create` | 1 |
 | `GET` | `/api/v1/documents/{id}` | `Document.View` | 1 |
 | `DELETE` | `/api/v1/documents/{id}` | `Document.Delete` | 6 |

@@ -9906,6 +9906,23 @@
         ],
         "type": "object"
       },
+      "DocumentYearsResponse": {
+        "description": "Роки видимих читачеві проєктів — варіанти фільтра «Year» переліку документів.",
+        "properties": {
+          "years": {
+            "description": "Різні роки періодів видимих проєктів, від новішого.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "years"
+        ],
+        "type": "object"
+      },
       "EditAssignmentBatchDto": {
         "description": "Відповідь «застосувати набір»/«скопіювати»: створені чи оновлені передачі.",
         "properties": {
@@ -42922,6 +42939,37 @@
           }
         },
         "summary": "Усі версії шаблону серед документів, які користувач бачить, — для вибору у фільтрі переліку «Version». Право\n`Document.View`.",
+        "tags": [
+          "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/years": {
+      "get": {
+        "description": "⛔ Межа — та сама, що в переліку (проєкти з грантом читання і правом `Document.View`): рік лише невидимих\nпроєктів не називається. Один запит замість календаря кожного проєкту.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentYearsResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentYearsResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentYearsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "✎ b27: роки, у яких видимі читачеві проєкти мають періоди, — варіанти фільтра «Year» переліку. Право\n`Document.View`.",
         "tags": [
           "Documents"
         ]

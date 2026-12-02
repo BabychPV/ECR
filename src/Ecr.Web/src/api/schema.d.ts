@@ -3975,6 +3975,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/years": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ b27: роки, у яких видимі читачеві проєкти мають періоди, — варіанти фільтра «Year» переліку. Право
+         *     `Document.View`.
+         * @description ⛔ Межа — та сама, що в переліку (проєкти з грантом читання і правом `Document.View`): рік лише невидимих
+         *     проєктів не називається. Один запит замість календаря кожного проєкту.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentYearsResponse"];
+                        "text/json": components["schemas"]["DocumentYearsResponse"];
+                        "text/plain": components["schemas"]["DocumentYearsResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/cells": {
         parameters: {
             query?: never;
@@ -37624,6 +37667,11 @@ export interface components {
             projectId: number;
             /** @description Опубліковані версії того самого шаблону, крім поточної, від новішої. */
             targets: components["schemas"]["TemplateVersionSummary"][];
+        };
+        /** @description Роки видимих читачеві проєктів — варіанти фільтра «Year» переліку документів. */
+        DocumentYearsResponse: {
+            /** @description Різні роки періодів видимих проєктів, від новішого. */
+            years: number[];
         };
         /** @description Відповідь «застосувати набір»/«скопіювати»: створені чи оновлені передачі. */
         EditAssignmentBatchDto: {

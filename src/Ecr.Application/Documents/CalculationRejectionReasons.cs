@@ -96,6 +96,7 @@ internal sealed class CalculationRejectionReasons(
     /// власника не береться.
     /// </param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="cache">b27: читання, спільні для місяців однієї відповіді «за рік»; <c>null</c> — свій на виклик.</param>
     /// <returns>(TableDefId, RowKey, MethodologyId) → причина; немає ключа — причину не виведено.</returns>
     public async Task<IReadOnlyDictionary<(int TableDefId, string RowKey, int? MethodologyId), CalculationRejectionReason>>
         BuildAsync(
@@ -105,8 +106,10 @@ internal sealed class CalculationRejectionReasons(
             IReadOnlyList<CalculationIssueRow> rejected,
             Func<int, bool> canReadColumn,
             Func<PeriodKey, int, bool> canReadColumnInOwner,
-            CancellationToken ct)
+            CancellationToken ct,
+            CalculationReasonsReadCache? cache = null)
     {
+        cache ??= new CalculationReasonsReadCache();
         var result = new Dictionary<(int, string, int?), CalculationRejectionReason>();
         if (rejected.Count == 0)
         {
@@ -146,7 +149,7 @@ internal sealed class CalculationRejectionReasons(
                     .First().Id);
 
         var argumentsOf = new Dictionary<(int Version, bool AllFormulas), IReadOnlySet<string>>();
-        var rulesOf = new Dictionary<(int Version, int TemplateVersion), IReadOnlyList<CompiledMethodologyRule>>();
+        var rulesOf = cache.Rules;
 
         // ⚡ 10.11 (людина: «продуктивність на великих навантаженнях»): комірки відхилених рядків читаються ОДНИМ
         // зверненням на таблицю (пачками по ReadChunkRows рядків), а не по зверненню на проблему — до MaxPerTable (1000)
@@ -186,7 +189,7 @@ internal sealed class CalculationRejectionReasons(
             var owners = await PlanOwnerReadAsync(
                     documentId, period, sheetCopyId, groupTable,
                     [.. group.Select(r => (r.RowId, r.Issue.RowKey)).Distinct()],
-                    canReadColumn, canReadColumnInOwner, ct)
+                    canReadColumn, canReadColumnInOwner, cache, ct)
                 .ConfigureAwait(false);
 
             // AN-164b: «місяці в колонках» — ЛОГІЧНИЙ зріз (введені комірки з екземпляра-власника місяця), як читає прогін
@@ -215,8 +218,8 @@ internal sealed class CalculationRejectionReasons(
                     ? []
                     : [.. chunk.SelectMany(row => owners.ByRow.TryGetValue(row, out var pairs) ? pairs : [])];
 
-                var read = await cellStore
-                    .ReadCellsAsync([.. addresses, .. ownerPairs.Select(p => p.Owner)], ct)
+                var read = await cache
+                    .ReadCellsAsync(cellStore, [.. addresses, .. ownerPairs.Select(p => p.Owner)], ct)
                     .ConfigureAwait(false);
 
                 if (owners is null)
@@ -501,6 +504,7 @@ internal sealed class CalculationRejectionReasons(
         IReadOnlyList<(long RowId, string RowKey)> rows,
         Func<int, bool> canReadColumn,
         Func<PeriodKey, int, bool> canReadColumnInOwner,
+        CalculationReasonsReadCache cache,
         CancellationToken ct)
     {
         // RS: копії аркушів Q-17 не маршрутизуються — їхні значення в їхніх комірках.
@@ -531,8 +535,8 @@ internal sealed class CalculationRejectionReasons(
             .ToList();
         if (readable.Count > 0)
         {
-            var instances = (await rowStore
-                    .GetTableInstancesOfTableInYearAsync(documentId, table.Id, period.Year, ct)
+            var instances = (await cache
+                    .InstancesOfTableInYearAsync(rowStore, documentId, table.Id, period.Year, ct)
                     .ConfigureAwait(false))
                 .Where(i => i.SheetCopyId is null)
                 .GroupBy(i => i.PeriodKey)
@@ -545,7 +549,7 @@ internal sealed class CalculationRejectionReasons(
                     continue; // екземпляра власника немає — у сітці ці колонки порожні
                 }
 
-                var ownerRows = await rowStore.GetRowIdsAsync(instance.TableInstanceId, byOwner.Key, ct).ConfigureAwait(false);
+                var ownerRows = await cache.RowIdsAsync(rowStore, instance.TableInstanceId, byOwner.Key, ct).ConfigureAwait(false);
                 foreach (var (rowId, rowKey) in rows)
                 {
                     if (!ownerRows.TryGetValue(rowKey, out var ownerRowId))

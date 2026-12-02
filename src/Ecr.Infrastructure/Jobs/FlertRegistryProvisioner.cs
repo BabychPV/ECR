@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/FlertRegistryProvisioner.cs
+using Ecr.Application.Errors;
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Ports;
@@ -235,7 +236,7 @@ public const string ProvisionOperation = "ProvisionFlert";
                     ProvisionOperation,
                     OldJson: null,
                     NewJson: JsonSerializer.Serialize(new { registry = def.Code, sourceKind = def.SourceKind.ToString(), isTemporal = def.IsTemporal }),
-                    ChangeReason: "FLERT F0 (D-476): довідник дзеркала складу газу заведено задачею синку (FEATURE-REGISTRY-TABLES §11.4).",
+                    ChangeReason: StoredMessage.Encode("audit.reason.flertMirrorProvisioned"),
                     userId,
                     currentUser.CorrelationId),
                 ct).ConfigureAwait(false);
@@ -425,7 +426,7 @@ public const string ProvisionOperation = "ProvisionFlert";
                 AdoptOperation,
                 OldJson: JsonSerializer.Serialize(new { registry = def.Code, sourceKind = oldKind.ToString() }),
                 NewJson: JsonSerializer.Serialize(new { registry = def.Code, sourceKind = def.SourceKind.ToString(), addedFields = added }),
-                ChangeReason: "D-NEW (людина 24.11): склад газу — власність ECR; колишнє дзеркало FLERT редагується на сторінці «Склад газу».",
+                ChangeReason: StoredMessage.Encode("audit.reason.flertGasOwnedByEcr"),
                 userId,
                 currentUser.CorrelationId),
             ct).ConfigureAwait(false);

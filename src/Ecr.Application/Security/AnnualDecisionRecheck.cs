@@ -25,6 +25,16 @@ namespace Ecr.Application.Security;
 /// </remarks>
 public static class AnnualDecisionRecheck
 {
+    /// <summary>
+    /// ✎ b27 (огляд R3): період, стан якого керував нерічним рішенням: місячна колонка таблиці «місяці в колонках» —
+    /// період КОЛОНКИ (<see cref="EditDecision.ColumnPeriod"/>), інакше — період екземпляра таблиці. Саме його повторна
+    /// перевірка бере під замок і читає (як <c>PatchCellsHandler.CheckLockedColumnPeriods</c>); за ним же — порядок замків.
+    /// </summary>
+    /// <param name="decision">Рішення про комірку.</param>
+    /// <param name="instancePeriod">Ключ періоду екземпляра таблиці комірки.</param>
+    public static PeriodKey GoverningPeriod(EditDecision decision, int instancePeriod)
+        => new(decision.ColumnPeriod ?? instancePeriod);
+
     /// <summary>Бере спільні замки аркуша за місяці року рішення й повторює правило на прочитаних станах.</summary>
     /// <param name="gate">Замок аркуша; <c>null</c> при річному рішенні — відмова (fail-closed).</param>
     /// <param name="documentId">Документ.</param>
@@ -33,13 +43,24 @@ public static class AnnualDecisionRecheck
     /// <param name="decision">Дозволене рішення про комірку, прийняте поза транзакцією.</param>
     /// <param name="deniedCount">Скільки комірок відхиляє відмова (для <c>deniedCount</c>).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="ownPeriod">
+    /// ✎ b27 (P-1201-SUBMIT-LOCK): період, що керував рішенням (<see cref="GoverningPeriod"/>: місячна колонка — її
+    /// період, інакше — період екземпляра таблиці). Рішення НЕ річне (місячна комірка) — стан аркуша
+    /// цього періоду перечитується під спільним замком: подання (або затвердження) між рішенням і комітом запис
+    /// відхиляє, бо подане не править ніхто. <c>null</c> — як було: нерічне рішення не повторюється.
+    /// </param>
     /// <exception cref="AccessDeniedException"><c>ECR-ACCS-0403</c>, <c>deniedCells</c> з причиною під замком.</exception>
     public static async Task EnsureAsync(
         ISheetEditGate? gate, long documentId, int sheetDefId, long? sheetCopyId, EditDecision decision, int deniedCount,
-        CancellationToken ct)
+        CancellationToken ct, PeriodKey? ownPeriod = null)
     {
         if (decision.AnnualPeriods is not { Count: > 0 } annual)
         {
+            if (ownPeriod is { } own)
+            {
+                await EnsureOwnPeriodAsync(gate, documentId, sheetDefId, sheetCopyId, own, deniedCount, ct).ConfigureAwait(false);
+            }
+
             return;
         }
 
@@ -89,6 +110,32 @@ public static class AnnualDecisionRecheck
         }
 
         var reason = aggregate switch
+        {
+            DocumentStatus.Submitted => (EditDenyReason?)EditDenyReason.DocumentSubmitted,
+            DocumentStatus.Approved => EditDenyReason.DocumentApproved,
+            _ => null,
+        };
+
+        if (reason is { } denied)
+        {
+            throw Denied(denied, deniedCount);
+        }
+    }
+
+    /// <summary>Місячна комірка: стан аркуша ЇЇ періоду під спільним замком; подано чи затверджено — відмова.</summary>
+    private static async Task EnsureOwnPeriodAsync(
+        ISheetEditGate? gate, long documentId, int sheetDefId, long? sheetCopyId, PeriodKey period, int deniedCount,
+        CancellationToken ct)
+    {
+        // ⚠ Замка немає лише в тестових фабриках (у проді вприснуто завжди) — нерічне рішення, як і доти, не повторюється.
+        // Річне fail-closed (вище): воно ніколи не обходилось без замка.
+        if (gate is null)
+        {
+            return;
+        }
+
+        var status = await gate.EnterEditOfAsync(documentId, sheetDefId, period, sheetCopyId, ct).ConfigureAwait(false);
+        var reason = status switch
         {
             DocumentStatus.Submitted => (EditDenyReason?)EditDenyReason.DocumentSubmitted,
             DocumentStatus.Approved => EditDenyReason.DocumentApproved,

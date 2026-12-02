@@ -7,8 +7,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'security.roleDatesHint', N'en', N'Empty dates: the role has no time limit. The last day is included.', 1),
     (N'security.changeRoleDates', N'en', N'Change', 1),
     (N'security.changeRoleDatesNamed', N'en', N'Change the dates and scope of role {role}', 1),
-    (N'security.roleValidFrom', N'en', N'{role}: valid from {date}', 1),
-    (N'security.scopeWholeProjectOnly', N'en', N'This role works for whole projects only: limited to sheets or periods it gives no access in owner mode.', 1)
+    (N'security.roleValidFrom', N'en', N'{role}: valid from {date}', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -29,9 +28,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'security.changeRoleDatesNamed', N'ru', N'Изменить срок и область роли {role}'),
     (N'security.changeRoleDatesNamed', N'kz', N'{role} рөлінің мерзімі мен аясын өзгерту'),
     (N'security.roleValidFrom', N'ru', N'{role}: действует с {date}'),
-    (N'security.roleValidFrom', N'kz', N'{role}: {date} бастап қолданылады'),
-    (N'security.scopeWholeProjectOnly', N'ru', N'Эта роль действует только на проекты целиком: с ограничением по листам или периодам она в режиме владельца доступа не даёт.'),
-    (N'security.scopeWholeProjectOnly', N'kz', N'Бұл рөл тек тұтас жобаларға қолданылады: парақтармен немесе кезеңдермен шектелсе, иесі режимінде қолжетімділік бермейді.')
+    (N'security.roleValidFrom', N'kz', N'{role}: {date} бастап қолданылады')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

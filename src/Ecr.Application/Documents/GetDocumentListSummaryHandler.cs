@@ -60,7 +60,7 @@ public sealed class GetDocumentListSummaryHandler(
 
         if (periodKey is null)
         {
-            var readable = ListDocumentsHandler.ReadableProjects(profile, ListDocumentsHandler.Permission);
+            var readable = ListDocumentsHandler.ListedProjects(profile, ListDocumentsHandler.Permission);
 
             // ⚠ Межі читача без періоду (ключ 0) — рівно як перелік за рік (`ListDocumentsHandler.ReaderBoundsAsync`).
             var yearRestrictions = await RestrictionsAsync(profile, projectId, readable, null, ct).ConfigureAwait(false);
@@ -80,7 +80,7 @@ public sealed class GetDocumentListSummaryHandler(
         // ЗАПИТ: смуга, порахована по всіх проєктах, розійшлася б із таблицею
         // під нею і розкрила б, скільки документів у чужих проєктах (§3.3).
         // ФВ-6.14: лише проєкти, де є і право перегляду.
-        var visibleProjects = ListDocumentsHandler.ReadableProjects(profile, ListDocumentsHandler.Permission);
+        var visibleProjects = ListDocumentsHandler.ListedProjects(profile, ListDocumentsHandler.Permission);
 
         var period = PeriodKey.Parse(periodKey).Value;
 
@@ -99,9 +99,11 @@ public sealed class GetDocumentListSummaryHandler(
         AccessProfile profile, int? projectId, IReadOnlyCollection<int> visibleProjects, int? periodKey,
         CancellationToken ct)
     {
+        // ✎ P-1201-LIMITS (R3): межа звуженої ролі — та сама, що в переліку (`ListDocumentsHandler.RoleScopeOf`).
+        var roleScope = ListDocumentsHandler.RoleScopeOf(profile, visibleProjects, periodKey);
         if (!DocumentSheetVisibility.HasRestrictions(profile))
         {
-            return null;
+            return roleScope is null ? null : new SummaryRestrictions([], [], RoleScope: roleScope);
         }
 
         // ⛔ D-444: межі ПРОЄКТУ — лише за ролями (як `ListDocumentsHandler.HiddenFilterAsync`): зразок проєкту може
@@ -128,7 +130,8 @@ public sealed class GetDocumentListSummaryHandler(
 
         return new SummaryRestrictions(
             hidden, narrowed, await ParticipantsAsync(access, profile, periodKey ?? 0, ct).ConfigureAwait(false),
-            ownedInScope.Count > 0 ? ownedInScope : null);
+            ownedInScope.Count > 0 ? ownedInScope : null,
+            roleScope);
     }
 
     /// <summary>

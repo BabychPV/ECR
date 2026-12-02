@@ -191,6 +191,8 @@ public sealed class AccessDecisionService(
                         Grants = new Dictionary<string, GrantLevel>(StringComparer.Ordinal),
                         RoleIds = new HashSet<int>(),
                         Permissions = new HashSet<string>(StringComparer.Ordinal),
+                        ApprovesAny = false,
+                        ActsAsDeputy = false,
                     })],
                 }),
             IsIntegrationWriter = true,
@@ -575,7 +577,8 @@ public sealed class AccessDecisionService(
             .ToLookup(rp => rp.RoleId, rp => rp.PermissionCode);
 
         var registryViewRoles = rolePermissions
-            .Where(rp => scopedProjects.ContainsKey(rp.RoleId) && rp.PermissionCode == "Registry.View")
+            .Where(rp => rp.PermissionCode == "Registry.View"
+                         && (scopedProjects.ContainsKey(rp.RoleId) || narrowedScopes.Exists(n => n.RoleId == rp.RoleId)))
             .Select(rp => rp.RoleId)
             .ToHashSet();
 
@@ -715,7 +718,12 @@ public sealed class AccessDecisionService(
                     : new Dictionary<int, GrantLevel>(),
 
                 // P48: Registry.View ролі, призначеної на цей проєкт, - лише для вибору запису Lookup.
-                RegistryView = scopedHere.Any(registryViewRoles.Contains),
+                // ✎ P-1201-LIMITS: і звужена роль заступника чи супервізора — без вибору запису вона не заповнила б комірку.
+                // Дозволи-гранти на довідник від звуженої ролі й далі не діють, заборони — діють (P50b).
+                RegistryView = scopedHere.Any(registryViewRoles.Contains)
+                               || (ownerScoped.Contains(projectId)
+                                   && narrowed.TryGetValue(projectId, out var documentRoles)
+                                   && documentRoles.Exists(l => l.IsDocumentRole && l.RoleIds.Any(registryViewRoles.Contains))),
             };
         }
 
@@ -787,18 +795,32 @@ public sealed class AccessDecisionService(
                     .AsNoTracking()
                     .Where(p => periodProjects.Contains(p.ProjectId))
                     .GroupBy(p => p.ProjectId)
-                    .Select(g => new { ProjectId = g.Key, First = g.Min(p => p.PeriodKeyValue), Last = g.Max(p => p.PeriodKeyValue) })
+                    .Select(g => new
+                    {
+                        ProjectId = g.Key,
+                        First = g.Min(p => p.PeriodKeyValue),
+                        Last = g.Max(p => p.PeriodKeyValue),
+
+                        // P-1201-LIMITS: місячний календар — колонка місяця належить періоду цього місяця.
+                        Kind = db.Projects.Where(p => p.Id == g.Key).Select(p => p.PeriodKind).FirstOrDefault(),
+                    })
                     .ToListAsync(ct)
                     .ConfigureAwait(false))
-                .ToDictionary(s => s.ProjectId, s => (First: new PeriodKey(s.First), Last: new PeriodKey(s.Last)));
+                .ToDictionary(s => s.ProjectId, s => (First: new PeriodKey(s.First), Last: new PeriodKey(s.Last), s.Kind));
 
         var grantsByRole = grantRows.ToLookup(r => r.RoleId);
         var permissionsByRole = rolePermissions
             .Where(p => PermissionScopes.IsNarrowable(p.PermissionCode))
             .ToLookup(p => p.RoleId, p => p.PermissionCode);
 
+        // ✎ P-1201-LIMITS: роль заступника чи супервізора — за правами САМОЇ ролі (не суми ролей): ViewAll ∧ (ApproveAny ∨ ActAsDeputy).
+        // ⛔ Ці права лишаються НЕ звужуваними (`PermissionScopes.Narrowable`): `Has(code, проєкт)` їх від звуженої ролі не бачить, тож
+        // усе, що питає проєкт цілком, для неї закрите; область діє лише через ознаки шару.
+        var documentRights = rolePermissions.Select(p => (p.RoleId, p.PermissionCode)).ToHashSet();
+
         foreach (var (roleId, scope) in narrowedScopes)
         {
+            var viewsAll = documentRights.Contains((roleId, AccessProfile.ViewAllPermission));
             IReadOnlySet<string>? sheets = scope.SheetCodes.Count == 0
                 ? null
                 : scope.SheetCodes.ToHashSet(StringComparer.Ordinal);
@@ -831,7 +853,12 @@ public sealed class AccessDecisionService(
                 }
 
                 list.Add(new NarrowedAccess(
-                    sheets, scope.PeriodFrom, scope.PeriodTo, grants, denies, new HashSet<int> { roleId }, permissions));
+                    sheets, scope.PeriodFrom, scope.PeriodTo, grants, denies, new HashSet<int> { roleId }, permissions)
+                {
+                    ApprovesAny = viewsAll && documentRights.Contains((roleId, AccessProfile.ApproveAnyPermission)),
+                    ActsAsDeputy = viewsAll && documentRights.Contains((roleId, AccessProfile.ActAsDeputyPermission)),
+                    MonthsArePeriods = scope.HasPeriods && spans[projectId].Kind == PeriodKind.Monthly,
+                });
             }
         }
 
@@ -865,7 +892,20 @@ public sealed class AccessDecisionService(
         var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
 
         var byRoles = ReadDecision(profile, projectId, ownerUserId, participates: false);
-        if (byRoles.IsAllowed || !profile.HasDocumentParticipations || profile.DeniesProject(projectId))
+        if (byRoles.IsAllowed)
+        {
+            return byRoles;
+        }
+
+        // ✎ P-1201-LIMITS (R3): звужена роль заступника чи супервізора — лише документ з аркушем області в складі.
+        if (profile.HasDocumentRoleScopeIn(projectId)
+            && (await DocumentsWithinRoleScopeAsync(profile, [documentId], periodKey: null, ct).ConfigureAwait(false))
+                .Contains(documentId))
+        {
+            return EditDecision.Allow();
+        }
+
+        if (!profile.HasDocumentParticipations || profile.DeniesProject(projectId))
         {
             return byRoles;
         }
@@ -875,6 +915,42 @@ public sealed class AccessDecisionService(
         return await ParticipatesAsync(profile, documentId, ct).ConfigureAwait(false)
             ? EditDecision.Allow()
             : byRoles;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<long>> DocumentsWithinRoleScopeAsync(
+        AccessProfile profile, IReadOnlyCollection<long> documentIds, int? periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var projects = profile.Scoped.Keys.Where(profile.HasDocumentRoleScopeIn).ToArray();
+        if (documentIds.Count == 0 || projects.Length == 0)
+        {
+            return new HashSet<long>();
+        }
+
+        var ids = documentIds.Distinct().ToArray();
+        var rows = await db.Documents
+            .AsNoTracking()
+            .Where(d => ids.Contains(d.Id) && projects.Contains(d.ProjectId))
+            .Select(d => new
+            {
+                d.Id,
+                d.ProjectId,
+                Codes = db.DocumentSheets
+                    .Where(s => s.DocumentId == d.Id && s.IsIncluded)
+                    .Join(db.SheetDefs.Where(sd => !sd.IsDeleted), s => s.SheetDefId, sd => sd.Id, (s, sd) => sd.Code)
+                    .ToList(),
+            })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        PeriodKey? period = periodKey is { } key ? new PeriodKey(key) : null;
+        return rows
+            .Where(r => profile.SeesWithinRoleScope(r.ProjectId, r.Codes, period))
+            .Select(r => r.Id)
+            .ToHashSet();
     }
 
     /// <inheritdoc />
@@ -1360,7 +1436,12 @@ public sealed class AccessDecisionService(
     private static EditDecision? DenyIfInvisible(AccessProfile profile, CellAccessContext context)
     {
         var read = ReadDecision(profile, context.ProjectId, context.DocumentOwnerUserId, context.ParticipatesInDocument);
-        return read.IsAllowed ? null : read;
+
+        // ✎ P-1201-LIMITS (R3): звужена роль відкриває документ для рішення лише про аркуш і період своєї області.
+        return read.IsAllowed
+               || profile.SeesDocumentAt(context.ProjectId, context.DocumentOwnerUserId, context.SheetCode, context.Period)
+            ? null
+            : read;
     }
 
     /// <inheritdoc />
@@ -1864,7 +1945,7 @@ public sealed class AccessDecisionService(
                     new EditSliceFacts(
                         slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                         ColumnIsMonth: false, ColumnMonthNumber: null, IsRowLevel: true),
-                    delegation.UtcNow, profile.ActsAsDeputyIn(slice.Shared.ProjectId));
+                    delegation.UtcNow, profile.ActsAsDeputyAt(slice.Shared.ProjectId, slice.Shared.SheetCode, rowContext.Period));
 
                 rowContext = rowContext with { AssignmentLock = facts.Lock, IsAssignmentExecutor = facts.IsExecutor };
             }
@@ -2013,6 +2094,9 @@ public sealed class AccessDecisionService(
 
             // ✎ B75: рядок заблокувала інша людина — і для «стерти значення», і для кольору: рядок замкнено цілком (Q3).
             RowLockedByOther = slice.LockedRows.Contains(rowKey),
+
+            // ✎ P-1201-LIMITS: місяць колонки — для області звуженої ролі заступника (маршрутизація власників чи ні).
+            ColumnMonth = column.IsMonthColumn ? column.MonthNumber : null,
         };
 
         // ⛔ EA-B: «передача місяця». Факти правила — на КОЖНУ комірку (місяць
@@ -2031,7 +2115,8 @@ public sealed class AccessDecisionService(
                 new EditSliceFacts(
                     slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                     column.IsMonthColumn, column.MonthNumber),
-                delegation.UtcNow, profile.ActsAsDeputyIn(slice.Shared.ProjectId));
+                delegation.UtcNow,
+                profile.ActsAsDeputyAt(slice.Shared.ProjectId, shared.SheetCode, shared.Period, context.ColumnMonth));
 
             context = context with
             {
@@ -4083,7 +4168,14 @@ public sealed class AccessDecisionService(
         }
 
         var snapshot = await SnapshotAsync(documentId, ct).ConfigureAwait(false);
-        return context with { SheetCode = SheetCodeOf(snapshot, context.SheetDefId) };
+        // ✎ P-1201-LIMITS: аркуш старої версії шаблону (місяць до переносу) чинний знімок не знає, а код у версій спільний.
+        var sheetCode = SheetCodeOf(snapshot, context.SheetDefId)
+                        ?? await db.SheetDefs.AsNoTracking()
+                            .Where(s => s.Id == context.SheetDefId)
+                            .Select(s => (string?)s.Code)
+                            .FirstOrDefaultAsync(ct)
+                            .ConfigureAwait(false);
+        return context with { SheetCode = sheetCode };
     }
 
     /// <summary>
@@ -4157,7 +4249,7 @@ public sealed class AccessDecisionService(
         for (var i = 0; i < profiles.Count; i++)
         {
             if (contexts[i].HasEditAssignments
-                && profiles[i].ApprovesAnyIn(contexts[i].ProjectId)
+                && profiles[i].ApprovesAt(contexts[i].ProjectId, contexts[i].SheetCode, contexts[i].Period)
                 && contexts[i].DocumentOwnerUserId != profiles[i].UserId)
             {
                 eligible.Add(i);

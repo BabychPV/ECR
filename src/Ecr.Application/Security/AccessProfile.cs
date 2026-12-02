@@ -159,9 +159,79 @@ public sealed class AccessProfile
     /// </summary>
     /// <param name="projectId">Проєкт документа.</param>
     /// <param name="ownerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — закрито).</param>
+    /// <remarks>
+    /// ✎ P-1201-LIMITS (R3): чужого документа роль заступника чи супервізора, звужена аркушами чи періодами, тут НЕ відкриває —
+    /// для неї потрібен склад документа: <see cref="SeesWithinRoleScope"/> (аркуш області в складі) або
+    /// <see cref="SeesDocumentAt"/> (рішення про конкретний аркуш і період). Викликач без цих фактів — закрито.
+    /// </remarks>
     public bool SeesDocument(int projectId, int? ownerUserId)
         => SeesDocumentsOf(projectId)
            || (IsOwnerScoped(projectId) && ownerUserId is { } owner && owner == UserId && MayOwnDocumentsIn(projectId));
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS (R3): чужий документ, який відкриває звужена роль заступника чи супервізора: у складі документа є хоч один
+    /// аркуш області, і період (якщо відомий) у проміжку області. Проміжок області з періодами проєкту (а отже й документа)
+    /// перетинається за побудовою шару (<c>NarrowedLayersAsync</c>): шару без перетину немає.
+    /// </summary>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="documentSheetCodes">Коди аркушів СКЛАДУ документа (включені, не видалені).</param>
+    /// <param name="period">Період запиту; <c>null</c> — будь-який період області.</param>
+    public bool SeesWithinRoleScope(int projectId, IReadOnlyCollection<string> documentSheetCodes, PeriodKey? period)
+    {
+        ArgumentNullException.ThrowIfNull(documentSheetCodes);
+        return documentSheetCodes.Count > 0
+               && DocumentRoleLayers(projectId).Any(l => (period is null || l.CoversPeriod(period))
+                                                         && (l.SheetCodes is null || documentSheetCodes.Any(l.SheetCodes.Contains)));
+    }
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS (R3): видимість документа для рішення про КОНКРЕТНИЙ аркуш і період (подання, погодження, комірка):
+    /// <see cref="SeesDocument"/> або звужена роль, область якої містить цей аркуш і період (аркуш — зі складу документа).
+    /// </summary>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="ownerUserId">Власник документа.</param>
+    /// <param name="sheetCode">Код аркуша рішення; <c>null</c> — невідомий (закрито).</param>
+    /// <param name="period">Період рішення; <c>null</c> — невідомий (звуження періодами — закрито).</param>
+    public bool SeesDocumentAt(int projectId, int? ownerUserId, string? sheetCode, PeriodKey? period)
+        => SeesDocument(projectId, ownerUserId)
+           || (sheetCode is not null && DocumentRoleLayers(projectId).Any(l => l.AppliesTo(sheetCode, period)));
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS (R3): межа переліку, зведення й пошуку для проєктів, чужі документи яких відкриває лише звужена роль
+    /// заступника чи супервізора: пари «проєкт, код аркуша» (<c>null</c> — будь-який аркуш складу) шарів, що діють у періоді.
+    /// Проєкт без жодного такого шару в періоді — у <c>ProjectIds</c> без пар (чужі документи закриті).
+    /// </summary>
+    /// <param name="projectIds">Проєкти переліку.</param>
+    /// <param name="period">Період; <c>null</c> — будь-який період області.</param>
+    /// <returns><c>null</c> — таких проєктів немає (запит без змін).</returns>
+    public (IReadOnlyCollection<int> ProjectIds, IReadOnlyCollection<(int ProjectId, string? SheetCode)> Sheets)? RoleScopeSheets(
+        IEnumerable<int> projectIds, PeriodKey? period)
+    {
+        ArgumentNullException.ThrowIfNull(projectIds);
+        var projects = projectIds.Where(p => HasDocumentRoleScopeIn(p) && !SeesDocumentsOf(p)).Distinct().Order().ToList();
+        if (projects.Count == 0)
+        {
+            return null;
+        }
+
+        var sheets = new HashSet<(int, string?)>();
+        foreach (var projectId in projects)
+        {
+            foreach (var layer in DocumentRoleLayers(projectId).Where(l => period is null || l.CoversPeriod(period)))
+            {
+                if (layer.SheetCodes is null)
+                {
+                    sheets.Add((projectId, null));
+                }
+                else
+                {
+                    sheets.UnionWith(layer.SheetCodes.Select(c => (projectId, (string?)c)));
+                }
+            }
+        }
+
+        return (projects, [.. sheets]);
+    }
 
     /// <summary>
     /// Колишній зміст <see cref="SeesDocumentsOf"/>: роль дає перегляд документів проєкту (грант ≥ <c>Read</c> на сам
@@ -287,6 +357,101 @@ public sealed class AccessProfile
            && Has(ActAsDeputyPermission, projectId)
            && Has(ViewAllPermission, projectId)
            && !DeniesProject(projectId);
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS (область аркушів і місяців): шари ролі заступника чи супервізора, звуженої аркушами чи періодами, у
+    /// проєкті режиму власника. Поза режимом власника, для інтеграції, адміністратора всього й забороненого проєкту — порожньо.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Це НЕ <see cref="SeesDocumentsOf"/> і НЕ <see cref="RoleGrantsApplyIn"/>: звужена роль не робить людину тим, хто бачить
+    /// усі документи, і не вмикає її ВЛАСНИХ рольових грантів у чужих документах (AC-2) — вона лише додає свій рівень у своїй
+    /// області (<see cref="DocumentRoleLevelAt"/>). Усе, що питає проєкт цілком, лишається закритим.
+    /// </remarks>
+    /// <param name="projectId">Проєкт.</param>
+    private IEnumerable<NarrowedAccess> DocumentRoleLayers(int projectId)
+        => IsOwnerScoped(projectId)
+           && !IsIntegrationWriter
+           && !AdministersAll
+           && Scoped.TryGetValue(projectId, out var scoped)
+           && !DeniesProject(projectId)
+            ? scoped.Narrowed.Where(l => l.IsDocumentRole)
+            : [];
+
+    /// <summary>Чи має профіль у проєкті роль заступника чи супервізора, звужену аркушами чи періодами.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    public bool HasDocumentRoleScopeIn(int projectId) => DocumentRoleLayers(projectId).Any();
+
+    /// <summary>Проєкти, документи яких відкриває звужена роль заступника чи супервізора (без інших підстав).</summary>
+    public IEnumerable<int> ProjectsSeenWithinScope()
+        => Scoped.Keys.Where(HasDocumentRoleScopeIn);
+
+    /// <summary>По одному періоду з проміжку кожного шару, звуженого періодами (що шар відкриває ХОЧ КОЛИСЬ: цілі Lookup).</summary>
+    /// <param name="projectId">Проєкт.</param>
+    internal IEnumerable<PeriodKey> DocumentRolePeriods(int projectId)
+        => DocumentRoleLayers(projectId).Select(l => l.PeriodFrom ?? l.PeriodTo).OfType<PeriodKey>().Distinct();
+
+    /// <summary>
+    /// Рівень, який звужені ролі заступника й супервізора дають у ЦІЙ області будь-якого документа проєкту режиму власника:
+    /// заступник — <c>Submit</c>, супервізор — <c>Read</c>, поза областю — <c>None</c>.
+    /// </summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="sheetCode">Код аркуша; <c>null</c> — невідомий (звуження аркушами — поза областю).</param>
+    /// <param name="period">Період; <c>null</c> — невідомий (звуження періодами — поза областю).</param>
+    /// <param name="columnMonth">Місяць МІСЯЧНОЇ колонки; <c>null</c> — колонка не місячна або рішення не про колонку.</param>
+    /// <param name="ownRightsOnly">Рішення про власні права (передача іншому): заступник не враховується.</param>
+    /// <param name="keys">Ключі ресурсів від найдрібнішого: дрібніший грант САМОЇ ролі точково звужує її рівень.</param>
+    internal GrantLevel DocumentRoleLevelAt(
+        int projectId, string? sheetCode, PeriodKey? period, byte? columnMonth, bool ownRightsOnly, IReadOnlyList<string> keys)
+    {
+        var level = GrantLevel.None;
+        foreach (var layer in DocumentRoleLayers(projectId).Where(l => l.AppliesToColumn(sheetCode, period, columnMonth)))
+        {
+            var own = layer.ActsAsDeputy && !ownRightsOnly ? GrantLevel.Submit : GrantLevel.Read;
+            foreach (var key in keys)
+            {
+                if (layer.Grants.TryGetValue(key, out var declared))
+                {
+                    own = declared < own ? declared : own;
+                    break;
+                }
+            }
+
+            level = own > level ? own : level;
+        }
+
+        return level;
+    }
+
+    /// <summary><see cref="ActsAsDeputyIn"/> або роль заступника, звужена так, що ця область у неї входить.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    /// <param name="period">Період.</param>
+    /// <param name="columnMonth">Місяць місячної колонки; <c>null</c> — рішення не про неї.</param>
+    public bool ActsAsDeputyAt(int projectId, string? sheetCode, PeriodKey? period, byte? columnMonth = null)
+        => ActsAsDeputyIn(projectId)
+           || DocumentRoleLayers(projectId).Any(l => l.ActsAsDeputy && l.AppliesToColumn(sheetCode, period, columnMonth));
+
+    /// <summary><see cref="ApprovesAnyIn"/> або роль погодження, звужена так, що аркуш і період у неї входять.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    /// <param name="period">Період.</param>
+    public bool ApprovesAt(int projectId, string? sheetCode, PeriodKey? period)
+        => ApprovesAnyIn(projectId)
+           || DocumentRoleLayers(projectId).Any(l => l.ApprovesAny && l.AppliesTo(sheetCode, period));
+
+    /// <summary>Чи погоджує профіль хоч щось у чужих документах проєкту (вхід у чергу; рішення — <see cref="ApprovesAt"/>).</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="period">Період, якщо відомий; <c>null</c> — будь-який.</param>
+    public bool ApprovesSomewhereIn(int projectId, PeriodKey? period = null)
+        => ApprovesAnyIn(projectId)
+           || DocumentRoleLayers(projectId).Any(l => l.ApprovesAny && (period is null || l.CoversPeriod(period)));
+
+    /// <summary>Чи заступає профіль хоч на якомусь аркуші проєкту в періоді (ознака картки; рішення — <see cref="ActsAsDeputyAt"/>).</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="period">Період картки; <c>null</c> — невідомий (звуження періодами не діє).</param>
+    public bool ActsAsDeputySomewhereIn(int projectId, PeriodKey? period)
+        => ActsAsDeputyIn(projectId)
+           || DocumentRoleLayers(projectId).Any(l => l.ActsAsDeputy && l.CoversPeriod(period));
 
     /// <summary>
     /// Рівень на ЗАПОВНЕННЯ документа цілком (шапка): <see cref="ProjectLevelForDocument"/>, а заступникові власника — щонайменше
@@ -673,8 +838,42 @@ public sealed record NarrowedAccess(
     /// </remarks>
     public bool AppliesTo(string? sheetCode, PeriodKey? period)
         => (SheetCodes is null || (sheetCode is not null && SheetCodes.Contains(sheetCode)))
-           && (PeriodFrom is null && PeriodTo is null
-               || (period is { } p
-                   && (PeriodFrom is not { } from || p.Value >= from.Value)
-                   && (PeriodTo is not { } to || p.Value <= to.Value)));
+           && CoversPeriod(period);
+
+    /// <summary>Чи входить період у проміжок шару; без проміжку — завжди, невідомий період — ні.</summary>
+    /// <param name="period">Період.</param>
+    public bool CoversPeriod(PeriodKey? period)
+        => (PeriodFrom is null && PeriodTo is null)
+           || (period is { } p
+               && (PeriodFrom is not { } from || p.Value >= from.Value)
+               && (PeriodTo is not { } to || p.Value <= to.Value));
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS: те саме для КОЛОНКИ: у місячному проєкті колонка місяця <c>m</c> належить періоду <c>m</c> свого року,
+    /// тож у річному документі шар «листопад» відкриває лише колонку листопада — і лише коли й сам період рішення в області.
+    /// </summary>
+    /// <param name="sheetCode">Код аркуша.</param>
+    /// <param name="period">Період рішення.</param>
+    /// <param name="columnMonth">Місяць місячної колонки; <c>null</c> — колонка не місячна.</param>
+    public bool AppliesToColumn(string? sheetCode, PeriodKey? period, byte? columnMonth)
+        => AppliesTo(sheetCode, period)
+           && (columnMonth is not { } month
+               || !MonthsArePeriods
+               || period is not { } p
+               || CoversPeriod(new PeriodKey((p.Year * 100) + month)));
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS: шар дала роль заступника чи супервізора — <c>Document.ViewAll</c> разом із <c>Document.ApproveAny</c> або
+    /// <c>Document.ActAsDeputy</c> в ОДНІЙ ролі. Діє лише в проєкті режиму власника (<see cref="AccessProfile.HasDocumentRoleScopeIn"/>).
+    /// </summary>
+    public bool IsDocumentRole => ApprovesAny || ActsAsDeputy;
+
+    /// <summary>Роль шару погоджує документи будь-якого власника (у своїй області).</summary>
+    public bool ApprovesAny { get; init; }
+
+    /// <summary>Роль шару заступає власника (у своїй області).</summary>
+    public bool ActsAsDeputy { get; init; }
+
+    /// <summary>Календар проєкту місячний: номер періоду дорівнює місяцю колонки.</summary>
+    public bool MonthsArePeriods { get; init; }
 }

@@ -84,6 +84,229 @@ public sealed partial class UserFacingMessageLanguageTests
             + Environment.NewLine + string.Join(Environment.NewLine, offenders));
     }
 
+    [GeneratedRegex(@"Require(?:Draft|Own)\(\s*(?:[^;]*?,\s*)?""[^""]*[Ѐ-ӿ]")]
+    private static partial Regex PartLiteral();
+
+    [GeneratedRegex(@"new\(""(?<code>\w+)"",\s*""[^""]*"",\s*Family\)")]
+    private static partial Regex MethodologyPartDeclaration();
+
+    /// <summary>
+    /// AC-1 (✎ 25.11): предмет відмови версії методології («склад формул», «Константа») — ключ каталогу
+    /// <c>methodology.part.*</c>/<c>methodology.child.*</c> із текстом у en/ru/kz, а не український літерал у
+    /// <c>RequireDraft</c>/<c>RequireOwn</c>.
+    /// </summary>
+    /// <remarks>
+    /// Мутація: повернути <c>RequireDraft("склад формул")</c> у <c>MethodologyVersion.AddFormula</c> — перший пункт червоний
+    /// (і код не збереться); прибрати рядок <c>methodology.part.formulaSet</c> із сіду — другий червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Предмет_відмови_версії_методології_має_ключ_каталогу_у_трьох_мовах()
+    {
+        var source = SourceTree.Production("Ecr.Domain")
+            .Single(f => f.Path.EndsWith("MethodologyVersion.cs", StringComparison.Ordinal));
+        var text = StripLineComments(source.Text);
+
+        Assert.DoesNotMatch(PartLiteral(), text);
+
+        var parts = MethodologyPartDeclaration().Matches(text).Select(m => m.Groups["code"].Value).ToList();
+
+        // ⛔ Регулярка, що перестала збігатися, дала б зелене без жодної перевірки.
+        Assert.True(parts.Count >= 25, $"Знайдено лише {parts.Count} предметів відмови — сторож зламався.");
+
+        var seed = SeedSql.Text;
+        var missing = new List<string>();
+        foreach (var (owner, family) in new[] { ("DraftPart", "methodology.part"), ("OwnPart", "methodology.child") })
+        {
+            foreach (var code in parts.Where(c => DeclaredIn(text, owner, c)))
+            {
+                foreach (var lang in new[] { "en", "ru", "kz" })
+                {
+                    if (!seed.Contains($"(N'{family}.{code}', N'{lang}'", StringComparison.Ordinal))
+                    {
+                        missing.Add($"{family}.{code} [{lang}]");
+                    }
+                }
+            }
+        }
+
+        Assert.True(
+            missing.Count == 0,
+            "Немає рядка каталогу (сід, файл фічі І18N-server-language-rest.sql): " + string.Join(", ", missing));
+    }
+
+    /// <summary>Ключі каталогу, які названо в коді цієї пачки (✎ 25.11); кожен мусить бути в сіді en/ru/kz.</summary>
+    private static readonly string[] RestKeys =
+    [
+        "err.ECR-UOM-4221.differentDimension",
+        "periodState.skipped.backward",
+        "notify.delivery.duplicateSuppressed",
+        "notify.delivery.noSender",
+        "notify.delivery.noRecipients",
+        "audit.reason.methodologyImported",
+        "audit.reason.permitActivated",
+        "audit.reason.permitDraftDeleted",
+        "audit.reason.permitRenewed",
+        "audit.reason.projectCloned",
+        "audit.reason.registryCsvImported",
+        "audit.reason.flaringRegistryProvisioned",
+        "audit.reason.flertMirrorProvisioned",
+        "audit.reason.flertGasOwnedByEcr",
+        "audit.reason.registryRelinked",
+    ];
+
+    [GeneratedRegex(@"ChangeReason\s*:\s*\$?""[^""\n]*[\u0400-\u04FF]")]
+    private static partial Regex ChangeReasonLiteral();
+
+    /// <summary>
+    /// AC-2 (✎ 25.11): причина зміни в журналі структури (<c>ChangeReason:</c>) пишеться конвертом
+    /// <c>StoredMessage.Encode(ключ, …)</c>; клієнт (<c>structureChangeReasonText</c>) і експорт розгортають його мовою читача.
+    /// Старі рядки в журналі — дані, лишаються читабельними як є.
+    /// </summary>
+    /// <remarks>
+    /// Межа: бачить літерал, що починається в тому самому рядку, що й <c>ChangeReason:</c>.
+    /// Мутація: повернути в <c>CloneProjectHandler</c> <c>ChangeReason: $"Клон проєкту …"</c> — червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Причина_зміни_в_журналі_не_пишеться_українським_літералом()
+    {
+        var files = SourceTree.Production("Ecr.Application", "Ecr.Infrastructure", "Ecr.Api", "Ecr.Domain");
+        var offenders = new List<string>();
+        var sites = 0;
+        foreach (var file in files)
+        {
+            var text = StripLineComments(file.Text);
+            sites += Regex.Count(text, @"ChangeReason\s*:");
+            foreach (Match site in ChangeReasonLiteral().Matches(text))
+            {
+                offenders.Add($"{file.Path}:{LineOf(text, site.Index)}");
+            }
+        }
+
+        Assert.True(sites > 0, "Не знайдено жодного ChangeReason: — сторож зламався.");
+        Assert.True(
+            offenders.Count == 0,
+            "ChangeReason — український літерал: StoredMessage.Encode(\"audit.reason.…\") + ключ у сід і case у structureChangeReason.ts (✎ 25.11):"
+            + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Ключі_причин_журналу_розгортає_клієнт()
+    {
+        var client = File.ReadAllText(Path.Combine(
+            SourceTree.Root, "src", "Ecr.Web", "src", "features", "audit", "structureChangeReason.ts"));
+        var missing = RestKeys
+            .Where(k => k.StartsWith("audit.reason.", StringComparison.Ordinal))
+            .Where(k => !client.Contains($"case '{k}':", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.True(
+            missing.Count == 0,
+            "Клієнт не розгортає ключ причини (додай case у structureChangeReason.ts): " + string.Join(", ", missing));
+    }
+
+    [GeneratedRegex(@"(?:\bAppendAsync|\bMarkFailed)\s*\(")]
+    private static partial Regex DeliveryFailureSite();
+
+    /// <summary>
+    /// AC-3 (✎ 25.11): причина відмови доставки сповіщення (журнал доставок, outbox) пишеться конвертом
+    /// <c>StoredMessage.Encode(ключ, …)</c>, а не українським літералом: читач бачить її мовою інтерфейсу.
+    /// </summary>
+    /// <remarks>
+    /// Мутація: повернути в <c>NotificationDispatcher</c> «Відправника для транспорту … не зареєстровано» літералом — червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Причина_відмови_доставки_сповіщення_не_пишеться_українським_літералом()
+    {
+        var files = SourceTree.Production("Ecr.Infrastructure")
+            .Where(f => f.Path.Contains("Notifications", StringComparison.Ordinal)
+                        || f.Path.EndsWith("OutboxDispatcher.cs", StringComparison.Ordinal))
+            .ToList();
+        var offenders = new List<string>();
+        var sites = 0;
+        foreach (var file in files)
+        {
+            var text = StripLineComments(file.Text);
+            foreach (Match site in DeliveryFailureSite().Matches(text))
+            {
+                sites++;
+                if (CyrillicLiteral().IsMatch(Arguments(text, site.Index + site.Length - 1)))
+                {
+                    offenders.Add($"{file.Path}:{LineOf(text, site.Index)}");
+                }
+            }
+        }
+
+        Assert.True(sites > 0, "Не знайдено жодного місця запису відмови доставки — сторож зламався.");
+        Assert.True(
+            offenders.Count == 0,
+            "Причина відмови доставки — літерал: передай StoredMessage.Encode(ключ) і заведи ключ у сід (✎ 25.11):"
+            + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
+
+    [GeneratedRegex(@"""[^""\n]*[Ѐ-ӿ][^""\n]*""\s*,\s*null\s*\)")]
+    private static partial Regex CyrillicTextWithoutDetails();
+
+    /// <summary>
+    /// AC-4 (✎ 25.11): арми <c>ExceptionHandlingMiddleware.Map</c>, що самі народжують текст відмови, несуть
+    /// <c>messageKey</c> (деталі не <c>null</c>); ключі цієї пачки є в сіді трьома мовами й названі в коді.
+    /// </summary>
+    /// <remarks>
+    /// Мутація: повернути в арм <c>CK_Conv_SameDimension</c> колишнє <c>…розмірностями.", null)</c> — перший пункт червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Арми_middleware_з_власним_текстом_несуть_ключ_каталогу_а_ключі_є_у_трьох_мовах()
+    {
+        var all = SourceTree.Production("Ecr.Api", "Ecr.Application", "Ecr.Infrastructure", "Ecr.Domain");
+        var middleware = all.Single(f => f.Path.EndsWith("ExceptionHandlingMiddleware.cs", StringComparison.Ordinal));
+        var code = StripLineComments(middleware.Text);
+
+        Assert.DoesNotMatch(CyrillicTextWithoutDetails(), code);
+
+        var seed = SeedSql.Text;
+        var joined = string.Join('\n', all.Select(f => f.Text));
+        var problems = new List<string>();
+        foreach (var key in RestKeys)
+        {
+            if (!joined.Contains($"\"{key}\"", StringComparison.Ordinal))
+            {
+                problems.Add($"{key}: у коді не названо");
+            }
+
+            foreach (var lang in new[] { "en", "ru", "kz" })
+            {
+                if (!seed.Contains($"(N'{key}', N'{lang}'", StringComparison.Ordinal))
+                {
+                    problems.Add($"{key} [{lang}]: немає рядка в сіді");
+                }
+            }
+        }
+
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    /// <summary>Чи оголошено <paramref name="code"/> у вкладеному класі <paramref name="owner"/>.</summary>
+    private static bool DeclaredIn(string text, string owner, string code)
+    {
+        var start = text.IndexOf($"class {owner}", StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return false;
+        }
+
+        var end = text.IndexOf("    }", start, StringComparison.Ordinal);
+        return end > start && text[start..end].Contains($"new(\"{code}\"", StringComparison.Ordinal);
+    }
+
     /// <summary>Текст аргументів від відкривної дужки до парної закривної (рядкові літерали пропускаються).</summary>
     private static string Arguments(string text, int open)
     {

@@ -43,6 +43,17 @@ describe('structureChangeReasonText', () => {
     'integrationAudit.dataSourceChanged',
     // FP-7: «Перераховано рядків» більше не готова українська фраза на англійському інтерфейсі.
     'registryAudit.entryValidityRescanned',
+    // ✎ 25.11 (мова сервера, AC-2)
+    'audit.reason.methodologyImported',
+    'audit.reason.permitActivated',
+    'audit.reason.permitDraftDeleted',
+    'audit.reason.permitRenewed',
+    'audit.reason.projectCloned',
+    'audit.reason.registryCsvImported',
+    'audit.reason.flaringRegistryProvisioned',
+    'audit.reason.flertMirrorProvisioned',
+    'audit.reason.flertGasOwnedByEcr',
+    'audit.reason.registryRelinked',
   ])('%s — відомий ключ розгортається', (key) => {
     const raw = JSON.stringify({ k: key, p: { id: '1' } });
 

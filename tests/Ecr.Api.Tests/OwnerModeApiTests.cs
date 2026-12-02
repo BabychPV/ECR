@@ -584,6 +584,256 @@ public sealed partial class OwnerModeApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.NotFound, (await deputy.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode);
     }
 
+    /// <summary>
+    /// P-1201-LIMITS (AC-0, AC-2, AC-3): <c>DocumentDeputy</c> на аркуш і місяць, виданий справжнім <c>PUT /users/{id}/roles</c>: в
+    /// області — перегляд, заповнення, подання, погодження, перевідкриття; інший аркуш чи місяць у тому самому сеансі — нічого.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ МУТАЦІЇ («build OK»): у <c>NarrowedLayersAsync</c> не ставити <c>ActsAsDeputy</c> / <c>ApprovesAny</c> / прибрати <c>viewsAll</c>;
+    /// <c>SeesDocument</c> без області; <c>ListedProjects</c> → <c>ReadableProjects</c>; черга без проєктів області.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task Заступник_на_аркуш_і_місяць_діє_лише_там()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(s.DocumentId, s.SheetDefId));
+            var adminRole = await db.RoleAssignments.Where(a => a.UserId == s.Admin.Id).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            db.RolePermissions.Add(new RolePermission(adminRole, "Security.ManageUsers"));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        await SetPeriodAsync(s, PeriodState.Open).ConfigureAwait(true);
+        using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
+        using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+
+        var person = s.Executor;
+        await JsonAsync(
+            await admin.PutAsJsonAsync(
+                new Uri($"/api/v1/users/{Num(person.Id)}/roles", UriKind.Relative),
+                new
+                {
+                    roleCodes = new List<string> { "DocumentDeputy" },
+                    scopes = new Dictionary<string, object>
+                    {
+                        ["DocumentDeputy"] = new
+                        {
+                            projects = new[] { s.ProjectId },
+                            sheets = new[] { s.SheetCode },
+                            periods = new { from = s.PeriodKey, to = s.PeriodKey },
+                        },
+                    },
+                }).ConfigureAwait(true),
+            HttpStatusCode.OK, app).ConfigureAwait(true);
+
+        // AC-3: журнал називає область.
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var details = string.Join('\n', await db.Database
+                .SqlQuery<string>($"SELECT DetailsJson AS Value FROM aud.SecurityEvent WHERE TargetUserId = {person.Id} AND DetailsJson LIKE '%DocumentDeputy%'")
+                .ToListAsync().ConfigureAwait(true));
+            Assert.Contains(s.SheetCode, details, StringComparison.Ordinal);
+            Assert.Contains(Num(s.PeriodKey), details, StringComparison.Ordinal);
+        }
+
+        using var deputy = await SignedInAsync(app, person).ConfigureAwait(true);
+        var cardUri = new Uri($"/api/v1/documents/{Num(s.DocumentId)}?periodKey={Num(s.PeriodKey)}", UriKind.Relative);
+        var listUri = new Uri($"/api/v1/documents?projectId={Num(s.ProjectId)}&periodKey={Num(s.PeriodKey)}", UriKind.Relative);
+        var card = await JsonAsync(await deputy.GetAsync(cardUri).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.True(card.GetProperty("actsAsDeputy").GetBoolean());
+        Assert.True(card.GetProperty("canApproveSheets").GetBoolean());
+        Assert.True(card.GetProperty("canReopenSheets").GetBoolean());
+        Assert.False(card.GetProperty("canManageEditAccess").GetBoolean());
+        Assert.False(card.GetProperty("canDelete").GetBoolean());
+        Assert.Equal(1, card.GetProperty("sheetCount").GetInt32());
+        Assert.Equal(1, (await JsonAsync(await deputy.GetAsync(listUri).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true))
+            .GetProperty("items").GetArrayLength());
+
+        Assert.Equal(HttpStatusCode.OK, await FillAsync(deputy, s, "12").ConfigureAwait(true));
+        await SubmitAsync(deputy, s, app).ConfigureAwait(true);
+        Assert.Equal(1, await QueueAsync(deputy, s, app).ConfigureAwait(true));
+        await ApproveAsync(deputy, s, app).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NoContent, (await ReopenAsync(deputy, s).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(DocumentStatus.Draft, await SheetStatusAsync(s).ConfigureAwait(true));
+
+        // Ексклюзивна передача виконавцеві заступника в його області не замикає.
+        await JsonAsync(
+            await owner.PostAsJsonAsync(Assignments(s), Body(s, s.OtherAuthor.Id)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, await FillAsync(deputy, s, "14").ConfigureAwait(true));
+
+        // Інший аркуш; інший місяць; обидва — у тому самому сеансі, наступний же запит (відбиток призначень).
+        var elsewhere = s.PeriodKey + 1;
+        foreach (var (sheet, period) in new (string?, int?)[] { ("ZZ99", null), (null, elsewhere), ("ZZ99", s.PeriodKey), (s.SheetCode, elsewhere) })
+        {
+            await SetScopeAsync(person.Id, s, sheet, period).ConfigureAwait(true);
+            Assert.Contains(
+                await FillAsync(deputy, s, "15", slice: owner).ConfigureAwait(true), new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+            using var submit = await deputy.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{Num(s.DocumentId)}/submit", UriKind.Relative),
+                new { sheetDefId = s.SheetDefId, periodKey = s.PeriodKey }).ConfigureAwait(true);
+            Assert.Contains(submit.StatusCode, new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+            // R3: чужий документ без аркуша області в складі (або поза місяцем області) — не існує: 404, і в переліку його немає.
+            // Місяць поза періодами проєкту — шару немає зовсім, тож і права перегляду ніде: 403 на вході (без відомостей про документ).
+            using var outside = await deputy.GetAsync(cardUri).ConfigureAwait(true);
+            Assert.Contains(outside.StatusCode, new[] { HttpStatusCode.NotFound, HttpStatusCode.Forbidden });
+            if (period is null)
+            {
+                Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+            }
+
+            using var listed = await deputy.GetAsync(listUri).ConfigureAwait(true);
+            Assert.Equal(outside.StatusCode == HttpStatusCode.NotFound ? HttpStatusCode.OK : HttpStatusCode.Forbidden, listed.StatusCode);
+            if (listed.IsSuccessStatusCode)
+            {
+                Assert.Equal(0, (await JsonAsync(listed, HttpStatusCode.OK, app).ConfigureAwait(true)).GetProperty("items").GetArrayLength());
+            }
+        }
+
+        // Подане власником поза областю: черги, погодження й перевідкриття немає; в області — знову є.
+        await SubmitAsync(owner, s, app).ConfigureAwait(true);
+        await SetScopeAsync(person.Id, s, "ZZ99", null).ConfigureAwait(true);
+        Assert.Equal(0, await QueueAsync(deputy, s, app).ConfigureAwait(true));
+        Assert.NotEqual(HttpStatusCode.NoContent, (await ReopenAsync(deputy, s).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(DocumentStatus.Submitted, await SheetStatusAsync(s).ConfigureAwait(true));
+        await SetScopeAsync(person.Id, s, s.SheetCode, s.PeriodKey).ConfigureAwait(true);
+        Assert.Equal(1, await QueueAsync(deputy, s, app).ConfigureAwait(true));
+
+        // Після строку — нічого.
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            (await db.RoleAssignments.SingleAsync(a => a.UserId == person.Id && a.ScopeJson != null).ConfigureAwait(true))
+                .SetValidity(null, SiteToday().AddDays(-2));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var expired = await deputy.GetAsync(cardUri).ConfigureAwait(true);
+        Assert.Contains(expired.StatusCode, new[] { HttpStatusCode.NotFound, HttpStatusCode.Forbidden });
+    }
+
+    /// <summary>
+    /// P-1201-LIMITS (R3): заступник на аркуш і місяць, який сам ВЛАСНИК документів проєкту. Чужий документ без аркуша області
+    /// в складі — 404 (картка, шапка) і поза переліком, зведенням і пошуком; чужий з аркушем області — є; власні — усі, і без
+    /// аркуша області (власний доступ роль не звужує, AC-2). Перелік, зведення й пошук — одна множина.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ МУТАЦІЇ («build OK»): <c>SeesDocument</c> знову з <c>HasDocumentRoleScopeIn</c>; <c>DocumentRoleScopeQuery.Apply</c> без
+    /// умови складу; <c>RoleScopeOf</c> → <c>null</c>; власний документ не за <c>OwnedProjects</c>; рядок SQL зведення без межі.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task Заступник_власник_бачить_чужі_лише_з_аркушем_області_а_власні_всі()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var person = s.Executor;
+        var token = $"RS{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        long foreignOutside, ownOutside;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            // A — чужий документ з аркушем області в складі.
+            db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(s.DocumentId, s.SheetDefId));
+            var templateId = await db.Documents.Where(d => d.Id == s.DocumentId).Select(d => d.TemplateId).SingleAsync().ConfigureAwait(true);
+
+            // B — чужий, D — власний: аркуш області є, але НЕ в складі (виключений).
+            var foreign = new Ecr.Domain.Entities.Documents.Document(s.ProjectId, $"{token}_B", s.OtherAuthor.Id, DateTime.UtcNow, templateId);
+            var own = new Ecr.Domain.Entities.Documents.Document(s.ProjectId, $"{token}_D", person.Id, DateTime.UtcNow, templateId);
+            db.Documents.AddRange(foreign, own);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            db.DocumentSheets.AddRange(
+                new Ecr.Domain.Entities.Documents.DocumentSheet(foreign.Id, s.SheetDefId),
+                new Ecr.Domain.Entities.Documents.DocumentSheet(own.Id, s.SheetDefId));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.DocumentSheet SET IsIncluded = 0 WHERE DocumentId IN ({foreign.Id}, {own.Id})").ConfigureAwait(true);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Document SET BusinessKey = {token + "_A"} WHERE Id = {s.DocumentId}").ConfigureAwait(true);
+            (foreignOutside, ownOutside) = (foreign.Id, own.Id);
+
+            // Власний доступ: роль без області з грантом на проєкт (власні документи); заступник — на аркуш і місяць.
+            var ownRole = new Role(
+                EcrCode.Create($"OM_{Guid.NewGuid():N}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Own" }));
+            db.Roles.Add(ownRole);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            db.RolePermissions.AddRange(new RolePermission(ownRole.Id, "Document.View"), new RolePermission(ownRole.Id, "Document.Create"));
+            db.ResourceGrants.Add(new ResourceGrant(ownRole.Id, ResourceKind.Project, s.ProjectId, GrantLevel.Submit));
+            db.RoleAssignments.Add(new RoleAssignment(ownRole.Id, person.Id, null));
+            var deputyRole = await db.Roles.Where(r => r.Code == EcrCode.Create("DocumentDeputy")).Select(r => r.Id).SingleAsync().ConfigureAwait(true);
+            var deputy = new RoleAssignment(deputyRole, person.Id, null);
+            deputy.SetScope(RoleAssignmentScope.Create([s.ProjectId], [s.SheetCode], new PeriodKey(s.PeriodKey), new PeriodKey(s.PeriodKey)));
+            db.RoleAssignments.Add(deputy);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using (var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true))
+        {
+            Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+        }
+
+        using var client = await SignedInAsync(app, person).ConfigureAwait(true);
+        string Period(long id) => $"/api/v1/documents/{Num(id)}?periodKey={Num(s.PeriodKey)}";
+
+        // Картка й шапка: чужий без аркуша області — 404; чужий з аркушем і власний — є.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(new Uri(Period(foreignOutside), UriKind.Relative)).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.GetAsync(new Uri($"/api/v1/documents/{Num(foreignOutside)}/header", UriKind.Relative)).ConfigureAwait(true)).StatusCode);
+        await JsonAsync(await client.GetAsync(new Uri(Period(s.DocumentId), UriKind.Relative)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        await JsonAsync(
+            await client.GetAsync(new Uri($"/api/v1/documents/{Num(s.DocumentId)}/header", UriKind.Relative)).ConfigureAwait(true),
+            HttpStatusCode.OK, app).ConfigureAwait(true);
+
+        // Той самий чужий документ у місяці поза областю — 404 (власний доступ не діє, роль — лише в своєму місяці).
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.GetAsync(new Uri($"/api/v1/documents/{Num(s.DocumentId)}?periodKey={Num(s.PeriodKey % 100 == 12 ? s.PeriodKey - 1 : s.PeriodKey + 1)}", UriKind.Relative))
+                .ConfigureAwait(true)).StatusCode);
+        await JsonAsync(await client.GetAsync(new Uri(Period(ownOutside), UriKind.Relative)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+
+        // Перелік, зведення, пошук — та сама множина {A, D}.
+        long[] expected = [s.DocumentId, ownOutside];
+        var list = await JsonAsync(
+            await client.GetAsync(new Uri($"/api/v1/documents?projectId={Num(s.ProjectId)}&periodKey={Num(s.PeriodKey)}", UriKind.Relative))
+                .ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal(expected.Order(), list.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetInt64()).Order());
+
+        var summary = await JsonAsync(
+            await client.GetAsync(new Uri($"/api/v1/documents/summary?projectId={Num(s.ProjectId)}&periodKey={Num(s.PeriodKey)}", UriKind.Relative))
+                .ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal(expected.Length, SummaryStates.Sum(k => summary.GetProperty(k).GetInt32()));
+
+        var hits = await JsonAsync(
+            await client.GetAsync(new Uri($"/api/v1/search?q={token}&limit=20", UriKind.Relative)).ConfigureAwait(true), HttpStatusCode.OK, app)
+            .ConfigureAwait(true);
+        Assert.Equal(
+            expected.Order(),
+            hits.EnumerateArray().Where(h => h.GetProperty("kind").GetString() == "document").Select(h => h.GetProperty("id").GetInt64()).Order());
+    }
+
+    private static readonly string[] SummaryStates = ["draft", "partlySubmitted", "submitted", "approved", "rejected", "noApproval"];
+
+    private async Task SetScopeAsync(int userId, Scenario s, string? sheet, int? period)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var assignment = await db.RoleAssignments.SingleAsync(a => a.UserId == userId && a.ScopeJson != null).ConfigureAwait(false);
+        PeriodKey? key = period is { } p ? new PeriodKey(p) : null;
+        assignment.SetScope(RoleAssignmentScope.Create([s.ProjectId], sheet is null ? null : [sheet], key, key));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<int> QueueAsync(HttpClient client, Scenario s, EcrApiFactory app)
+        => (await JsonAsync(
+                await client.GetAsync(new Uri("/api/v1/me/approval-queue", UriKind.Relative)).ConfigureAwait(false), HttpStatusCode.OK, app)
+            .ConfigureAwait(false))
+            .GetProperty("items").EnumerateArray().Count(i => i.GetProperty("documentId").GetInt64() == s.DocumentId);
+
     private static async Task<int> NewDenyRoleAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, Scenario s)
     {
         var role = new Role(

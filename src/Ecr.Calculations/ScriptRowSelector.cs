@@ -105,7 +105,7 @@ public sealed class ScriptRowSelector(
             var texts = byRow.GetValueOrDefault(rowId) ?? empty;
             string? ColumnText(string column) => texts.GetValueOrDefault(column);
 
-            var outcome = ScriptRowActivity.Classify(clauses, ColumnText, entryIdText);
+            var outcome = ScriptRowActivity.Classify(clauses, ColumnText, entryIdText, rowKey);
             if (outcome == RowExclusionOutcome.Included)
             {
                 matched.Add(new RowRuleMatch(rowKey, tableCode));

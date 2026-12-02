@@ -1,4 +1,4 @@
-namespace Ecr.Scripting;
+﻿namespace Ecr.Scripting;
 
 /// <summary>Таблиця з речення <c>rows from</c> або оголошення <c>table</c>: <c>[КодШаблону.]КодТаблиці</c>.</summary>
 /// <param name="TemplateCode">Код шаблону; <c>null</c> — не вказано.</param>
@@ -39,6 +39,20 @@ public sealed record MatchEquals(string Column, MatchValue Value, bool Negated) 
 
 /// <summary><c>row.Колонка in (значення, …)</c>.</summary>
 public sealed record MatchIn(string Column, IReadOnlyList<MatchValue> Values) : MatchNode;
+
+/// <summary>Службові «колонки» умов вибору рядків (не колонки таблиці).</summary>
+public static class MatchColumns
+{
+    /// <summary>
+    /// <c>row.key</c> — ключ рядка (<c>TableRow.RowKey</c>), напр. службовий рядок об'єму <c>S3_9</c> (B27-UX). Прапорне
+    /// ім'я з керуючим символом, що не може бути кодом колонки: колонка з кодом <c>key</c> лишається звичайною.
+    /// </summary>
+    public const string RowKey = "\u0001key";
+
+    /// <summary>Чи це службова «колонка» (а не колонка таблиці).</summary>
+    /// <param name="column">Ім'я з умови.</param>
+    public static bool IsSpecial(string column) => string.Equals(column, RowKey, StringComparison.Ordinal);
+}
 
 /// <summary>Значення в умові вибору рядків.</summary>
 public abstract record MatchValue
@@ -93,3 +107,4 @@ public static class MatchEvaluator
             _ => cell is null,
         };
 }
+

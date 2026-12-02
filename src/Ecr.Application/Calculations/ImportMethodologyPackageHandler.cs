@@ -177,7 +177,7 @@ public sealed class ImportMethodologyPackageHandler(
                                     .Where(v => v.Action == MethodologyPackagePlanner.Create)
                                     .Select(v => new { methodology = m.Code, v.Version, v.VersionId })),
                         }),
-                        ChangeReason: $"Імпорт пакета {MethodologyPackagePlanner.FormatName} v{package.Version}",
+                        ChangeReason: StoredMessage.Encode("audit.reason.methodologyImported", ("name", MethodologyPackagePlanner.FormatName), ("version", package.Version)),
                         ChangedByUserId: userId,
                         CorrelationId: currentUser.CorrelationId),
                     innerCt).ConfigureAwait(false);

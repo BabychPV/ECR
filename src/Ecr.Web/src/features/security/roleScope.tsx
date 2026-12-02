@@ -63,10 +63,10 @@ function projectOptions(
 }
 
 /**
- * ✎ P-1201-DEPUTY (AC-8): роль супервізора чи заступника власника (`Document.ViewAll` разом з `ApproveAny` або `ActAsDeputy`)
- * діє лише на проєкти цілком: звужена аркушами чи періодами, у режимі власника вона доступу не дає (сервер — закрито).
+ * ✎ P-1201-LIMITS: роль супервізора чи заступника власника (`Document.ViewAll` разом з `ApproveAny` або `ActAsDeputy`). У режимі
+ * власника вона діє і на вибрані аркуші й місяці — форма пояснює, що саме відкриває область.
  */
-export function roleIsWholeProjectOnly(role: { readonly permissions: readonly string[] } | undefined): boolean {
+export function isDocumentRole(role: { readonly permissions: readonly string[] } | undefined): boolean {
   const permissions = role?.permissions ?? [];
 
   return (
@@ -218,7 +218,7 @@ export function ScopeFields({
   suffix,
   hint,
   error,
-  wholeProjectOnly = false,
+  documentRole = false,
 }: {
   value: ScopeEntry;
   onChange: (next: ScopeEntry) => void;
@@ -229,14 +229,12 @@ export function ScopeFields({
   /** Підказка під полем проєктів. */
   hint?: string | undefined;
   error?: string | undefined;
-  /** Роль діє лише на проєкти цілком (`roleIsWholeProjectOnly`): аркуші й періоди не задаються, збережені можна лише зняти. */
-  wholeProjectOnly?: boolean | undefined;
+  /** Роль супервізора чи заступника (`isDocumentRole`): під аркушами — що саме відкриває область. */
+  documentRole?: boolean | undefined;
 }): JSX.Element {
   // ⚠ Ключ — літералом у кожному виклику `t` (сторож `EndpointCoverageTests`).
   const label = (text: string): string => (suffix === undefined ? text : `${text} · ${suffix}`);
   const narrowing = value.projects.length > 0;
-  // ⛔ AC-8: збережене звуження лишається редагованим — інакше його неможливо зняти.
-  const locked = (text: string | number): boolean => !narrowing || (wholeProjectOnly && (text === '' || text === 0));
   const from = parsePeriod(value.from);
   const to = parsePeriod(value.to);
   const reversed = typeof from === 'number' && typeof to === 'number' && from > to;
@@ -259,16 +257,16 @@ export function ScopeFields({
         label={label(t('security.scopeSheets'))}
         placeholder={value.sheets.length === 0 ? t('security.scopeAllSheets') : undefined}
         description={
-          wholeProjectOnly
-            ? t('security.scopeWholeProjectOnly')
-            : narrowing
-              ? undefined
-              : t('security.scopeNarrowingNeedsProjects')
+          !narrowing
+            ? t('security.scopeNarrowingNeedsProjects')
+            : documentRole
+              ? t('security.scopeDocumentRoleHint')
+              : undefined
         }
-        data={sheetOptions(sheets, wholeProjectOnly ? [] : value.projects, value.sheets)}
+        data={sheetOptions(sheets, value.projects, value.sheets)}
         value={[...value.sheets]}
         onChange={(values) => onChange({ ...value, sheets: values })}
-        disabled={locked(value.sheets.length)}
+        disabled={!narrowing}
         searchable
         clearable
         miw={180}
@@ -279,7 +277,7 @@ export function ScopeFields({
         placeholder={t('security.scopeAllPeriods')}
         value={value.from}
         onChange={(event) => onChange({ ...value, from: event.currentTarget.value })}
-        disabled={locked(value.from)}
+        disabled={!narrowing}
         // ⚠ L9-11: вимкнене поле не валідується (див. `scopeValid`) — і помилки біля нього немає.
         error={narrowing && from === undefined ? t('security.scopePeriodInvalid') : undefined}
         miw={140}
@@ -290,7 +288,7 @@ export function ScopeFields({
         placeholder={t('security.scopeAllPeriods')}
         value={value.to}
         onChange={(event) => onChange({ ...value, to: event.currentTarget.value })}
-        disabled={locked(value.to)}
+        disabled={!narrowing}
         error={
           !narrowing
             ? undefined

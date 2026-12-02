@@ -402,6 +402,7 @@ public sealed record DocumentSheetState(
 /// власника не віддається, тож вибір і фільтр власника їх не беруть. <c>null</c> — не пораховано: тоді закрито весь проєкт, у
 /// якому є хоч одна пара <paramref name="HiddenTableDefIds"/> чи <paramref name="HiddenColumnDefIds"/>.
 /// </param>
+/// <param name="RoleScope">✎ P-1201-LIMITS (R3): межа звуженої ролі заступника чи супервізора; <c>null</c> — немає.</param>
 public readonly record struct DocumentListFilter(
     DocumentStatus? State, int? MineUserId, bool? HasLateEdits = null,
     IReadOnlyCollection<(int ProjectId, int Id)>? HiddenSheetDefIds = null,
@@ -423,7 +424,23 @@ public readonly record struct DocumentListFilter(
     string? TemplateCode = null,
     bool NoApproval = false,
     IReadOnlyCollection<int>? OwnedProjectIds = null,
-    IReadOnlyCollection<DocumentSlice>? WideHiddenSlices = null);
+    IReadOnlyCollection<DocumentSlice>? WideHiddenSlices = null,
+    DocumentRoleScope? RoleScope = null);
+
+/// <summary>
+/// ✎ P-1201-LIMITS (R3): проєкти, чужі документи яких читачеві відкриває лише роль заступника чи супервізора, звужена аркушами
+/// чи періодами: документ такого проєкту проходить, лише якщо в його складі є аркуш області (або це власний документ читача в
+/// проєкті «лише власні»). Одна межа для переліку, зведення й пошуку.
+/// </summary>
+/// <param name="ProjectIds">Такі проєкти; поза ними межа не діє.</param>
+/// <param name="Sheets">Пари «проєкт, код аркуша»; <c>null</c>-код — будь-який аркуш складу. Проєкт без пар — чужі закрито.</param>
+/// <param name="OwnedProjectIds">Проєкти, де власні документи читача видно за його власним доступом.</param>
+/// <param name="ReaderUserId">Читач.</param>
+public sealed record DocumentRoleScope(
+    IReadOnlyCollection<int> ProjectIds,
+    IReadOnlyCollection<(int ProjectId, string? SheetCode)> Sheets,
+    IReadOnlyCollection<int> OwnedProjectIds,
+    int ReaderUserId);
 
 /// <summary>
 /// Зріз «проєкт × шаблон документа» (B74: у проєкті бувають документи кількох шаблонів) — у ньому структура документів одна,
@@ -609,6 +626,19 @@ public interface IDocumentStore
     public Task<DocumentTemplateVersionOptions> ListTemplateVersionsAsync(
         int? projectId,
         PeriodKeyFilter period,
+        DocumentListFilter filter,
+        IReadOnlyCollection<int> visibleProjectIds,
+        CancellationToken ct);
+
+    /// <summary>
+    /// ✎ b27 documents-years: роки фільтра «Year» переліку — роки періодів проєктів документів, видимих читачеві (рік
+    /// документа — той самий, що у фільтрі <see cref="DocumentListFilter.Year"/>: період його проєкту), від новішого.
+    /// </summary>
+    /// <param name="filter">Межі читача — ті самі, що у <see cref="ListAsync"/> (власні, надання, звужена роль); інші фільтри не діють.</param>
+    /// <param name="visibleProjectIds">Проєкти з грантом читання — та сама межа, що в <see cref="ListAsync"/>.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>⛔ Видимість — базовим запитом переліку: рік, що є лише в невидимих читачеві документах, не називається.</remarks>
+    public Task<IReadOnlyList<int>> ListYearsAsync(
         DocumentListFilter filter,
         IReadOnlyCollection<int> visibleProjectIds,
         CancellationToken ct);

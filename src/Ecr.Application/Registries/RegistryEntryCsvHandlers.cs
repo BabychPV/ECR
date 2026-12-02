@@ -646,7 +646,7 @@ public sealed class ImportRegistryEntriesHandler(
                     Operation: ImportedOperation,
                     OldJson: null,
                     NewJson: JsonSerializer.Serialize(new { registryCode, added, updated }),
-                    ChangeReason: $"Імпорт CSV довідника «{registryCode}»: додано {added}, оновлено {updated}.",
+                    ChangeReason: StoredMessage.Encode("audit.reason.registryCsvImported", ("registry", registryCode), ("added", added), ("updated", updated)),
                     ChangedByUserId: userId,
                     CorrelationId: currentUser.CorrelationId),
                 innerCt),

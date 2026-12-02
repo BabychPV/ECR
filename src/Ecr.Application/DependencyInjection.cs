@@ -187,6 +187,7 @@ public static class DependencyInjection
         services.AddScoped<Projects.AttachProjectTemplateHandler>();
         services.AddScoped<Projects.DetachProjectTemplateHandler>();
         services.AddScoped<ListDocumentsHandler>();
+        services.AddScoped<ListDocumentYearsHandler>();
         services.AddScoped<GetDocumentListSummaryHandler>();
         services.AddScoped<StepApproversResolver>();
         services.AddScoped<GetDocumentHandler>();

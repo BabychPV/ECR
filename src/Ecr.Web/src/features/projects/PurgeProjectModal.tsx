@@ -125,6 +125,13 @@ export function PurgeProjectModal({
               </Alert>
             ))}
 
+            {/* ✎ b27 (AC-2): залежних, яких викликач не бачить, не названо й не пораховано — лише причина «приховані». */}
+            {data.blocker === 'err.ECR-PRD-0409.purgeHasDependantsHidden' && (
+              <Alert color="statusWarning" data-purge-blocker="dependantsHidden">
+                {t('projects.purge.dependantsHidden')}
+              </Alert>
+            )}
+
             {data.dependants.length > 0 && (
               <Alert color="statusWarning" data-purge-blocker="dependants">
                 <Text size="sm" fw={500}>

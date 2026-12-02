@@ -228,8 +228,7 @@ public sealed partial class OutboxDispatcher(
                 // позначається невдалою з причиною. Інакше вона зникла б, і
                 // ніхто не дізнався б, що адресатів не задано.
                 item.MarkFailed(
-                    "Адресатів не визначено: жоден активний користувач не має "
-                    + "увімкненого отримання алертів і пошти.",
+                    StoredMessage.Encode("notify.delivery.noRecipients"),
                     MaxAttempts,
                     clock.UtcNow + RetryDelay);
 

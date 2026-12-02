@@ -38,6 +38,7 @@ function mockFetch(): void {
         return json({ denies: [], grants: {}, isSimulation: false, language: 'en', mustChangePassword: false, permissions: [], simulatedForUserId: null, userId: 1, userName: 'tester' });
       }
       if (url.includes('/api/v1/documents/summary')) return json({ draft: 0, submitted: 0, approved: 2, rejected: 0, withIssues: 0 });
+      if (url.includes('/api/v1/documents/years')) return json({ years: [] });
       if (url.includes('/api/v1/documents/template-versions')) return json({ items: [], withoutVersionCount: 0 });
       if (url.includes('/api/v1/documents')) {
         const items = [item(1, [202603]), item(2, null)];

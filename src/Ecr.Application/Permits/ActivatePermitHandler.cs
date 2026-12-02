@@ -101,7 +101,7 @@ public sealed class ActivatePermitHandler(
                     Operation: "ActivatePermit",
                     OldJson: null,
                     NewJson: System.Text.Json.JsonSerializer.Serialize(new { type = type.Code, number = current.Number }),
-                    ChangeReason: $"Дозвіл «{current.Number}» ({type.Code}) активовано.",
+                    ChangeReason: StoredMessage.Encode("audit.reason.permitActivated", ("number", current.Number), ("type", type.Code)),
                     ChangedByUserId: userId,
                     CorrelationId: currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
