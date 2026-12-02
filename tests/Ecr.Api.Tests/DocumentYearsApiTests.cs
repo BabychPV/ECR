@@ -7,6 +7,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -18,6 +19,8 @@ namespace Ecr.Api.Tests;
 /// <remarks>
 /// Мутаційний доказ (локально, не в коміті): у <c>ListDocumentYearsHandler</c> замінити <c>visibleProjects</c> на всі проєкти
 /// (напр. передати у сховище всі <c>doc.Project</c>) → червоніє <c>Рік_лише_невидимого_проєкту_не_називається</c>.
+/// ✎ b27: у <c>DocumentStore.ListYearsAsync</c> замінити <c>VisibleDocuments(...)</c> на проєкти <c>visibleProjectIds</c>
+/// → червоніє <c>Власник_документа_в_режимі_власника_бачить_рік_свого_документа_і_лише_його</c>.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class DocumentYearsApiTests(SqlServerFixture sql)
@@ -76,6 +79,36 @@ public sealed class DocumentYearsApiTests(SqlServerFixture sql)
         var text = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{response.StatusCode}: {text}\n{app.ErrorsText}");
         Assert.DoesNotContain("2031", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "b27-documents-years")]
+    public async Task Власник_документа_в_режимі_власника_бачить_рік_свого_документа_і_лише_його()
+    {
+        // ✎ b27: рік — той самий, що дає перелік: власник документа проєкту режиму власника (без Document.ViewAll) бачить
+        // свій документ у переліку, тож і його рік; раніше межею були лише проєкти з «повним» грантом — порожньо.
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var owner = await NewUserAsync(Permission, s.ProjectB).ConfigureAwait(true);
+        var stranger = await NewUserAsync(Permission, s.ProjectB).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var ownerId = await db.Users.Where(u => u.UserName == owner).Select(u => u.Id).SingleAsync().ConfigureAwait(true);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.OwnerScoped} WHERE Id = {s.ProjectB}").ConfigureAwait(true);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Document SET CreatedByUserId = {ownerId} WHERE ProjectId = {s.ProjectB}").ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+
+        // Allow: власник — рік свого документа; ні 2026 (A), ні 2031 (C) — проєкти без гранту не називаються.
+        using var ownerClient = await SignedInAsync(app, owner).ConfigureAwait(true);
+        Assert.Equal([2027], await YearsAsync(app, ownerClient).ConfigureAwait(true));
+
+        // Deny: та сама роль у тому самому проєкті, але жодного власного документа — жодного року.
+        using var strangerClient = await SignedInAsync(app, stranger).ConfigureAwait(true);
+        Assert.Empty(await YearsAsync(app, strangerClient).ConfigureAwait(true));
     }
 
     private static async Task<List<int>> YearsAsync(EcrApiFactory app, HttpClient client)

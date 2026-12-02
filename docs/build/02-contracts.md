@@ -4133,11 +4133,13 @@ public interface ISearchStore
 }
 ```
 
-#### `IProjectYearsReader`
+#### ~~`IProjectYearsReader`~~ → `IDocumentStore.ListYearsAsync`
 
-✎ b27 (documents-years): різні роки (`PeriodKey / 100`) періодів ПЕРЕДАНИХ проєктів, від новішого — варіанти фільтра «Year»
-переліку документів (`GET /api/v1/documents/years`). Порт не вгадує видимість: межу (`ReadableProjects`) ставить викликач;
-без проєктів — порожньо без звернення до бази.
+✎ b27 (documents-years): варіанти фільтра «Year» переліку документів (`GET /api/v1/documents/years`) — різні роки
+(`PeriodKey / 100`) періодів проєктів документів, ВИДИМИХ читачеві, від новішого. Межа — базовий запит переліку
+(`ListDocumentsHandler.HandleYearsAsync` → `ReaderBoundsAsync` → `VisibleDocuments`): власні документи режиму власника,
+документи-надання, звужена роль. Окремий порт за проєктами з грантом (`IProjectYearsReader`) прибрано: власник документа
+без «повного» гранту бачив порожній вибір року.
 
 #### `ICampaignSummaryStore`
 

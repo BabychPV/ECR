@@ -853,6 +853,24 @@ public sealed class DocumentStore(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> ListYearsAsync(
+        DocumentListFilter filter, IReadOnlyCollection<int> visibleProjectIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(visibleProjectIds);
+
+        // ✎ b27 documents-years: той самий базовий запит, що й перелік (власні документи, надання, звужена роль), — не
+        // лише проєкти з грантом: власник одного документа без гранту проєкту інакше бачив порожній вибір року.
+        var projects = VisibleDocuments(null, 0, filter, [.. visibleProjectIds]).Select(d => d.ProjectId);
+        return await db.Periods.AsNoTracking()
+            .Where(p => projects.Contains(p.ProjectId))
+            .Select(p => p.PeriodKeyValue / 100)
+            .Distinct()
+            .OrderByDescending(year => year)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<DocumentTemplateVersionOptions> ListTemplateVersionsAsync(
         int? projectId,
         PeriodKeyFilter period,

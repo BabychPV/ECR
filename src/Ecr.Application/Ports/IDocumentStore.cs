@@ -631,6 +631,19 @@ public interface IDocumentStore
         CancellationToken ct);
 
     /// <summary>
+    /// ✎ b27 documents-years: роки фільтра «Year» переліку — роки періодів проєктів документів, видимих читачеві (рік
+    /// документа — той самий, що у фільтрі <see cref="DocumentListFilter.Year"/>: період його проєкту), від новішого.
+    /// </summary>
+    /// <param name="filter">Межі читача — ті самі, що у <see cref="ListAsync"/> (власні, надання, звужена роль); інші фільтри не діють.</param>
+    /// <param name="visibleProjectIds">Проєкти з грантом читання — та сама межа, що в <see cref="ListAsync"/>.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>⛔ Видимість — базовим запитом переліку: рік, що є лише в невидимих читачеві документах, не називається.</remarks>
+    public Task<IReadOnlyList<int>> ListYearsAsync(
+        DocumentListFilter filter,
+        IReadOnlyCollection<int> visibleProjectIds,
+        CancellationToken ct);
+
+    /// <summary>
     /// Перевіряє склад за <c>SheetGroupRule</c> (ФВ-3.2).
     /// </summary>
     /// <returns>Порожній перелік — склад коректний.</returns>

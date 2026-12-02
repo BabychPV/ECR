@@ -490,6 +490,25 @@ public sealed class ListDocumentsHandler(
     }
 
     /// <summary>
+    /// ✎ b27 documents-years: роки фільтра «Year» — роки документів, які читач бачить у переліку. Право <c>Document.View</c>.
+    /// </summary>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>
+    /// ⛔ Видимість — тим самим шляхом, що й перелік (<see cref="ReaderBoundsAsync"/> + базовий запит сховища): власні
+    /// документи й документи-надання без гранту проєкту дають свій рік; рік лише невидимих документів не називається.
+    /// </remarks>
+    public async Task<Dto.DocumentYearsResponse> HandleYearsAsync(CancellationToken ct)
+    {
+        var profile = await ProfileAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var visibleProjects = ListedProjects(profile, Permission);
+        var (filter, _, _, _) = await ReaderBoundsAsync(profile, visibleProjects, null, null, default, ct)
+            .ConfigureAwait(false);
+
+        return new Dto.DocumentYearsResponse(
+            await documents.ListYearsAsync(filter, visibleProjects, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>
     /// ✎ D-450: <c>ownerUserId</c> — додатне ціле й не разом із <c>mine</c>; інакше 422 тієї самої родини REQ, що й
     /// решта параметрів переліку.
     /// </summary>
