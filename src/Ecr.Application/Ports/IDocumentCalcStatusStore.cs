@@ -75,5 +75,7 @@ public sealed record ActiveRecalculationFact(
 /// <param name="CorrelationId">Кореляція.</param>
 /// <param name="TargetKey">Ключ цілі; <c>null</c> — Quartz.</param>
 /// <param name="CreatedByUserId">Автор; <c>null</c> — системна.</param>
+/// <param name="PeriodKey">✎ b30: місяць кроку (чи період задачі) з payload; <c>null</c> — невідомий (Quartz).</param>
 public sealed record RecalculationFailureFact(
-    string JobId, DateTime FailedAt, string? ErrorCode, string? CorrelationId, string? TargetKey, int? CreatedByUserId);
+    string JobId, DateTime FailedAt, string? ErrorCode, string? CorrelationId, string? TargetKey, int? CreatedByUserId,
+    int? PeriodKey = null);

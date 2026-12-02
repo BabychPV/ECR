@@ -91,6 +91,18 @@ public sealed class GetDocumentCalcStatusHandler(
         var (months, calculatedAt, failure) = await FactsAsync(documentId, projectId, key, year, hidden, jobs, ct).ConfigureAwait(false);
         var recalculable = months.Where(m => m.Recalculable).ToList();
 
+        // ✎ b30 (огляд R3 MED): роль, звужена місяцями, — лише задачі й провал СВОЇХ місяців (без місяця — лише власні). Кеш
+        // фактів спільний для читачів, тож відсів — після нього. Профіль без звуженої ролі — без звернень.
+        if (profile.ProjectsSeenWithinScope().Any())
+        {
+            int[] periods = [.. jobs.Select(j => j.CurrentPeriodKey).Append(failure?.PeriodKey).OfType<int>().Distinct()];
+            var visible = (await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, periods, ct).ConfigureAwait(false))
+                .ToHashSet();
+            bool Shown(int? period, int? author) => period is { } p ? visible.Contains(p) : me is not null && author == me;
+            jobs = [.. jobs.Where(j => Shown(j.CurrentPeriodKey, j.CreatedByUserId))];
+            failure = failure is not null && Shown(failure.PeriodKey, failure.CreatedByUserId) ? failure : null;
+        }
+
         var active = new List<CalcActiveJobDto>();
         foreach (var job in jobs)
         {

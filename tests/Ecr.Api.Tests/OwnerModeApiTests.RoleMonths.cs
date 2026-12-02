@@ -89,7 +89,8 @@ public sealed partial class OwnerModeApiTests
         await JsonAsync(await client.GetAsync(Doc($"calc-status?periodKey={Num(s.PeriodKey)}")).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
 
         // Лютий (поза областю) — документа для заступника немає: 404 замість прогону, стану й винятку чужого місяця.
-        foreach (var tail in new[] { "calculation-run", "calc-status", "period-reopen" })
+        // ✎ огляд R3 HIGH-1: і проблеми розрахунку лютого (calculation-issues: проблеми джерела лютого з моментами й документом).
+        foreach (var tail in new[] { "calculation-run", "calc-status", "period-reopen", "calculation-issues" })
         {
             using var outside = await client.GetAsync(Doc($"{tail}?periodKey={Num(february)}")).ConfigureAwait(true);
             var body = await outside.Content.ReadAsStringAsync().ConfigureAwait(true);
@@ -110,6 +111,8 @@ public sealed partial class OwnerModeApiTests
             .ConfigureAwait(true);
         Assert.Equal(februaryRun, ownerRun.GetProperty("runId").GetInt64());
         await JsonAsync(await owner.GetAsync(Doc($"calc-status?periodKey={Num(february)}")).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        await JsonAsync(await owner.GetAsync(Doc($"calculation-issues?periodKey={Num(february)}")).ConfigureAwait(true), HttpStatusCode.OK, app)
+            .ConfigureAwait(true);
         var reopen = await JsonAsync(await owner.GetAsync(Doc($"period-reopen?periodKey={Num(february)}")).ConfigureAwait(true), HttpStatusCode.OK, app)
             .ConfigureAwait(true);
         Assert.NotEqual(JsonValueKind.Null, reopen.GetProperty("active").ValueKind);

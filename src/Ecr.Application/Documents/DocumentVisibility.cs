@@ -80,6 +80,43 @@ public static class DocumentVisibility
         IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, CancellationToken ct)
         => VisibleInPeriodAsync(access, profile, documentId, periodKey, permission: null, ct);
 
+    /// <summary>
+    /// ✎ b30 (огляд R3 HIGH-1/MED): з періодів ВЖЕ ВИДИМОГО документа — ті, у яких читач його бачить (те саме правило, що й
+    /// <see cref="RequireVisibleInPeriodAsync(IAccessDecisionService, AccessProfile, long, int, CancellationToken)"/>): відповідь,
+    /// що зводить кілька місяців (рік, задачі, провали), не несе місяців поза областю звуженої ролі.
+    /// </summary>
+    /// <param name="access">Служба рішень доступу.</param>
+    /// <param name="profile">Профіль користувача.</param>
+    /// <param name="documentId">Документ, видимість якого вже перевірено.</param>
+    /// <param name="periodKeys">Періоди.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Видимі періоди в порядку вхідних.</returns>
+    /// <remarks>⚠ Профіль без звуженої ролі заступника чи супервізора — вхідні періоди без жодного звернення.</remarks>
+    public static async Task<IReadOnlyList<int>> VisiblePeriodsAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, IReadOnlyList<int> periodKeys,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(periodKeys);
+
+        if (periodKeys.Count == 0 || !profile.ProjectsSeenWithinScope().Any())
+        {
+            return periodKeys;
+        }
+
+        var visible = new List<int>(periodKeys.Count);
+        foreach (var periodKey in periodKeys)
+        {
+            if ((await access.CanReadDocumentAsync(profile, documentId, periodKey, ct).ConfigureAwait(false)).IsAllowed)
+            {
+                visible.Add(periodKey);
+            }
+        }
+
+        return visible;
+    }
+
     private static async Task VisibleInPeriodAsync(
         IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, string? permission,
         CancellationToken ct)
