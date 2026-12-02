@@ -143,6 +143,7 @@ public static class DependencyInjection
         services.AddScoped<ITableFillStore, TableFillStore>();
         services.AddScoped<IDocumentListSummaryStore, DocumentListSummaryStore>();
         services.AddScoped<ICampaignSummaryStore, CampaignSummaryStore>();
+        services.AddScoped<IProjectYearsReader, ProjectYearsReader>();
         services.AddSingleton(new Application.Reporting.CampaignProgressPolicy(Math.Max(0,
             ReadInt(configuration, "Campaign:AtRiskDays", Application.Reporting.CampaignProgressPolicy.DefaultAtRiskDays))));
 

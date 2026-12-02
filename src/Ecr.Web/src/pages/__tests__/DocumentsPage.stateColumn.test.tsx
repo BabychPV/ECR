@@ -137,6 +137,7 @@ function mockFetch(): void {
       }
 
       if (url.includes('/api/v1/documents/summary')) return json({ draft: 0, submitted: 0, approved: 0, rejected: 0, withIssues: 0 });
+      if (url.includes('/api/v1/documents/years')) return json({ years: [] });
       if (url.includes('/api/v1/documents/template-versions')) return json({ items: [], withoutVersionCount: 0 });
 
       if (url.includes('/api/v1/documents')) {

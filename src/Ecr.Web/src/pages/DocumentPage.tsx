@@ -3,10 +3,8 @@ import { isPeriodOutsideProject, nearestPeriod } from '@/features/documents/peri
 import { formatPeriodKey } from '@/shared/format';
 import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
-import { validationToastOf, type IssuesOutsideRules } from '@/features/documents/validationToast';
-import { requestIssuesTab } from '@/features/documents/notices/useOpenStatus';
+import type { IssuesOutsideRules } from '@/features/documents/validationToast';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
-import { notifications } from '@mantine/notifications';
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshTableStatus } from '@/features/documents/tableStatusKey';
@@ -32,7 +30,6 @@ import {
 } from '@/features/documents/DeleteDocumentAction';
 import { PurgeDocumentPermission, usePurgeDocumentAction } from '@/features/documents/PurgeDocumentAction';
 import { DocumentSaveState } from '@/features/documents/DocumentSaveState';
-import { StaleResultsUndeterminedMark } from '@/features/documents/StaleResultsMark';
 import { useDocumentLogActions } from '@/features/documents/DocumentLogActions';
 import { useStaleResultsReminderHost } from '@/features/documents/useStaleResultsReminder';
 import { useVersionMigrationAction } from '@/features/documents/VersionMigrationAction';
@@ -67,7 +64,6 @@ import {
   yearAnchorOf,
   yearAnchors,
 } from '@/features/documents/yearLayout';
-import { AllMonthsLink, YearLayoutChips } from '@/features/calcResults/DocumentResultsLinks';
 import { SheetStrip } from '@/features/documents/SheetStrip';
 import { copyFieldsOf, sheetTabKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import {
@@ -113,6 +109,16 @@ import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
 /** ✎ копії аркушів: дії «Add copy / Rename / Delete copy» над смугою вкладок — лінивий чанк (`D-132`). */
 const SheetCopyBar = lazy(async () => ({
   default: (await import('@/features/documents/sheetCopies/SheetCopyBar')).SheetCopyBar,
+}));
+
+/** ✎ b27 route-budget: посилання на результати розрахунків («Year» / «All months») — лінивий чанк, відображаються після завантаження сторінки. */
+const loadDocumentResultsLinks = () => import('@/features/calcResults/DocumentResultsLinks');
+const AllMonthsLink = lazy(async () => ({ default: (await loadDocumentResultsLinks()).AllMonthsLink }));
+const YearLayoutChips = lazy(async () => ({ default: (await loadDocumentResultsLinks()).YearLayoutChips }));
+
+/** ✎ b27 route-budget: позначка «застарілість не визначена» — рідкісний стан (`PartiallyHidden`), код — лінивий чанк. */
+const StaleResultsUndeterminedMark = lazy(async () => ({
+  default: (await import('@/features/documents/StaleResultsMark')).StaleResultsUndeterminedMark,
 }));
 
 const loadCalculationResultsPanel =() => import('@/features/methodologies/CalculationResultsPanel');
@@ -454,38 +460,11 @@ export function DocumentPage(): JSX.Element {
       const errors = result.messages.filter((message) => message.severity === 'Error');
       const warnings = result.messages.filter((message) => message.severity !== 'Error');
 
-      // ⚠ Тост ЛИШАЄТЬСЯ, але тепер він лише повідомляє, що перевірка
-      // завершилася: сам перелік — на екрані, під заголовком. Число без
-      // переліку не веде до жодної дії (`ФВ-14.24`).
-      // ✎ b26 validate-vs-issues: тост узгоджений з Issues — зелений лише коли в Issues немає ні розрахункових проблем,
-      // ні обов'язкових комірок; інакше називає їх число й веде в Issues.
-      const toast = validationToastOf(errors.length, warnings.length, issuesOutsideRulesRef.current);
-      // ⚠ Ключі — літералами (сторож `EndpointCoverageTests` не знає, які рядки йдуть у змінний ключ).
-      const params = { count: toast.count, issues: toast.issues };
-      const text =
-        toast.key === 'document.validationErrors'
-          ? t('document.validationErrors', params)
-          : toast.key === 'document.validation.errorsIssues'
-            ? t('document.validation.errorsIssues', params)
-            : toast.key === 'document.validation.issuesErrors'
-              ? t('document.validation.issuesErrors', params)
-              : toast.key === 'document.validation.issuesWarnings'
-                ? t('document.validation.issuesWarnings', params)
-                : t('document.validation.clean');
-      notifications.show({
-        color: toast.color,
-        message: toast.offerIssues ? (
-          <Group gap="xs" wrap="wrap">
-            <Text size="sm" component="span">
-              {text}
-            </Text>
-            <Button variant="subtle" size="xs" onClick={requestIssuesTab}>
-              {t('document.notices.showIssues')}
-            </Button>
-          </Group>
-        ) : (
-          text
-        ),
+      // ⚠ Тост лише повідомляє, що перевірка завершилась: сам перелік — на екрані, під заголовком (`ФВ-14.24`);
+      // узгоджений з Issues (b26 validate-vs-issues). ✎ b27 route-budget: код показу — лінивий чанк `showValidationToast`.
+      const outside = issuesOutsideRulesRef.current;
+      void import('@/features/documents/showValidationToast').then((module) => {
+        module.showValidationToast(errors.length, warnings.length, outside);
       });
     },
     onError: showApiError,
@@ -1161,7 +1140,9 @@ export function DocumentPage(): JSX.Element {
           yearLayout ? (
             // CALC-RESULTS (макет, варіант A): «Year YYYY» замість перемикача місяця (L7a: меню «Calculated» прибрано).
             <Group gap="xs" wrap="nowrap">
-              <YearLayoutChips periodKey={periodKey} />
+              <Suspense fallback={null}>
+                <YearLayoutChips periodKey={periodKey} />
+              </Suspense>
               {/* ✎ b14 doc-notices-compact: відкриті для документа місяці року — чип із діапазонами (замість банера-списку). */}
               {(summary.data?.reopenedPeriods?.length ?? 0) > 0 && (
                 <Suspense fallback={null}>
@@ -1265,7 +1246,11 @@ export function DocumentPage(): JSX.Element {
                   </Suspense>
                 )}
                 {/* ✎ D-446: застарілість не визначена — частину документа читачеві закрито (те саме, що в рядку переліку). */}
-                {document.resultsStaleUndetermined === 'PartiallyHidden' && <StaleResultsUndeterminedMark />}
+                {document.resultsStaleUndetermined === 'PartiallyHidden' && (
+                  <Suspense fallback={null}>
+                    <StaleResultsUndeterminedMark />
+                  </Suspense>
+                )}
               </>
             }
           />
@@ -1599,7 +1584,11 @@ export function DocumentPage(): JSX.Element {
                   tables={active.tables}
                   tableBarEnd={
                     can(session.data, 'Calculation.View') ? (
-                      <AllMonthsLink documentId={documentId} periodKey={periodKey} yearLayout={yearLayout} />
+                      (
+                      <Suspense fallback={null}>
+                        <AllMonthsLink documentId={documentId} periodKey={periodKey} yearLayout={yearLayout} />
+                      </Suspense>
+                    )
                     ) : undefined
                   }
                   // ✎ ui-sheet-bottom: смуга аркушів — у нижньому рядку панелі таблиці, поруч із її прокруткою.
