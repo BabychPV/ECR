@@ -160,13 +160,78 @@ public sealed class AccessProfile
     /// <param name="projectId">Проєкт документа.</param>
     /// <param name="ownerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — закрито).</param>
     /// <remarks>
-    /// ✎ P-1201-LIMITS: режим власника — і документ, який відкриває роль заступника чи супервізора, звужена аркушами чи
-    /// періодами (<see cref="HasDocumentRoleScopeIn"/>): сам документ, а всередині — лише її область (D-214).
+    /// ✎ P-1201-LIMITS (R3): чужого документа роль заступника чи супервізора, звужена аркушами чи періодами, тут НЕ відкриває —
+    /// для неї потрібен склад документа: <see cref="SeesWithinRoleScope"/> (аркуш області в складі) або
+    /// <see cref="SeesDocumentAt"/> (рішення про конкретний аркуш і період). Викликач без цих фактів — закрито.
     /// </remarks>
     public bool SeesDocument(int projectId, int? ownerUserId)
         => SeesDocumentsOf(projectId)
-           || HasDocumentRoleScopeIn(projectId)
            || (IsOwnerScoped(projectId) && ownerUserId is { } owner && owner == UserId && MayOwnDocumentsIn(projectId));
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS (R3): чужий документ, який відкриває звужена роль заступника чи супервізора: у складі документа є хоч один
+    /// аркуш області, і період (якщо відомий) у проміжку області. Проміжок області з періодами проєкту (а отже й документа)
+    /// перетинається за побудовою шару (<c>NarrowedLayersAsync</c>): шару без перетину немає.
+    /// </summary>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="documentSheetCodes">Коди аркушів СКЛАДУ документа (включені, не видалені).</param>
+    /// <param name="period">Період запиту; <c>null</c> — будь-який період області.</param>
+    public bool SeesWithinRoleScope(int projectId, IReadOnlyCollection<string> documentSheetCodes, PeriodKey? period)
+    {
+        ArgumentNullException.ThrowIfNull(documentSheetCodes);
+        return documentSheetCodes.Count > 0
+               && DocumentRoleLayers(projectId).Any(l => (period is null || l.CoversPeriod(period))
+                                                         && (l.SheetCodes is null || documentSheetCodes.Any(l.SheetCodes.Contains)));
+    }
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS (R3): видимість документа для рішення про КОНКРЕТНИЙ аркуш і період (подання, погодження, комірка):
+    /// <see cref="SeesDocument"/> або звужена роль, область якої містить цей аркуш і період (аркуш — зі складу документа).
+    /// </summary>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="ownerUserId">Власник документа.</param>
+    /// <param name="sheetCode">Код аркуша рішення; <c>null</c> — невідомий (закрито).</param>
+    /// <param name="period">Період рішення; <c>null</c> — невідомий (звуження періодами — закрито).</param>
+    public bool SeesDocumentAt(int projectId, int? ownerUserId, string? sheetCode, PeriodKey? period)
+        => SeesDocument(projectId, ownerUserId)
+           || (sheetCode is not null && DocumentRoleLayers(projectId).Any(l => l.AppliesTo(sheetCode, period)));
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS (R3): межа переліку, зведення й пошуку для проєктів, чужі документи яких відкриває лише звужена роль
+    /// заступника чи супервізора: пари «проєкт, код аркуша» (<c>null</c> — будь-який аркуш складу) шарів, що діють у періоді.
+    /// Проєкт без жодного такого шару в періоді — у <c>ProjectIds</c> без пар (чужі документи закриті).
+    /// </summary>
+    /// <param name="projectIds">Проєкти переліку.</param>
+    /// <param name="period">Період; <c>null</c> — будь-який період області.</param>
+    /// <returns><c>null</c> — таких проєктів немає (запит без змін).</returns>
+    public (IReadOnlyCollection<int> ProjectIds, IReadOnlyCollection<(int ProjectId, string? SheetCode)> Sheets)? RoleScopeSheets(
+        IEnumerable<int> projectIds, PeriodKey? period)
+    {
+        ArgumentNullException.ThrowIfNull(projectIds);
+        var projects = projectIds.Where(p => HasDocumentRoleScopeIn(p) && !SeesDocumentsOf(p)).Distinct().Order().ToList();
+        if (projects.Count == 0)
+        {
+            return null;
+        }
+
+        var sheets = new HashSet<(int, string?)>();
+        foreach (var projectId in projects)
+        {
+            foreach (var layer in DocumentRoleLayers(projectId).Where(l => period is null || l.CoversPeriod(period)))
+            {
+                if (layer.SheetCodes is null)
+                {
+                    sheets.Add((projectId, null));
+                }
+                else
+                {
+                    sheets.UnionWith(layer.SheetCodes.Select(c => (projectId, (string?)c)));
+                }
+            }
+        }
+
+        return (projects, [.. sheets]);
+    }
 
     /// <summary>
     /// Колишній зміст <see cref="SeesDocumentsOf"/>: роль дає перегляд документів проєкту (грант ≥ <c>Read</c> на сам
@@ -811,10 +876,4 @@ public sealed record NarrowedAccess(
 
     /// <summary>Календар проєкту місячний: номер періоду дорівнює місяцю колонки.</summary>
     public bool MonthsArePeriods { get; init; }
-
-    /// <summary>
-    /// Шар лише ДОДАЄ область заступника чи супервізора: ні грантів, ні заборон у нього немає, тож власного доступу людини він
-    /// не звужує (AC-2) і «обмеженням ролі» не вважається.
-    /// </summary>
-    public bool OnlyAddsDocumentRole => IsDocumentRole && Grants.Count == 0 && Denies.Count == 0;
 }

@@ -256,6 +256,19 @@ public sealed class ListDocumentsHandler(
             .Where(d => profile.SeesDocument(d.ProjectId, d.OwnerUserId) && PermissionCheck.IsGrantedIn(profile, Permission, d.ProjectId))
             .Select(d => d.Id)
             .ToHashSet();
+
+        // ✎ P-1201-LIMITS (R3): чужий документ звуженої ролі — лише з аркушем області в складі (другий рубіж до `RoleScope`).
+        var scopeCandidates = all.Items
+            .Where(d => !byRoles.Contains(d.Id)
+                        && profile.HasDocumentRoleScopeIn(d.ProjectId)
+                        && PermissionCheck.IsGrantedIn(profile, Permission, d.ProjectId))
+            .Select(d => d.Id)
+            .ToList();
+        if (scopeCandidates.Count > 0)
+        {
+            byRoles.UnionWith(
+                await access.DocumentsWithinRoleScopeAsync(profile, scopeCandidates, periodKey, ct).ConfigureAwait(false));
+        }
         var others = all.Items.Where(d => !byRoles.Contains(d.Id)).Select(d => d.Id).ToList();
         var participated = participant && others.Count > 0
             ? await access.ParticipatedDocumentsAsync(profile, others, ct).ConfigureAwait(false)
@@ -367,7 +380,12 @@ public sealed class ListDocumentsHandler(
         // ✎ P-1129-ACCESS (3a): проєкти режиму власника, де читач бачить лише власні документи, — у той самий запит
         // (предикат «проєкт ∧ CreatedByUserId = читач»), з межами за ВЛАСНИМ документом (не за першим документом проєкту).
         var owned = OwnedProjects(profile, Permission);
-        filter = filter with { ReaderUserId = profile.UserId, OwnedProjectIds = owned.Count > 0 ? [.. owned.Order()] : null };
+        filter = filter with
+        {
+            ReaderUserId = profile.UserId,
+            OwnedProjectIds = owned.Count > 0 ? [.. owned.Order()] : null,
+            RoleScope = RoleScopeOf(profile, visibleProjects, periodKey),
+        };
         (filter, var scopes) = await DocumentSheetVisibility
             .HiddenFilterAsync(samples, access, roleProfile, visibleProjects, owned, projectId, periodKey, filter, ct)
             .ConfigureAwait(false);
@@ -744,6 +762,19 @@ public sealed class ListDocumentsHandler(
     }
 
     /// <summary>
+    /// ✎ P-1201-LIMITS (R3): межа <see cref="DocumentRoleScope"/> для проєктів <see cref="ListedProjects"/>, чужі документи яких
+    /// відкриває лише звужена роль: документ — лише з аркушем області в складі (у періоді, якщо задано); власні — за
+    /// <see cref="OwnedProjects"/>. ⛔ Кожен споживач <see cref="ListedProjects"/> (перелік, зведення, пошук) передає її в запит.
+    /// </summary>
+    /// <param name="profile">Профіль.</param>
+    /// <param name="listed">Проєкти переліку.</param>
+    /// <param name="periodKey">Період; <c>null</c> — будь-який період області.</param>
+    internal static DocumentRoleScope? RoleScopeOf(AccessProfile profile, IEnumerable<int> listed, int? periodKey)
+        => profile.RoleScopeSheets(listed, periodKey is { } key ? new Ecr.Domain.ValueObjects.PeriodKey(key) : null) is { } scope
+            ? new DocumentRoleScope(scope.ProjectIds, scope.Sheets, [.. OwnedProjects(profile, Permission).Order()], profile.UserId)
+            : null;
+
+    /// <summary>
     /// Проєкти, документи яких профіль БАЧИТЬ (<see cref="AccessProfile.SeesDocumentsOf"/>), без
     /// жодного проєктного права — для шляхів, де видимий документ без права дає <c>403</c> із причиною,
     /// а невидимий відсутній (B-08).
@@ -823,8 +854,13 @@ public sealed class GetDocumentHandler(
         // ✎ D-443: без ролі на проєкт документ видно лише з ДІЮЧИМ наданням учасника саме в ньому (і без заборони
         // проєкту) — `RequireInDocumentAsync` робить цю перевірку одним запитом лише для профілю-учасника.
         // ✎ P-1129-ACCESS (3a): у проєкті режиму власника за ролями — власний документ або носій ViewAll (Legacy — як було).
-        if (!profile.SeesDocument(document.ProjectId, document.OwnerUserId)
-            || !PermissionCheck.IsGrantedIn(profile, ListDocumentsHandler.Permission, document.ProjectId))
+        // ✎ P-1201-LIMITS (R3): звужена роль заступника чи супервізора — лише документ з аркушем області в складі і в
+        // періоді картки (без періоду — у будь-якому періоді області); інакше 404.
+        if (!PermissionCheck.IsGrantedIn(profile, ListDocumentsHandler.Permission, document.ProjectId)
+            || (!profile.SeesDocument(document.ProjectId, document.OwnerUserId)
+                && !(profile.HasDocumentRoleScopeIn(document.ProjectId)
+                     && (await access.DocumentsWithinRoleScopeAsync(profile, [document.Id], periodKey, ct).ConfigureAwait(false))
+                        .Contains(document.Id))))
         {
             if (!profile.HasDocumentParticipations
                 || profile.DeniesProject(document.ProjectId)

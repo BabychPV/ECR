@@ -72,6 +72,16 @@ public sealed class SearchStore(EcrDbContext db) : ISearchStore
                            OR EXISTS (SELECT 1 FROM OPENJSON(CASE WHEN ISJSON(d.NameL10n) = 1 THEN d.NameL10n END) n
                                       WHERE n.value COLLATE DATABASE_DEFAULT LIKE {pattern} ESCAPE N'\'))
                     """);
+
+            // ✎ P-1201-LIMITS (R3): та сама межа звуженої ролі, що в переліку й зведенні (`DocumentRoleScopeQuery`).
+            if (scope.RoleScope is { ProjectIds.Count: > 0 } roleScope)
+            {
+                var inScope = DocumentRoleScopeQuery
+                    .Apply(db, db.Documents.AsNoTracking(), roleScope, [.. participated])
+                    .Select(d => d.Id);
+                documents = documents.Where(r => inScope.Contains(r.Id));
+            }
+
             result.AddRange(await FirstAsync(documents, "document", perKind, ct).ConfigureAwait(false));
         }
 

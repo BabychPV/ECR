@@ -78,11 +78,13 @@ public interface IDocumentListSummaryStore
 /// додатково до «повних» проєктів, парою «проєкт ∧ <c>CreatedByUserId</c> = читач»; межі — ті самі пари
 /// <paramref name="HiddenSheets"/>/<paramref name="NarrowedSlices"/> (пораховані за власним документом). <c>null</c> — немає.
 /// </param>
+/// <param name="RoleScope">✎ P-1201-LIMITS (R3): межа звуженої ролі заступника чи супервізора (як у переліку); <c>null</c> — немає.</param>
 public sealed record SummaryRestrictions(
     IReadOnlyCollection<(DocumentSlice Slice, string SheetCode)> HiddenSheets,
     IReadOnlyCollection<DocumentSlice> NarrowedSlices,
     ParticipantSummaryScope? Participants = null,
-    IReadOnlyCollection<int>? OwnedProjects = null);
+    IReadOnlyCollection<int>? OwnedProjects = null,
+    DocumentRoleScope? RoleScope = null);
 
 /// <summary>
 /// D-444 (AN-131): документи учасника в зведенні — та сама множина, що додає перелік (<c>DocumentParticipationFilter</c>).

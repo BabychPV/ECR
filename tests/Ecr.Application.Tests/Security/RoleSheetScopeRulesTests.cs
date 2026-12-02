@@ -81,7 +81,7 @@ public sealed class RoleSheetScopeRulesTests
         Assert.True(EditRules.CanSubmit(deputy, Cell(), hasBlockingErrors: false).IsAllowed);
         Assert.True(EditRules.CanApprove(deputy, Cell(status: DocumentStatus.Submitted)).IsAllowed);
         Assert.True(EditRules.CanReopen(deputy, Cell(status: DocumentStatus.Approved)).IsAllowed);
-        Assert.True(deputy.SeesDocument(Project, Owner));
+        Assert.True(deputy.SeesDocumentAt(Project, Owner, "S03", Nov));
 
         foreach (var outside in new[] { Cell("S04"), Cell(sheet: null), Cell(period: Oct), Cell() with { Period = null } })
         {
@@ -196,13 +196,67 @@ public sealed class RoleSheetScopeRulesTests
 
         Assert.Equal(GrantLevel.None, EditRules.Effective(without, Cell()));
         Assert.True(mine.SeesOnlyOwnDocumentsIn(Project));
-        Assert.False(DocumentSheetVisibility.HasRestrictionsWhereGrantsApply(mine));
-        Assert.True(SheetVisibility.SeesAllSheets(Profile([Layer()], ownerScoped: false, permissions: ["Report.ViewCampaign"])));
+
+        // R3: межі рахуються (шар — обмеження, закрито), але власного документа не ховають нічого.
+        var (snapshot, _, _, _, _) = Build();
+        foreach (var period in new[] { Nov, Oct })
+        {
+            Assert.Empty(DocumentReadScope.For(mine, Project, snapshot, Me).InPeriod(period).HiddenSheetCodes());
+        }
+
         Assert.True(DocumentSheetVisibility.HasRestrictionsWhereGrantsApply(
             Profile([Layer(denies: [$"{ResourceKind.Sheet}:999"])], GrantLevel.Manage)));
         Assert.Equal([Project], mine.ProjectsSeenWithinScope());
         Assert.Contains(Project, ListDocumentsHandler.ListedProjects(mine, "Document.View"));
         Assert.DoesNotContain(Project, ListDocumentsHandler.ReadableProjects(mine, "Document.View"));
+    }
+
+    /// <summary>
+    /// R3 (огляд): чужий документ звужена роль відкриває лише з аркушем області В СКЛАДІ і в її періоді; без складу — ніде.
+    /// Шар ролі заступника чи супервізора — обмеження для швидких шляхів «без меж» у будь-якому розгортанні (і Legacy).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ МУТАЦІЇ («build OK»): <c>SeesDocument</c> з <c>HasDocumentRoleScopeIn</c>; <c>SeesWithinRoleScope</c> без перевірки аркуша /
+    /// періоду / порожнього складу; <c>SeesDocumentAt</c> без аркуша; <c>RoleScopeSheets</c> без періоду; <c>HasRoleRestrictions</c> і
+    /// <c>SeesAllSheets</c> знову пропускають шар без грантів і заборон.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public void Чужий_документ_лише_з_аркушем_області_в_складі_і_закрито_для_швидких_шляхів()
+    {
+        var deputy = Profile([Layer()]);
+
+        Assert.False(deputy.SeesDocument(Project, Owner));
+        Assert.True(deputy.SeesWithinRoleScope(Project, ["S04", "S03"], Nov));
+        Assert.True(deputy.SeesWithinRoleScope(Project, ["S03"], null));
+        Assert.False(deputy.SeesWithinRoleScope(Project, ["S04"], Nov));
+        Assert.False(deputy.SeesWithinRoleScope(Project, ["S03"], Oct));
+        Assert.False(deputy.SeesWithinRoleScope(Project, [], Nov));
+        var allSheets = Profile([Layer() with { SheetCodes = null }]);
+        Assert.True(allSheets.SeesWithinRoleScope(Project, ["S99"], Nov));
+        Assert.False(allSheets.SeesWithinRoleScope(Project, [], Nov));
+        Assert.False(Profile([Layer()], ownerScoped: false).SeesWithinRoleScope(Project, ["S03"], Nov));
+
+        Assert.True(deputy.SeesDocumentAt(Project, Owner, "S03", Nov));
+        Assert.False(deputy.SeesDocumentAt(Project, Owner, "S04", Nov));
+        Assert.False(deputy.SeesDocumentAt(Project, Owner, "S03", Oct));
+        Assert.False(deputy.SeesDocumentAt(Project, Owner, null, Nov));
+
+        Assert.Equal([(Project, (string?)"S03")], deputy.RoleScopeSheets([Project], Nov)!.Value.Sheets);
+        var outOfPeriod = deputy.RoleScopeSheets([Project], Oct)!.Value;
+        Assert.Equal([Project], outOfPeriod.ProjectIds);
+        Assert.Empty(outOfPeriod.Sheets);
+        Assert.Null(Profile([Layer()], ownerScoped: false).RoleScopeSheets([Project], Nov));
+
+        // Шар ролі без грантів і заборон — і в Legacy, і в режимі власника — обмеження (закрито для будь-якого розгортання).
+        foreach (var ownerScoped in new[] { false, true })
+        {
+            var profile = Profile([Layer()], GrantLevel.Manage, ownerScoped, permissions: ["Document.View", "Report.ViewCampaign"]);
+            Assert.True(DocumentSheetVisibility.HasRestrictionsWhereGrantsApply(profile));
+            Assert.True(DocumentSheetVisibility.HasRestrictions(profile));
+            Assert.False(SheetVisibility.SeesAllSheets(profile));
+        }
     }
 
     /// <summary>Річний документ: місячна колонка — лише місяця області; календар не місячний — місяці не розділяються.</summary>

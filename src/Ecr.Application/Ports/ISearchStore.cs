@@ -18,6 +18,7 @@ namespace Ecr.Application.Ports;
 /// до <paramref name="DocumentProjects"/> (та сама множина, що в переліку); <c>null</c> — немає (Legacy).
 /// </param>
 /// <param name="OwnerUserId">Читач — власник документів <paramref name="OwnedProjects"/>.</param>
+/// <param name="RoleScope">✎ P-1201-LIMITS (R3): межа звуженої ролі заступника чи супервізора (як у переліку); <c>null</c> — немає.</param>
 public sealed record SearchScope(
     IReadOnlyCollection<int>? DocumentProjects,
     bool Templates,
@@ -26,7 +27,8 @@ public sealed record SearchScope(
     IReadOnlyCollection<long>? ParticipatedDocuments = null,
     IReadOnlyCollection<int>? ParticipationDeniedProjects = null,
     IReadOnlyCollection<int>? OwnedProjects = null,
-    int OwnerUserId = 0);
+    int OwnerUserId = 0,
+    DocumentRoleScope? RoleScope = null);
 
 /// <summary>Сирий збіг пошуку до локалізації назви.</summary>
 /// <param name="Kind">Тип сутності: <c>document</c>, <c>template</c>, <c>registry</c>.</param>

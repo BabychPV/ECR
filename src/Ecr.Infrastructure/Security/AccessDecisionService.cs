@@ -892,7 +892,20 @@ public sealed class AccessDecisionService(
         var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
 
         var byRoles = ReadDecision(profile, projectId, ownerUserId, participates: false);
-        if (byRoles.IsAllowed || !profile.HasDocumentParticipations || profile.DeniesProject(projectId))
+        if (byRoles.IsAllowed)
+        {
+            return byRoles;
+        }
+
+        // ✎ P-1201-LIMITS (R3): звужена роль заступника чи супервізора — лише документ з аркушем області в складі.
+        if (profile.HasDocumentRoleScopeIn(projectId)
+            && (await DocumentsWithinRoleScopeAsync(profile, [documentId], periodKey: null, ct).ConfigureAwait(false))
+                .Contains(documentId))
+        {
+            return EditDecision.Allow();
+        }
+
+        if (!profile.HasDocumentParticipations || profile.DeniesProject(projectId))
         {
             return byRoles;
         }
@@ -902,6 +915,42 @@ public sealed class AccessDecisionService(
         return await ParticipatesAsync(profile, documentId, ct).ConfigureAwait(false)
             ? EditDecision.Allow()
             : byRoles;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<long>> DocumentsWithinRoleScopeAsync(
+        AccessProfile profile, IReadOnlyCollection<long> documentIds, int? periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var projects = profile.Scoped.Keys.Where(profile.HasDocumentRoleScopeIn).ToArray();
+        if (documentIds.Count == 0 || projects.Length == 0)
+        {
+            return new HashSet<long>();
+        }
+
+        var ids = documentIds.Distinct().ToArray();
+        var rows = await db.Documents
+            .AsNoTracking()
+            .Where(d => ids.Contains(d.Id) && projects.Contains(d.ProjectId))
+            .Select(d => new
+            {
+                d.Id,
+                d.ProjectId,
+                Codes = db.DocumentSheets
+                    .Where(s => s.DocumentId == d.Id && s.IsIncluded)
+                    .Join(db.SheetDefs.Where(sd => !sd.IsDeleted), s => s.SheetDefId, sd => sd.Id, (s, sd) => sd.Code)
+                    .ToList(),
+            })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        PeriodKey? period = periodKey is { } key ? new PeriodKey(key) : null;
+        return rows
+            .Where(r => profile.SeesWithinRoleScope(r.ProjectId, r.Codes, period))
+            .Select(r => r.Id)
+            .ToHashSet();
     }
 
     /// <inheritdoc />
@@ -1387,7 +1436,12 @@ public sealed class AccessDecisionService(
     private static EditDecision? DenyIfInvisible(AccessProfile profile, CellAccessContext context)
     {
         var read = ReadDecision(profile, context.ProjectId, context.DocumentOwnerUserId, context.ParticipatesInDocument);
-        return read.IsAllowed ? null : read;
+
+        // ✎ P-1201-LIMITS (R3): звужена роль відкриває документ для рішення лише про аркуш і період своєї області.
+        return read.IsAllowed
+               || profile.SeesDocumentAt(context.ProjectId, context.DocumentOwnerUserId, context.SheetCode, context.Period)
+            ? null
+            : read;
     }
 
     /// <inheritdoc />

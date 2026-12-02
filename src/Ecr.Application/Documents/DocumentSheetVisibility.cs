@@ -79,7 +79,9 @@ public static class DocumentSheetVisibility
         // обмежує — додатковий грант чи звуження нижче проєкту нічого не ховає, тож «обмеження ролі» для нього немає.
         => !profile.AdministersAll
            && (AnyBelowProject(profile.Denies) || AnyBelowProject(profile.Grants.Keys)
-               || profile.Scoped.Values.Any(s => s.Narrowed.Any(l => !l.OnlyAddsDocumentRole)
+               // ✎ P-1201-LIMITS (R3): КОЖЕН звужений шар — обмеження, і шар ролі заступника чи супервізора теж (закрито для
+               // будь-якого розгортання): швидкий шлях «без меж» (експорт, кроки розрахунку, аркуш) його не пропускає.
+               || profile.Scoped.Values.Any(s => s.Narrowed.Count > 0
                                                 || AnyBelowProject(s.Denies) || AnyBelowProject(s.Grants.Keys)));
 
     /// <summary>

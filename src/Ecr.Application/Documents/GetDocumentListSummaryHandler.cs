@@ -99,9 +99,11 @@ public sealed class GetDocumentListSummaryHandler(
         AccessProfile profile, int? projectId, IReadOnlyCollection<int> visibleProjects, int? periodKey,
         CancellationToken ct)
     {
+        // ✎ P-1201-LIMITS (R3): межа звуженої ролі — та сама, що в переліку (`ListDocumentsHandler.RoleScopeOf`).
+        var roleScope = ListDocumentsHandler.RoleScopeOf(profile, visibleProjects, periodKey);
         if (!DocumentSheetVisibility.HasRestrictions(profile))
         {
-            return null;
+            return roleScope is null ? null : new SummaryRestrictions([], [], RoleScope: roleScope);
         }
 
         // ⛔ D-444: межі ПРОЄКТУ — лише за ролями (як `ListDocumentsHandler.HiddenFilterAsync`): зразок проєкту може
@@ -128,7 +130,8 @@ public sealed class GetDocumentListSummaryHandler(
 
         return new SummaryRestrictions(
             hidden, narrowed, await ParticipantsAsync(access, profile, periodKey ?? 0, ct).ConfigureAwait(false),
-            ownedInScope.Count > 0 ? ownedInScope : null);
+            ownedInScope.Count > 0 ? ownedInScope : null,
+            roleScope);
     }
 
     /// <summary>

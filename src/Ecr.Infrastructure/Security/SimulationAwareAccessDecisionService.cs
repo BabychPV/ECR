@@ -135,6 +135,11 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.ParticipatedDocumentsAsync(profile, documentIds, ct);
 
     /// <inheritdoc />
+    public Task<IReadOnlySet<long>> DocumentsWithinRoleScopeAsync(
+        AccessProfile profile, IReadOnlyCollection<long> documentIds, int? periodKey, CancellationToken ct)
+        => inner.DocumentsWithinRoleScopeAsync(profile, documentIds, periodKey, ct);
+
+    /// <inheritdoc />
     public Task<bool> ParticipatesInProjectAsync(AccessProfile profile, int projectId, CancellationToken ct)
         => inner.ParticipatesInProjectAsync(profile, projectId, ct);
 

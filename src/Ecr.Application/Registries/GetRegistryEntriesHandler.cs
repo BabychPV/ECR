@@ -395,7 +395,12 @@ public sealed class GetRegistryEntriesHandler(
                           || (profile.IsOwnerScoped(document.ProjectId)
                               && profile.HasDocumentParticipations
                               && !profile.DeniesProject(document.ProjectId)
-                              && await access.ParticipatesAsync(profile, documentId, ct).ConfigureAwait(false)));
+                              && await access.ParticipatesAsync(profile, documentId, ct).ConfigureAwait(false))
+
+                          // ✎ P-1201-LIMITS (R3): звужена роль — лише документ з аркушем області в складі.
+                          || (profile.HasDocumentRoleScopeIn(document.ProjectId)
+                              && (await access.DocumentsWithinRoleScopeAsync(profile, [documentId], null, ct).ConfigureAwait(false))
+                                  .Contains(documentId)));
         var project = visible && periods is not null
             ? await periods.FindProjectAsync(document!.ProjectId, ct).ConfigureAwait(false)
             : null;
