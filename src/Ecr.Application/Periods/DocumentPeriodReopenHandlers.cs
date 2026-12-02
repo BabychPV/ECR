@@ -63,7 +63,7 @@ public sealed class GetDocumentPeriodReopenHandler(
         var profile = await OpenDocumentPeriodReopenHandler.ProfileAsync(access, currentUser, ct).ConfigureAwait(false);
 
         // ✎ b30: роль, звужена місяцями, винятку чужого місяця (хто, коли, причина) не бачить — 404, як картка.
-        await DocumentVisibility.RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, permission: null, ct).ConfigureAwait(false);
+        await DocumentVisibility.RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false);
 
         var now = clock.UtcNow;
         var facts = await store.GetFactsAsync(documentId, periodKey, now, ct).ConfigureAwait(false)

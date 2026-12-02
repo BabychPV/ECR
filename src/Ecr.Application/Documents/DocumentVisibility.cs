@@ -57,14 +57,30 @@ public static class DocumentVisibility
     /// <param name="profile">Профіль користувача.</param>
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Період даних запиту.</param>
-    /// <param name="permission">Проєктне право дії; <c>null</c> — лише видимість.</param>
+    /// <param name="permission">Проєктне право дії.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="NotFoundException"><c>ECR-DOC-0404</c> — документа немає або він невидимий у періоді.</exception>
     /// <remarks>
     /// ⚠ Профіль без звуженої ролі заступника чи супервізора (повні ролі, власник, надання) — рівно те саме, що без періоду:
     /// ні нового звернення, ні іншої відповіді.
     /// </remarks>
-    public static async Task RequireVisibleInPeriodAsync(
+    public static Task RequireVisibleInPeriodAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, string permission,
+        CancellationToken ct)
+        => VisibleInPeriodAsync(access, profile, documentId, periodKey, permission, ct);
+
+    /// <summary>✎ b30: те саме без проєктного права — лише видимість документа в періоді.</summary>
+    /// <param name="access">Служба рішень доступу.</param>
+    /// <param name="profile">Профіль користувача.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період даних запиту.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <exception cref="NotFoundException"><c>ECR-DOC-0404</c> — документа немає або він невидимий у періоді.</exception>
+    public static Task RequireVisibleInPeriodAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, CancellationToken ct)
+        => VisibleInPeriodAsync(access, profile, documentId, periodKey, permission: null, ct);
+
+    private static async Task VisibleInPeriodAsync(
         IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, string? permission,
         CancellationToken ct)
     {
