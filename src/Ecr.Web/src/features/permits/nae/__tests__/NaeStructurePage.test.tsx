@@ -380,6 +380,8 @@ describe('NodeAttributesForm: відмова ділового ключа', () =>
           new EcrApiError({
             status: 409,
             title: 'taken',
+            errorCode: 'ECR-REG-4094',
+            correlationId: 'c-1',
             extensions2: { messageKey: 'err.ECR-REG-4094.naeCodeTaken', naeCode: '0036_pod', regionCode: 'ATYRAU', areaCode: 'OFFSHORE', entryId: '501', entryCode: 'T-77' },
           } as never),
         );
@@ -434,6 +436,8 @@ describe('NodeAttributesForm: відмова ділового ключа', () =>
           new EcrApiError({
             status: 409,
             title: 'taken',
+            errorCode: 'ECR-REG-4094',
+            correlationId: 'c-1',
             extensions2: { messageKey: 'err.ECR-REG-4094.naeCodeTaken', naeCode: '0036_pod', regionCode: 'MANGISTAU', areaCode: 'ONSHORE', entryId: '601', entryCode: 'T-88' },
           } as never),
         );
