@@ -138,6 +138,37 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// b30 AC-1: формула версії-ЧЕРНЕТКИ, що діє за незакритим періодом документа, входить у граф; її правка (TouchDraft →
+    /// UpdatedAt) мусить міняти ревізію, інакше кеш віддає граф зі старою формулою.
+    /// </summary>
+    /// <remarks>Мутація: прибрати складник <c>dv</c> зі структури ревізії - тест червоний.</remarks>
+    [Fact]
+    public async Task Правка_чернетки_за_відкритим_періодом_змінює_ревізію_і_перебудовує_граф()
+    {
+        await NewRegistryAsync();
+        var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
+        await SourceAsync(source);
+        var late = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
+        await AddFormulaAsync(late, "1", extract: false, publish: false);
+
+        var memory = new MemoryCache(new MemoryCacheOptions());
+        var first = await NewProvider(memory).GetAsync(CancellationToken.None);
+        Assert.DoesNotContain(first.ConsumersOf(source.TemplateId), d => d.ConsumerTemplateId == late.TemplateId);
+
+        await using (var db = sql.CreateContext())
+        {
+            await db.FormulaDefs.Where(f => f.TableDefId == late.TableDefId).ExecuteUpdateAsync(
+                x => x.SetProperty(f => f.Expression, $"DOCVALUE('{Source}', 'FG_Internal', 'X')"));
+            await db.TemplateVersions.Where(v => v.Id == late.TemplateVersionId)
+                .ExecuteUpdateAsync(x => x.SetProperty(v => v.UpdatedAt, DateTime.UtcNow.AddMinutes(1)));
+        }
+
+        var second = await NewProvider(memory).GetAsync(CancellationToken.None);
+        Assert.NotEqual(first.Revision, second.Revision);
+        Assert.Contains(second.ConsumersOf(source.TemplateId), d => d.ConsumerTemplateId == late.TemplateId);
+    }
+
+    /// <summary>
     /// MS x B179: методологія (скрипт чи формули), що читає РЕЗУЛЬТАТИ іншої методології й пише в ІНШИЙ шаблон, - споживач
     /// довідника, який читає джерело результатів; ланцюг транзитивний, а без ребра читання шаблон у графі не з'являється.
     /// </summary>
