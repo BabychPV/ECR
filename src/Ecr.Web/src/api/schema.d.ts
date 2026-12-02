@@ -45094,6 +45094,11 @@ export interface components {
             /** @description Рівень порушення. */
             severity: string;
         };
+        /**
+         * @description Вид правила довідника (`ФВ-8.12`, директива №06 `H-10`).
+         * @enum {unknown}
+         */
+        RegistryRuleKind: "RequiredWhen" | "UniqueWithin" | "Expression" | "CrossRegistry";
         /** @description Правило, яке зберігає конструктор. */
         RegistryRuleSaveDto: {
             /** @description Код правила; у наявного не змінюється. */
@@ -49648,6 +49653,7 @@ export interface components {
             keys: components["schemas"]["TemplatePackageRegistryKeyDto"][];
             levels: components["schemas"]["TemplatePackageRegistryLevelDto"][];
             nameL10n: components["schemas"]["LocalizedText"];
+            rules?: null | components["schemas"]["TemplatePackageRegistryRuleDto"][];
             sourceKind: components["schemas"]["RegistrySourceKind"];
         };
         /** @description Запис довідника. */
@@ -49697,6 +49703,16 @@ export interface components {
             nameL10n: components["schemas"]["LocalizedText"];
             /** Format: int32 */
             ordinal: number;
+        };
+        /** @description Правило довідника. */
+        TemplatePackageRegistryRuleDto: {
+            code: string;
+            expression: string;
+            isActive: boolean;
+            messageL10n: components["schemas"]["LocalizedText"];
+            parametersJson: null | string;
+            ruleKind: components["schemas"]["RegistryRuleKind"];
+            severity: components["schemas"]["ValidationSeverity"];
         };
         /** @description Значення поля запису. */
         TemplatePackageRegistryValueDto: {

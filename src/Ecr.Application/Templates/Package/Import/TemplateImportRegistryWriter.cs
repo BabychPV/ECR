@@ -64,9 +64,14 @@ public sealed class TemplateImportRegistryWriter(
         }
 
         // 2. Ієрархія й опис: нові — повністю, наявні — наявне незмінним + відсутнє.
-        foreach (var registry in create.Concat(extend))
+        foreach (var registry in create)
         {
-            await DefineAsync(registry, catalogue, ct).ConfigureAwait(false);
+            await DefineAsync(registry, catalogue, created: true, ct).ConfigureAwait(false);
+        }
+
+        foreach (var registry in extend)
+        {
+            await DefineAsync(registry, catalogue, created: false, ct).ConfigureAwait(false);
         }
 
         // 3. Записи: спершу без посилань на інші записи (батьки раніше за дітей), потім значення-посилання.
@@ -130,7 +135,8 @@ public sealed class TemplateImportRegistryWriter(
         }
     }
 
-    private async Task DefineAsync(TemplatePackageRegistryDto registry, UnitCatalogSnapshot catalogue, CancellationToken ct)
+    private async Task DefineAsync(
+        TemplatePackageRegistryDto registry, UnitCatalogSnapshot catalogue, bool created, CancellationToken ct)
     {
         var current = await definitions.HandleAsync(registry.Code, ct).ConfigureAwait(false);
         var entity = await registries.FindDefinitionAsync(registry.Code, ct).ConfigureAwait(false)
@@ -158,7 +164,8 @@ public sealed class TemplateImportRegistryWriter(
         var newFields = registry.Fields.Where(f => !existingFields.ContainsKey(f.Code)).ToList();
         var existingKeys = (current.Keys ?? []).Select(k => k.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var newKeys = registry.Keys.Where(k => !existingKeys.Contains(k.Code)).ToList();
-        if (newFields.Count == 0 && newKeys.Count == 0)
+        var newRules = created ? registry.Rules ?? [] : [];
+        if (newFields.Count == 0 && newKeys.Count == 0 && newRules.Count == 0)
         {
             return;
         }
@@ -192,14 +199,19 @@ public sealed class TemplateImportRegistryWriter(
             .Select(k => new RegistryKeySaveDto(k.Id, k.Code, k.NameL10n, k.FieldCodes, k.IsPrimary, k.IgnoreCase, k.IsActive))
             .Concat(newKeys.Select(k => new RegistryKeySaveDto(null, k.Code, k.NameL10n, k.Fields, k.IsPrimary, k.IgnoreCase, k.IsActive)))
             .ToList();
+        // ⛔ Наявні правила — незмінними; нові — лише для довідника, який імпорт САМ створив (наявному правила не додаються).
         var rules = current.Rules
             .Select(r => new RegistryRuleSaveDto(r.Id, r.Code, r.RuleKind, r.Expression, r.Severity, r.MessageL10n, r.ParametersJson, r.IsActive))
+            .Concat(newRules.Select(r => new RegistryRuleSaveDto(
+                null, r.Code, r.RuleKind.ToString(), r.Expression, r.Severity.ToString(), r.MessageL10n, r.ParametersJson, r.IsActive)))
             .ToList();
 
         await saveDefinition.HandleAsync(
                 registry.Code,
                 new SaveRegistryDefinitionDto(fields, rules, Reason, keys, CodeMode: null),
-                ct)
+                ct,
+                // Той самий захист від гонки, що й у ручному збереженні: версія щойно прочитаного опису.
+                ifMatch: "\"" + current.DefinitionVersion.ToString(CultureInfo.InvariantCulture) + "\"")
             .ConfigureAwait(false);
     }
 

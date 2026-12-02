@@ -617,7 +617,13 @@ public static class TemplatePackageMapper
                 levels,
                 keys,
                 entries,
-                registry.EntriesOmitted ? PermitDataOmitted : null);
+                registry.EntriesOmitted ? PermitDataOmitted : null,
+                registry.Rules is null
+                    ? null
+                    : [.. registry.Rules
+                        .OrderBy(r => r.Code, StringComparer.Ordinal)
+                        .Select(r => new TemplatePackageRegistryRuleDto(
+                            r.Code, r.RuleKind, r.Expression, r.Severity, r.MessageL10n, r.ParametersJson, r.IsActive))]);
         }
 
         private TemplatePackageRegistryEntryDto EntryDto(

@@ -338,6 +338,10 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(k => k.RegistryKeyDefId);
         var keysByRegistry = keys.ToLookup(k => k.RegistryDefId);
+        var rules = (await db.RegistryRuleDefs.AsNoTracking()
+                .Where(r => ids.Contains(r.RegistryDefId))
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(r => r.RegistryDefId);
 
         var withEntries = ids.Where(id => !permitOwned.Contains(id)).ToList();
         var entries = (await db.RegistryEntries.AsNoTracking()
@@ -362,7 +366,8 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
             [.. keysByRegistry[r.Id].SelectMany(k => keyFields[k.Id])],
             [.. entries[r.Id]],
             [.. values[r.Id]],
-            permitOwned.Contains(r.Id)))];
+            permitOwned.Contains(r.Id),
+            [.. rules[r.Id]]))];
     }
 
     /// <summary>

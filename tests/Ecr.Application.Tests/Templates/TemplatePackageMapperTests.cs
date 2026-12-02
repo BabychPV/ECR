@@ -108,6 +108,8 @@ public sealed class TemplatePackageMapperTests
         Assert.Equal("L1", statuses.Levels.Single().Code);
         Assert.Equal("COLOR", string.Join(",", statuses.Keys.Single().Fields));
         Assert.Equal("STATUSES", statuses.Fields.Single(f => f.Code == "PARENTREF").RefRegistry);
+        var rule = Assert.Single(statuses.Rules!);
+        Assert.Equal(("R1", RegistryRuleKind.Expression, "1 = 1"), (rule.Code, rule.RuleKind, rule.Expression));
         Assert.Equal("t", statuses.Fields.Single(f => f.Code == "RATE").Unit);
 
         Assert.Equal("ACT,IDLE", string.Join(",", statuses.Entries.Select(e => e.Code)));
@@ -327,9 +329,12 @@ public sealed class TemplatePackageMapperTests
         var rateValue = new RegistryValue(idle.Id, rate.Id);
         rateValue.Set(CellDataType.Decimal, 2.50m, UnitTonne);
 
+        var rule = new RegistryRuleDef(StatusRegistry, EcrCode.Create("R1"), RegistryRuleKind.Expression, "1 = 1", ValidationSeverity.Warning, Text("rule"));
+        SetId(rule, 9_300_401);
+
         return new TemplatePackageRegistrySource(
             registry, [color, parentRef, rate], [level], [key], [keyField], [act, idle],
-            [colorValue, refValue, rateValue], EntriesOmitted: false);
+            [colorValue, refValue, rateValue], EntriesOmitted: false, [rule]);
     }
 
     private static TemplatePackageRegistrySource PermitHeaderSource()

@@ -306,6 +306,7 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
                 select c.LookupRegistryDefId)
             .SingleAsync().ConfigureAwait(true);
         Assert.Equal(registry.Id, lookup);
+        Assert.Equal(["R1"], await db.RegistryRuleDefs.Where(r => r.RegistryDefId == registry.Id).Select(r => r.Code).ToListAsync().ConfigureAwait(true));
         Assert.Equal(before.Registries + 1, (await CountsAsync().ConfigureAwait(true)).Registries);
     }
 
@@ -672,8 +673,19 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         db.RegistryDefs.Add(registry);
         await db.SaveChangesAsync().ConfigureAwait(false);
 
+        // Опис, який пройшов би й ручне збереження: ключове поле зі значенням у записі, одне правило.
+        var note = new RegistryFieldDef(registry.Id, EcrCode.Create("NOTE"), Name("Note"), CellDataType.String, 1);
+        note.MarkKey(true);
+        db.RegistryFieldDefs.Add(note);
+        db.RegistryRuleDefs.Add(new RegistryRuleDef(
+            registry.Id, EcrCode.Create("R1"), RegistryRuleKind.Expression, "1 = 1", ValidationSeverity.Warning, Name("Always")));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
         var entry = new RegistryEntry(registry.Id, EcrCode.Create("ACT"), Name("Active"), createdByUserId: 1, Now);
         db.RegistryEntries.Add(entry);
+        var noteValue = new RegistryValue(entry, note.Id);
+        noteValue.Set(CellDataType.String, "active", null);
+        db.RegistryValues.Add(noteValue);
 
         var template = new Template(EcrCode.Create($"TPI{tag}"), Name($"Import {tag}"), createdByUserId: 1, Now);
         db.Templates.Add(template);

@@ -185,6 +185,14 @@ public static class TemplatePackageFieldMap
                 ["TableDefId"] = Parent,
             }),
 
+        [typeof(RegistryRuleDef)] = Make(
+            ["Code", "RuleKind", "Expression", "Severity", "MessageL10n", "ParametersJson", "IsActive"],
+            new()
+            {
+                ["Id"] = DbId,
+                ["RegistryDefId"] = Parent,
+            }),
+
         [typeof(SheetGroupRule)] = Make(
             ["SheetGroup", "RuleKind", "TargetGroup"],
             new()

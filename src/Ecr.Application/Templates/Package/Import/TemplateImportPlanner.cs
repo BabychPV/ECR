@@ -388,6 +388,7 @@ public static class TemplateImportPlanner
             var all = package.Fields.Select(x => "field:" + x.Code)
                 .Concat(package.Levels.Select(x => "level:" + x.Code))
                 .Concat(package.Keys.Select(x => "key:" + x.Code))
+                .Concat((package.Rules ?? []).Select(x => "rule:" + x.Code))
                 .Concat(package.Entries.Select(x => "entry:" + x.Code))
                 .ToList();
             return new TemplateImportDependencyDto(
@@ -439,6 +440,16 @@ public static class TemplateImportPlanner
 
         var existingLevels = existing.Levels.Select(x => x.Code).ToHashSet(StringComparer.Ordinal);
         additions.AddRange(package.Levels.Where(x => !existingLevels.Contains(x.Code)).Select(x => "level:" + x.Code));
+        // ⛔ Правила НАЯВНОГО довідника не додаються й не змінюються ніколи (вони змінили б перевірку наявних даних): відсутнє
+        // чи інше правило — лише розбіжність наявного.
+        if (package.Rules is not null)
+        {
+            var existingRules = (existing.Rules ?? []).ToDictionary(x => x.Code, StringComparer.Ordinal);
+            differences.AddRange(package.Rules
+                .Where(r => !existingRules.TryGetValue(r.Code, out var other) || !SameJson(r, other))
+                .Select(r => "rule:" + r.Code));
+        }
+
         var existingKeys = existing.Keys.Select(x => x.Code).ToHashSet(StringComparer.Ordinal);
         additions.AddRange(package.Keys.Where(x => !existingKeys.Contains(x.Code)).Select(x => "key:" + x.Code));
 

@@ -25581,6 +25581,15 @@
         ],
         "type": "object"
       },
+      "RegistryRuleKind": {
+        "description": "Вид правила довідника (`ФВ-8.12`, директива №06 `H-10`).",
+        "enum": [
+          "RequiredWhen",
+          "UniqueWithin",
+          "Expression",
+          "CrossRegistry"
+        ]
+      },
       "RegistryRuleSaveDto": {
         "description": "Правило, яке зберігає конструктор.",
         "properties": {
@@ -36094,6 +36103,15 @@
           "nameL10n": {
             "$ref": "#/components/schemas/LocalizedText"
           },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageRegistryRuleDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "sourceKind": {
             "$ref": "#/components/schemas/RegistrySourceKind"
           }
@@ -36303,6 +36321,46 @@
           "nameL10n",
           "isOptional",
           "allowsSelfNesting"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageRegistryRuleDto": {
+        "additionalProperties": false,
+        "description": "Правило довідника.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expression": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "messageL10n": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "parametersJson": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ruleKind": {
+            "$ref": "#/components/schemas/RegistryRuleKind"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/ValidationSeverity"
+          }
+        },
+        "required": [
+          "code",
+          "ruleKind",
+          "expression",
+          "severity",
+          "messageL10n",
+          "parametersJson",
+          "isActive"
         ],
         "type": "object"
       },

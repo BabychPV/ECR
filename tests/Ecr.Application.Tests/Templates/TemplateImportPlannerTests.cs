@@ -332,6 +332,31 @@ public sealed class TemplateImportPlannerTests
         Assert.Contains("entryValueUnitUnsupported", plan.Reason, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ⛔ Правила наявного довідника не додаються й не змінюються: інше чи відсутнє — лише розбіжність наявного; новий довідник
+    /// бере всі правила (у доповненнях).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Правила_наявного_довідника_лише_розбіжність_нового_у_доповненнях()
+    {
+        var package = Package();
+        var statuses = package.Dependencies.Registries.Single(r => r.Code == "STATUSES");
+        var state = SameState(package) with
+        {
+            Registries = [.. SameState(package).Registries.Where(r => r.Code != "STATUSES"), statuses with { Rules = [] }],
+        };
+
+        var existing = TemplateImportPlanner.Plan(package, state, AcceptAll, Engine).Registries.Single(r => r.Code == "STATUSES");
+        var created = TemplateImportPlanner.Plan(package, EmptyState() with { UnitCodes = ["t"], MethodologyCodes = ["M1", "M2"] }, AcceptAll, Engine)
+            .Registries.Single(r => r.Code == "STATUSES");
+
+        Assert.Equal("differs", existing.Status);
+        Assert.Contains("rule:R1", existing.ExistingDifferences);
+        Assert.Null(existing.Additions);
+        Assert.Contains("rule:R1", created.Additions!.Items);
+    }
+
     private static TemplatePackageDto WithEntry(
         TemplatePackageDto package, string code, Func<TemplatePackageRegistryEntryDto, TemplatePackageRegistryEntryDto> change)
         => package with

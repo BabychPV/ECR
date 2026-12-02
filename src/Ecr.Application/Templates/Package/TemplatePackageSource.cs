@@ -58,6 +58,7 @@ public readonly record struct TemplatePackageEntryKey(string Registry, string En
 /// <param name="KeyFields">Поля ключів.</param>
 /// <param name="Entries">Невидалені записи; порожньо, коли <paramref name="EntriesOmitted"/>.</param>
 /// <param name="Values">Значення полів <paramref name="Entries"/>.</param>
+/// <param name="Rules">Правила довідника; <c>null</c> — не читались.</param>
 /// <param name="EntriesOmitted">
 /// Записи не вивантажуються: реєстр належить типу дозволу чи групі — його записи це самі дозволи (рішення 12 людини).
 /// </param>
@@ -69,7 +70,8 @@ public sealed record TemplatePackageRegistrySource(
     IReadOnlyList<RegistryKeyField> KeyFields,
     IReadOnlyList<RegistryEntry> Entries,
     IReadOnlyList<RegistryValue> Values,
-    bool EntriesOmitted);
+    bool EntriesOmitted,
+    IReadOnlyList<RegistryRuleDef>? Rules = null);
 
 /// <summary>Тип дозволу з таблицями й надбудовами полів.</summary>
 /// <param name="Definition">Тип дозволу.</param>

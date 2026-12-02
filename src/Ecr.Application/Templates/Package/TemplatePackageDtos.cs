@@ -309,7 +309,21 @@ public sealed record TemplatePackageRegistryDto(
     IReadOnlyList<TemplatePackageRegistryLevelDto> Levels,
     IReadOnlyList<TemplatePackageRegistryKeyDto> Keys,
     IReadOnlyList<TemplatePackageRegistryEntryDto> Entries,
-    string? EntriesOmitted);
+    string? EntriesOmitted,
+    IReadOnlyList<TemplatePackageRegistryRuleDto>? Rules = null);
+
+// Rules: правила довідника (RegistryRuleDef) за кодами; null — пакет до появи поля (читається як і раніше).
+
+/// <summary>Правило довідника.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TemplatePackageRegistryRuleDto(
+    string Code,
+    RegistryRuleKind RuleKind,
+    string Expression,
+    ValidationSeverity Severity,
+    LocalizedText MessageL10n,
+    string? ParametersJson,
+    bool IsActive);
 
 // RefRegistry: Код довідника посилання.
 // Level: Код рівня.
