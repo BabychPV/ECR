@@ -113,11 +113,11 @@ public sealed class CollectionRunnerSqlRobustnessTests(SqlServerFixture sql)
         Assert.Equal("Failed", outcome.Run.Status);
         Assert.NotNull(outcome.Run.FinishedAt);
         var reason = CollectionRunnerMessageEnvelopeTests.Decode(outcome.Run.ErrorMessage);
-        Assert.Equal("jobs.collectionRunFailed", reason.Key);
-        Assert.Contains("InvalidOperationException", reason.Params!["error"], StringComparison.Ordinal);
+        Assert.Equal("jobs.collectionRunFailedInternal", reason.Key);
+        Assert.Equal("InvalidOperationException", reason.Params!["type"]);
         // ⛔ SEC (TIER2): текст довільного винятку в причину не йде — лише тип і код.
-        Assert.DoesNotContain("прогрес недоступний", reason.Params["error"], StringComparison.Ordinal);
-        Assert.Contains("ECR-SYS-0500", reason.Params["error"], StringComparison.Ordinal);
+        Assert.DoesNotContain("прогрес недоступний", outcome.Run.ErrorMessage!, StringComparison.Ordinal);
+        Assert.Equal("ECR-SYS-0500", reason.Params["code"]);
 
         // Покрито рівно перший інтервал — запитаний діапазон; прогалина до нього
         // не прочитана й не покрита (піде в наздоганяння наступного прогону).

@@ -129,8 +129,20 @@ function render(key: string, rawParams: Record<string, string>): string | null {
       return t('jobs.collectionRuleFailed', params);
     case 'jobs.collectionRunFailed':
       return t('jobs.collectionRunFailed', params);
+    case 'jobs.collectionRunFailedInternal':
+      return t('jobs.collectionRunFailedInternal', params);
+    case 'jobs.collectionRuleFailedKeyed':
+      return t('jobs.collectionRuleFailedKeyed', params);
+    case 'jobs.collectionSourceHttp':
+      return t('jobs.collectionSourceHttp', params);
+    case 'jobs.collectionSourceDatabase':
+      return t('jobs.collectionSourceDatabase', params);
+    case 'jobs.collectionSourceUnexpected':
+      return t('jobs.collectionSourceUnexpected', params);
     case 'jobs.collectionCloseFailed':
       return t('jobs.collectionCloseFailed', params);
+    case 'jobs.collectionCloseFailedInternal':
+      return t('jobs.collectionCloseFailedInternal', params);
     case 'jobs.collectionAuthRefused':
       return t('jobs.collectionAuthRefused', params);
     case 'jobs.collectionAbandoned':
