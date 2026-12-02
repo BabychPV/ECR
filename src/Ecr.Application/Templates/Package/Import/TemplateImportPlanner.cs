@@ -98,6 +98,13 @@ public static class TemplateImportPlanner
             .Select(g => PermitGroup(g, state.PermitGroups.FirstOrDefault(e => Same(e.Code, g.Code))))
             .ToList();
 
+        registries = [.. registries.Select(r => EntryFidelity(
+            r,
+            package.Dependencies.Registries.First(p => Same(p.Code, r.Code)),
+            state.Registries.FirstOrDefault(e => Same(e.Code, r.Code)),
+            needs,
+            warnings))];
+
         Accept(registries, accept?.CreateRegistries, accept?.ExtendRegistries, "registry", blockers, warnings);
         Accept(permitTypes, accept?.CreatePermitTypes, accept?.ExtendPermitTypes, "permitType", blockers, warnings);
 
@@ -479,6 +486,86 @@ public static class TemplateImportPlanner
             Cap(differences),
             differences.Count,
             incompatible.Count > 0 ? string.Join("; ", incompatible) : null);
+    }
+
+    /// <summary>
+    /// ⛔ Те, що ручний шлях запису (<c>UpsertRegistryEntryHandler</c>) перенести НЕ може, — видно в плані, а не губиться мовчки:
+    /// неактивний запис не стає активним (пропускається, попередження <c>inactiveEntriesSkipped</c>; потрібний шаблону —
+    /// несумісність); порядок нових записів ручний шлях не задає (попередження <c>entryOrderNotPreserved</c>); одиниця значення,
+    /// відмінна від одиниці поля, не записується — несумісність <c>entryValueUnitUnsupported</c>.
+    /// </summary>
+    private static TemplateImportDependencyDto EntryFidelity(
+        TemplateImportDependencyDto plan,
+        TemplatePackageRegistryDto package,
+        TemplatePackageRegistryDto? existing,
+        Needs needs,
+        List<TemplateImportIssueDto> warnings)
+    {
+        if (plan.Status is not ("missing" or "differs") || package.EntriesOmitted is not null)
+        {
+            return plan;
+        }
+
+        var existingCodes = (existing?.Entries ?? []).Select(e => e.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var toAdd = package.Entries.Where(e => !existingCodes.Contains(e.Code)).ToList();
+        if (toAdd.Count == 0)
+        {
+            return plan;
+        }
+
+        var location = $"registry {package.Code}";
+        var problems = new List<string>();
+        var inactive = toAdd.Where(e => !e.IsActive).Select(e => e.Code).Order(StringComparer.Ordinal).ToList();
+        if (inactive.Count > 0)
+        {
+            warnings.Add(new TemplateImportIssueDto(
+                "inactiveEntriesSkipped", location,
+                "Неактивні записи не імпортуються (ручного способу зробити запис неактивним немає): " + string.Join(", ", Cap(inactive))));
+            var required = needs.Entries.TryGetValue(package.Code, out var codes) ? codes : [];
+            var requiredInactive = inactive.Where(required.Contains).ToList();
+            if (requiredInactive.Count > 0)
+            {
+                problems.Add("inactiveEntryRequired: шаблону потрібні неактивні записи " + string.Join(", ", requiredInactive));
+            }
+        }
+
+        var active = toAdd.Where(e => e.IsActive).ToList();
+        if (active.Count > 1 || (active.Count > 0 && existingCodes.Count > 0))
+        {
+            warnings.Add(new TemplateImportIssueDto(
+                "entryOrderNotPreserved", location,
+                "Порядок нових записів ручний запис не задає: вони стануть у кінець переліку, порядок пакета не зберігається."));
+        }
+
+        var fieldUnits = package.Fields.ToDictionary(f => f.Code, StringComparer.Ordinal);
+        var unitMismatch = active
+            .SelectMany(e => e.Values.Select(v => (Entry: e.Code, Value: v)))
+            .Where(x => x.Value.Unit is not null
+                        && fieldUnits.TryGetValue(x.Value.Field, out var field)
+                        && field.DataType != CellDataType.Unit
+                        && !Same(field.Unit, x.Value.Unit))
+            .Select(x => $"{x.Entry}.{x.Value.Field}")
+            .ToList();
+        if (unitMismatch.Count > 0)
+        {
+            problems.Add("entryValueUnitUnsupported: одиниця значення відрізняється від одиниці поля, ручний запис її не задає — "
+                + string.Join(", ", Cap(unitMismatch)));
+        }
+
+        var additions = plan.Additions is null
+            ? null
+            : new TemplateImportAdditionsDto(
+                plan.Additions.Total - inactive.Count,
+                [.. plan.Additions.Items.Where(i => !inactive.Contains(i.StartsWith("entry:", StringComparison.Ordinal) ? i[6..] : string.Empty))]);
+
+        return problems.Count == 0
+            ? plan with { Additions = additions }
+            : plan with
+            {
+                Status = "incompatible",
+                Additions = additions,
+                Reason = string.Join("; ", [.. plan.Reason is null ? [] : new[] { plan.Reason }, .. problems]),
+            };
     }
 
     private static List<string> RequiredItems(

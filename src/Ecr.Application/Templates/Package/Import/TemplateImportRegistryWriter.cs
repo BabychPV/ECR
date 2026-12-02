@@ -82,7 +82,7 @@ public sealed class TemplateImportRegistryWriter(
             var byCode = registry.Entries.ToDictionary(e => e.Code, StringComparer.OrdinalIgnoreCase);
 
             foreach (var entry in registry.Entries
-                         .Where(e => !existing.Contains(e.Code))
+                         .Where(e => !existing.Contains(e.Code) && e.IsActive) // неактивні — пропуск (план попереджає)
                          .OrderBy(e => Depth(e, byCode))
                          .ThenBy(e => e.Ordinal)
                          .ThenBy(e => e.Code, StringComparer.Ordinal))

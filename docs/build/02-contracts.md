@@ -7319,8 +7319,10 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   урахування регістру) не змінюються. Права перевіряються ДО запису: створення — `Registry.EditDefinition`, `Registry.Publish`,
   `Registry.EditData` (якщо є записи); доповнення — ще `Registry.View` і `Registry.EditData` або грант запису на ЦЕЙ
   довідник (Deny виграє); нестача — **403 `ECR-AUTH-0403`** `err.ECR-AUTH-0403.permission` з `permission` (без назви
-  довідника), нічого не записано. Порядок, неактивність і одиниця окремого значення запису ручним обробником не задаються —
-  тому й імпортом. Типи й групи дозволів імпортом ще не пишуться: згода на таку залежність — **422**
+  довідника), нічого не записано. Порядок, неактивність і одиниця окремого значення запису ручним обробником не задаються,
+  тож план показує це наперед: неактивні записи пропускаються (`inactiveEntriesSkipped`; потрібний шаблону — `incompatible`
+  `inactiveEntryRequired`), порядок нових записів не зберігається (`entryOrderNotPreserved`), одиниця значення, відмінна від
+  одиниці поля, — `incompatible` `entryValueUnitUnsupported`. Типи й групи дозволів імпортом ще не пишуться: згода на таку залежність — **422**
   `templateImportDependencyWriteUnavailable` (`codes`), нічого не записано. `publishBlockersPartial = true`: `publishBlockers` —
   лише перевірки виразів формул; остаточний вердикт дає публікація.
 - Порт **`ITemplatePackageDraftWriter`** (`WriteAsync(package, versionNumber, userId, utcNow)` → `TemplateImportWriteResult`) —

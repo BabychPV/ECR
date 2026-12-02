@@ -497,6 +497,53 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
             await db.TemplateVersions.CountAsync(v => db.Templates.Any(t => t.Id == v.TemplateId && t.Code == newCode)).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// Типи дозволів імпортом ще не пишуться (пакет не несе правил і переліків типу — див. звіт координатору): згода на
+    /// створення типу — 422 <c>templateImportDependencyWriteUnavailable</c> з кодом, нічого не записано.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Згода_на_створення_типу_дозволу_422_і_нічого_не_записано()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, [.. Creator, "Permit.EditType", "Permit.PublishType"]).ConfigureAwait(true);
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "T";
+        var permitCode = "PTX" + seeded.TemplateCode;
+        package["dependencies"]!["permitTypes"] = new JsonArray(new JsonObject
+        {
+            ["code"] = permitCode,
+            ["nameL10n"] = new JsonObject { ["values"] = new JsonObject { ["en"] = "Permit" } },
+            ["category"] = "Air",
+            ["headerRegistry"] = seeded.RegistryCode,
+            ["version"] = 1,
+            ["status"] = "Published",
+            ["tables"] = new JsonArray(),
+            ["fields"] = new JsonArray(),
+        });
+        var accept = new JsonObject
+        {
+            ["createRegistries"] = null,
+            ["extendRegistries"] = null,
+            ["createPermitTypes"] = new JsonArray(permitCode),
+            ["extendPermitTypes"] = null,
+        };
+        var before = await CountsAsync().ConfigureAwait(true);
+
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        var problem = await JsonAsync(
+                await PostAsync(client, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
+                HttpStatusCode.UnprocessableEntity)
+            .ConfigureAwait(true);
+
+        Assert.Equal("err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable", problem.GetProperty("messageKey").GetString());
+        Assert.Equal(permitCode, problem.GetProperty("codes").GetString());
+        Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
+    }
+
     // ── Опора ─────────────────────────────────────────────────────────────
 
     private sealed record Seeded(int VersionId, string TemplateCode, string RegistryCode);

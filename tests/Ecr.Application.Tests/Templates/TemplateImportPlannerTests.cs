@@ -287,6 +287,63 @@ public sealed class TemplateImportPlannerTests
         Assert.Equal("sheets", limit.Details["limit"]);
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Неактивний_запис_не_імпортується_а_потрібний_шаблону_несумісність()
+    {
+        var optional = WithEntry(Package(), "IDLE", e => e with { IsActive = false });
+        var optionalReport = TemplateImportPlanner.Plan(optional, EmptyState() with { UnitCodes = ["t"], MethodologyCodes = ["M1", "M2"] }, AcceptAll, Engine);
+        var plan = optionalReport.Registries.Single(r => r.Code == "STATUSES");
+        Assert.Equal("missing", plan.Status);
+        Assert.DoesNotContain("entry:IDLE", plan.Additions!.Items);
+        Assert.Contains(optionalReport.Warnings, w => w is { Kind: "inactiveEntriesSkipped", Location: "registry STATUSES" } && w.Detail.Contains("IDLE", StringComparison.Ordinal));
+
+        // ACT потрібен правилу «рядки, що не рахуються» — неактивним він не з'явиться, тож шаблон не імпортується.
+        var required = WithEntry(Package(), "ACT", e => e with { IsActive = false });
+        var requiredReport = TemplateImportPlanner.Plan(required, EmptyState() with { UnitCodes = ["t"], MethodologyCodes = ["M1", "M2"] }, AcceptAll, Engine);
+        var requiredPlan = requiredReport.Registries.Single(r => r.Code == "STATUSES");
+        Assert.Equal("incompatible", requiredPlan.Status);
+        Assert.Contains("inactiveEntryRequired", requiredPlan.Reason, StringComparison.Ordinal);
+        Assert.Contains(requiredReport.Blockers, b => b is { Kind: "incompatibleDependency", Location: "STATUSES" });
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Порядок_нових_записів_не_зберігається_і_це_видно_в_плані()
+    {
+        var report = TemplateImportPlanner.Plan(Package(), EmptyState() with { UnitCodes = ["t"], MethodologyCodes = ["M1", "M2"] }, AcceptAll, Engine);
+
+        Assert.Contains(report.Warnings, w => w is { Kind: "entryOrderNotPreserved", Location: "registry STATUSES" });
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Одиниця_значення_інша_за_одиницю_поля_несумісність()
+    {
+        var package = WithEntry(Package(), "IDLE", e => e with
+        {
+            Values = [.. e.Values.Select(v => v.Field == "RATE" ? v with { Unit = "kg" } : v)],
+        });
+
+        var report = TemplateImportPlanner.Plan(package, EmptyState() with { UnitCodes = ["t", "kg"], MethodologyCodes = ["M1", "M2"] }, AcceptAll, Engine);
+
+        var plan = report.Registries.Single(r => r.Code == "STATUSES");
+        Assert.Equal("incompatible", plan.Status);
+        Assert.Contains("entryValueUnitUnsupported", plan.Reason, StringComparison.Ordinal);
+    }
+
+    private static TemplatePackageDto WithEntry(
+        TemplatePackageDto package, string code, Func<TemplatePackageRegistryEntryDto, TemplatePackageRegistryEntryDto> change)
+        => package with
+        {
+            Dependencies = package.Dependencies with
+            {
+                Registries = [.. package.Dependencies.Registries.Select(r => r.Code != "STATUSES"
+                    ? r
+                    : r with { Entries = [.. r.Entries.Select(e => e.Code == code ? change(e) : e)] })],
+            },
+        };
+
     // ── Опора ─────────────────────────────────────────────────────────────
 
     /// <summary>Пакет графа мапера без видаленого запису OLD у правилі «рядки, що не рахуються».</summary>
