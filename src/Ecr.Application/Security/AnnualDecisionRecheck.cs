@@ -25,6 +25,16 @@ namespace Ecr.Application.Security;
 /// </remarks>
 public static class AnnualDecisionRecheck
 {
+    /// <summary>
+    /// ✎ b27 (огляд R3): період, стан якого керував нерічним рішенням: місячна колонка таблиці «місяці в колонках» —
+    /// період КОЛОНКИ (<see cref="EditDecision.ColumnPeriod"/>), інакше — період екземпляра таблиці. Саме його повторна
+    /// перевірка бере під замок і читає (як <c>PatchCellsHandler.CheckLockedColumnPeriods</c>); за ним же — порядок замків.
+    /// </summary>
+    /// <param name="decision">Рішення про комірку.</param>
+    /// <param name="instancePeriod">Ключ періоду екземпляра таблиці комірки.</param>
+    public static PeriodKey GoverningPeriod(EditDecision decision, int instancePeriod)
+        => new(decision.ColumnPeriod ?? instancePeriod);
+
     /// <summary>Бере спільні замки аркуша за місяці року рішення й повторює правило на прочитаних станах.</summary>
     /// <param name="gate">Замок аркуша; <c>null</c> при річному рішенні — відмова (fail-closed).</param>
     /// <param name="documentId">Документ.</param>
@@ -34,7 +44,8 @@ public static class AnnualDecisionRecheck
     /// <param name="deniedCount">Скільки комірок відхиляє відмова (для <c>deniedCount</c>).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="ownPeriod">
-    /// ✎ b27 (P-1201-SUBMIT-LOCK): період екземпляра таблиці комірки. Рішення НЕ річне (місячна комірка) — стан аркуша
+    /// ✎ b27 (P-1201-SUBMIT-LOCK): період, що керував рішенням (<see cref="GoverningPeriod"/>: місячна колонка — її
+    /// період, інакше — період екземпляра таблиці). Рішення НЕ річне (місячна комірка) — стан аркуша
     /// цього періоду перечитується під спільним замком: подання (або затвердження) між рішенням і комітом запис
     /// відхиляє, бо подане не править ніхто. <c>null</c> — як було: нерічне рішення не повторюється.
     /// </param>
