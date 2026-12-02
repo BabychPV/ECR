@@ -116,6 +116,21 @@ public sealed class SecurityHeadersMiddleware
     /// <summary>Політика кешу відповідей API без власної (AN-108 / S2-03): не зберігати ніде.</summary>
     public const string NoStore = "no-store";
 
+    /// <summary>Заголовок <c>Permissions-Policy</c> (PT2-6).</summary>
+    public const string PermissionsPolicyHeader = "Permissions-Policy";
+
+    /// <summary>Можливості браузера, яких застосунок не вживає, — вимкнено.</summary>
+    public const string PermissionsPolicy = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+
+    /// <summary>Заголовок <c>Cross-Origin-Opener-Policy</c> (PT2-6).</summary>
+    public const string CrossOriginOpenerPolicyHeader = "Cross-Origin-Opener-Policy";
+
+    /// <summary>Заголовок <c>Cross-Origin-Resource-Policy</c> (PT2-6).</summary>
+    public const string CrossOriginResourcePolicyHeader = "Cross-Origin-Resource-Policy";
+
+    /// <summary>Значення обох заголовків ізоляції джерела.</summary>
+    public const string SameOrigin = "same-origin";
+
     private readonly RequestDelegate _next;
     private readonly CspSettings _csp;
 
@@ -172,6 +187,13 @@ public sealed class SecurityHeadersMiddleware
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
             headers[ReferrerPolicyHeader] = ReferrerPolicy;
+
+            // PT2-6: застосунок не вживає камеру, мікрофон, геолокацію, оплату й USB — вимкнено явно.
+            headers[PermissionsPolicyHeader] = PermissionsPolicy;
+
+            // Вікно, відкрите з чужого сайту, не тримає посилання на наше; ресурси не вбудовуються чужими сайтами.
+            headers[CrossOriginOpenerPolicyHeader] = SameOrigin;
+            headers[CrossOriginResourcePolicyHeader] = SameOrigin;
             headers.ContentSecurityPolicy = isHttps ? _enforced.Https : _enforced.Http;
 
             if (_reportOnly is { } reportOnly)

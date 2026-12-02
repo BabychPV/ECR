@@ -158,7 +158,9 @@ public sealed class UiStringsController(
         // Анонімний запит приватної області відхиляється в обробнику (ФВ-14.2);
         // тут лише умовний запит.
         var catalog = await get.HandleAsync(lang, publicOnly, ct).ConfigureAwait(false);
-        var etag = GetUiStringsHandler.ETag(publicOnly, lang, catalog.Revision);
+        // PT2-3: мова — та, яку сховище вже звело до чинної, а не сире значення маршруту: не-ASCII у заголовку
+        // давало анонімний 500, а невідома мова отримувала ETag мови, якої у відповіді немає.
+        var etag = GetUiStringsHandler.ETag(publicOnly, catalog.LanguageCode, catalog.Revision);
 
         Response.Headers[HeaderNames.ETag] = etag;
 

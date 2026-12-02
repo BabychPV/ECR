@@ -73,6 +73,17 @@ public sealed class SecurityHeadersTests(SqlServerFixture sql)
             SecurityHeadersMiddleware.ReferrerPolicy,
             Single(response, SecurityHeadersMiddleware.ReferrerPolicyHeader));
 
+        // PT2-6: можливості браузера, яких застосунок не вживає, вимкнено; джерело ізольоване.
+        Assert.Equal(
+            SecurityHeadersMiddleware.PermissionsPolicy,
+            Single(response, SecurityHeadersMiddleware.PermissionsPolicyHeader));
+        Assert.Equal(
+            SecurityHeadersMiddleware.SameOrigin,
+            Single(response, SecurityHeadersMiddleware.CrossOriginOpenerPolicyHeader));
+        Assert.Equal(
+            SecurityHeadersMiddleware.SameOrigin,
+            Single(response, SecurityHeadersMiddleware.CrossOriginResourcePolicyHeader));
+
         // ⚠ Примусова CSP навмисно НЕ містить `script-src`/`style-src`: довести
         // тестом, що клієнт живий під ними, тут неможливо (потрібен браузерний
         // прогін), а мовчки зламаний застосунок гірший за відсутню директиву.

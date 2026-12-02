@@ -52,6 +52,31 @@ public sealed class UiStringsScopeOptionalApiTests(SqlServerFixture sql)
         Assert.Equal(publicKeys, withoutKeys);
     }
 
+    /// <summary>
+    /// PT2-3: <c>ETag</c> складався із сирого значення маршруту — не-ASCII чи керівний символ у мові давав анонімний
+    /// <c>500</c> (Kestrel не пише такий заголовок), а невідома мова отримувала <c>ETag</c> мови, якої у відповіді немає.
+    /// </summary>
+    /// <remarks>⛔ Мутаційний доказ (лише локально): повернути <c>lang</c> в <c>ETag</c> — перші два рядки дають 500.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "PT2-3")]
+    [InlineData("%F0%9F%92%A9")]
+    [InlineData("x%0d%0aSet-Cookie:a=b")]
+    [InlineData("x%22y")]
+    [InlineData("zz")]
+    public async Task Невідома_мова_дає_каталог_за_замовчуванням_з_його_ж_ETag(string lang)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = app.CreateClient();
+
+        var response = await client.GetAsync(new Uri($"/api/v1/ui-strings/{lang}?scope=public", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith("\"public-en-", response.Headers.ETag?.Tag, StringComparison.Ordinal);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+    }
+
     private static async Task<List<string>> KeysAsync(HttpResponseMessage response)
     {
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

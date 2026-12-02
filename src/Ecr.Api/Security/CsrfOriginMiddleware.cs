@@ -90,17 +90,24 @@ public sealed class CsrfOriginMiddleware(RequestDelegate next, IConfiguration? c
     /// <param name="fromKnownProxy">З'єднання від довіреного проксі: лише тоді віримо <c>X-Forwarded-Host</c>.</param>
     internal static bool IsCrossSite(HttpRequest request, bool fromKnownProxy = false)
     {
+        var origin = request.Headers.Origin.ToString();
+        var foreignOrigin = origin.Length > 0
+            && !IsSameHost(origin, request.Host)
+            && !(fromKnownProxy && IsSameHost(origin, ForwardedHost(request)));
+
         var site = request.Headers["Sec-Fetch-Site"].ToString();
         if (site.Length > 0)
         {
-            return !string.Equals(site, "same-origin", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(site, "none", StringComparison.OrdinalIgnoreCase);
+            if (string.Equals(site, "same-origin", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            // PT2-5: `none` — дія користувача без сайту-джерела; з чужим Origin це суперечність, і вірити їй нема чому.
+            return !string.Equals(site, "none", StringComparison.OrdinalIgnoreCase) || foreignOrigin;
         }
 
-        var origin = request.Headers.Origin.ToString();
-        return origin.Length > 0
-            && !IsSameHost(origin, request.Host)
-            && !(fromKnownProxy && IsSameHost(origin, ForwardedHost(request)));
+        return foreignOrigin;
     }
 
     /// <summary>Перший <c>X-Forwarded-Host</c> — зовнішній хост, який бачив браузер за проксі.</summary>
