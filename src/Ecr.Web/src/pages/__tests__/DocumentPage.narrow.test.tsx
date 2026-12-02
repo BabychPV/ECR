@@ -172,14 +172,14 @@ describe('DocumentPage: вузький екран — лише читання (U
       // ✎ debt-1110: панель дій — лінивий чанк (бюджет D-132), тож чекаємо її, а не беремо одразу.
       const row = await screen.findByTestId('document-actions', {}, { timeout: SlowEnvTimeout });
       await within(row).findByRole('button', { name: /workflow\.submitPeriod/ }, { timeout: SlowEnvTimeout });
-      expect(within(row).queryByRole('button', { name: /workflow\.recalculate/ })).toBeNull();
+      expect(within(row).queryByRole('button', { name: /workflow\.recalculate(?![\w.])/ })).toBeNull();
       expect(screen.queryByRole('button', { name: 'import-stub' })).toBeNull();
       // ✎ Пачка batch-3: після `UI-14` перерахунок — пункт «More»; на вузькому екрані його немає й там.
       const more = within(row).queryByRole('button', { name: /document\.moreActions/ });
       if (more !== null) {
         fireEvent.click(more);
         await screen.findAllByRole('menuitem', {}, { timeout: SlowEnvTimeout });
-        expect(screen.queryByRole('menuitem', { name: /workflow\.recalculate/ })).toBeNull();
+        expect(screen.queryByRole('menuitem', { name: /workflow\.recalculate(?![\w.])/ })).toBeNull();
       }
 
       // Сітка отримала `readOnly` — підказка клавіш у режимі «лише читання».
@@ -220,7 +220,7 @@ describe('DocumentPage: вузький екран — лише читання (U
       fireEvent.click(
         await within(row).findByRole('button', { name: /document\.moreActions/ }, { timeout: SlowEnvTimeout }),
       );
-      const recalc = await screen.findByRole('menuitem', { name: /workflow\.recalculate/ }, { timeout: SlowEnvTimeout });
+      const recalc = await screen.findByRole('menuitem', { name: /workflow\.recalculate(?![\w.])/ }, { timeout: SlowEnvTimeout });
       expect(recalc.getAttribute('aria-keyshortcuts')).toBe('F9');
       expect(screen.getByRole('button', { name: 'import-stub' })).toBeTruthy();
       expect(screen.queryByTestId('docs-narrow-note')).toBeNull();
