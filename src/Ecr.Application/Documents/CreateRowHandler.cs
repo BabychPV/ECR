@@ -655,7 +655,7 @@ public sealed class CreateRowHandler(
             new EditSliceFacts(
                 sheetCode, table.Code, PeriodKeyOf(instance), ColumnIsMonth: false, ColumnMonthNumber: null,
                 IsRowLevel: true),
-            clock.UtcNow, instance.ProjectId is { } projectId && profile.ActsAsDeputyIn(projectId));
+            clock.UtcNow, instance.ProjectId is { } projectId && profile.ActsAsDeputyAt(projectId, sheetCode, PeriodKeyOf(instance)));
 
         if (facts.Lock == EditDenyReason.None)
         {

@@ -602,7 +602,7 @@ public sealed class DeleteRowHandler(
             new EditSliceFacts(
                 sheetCode, table.Code, new PeriodKey(instance.PeriodKey), ColumnIsMonth: false,
                 ColumnMonthNumber: null, IsRowLevel: true),
-            clock.UtcNow, instance.ProjectId is { } projectId && profile.ActsAsDeputyIn(projectId));
+            clock.UtcNow, instance.ProjectId is { } projectId && profile.ActsAsDeputyAt(projectId, sheetCode, new PeriodKey(instance.PeriodKey)));
 
         if (facts.Lock != EditDenyReason.None)
         {

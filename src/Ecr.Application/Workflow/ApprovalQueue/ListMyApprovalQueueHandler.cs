@@ -84,7 +84,8 @@ public sealed class ListMyApprovalQueueHandler(
 
         var allProjects = (await store.ListProjectsAsync(ct).ConfigureAwait(false)).ToDictionary(p => p.ProjectId);
         var projects = allProjects.Values
-            .Where(p => profile.SeesDocumentsOf(p.ProjectId))
+            // ✎ P-1201-LIMITS: і проєкти звуженої ролі погодження — рядок поза областю відсіює `EditRules.CanApprove`.
+            .Where(p => profile.SeesDocumentsOf(p.ProjectId) || profile.HasDocumentRoleScopeIn(p.ProjectId))
             .ToDictionary(p => p.ProjectId);
 
         // ✎ P-1129-ACCESS (3a, AC-12): проєкти режиму власника без ViewAll — лише ВЛАСНІ документи (подане власникові на
@@ -130,7 +131,7 @@ public sealed class ListMyApprovalQueueHandler(
             // ✎ P-1129-ACCESS (3c, AC-17): власна робота — зі СИРИХ передач (рішення затвердження рахує так само, прострочена теж),
             // один запит на порцію і лише суперкористувачеві режиму власника; Legacy — без запиту.
             var foreign = batch
-                .Where(r => profile.ApprovesAnyIn(r.ProjectId) && r.DocumentOwnerUserId != profile.UserId)
+                .Where(r => profile.ApprovesSomewhereIn(r.ProjectId) && r.DocumentOwnerUserId != profile.UserId)
                 .Select(r => r.DocumentId)
                 .Distinct()
                 .ToList();

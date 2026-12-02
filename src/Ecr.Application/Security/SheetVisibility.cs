@@ -44,6 +44,7 @@ public static class SheetVisibility
         {
             if (scoped.Denies.Count > 0
                 || HasLowGrant(scoped.Grants)
+                // ✎ P-1201-LIMITS (R3): і шар ролі заступника чи супервізора — закрито для будь-якого розгортання.
                 || scoped.Narrowed.Any(l => l.SheetCodes is not null
                                             || l.PeriodFrom is not null
                                             || l.PeriodTo is not null

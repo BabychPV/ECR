@@ -3266,7 +3266,7 @@ public sealed partial class PatchCellsHandler(
                 gate.Facts,
                 new EditSliceFacts(
                     sheetCode, context.Table.Code, context.PeriodKey, column.IsMonthColumn, column.MonthNumber),
-                utcNow, context.Instance.ProjectId is { } projectId && profile.ActsAsDeputyIn(projectId));
+                utcNow, context.Instance.ProjectId is { } projectId && profile.ActsAsDeputyAt(projectId, sheetCode, context.PeriodKey, column.IsMonthColumn ? column.MonthNumber : null));
 
             if (facts.Lock != EditDenyReason.None)
             {

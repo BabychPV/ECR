@@ -282,8 +282,16 @@ public sealed class DocumentReadScope
         var sheetCode = _sheetCodes.GetValueOrDefault(sheetDefId);
         return EditRules.CanReadIn(
             _profile, _projectId, sheetDefId, sheetCode, tableDefId, columnDefId, period,
-            ParticipationAt(sheetCode, tableDefId, columnDefId, period), _ownerUserId);
+            ParticipationAt(sheetCode, tableDefId, columnDefId, period), _ownerUserId,
+            columnDefId != 0 && _monthOfColumn.TryGetValue(columnDefId, out var month) ? month : null);
     }
+
+    /// <summary>
+    /// ✎ P-1201-LIMITS: ті самі межі для документа ІНШОГО власника того самого зрізу «проєкт × шаблон» — межі фільтрів переліку,
+    /// коли документи проєкту відкриває звужена роль заступника чи супервізора (зразок зрізу може бути власним документом читача).
+    /// </summary>
+    public DocumentReadScope ForOtherOwner()
+        => new(_profile, _projectId, _snapshot, _period, NoGrants, ownerUserId: null);
 
     // ⚠ b25: рішення меж незмінні, а «що сховано» питають кілька разів за запит (десятки тисяч колонок багатоверсійного
     // проєкту) — обхід структури один раз.
@@ -596,15 +604,22 @@ public sealed class DocumentReadScope
     /// Довідники-цілі Lookup цього документа: колонки, які профіль БАЧИТЬ, і поля шапки (шапку бачить кожен, хто бачить документ).
     /// </summary>
     public IReadOnlySet<int> LookupRegistryIds()
-        => _snapshot.Sheets
+    {
+        // ✎ P-1201-LIMITS: межі без періоду для ролі, звуженої періодами, порожні — ціль потрібна, якщо колонка видима в її періоді.
+        IReadOnlyList<DocumentReadScope> reachable = _period is null
+            ? [this, .. _profile.DocumentRolePeriods(_projectId).Select(InPeriod)]
+            : [this];
+        return _snapshot.Sheets
             .SelectMany(s => s.Tables)
             .SelectMany(t => t.Columns)
-            .Where(c => !c.IsDeleted && c.DataType == CellDataType.Lookup && c.LookupRegistryDefId is not null && CanReadColumn(c.Id))
+            .Where(c => !c.IsDeleted && c.DataType == CellDataType.Lookup && c.LookupRegistryDefId is not null
+                        && reachable.Any(s => s.CanReadColumn(c.Id)))
             .Select(c => c.LookupRegistryDefId!.Value)
             .Concat(_snapshot.HeaderFields
                 .Where(f => !f.IsDeleted && f.DataType == CellDataType.Lookup && f.LookupRegistryDefId is not null)
                 .Select(f => f.LookupRegistryDefId!.Value))
             .ToHashSet();
+    }
 
     /// <summary>Код аркуша знімка; <c>null</c> — аркуша в знімку немає.</summary>
     /// <param name="sheetDefId">Аркуш версії шаблону.</param>

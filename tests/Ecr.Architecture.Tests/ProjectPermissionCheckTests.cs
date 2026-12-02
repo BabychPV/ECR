@@ -74,6 +74,8 @@ public sealed class ProjectPermissionCheckTests
         ("Ecr.Application.Security.PermissionCheck", "IsGrantedIn", 3, CheckKind.Project),
         ("Ecr.Application.Documents.ListDocumentsHandler", "ProfileAsync", 4, CheckKind.Anywhere),
         ("Ecr.Application.Documents.ListDocumentsHandler", "ReadableProjects", 2, CheckKind.Project),
+        // P-1201-LIMITS: ті самі проєкти плюс область звуженої ролі, з тим самим правом у проєкті.
+        ("Ecr.Application.Documents.ListDocumentsHandler", "ListedProjects", 2, CheckKind.Project),
         ("Ecr.Application.Documents.DocumentVisibility", "RequireVisibleAsync", 5, CheckKind.Project),
         // D-443: право в проєкті документа АБО надання учасника саме в цьому документі (лише Document.View).
         ("Ecr.Application.Documents.DocumentVisibility", "RequireInDocumentAsync", 6, CheckKind.Project),

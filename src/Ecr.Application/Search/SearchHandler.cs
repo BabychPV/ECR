@@ -59,10 +59,11 @@ public sealed class SearchHandler(ISearchStore store, IAccessDecisionService acc
         var owned = documentsSearchable
             ? Documents.ListDocumentsHandler.OwnedProjects(profile, Documents.ListDocumentsHandler.Permission)
             : [];
+        var listed = documentsSearchable
+            ? Documents.ListDocumentsHandler.ListedProjects(profile, Documents.ListDocumentsHandler.Permission)
+            : null;
         var scope = new SearchScope(
-            documentsSearchable
-                ? Documents.ListDocumentsHandler.ReadableProjects(profile, Documents.ListDocumentsHandler.Permission)
-                : null,
+            listed,
             PermissionCheck.IsGranted(profile, Templates.ListTemplatesHandler.Permission),
             PermissionCheck.IsGranted(profile, Registries.ListRegistriesHandler.Permission),
 
@@ -71,7 +72,10 @@ public sealed class SearchHandler(ISearchStore store, IAccessDecisionService acc
             participations is { Count: > 0 } ? [.. participations.Keys] : null,
             participations is { Count: > 0 } ? profile.DeniedProjectIds() : null,
             owned.Count > 0 ? [.. owned.Order()] : null,
-            owned.Count > 0 ? profile.UserId : 0);
+            owned.Count > 0 ? profile.UserId : 0,
+
+            // ✎ P-1201-LIMITS (R3): та сама межа звуженої ролі, що в переліку.
+            listed is null ? null : Documents.ListDocumentsHandler.RoleScopeOf(profile, listed, periodKey: null));
 
         var take = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
         var rows = await store.SearchAsync(term, scope, take, ct).ConfigureAwait(false);

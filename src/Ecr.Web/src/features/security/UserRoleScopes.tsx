@@ -193,7 +193,7 @@ export function RoleDateFields({
 
 export function RoleScopeFields({
   selected,
-  wholeProjectOnly,
+  documentRole,
   draft,
   state,
   error,
@@ -201,7 +201,7 @@ export function RoleScopeFields({
 }: {
   selected: readonly string[];
   /** Чи роль діє лише на проєкти цілком (супервізор, заступник власника). */
-  wholeProjectOnly?: ((code: string) => boolean) | undefined;
+  documentRole?: ((code: string) => boolean) | undefined;
   draft: ScopeDraft;
   state: ScopeState;
   /** Відмова сервера, прив'язана до ролі: код → текст. */
@@ -241,7 +241,7 @@ export function RoleScopeFields({
               projects={projects}
               sheets={sheets}
               suffix={code}
-              wholeProjectOnly={wholeProjectOnly?.(code)}
+              documentRole={documentRole?.(code)}
               error={error?.code === code ? error.text : undefined}
             />
             {entry.projects.length === 0 && (

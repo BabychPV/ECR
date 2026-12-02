@@ -985,11 +985,13 @@ public sealed class DocumentStore(
         var reader = owned?.Reader ?? 0;
 
         IQueryable<Document> documents;
+        IQueryable<long>? participatedQuery = null;
         if (filter.Participation is { } participation && allowedProjects is not null)
         {
             // ✎ D-443: документи, відкриті наданням учасника, — ПІДЗАПИТОМ у тому самому запиті (0 нових звернень),
             // поза проєктами з забороною ролі. Без учасника — рівно попередній запит (гілка нижче).
             var participated = EditAssignmentFactsReader.ParticipatedDocuments(db, participation.UserId, participation.AsOfUtc);
+            participatedQuery = participated;
             var denied = participation.DeniedProjectIds.ToArray();
             documents = owned is null
                 ? db.Documents
@@ -1036,7 +1038,8 @@ public sealed class DocumentStore(
                             && (allowedProjects == null || allowedProjects.Contains(d.ProjectId)));
         }
 
-        return documents;
+        // ✎ P-1201-LIMITS (R3): чужий документ проєкту звуженої ролі — лише з аркушем області в складі.
+        return DocumentRoleScopeQuery.Apply(db, documents, filter.RoleScope, participatedQuery: participatedQuery);
     }
 
     /// <summary>

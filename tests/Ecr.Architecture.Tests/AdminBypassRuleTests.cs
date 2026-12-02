@@ -1,4 +1,4 @@
-﻿// tests/Ecr.Architecture.Tests/AdminBypassRuleTests.cs
+// tests/Ecr.Architecture.Tests/AdminBypassRuleTests.cs
 using Ecr.Application.Security;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -29,6 +29,7 @@ public sealed class AdminBypassRuleTests
         [$"{ProfileType}::RoleGrantsApplyIn"] = "Рольові права в кожному документі (AC-44).",
         [$"{ProfileType}::ApprovesAnyIn"] = "Погодження (AC-44).",
         [$"{ProfileType}::ActsAsDeputyIn"] = "Адміністратор — не заступник: слід обходу власної роботи й замок ексклюзивного зрізу лишаються (b25a).",
+        [$"{ProfileType}::DocumentRoleLayers"] = "Адміністратор — не звужений заступник чи супервізор (P-1201-LIMITS): його дії йдуть обходом зі слідом.",
         [$"{ProfileType}::LevelFor"] = "Рівень Manage на проєкт; слід знятої заборони — тут же.",
         [$"{ProfileType}::Bypasses"] = "ЄДИНИЙ обхід зі слідом.",
         [$"{ProfileType}::NoteBypassedDeny"] = "Слід знятої заборони.",

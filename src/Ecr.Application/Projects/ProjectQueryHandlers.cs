@@ -115,6 +115,9 @@ public sealed class ListProjectsHandler(
             // ✎ P-1129-ACCESS (3c, B1): носій Document.ViewAll бачить проєкт режиму власника і без гранта. Legacy — порожньо.
             .Union(profile.ProjectsSeenWithoutGrant())
 
+            // ✎ P-1201-LIMITS: і проєкт, документи якого відкриває звужена роль заступника чи супервізора.
+            .Union(profile.ProjectsSeenWithinScope())
+
             // ⛔ ФВ-6.14: і право перегляду — в самому проєкті (оператор
             // з областю «A» бачить у переліку лише A).
             // ⛔ FP-1: або право перегляду документів, або право переглядача звітів — теж у
@@ -123,7 +126,9 @@ public sealed class ListProjectsHandler(
                          || PermissionCheck.IsGrantedIn(profile, ReportPermission, id))
             .ToList();
 
-        var ownOnly = visibleIds.Where(profile.SeesOnlyOwnDocumentsIn).ToList();
+        var ownOnly = visibleIds
+            .Where(id => profile.SeesOnlyOwnDocumentsIn(id) || (profile.HasDocumentRoleScopeIn(id) && !profile.SeesDocumentsOf(id)))
+            .ToList();
         return ownOnly.Count == 0
             ? await projects.ListAsync(page, visibleIds, ct).ConfigureAwait(false)
             : await projects.ListAsync(page, visibleIds, ownOnly, userId, ct).ConfigureAwait(false);

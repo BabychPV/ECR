@@ -109,19 +109,23 @@ describe('UserAccessEditor: строк дії ролі', () => {
     expect(((await from('DocumentDeputy')) as HTMLInputElement).value).toBe('2026-01-01');
     await waitFor(() => expect(screen.getByText('Land (P5)')).toBeTruthy());
 
-    // AC-8: роль на проєкт цілком — аркуші й періоди не задаються, причина названа.
-    expect(screen.getByText('⟦security.scopeWholeProjectOnly⟧')).toBeTruthy();
-    expect((screen.getByRole('textbox', { name: '⟦security.scopeSheets⟧ · DocumentDeputy' }) as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByRole('textbox', { name: '⟦security.scopePeriodFrom⟧ · DocumentDeputy' }) as HTMLInputElement).disabled).toBe(true);
+    // P-1201-LIMITS: заступникові можна вибрати аркуші й місяці; форма пояснює, що вони відкриють.
+    expect(screen.getByText('⟦security.scopeDocumentRoleHint⟧')).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: '⟦security.scopeSheets⟧ · DocumentDeputy' }) as HTMLInputElement).disabled).toBe(false);
+    const month = screen.getByRole('textbox', { name: '⟦security.scopePeriodFrom⟧ · DocumentDeputy' }) as HTMLInputElement;
+    expect(month.disabled).toBe(false);
     const violations = await findViolations(base.querySelector('.mantine-Modal-body') ?? base);
     expect(violations, describeViolations(violations)).toEqual([]);
 
     type(await to('DocumentDeputy'), '2026-12-31');
+    type(month, '2026-11');
+    type(screen.getByRole('textbox', { name: '⟦security.scopePeriodTo⟧ · DocumentDeputy' }) as HTMLInputElement, '2026-11');
     fireEvent.click(save());
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]).toEqual({
       roleCodes: ['DocumentDeputy'],
       validity: { DocumentDeputy: { validFrom: '2026-01-01', validTo: '2026-12-31' } },
+      scopes: { DocumentDeputy: { projects: [5], periods: { from: 202611, to: 202611 } } },
     });
   });
 
