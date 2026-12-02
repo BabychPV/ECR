@@ -35073,6 +35073,10 @@
             },
             "type": "array"
           },
+          "publishBlockersPartial": {
+            "description": "`true` — IReadOnlyList&lt;TemplateImportIssueDto&gt; TemplateImportReportDto.PublishBlockers лише ЧАСТИНА перевірок публікації (вирази формул); остаточний вердикт дає\n        публікація.",
+            "type": "boolean"
+          },
           "registries": {
             "description": "Довідники-залежності.",
             "items": {

@@ -28,6 +28,8 @@ namespace Ecr.Application.Templates.Package.Import;
 public sealed class ImportTemplatePackageHandler(
     ITemplateImportStateReader state,
     ITemplatePackageDraftWriter writer,
+    TemplateImportRegistryWriter registryWriter,
+    IRegistryStore registryStore,
     ITemplateVersionStore versions,
     IMetadataCache metadataCache,
     IUnitOfWork uow,
@@ -106,19 +108,21 @@ public sealed class ImportTemplatePackageHandler(
                 });
         }
 
-        var writes = DependencyWrites(final, request.Accept);
-        if (writes.Count > 0)
+        var (createRegistries, extendRegistries, unsupported) = DependencyWrites(final, package, request.Accept);
+        if (unsupported.Count > 0)
         {
             throw new BusinessRuleException(
                 ErrorCodes.TemplateInvalid,
-                "Створення й доповнення залежностей імпортом у цій збірці ще недоступне: створіть їх вручну або зніміть згоду. Нічого не записано.",
+                "Створення й доповнення типів і груп дозволів імпортом у цій збірці ще недоступне: створіть їх вручну або зніміть згоду. Нічого не записано.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable",
-                    ["codes"] = string.Join(", ", writes),
+                    ["codes"] = string.Join(", ", unsupported),
                     ["report"] = final,
                 });
         }
+
+        await RequireDependencyRightsAsync(createRegistries, extendRegistries, ct).ConfigureAwait(false);
 
         var userId = currentUser.UserId ?? profile.UserId;
         var now = clock.UtcNow;
@@ -126,6 +130,8 @@ public sealed class ImportTemplatePackageHandler(
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
+                // Спершу залежності (лише додавання), потім чернетка: вона посилається на них кодами.
+                await registryWriter.WriteAsync(createRegistries, extendRegistries, innerCt).ConfigureAwait(false);
                 written = await writer.WriteAsync(package, final.Template.Version, userId, now, innerCt).ConfigureAwait(false);
 
                 // ⛔ Результатна подія — у ТІЙ САМІЙ транзакції: відкат імпорту забирає й подію.
@@ -142,8 +148,8 @@ public sealed class ImportTemplatePackageHandler(
                             mode = final.Template.Mode,
                             templateVersionId = written.TemplateVersionId,
                             packageSha256 = final.PackageSha256,
-                            createdDependencies = Array.Empty<string>(),
-                            extendedDependencies = Array.Empty<string>(),
+                            createdDependencies = createRegistries.Select(r => r.Code).ToArray(),
+                            extendedDependencies = extendRegistries.Select(r => r.Code).ToArray(),
                             sheets = final.Template.Sheets,
                             columns = final.Template.Columns,
                             rows = final.Template.Rows,
@@ -164,6 +170,7 @@ public sealed class ImportTemplatePackageHandler(
             Outcome = "created",
             TemplateVersionId = written.TemplateVersionId,
             PublishBlockers = publishBlockers,
+            PublishBlockersPartial = true, // ⚠ лише вирази формул (`PublishChecks.Run`), без типів/одиниць і правил публікації
             Renames = [.. final.Renames.Where(r => r.Kind != "relation"), .. written.Renames],
         };
     }
@@ -184,6 +191,12 @@ public sealed class ImportTemplatePackageHandler(
                 needed.UnionWith(RegistryDefinitionPermissions);
             }
 
+            if (registry.Status == "differs")
+            {
+                needed.Add(Registries.GetRegistryDefinitionHandler.Permission);
+                needed.UnionWith(RegistryDefinitionPermissions);
+            }
+
             if (registry.Status == "missing" || items.Any(i => i.StartsWith("entry:", StringComparison.Ordinal)))
             {
                 needed.Add(RegistryDataPermission);
@@ -201,23 +214,84 @@ public sealed class ImportTemplatePackageHandler(
     private static bool NeedsWrite(TemplateImportDependencyDto d)
         => d.Status == "missing" || (d.Status == "differs" && d.Additions is not null);
 
-    /// <summary>Залежності, на які дано згоду й які довелося б записати.</summary>
-    private static List<string> DependencyWrites(TemplateImportReportDto report, TemplateImportAcceptDto? accept)
+    /// <summary>
+    /// Залежності, на які дано згоду й які треба записати: довідники (створити / доповнити) і непідтримані поки типи й групи
+    /// дозволів.
+    /// </summary>
+    private static (List<TemplatePackageRegistryDto> Create, List<TemplatePackageRegistryDto> Extend, List<string> Unsupported)
+        DependencyWrites(TemplateImportReportDto report, TemplatePackageDto package, TemplateImportAcceptDto? accept)
     {
-        if (accept is null)
+        var createRegistries = new HashSet<string>(accept?.CreateRegistries ?? [], StringComparer.OrdinalIgnoreCase);
+        var extendRegistries = new HashSet<string>(accept?.ExtendRegistries ?? [], StringComparer.OrdinalIgnoreCase);
+        var createPermits = new HashSet<string>(accept?.CreatePermitTypes ?? [], StringComparer.OrdinalIgnoreCase);
+        var extendPermits = new HashSet<string>(accept?.ExtendPermitTypes ?? [], StringComparer.OrdinalIgnoreCase);
+        var byCode = package.Dependencies.Registries.ToDictionary(r => r.Code, StringComparer.OrdinalIgnoreCase);
+
+        var create = report.Registries
+            .Where(d => d.Status == "missing" && createRegistries.Contains(d.Code))
+            .Select(d => byCode[d.Code])
+            .ToList();
+        var extend = report.Registries
+            .Where(d => d.Status == "differs" && d.Additions is not null && extendRegistries.Contains(d.Code))
+            .Select(d => byCode[d.Code])
+            .ToList();
+        var unsupported = report.PermitTypes.Concat(report.PermitGroups)
+            .Where(d => (d.Status == "missing" && createPermits.Contains(d.Code))
+                        || (d.Status == "differs" && d.Additions is not null && extendPermits.Contains(d.Code)))
+            .Select(d => d.Code)
+            .ToList();
+        return (create, extend, unsupported);
+    }
+
+    /// <summary>
+    /// ⛔ ДО будь-якого запису — права викликача на кожну залежність, яку він погодив записати, рівно ті, що вимагає ручний
+    /// шлях: створення довідника — <c>Registry.EditDefinition</c> і <c>Registry.Publish</c> (опис публікується одразу) і
+    /// <c>Registry.EditData</c>, якщо є записи; доповнення — <c>Registry.View</c> (читання опису), опис — ті самі два, записи —
+    /// <c>Registry.EditData</c> або грант запису на ЦЕЙ довідник (<see cref="Registries.RegistryAccess"/>; заборона виграє).
+    /// Відмова — <c>403</c> з кодом права (не довідника). Обробники під транзакцією перевіряють ще раз.
+    /// </summary>
+    private async Task RequireDependencyRightsAsync(
+        List<TemplatePackageRegistryDto> create, List<TemplatePackageRegistryDto> extend, CancellationToken ct)
+    {
+        if (create.Count > 0)
         {
-            return [];
+            foreach (var permission in RegistryDefinitionPermissions)
+            {
+                await PermissionCheck.RequireAsync(access, currentUser, permission, ct).ConfigureAwait(false);
+            }
+
+            if (create.Any(r => r.Entries.Count > 0))
+            {
+                await PermissionCheck.RequireAsync(access, currentUser, RegistryDataPermission, ct).ConfigureAwait(false);
+            }
         }
 
-        var create = new HashSet<string>(
-            (accept.CreateRegistries ?? []).Concat(accept.CreatePermitTypes ?? []), StringComparer.OrdinalIgnoreCase);
-        var extend = new HashSet<string>(
-            (accept.ExtendRegistries ?? []).Concat(accept.ExtendPermitTypes ?? []), StringComparer.OrdinalIgnoreCase);
+        foreach (var registry in extend)
+        {
+            await PermissionCheck.RequireAsync(access, currentUser, Registries.GetRegistryDefinitionHandler.Permission, ct).ConfigureAwait(false);
+            foreach (var permission in RegistryDefinitionPermissions)
+            {
+                await PermissionCheck.RequireAsync(access, currentUser, permission, ct).ConfigureAwait(false);
+            }
 
-        return [.. report.Registries.Concat(report.PermitTypes).Concat(report.PermitGroups)
-            .Where(d => (d.Status == "missing" && create.Contains(d.Code))
-                        || (d.Status == "differs" && d.Additions is not null && extend.Contains(d.Code)))
-            .Select(d => d.Code)];
+            var definition = await registryStore.FindDefinitionAsync(registry.Code, ct).ConfigureAwait(false);
+            if (definition is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                await Registries.RegistryAccess
+                    .RequireAsync(access, currentUser, RegistryDataPermission, Domain.Enums.GrantLevel.Write, definition.Id, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (NotFoundException)
+            {
+                // Заборона на довідник: відповідь — нестача права, без назви довідника (S18).
+                throw PermissionCheck.Denied(RegistryDataPermission);
+            }
+        }
     }
 
     private async Task<IReadOnlyList<TemplateImportIssueDto>> PublishBlockersAsync(int templateVersionId, CancellationToken ct)

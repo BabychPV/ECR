@@ -49355,6 +49355,9 @@ export interface components {
             planHash: string;
             /** @description Зауваження перевірок публікації по створеній чернетці (не заважають створенню). */
             publishBlockers?: components["schemas"]["TemplateImportIssueDto"][];
+            /** @description `true` — IReadOnlyList&lt;TemplateImportIssueDto&gt; TemplateImportReportDto.PublishBlockers лише ЧАСТИНА перевірок публікації (вирази формул); остаточний вердикт дає
+             *             публікація. */
+            publishBlockersPartial?: boolean;
             /** @description Довідники-залежності. */
             registries: components["schemas"]["TemplateImportDependencyDto"][];
             /** @description Перейменування під час імпорту. */

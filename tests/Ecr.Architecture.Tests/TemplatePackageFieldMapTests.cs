@@ -83,6 +83,30 @@ public sealed class TemplatePackageFieldMapTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
+    /// <summary>
+    /// Запис імпорту ставить віддзеркаленням рівно властивості з <see cref="TemplatePackageFieldMap.ReflectionSet"/> — і всі
+    /// вони справді там ставляться (немає мертвого рядка в переліку).
+    /// </summary>
+    /// <remarks>Мутація: додати в запис <c>Set(column, nameof(ColumnDef.IsHidden), …)</c> — червоний, називаючи властивість.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Запис_імпорту_ставить_віддзеркаленням_лише_властивості_з_переліку()
+    {
+        var writer = SourceTree.Production("Ecr.Infrastructure")
+            .Single(f => f.Path.EndsWith("TemplatePackageDraftWriter.cs", StringComparison.Ordinal));
+        var used = System.Text.RegularExpressions.Regex
+            .Matches(writer.Text, @"\bSet\(\s*\w+\s*,\s*nameof\((\w+)\.(\w+)\)", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1))
+            .Select(m => m.Groups[1].Value + "." + m.Groups[2].Value)
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.NotEmpty(used);
+        var outside = used.Where(u => !TemplatePackageFieldMap.ReflectionSet.Contains(u)).ToList();
+        var stale = TemplatePackageFieldMap.ReflectionSet.Where(r => !used.Contains(r)).ToList();
+        Assert.True(outside.Count == 0, "Віддзеркаленням поза переліком: " + string.Join(", ", outside));
+        Assert.True(stale.Count == 0, "У переліку, але запис не ставить: " + string.Join(", ", stale));
+    }
+
     private static IEnumerable<string> Persisted(EcrDbContext db, Type type)
     {
         var entity = db.Model.FindEntityType(type);

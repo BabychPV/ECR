@@ -7312,8 +7312,17 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   Пакет посилається на відсутній довідник/запис/одиницю/колонку — **422** `templateImportReferenceMissing` (`kind`, `code`).
   Кеш метаданих інвалідується ЛИШЕ після коміту. Звіт має `missingPermissions` — глобальні права ручного шляху, яких бракує
   викликачу на залежності, що потребують згоди (`Registry.EditDefinition`/`Registry.Publish`/`Registry.EditData`,
-  `Permit.EditType`/`Permit.PublishType`). Створення й доповнення ЗАЛЕЖНОСТЕЙ ще не виконується: запис зі згодою на
-  залежність, яку довелося б писати, — **422** `templateImportDependencyWriteUnavailable` (`codes`), нічого не записано.
+  `Permit.EditType`/`Permit.PublishType`; для доповнення — ще `Registry.View`). ✎ слайс 2b-2: ДОВІДНИКИ зі згоди
+  (`createRegistries` / `extendRegistries`) створюються й доповнюються в тій самій транзакції ДО чернетки — тими самими
+  обробниками, що й вручну (`CreateRegistryHandler`, `SaveRegistryHierarchyHandler`, `SaveRegistryDefinitionHandler`,
+  `UpsertRegistryEntryHandler`, `SetEntryValidityHandler`), лише ДОДАВАННЯ: наявні поля/рівні/ключі/записи (код запису без
+  урахування регістру) не змінюються. Права перевіряються ДО запису: створення — `Registry.EditDefinition`, `Registry.Publish`,
+  `Registry.EditData` (якщо є записи); доповнення — ще `Registry.View` і `Registry.EditData` або грант запису на ЦЕЙ
+  довідник (Deny виграє); нестача — **403 `ECR-AUTH-0403`** `err.ECR-AUTH-0403.permission` з `permission` (без назви
+  довідника), нічого не записано. Порядок, неактивність і одиниця окремого значення запису ручним обробником не задаються —
+  тому й імпортом. Типи й групи дозволів імпортом ще не пишуться: згода на таку залежність — **422**
+  `templateImportDependencyWriteUnavailable` (`codes`), нічого не записано. `publishBlockersPartial = true`: `publishBlockers` —
+  лише перевірки виразів формул; остаточний вердикт дає публікація.
 - Порт **`ITemplatePackageDraftWriter`** (`WriteAsync(package, versionNumber, userId, utcNow)` → `TemplateImportWriteResult`) —
   запис чернетки в транзакції викликача, у порядку клону; реалізація `TemplatePackageDraftWriter` (Infrastructure).
 - Порт **`ITemplateImportStateReader`** (`ReadAsync(package)` → `TemplateImportState`): наявний шаблон і версії (вміст

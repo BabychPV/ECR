@@ -65,6 +65,12 @@ public sealed record TemplateImportReportDto(
     /// <summary>Зауваження перевірок публікації по створеній чернетці (не заважають створенню).</summary>
     public IReadOnlyList<TemplateImportIssueDto> PublishBlockers { get; init; } = [];
 
+    /// <summary>
+    /// <c>true</c> — <see cref="PublishBlockers"/> лише ЧАСТИНА перевірок публікації (вирази формул); остаточний вердикт дає
+    /// публікація.
+    /// </summary>
+    public bool PublishBlockersPartial { get; init; }
+
     /// <summary>Створена чернетка; <c>null</c> — нічого не створено.</summary>
     public int? TemplateVersionId { get; init; }
 }

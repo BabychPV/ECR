@@ -194,6 +194,25 @@ public static class TemplatePackageFieldMap
             }),
     };
 
+    /// <summary>
+    /// Властивості, які запис імпорту (<c>TemplatePackageDraftWriter</c>) ставить ВІДДЗЕРКАЛЕННЯМ, бо ручний конструктор
+    /// їх не задає взагалі (переносить їх лише клон, теж віддзеркаленням). Будь-яка інша властивість — лише методами домену.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Єдиний перелік: запис відмовляє на властивості поза ним, а сторож <c>TemplatePackageFieldMapTests</c> звіряє його
+    /// з викликами в коді запису.
+    /// </remarks>
+    public static IReadOnlySet<string> ReflectionSet { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "ColumnDef.IsBusinessKey",
+        "ColumnDef.IsScopeField",
+        "ColumnDef.IsIndexed",
+        "ColumnDef.CascadeFromColumnId",
+        "FormulaDef.IsCrossSheet",
+        "FormulaDef.IsSnapshot",
+        "Template.TagsJson",
+    };
+
     private static Decision Make(string[] exported, Dictionary<string, string> notExported)
         => new(new HashSet<string>(exported, StringComparer.Ordinal), notExported);
 }

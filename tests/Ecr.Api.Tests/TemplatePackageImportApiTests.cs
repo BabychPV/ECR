@@ -40,6 +40,9 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
 
     private static readonly string[] All = ["Template.View", "Registry.View", "Template.Import"];
 
+    private static readonly string[] Creator =
+        [.. All, "Registry.EditDefinition", "Registry.Publish", "Registry.EditData"];
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -248,11 +251,14 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
     }
 
-    /// <summary>Згода на створення довідника в цій збірці — чесна відмова 422 без запису; план називає бракуючі права.</summary>
+    /// <summary>
+    /// Згода на створення довідника: план називає права, яких бракує; той, хто їх має, створює довідник із записами, і
+    /// колонка-список нової чернетки посилається на нього.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Згода_на_створення_залежності_422_і_план_називає_бракуючі_права()
+    public async Task Згода_на_створення_довідника_створює_його_і_план_називає_бракуючі_права()
     {
         var seeded = await SeedAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
@@ -276,11 +282,152 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
             "Registry.EditData,Registry.EditDefinition,Registry.Publish",
             string.Join(",", plan.GetProperty("missingPermissions").EnumerateArray().Select(p => p.GetString())));
 
+        using var admin = await SignedInAsync(app, Creator).ConfigureAwait(true);
+        var adminPlan = await JsonAsync(await PostAsync(admin, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        Assert.Equal(0, adminPlan.GetProperty("missingPermissions").GetArrayLength());
+        var created = await JsonAsync(
+                await PostAsync(admin, package, dryRun: false, adminPlan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
+                HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        Assert.Equal("created", created.GetProperty("outcome").GetString());
+        Assert.True(created.GetProperty("publishBlockersPartial").GetBoolean());
+
+        // Довідник створено з записом, колонка-список нової чернетки посилається саме на нього.
+        await using var db = Context();
+        var registry = await db.RegistryDefs.AsNoTracking().SingleAsync(r => r.Code == missingCode).ConfigureAwait(true);
+        Assert.Equal(["ACT"], await db.RegistryEntries.Where(e => e.RegistryDefId == registry.Id).Select(e => e.Code).ToListAsync().ConfigureAwait(true));
+        var versionId = created.GetProperty("templateVersionId").GetInt32();
+        var lookup = await (
+                from c in db.ColumnDefs
+                join t in db.TableDefs on c.TableDefId equals t.Id
+                join s in db.SheetDefs on t.SheetDefId equals s.Id
+                where s.TemplateVersionId == versionId && c.Code == "STATUS"
+                select c.LookupRegistryDefId)
+            .SingleAsync().ConfigureAwait(true);
+        Assert.Equal(registry.Id, lookup);
+        Assert.Equal(before.Registries + 1, (await CountsAsync().ConfigureAwait(true)).Registries);
+    }
+
+    /// <summary>
+    /// Доповнення лише ДОДАЄ: відсутній запис з'являється, наявний запис з іншою назвою в пакеті лишається як був.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Доповнення_додає_лише_відсутнє_і_не_чіпає_наявного()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, Creator).ConfigureAwait(true);
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "E";
+        var registryNode = package["dependencies"]!["registries"]!.AsArray().Single(r => r!["code"]!.GetValue<string>() == seeded.RegistryCode)!;
+        var entries = registryNode["entries"]!.AsArray();
+        var act = entries.Single()!;
+        act["displayL10n"]!["values"]!["en"] = "Changed in package";
+        var idle = act.DeepClone();
+        idle["code"] = "IDLE";
+        idle["displayL10n"]!["values"]!["en"] = "Idle";
+        entries.Add(idle);
+        var accept = new JsonObject
+        {
+            ["createRegistries"] = null,
+            ["extendRegistries"] = new JsonArray(seeded.RegistryCode),
+            ["createPermitTypes"] = null,
+            ["extendPermitTypes"] = null,
+        };
+
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        var registryPlan = plan.GetProperty("registries").EnumerateArray().Single(r => r.GetProperty("code").GetString() == seeded.RegistryCode);
+        Assert.Equal("differs", registryPlan.GetProperty("status").GetString());
+        await JsonAsync(
+                await PostAsync(client, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
+                HttpStatusCode.OK)
+            .ConfigureAwait(true);
+
+        await using var db = Context();
+        var stored = await db.RegistryEntries.AsNoTracking()
+            .Where(e => e.RegistryDefId == db.RegistryDefs.Single(r => r.Code == seeded.RegistryCode).Id)
+            .ToListAsync().ConfigureAwait(true);
+        Assert.Equal(["ACT", "IDLE"], stored.Select(e => e.Code).Order(StringComparer.Ordinal));
+        Assert.Equal("Active", stored.Single(e => e.Code == "ACT").DisplayL10n.Values["en"]);
+    }
+
+    /// <summary>Створення довідника без кожного з прав ручного шляху — 403 з кодом САМЕ того права, нічого не записано.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData("Registry.EditDefinition")]
+    [InlineData("Registry.Publish")]
+    [InlineData("Registry.EditData")]
+    public async Task Без_права_на_залежність_403_з_кодом_права(string withheld)
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, [.. Creator.Where(p => p != withheld)]).ConfigureAwait(true);
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "W";
+        var missingCode = seeded.RegistryCode + "W";
+        RenameRegistry(package, seeded.RegistryCode, missingCode);
+        var accept = new JsonObject
+        {
+            ["createRegistries"] = new JsonArray(missingCode),
+            ["extendRegistries"] = null,
+            ["createPermitTypes"] = null,
+            ["extendPermitTypes"] = null,
+        };
+        var before = await CountsAsync().ConfigureAwait(true);
+
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        Assert.Contains(withheld, plan.GetProperty("missingPermissions").EnumerateArray().Select(p => p.GetString()));
         var problem = await JsonAsync(
                 await PostAsync(client, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
-                HttpStatusCode.UnprocessableEntity)
+                HttpStatusCode.Forbidden)
             .ConfigureAwait(true);
-        Assert.Equal("err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable", problem.GetProperty("messageKey").GetString());
+
+        Assert.Equal(withheld, problem.GetProperty("permission").GetString());
+        Assert.DoesNotContain(missingCode, problem.ToString(), StringComparison.Ordinal);
+        Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
+    }
+
+    /// <summary>Доповнення довідника під забороною (Deny) — 403 з кодом права, без назви довідника.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Заборона_на_довідник_при_доповненні_403()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var exporter = await SignedInAsync(app, All).ConfigureAwait(true);
+        var package = await ExportAsync(exporter, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "Y";
+        var entries = package["dependencies"]!["registries"]!.AsArray()
+            .Single(r => r!["code"]!.GetValue<string>() == seeded.RegistryCode)!["entries"]!.AsArray();
+        var idle = entries.Single()!.DeepClone();
+        idle["code"] = "IDLE";
+        entries.Add(idle);
+        var accept = new JsonObject
+        {
+            ["createRegistries"] = null,
+            ["extendRegistries"] = new JsonArray(seeded.RegistryCode),
+            ["createPermitTypes"] = null,
+            ["extendPermitTypes"] = null,
+        };
+        using var client = await SignedInAsync(app, app, Creator, denyRegistryCode: seeded.RegistryCode).ConfigureAwait(true);
+        var before = await CountsAsync().ConfigureAwait(true);
+
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        var problem = await JsonAsync(
+                await PostAsync(client, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
+                HttpStatusCode.Forbidden)
+            .ConfigureAwait(true);
+
+        Assert.Equal("Registry.EditData", problem.GetProperty("permission").GetString());
+        Assert.DoesNotContain(seeded.RegistryCode, problem.ToString(), StringComparison.Ordinal);
         Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
     }
 
@@ -294,15 +441,26 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         using var baseApp = new EcrApiFactory(sql);
         using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(
             s => s.AddSingleton<Ecr.Infrastructure.Persistence.ITemplateImportFaultProbe, FailingProbe>()));
-        using var client = await SignedInAsync(baseApp, app, All).ConfigureAwait(true);
+        using var client = await SignedInAsync(baseApp, app, Creator).ConfigureAwait(true);
         var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
         var newCode = seeded.TemplateCode + "F";
         package["template"]!["code"] = newCode;
+
+        // Разом із чернеткою створюється й довідник — відкат мусить забрати і його.
+        var missingCode = seeded.RegistryCode + "F";
+        RenameRegistry(package, seeded.RegistryCode, missingCode);
+        var accept = new JsonObject
+        {
+            ["createRegistries"] = new JsonArray(missingCode),
+            ["extendRegistries"] = null,
+            ["createPermitTypes"] = null,
+            ["extendPermitTypes"] = null,
+        };
         var before = await CountsAsync().ConfigureAwait(true);
 
-        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true).ConfigureAwait(true), HttpStatusCode.OK)
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
             .ConfigureAwait(true);
-        var response = await PostAsync(client, package, dryRun: false, planHash: plan.GetProperty("planHash").GetString())
+        var response = await PostAsync(client, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept)
             .ConfigureAwait(true);
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
@@ -511,7 +669,10 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         => SignedInAsync(app, app, permissions);
 
     private async Task<HttpClient> SignedInAsync(
-        EcrApiFactory errors, Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> app, IReadOnlyList<string> permissions)
+        EcrApiFactory errors,
+        Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> app,
+        IReadOnlyList<string> permissions,
+        string? denyRegistryCode = null)
     {
         var name = $"tpi_{Guid.NewGuid():N}"[..20];
 
@@ -531,6 +692,12 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
             foreach (var permission in permissions)
             {
                 db.RolePermissions.Add(new RolePermission(role.Id, permission));
+            }
+
+            if (denyRegistryCode is not null)
+            {
+                var registryId = await db.RegistryDefs.Where(r => r.Code == denyRegistryCode).Select(r => r.Id).SingleAsync().ConfigureAwait(false);
+                db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Registry, registryId, GrantLevel.Read, isDeny: true));
             }
 
             db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, principalSid: null));

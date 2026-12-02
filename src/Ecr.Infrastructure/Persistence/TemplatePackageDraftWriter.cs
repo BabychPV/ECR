@@ -394,8 +394,17 @@ public sealed class TemplatePackageDraftWriter(
                 ["code"] = code,
             });
 
+    // ⛔ Лише властивості з `TemplatePackageFieldMap.ReflectionSet`: решта — методами домену.
     private static void Set(object entity, string property, object? value)
-        => (entity.GetType().GetProperty(property, BindingFlags.Public | BindingFlags.Instance)
+    {
+        var name = entity.GetType().Name + "." + property;
+        if (!TemplatePackageFieldMap.ReflectionSet.Contains(name))
+        {
+            throw new InvalidOperationException($"{name} не в переліку TemplatePackageFieldMap.ReflectionSet.");
+        }
+
+        (entity.GetType().GetProperty(property, BindingFlags.Public | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"У {entity.GetType().Name} немає властивості {property}."))
             .SetValue(entity, value);
+    }
 }
