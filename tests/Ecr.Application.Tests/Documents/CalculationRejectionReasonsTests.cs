@@ -127,6 +127,68 @@ public sealed class CalculationRejectionReasonsTests
         Assert.Null(result.Tables);
     }
 
+    /// <summary>
+    /// ⚡ b30 issues-speed: відповідь «за рік» читає правила версій ОДНИМ зверненням на всі версії (було: поштучно на кожну пару
+    /// «версія × версія шаблону» — doc 96, 33 пари у першому місяці = ~100 звернень), а причини ті самі, що й поштучно.
+    /// Мутація: <c>PrimeRulesAsync</c> не кликати — <c>GetRulesAsync</c> викликається поштучно, тест червоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "b30-issues-speed")]
+    public async Task Відповідь_за_рік_читає_правила_версій_одним_зверненням_і_причини_ті_самі()
+    {
+        var world = new World { Tables = 2, Rows = 2 };
+        var single = await world.Handler().HandleAsync(Document, Period, null, CancellationToken.None);
+        var rules = await world.MethodologySub.GetRulesAsync(2, CancellationToken.None);
+        world.MethodologySub.GetRulesOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(rules);
+        world.MethodologySub.ClearReceivedCalls();
+
+        var reasons = new CalculationRejectionReasons(
+            world.RowStoreSub, world.Cells, world.MetadataSub, world.PeriodSub, world.MethodologySub, new RealFormulaEngine(), null);
+        var cache = new CalculationReasonsReadCache { PrefetchPeriodRows = true };
+        var year = await reasons.BuildAsync(
+            Document, new PeriodKey(Period), null, world.IssueRows, _ => true, (_, _) => true, CancellationToken.None, cache);
+
+        Assert.Equal(world.IssueRows.Count, year.Count);
+        Assert.Contains(year.Values, r => r.RuleCode == "R_C05_01_01");
+        foreach (var item in single.Items)
+        {
+            var row = world.IssueRows.Single(r => r.TableCode == item.TableCode && r.RowKey == item.RowKey);
+            Assert.Equal(item.RuleCode, year[(row.TableDefId, row.RowKey, row.MethodologyId)].RuleCode);
+        }
+
+        await world.MethodologySub.Received(1).GetRulesOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
+        await world.MethodologySub.DidNotReceiveWithAnyArgs().GetRulesAsync(default, default);
+    }
+
+    /// <summary>
+    /// ⚡ b30 issues-speed: у відповіді «за рік» екземпляри, ключі рядків і опубліковані версії одного періоду читаються раз на
+    /// всю відповідь (раніше — для причин місяця й ще раз для пакета власника того ж місяця). Мутація: прибрати кеш у
+    /// <c>TableInstancesOfPeriodAsync</c>/<c>RowIdsBatchAsync</c>/<c>PublishedVersionsOfAsync</c> — лічильники 2 замість 1.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "b30-issues-speed")]
+    public async Task Відповідь_за_рік_читає_екземпляри_рядки_і_версії_періоду_раз_на_відповідь()
+    {
+        var world = new World();
+        _ = world.Handler();
+        var reasons = new CalculationRejectionReasons(
+            world.RowStoreSub, world.Cells, world.MetadataSub, world.PeriodSub, world.MethodologySub, new RealFormulaEngine(), null);
+        var cache = new CalculationReasonsReadCache { PrefetchPeriodRows = true };
+
+        for (var round = 0; round < 3; round++)
+        {
+            _ = await reasons.BuildAsync(
+                Document, new PeriodKey(Period), null, world.IssueRows, _ => true, (_, _) => true, CancellationToken.None, cache);
+        }
+
+        await world.RowStoreSub.Received(1).GetTableInstancesAsync(Document, new PeriodKey(Period), Arg.Any<CancellationToken>());
+        await world.RowStoreSub.Received(1).GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), new PeriodKey(Period), Arg.Any<CancellationToken>());
+        await world.MethodologySub.Received(1).GetPublishedVersionsOfAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
+    }
+
     private sealed class World
     {
         public string Kind { get; init; } = ICalculationIssueStore.CategoryRuleRejected;
@@ -142,6 +204,17 @@ public sealed class CalculationRejectionReasonsTests
         public int Tables { get; init; } = 1;
 
         public ICellStore Cells { get; } = Substitute.For<ICellStore>();
+
+        /// <summary>✎ b30: сховища, з яких зібрано <see cref="Handler"/> (для тестів, що будують причини напряму).</summary>
+        public IRowStore RowStoreSub { get; } = Substitute.For<IRowStore>();
+
+        public IMethodologyStore MethodologySub { get; } = Substitute.For<IMethodologyStore>();
+
+        public IPeriodStore PeriodSub { get; } = Substitute.For<IPeriodStore>();
+
+        public IMetadataCache MetadataSub { get; } = Substitute.For<IMetadataCache>();
+
+        public IReadOnlyList<CalculationIssueRow> IssueRows { get; private set; } = [];
 
         private string KeyOf(int i) => i == 0 ? RowKey : $"k{i}";
 
@@ -183,14 +256,14 @@ public sealed class CalculationRejectionReasonsTests
                   .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, snapshot));
 
             var issues = Substitute.For<ICalculationIssueStore>();
-            issues.ListAsync(Document, Period, null, Arg.Any<CancellationToken>())
-                  .Returns([
-                      .. Enumerable.Range(0, Rows).Select(i => new CalculationIssueRow(
-                          table.Id, "T3_00", null, i + 1, KeyOf(i), Kind, "ECW_C05_01", Now,
-                          MethodologyId)),
-                      .. extra.SelectMany(e => Enumerable.Range(0, Rows).Select(i => new CalculationIssueRow(
-                          e.Table.Id, "T3_0X", null, i + 1, KeyOf(i), Kind, "ECW_C05_01", Now, MethodologyId))),
-                  ]);
+            IssueRows = [
+                .. Enumerable.Range(0, Rows).Select(i => new CalculationIssueRow(
+                    table.Id, "T3_00", null, i + 1, KeyOf(i), Kind, "ECW_C05_01", Now,
+                    MethodologyId)),
+                .. extra.SelectMany(e => Enumerable.Range(0, Rows).Select(i => new CalculationIssueRow(
+                    e.Table.Id, "T3_0X", null, i + 1, KeyOf(i), Kind, "ECW_C05_01", Now, MethodologyId))),
+            ];
+            issues.ListAsync(Document, Period, null, Arg.Any<CancellationToken>()).Returns(IssueRows);
 
             var user = Substitute.For<ICurrentUser>();
             user.UserId.Returns(9);
@@ -213,7 +286,7 @@ public sealed class CalculationRejectionReasonsTests
             };
             version.Publish(publishedByUserId: 2, "тест", new DateOnly(2024, 1, 1), testsPassed: true, Now);
 
-            var methodologies = Substitute.For<IMethodologyStore>();
+            var methodologies = MethodologySub;
             methodologies.GetPublishedVersionsOfAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
                          .Returns([version]);
             methodologies.GetRulesAsync(2, Arg.Any<CancellationToken>()).Returns(rules);
@@ -222,7 +295,7 @@ public sealed class CalculationRejectionReasonsTests
             methodologies.GetLibraryContentsAsync(2, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
                          .Returns(Array.Empty<MethodologyLibraryContent>());
 
-            var periods = Substitute.For<IPeriodStore>();
+            var periods = PeriodSub;
             periods.FindPeriodBoundsAsync(Document, Period, Arg.Any<CancellationToken>())
                    .Returns(new PeriodBounds(new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31)));
 
@@ -235,7 +308,7 @@ public sealed class CalculationRejectionReasonsTests
                 rowIdMap[Instance + 1 + n] = Enumerable.Range(0, Rows).ToDictionary(KeyOf, i => IdOf(i) + (1_000_000L * (n + 1)));
             }
 
-            var rowStore = Substitute.For<IRowStore>();
+            var rowStore = RowStoreSub;
             rowStore.GetTableInstancesAsync(Document, new PeriodKey(Period), Arg.Any<CancellationToken>())
                     .Returns([
                         new TableInstanceRef(Instance, Document, table.Id, 9, Period),
@@ -271,7 +344,7 @@ public sealed class CalculationRejectionReasonsTests
                  .Returns(call => (IReadOnlyDictionary<CellAddress, CellValueData>)call.Arg<IReadOnlyCollection<CellAddress>>()
                      .Where(values.ContainsKey).ToDictionary(a => a, a => values[a]));
 
-            var metadata = Substitute.For<IMetadataCache>();
+            var metadata = MetadataSub;
             metadata.GetAsync(9, Arg.Any<CancellationToken>()).Returns(snapshot);
 
             return new GetCalculationIssuesHandler(

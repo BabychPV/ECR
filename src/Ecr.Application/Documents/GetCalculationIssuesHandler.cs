@@ -220,7 +220,12 @@ public sealed class GetCalculationIssuesHandler(
         }
 
         var key = new PeriodKey(periodKey);
-        var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var anyPeriod = shared?.ReadScope ?? await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        if (shared is not null)
+        {
+            shared.ReadScope = anyPeriod;
+        }
+
         var readable = key.IsValid ? anyPeriod.InPeriod(key) : anyPeriod;
 
         // Q-17 (G5): межа D-214 періоду-власника колонки — одна область на власника (їх ≤ 13), як OwnerScopeMask.
