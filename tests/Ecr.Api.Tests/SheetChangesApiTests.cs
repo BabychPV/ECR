@@ -1,4 +1,4 @@
-// tests/Ecr.Api.Tests/SheetChangesApiTests.cs
+﻿// tests/Ecr.Api.Tests/SheetChangesApiTests.cs
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -85,6 +85,49 @@ public sealed class SheetChangesApiTests(SqlServerFixture sql)
         var byBob = await ChangesAsync(alice, s, aliceMarker).ConfigureAwait(true);
         Assert.True(byBob.GetProperty("changed").GetBoolean());
         Assert.Equal(s.Bob.Id, byBob.GetProperty("lastChangedByUserId").GetInt32());
+    }
+
+    /// <summary>
+    /// ✎ B27-UX (stale-banner-audit AC-2): PATCH, що нічого не змінив (очищення вже порожньої комірки, те саме значення), не лишає запису в журналі
+    /// значень (U-22), а раніше піднімав версію рядка — і автор бачив «This sheet was updated by another user» без
+    /// автора й часу. Тепер рядок без зміни значень не «торкається»: ні автор, ні інший користувач банера не отримують;
+    /// справжня чужа правка (перший тест) і далі будить банер з автором і часом.
+    /// </summary>
+    /// <remarks>
+    /// Мутація (локально, не комітити): у <c>PatchCellsHandler.WithoutNoOpRows</c> повернути <c>changes</c> без відсіву —
+    /// тест червоніє на «changed = true» для автора.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "B27-UX")]
+    public async Task Очищення_порожньої_комірки_не_будить_банер_без_автора_ні_автору_ні_іншому()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var alice = await SignedInAsync(app, s.Alice.UserName).ConfigureAwait(true);
+        using var bob = await SignedInAsync(app, s.Bob.UserName).ConfigureAwait(true);
+
+        // Рядок, якого ніхто не правив: у журналі значень його немає (в межах вікна авторства — тим паче).
+        var (column, versions) = await OpenSliceAsync(alice, s, app).ConfigureAwait(true);
+        var rowKey = versions.Keys.Order(StringComparer.Ordinal).First();
+
+        var aliceMarker = (await ChangesAsync(alice, s, null).ConfigureAwait(true)).GetProperty("marker").GetString()!;
+        var bobMarker = (await ChangesAsync(bob, s, null).ConfigureAwait(true)).GetProperty("marker").GetString()!;
+
+        // Очищення вже порожньої комірки: значення не змінилося (U-22/RC16-2: рядка журналу немає), а версія рядка піднімалась.
+        await PatchAsync(alice, s, rowKey, versions[rowKey], column, null, app).ConfigureAwait(true);
+        var own = await ChangesAsync(alice, s, aliceMarker).ConfigureAwait(true);
+        Assert.False(own.GetProperty("changed").GetBoolean(), own.ToString());
+        var other = await ChangesAsync(bob, s, bobMarker).ConfigureAwait(true);
+        Assert.False(other.GetProperty("changed").GetBoolean(), other.ToString());
+
+        // Контроль: справжня зміна значення того самого рядка будить Боба з автором і часом.
+        var (_, again) = await OpenSliceAsync(alice, s, app).ConfigureAwait(true);
+        await PatchAsync(alice, s, rowKey, again[rowKey], column, "42", app).ConfigureAwait(true);
+        var real = await ChangesAsync(bob, s, bobMarker).ConfigureAwait(true);
+        Assert.True(real.GetProperty("changed").GetBoolean(), real.ToString());
+        Assert.Equal(s.Alice.UserName, real.GetProperty("lastChangedBy").GetString());
+        Assert.Equal(JsonValueKind.String, real.GetProperty("lastChangedAt").ValueKind);
     }
 
     /// <summary>
@@ -387,14 +430,14 @@ public sealed class SheetChangesApiTests(SqlServerFixture sql)
     }
 
     private static async Task PatchAsync(
-        HttpClient client, Scenario s, string rowKey, string baseVersion, string columnCode, string value, EcrApiFactory app)
+        HttpClient client, Scenario s, string rowKey, string baseVersion, string columnCode, string? value, EcrApiFactory app)
     {
         var response = await client.PatchAsJsonAsync(new Uri($"/api/v1/documents/{Num(s.DocumentId)}/cells", UriKind.Relative), new
         {
             tableInstanceId = s.Table1InstanceId,
             periodKey = s.Period,
             origin = "UserEdit",
-            rows = new[] { new { rowKey, baseVersion, cells = new[] { new { columnCode, value = (object)value } } } },
+            rows = new[] { new { rowKey, baseVersion, cells = new[] { new { columnCode, value = (object?)value } } } },
         }).ConfigureAwait(false);
 
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -508,3 +551,5 @@ public sealed class SheetChangesApiTests(SqlServerFixture sql)
         string Table2Code, long Table2RowId, int Table2ColumnId,
         Person Alice, Person Bob, Person TableDenied, Person SheetDenied, Person Stranger);
 }
+
+

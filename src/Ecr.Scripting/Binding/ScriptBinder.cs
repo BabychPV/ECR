@@ -692,7 +692,7 @@ internal sealed class ScriptBinder
     private void AddMatchColumn(string column)
     {
         ScriptWork.Step();
-        if (matchColumnSet.Add(column))
+        if (!MatchColumns.IsSpecial(column) && matchColumnSet.Add(column))
         {
             matchColumns.Add(column);
         }

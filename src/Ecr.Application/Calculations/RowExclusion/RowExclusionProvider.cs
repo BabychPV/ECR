@@ -362,11 +362,21 @@ public sealed class RowExclusionProvider(
         public override RowExclusionOutcome Classify(Func<int, string?> valueOf)
         {
             ArgumentNullException.ThrowIfNull(valueOf);
-            return ScriptRowActivity.Classify(
+            return ClassifyCore(valueOf, null);
+        }
+
+        public override RowExclusionOutcome ClassifyRow(Func<int, string?> valueOf, string rowKey)
+        {
+            ArgumentNullException.ThrowIfNull(valueOf);
+            return ClassifyCore(valueOf, rowKey);
+        }
+
+        private RowExclusionOutcome ClassifyCore(Func<int, string?> valueOf, string? rowKey)
+            => ScriptRowActivity.Classify(
                 _clauses,
                 code => _columns.TryGetValue(code, out var id) ? valueOf(id) : null,
-                (registry, entry) => _entries.GetValueOrDefault(EntryKey(registry, entry)));
-        }
+                (registry, entry) => _entries.GetValueOrDefault(EntryKey(registry, entry)),
+                rowKey);
     }
 
     /// <summary>Правило legacy-версії: прапорець контейнера D-425, колонки статусу таблиці за довідником.</summary>

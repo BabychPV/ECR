@@ -128,6 +128,14 @@ public abstract class RowExclusionRule
     public abstract RowExclusionOutcome Classify(Func<int, string?> valueOf);
 
     /// <summary>
+    /// ✎ B27-UX: те саме для рядка з відомим ключем — умова скрипта <c>row.key</c> (службові рядки, напр. <c>S3_9</c>) читає його.
+    /// Правила без умов на ключ (legacy, статус таблиці) ключа не потребують — звичайний <see cref="Classify(Func{int, string?})"/>.
+    /// </summary>
+    /// <param name="valueOf">Текст значення колонки за <c>ColumnDefId</c>; <c>null</c> — порожньо.</param>
+    /// <param name="rowKey">Ключ рядка.</param>
+    public virtual RowExclusionOutcome ClassifyRow(Func<int, string?> valueOf, string rowKey) => Classify(valueOf);
+
+    /// <summary>
     /// ✎ R3 F1 (Q1 координатора): те саме для рядка, значення якого прочитано БЕЗ дефолтів (обов'язкові входи, PATCH, подання,
     /// нагляд R4): колонка без збереженої комірки отримує дефолт рядка/колонки (C-5, B175 — напр. статус RUNNING) рівно так, як
     /// його підставляє читання зрізу розрахунку (<c>ColumnDefaultSet.Complete</c>). Явна порожнеча (запис є) дефолту не має.
@@ -141,11 +149,13 @@ public abstract class RowExclusionRule
         ArgumentNullException.ThrowIfNull(isStored);
         if (_defaults is null || _defaults.IsEmpty)
         {
-            return Classify(valueOf);
+            return ClassifyRow(valueOf, rowKey ?? string.Empty);
         }
 
         var rowDefaults = _defaults.OfRow(_tableDefId, rowKey ?? string.Empty);
-        return Classify(column => valueOf(column) ?? (isStored(column) ? null : DefaultText(rowDefaults, column)));
+        return ClassifyRow(
+            column => valueOf(column) ?? (isStored(column) ? null : DefaultText(rowDefaults, column)),
+            rowKey ?? string.Empty);
     }
 
     private Recalculation.ColumnDefaultSet? _defaults;

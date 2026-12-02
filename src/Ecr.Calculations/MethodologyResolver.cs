@@ -446,9 +446,10 @@ public sealed class MethodologyResolver(
                 : new Dictionary<string, string?>(StringComparer.Ordinal);
 
             var rowOutcome = activity is { HasActivity: true }
-                ? activity.Classify(
+                ? activity.ClassifyRow(
                     column => values.GetValueOrDefault(
-                        column.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+                        column.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    rowKey)
                 : RowExclusionOutcome.Included;
             if (RowExclusionRule.IsExcluded(rowOutcome))
             {
