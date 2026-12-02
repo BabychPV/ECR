@@ -281,6 +281,12 @@ public readonly record struct SkippedPeriodTransition(Period Period, PeriodState
     /// <summary>Пояснення для адміністратора: чому стан не змінено і що з цим робити.</summary>
     public const string Reason =
         "Межі змінились після зміни політики, стан лишається; зворотний перехід — лише ручним Reopen.";
+
+    /// <summary>
+    /// Ключ каталогу тексту <see cref="Reason"/> мовою читача (✎ 25.11): зведення адміністраторам показує текст за
+    /// ключем, а <see cref="Reason"/> лишається запасним для журналу й рядків, записаних до ключа.
+    /// </summary>
+    public const string ReasonKey = "periodState.skipped.backward";
 }
 
 /// <summary>

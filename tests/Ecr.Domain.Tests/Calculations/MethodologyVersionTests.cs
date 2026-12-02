@@ -133,6 +133,9 @@ public sealed class MethodologyVersionTests
         Assert.Equal("err.ECR-CALC-0409.draftRequired", modes.Details!["messageKey"]);
         Assert.Equal("Published", modes.Details!["status"]);
 
+        // ✎ 25.11: предмет відмови — ключ каталогу мовою читача, а не лише український запасний текст.
+        Assert.Equal("methodology.part.calcModes", modes.Details!["whatKey"]);
+
         var hash = Assert.Throws<DomainException>(() => version.SetContentHash([1, 2, 3]));
         Assert.Equal("ECR-CALC-0409", hash.ErrorCode);
 

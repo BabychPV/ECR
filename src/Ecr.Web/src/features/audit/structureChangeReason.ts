@@ -99,6 +99,27 @@ function render(key: string, params: Record<string, string>): string | null {
     // FP-7: зміна вікна дії запису довідника — скільки рядків перераховано (`SetEntryValidityHandler`).
     case 'registryAudit.entryValidityRescanned':
       return t('registryAudit.entryValidityRescanned', params);
+    // ✎ 25.11 (мова сервера, AC-2): причини змін, які раніше писались українським текстом.
+    case 'audit.reason.methodologyImported':
+      return t('audit.reason.methodologyImported', params);
+    case 'audit.reason.permitActivated':
+      return t('audit.reason.permitActivated', params);
+    case 'audit.reason.permitDraftDeleted':
+      return t('audit.reason.permitDraftDeleted', params);
+    case 'audit.reason.permitRenewed':
+      return t('audit.reason.permitRenewed', params);
+    case 'audit.reason.projectCloned':
+      return t('audit.reason.projectCloned', params);
+    case 'audit.reason.registryCsvImported':
+      return t('audit.reason.registryCsvImported', params);
+    case 'audit.reason.flaringRegistryProvisioned':
+      return t('audit.reason.flaringRegistryProvisioned', params);
+    case 'audit.reason.flertMirrorProvisioned':
+      return t('audit.reason.flertMirrorProvisioned', params);
+    case 'audit.reason.flertGasOwnedByEcr':
+      return t('audit.reason.flertGasOwnedByEcr', params);
+    case 'audit.reason.registryRelinked':
+      return t('audit.reason.registryRelinked', params);
     // F13-p213 (i5): місяць для одного документа — строк ISO.
     // ✎ debt-1109 i4-P3: у часі МАЙДАНЧИКА (`zone` із конверта), як рядок вкладки Periods; старі записи без `zone` —
     // у поясі читача, як і раніше.

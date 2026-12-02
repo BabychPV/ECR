@@ -487,7 +487,9 @@ public sealed partial class ExceptionHandlingMiddleware(
                         UiStringResolver.WithLocalizedStates(
                             strings,
                             messageKey,
-                            UiStringResolver.WithLocalizedReason(strings, UiStringResolver.Parameters(details)))),
+                            UiStringResolver.WithLocalizedWhat(
+                                strings,
+                                UiStringResolver.WithLocalizedReason(strings, UiStringResolver.Parameters(details))))),
                     strings.LanguageCode,
                     strings));
         }
@@ -531,7 +533,11 @@ public sealed partial class ExceptionHandlingMiddleware(
         Microsoft.EntityFrameworkCore.DbUpdateException e
             when e.GetBaseException().Message.Contains("CK_Conv_SameDimension", StringComparison.Ordinal) =>
             (StatusCodes.Status422UnprocessableEntity, ErrorCodes.UnitContextualCoefficient,
-             "Контекстний коефіцієнт не може бути конверсією між різними розмірностями.", null),
+             "Контекстний коефіцієнт не може бути конверсією між різними розмірностями.",
+             new Dictionary<string, object?>
+             {
+                 ["messageKey"] = "err.ECR-UOM-4221.differentDimension",
+             }),
 
         // ⛔ Аудит L7-08 (ФВ-13.3): дві паралельні публікації двох чернеток методології на одну дату
         // проходять перевірку в пам'яті обидві, і другу відбиває лише індекс `UQ_MV_Effective`.

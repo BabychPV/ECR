@@ -121,7 +121,7 @@ public sealed class DeletePermitHandler(
                     Operation: "DeletePermit",
                     OldJson: System.Text.Json.JsonSerializer.Serialize(new { type = type.Code, number, rows = parts.Count }),
                     NewJson: null,
-                    ChangeReason: $"Чернетку дозволу «{number}» ({type.Code}) видалено разом із рядками: {parts.Count}.",
+                    ChangeReason: StoredMessage.Encode("audit.reason.permitDraftDeleted", ("number", number), ("type", type.Code), ("rows", parts.Count)),
                     ChangedByUserId: userId,
                     CorrelationId: currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
