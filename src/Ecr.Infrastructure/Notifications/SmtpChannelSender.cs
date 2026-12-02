@@ -155,7 +155,7 @@ public sealed class SmtpChannelSender(
 
         // ✎ b27 (role-dates-mail): призначення, що ще/вже не діє, адресата не дає — те саме правило, що в профілі доступу
         // (`RoleValidityCalendar`: доба в поясі проєкту області, межі включні).
-        var calendar = await Security.RoleValidityZones.LoadAsync(db, clock?.UtcNow ?? DateTime.UtcNow, ct).ConfigureAwait(false);
+        var calendar = await Security.RoleValidityZones.LoadAsync(db, (clock ?? new SystemClock()).UtcNow, ct).ConfigureAwait(false);
         var users = rows
             .Where(r => calendar.IsEffective(r.Assignment))
             .Select(r => new { r.Id, r.Email })

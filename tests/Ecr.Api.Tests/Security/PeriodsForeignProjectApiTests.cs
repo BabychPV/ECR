@@ -51,7 +51,7 @@ public sealed class PeriodsForeignProjectApiTests(SqlServerFixture sql)
         {
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE doc.Project SET DocumentAccessMode = {accessMode} WHERE Id IN ({own.ProjectId}, {foreign.ProjectId})")
-                .ConfigureAwait(false);
+                .ConfigureAwait(true);
         }
 
         using var app = new EcrApiFactory(sql);
@@ -74,7 +74,7 @@ public sealed class PeriodsForeignProjectApiTests(SqlServerFixture sql)
         await using (var db = NewDb())
         {
             await db.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE doc.Project SET DocumentAccessMode = 1 WHERE Id = {project.ProjectId}").ConfigureAwait(false);
+                $"UPDATE doc.Project SET DocumentAccessMode = 1 WHERE Id = {project.ProjectId}").ConfigureAwait(true);
         }
 
         using var app = new EcrApiFactory(sql);

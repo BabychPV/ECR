@@ -81,11 +81,11 @@ public sealed class RoleAssignment : Entity<int>
     /// ніде), а не <c>null</c>: помилка в даних має відбирати права, а не
     /// роздавати їх по всіх проєктах.
     /// </remarks>
-    public IReadOnlyList<int>? ScopedProjectIds() => ScopedProjectIds(ScopeJson);
+    public IReadOnlyList<int>? ScopedProjectIds() => ScopedProjectIdsOf(ScopeJson);
 
     /// <summary>Те саме правило над збереженою областю (читачі, що беруть із бази лише стовпці, а не сутність).</summary>
     /// <param name="scopeJson">Збережена область; <c>null</c> — діє скрізь.</param>
-    public static IReadOnlyList<int>? ScopedProjectIds(string? scopeJson)
+    public static IReadOnlyList<int>? ScopedProjectIdsOf(string? scopeJson)
         => scopeJson is null ? null : RoleAssignmentScope.TryParse(scopeJson)?.ProjectIds ?? [];
 
     /// <summary>Початок дії призначення; <c>null</c> — від завжди.</summary>
@@ -124,13 +124,13 @@ public sealed class RoleAssignment : Entity<int>
     /// наповнюється тільки нами. Тому тут <c>&gt;=</c> лишається, і саме тому
     /// поруч стоїть це пояснення, а не мовчазна нерівність.
     /// </remarks>
-    public bool IsEffectiveOn(DateOnly on) => IsEffectiveOn(ValidFrom, ValidTo, on);
+    public bool IsEffectiveOn(DateOnly on) => IsWithin(ValidFrom, ValidTo, on);
 
     /// <summary>Те саме правило меж над збереженими датами (єдине формулювання; див. <see cref="IsEffectiveOn(DateOnly)"/>).</summary>
     /// <param name="validFrom">Початок дії; <c>null</c> — від завжди.</param>
     /// <param name="validTo">Кінець дії; <c>null</c> — безстроково.</param>
     /// <param name="on">Місцева дата.</param>
-    public static bool IsEffectiveOn(DateOnly? validFrom, DateOnly? validTo, DateOnly on)
+    public static bool IsWithin(DateOnly? validFrom, DateOnly? validTo, DateOnly on)
         => (validFrom is null || validFrom <= on) && (validTo is null || validTo >= on);
 
     /// <summary>
@@ -143,7 +143,7 @@ public sealed class RoleAssignment : Entity<int>
     /// ⛔ До цього методу задати межі не міг ЖОДЕН прикладний шлях: поля мали
     /// лише приватний сетер, і єдиним місцем, що заповнювало їх узагалі, була
     /// рефлексія у тестовій фікстурі (`FakeUserStore.SetValidity`) — факт про
-    /// систему, а не про зручність тесту. <see cref="IsEffectiveOn"/>
+    /// систему, а не про зручність тесту. <see cref="IsEffectiveOn(DateOnly)"/>
     /// перевіряв межі коректно, але жодне збережене призначення їх не мало:
     /// підміна на час відпустки (<c>ФВ-6.16</c>) лишалася полем схеми без
     /// шляху запису.

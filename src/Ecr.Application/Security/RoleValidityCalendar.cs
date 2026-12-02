@@ -18,7 +18,7 @@ public sealed record RoleValidityProject(int ProjectId, string TimeZoneId, Proje
 /// <remarks>
 /// ⛔ ЯВНЕ ПРАВИЛО для всіх призначень, і наявних, і нових (міграції немає: у базі лежать дати, а не моменти часу).
 /// «До 05.12» діє весь день 05.12 місцевого часу й закінчується опівночі 05/06.12; доти межа була північчю UTC
-/// (05:00 06.12 за Казахстаном). Межі включні (<see cref="RoleAssignment.IsEffectiveOn"/>); літній час — за поясом.
+/// (05:00 06.12 за Казахстаном). Межі включні (<see cref="RoleAssignment.IsEffectiveOn(DateOnly)"/>); літній час — за поясом.
 /// <para>
 /// ⚠ Пояс майданчика окремо не налаштовується: це пояс, СПІЛЬНИЙ для всіх не чернеткових проєктів установки (те саме правило,
 /// що в журналі безпеки, <see cref="SiteZoneOf"/>). Пояси різні або проєктів немає — UTC, як було. Нерозпізнаний пояс — UTC.
@@ -89,9 +89,9 @@ public sealed class RoleValidityCalendar
     /// <param name="validFrom">Початок дії.</param>
     /// <param name="validTo">Кінець дії.</param>
     public bool IsEffective(string? scopeJson, DateOnly? validFrom, DateOnly? validTo)
-        => RoleAssignment.ScopedProjectIds(scopeJson) is { Count: > 0 } projects
-            ? projects.Any(p => RoleAssignment.IsEffectiveOn(validFrom, validTo, TodayIn(p)))
-            : RoleAssignment.IsEffectiveOn(validFrom, validTo, SiteToday);
+        => RoleAssignment.ScopedProjectIdsOf(scopeJson) is { Count: > 0 } projects
+            ? projects.Any(p => RoleAssignment.IsWithin(validFrom, validTo, TodayIn(p)))
+            : RoleAssignment.IsWithin(validFrom, validTo, SiteToday);
 
     /// <summary>Чи діє призначення зараз у проєкті; проєкт поза областю (чи <c>null</c>) — як <see cref="IsEffective(RoleAssignment)"/>.</summary>
     /// <param name="assignment">Призначення.</param>
@@ -109,8 +109,8 @@ public sealed class RoleValidityCalendar
     /// <param name="validTo">Кінець дії.</param>
     /// <param name="projectId">Проєкт.</param>
     public bool IsEffectiveIn(string? scopeJson, DateOnly? validFrom, DateOnly? validTo, int? projectId)
-        => projectId is { } project && RoleAssignment.ScopedProjectIds(scopeJson)?.Contains(project) == true
-            ? RoleAssignment.IsEffectiveOn(validFrom, validTo, TodayIn(project))
+        => projectId is { } project && RoleAssignment.ScopedProjectIdsOf(scopeJson)?.Contains(project) == true
+            ? RoleAssignment.IsWithin(validFrom, validTo, TodayIn(project))
             : IsEffective(scopeJson, validFrom, validTo);
 
     /// <summary>Чи сплив строк скрізь (останній день минув у кожному проєкті області / на майданчику).</summary>
