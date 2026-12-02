@@ -88,30 +88,38 @@ public static class TemplateImportPlanner
 
         // ── Залежності ──────────────────────────────────────────────────────────
         var needs = Needs.Of(package);
+        var permits = new PermitContext(package, state, needs);
         var registries = package.Dependencies.Registries
             .Select(r => Registry(r, state.Registries.FirstOrDefault(e => Same(e.Code, r.Code)), needs))
+            .Select(r => permits.Owned.TryGetValue(r.Code, out var owner) ? r with { OwnedBy = owner } : permits.RefersToMissingOwned(r))
             .ToList();
         var permitTypes = package.Dependencies.PermitTypes
-            .Select(p => PermitType(p, state.PermitTypes.FirstOrDefault(e => Same(e.Code, p.Code))))
+            .Select(p => PermitType(p, state.PermitTypes.FirstOrDefault(e => Same(e.Code, p.Code)), permits))
             .ToList();
         var permitGroups = package.Dependencies.PermitGroups
-            .Select(g => PermitGroup(g, state.PermitGroups.FirstOrDefault(e => Same(e.Code, g.Code))))
+            .Select(g => PermitGroup(g, state.PermitGroups.FirstOrDefault(e => Same(e.Code, g.Code)), permits))
             .ToList();
 
-        registries = [.. registries.Select(r => EntryFidelity(
-            r,
-            package.Dependencies.Registries.First(p => Same(p.Code, r.Code)),
-            state.Registries.FirstOrDefault(e => Same(e.Code, r.Code)),
-            needs,
-            warnings))];
+        // ⛔ Реєстри типів і груп дозволів пише ручний шлях типу чи групи (публікація, створення групи), а не запис довідників:
+        // їхні рішення, згоди й блокери — на власникові; рядок реєстру лише показує, що з ним станеться.
+        registries = [.. registries.Select(r => r.OwnedBy is not null
+            ? r
+            : EntryFidelity(
+                r,
+                package.Dependencies.Registries.First(p => Same(p.Code, r.Code)),
+                state.Registries.FirstOrDefault(e => Same(e.Code, r.Code)),
+                needs,
+                warnings))];
 
-        Accept(registries, accept?.CreateRegistries, accept?.ExtendRegistries, "registry", blockers, warnings);
+        Accept([.. registries.Where(r => r.OwnedBy is null)], accept?.CreateRegistries, accept?.ExtendRegistries, "registry", blockers, warnings);
         Accept(permitTypes, accept?.CreatePermitTypes, accept?.ExtendPermitTypes, "permitType", blockers, warnings);
 
         // ⚠ Групи типів дозволів — під тими самими згодами, що й типи (окремих переліків формат запиту не має).
         Accept(permitGroups, accept?.CreatePermitTypes, accept?.ExtendPermitTypes, "permitGroup", blockers, warnings);
+        GroupMembersAccepted(permitTypes, permitGroups, accept, blockers);
 
-        foreach (var incompatible in registries.Concat(permitTypes).Concat(permitGroups).Where(d => d.Status == "incompatible"))
+        foreach (var incompatible in registries.Where(r => r.OwnedBy is null).Concat(permitTypes).Concat(permitGroups)
+                     .Where(d => d.Status == "incompatible"))
         {
             blockers.Add(new TemplateImportIssueDto("incompatibleDependency", incompatible.Code, incompatible.Reason ?? string.Empty));
         }
@@ -587,100 +595,337 @@ public static class TemplateImportPlanner
 
     // ── Залежності: типи й групи дозволів ───────────────────────────────────────
 
-    private static TemplateImportDependencyDto PermitType(TemplatePackagePermitTypeDto package, TemplatePackagePermitTypeDto? existing)
+    /// <summary>Те, що плану типів і груп дозволів потрібно знати про пакет і базу.</summary>
+    private sealed class PermitContext
     {
-        string[] requiredBy = ["template"];
-        if (existing is null)
+        private readonly Dictionary<string, int> _units = new(StringComparer.OrdinalIgnoreCase);
+
+        public PermitContext(TemplatePackageDto package, TemplateImportState state, Needs needs)
         {
-            var all = package.Tables.Select(t => "table:" + t.Code)
-                .Concat(package.Fields.Select(x => $"field:{x.Registry}.{x.Field}"))
-                .ToList();
-            return new TemplateImportDependencyDto(
-                package.Code, "missing", true, requiredBy, new TemplateImportAdditionsDto(all.Count, Cap(all)), [], [], 0, null);
+            Owned = TemplateImportPermits.Ownership(package);
+            PackageRegistries = package.Dependencies.Registries
+                .GroupBy(r => r.Code, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            StateRegistries = state.Registries
+                .GroupBy(r => r.Code, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            OpenDrafts = new HashSet<string>(state.OpenDraftPermitTypes ?? [], StringComparer.OrdinalIgnoreCase);
+            PackageTypes = package.Dependencies.PermitTypes
+                .GroupBy(t => t.Code, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            StateTypes = state.PermitTypes
+                .GroupBy(t => t.Code, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            Needs = needs;
+            TemplateTargets = package.TemplateVersion.HeaderFields.Select(f => f.LookupRegistry)
+                .Concat(package.TemplateVersion.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Select(c => c.LookupRegistry))
+                .OfType<string>()
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
 
-        var incompatible = new List<string>();
-        var additions = new List<string>();
-        var differences = new List<string>();
+        public Dictionary<string, string> Owned { get; }
+
+        public Dictionary<string, TemplatePackageRegistryDto> PackageRegistries { get; }
+
+        public Dictionary<string, TemplatePackageRegistryDto> StateRegistries { get; }
+
+        public HashSet<string> OpenDrafts { get; }
+
+        public Dictionary<string, TemplatePackagePermitTypeDto> PackageTypes { get; }
+
+        public Dictionary<string, TemplatePackagePermitTypeDto> StateTypes { get; }
+
+        public Needs Needs { get; }
+
+        /// <summary>Довідники, на які посилаються колонки-списки й поля шапки самого шаблону.</summary>
+        public HashSet<string> TemplateTargets { get; }
+
+        /// <summary>
+        /// ⚠ План не знає Id одиниць: умовний Id за кодом, однаковий для обох сторін порівняння (розбіжність одиниці видно,
+        /// відсутню одиницю ловить блокер <c>missingUnit</c>).
+        /// </summary>
+        public int? Unit(string code)
+        {
+            if (!_units.TryGetValue(code, out var id))
+            {
+                _units[code] = id = _units.Count + 1;
+            }
+
+            return id;
+        }
+
+        /// <summary>
+        /// <c>registryRefersToPermitRegistry</c>: звичайний довідник, якого бракує чи який доповнюється, посилається новим полем
+        /// на реєстр типу чи групи, якого ще немає. Довідники пишуться ДО типів і груп — посилання не мало б цілі.
+        /// </summary>
+        public TemplateImportDependencyDto RefersToMissingOwned(TemplateImportDependencyDto plan)
+        {
+            if (plan.Status is not ("missing" or "differs") || !PackageRegistries.TryGetValue(plan.Code, out var registry))
+            {
+                return plan;
+            }
+
+            var existing = StateRegistries.GetValueOrDefault(plan.Code);
+            var targets = registry.Fields
+                .Where(f => f.RefRegistry is not null
+                            && Owned.ContainsKey(f.RefRegistry)
+                            && !StateRegistries.ContainsKey(f.RefRegistry)
+                            && (existing is null || !existing.Fields.Any(x => Same(x.Code, f.Code))))
+                .Select(f => $"{f.Code} → {f.RefRegistry}")
+                .ToList();
+            return targets.Count == 0
+                ? plan
+                : plan with
+                {
+                    Status = "incompatible",
+                    Reason = string.Join("; ", [.. plan.Reason is null ? [] : new[] { plan.Reason },
+                        "registryRefersToPermitRegistry: поле посилається на реєстр типу чи групи дозволів, якого ще немає: " + string.Join(", ", targets)]),
+                };
+        }
+    }
+
+    /// <summary>
+    /// Тип дозволу: відсутній — створення ручним шляхом (заведення → чернетка зі складом із реєстрів пакета → публікація);
+    /// наявний — лише ДОДАВАННЯ відсутніх таблиць, стовпців, перевірок і значень списків новою версією. Те, чого ручний шлях
+    /// безпечно не виразить, — <c>incompatible</c> з кодом причини, без наближень.
+    /// </summary>
+    private static TemplateImportDependencyDto PermitType(
+        TemplatePackagePermitTypeDto package, TemplatePackagePermitTypeDto? existing, PermitContext context)
+    {
+        string[] requiredBy = ["template"];
+        var incompatible = TemplateImportPermits.CodeMismatches(package);
+        var packageProblems = new List<string>();
+        var content = TemplateImportPermits.Build(package, context.PackageRegistries, context.Unit, packageProblems);
+
+        if (existing is null)
+        {
+            // ⛔ Реєстр типу вже є, а типу немає: публікація відмовила б (код зайнятий), а «полагодити» чужий реєстр не можна.
+            foreach (var code in TemplateImportPermits.OwnedRegistries(package).Where(context.StateRegistries.ContainsKey))
+            {
+                incompatible.Add($"permitRegistryExists: реєстр {code} уже є, а типу {package.Code} немає");
+            }
+
+            if (package.Status == PermitTypeStatus.Draft)
+            {
+                // Ніколи не опублікований тип у базі — лише рядок типу й порожня шапка: так його й створюємо (без публікації).
+                if (package.Tables.Count > 0 || package.Fields.Any(f => !Same(f.Registry, package.HeaderRegistry)))
+                {
+                    incompatible.Add("permitDraftWithTables: тип у стані чернетки не може мати таблиць у реєстрах");
+                }
+            }
+            else
+            {
+                incompatible.AddRange(packageProblems);
+                if (packageProblems.Count == 0 && TemplateImportPermits.Check(package.Code, content, null) is { } invalid)
+                {
+                    incompatible.Add(invalid);
+                }
+
+                incompatible.AddRange(ChoiceCodes(package, context, existingType: false));
+            }
+
+            var all = Items(content, package.Status == PermitTypeStatus.Draft);
+            return new TemplateImportDependencyDto(
+                package.Code,
+                incompatible.Count > 0 ? "incompatible" : "missing",
+                true,
+                requiredBy,
+                new TemplateImportAdditionsDto(all.Count, Cap(all)),
+                [],
+                [],
+                0,
+                incompatible.Count > 0 ? string.Join("; ", incompatible) : null);
+        }
+
         if (package.Category != existing.Category)
         {
-            incompatible.Add($"категорія {existing.Category} ≠ {package.Category}");
+            incompatible.Add($"permitCategoryDiffers: категорія {existing.Category} ≠ {package.Category}");
         }
 
         if (!Same(package.HeaderRegistry, existing.HeaderRegistry))
         {
-            incompatible.Add($"реєстр шапки {existing.HeaderRegistry} ≠ {package.HeaderRegistry}");
+            incompatible.Add($"permitRegistryCodeMismatch: реєстр шапки {existing.HeaderRegistry} ≠ {package.HeaderRegistry}");
         }
 
-        var tables = existing.Tables.ToDictionary(t => t.Code, StringComparer.Ordinal);
+        var existingTables = existing.Tables.ToDictionary(t => t.Code, StringComparer.OrdinalIgnoreCase);
         foreach (var table in package.Tables)
         {
-            if (!tables.TryGetValue(table.Code, out var other))
+            if (existingTables.TryGetValue(table.Code, out var other) && !Same(table.Registry, other.Registry))
             {
-                additions.Add("table:" + table.Code);
-            }
-            else if (!Same(table.Registry, other.Registry))
-            {
-                incompatible.Add($"таблиця {table.Code}: реєстр {other.Registry} ≠ {table.Registry}");
-            }
-            else if (!SameJson(table, other))
-            {
-                differences.Add("table:" + table.Code);
+                incompatible.Add($"permitRegistryCodeMismatch: таблиця {table.Code} — реєстр {other.Registry} ≠ {table.Registry}");
             }
         }
 
-        var fields = existing.Fields.ToDictionary(x => (x.Registry, x.Field));
-        foreach (var field in package.Fields)
+        // ⛔ Тип є, а його реєстрів немає: не «ремонтуємо» частково — несумісність.
+        var existingProblems = new List<string>();
+        var current = TemplateImportPermits.Build(existing, context.StateRegistries, context.Unit, existingProblems);
+        incompatible.AddRange(existingProblems.Select(p => p.Replace("permitRegistryMissing", "permitTypeRegistryMissing", StringComparison.Ordinal)));
+
+        var differences = new List<string>();
+        var additions = new List<string>();
+        if (existing.Status == PermitTypeStatus.Published && incompatible.Count == 0)
         {
-            if (!fields.TryGetValue((field.Registry, field.Field), out var other))
+            var merged = TemplateImportPermits.Merge(current, content, TemplateImportPermits.InactiveOf(existing, context.StateRegistries));
+            differences.AddRange(merged.Differences);
+            additions.AddRange(merged.Additions);
+            if (additions.Count > 0)
             {
-                additions.Add($"field:{field.Registry}.{field.Field}");
+                incompatible.AddRange(packageProblems);
+                if (context.OpenDrafts.Contains(package.Code))
+                {
+                    incompatible.Add($"permitTypeDraftOpen: у типу {package.Code} відкрита чернетка нової версії — доповнення її не перезапише");
+                }
+
+                // Нові таблиці й списки типу — нові реєстри: їхні коди мусять бути вільні.
+                var known = TemplateImportPermits.OwnedRegistries(existing).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var code in TemplateImportPermits.OwnedRegistries(package)
+                             .Where(c => !known.Contains(c) && context.StateRegistries.ContainsKey(c)))
+                {
+                    incompatible.Add($"permitRegistryExists: реєстр {code} уже є, але не належить типу {package.Code}");
+                }
+
+                if (incompatible.Count == 0 && TemplateImportPermits.Check(package.Code, merged.Content, current) is { } invalid)
+                {
+                    incompatible.Add(invalid);
+                }
             }
-            else if (!SameJson(field, other))
+
+            incompatible.AddRange(ChoiceCodes(package, context, existingType: true));
+        }
+        else if (existing.Status == PermitTypeStatus.Draft)
+        {
+            // Ніколи не опублікований наявний тип: його чернетка — чужа незавершена робота, імпорт її не публікує.
+            additions.AddRange(Items(content, draft: package.Status == PermitTypeStatus.Draft));
+            if (additions.Count > 0)
             {
-                differences.Add($"field:{field.Registry}.{field.Field}");
+                incompatible.Add($"permitTypeNotPublished: тип {package.Code} у базі ще не опублікований — доповнити його імпортом не можна");
             }
         }
 
-        if (!SameJson(package.NameL10n, existing.NameL10n))
+        if (!SameJson(package.NameL10n, existing.NameL10n) && !differences.Contains("nameL10n"))
         {
             differences.Add("nameL10n");
         }
 
+        // ⚠ Обов'язкова лише таблиця, реєстр якої — ціль колонки-списку чи поля шапки шаблону; решта доповнень необов'язкова.
+        var required = package.Tables
+            .Where(t => context.TemplateTargets.Contains(t.Registry) && additions.Contains("table:" + t.Code, StringComparer.OrdinalIgnoreCase))
+            .Select(t => "table:" + t.Code)
+            .ToList();
         var status = incompatible.Count > 0 ? "incompatible" : additions.Count + differences.Count > 0 ? "differs" : "same";
-
-        // ⚠ Таблиця чи поле, яких бракує, — те, на що посилається шаблон (колонки-списки на реєстри типу): обов'язкові.
         return new TemplateImportDependencyDto(
             package.Code,
             status,
             true,
             requiredBy,
             additions.Count > 0 ? new TemplateImportAdditionsDto(additions.Count, Cap(additions)) : null,
-            Cap(additions),
+            Cap(required),
             Cap(differences),
             differences.Count,
             incompatible.Count > 0 ? string.Join("; ", incompatible) : null);
     }
 
-    private static TemplateImportDependencyDto PermitGroup(TemplatePackagePermitGroupDto package, TemplatePackagePermitGroupDto? existing)
+    /// <summary>Перелік того, що створить тип: таблиці, стовпці, перевірки, значення списків.</summary>
+    private static List<string> Items(Ecr.Application.Permits.Dto.PermitTypeContent content, bool draft)
+        => draft
+            ? []
+            : [.. content.Tables.SelectMany(t => new[] { "table:" + t.Code }
+                .Concat(t.Columns.Select(c => $"column:{t.Code}.{c.Code}"))
+                .Concat(t.Rules.Select(r => $"rule:{t.Code}.{r.Code}"))
+                .Concat(t.Columns.SelectMany(c => (c.Choices ?? []).Select(x => $"choice:{t.Code}.{c.Code}={x}"))))
+                .Concat(content.Rules.Select(r => "rule:" + r.Code))];
+
+    /// <summary>
+    /// <c>permitChoiceCodeNotReproducible</c>: шаблон посилається на записи списку «лише для типу» за кодом, а публікація дає
+    /// значенням власні коди (<c>V001</c>, …). Для нового списку код має збігтися з тим, що дасть публікація; для наявного —
+    /// запис мусить уже бути.
+    /// </summary>
+    private static IEnumerable<string> ChoiceCodes(TemplatePackagePermitTypeDto package, PermitContext context, bool existingType)
+    {
+        foreach (var field in package.Fields.Where(f => f.ListScope == PermitListScope.TypeOnly && f.ListRegistry is not null))
+        {
+            if (!context.Needs.Entries.TryGetValue(field.ListRegistry!, out var wanted) || wanted.Count == 0)
+            {
+                continue;
+            }
+
+            if (existingType && context.StateRegistries.TryGetValue(field.ListRegistry!, out var have))
+            {
+                var missing = wanted.Where(code => !have.Entries.Any(e => Same(e.Code, code))).Order(StringComparer.Ordinal).ToList();
+                if (missing.Count > 0)
+                {
+                    yield return $"permitChoiceCodeNotReproducible: шаблону потрібні записи {field.ListRegistry}: {string.Join(", ", missing)}, яких немає в базі";
+                }
+
+                continue;
+            }
+
+            var predicted = context.PackageRegistries.TryGetValue(field.ListRegistry!, out var list)
+                ? list.Entries.Where(e => e.IsActive).OrderBy(e => e.Ordinal).ThenBy(e => e.Code, StringComparer.Ordinal)
+                    .Select((e, i) => (e.Code, Predicted: TemplateImportPermits.ChoiceCode(i + 1)))
+                    .ToList()
+                : [];
+            var wrong = wanted
+                .Where(code => !predicted.Any(p => Same(p.Code, code) && Same(p.Predicted, code)))
+                .Order(StringComparer.Ordinal)
+                .ToList();
+            if (wrong.Count > 0)
+            {
+                yield return $"permitChoiceCodeNotReproducible: публікація дасть значенням {field.ListRegistry} інші коди, ніж потрібні шаблону: {string.Join(", ", wrong)}";
+            }
+        }
+    }
+
+    /// <summary>
+    /// Група: відсутня — створення з повним складом; наявна — лише ДОДАВАННЯ відсутніх типів у кінець складу. До групи входять
+    /// лише опубліковані типи.
+    /// </summary>
+    private static TemplateImportDependencyDto PermitGroup(
+        TemplatePackagePermitGroupDto package, TemplatePackagePermitGroupDto? existing, PermitContext context)
     {
         string[] requiredBy = ["template"];
+        var incompatible = new List<string>();
+        if (TemplateImportPermits.GroupCodeMismatch(package) is { } mismatch)
+        {
+            incompatible.Add(mismatch);
+        }
+
+        var have = (existing?.Members ?? []).Select(m => m.PermitType).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = package.Members.OrderBy(m => m.Ordinal).Where(m => !have.Contains(m.PermitType)).Select(m => m.PermitType).ToList();
+        foreach (var member in added)
+        {
+            var inPackage = context.PackageTypes.GetValueOrDefault(member);
+            var inBase = context.StateTypes.GetValueOrDefault(member);
+            if (inPackage is null && inBase is null)
+            {
+                incompatible.Add($"permitGroupMemberUnknown: типу {member} немає ні в пакеті, ні в базі");
+            }
+            else if ((inBase ?? inPackage)!.Status != PermitTypeStatus.Published)
+            {
+                incompatible.Add($"permitGroupMemberNotPublished: тип {member} не опублікований — до групи входять лише опубліковані");
+            }
+        }
+
         if (existing is null)
         {
-            var all = package.Members.Select(m => "member:" + m.PermitType).ToList();
+            if (context.StateRegistries.ContainsKey(package.Registry))
+            {
+                incompatible.Add($"permitRegistryExists: реєстр {package.Registry} уже є, а групи {package.Code} немає");
+            }
+
+            var all = added.Select(m => "member:" + m).ToList();
             return new TemplateImportDependencyDto(
-                package.Code, "missing", true, requiredBy, new TemplateImportAdditionsDto(all.Count, Cap(all)), Cap(all), [], 0, null);
+                package.Code, incompatible.Count > 0 ? "incompatible" : "missing", true, requiredBy,
+                new TemplateImportAdditionsDto(all.Count, Cap(all)), [], [], 0,
+                incompatible.Count > 0 ? string.Join("; ", incompatible) : null);
         }
 
         if (!Same(package.Registry, existing.Registry))
         {
-            return new TemplateImportDependencyDto(
-                package.Code, "incompatible", true, requiredBy, null, [], [], 0,
-                $"реєстр групи {existing.Registry} ≠ {package.Registry}");
+            incompatible.Add($"permitRegistryCodeMismatch: реєстр групи {existing.Registry} ≠ {package.Registry}");
         }
 
-        var members = existing.Members.Select(m => m.PermitType).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var additions = package.Members.Where(m => !members.Contains(m.PermitType)).Select(m => "member:" + m.PermitType).ToList();
+        var additions = added.Select(m => "member:" + m).ToList();
         var differences = new List<string>();
         if (!SameJson(package.NameL10n, existing.NameL10n) || !SameJson(package.DescriptionL10n, existing.DescriptionL10n))
         {
@@ -692,11 +937,45 @@ public static class TemplateImportPlanner
             differences.Add($"isActive: {existing.IsActive} ≠ {package.IsActive}");
         }
 
-        var status = additions.Count + differences.Count > 0 ? "differs" : "same";
+        var status = incompatible.Count > 0 ? "incompatible" : additions.Count + differences.Count > 0 ? "differs" : "same";
+
+        // ⚠ Шаблон посилається на саму групу; бракуючі типи складу — необов'язкове доповнення.
         return new TemplateImportDependencyDto(
             package.Code, status, true, requiredBy,
             additions.Count > 0 ? new TemplateImportAdditionsDto(additions.Count, Cap(additions)) : null,
-            Cap(additions), Cap(differences), differences.Count, null);
+            [], Cap(differences), differences.Count,
+            incompatible.Count > 0 ? string.Join("; ", incompatible) : null);
+    }
+
+    /// <summary>
+    /// <c>permitGroupMemberNotAccepted</c>: групу погоджено створити чи доповнити, а відсутній тип її складу — ні; ручний шлях групи
+    /// такого типу не знайде.
+    /// </summary>
+    private static void GroupMembersAccepted(
+        List<TemplateImportDependencyDto> permitTypes,
+        List<TemplateImportDependencyDto> permitGroups,
+        TemplateImportAcceptDto? accept,
+        List<TemplateImportIssueDto> blockers)
+    {
+        var creating = new HashSet<string>(accept?.CreatePermitTypes ?? [], StringComparer.OrdinalIgnoreCase);
+        var extending = new HashSet<string>(accept?.ExtendPermitTypes ?? [], StringComparer.OrdinalIgnoreCase);
+        var missingTypes = permitTypes.Where(t => t.Status == "missing").Select(t => t.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var group in permitGroups.Where(g => (g.Status == "missing" && creating.Contains(g.Code))
+                                                      || (g.Status == "differs" && g.Additions is not null && extending.Contains(g.Code))))
+        {
+            var notAccepted = (group.Additions?.Items ?? [])
+                .Where(i => i.StartsWith("member:", StringComparison.Ordinal))
+                .Select(i => i["member:".Length..])
+                .Where(code => missingTypes.Contains(code) && !creating.Contains(code))
+                .ToList();
+            if (notAccepted.Count > 0)
+            {
+                blockers.Add(new TemplateImportIssueDto(
+                    "permitGroupMemberNotAccepted", "permitGroup " + group.Code,
+                    "Група потребує типів, створення яких не погоджено: " + string.Join(", ", notAccepted)));
+            }
+        }
     }
 
     /// <summary>

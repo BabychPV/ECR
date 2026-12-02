@@ -34887,7 +34887,7 @@
         "description": "Що буде додано в залежність.",
         "properties": {
           "items": {
-            "description": "Перелік (обрізаний): `field:CODE`, `level:CODE`, `entry:CODE`, `table:CODE`, `member:CODE`.",
+            "description": "Перелік (обрізаний): `field:CODE`, `level:CODE`, `entry:CODE`; типу — `table:T`, `column:T.C`, `rule:…`, `choice:T.C=…`; групи — `member:CODE`.",
             "items": {
               "type": "string"
             },
@@ -34935,8 +34935,15 @@
             "format": "int32",
             "type": "integer"
           },
+          "ownedBy": {
+            "description": "Лише в довідників: власник реєстру — `permitType КОД` чи `permitGroup КОД`. Такий реєстр створює й доповнює\nручний шлях власника; згода, права й блокери — на власникові, статус тут лише довідковий.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "reason": {
-            "description": "Причина несумісності.",
+            "description": "Причина несумісності: `код: пояснення` (кілька — через `;`).",
             "type": [
               "null",
               "string"

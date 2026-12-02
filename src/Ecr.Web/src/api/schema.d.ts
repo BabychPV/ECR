@@ -49289,7 +49289,7 @@ export interface components {
         };
         /** @description Що буде додано в залежність. */
         TemplateImportAdditionsDto: {
-            /** @description Перелік (обрізаний): `field:CODE`, `level:CODE`, `entry:CODE`, `table:CODE`, `member:CODE`. */
+            /** @description Перелік (обрізаний): `field:CODE`, `level:CODE`, `entry:CODE`; типу — `table:T`, `column:T.C`, `rule:…`, `choice:T.C=…`; групи — `member:CODE`. */
             items: string[];
             /**
              * Format: int32
@@ -49309,7 +49309,10 @@ export interface components {
              * @description Скільки розбіжностей усього.
              */
             existingDifferencesTotal: number;
-            /** @description Причина несумісності. */
+            /** @description Лише в довідників: власник реєстру — `permitType КОД` чи `permitGroup КОД`. Такий реєстр створює й доповнює
+             *     ручний шлях власника; згода, права й блокери — на власникові, статус тут лише довідковий. */
+            ownedBy?: null | string;
+            /** @description Причина несумісності: `код: пояснення` (кілька — через `;`). */
             reason: null | string;
             /** @description Чи без неї шаблон не працює. */
             required: boolean;

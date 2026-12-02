@@ -16,8 +16,6 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-TMPL-0409.templateImportPlanStale', N'kz', N'Импорт жоспары ескірді: тексерістен кейін деректер өзгерді. Жаңа есепті қараңыз; ештеңе жазылмады.'),
     (N'err.ECR-TMPL-0422.templateImportBlocked', N'ru', N'Импорт шаблона отклонён: блокеров — {count}. Ничего не записано.'),
     (N'err.ECR-TMPL-0422.templateImportBlocked', N'kz', N'Үлгі импорты қабылданбады: бөгеттер саны — {count}. Ештеңе жазылмады.'),
-    (N'err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable', N'ru', N'Создание и дополнение справочников и типов разрешений при импорте пока недоступно ({codes}): создайте их вручную или снимите согласие. Ничего не записано.'),
-    (N'err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable', N'kz', N'Импорт кезінде анықтамалықтар мен рұқсат түрлерін құру және толықтыру әзірге қолжетімсіз ({codes}): оларды қолмен құрыңыз немесе келісімді алып тастаңыз. Ештеңе жазылмады.'),
     (N'err.ECR-TMPL-0422.templateImportReferenceMissing', N'ru', N'Пакет ссылается на {kind} «{code}», которого нет. Ничего не записано.'),
     (N'err.ECR-TMPL-0422.templateImportReferenceMissing', N'kz', N'Пакет жоқ {kind} «{code}» нысанына сілтейді. Ештеңе жазылмады.'),
     (N'err.ECR-TMPL-0409.templateImportBusy', N'ru', N'Шаблон «{code}» сейчас импортируется другим запросом. Повторите попытку.'),
@@ -42,13 +40,24 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.templatePackageLimit', N'en', N'The package exceeds the limit "{limit}": {actual} where the maximum is {max}.', 1),
     (N'err.ECR-TMPL-0409.templateImportPlanStale', N'en', N'The import plan is out of date: data changed after the check. Review the new report; nothing was written.', 1),
     (N'err.ECR-TMPL-0422.templateImportBlocked', N'en', N'Template import rejected: {count} blocker(s). Nothing was written.', 1),
-    (N'err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable', N'en', N'Creating or extending registries and permit types during import is not available yet ({codes}): create them manually or withdraw the consent. Nothing was written.', 1),
     (N'err.ECR-TMPL-0422.templateImportReferenceMissing', N'en', N'The package refers to {kind} "{code}", which does not exist. Nothing was written.', 1),
     (N'err.ECR-TMPL-0409.templateImportBusy', N'en', N'Template "{code}" is being imported by another request. Try again.', 1),
     (N'audit.eventLabel.TemplatePackageImported', N'en', N'Template imported from a package', 1),
     (N'err.ECR-REQ-0429.tooManyTemplateImports', N'en', N'Too many template import requests in a short time. Wait a moment and try again.', 1)
     -- ru/kz — окремою порцією `TPLPKG:template-package` вище.
        ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- TPLPKG:template-package ── кінець секції ──
+
+-- TPLPKG:template-package ── прибрані ключі: типи й групи дозволів тепер пишуться імпортом, відмови «запис недоступний» немає ──
+INSERT INTO #UiRemoved ([Key], Lang, OldVal)
+SELECT v.[Key], v.Lang, v.OldVal
+  FROM (VALUES
+    (N'err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable', N'en', N'Creating or extending registries and permit types during import is not available yet ({codes}): create them manually or withdraw the consent. Nothing was written.'),
+    (N'err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable', N'ru', N'Создание и дополнение справочников и типов разрешений при импорте пока недоступно ({codes}): создайте их вручную или снимите согласие. Ничего не записано.'),
+    (N'err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable', N'kz', N'Импорт кезінде анықтамалықтар мен рұқсат түрлерін құру және толықтыру әзірге қолжетімсіз ({codes}): оларды қолмен құрыңыз немесе келісімді алып тастаңыз. Ештеңе жазылмады.')
+       ) AS v ([Key], Lang, OldVal)
 OPTION (RECOMPILE);
 GO
 -- TPLPKG:template-package ── кінець секції ──

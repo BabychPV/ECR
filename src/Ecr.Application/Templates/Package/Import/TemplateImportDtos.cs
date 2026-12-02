@@ -105,7 +105,7 @@ public sealed record TemplateImportTemplatePlanDto(
 /// <param name="RequiredAdditions">Відсутнє, без чого шаблон не працює.</param>
 /// <param name="ExistingDifferences">Розбіжності наявного (не змінюються).</param>
 /// <param name="ExistingDifferencesTotal">Скільки розбіжностей усього.</param>
-/// <param name="Reason">Причина несумісності.</param>
+/// <param name="Reason">Причина несумісності: <c>код: пояснення</c> (кілька — через <c>; </c>).</param>
 public sealed record TemplateImportDependencyDto(
     string Code,
     string Status,
@@ -115,11 +115,18 @@ public sealed record TemplateImportDependencyDto(
     IReadOnlyList<string> RequiredAdditions,
     IReadOnlyList<string> ExistingDifferences,
     int ExistingDifferencesTotal,
-    string? Reason);
+    string? Reason)
+{
+    /// <summary>
+    /// Лише в довідників: власник реєстру — <c>permitType КОД</c> чи <c>permitGroup КОД</c>. Такий реєстр створює й доповнює
+    /// ручний шлях власника; згода, права й блокери — на власникові, статус тут лише довідковий.
+    /// </summary>
+    public string? OwnedBy { get; init; }
+}
 
 /// <summary>Що буде додано в залежність.</summary>
 /// <param name="Total">Скільки всього.</param>
-/// <param name="Items">Перелік (обрізаний): <c>field:CODE</c>, <c>level:CODE</c>, <c>entry:CODE</c>, <c>table:CODE</c>, <c>member:CODE</c>.</param>
+/// <param name="Items">Перелік (обрізаний): <c>field:CODE</c>, <c>level:CODE</c>, <c>entry:CODE</c>; типу — <c>table:T</c>, <c>column:T.C</c>, <c>rule:…</c>, <c>choice:T.C=…</c>; групи — <c>member:CODE</c>.</param>
 public sealed record TemplateImportAdditionsDto(int Total, IReadOnlyList<string> Items);
 
 /// <summary>Зауваження плану.</summary>
@@ -163,6 +170,7 @@ public sealed record TemplateImportExistingVersion(
 /// <param name="UnitCodes">Які коди одиниць із пакета є в каталозі.</param>
 /// <param name="MethodologyCodes">Які коди методологій із пакета є.</param>
 /// <param name="TakenRelationCodes">Які коди зв'язків із пакета вже зайняті.</param>
+/// <param name="OpenDraftPermitTypes">Наявні типи з пакета, що мають відкриту чернетку нової версії.</param>
 public sealed record TemplateImportState(
     bool TemplateExists,
     IReadOnlyList<TemplateImportExistingVersion> Versions,
@@ -171,7 +179,8 @@ public sealed record TemplateImportState(
     IReadOnlyList<TemplatePackagePermitGroupDto> PermitGroups,
     IReadOnlyList<string> UnitCodes,
     IReadOnlyList<string> MethodologyCodes,
-    IReadOnlyList<string> TakenRelationCodes);
+    IReadOnlyList<string> TakenRelationCodes,
+    IReadOnlyList<string>? OpenDraftPermitTypes = null);
 
 /// <summary>Результат запису чернетки.</summary>
 /// <param name="TemplateId">Шаблон.</param>

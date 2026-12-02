@@ -499,53 +499,390 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Типи дозволів імпортом ще не пишуться (пакет не несе правил і переліків типу — див. звіт координатору): згода на
-    /// створення типу — 422 <c>templateImportDependencyWriteUnavailable</c> з кодом, нічого не записано.
+    /// Створення ТИПУ дозволу за згодою (тип перейменовано в пакеті — у базі його немає): тип і всі його реєстри (шапка, таблиця,
+    /// прихований список) створено й опубліковано ручним шляхом, колонка-список нової чернетки посилається на нову шапку;
+    /// повторний експорт тотожний пакету — разом зі складом, перевірками й значеннями списку «лише для типу».
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Згода_на_створення_типу_дозволу_422_і_нічого_не_записано()
+    public async Task Згода_на_створення_типу_дозволу_створює_опублікований_тип_і_повторний_експорт_тотожний()
     {
-        var seeded = await SeedAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
-        using var client = await SignedInAsync(app, [.. Creator, "Permit.EditType", "Permit.PublishType"]).ConfigureAwait(true);
-        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
-        package["template"]!["code"] = seeded.TemplateCode + "T";
-        var permitCode = "PTX" + seeded.TemplateCode;
-        package["dependencies"]!["permitTypes"] = new JsonArray(new JsonObject
+        using var admin = await SignedInAsync(app, PermitAdmin).ConfigureAwait(true);
+        var tag = Tag();
+        await PublishPermitTypeAsync(admin, "PT" + tag).ConfigureAwait(true);
+        var seeded = await SeedAsync(lookups: [("PERMIT_COL", "PRM_PT" + tag)]).ConfigureAwait(true);
+        var newType = "PN" + tag;
+        var package = Rename(await ExportAsync(admin, seeded.VersionId).ConfigureAwait(true), ("PT" + tag, newType));
+        package["template"]!["code"] = seeded.TemplateCode + "K";
+        var accept = Accept(createPermitTypes: [newType]);
+
+        var plan = await JsonAsync(await PostAsync(admin, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        var typePlan = plan.GetProperty("permitTypes").EnumerateArray().Single();
+        Assert.Equal("missing", typePlan.GetProperty("status").GetString());
+        Assert.Contains(
+            "choice:ROWS.KIND=Flare", typePlan.GetProperty("additions").GetProperty("items").EnumerateArray().Select(i => i.GetString()));
+        Assert.All(
+            plan.GetProperty("registries").EnumerateArray().Where(r => r.GetProperty("code").GetString()!.StartsWith("PRM_" + newType, StringComparison.Ordinal)),
+            r => Assert.Equal("permitType " + newType, r.GetProperty("ownedBy").GetString()));
+        Assert.Equal(0, plan.GetProperty("missingPermissions").GetArrayLength());
+
+        var created = await JsonAsync(
+                await PostAsync(admin, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
+                HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        Assert.Equal("created", created.GetProperty("outcome").GetString());
+
+        var versionId = created.GetProperty("templateVersionId").GetInt32();
+        await using (var db = Context())
         {
-            ["code"] = permitCode,
-            ["nameL10n"] = new JsonObject { ["values"] = new JsonObject { ["en"] = "Permit" } },
-            ["category"] = "Air",
-            ["headerRegistry"] = seeded.RegistryCode,
-            ["version"] = 1,
-            ["status"] = "Published",
-            ["tables"] = new JsonArray(),
-            ["fields"] = new JsonArray(),
-        });
-        var accept = new JsonObject
+            var type = await db.PermitTypeDefs.AsNoTracking().SingleAsync(t => t.Code == newType).ConfigureAwait(true);
+            Assert.Equal(PermitTypeStatus.Published, type.Status);
+            Assert.Null(type.DraftJson);
+            var codes = await db.RegistryDefs.Where(r => r.Code.StartsWith("PRM_" + newType)).Select(r => r.Code).ToListAsync().ConfigureAwait(true);
+            Assert.Equal(
+                ["PRM_" + newType, $"PRM_{newType}_ROWS", $"PRM_{newType}_ROWS_KIND"],
+                codes.Order(StringComparer.Ordinal));
+            Assert.Equal(type.HeaderRegistryDefId, await LookupOfAsync(db, versionId, "PERMIT_COL").ConfigureAwait(true));
+        }
+
+        var again = await ExportAsync(admin, versionId).ConfigureAwait(true);
+        Assert.Equal(Normalize(package), Normalize(again));
+        Assert.Equal(1, await EventCountAsync("TemplatePackageImported", newType).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// Створення ГРУПИ дозволів (і типу її складу) за згодою: група з тим самим складом і прихованим реєстром; колонка-список
+    /// посилається на реєстр групи; повторний експорт тотожний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Згода_на_створення_групи_дозволів_створює_групу_зі_складом_і_повторний_експорт_тотожний()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAsync(app, PermitAdmin).ConfigureAwait(true);
+        var tag = Tag();
+        await PublishPermitTypeAsync(admin, "PT" + tag).ConfigureAwait(true);
+        await CreatePermitGroupAsync(admin, "GRP" + tag, "PT" + tag).ConfigureAwait(true);
+        var seeded = await SeedAsync(lookups: [("GROUP_COL", "PRMG_GRP" + tag)]).ConfigureAwait(true);
+        var (newType, newGroup) = ("PN" + tag, "GRN" + tag);
+        var package = Rename(await ExportAsync(admin, seeded.VersionId).ConfigureAwait(true), ("PT" + tag, newType), ("GRP" + tag, newGroup));
+        package["template"]!["code"] = seeded.TemplateCode + "G";
+        var accept = Accept(createPermitTypes: [newType, newGroup]);
+
+        var plan = await JsonAsync(await PostAsync(admin, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        Assert.Equal("missing", plan.GetProperty("permitGroups").EnumerateArray().Single().GetProperty("status").GetString());
+        var created = await JsonAsync(
+                await PostAsync(admin, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
+                HttpStatusCode.OK)
+            .ConfigureAwait(true);
+
+        var versionId = created.GetProperty("templateVersionId").GetInt32();
+        await using (var db = Context())
         {
-            ["createRegistries"] = null,
-            ["extendRegistries"] = null,
-            ["createPermitTypes"] = new JsonArray(permitCode),
-            ["extendPermitTypes"] = null,
-        };
+            var group = await db.PermitGroups.AsNoTracking().Include(g => g.Members).SingleAsync(g => g.Code == newGroup).ConfigureAwait(true);
+            var typeId = await db.PermitTypeDefs.Where(t => t.Code == newType).Select(t => t.Id).SingleAsync().ConfigureAwait(true);
+            Assert.Equal([typeId], group.Members.Select(m => m.PermitTypeDefId));
+            Assert.Equal(group.RegistryDefId, await LookupOfAsync(db, versionId, "GROUP_COL").ConfigureAwait(true));
+        }
+
+        Assert.Equal(Normalize(package), Normalize(await ExportAsync(admin, versionId).ConfigureAwait(true)));
+    }
+
+    /// <summary>
+    /// Доповнення наявного ТИПУ лише ДОДАЄ: відсутній стовпець і значення списку з'являються новою версією; наявний стовпець з
+    /// іншим підписом у пакеті лишається як був (розбіжність у звіті), наявні значення списку не змінюють кодів.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Доповнення_типу_дозволу_додає_лише_відсутнє_і_не_чіпає_наявного()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAsync(app, PermitAdmin).ConfigureAwait(true);
+        var type = "PT" + Tag();
+        await PublishPermitTypeAsync(admin, type).ConfigureAwait(true);
+        var seeded = await SeedAsync(lookups: [("PERMIT_COL", "PRM_" + type)]).ConfigureAwait(true);
+        var package = await ExportAsync(admin, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "X";
+        var fields = RegistryNode(package, $"PRM_{type}_ROWS")["fields"]!.AsArray();
+        var num = fields.Single(f => f!["code"]!.GetValue<string>() == "NUM")!;
+        num["nameL10n"]!["values"]!["en"] = "Changed in package";
+        var note = num.DeepClone();
+        note["code"] = "NOTE";
+        note["isKey"] = false;
+        note["isRequired"] = false;
+        note["ordinal"] = 4;
+        fields.Add(note);
+        var choices = RegistryNode(package, $"PRM_{type}_ROWS_KIND")["entries"]!.AsArray();
+        var vent = choices[0]!.DeepClone();
+        vent["code"] = "V003";
+        vent["ordinal"] = 3;
+        vent["displayL10n"]!["values"]!["en"] = "Vent";
+        choices.Add(vent);
+        var accept = Accept(extendPermitTypes: [type]);
+
+        var plan = await JsonAsync(await PostAsync(admin, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        var typePlan = plan.GetProperty("permitTypes").EnumerateArray().Single();
+        Assert.Equal("differs", typePlan.GetProperty("status").GetString());
+        Assert.Equal(
+            ["choice:ROWS.KIND=Vent", "column:ROWS.NOTE"],
+            typePlan.GetProperty("additions").GetProperty("items").EnumerateArray().Select(i => i.GetString()));
+        Assert.Equal(["column:ROWS.NUM"], typePlan.GetProperty("existingDifferences").EnumerateArray().Select(i => i.GetString()));
+        await JsonAsync(
+                await PostAsync(admin, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
+                HttpStatusCode.OK)
+            .ConfigureAwait(true);
+
+        await using var db = Context();
+        var stored = await db.PermitTypeDefs.AsNoTracking().SingleAsync(t => t.Code == type).ConfigureAwait(true);
+        Assert.Equal((2, PermitTypeStatus.Published), (stored.Version, stored.Status));
+        var table = await db.RegistryDefs.AsNoTracking().SingleAsync(r => r.Code == $"PRM_{type}_ROWS").ConfigureAwait(true);
+        var tableFields = await db.RegistryFieldDefs.AsNoTracking().Where(f => f.RegistryDefId == table.Id).ToListAsync().ConfigureAwait(true);
+        Assert.Contains(tableFields, f => f.Code == "NOTE");
+        Assert.Equal("NUM", tableFields.Single(f => f.Code == "NUM").NameL10n.Values["en"]);
+        var list = await db.RegistryDefs.AsNoTracking().SingleAsync(r => r.Code == $"PRM_{type}_ROWS_KIND").ConfigureAwait(true);
+        var entries = await db.RegistryEntries.AsNoTracking().Where(e => e.RegistryDefId == list.Id).ToListAsync().ConfigureAwait(true);
+        Assert.Equal(
+            ["V001:Stack", "V002:Flare", "V003:Vent"],
+            entries.Where(e => e.IsActive).OrderBy(e => e.Code, StringComparer.Ordinal).Select(e => $"{e.Code}:{e.DisplayL10n.Values["en"]}"));
+    }
+
+    /// <summary>Доповнення наявної ГРУПИ лише додає новий тип у кінець складу; назва наявної групи з пакета не переписується.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Доповнення_групи_дозволів_додає_лише_новий_тип_у_кінець_складу()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAsync(app, PermitAdmin).ConfigureAwait(true);
+        var tag = Tag();
+        var (first, second, group) = ("PA" + tag, "PB" + tag, "GRP" + tag);
+        await PublishPermitTypeAsync(admin, first).ConfigureAwait(true);
+        await PublishPermitTypeAsync(admin, second).ConfigureAwait(true);
+        await CreatePermitGroupAsync(admin, group, first).ConfigureAwait(true);
+        var seeded = await SeedAsync(lookups: [("GROUP_COL", "PRMG_" + group), ("B_COL", "PRM_" + second)]).ConfigureAwait(true);
+        var package = await ExportAsync(admin, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "M";
+        var groupNode = package["dependencies"]!["permitGroups"]!.AsArray().Single()!;
+        groupNode["nameL10n"]!["values"]!["en"] = "Renamed in package";
+        groupNode["members"]!.AsArray().Add(new JsonObject { ["permitType"] = second, ["ordinal"] = 2 });
+        var accept = Accept(extendPermitTypes: [group]);
+
+        var plan = await JsonAsync(await PostAsync(admin, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        var groupPlan = plan.GetProperty("permitGroups").EnumerateArray().Single();
+        Assert.Equal("differs", groupPlan.GetProperty("status").GetString());
+        Assert.Equal(["member:" + second], groupPlan.GetProperty("additions").GetProperty("items").EnumerateArray().Select(i => i.GetString()));
+        await JsonAsync(
+                await PostAsync(admin, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
+                HttpStatusCode.OK)
+            .ConfigureAwait(true);
+
+        await using var db = Context();
+        var stored = await db.PermitGroups.AsNoTracking().Include(g => g.Members).SingleAsync(g => g.Code == group).ConfigureAwait(true);
+        var ids = await db.PermitTypeDefs.Where(t => t.Code == first || t.Code == second).ToDictionaryAsync(t => t.Code, t => t.Id).ConfigureAwait(true);
+        Assert.Equal([ids[first], ids[second]], stored.Members.OrderBy(m => m.Ordinal).Select(m => m.PermitTypeDefId));
+        Assert.Equal(group, stored.NameL10n.Values["en"]);
+    }
+
+    /// <summary>
+    /// Створення типу без кожного з прав ручного шляху (<c>Permit.EditType</c>, <c>Permit.PublishType</c>) — 403 з кодом САМЕ
+    /// того права (без коду типу), сухий прогін його називає, нічого не записано.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData("Permit.EditType")]
+    [InlineData("Permit.PublishType")]
+    public async Task Без_права_на_тип_дозволу_403_з_кодом_права(string withheld)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAsync(app, PermitAdmin).ConfigureAwait(true);
+        using var client = await SignedInAsync(app, [.. PermitAdmin.Where(p => p != withheld)]).ConfigureAwait(true);
+        var tag = Tag();
+        await PublishPermitTypeAsync(admin, "PT" + tag).ConfigureAwait(true);
+        var seeded = await SeedAsync(lookups: [("PERMIT_COL", "PRM_PT" + tag)]).ConfigureAwait(true);
+        var newType = "PN" + tag;
+        var package = Rename(await ExportAsync(admin, seeded.VersionId).ConfigureAwait(true), ("PT" + tag, newType));
+        package["template"]!["code"] = seeded.TemplateCode + "W";
+        var accept = Accept(createPermitTypes: [newType]);
         var before = await CountsAsync().ConfigureAwait(true);
 
         var plan = await JsonAsync(await PostAsync(client, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
             .ConfigureAwait(true);
+        Assert.Equal([withheld], plan.GetProperty("missingPermissions").EnumerateArray().Select(p => p.GetString()));
         var problem = await JsonAsync(
                 await PostAsync(client, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
-                HttpStatusCode.UnprocessableEntity)
+                HttpStatusCode.Forbidden)
             .ConfigureAwait(true);
 
-        Assert.Equal("err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable", problem.GetProperty("messageKey").GetString());
-        Assert.Equal(permitCode, problem.GetProperty("codes").GetString());
+        Assert.Equal(withheld, problem.GetProperty("permission").GetString());
+        Assert.DoesNotContain(newType, problem.ToString(), StringComparison.Ordinal);
         Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// ⛔ Атомарність разом із ТИПОМ і ГРУПОЮ дозволів: відмова пізно (після запису структури чернетки) — ні типу, ні його
+    /// реєстрів і полів, ні групи, ні шаблону, ні журналів, ні події.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Пізня_відмова_відкочує_і_створені_тип_та_групу_дозволів()
+    {
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(
+            s => s.AddSingleton<Ecr.Infrastructure.Persistence.ITemplateImportFaultProbe, FailingProbe>()));
+        using var admin = await SignedInAsync(baseApp, app, PermitAdmin).ConfigureAwait(true);
+        var tag = Tag();
+        await PublishPermitTypeAsync(admin, "PT" + tag).ConfigureAwait(true);
+        await CreatePermitGroupAsync(admin, "GRP" + tag, "PT" + tag).ConfigureAwait(true);
+        var seeded = await SeedAsync(lookups: [("PERMIT_COL", "PRM_PT" + tag), ("GROUP_COL", "PRMG_GRP" + tag)]).ConfigureAwait(true);
+        var (newType, newGroup) = ("PN" + tag, "GRN" + tag);
+        var package = Rename(await ExportAsync(admin, seeded.VersionId).ConfigureAwait(true), ("PT" + tag, newType), ("GRP" + tag, newGroup));
+        var newCode = seeded.TemplateCode + "R";
+        package["template"]!["code"] = newCode;
+        var accept = Accept(createPermitTypes: [newType, newGroup]);
+        var before = await CountsAsync().ConfigureAwait(true);
+
+        var plan = await JsonAsync(await PostAsync(admin, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        Assert.Equal("planned", plan.GetProperty("outcome").GetString());
+        var response = await PostAsync(admin, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
+        Assert.Equal(0, await EventCountAsync("TemplatePackageImported", newCode).ConfigureAwait(true));
+        await using var db = Context();
+        Assert.False(await db.PermitTypeDefs.AnyAsync(t => t.Code == newType).ConfigureAwait(true));
+        Assert.False(await db.RegistryDefs.AnyAsync(r => r.Code.StartsWith("PRM_" + newType) || r.Code == "PRMG_" + newGroup).ConfigureAwait(true));
+    }
+
     // ── Опора ─────────────────────────────────────────────────────────────
+
+    private static readonly string[] PermitAdmin = [.. Creator, "Permit.EditType", "Permit.PublishType"];
+
+    private static string Tag() => $"{Guid.NewGuid():N}"[..8].ToUpperInvariant();
+
+    private static JsonObject Accept(
+        string[]? createRegistries = null, string[]? extendRegistries = null, string[]? createPermitTypes = null, string[]? extendPermitTypes = null)
+    {
+        static JsonArray? Array(string[]? codes) => codes is null ? null : new JsonArray([.. codes.Select(c => (JsonNode?)JsonValue.Create(c))]);
+        return new JsonObject
+        {
+            ["createRegistries"] = Array(createRegistries),
+            ["extendRegistries"] = Array(extendRegistries),
+            ["createPermitTypes"] = Array(createPermitTypes),
+            ["extendPermitTypes"] = Array(extendPermitTypes),
+        };
+    }
+
+    /// <summary>Перейменування кодів у ВСЬОМУ пакеті (тип і його реєстри <c>PRM_…</c>, група і <c>PRMG_…</c>, склад, колонки).</summary>
+    private static JsonNode Rename(JsonNode package, params (string From, string To)[] renames)
+    {
+        var text = package.ToJsonString();
+        foreach (var (from, to) in renames)
+        {
+            text = text.Replace(from, to, StringComparison.Ordinal);
+        }
+
+        return JsonNode.Parse(text)!;
+    }
+
+    private static JsonNode RegistryNode(JsonNode package, string code)
+        => package["dependencies"]!["registries"]!.AsArray().Single(r => r!["code"]!.GetValue<string>() == code)!;
+
+    private static async Task<int?> LookupOfAsync(EcrDbContext db, int versionId, string columnCode)
+        => await (
+                from c in db.ColumnDefs
+                join t in db.TableDefs on c.TableDefId equals t.Id
+                join s in db.SheetDefs on t.SheetDefId equals s.Id
+                where s.TemplateVersionId == versionId && c.Code == columnCode
+                select c.LookupRegistryDefId)
+            .SingleAsync().ConfigureAwait(false);
+
+    private static JsonObject PermitColumn(
+        string code, string dataType, int order, bool key = false, string? listScope = null, string[]? choices = null,
+        string? group = null, int? precision = null, int? scale = null)
+        => new()
+        {
+            ["code"] = code,
+            ["nameL10n"] = new JsonObject { ["en"] = code },
+            ["dataType"] = dataType,
+            ["unitId"] = null,
+            ["required"] = key,
+            ["key"] = key,
+            ["group"] = group,
+            ["precision"] = precision,
+            ["scale"] = scale,
+            ["listScope"] = listScope,
+            ["listRegistryCode"] = null,
+            ["siblingTableCode"] = null,
+            ["choices"] = choices is null ? null : new JsonArray([.. choices.Select(c => (JsonNode?)JsonValue.Create(c))]),
+            ["order"] = order,
+        };
+
+    /// <summary>
+    /// Тип дозволу ручним шляхом (заведення → чернетка → публікація): таблиця ROWS — ключ NUM, список «лише для типу» KIND
+    /// (Stack, Flare), число LIMIT у групі LIMITS з точністю, перевірка таблиці NONNEG.
+    /// </summary>
+    private static async Task PublishPermitTypeAsync(HttpClient admin, string code)
+    {
+        var created = await JsonAsync(
+                await admin.PostAsJsonAsync(
+                    new Uri("/api/v1/permit-types", UriKind.Relative), new { code, nameL10n = new { en = code }, category = "Air" }).ConfigureAwait(false),
+                HttpStatusCode.Created)
+            .ConfigureAwait(false);
+        var draft = new JsonObject
+        {
+            ["rowVersion"] = created.GetProperty("rowVersion").GetString(),
+            ["nameL10n"] = new JsonObject { ["en"] = code },
+            ["category"] = "Air",
+            ["tables"] = new JsonArray(new JsonObject
+            {
+                ["code"] = "ROWS",
+                ["nameL10n"] = new JsonObject { ["en"] = "Rows" },
+                ["order"] = 1,
+                ["columns"] = new JsonArray(
+                    PermitColumn("NUM", "String", 1, key: true),
+                    PermitColumn("KIND", "Lookup", 2, listScope: "TypeOnly", choices: ["Stack", "Flare"]),
+                    PermitColumn("LIMIT", "Decimal", 3, group: "LIMITS", precision: 18, scale: 2)),
+                ["rules"] = new JsonArray(new JsonObject
+                {
+                    ["code"] = "NONNEG",
+                    ["nameL10n"] = new JsonObject { ["en"] = "Not negative" },
+                    ["expression"] = "ROW.LIMIT >= 0",
+                    ["severity"] = "Block",
+                }),
+            }),
+            ["rules"] = new JsonArray(),
+        };
+        var replaced = await JsonAsync(
+                await admin.PutAsJsonAsync(new Uri($"/api/v1/permit-types/{code}", UriKind.Relative), draft).ConfigureAwait(false),
+                HttpStatusCode.OK)
+            .ConfigureAwait(false);
+        await JsonAsync(
+                await admin.PostAsJsonAsync(
+                    new Uri($"/api/v1/permit-types/{code}/publish", UriKind.Relative),
+                    new { reason = "тип дозволу для тесту імпорту", rowVersion = replaced.GetProperty("rowVersion").GetString() }).ConfigureAwait(false),
+                HttpStatusCode.OK)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task CreatePermitGroupAsync(HttpClient admin, string code, params string[] typeCodes)
+        => await JsonAsync(
+                await admin.PostAsJsonAsync(
+                    new Uri("/api/v1/permit-groups", UriKind.Relative),
+                    new { code, nameL10n = new { en = code }, descriptionL10n = new { en = "Group of " + code }, typeCodes }).ConfigureAwait(false),
+                HttpStatusCode.Created)
+            .ConfigureAwait(false);
+
 
     private sealed record Seeded(int VersionId, string TemplateCode, string RegistryCode);
 
@@ -654,17 +991,55 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         return JsonDocument.Parse(body).RootElement.Clone();
     }
 
-    private async Task<(int Templates, int Versions, int Registries, int Entries)> CountsAsync()
+    /// <summary>Рядки всіх таблиць, які може зачепити імпорт (шаблон, довідники, типи й групи дозволів, журнали).</summary>
+    private sealed record Counts(
+        int Templates,
+        int Versions,
+        int Registries,
+        int Entries,
+        int RegistryFields,
+        int RegistryRules,
+        int RegistryKeys,
+        int PermitTypes,
+        int PermitTables,
+        int PermitFields,
+        int PermitGroups,
+        int PermitGroupMembers,
+        int StructureChanges,
+        int SecurityEvents);
+
+    private async Task<Counts> CountsAsync()
     {
         await using var db = Context();
-        return (
+        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT (SELECT COUNT(*) FROM aud.StructureChange), (SELECT COUNT(*) FROM aud.SecurityEvent WHERE EventType = 'TemplatePackageImported');";
+        int structure, events;
+        await using (var reader = await command.ExecuteReaderAsync().ConfigureAwait(false))
+        {
+            await reader.ReadAsync().ConfigureAwait(false);
+            (structure, events) = (reader.GetInt32(0), reader.GetInt32(1));
+        }
+
+        return new Counts(
             await db.Templates.CountAsync().ConfigureAwait(false),
             await db.TemplateVersions.CountAsync().ConfigureAwait(false),
             await db.RegistryDefs.CountAsync().ConfigureAwait(false),
-            await db.RegistryEntries.CountAsync().ConfigureAwait(false));
+            await db.RegistryEntries.CountAsync().ConfigureAwait(false),
+            await db.RegistryFieldDefs.CountAsync().ConfigureAwait(false),
+            await db.RegistryRuleDefs.CountAsync().ConfigureAwait(false),
+            await db.RegistryKeyDefs.CountAsync().ConfigureAwait(false),
+            await db.PermitTypeDefs.CountAsync().ConfigureAwait(false),
+            await db.PermitTypeTables.CountAsync().ConfigureAwait(false),
+            await db.PermitFieldMetas.CountAsync().ConfigureAwait(false),
+            await db.PermitGroups.CountAsync().ConfigureAwait(false),
+            await db.PermitGroupMembers.CountAsync().ConfigureAwait(false),
+            structure,
+            events);
     }
 
-    private async Task<Seeded> SeedAsync(bool publish = false)
+    private async Task<Seeded> SeedAsync(bool publish = false, (string Code, string Registry)[]? lookups = null)
     {
         var tag = $"{Guid.NewGuid():N}"[..8].ToUpperInvariant();
         await using var db = Context();
@@ -708,6 +1083,18 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         column.SetLookup(registry.Id);
         db.ColumnDefs.Add(column);
         table.SetRowExclusion(new TableRowExclusion("STATUS", [entry.Id]));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        // Колонки-списки на реєстри типів і груп дозволів (шапка PRM_…, група PRMG_…).
+        var ordinal = 2;
+        foreach (var (code, registryCode) in lookups ?? [])
+        {
+            var target = await db.RegistryDefs.Where(r => r.Code == registryCode).Select(r => r.Id).SingleAsync().ConfigureAwait(false);
+            var lookup = new ColumnDef(table.Id, EcrCode.Create(code), Name(code), ordinal++, CellDataType.Lookup);
+            lookup.SetLookup(target);
+            db.ColumnDefs.Add(lookup);
+        }
+
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         if (publish)

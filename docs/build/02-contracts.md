@@ -7322,9 +7322,9 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   довідника), нічого не записано. Порядок, неактивність і одиниця окремого значення запису ручним обробником не задаються,
   тож план показує це наперед: неактивні записи пропускаються (`inactiveEntriesSkipped`; потрібний шаблону — `incompatible`
   `inactiveEntryRequired`), порядок нових записів не зберігається (`entryOrderNotPreserved`), одиниця значення, відмінна від
-  одиниці поля, — `incompatible` `entryValueUnitUnsupported`. Типи й групи дозволів імпортом ще не пишуться: згода на таку залежність — **422**
-  `templateImportDependencyWriteUnavailable` (`codes`), нічого не записано. `publishBlockersPartial = true`: `publishBlockers` —
-  лише перевірки виразів формул; остаточний вердикт дає публікація.
+  одиниці поля, — `incompatible` `entryValueUnitUnsupported`. ~~Типи й групи дозволів імпортом ще не пишуться: згода на таку залежність — **422**
+  `templateImportDependencyWriteUnavailable` (`codes`), нічого не записано.~~ (прибрано 02.12, див. «типи й групи дозволів»
+  нижче). `publishBlockersPartial = true`: `publishBlockers` — лише перевірки виразів формул; остаточний вердикт дає публікація.
 - Порт **`ITemplatePackageDraftWriter`** (`WriteAsync(package, versionNumber, userId, utcNow)` → `TemplateImportWriteResult`) —
   запис чернетки в транзакції викликача, у порядку клону; реалізація `TemplatePackageDraftWriter` (Infrastructure).
 - Порт **`ITemplateImportStateReader`** (`ReadAsync(package)` → `TemplateImportState`): наявний шаблон і версії (вміст
@@ -7336,3 +7336,34 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   раніше). Довідник, який імпорт СТВОРЮЄ, отримує всі правила через `SaveRegistryDefinitionHandler` (та сама перевірка правил;
   невалідне правило — `422` обробника, нічого не записано). Правила НАЯВНОГО довідника імпорт не додає й не змінює ніколи:
   відсутнє чи інше правило — `existingDifferences` (`rule:<код>`). Сторож `TemplatePackageFieldMapTests` покриває `RegistryRuleDef`.
+- ✎ 2026-12-02 (TPLPKG, типи й групи дозволів імпортом): згода `createPermitTypes` / `extendPermitTypes` (групи — під тими
+  самими переліками) ЗАПИСУЄ тип чи групу в транзакції імпорту — після довідників, до чернетки — ПУБЛІЧНИМИ обробниками ручного
+  шляху (`CreatePermitTypeHandler` → `ReplacePermitTypeHandler` → `PublishPermitTypeHandler`; `OpenPermitTypeVersionHandler`;
+  `CreatePermitGroupHandler`, `UpdatePermitGroupHandler` для неактивної групи, `ReplacePermitGroupTypesHandler`), тож ті самі
+  перевірки складу й прав. Реєстри типу (шапка `PRM_<ТИП>`, таблиці `PRM_<ТИП>_<ТАБЛ>`, списки «лише для типу»
+  `PRM_<ТИП>_<ТАБЛ>_<СТОВП>`) і групи (`PRMG_<ГРУПА>`) визначаються за власними посиланнями типів і груп пакета, у звіті мають
+  **`ownedBy`** (`permitType <код>` / `permitGroup <код>`), згоди на довідники й права `Registry.*` не потребують, записом
+  довідників не пишуться (їх створює публікація типу чи створення групи); їхній статус — довідковий, рішення й блокери — на
+  власникові. Склад типу відновлюється з реєстрів пакета як `PermitTypeReader`: стовпці — поля таблиці без композиції,
+  надбудова — `fields`, перевірки — активні правила-вирази реєстрів, `Choices` — активні записи прихованого списку (підпис `en`,
+  інакше код). Відсутній опублікований тип — заведення → чернетка → публікація; тип у стані `Draft` — лише заведення. Наявний
+  тип — лише ДОДАВАННЯ новою версією (відсутні таблиці, стовпці, перевірки, значення списків у кінець); наявне не змінюється й не
+  вимикається, інша форма наявного чи неактивне наявне — `existingDifferences` (`column:T.C`, `rule:…`, `choice:T.C=… (неактивне)`).
+  Наявна група — лише нові типи в кінці складу. Доповнення: `table:T`, `column:T.C`, `rule:CODE` / `rule:T.CODE`,
+  `choice:T.C=підпис`, `member:ТИП`; обов'язкова лише таблиця, реєстр якої — ціль колонки-списку чи поля шапки шаблону; бракуючі
+  типи складу наявної групи — необов'язкові. Чого ручний шлях безпечно не виразить — `incompatible` з кодом причини в `reason`:
+  `permitRegistryCodeMismatch` (код реєстру не той, що дасть публікація/створення групи), `permitRegistryExists` (реєстр типу чи
+  групи вже є без власника), `permitRegistryMissing` (реєстру типу немає в пакеті), `permitTypeRegistryMissing` (наявний тип без
+  своїх реєстрів), `permitDefinitionInvalid` (перевірки заміни чернетки й публікації — з `messageKey`), `permitRuleKindUnsupported`,
+  `permitUnitMissing`, `permitDraftWithTables`, `permitTypeNotPublished` (доповнення ніколи не опублікованого наявного типу),
+  `permitTypeDraftOpen` (відкрита чернетка нової версії), `permitCategoryDiffers`, `permitChoiceCodeNotReproducible` (шаблон
+  потребує записів списку, кодів яких публікація не відтворить), `permitGroupMemberUnknown`, `permitGroupMemberNotPublished`;
+  звичайний довідник, що полем посилається на ще не створений реєстр типу чи групи, — `registryRefersToPermitRegistry`. Блокер
+  `permitGroupMemberNotAccepted` — групу погоджено, а відсутній тип її складу — ні. Права ДО запису: будь-який тип чи група —
+  `Permit.EditType`, публікація (створення опублікованого чи доповнення типу) — `Permit.PublishType`; заборона на реєстр
+  наявного типу чи групи — нестача `Permit.EditType`; **403 `ECR-AUTH-0403`** `err.ECR-AUTH-0403.permission` з `permission`, нічого
+  не записано; `missingPermissions` сухого прогону називає їх. `TemplateImportState` має `openDraftPermitTypes`, а реєстри
+  наявних типів і груп читаються цілком. Кеші `IPermitRegistryIndex` і `PermitGroupSnapshotCache` інвалідуються ще раз ПІСЛЯ
+  коміту (обробники скидають їх у своєму блоці — до справжнього коміту). Подія `TemplatePackageImported` несе ще
+  `createdPermitTypes`, `extendedPermitTypes`, `createdPermitGroups`, `extendedPermitGroups`. Ключ
+  `err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable` прибрано (`#UiRemoved`).

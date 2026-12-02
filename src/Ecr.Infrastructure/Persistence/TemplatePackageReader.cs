@@ -74,14 +74,6 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
             }
         }
 
-        var registryCodes = package.Dependencies.Registries.Select(r => r.Code).ToList();
-        var registryIds = (await db.RegistryDefs.AsNoTracking()
-                .Where(r => registryCodes.Contains(r.Code))
-                .Select(r => r.Id)
-                .ToListAsync(ct).ConfigureAwait(false))
-            .ToHashSet();
-        var registries = await ReadRegistriesAsync(registryIds, closure: false, ct).ConfigureAwait(false);
-
         var permitCodes = package.Dependencies.PermitTypes.Select(p => p.Code).ToList();
         var permitDefs = await db.PermitTypeDefs.AsNoTracking()
             .Where(p => permitCodes.Contains(p.Code))
@@ -103,6 +95,32 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
             .Include(g => g.Members)
             .Where(g => groupCodes.Contains(g.Code))
             .ToListAsync(ct).ConfigureAwait(false);
+
+        // ⚠ Типи груп пакета, яких у пакеті немає, теж потрібні плану (опубліковані чи ні): склад групи.
+        var memberTypeIds = groups.SelectMany(g => g.Members).Select(m => m.PermitTypeDefId).Where(id => !permitIds.Contains(id)).Distinct().ToList();
+        if (memberTypeIds.Count > 0)
+        {
+            permitTypes.AddRange((await db.PermitTypeDefs.AsNoTracking().Where(p => memberTypeIds.Contains(p.Id)).ToListAsync(ct).ConfigureAwait(false))
+                .Select(p => new TemplatePackagePermitTypeSource(p, [], [])));
+        }
+
+        // ⛔ Реєстри наявних типів і груп — ЦІЛКОМ (не лише ті, що в пакеті): доповнення типу порівнює й зливає повний
+        // опублікований склад, а не його частину.
+        var registryCodes = package.Dependencies.Registries.Select(r => r.Code).ToList();
+        var registryIds = (await db.RegistryDefs.AsNoTracking()
+                .Where(r => registryCodes.Contains(r.Code))
+                .Select(r => r.Id)
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToHashSet();
+        foreach (var permit in permitTypes.Where(p => permitIds.Contains(p.Definition.Id)))
+        {
+            registryIds.Add(permit.Definition.HeaderRegistryDefId);
+            registryIds.UnionWith(permit.Tables.Select(t => t.RegistryDefId));
+            registryIds.UnionWith(permit.Fields.Select(f => f.ListRegistryDefId).OfType<int>());
+        }
+
+        registryIds.UnionWith(groups.Select(g => g.RegistryDefId));
+        var registries = await ReadRegistriesAsync(registryIds, closure: false, ct).ConfigureAwait(false);
 
         var unitIds = registries.SelectMany(r => r.Fields).Select(f => f.UnitId)
             .Concat(registries.SelectMany(r => r.Values).Select(v => v.ValueUnitId))
@@ -128,7 +146,9 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
             [.. (await db.Methodologies.AsNoTracking().Where(m => methodologyCodes.Contains(m.Code)).Select(m => m.Code)
                 .ToListAsync(ct).ConfigureAwait(false)).Order(StringComparer.Ordinal)],
             [.. (await db.TableRelations.AsNoTracking().Where(r => relationCodes.Contains(r.Code)).Select(r => r.Code)
-                .ToListAsync(ct).ConfigureAwait(false)).Order(StringComparer.Ordinal)]);
+                .ToListAsync(ct).ConfigureAwait(false)).Order(StringComparer.Ordinal)],
+            [.. permitDefs.Where(p => p.DraftJson != null && p.Status == Domain.Enums.PermitTypeStatus.Published)
+                .Select(p => p.Code).Order(StringComparer.Ordinal)]);
     }
 
     /// <inheritdoc />

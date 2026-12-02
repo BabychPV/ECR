@@ -3,6 +3,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Templates.Package;
 using Ecr.Application.Templates.Package.Import;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Xunit;
 
@@ -23,8 +24,8 @@ public sealed class TemplateImportPlannerTests
     private static readonly DateTime Now = new(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
     private static readonly RealFormulaEngine Engine = new();
 
-    private static readonly TemplateImportAcceptDto AcceptAll = new(
-        ["STATUSES", "PTHDR", "PRMG_GRP"], ["STATUSES", "PTHDR", "PRMG_GRP"], ["PT1", "GRP"], ["PT1", "GRP"]);
+    // ⚠ Реєстри типу й групи (PRM_PT1…, PRMG_GRP) згоди на довідники не потребують: їх пише ручний шлях власника.
+    private static readonly TemplateImportAcceptDto AcceptAll = new(["STATUSES"], ["STATUSES"], ["PT1", "GRP"], ["PT1", "GRP"]);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
@@ -369,16 +370,230 @@ public sealed class TemplateImportPlannerTests
             },
         };
 
+    // ── Типи й групи дозволів ─────────────────────────────────────────────
+
+    /// <summary>
+    /// Відсутній тип: план складу (таблиця, стовпці, значення списку, перевірка шапки); його реєстри позначені власником і згоди
+    /// на довідники не потребують — лише згода на тип.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Відсутній_тип_план_складу_а_його_реєстри_належать_типу()
+    {
+        var state = EmptyState() with { UnitCodes = ["t"], MethodologyCodes = ["M1", "M2"] };
+        var withoutAccept = TemplateImportPlanner.Plan(Package(), state, new(["STATUSES"], null, null, null), Engine);
+        var report = TemplateImportPlanner.Plan(Package(), state, AcceptAll, Engine);
+
+        var type = report.PermitTypes.Single();
+        Assert.Equal("missing", type.Status);
+        Assert.Equal(
+            ["table:TBL", "column:TBL.NUM", "column:TBL.KIND", "choice:TBL.KIND=Stack", "rule:H1"],
+            type.Additions!.Items);
+        Assert.All(
+            report.Registries.Where(r => r.Code.StartsWith("PRM_PT1", StringComparison.Ordinal)),
+            r => Assert.Equal("permitType PT1", r.OwnedBy));
+        Assert.Equal("permitGroup GRP", report.Registries.Single(r => r.Code == "PRMG_GRP").OwnedBy);
+        Assert.True(report.Blockers.Count == 0, string.Join("; ", report.Blockers.Select(b => $"{b.Kind} {b.Location} {b.Detail}")));
+        Assert.DoesNotContain(withoutAccept.Blockers, b => b.Location.StartsWith("registry PRM", StringComparison.Ordinal));
+        Assert.Contains(withoutAccept.Blockers, b => b is { Kind: "dependencyNotAccepted", Location: "permitType PT1" });
+    }
+
+    /// <summary>Код реєстру не той, що дасть публікація, — несумісність із кодом причини (не вгадування й не перейменування).</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Код_реєстру_не_той_що_дасть_публікація_несумісність()
+    {
+        var (registries, type) = Permit(header: "PTHDR");
+        var package = Package();
+        package = package with
+        {
+            Dependencies = package.Dependencies with
+            {
+                Registries = [.. package.Dependencies.Registries.Where(r => !r.Code.StartsWith("PRM_PT1", StringComparison.Ordinal)), .. registries],
+                PermitTypes = [type],
+            },
+        };
+
+        var report = TemplateImportPlanner.Plan(package, EmptyState(), AcceptAll, Engine);
+
+        var plan = report.PermitTypes.Single();
+        Assert.Equal("incompatible", plan.Status);
+        Assert.Contains("permitRegistryCodeMismatch", plan.Reason, StringComparison.Ordinal);
+        Assert.Contains(report.Blockers, b => b is { Kind: "incompatibleDependency", Location: "PT1" });
+    }
+
+    /// <summary>Реєстр типу вже є, а типу немає (і група так само) — несумісність, без часткового «ремонту».</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Реєстр_типу_є_без_типу_несумісність()
+    {
+        var package = Package();
+        var state = EmptyState() with
+        {
+            Registries = [.. package.Dependencies.Registries.Where(r => r.Code is "PRM_PT1_TBL" or "PRMG_GRP")],
+        };
+
+        var report = TemplateImportPlanner.Plan(package, state, AcceptAll, Engine);
+
+        Assert.Contains("permitRegistryExists: реєстр PRM_PT1_TBL", report.PermitTypes.Single().Reason, StringComparison.Ordinal);
+        Assert.Contains("permitRegistryExists: реєстр PRMG_GRP", report.PermitGroups.Single().Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>Склад, якого ручний шлях не прийме (таблиця без ключа), — несумісність ще в плані, не 422 посеред запису.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Склад_який_ручний_шлях_не_прийме_несумісність_у_плані()
+    {
+        var (registries, type) = Permit(fields: f => [.. f.Select(x => x.Code == "NUM" ? x with { IsKey = false } : x)]);
+        var package = Package();
+        package = package with
+        {
+            Dependencies = package.Dependencies with
+            {
+                Registries = [.. package.Dependencies.Registries.Where(r => !r.Code.StartsWith("PRM_PT1", StringComparison.Ordinal)), .. registries],
+                PermitTypes = [type],
+            },
+        };
+
+        var plan = TemplateImportPlanner.Plan(package, EmptyState(), AcceptAll, Engine).PermitTypes.Single();
+
+        Assert.Equal("incompatible", plan.Status);
+        Assert.Contains("permitDefinitionInvalid", plan.Reason, StringComparison.Ordinal);
+        Assert.Contains("tableWithoutKey", plan.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Доповнення наявного типу: відсутні стовпець і значення списку — у доповненнях; інший підпис наявного стовпця й неактивне
+    /// наявне значення — лише розбіжності (не змінюються й не вмикаються).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Доповнення_типу_лише_додає_а_наявне_розбіжність()
+    {
+        var package = Package();
+        var (packageRegistries, type) = Permit(
+            fields: f => [.. f, Field("NOTE", CellDataType.String, 3)],
+            choices: [Choice("V001", "Stack", 1), Choice("V002", "Flare", 2), Choice("V003", "Old", 3)]);
+        package = package with
+        {
+            Dependencies = package.Dependencies with
+            {
+                Registries = [.. package.Dependencies.Registries.Where(r => !r.Code.StartsWith("PRM_PT1", StringComparison.Ordinal)), .. packageRegistries],
+                PermitTypes = [type],
+            },
+        };
+        var (existingRegistries, existingType) = Permit(
+            fields: f => [.. f.Select(x => x.Code == "NUM" ? x with { NameL10n = L("Number") } : x)],
+            choices: [Choice("V001", "Stack", 1), Choice("V002", "Old", 2, active: false)]);
+        var state = SameState(package) with { Registries = [.. package.Dependencies.Registries.Where(r => !r.Code.StartsWith("PRM_PT1", StringComparison.Ordinal)), .. existingRegistries], PermitTypes = [existingType] };
+
+        var report = TemplateImportPlanner.Plan(package, state, AcceptAll, Engine);
+
+        var plan = report.PermitTypes.Single();
+        Assert.True(plan.Status == "differs", plan.Reason);
+        Assert.Equal(["choice:TBL.KIND=Flare", "column:TBL.NOTE"], plan.Additions!.Items);
+        Assert.Equal(["column:TBL.NUM", "choice:TBL.KIND=Old (неактивне)"], plan.ExistingDifferences);
+        Assert.Empty(plan.RequiredAdditions);
+        Assert.Contains(report.Warnings, w => w is { Kind: "existingDiffers", Location: "permitType PT1" });
+        Assert.Equal("planned", report.Outcome);
+
+        // Без згоди на доповнення — лише попередження: шаблон посилається на шапку, вона є.
+        var declined = TemplateImportPlanner.Plan(package, state, new(["STATUSES"], ["STATUSES"], null, null), Engine);
+        Assert.Contains(declined.Warnings, w => w is { Kind: "additionsSkipped", Location: "permitType PT1" });
+        Assert.DoesNotContain(declined.Blockers, b => b.Location == "permitType PT1");
+    }
+
+    /// <summary>Відкрита чернетка нової версії в наявного типу — доповнення її не перезапише: несумісність.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Доповнення_типу_з_відкритою_чернеткою_несумісність()
+    {
+        var package = Package();
+        var (registries, type) = Permit(fields: f => [.. f, Field("NOTE", CellDataType.String, 3)]);
+        package = package with
+        {
+            Dependencies = package.Dependencies with
+            {
+                Registries = [.. package.Dependencies.Registries.Where(r => !r.Code.StartsWith("PRM_PT1", StringComparison.Ordinal)), .. registries],
+                PermitTypes = [type],
+            },
+        };
+        var (existingRegistries, existingType) = Permit();
+        var state = SameState(package) with
+        {
+            Registries = [.. package.Dependencies.Registries.Where(r => !r.Code.StartsWith("PRM_PT1", StringComparison.Ordinal)), .. existingRegistries],
+            PermitTypes = [existingType],
+            OpenDraftPermitTypes = ["PT1"],
+        };
+
+        var plan = TemplateImportPlanner.Plan(package, state, AcceptAll, Engine).PermitTypes.Single();
+
+        Assert.Equal("incompatible", plan.Status);
+        Assert.Contains("permitTypeDraftOpen", plan.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Групи: створення групи, тип складу якої не погоджено створити, — блокер; доповнення наявної групи новим типом —
+    /// необов'язкове; тип складу, не опублікований у базі, — несумісність.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Група_склад_погоджений_опублікований_і_лише_додається()
+    {
+        var package = Package();
+
+        var groupOnly = TemplateImportPlanner.Plan(package, EmptyState(), new(["STATUSES"], null, ["GRP"], null), Engine);
+        Assert.Contains(groupOnly.Blockers, b => b is { Kind: "permitGroupMemberNotAccepted", Location: "permitGroup GRP" });
+
+        var group = package.Dependencies.PermitGroups.Single();
+        var existing = SameState(package) with { PermitGroups = [group with { Members = [] }] };
+        var extend = TemplateImportPlanner.Plan(package, existing, null, Engine).PermitGroups.Single();
+        Assert.Equal("differs", extend.Status);
+        Assert.Equal(["member:PT1"], extend.Additions!.Items);
+        Assert.Empty(extend.RequiredAdditions);
+
+        var draft = existing with { PermitTypes = [.. existing.PermitTypes.Select(t => t with { Status = PermitTypeStatus.Draft })] };
+        var notPublished = TemplateImportPlanner.Plan(package, draft, AcceptAll, Engine).PermitGroups.Single();
+        Assert.Equal("incompatible", notPublished.Status);
+        Assert.Contains("permitGroupMemberNotPublished", notPublished.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>Злиття «лише додавання» не вмикає знову неактивну наявну перевірку з тим самим кодом.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Злиття_не_вмикає_неактивну_наявну_перевірку()
+    {
+        var existing = new Ecr.Application.Permits.Dto.PermitTypeContent(new() { ["en"] = "P" }, "Air", [], []);
+        var package = existing with { Rules = [new("R9", new() { ["en"] = "R" }, "1 = 1", "Warn")] };
+        var inactive = TemplateImportPermits.Inactive.None with { HeaderRules = new HashSet<string>(["R9"]) };
+
+        var merged = TemplateImportPermits.Merge(existing, package, inactive);
+
+        Assert.Empty(merged.Additions);
+        Assert.Empty(merged.Content.Rules);
+        Assert.Equal(["rule:R9 (неактивне)"], merged.Differences);
+    }
+
     // ── Опора ─────────────────────────────────────────────────────────────
 
-    /// <summary>Пакет графа мапера без видаленого запису OLD у правилі «рядки, що не рахуються».</summary>
+    /// <summary>
+    /// Пакет графа мапера без видаленого запису OLD у правилі «рядки, що не рахуються»; тип PT1 і група GRP — у формі, яку дає
+    /// публікація типу (реєстри <c>PRM_PT1</c>, <c>PRM_PT1_TBL</c>, список <c>PRM_PT1_TBL_KIND</c>, <c>PRMG_GRP</c>).
+    /// </summary>
     private static TemplatePackageDto Package()
     {
         var package = TemplatePackageMapper.Map(TemplatePackageMapperTests.Source(), Now, null);
         var sheet = package.TemplateVersion.Sheets.Single();
+        var (permitRegistries, type) = Permit();
         return package with
         {
             Warnings = [],
+            Dependencies = package.Dependencies with
+            {
+                Registries = [.. package.Dependencies.Registries.Where(r => r.Code != "PTHDR"), .. permitRegistries],
+                PermitTypes = [type],
+                PermitGroups = [.. package.Dependencies.PermitGroups.Select(g => g with { Members = [new("PT1", 1)] })],
+            },
             TemplateVersion = package.TemplateVersion with
             {
                 Sheets = [sheet with
@@ -389,6 +604,52 @@ public sealed class TemplateImportPlannerTests
                 }],
             },
         };
+    }
+
+    private static LocalizedText L(string en) => new(new Dictionary<string, string> { ["en"] = en });
+
+    private static TemplatePackageRegistryFieldDto Field(
+        string code, CellDataType type, int ordinal, bool key = false, string? refRegistry = null, bool composition = false)
+        => new(code, L(code), type, ordinal, key, key, null, refRegistry,
+            composition ? RegistryRelationKind.Composition : RegistryRelationKind.Reference, ParentDeletePolicy.Restrict, null);
+
+    private static TemplatePackageRegistryDto Reg(
+        string code,
+        IReadOnlyList<TemplatePackageRegistryFieldDto> fields,
+        IReadOnlyList<TemplatePackageRegistryEntryDto>? entries = null,
+        IReadOnlyList<TemplatePackageRegistryRuleDto>? rules = null,
+        bool omitted = false)
+        => new(code, L(code), false, RegistrySourceKind.Local, false, RegistryCodeMode.Manual, true, fields, [], [],
+            entries ?? [], omitted ? TemplatePackageMapper.PermitDataOmitted : null, rules ?? []);
+
+    private static TemplatePackageRegistryEntryDto Choice(string code, string text, int ordinal, bool active = true)
+        => new(code, L(text), null, null, ordinal, active, null, null, []);
+
+    /// <summary>Тип PT1: таблиця TBL (ключ NUM, список «лише для типу» KIND зі значенням «Stack»), перевірка шапки H1.</summary>
+    private static (List<TemplatePackageRegistryDto> Registries, TemplatePackagePermitTypeDto Type) Permit(
+        Func<List<TemplatePackageRegistryFieldDto>, List<TemplatePackageRegistryFieldDto>>? fields = null,
+        IReadOnlyList<TemplatePackageRegistryEntryDto>? choices = null,
+        string header = "PRM_PT1")
+    {
+        var tableFields = new List<TemplatePackageRegistryFieldDto>
+        {
+            Field("PERMIT", CellDataType.Lookup, 0, refRegistry: "PRM_PT1", composition: true),
+            Field("NUM", CellDataType.String, 1, key: true),
+            Field("KIND", CellDataType.Lookup, 2, refRegistry: "PRM_PT1_TBL_KIND"),
+        };
+        tableFields = fields?.Invoke(tableFields) ?? tableFields;
+        List<TemplatePackageRegistryDto> registries =
+        [
+            Reg(header, [Field("Permit_Number", CellDataType.String, 1, key: true)], omitted: true,
+                rules: [new("H1", RegistryRuleKind.Expression, "1 = 1", ValidationSeverity.Warning, L("Always"), null, true)]),
+            Reg("PRM_PT1_TBL", tableFields, omitted: true),
+            Reg("PRM_PT1_TBL_KIND", [Field("Name", CellDataType.String, 1, key: true)], choices ?? [Choice("V001", "Stack", 1)]),
+        ];
+        var type = new TemplatePackagePermitTypeDto(
+            "PT1", L("Permit"), PermitCategory.Air, header, 1, PermitTypeStatus.Published,
+            [new("TBL", L("Table"), 1, "PRM_PT1_TBL")],
+            [new("PRM_PT1_TBL", "KIND", null, null, null, PermitListScope.TypeOnly, "PRM_PT1_TBL_KIND", null)]);
+        return (registries, type);
     }
 
     private static TemplateImportState EmptyState()
