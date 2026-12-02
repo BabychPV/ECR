@@ -421,7 +421,9 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => fa
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
     Predicate = check => check.Tags.Contains("ready"),
-    ResponseWriter = HealthResponse.WriteReadyAsync,
+
+    // PT2-4 (D-585): подробиці — після входу або з самого сервера; анонімові з мережі — назви й стани.
+    ResponseWriter = HealthResponse.WriteReadyForCallerAsync,
 });
 
 // /health/db віддає ПОДРОБИЦІ: режим редакції, RCSI, файлові групи, запас
