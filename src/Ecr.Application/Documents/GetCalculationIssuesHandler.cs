@@ -99,7 +99,7 @@ public sealed class GetCalculationIssuesHandler(
 
         // Рік: проблеми кожного місяця — тим самим шляхом, що й один період (межі читання СВОГО місяця), потім разом.
         // ⚡ b27: читання рядків/комірок періодів-власників і правил версій — спільні для місяців однієї відповіді.
-        var shared = new CalculationReasonsReadCache();
+        var shared = new CalculationReasonsReadCache { PrefetchPeriodRows = true };
         var parts = new List<CalculationIssuesDto>(months.Count);
         foreach (var month in months)
         {

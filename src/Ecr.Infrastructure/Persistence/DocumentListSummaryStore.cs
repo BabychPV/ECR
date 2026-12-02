@@ -100,6 +100,24 @@ public sealed class DocumentListSummaryStore(
                 SELECT DISTINCT r.p, r.code COLLATE DATABASE_DEFAULT
                 FROM OPENJSON({rsSheets}) WITH (p int '$.p', code nvarchar(200) '$.c') r
                 WHERE r.p IS NOT NULL;
+                -- ✎ b29 role-scope-lows (AC-1): переліки межі читача — раз у табличні змінні з ключем; доти OPENJSON стояв у
+                -- предикаті КОЖНОГО рядка документа (IN/NOT IN/EXISTS), і план міг розбирати JSON на кожен документ.
+                DECLARE @projects TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @projects (v) SELECT DISTINCT CAST(j.value AS int) FROM OPENJSON({projectsJson}) j WHERE j.value IS NOT NULL;
+                DECLARE @owned TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @owned (v) SELECT DISTINCT CAST(o.value AS int) FROM OPENJSON({ownedJson}) o WHERE o.value IS NOT NULL;
+                DECLARE @participantDocs TABLE (v bigint NOT NULL PRIMARY KEY);
+                INSERT INTO @participantDocs (v) SELECT DISTINCT CAST(pd.value AS bigint) FROM OPENJSON({participantDocsJson}) pd WHERE pd.value IS NOT NULL;
+                DECLARE @participantDenied TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @participantDenied (v) SELECT DISTINCT CAST(dn.value AS int) FROM OPENJSON({participantDeniedJson}) dn WHERE dn.value IS NOT NULL;
+                DECLARE @participantIssue TABLE (v bigint NOT NULL PRIMARY KEY);
+                INSERT INTO @participantIssue (v) SELECT DISTINCT CAST(pix.value AS bigint) FROM OPENJSON({participantIssueJson}) pix WHERE pix.value IS NOT NULL;
+                DECLARE @narrowed TABLE (p int NOT NULL, t int NOT NULL, PRIMARY KEY (p, t));
+                INSERT INTO @narrowed (p, t) SELECT DISTINCT n.p, n.t FROM OPENJSON({narrowedJson}) WITH (p int '$.p', t int '$.t') n WHERE n.p IS NOT NULL AND n.t IS NOT NULL;
+                DECLARE @rsProjects TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @rsProjects (v) SELECT DISTINCT CAST(rp.value AS int) FROM OPENJSON({rsProjects}) rp WHERE rp.value IS NOT NULL;
+                DECLARE @rsOwned TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @rsOwned (v) SELECT DISTINCT CAST(ro.value AS int) FROM OPENJSON({rsOwned}) ro WHERE ro.value IS NOT NULL;
                 SELECT
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Submitted = 0 AND x.Approved = 0 THEN 1 ELSE 0 END), 0) AS Draft,
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Draft > 0 AND x.Submitted + x.Approved > 0 THEN 1 ELSE 0 END), 0) AS PartlySubmitted,
@@ -121,13 +139,13 @@ public sealed class DocumentListSummaryStore(
                            (SELECT TOP (1) v.ErrorCount
                             FROM wf.ValidationResult v
                             WHERE v.DocumentId = d.Id AND v.PeriodKey = {periodKey}
-                              AND ((d.Id NOT IN (SELECT CAST(pd2.value AS bigint) FROM OPENJSON({participantDocsJson}) pd2)
-                                    AND NOT EXISTS (SELECT 1 FROM OPENJSON({narrowedJson}) WITH (p int '$.p', t int '$.t') n WHERE n.p = d.ProjectId AND n.t = ISNULL(d.TemplateId, -1))
+                              AND ((d.Id NOT IN (SELECT v FROM @participantDocs)
+                                    AND NOT EXISTS (SELECT 1 FROM @narrowed n WHERE n.p = d.ProjectId AND n.t = ISNULL(d.TemplateId, -1))
                                     AND ({restrict} = 0
-                                         OR d.ProjectId IN (SELECT CAST(j2.value AS int) FROM OPENJSON({projectsJson}) j2)
+                                         OR d.ProjectId IN (SELECT v FROM @projects)
                                          OR (d.CreatedByUserId = {ownedReader}
-                                             AND d.ProjectId IN (SELECT CAST(o2.value AS int) FROM OPENJSON({ownedJson}) o2))))
-                                   OR (d.Id IN (SELECT CAST(pix.value AS bigint) FROM OPENJSON({participantIssueJson}) pix)
+                                             AND d.ProjectId IN (SELECT v FROM @owned))))
+                                   OR (d.Id IN (SELECT v FROM @participantIssue)
                                        AND NOT EXISTS (SELECT 1
                                                        FROM doc.DocumentSheet si
                                                        JOIN cfg.SheetDef sdi ON sdi.Id = si.SheetDefId
@@ -155,16 +173,16 @@ public sealed class DocumentListSummaryStore(
                       ON a.DocumentId = s.DocumentId AND a.SheetDefId = s.SheetDefId AND a.PeriodKey = {periodKey}
                      AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
                     WHERE ({restrict} = 0
-                       OR d.ProjectId IN (SELECT CAST(j.value AS int) FROM OPENJSON({projectsJson}) j)
+                       OR d.ProjectId IN (SELECT v FROM @projects)
                        OR (d.CreatedByUserId = {ownedReader}
-                           AND d.ProjectId IN (SELECT CAST(o.value AS int) FROM OPENJSON({ownedJson}) o))
-                       OR (d.Id IN (SELECT CAST(pd.value AS bigint) FROM OPENJSON({participantDocsJson}) pd)
+                           AND d.ProjectId IN (SELECT v FROM @owned))
+                       OR (d.Id IN (SELECT v FROM @participantDocs)
                            AND ({participantProject} = 0 OR d.ProjectId = {participantProject})
-                           AND d.ProjectId NOT IN (SELECT CAST(dn.value AS int) FROM OPENJSON({participantDeniedJson}) dn)))
+                           AND d.ProjectId NOT IN (SELECT v FROM @participantDenied)))
                       -- ✎ P-1201-LIMITS (R3): чужий документ проєкту звуженої ролі — лише з аркушем області в складі (`DocumentRoleScopeQuery`).
-                      AND (d.ProjectId NOT IN (SELECT CAST(rp.value AS int) FROM OPENJSON({rsProjects}) rp)
-                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT CAST(ro.value AS int) FROM OPENJSON({rsOwned}) ro))
-                           OR d.Id IN (SELECT CAST(rpd.value AS bigint) FROM OPENJSON({participantDocsJson}) rpd)
+                      AND (d.ProjectId NOT IN (SELECT v FROM @rsProjects)
+                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT v FROM @rsOwned))
+                           OR d.Id IN (SELECT v FROM @participantDocs)
                            OR EXISTS (SELECT 1
                                       FROM doc.DocumentSheet rs
                                       JOIN cfg.SheetDef rsd ON rsd.Id = rs.SheetDefId AND rsd.IsDeleted = 0
@@ -393,6 +411,24 @@ public sealed class DocumentListSummaryStore(
                 SELECT DISTINCT r.p, r.code COLLATE DATABASE_DEFAULT
                 FROM OPENJSON({rsSheets}) WITH (p int '$.p', code nvarchar(200) '$.c') r
                 WHERE r.p IS NOT NULL;
+                -- ✎ b29 role-scope-lows (AC-1): переліки межі читача — раз у табличні змінні з ключем; доти OPENJSON стояв у
+                -- предикаті КОЖНОГО рядка документа (IN/NOT IN/EXISTS), і план міг розбирати JSON на кожен документ.
+                DECLARE @projects TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @projects (v) SELECT DISTINCT CAST(j.value AS int) FROM OPENJSON({projectsJson}) j WHERE j.value IS NOT NULL;
+                DECLARE @owned TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @owned (v) SELECT DISTINCT CAST(o.value AS int) FROM OPENJSON({ownedJson}) o WHERE o.value IS NOT NULL;
+                DECLARE @participantDocs TABLE (v bigint NOT NULL PRIMARY KEY);
+                INSERT INTO @participantDocs (v) SELECT DISTINCT CAST(pd.value AS bigint) FROM OPENJSON({participantDocsJson}) pd WHERE pd.value IS NOT NULL;
+                DECLARE @participantDenied TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @participantDenied (v) SELECT DISTINCT CAST(dn.value AS int) FROM OPENJSON({participantDeniedJson}) dn WHERE dn.value IS NOT NULL;
+                DECLARE @participantIssue TABLE (v bigint NOT NULL PRIMARY KEY);
+                INSERT INTO @participantIssue (v) SELECT DISTINCT CAST(pix.value AS bigint) FROM OPENJSON({participantIssueJson}) pix WHERE pix.value IS NOT NULL;
+                DECLARE @narrowed TABLE (p int NOT NULL, t int NOT NULL, PRIMARY KEY (p, t));
+                INSERT INTO @narrowed (p, t) SELECT DISTINCT n.p, n.t FROM OPENJSON({narrowedJson}) WITH (p int '$.p', t int '$.t') n WHERE n.p IS NOT NULL AND n.t IS NOT NULL;
+                DECLARE @rsProjects TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @rsProjects (v) SELECT DISTINCT CAST(rp.value AS int) FROM OPENJSON({rsProjects}) rp WHERE rp.value IS NOT NULL;
+                DECLARE @rsOwned TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @rsOwned (v) SELECT DISTINCT CAST(ro.value AS int) FROM OPENJSON({rsOwned}) ro WHERE ro.value IS NOT NULL;
                 DECLARE @none TABLE (p int NOT NULL, k int NOT NULL, t int NOT NULL, PRIMARY KEY (p, k, t));   -- t = -1: документ без шаблону
                 INSERT INTO @none (p, k, t)
                 SELECT DISTINCT n.p, n.k, ISNULL(n.t, -1)
@@ -433,13 +469,13 @@ public sealed class DocumentListSummaryStore(
                                       WHERE v.DocumentId = d.Id AND v.PeriodKey = pv.PeriodKey
                                         AND v.PeriodKey > {from} AND v.PeriodKey < {to}
                                       ORDER BY v.RunAt DESC, v.Id DESC) > 0)
-                                 AND ((d.Id NOT IN (SELECT CAST(pd2.value AS bigint) FROM OPENJSON({participantDocsJson}) pd2)
-                                       AND NOT EXISTS (SELECT 1 FROM OPENJSON({narrowedJson}) WITH (p int '$.p', t int '$.t') n WHERE n.p = d.ProjectId AND n.t = ISNULL(d.TemplateId, -1))
+                                 AND ((d.Id NOT IN (SELECT v FROM @participantDocs)
+                                       AND NOT EXISTS (SELECT 1 FROM @narrowed n WHERE n.p = d.ProjectId AND n.t = ISNULL(d.TemplateId, -1))
                                        AND ({restrict} = 0
-                                            OR d.ProjectId IN (SELECT CAST(j2.value AS int) FROM OPENJSON({projectsJson}) j2)
+                                            OR d.ProjectId IN (SELECT v FROM @projects)
                                          OR (d.CreatedByUserId = {ownedReader}
-                                             AND d.ProjectId IN (SELECT CAST(o2.value AS int) FROM OPENJSON({ownedJson}) o2))))
-                                      OR (d.Id IN (SELECT CAST(pix.value AS bigint) FROM OPENJSON({participantIssueJson}) pix)
+                                             AND d.ProjectId IN (SELECT v FROM @owned))))
+                                      OR (d.Id IN (SELECT v FROM @participantIssue)
                                           AND NOT EXISTS (SELECT 1
                                                           FROM doc.DocumentSheet si
                                                           JOIN cfg.SheetDef sdi ON sdi.Id = si.SheetDefId
@@ -472,20 +508,20 @@ public sealed class DocumentListSummaryStore(
                      AND a.PeriodKey > {from} AND a.PeriodKey < {to}
                      AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
                     WHERE ({restrict} = 0
-                       OR d.ProjectId IN (SELECT CAST(j.value AS int) FROM OPENJSON({projectsJson}) j)
+                       OR d.ProjectId IN (SELECT v FROM @projects)
                        OR (d.CreatedByUserId = {ownedReader}
-                           AND d.ProjectId IN (SELECT CAST(o.value AS int) FROM OPENJSON({ownedJson}) o))
-                       OR (d.Id IN (SELECT CAST(pd.value AS bigint) FROM OPENJSON({participantDocsJson}) pd)
+                           AND d.ProjectId IN (SELECT v FROM @owned))
+                       OR (d.Id IN (SELECT v FROM @participantDocs)
                            AND ({participantProject} = 0 OR d.ProjectId = {participantProject})
-                           AND d.ProjectId NOT IN (SELECT CAST(dn.value AS int) FROM OPENJSON({participantDeniedJson}) dn)))
+                           AND d.ProjectId NOT IN (SELECT v FROM @participantDenied)))
                       -- ✎ g2 (макет 08.11): рік — лише документи проєктів із періодом у цьому році (та сама межа, що
                       -- в переліку, `DocumentStore.WhereProjectYear`); раніше рік без проєктів рахував чужі документи Draft.
                       AND EXISTS (SELECT 1 FROM doc.Period py
                                   WHERE py.ProjectId = d.ProjectId AND py.PeriodKey > {from} AND py.PeriodKey < {to})
                       -- ✎ P-1201-LIMITS (R3): чужий документ проєкту звуженої ролі — лише з аркушем області в складі (`DocumentRoleScopeQuery`).
-                      AND (d.ProjectId NOT IN (SELECT CAST(rp.value AS int) FROM OPENJSON({rsProjects}) rp)
-                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT CAST(ro.value AS int) FROM OPENJSON({rsOwned}) ro))
-                           OR d.Id IN (SELECT CAST(rpd.value AS bigint) FROM OPENJSON({participantDocsJson}) rpd)
+                      AND (d.ProjectId NOT IN (SELECT v FROM @rsProjects)
+                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT v FROM @rsOwned))
+                           OR d.Id IN (SELECT v FROM @participantDocs)
                            OR EXISTS (SELECT 1
                                       FROM doc.DocumentSheet rs
                                       JOIN cfg.SheetDef rsd ON rsd.Id = rs.SheetDefId AND rsd.IsDeleted = 0

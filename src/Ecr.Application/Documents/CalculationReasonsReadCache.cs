@@ -39,6 +39,42 @@ internal sealed class CalculationReasonsReadCache
         return found;
     }
 
+    private readonly Dictionary<(long DocumentId, int Period), bool> periodsPrefetched = [];
+
+    /// <summary>
+    /// ⚡ b29 issues-year-perf: відповідь «за рік» — перше звернення до рядків періоду читає рядки ВСІХ екземплярів документа в
+    /// цьому періоді одним пакетним запитом (замість запиту на кожну пару «екземпляр × період-власник», на doc 96 — 271 → 12).
+    /// Вимкнено (за замовчуванням) для відповіді за один період: там зайвий пакет коштував би дорожче за один запит.
+    /// </summary>
+    public bool PrefetchPeriodRows { get; init; }
+
+    /// <summary>
+    /// Ключі живих рядків екземпляра в періоді; з <see cref="PrefetchPeriodRows"/> — пакетом на період (екземпляр, якого
+    /// пакет не побачив, читається окремо, як доти).
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, long>> RowIdsAsync(
+        IRowStore rowStore, long documentId, long tableInstanceId, PeriodKey period, CancellationToken ct)
+    {
+        if (PrefetchPeriodRows && !rowIds.ContainsKey((tableInstanceId, period.Value))
+            && periodsPrefetched.TryAdd((documentId, period.Value), true))
+        {
+            var all = await rowStore.GetTableInstancesAsync(documentId, period, ct).ConfigureAwait(false);
+            var wanted = all.Select(i => i.TableInstanceId).Distinct().Where(id => !rowIds.ContainsKey((id, period.Value))).ToList();
+            if (wanted.Count > 0)
+            {
+                var batch = await rowStore.GetRowIdsBatchAsync(wanted, period, ct).ConfigureAwait(false);
+                foreach (var id in wanted)
+                {
+                    rowIds[(id, period.Value)] = batch.TryGetValue(id, out var keys)
+                        ? keys
+                        : new Dictionary<string, long>(StringComparer.Ordinal);
+                }
+            }
+        }
+
+        return await RowIdsAsync(rowStore, tableInstanceId, period, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Екземпляри таблиці в місяцях року (один запит на таблицю за всю відповідь).</summary>
     public async Task<IReadOnlyList<TableInstanceRef>> InstancesOfTableInYearAsync(
         IRowStore rowStore, long documentId, int tableDefId, int year, CancellationToken ct)

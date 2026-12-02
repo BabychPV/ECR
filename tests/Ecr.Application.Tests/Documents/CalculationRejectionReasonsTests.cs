@@ -87,6 +87,27 @@ public sealed class CalculationRejectionReasonsTests
     }
 
     /// <summary>
+    /// ⚡ b29 issues-year-perf: комірки відхилених рядків ВСІХ таблиць періоду — одним пакетним зверненням (було: по зверненню на
+    /// таблицю; на doc 96 — 23 таблиці × 12 місяців). Результат кожної таблиці той самий, що й без сусідніх.
+    /// Мутація: читати в циклі по таблицях (як було) — 3 виклики замість 1, тест червоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Комірки_таблиць_періоду_читаються_одним_зверненням_а_результат_таблиці_той_самий()
+    {
+        var world = new World { Tables = 3, Rows = 2 };
+
+        var result = await world.Handler().HandleAsync(Document, Period, null, CancellationToken.None);
+
+        Assert.Equal(6, result.Items.Count);
+        var first = result.Items.Where(i => i.TableCode == "T3_00").ToList();
+        Assert.Equal(2, first.Count);
+        Assert.All(first, i => Assert.Equal("R_C05_01_01", i.RuleCode));
+        Assert.All(first, i => Assert.Equal("Land_OverhauledEnginesRef", Assert.Single(i.Columns!).Code));
+        await world.Cells.Received(1).ReadCellsAsync(Arg.Any<IReadOnlyCollection<CellAddress>>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
     /// AN-164 (doc 96, LTD-A41): рядок, закритий правилом, але без входів формул (<c>MissingInputs</c>), називає правило
     /// й порожні колонки, які читають УСІ формули версії, — і ті, яких правило категорії не згадує (<c>Land_Consumption</c>).
     /// Мутація: для <c>MissingInputs</c> брати аргументи лише правила категорії — <c>Land_Consumption</c> не названо, тест червоний.
@@ -117,6 +138,9 @@ public sealed class CalculationRejectionReasonsTests
         /// <summary>Скільки відхилених рядків у таблиці (перший — <see cref="RowKey"/>/<see cref="RowId"/>).</summary>
         public int Rows { get; init; } = 1;
 
+        /// <summary>✎ b29: скільки таблиць у періоді (перша — з правилами; решта — лише з відхиленими рядками).</summary>
+        public int Tables { get; init; } = 1;
+
         public ICellStore Cells { get; } = Substitute.For<ICellStore>();
 
         private string KeyOf(int i) => i == 0 ? RowKey : $"k{i}";
@@ -135,6 +159,12 @@ public sealed class CalculationRejectionReasonsTests
             var overhauled = template.Column(table, "Land_OverhauledEngines", CellDataType.String);
             template.Formula(table, "REGFIELD([Land_OverhauledEnginesRef], 'NAME')", column: overhauled);
             _ = template.Column(table, "Land_Consumption");
+            var extra = Enumerable.Range(1, Tables - 1).Select(n =>
+            {
+                var more = template.Table(sheet, $"T3_0{n}", TableRowMode.Dynamic, TableLayoutKind.PerPeriodInstance);
+                return (Table: more, Status: template.Column(more, "Land_Status", CellDataType.String),
+                    Fuel: template.Column(more, "Land_TypeFuel", CellDataType.String));
+            }).ToList();
             var snapshot = template.Build();
 
             var builder = new AccessBuilder { UserId = 9 }
@@ -154,9 +184,13 @@ public sealed class CalculationRejectionReasonsTests
 
             var issues = Substitute.For<ICalculationIssueStore>();
             issues.ListAsync(Document, Period, null, Arg.Any<CancellationToken>())
-                  .Returns([.. Enumerable.Range(0, Rows).Select(i => new CalculationIssueRow(
-                      table.Id, "T3_00", null, i + 1, KeyOf(i), Kind, "ECW_C05_01", Now,
-                      MethodologyId))]);
+                  .Returns([
+                      .. Enumerable.Range(0, Rows).Select(i => new CalculationIssueRow(
+                          table.Id, "T3_00", null, i + 1, KeyOf(i), Kind, "ECW_C05_01", Now,
+                          MethodologyId)),
+                      .. extra.SelectMany(e => Enumerable.Range(0, Rows).Select(i => new CalculationIssueRow(
+                          e.Table.Id, "T3_0X", null, i + 1, KeyOf(i), Kind, "ECW_C05_01", Now, MethodologyId))),
+                  ]);
 
             var user = Substitute.For<ICurrentUser>();
             user.UserId.Returns(9);
@@ -192,14 +226,23 @@ public sealed class CalculationRejectionReasonsTests
             periods.FindPeriodBoundsAsync(Document, Period, Arg.Any<CancellationToken>())
                    .Returns(new PeriodBounds(new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31)));
 
+            var rowIdMap = new Dictionary<long, IReadOnlyDictionary<string, long>>
+            {
+                [Instance] = Enumerable.Range(0, Rows).ToDictionary(KeyOf, IdOf),
+            };
+            foreach (var (_, n) in extra.Select((e, n) => (e, n)))
+            {
+                rowIdMap[Instance + 1 + n] = Enumerable.Range(0, Rows).ToDictionary(KeyOf, i => IdOf(i) + (1_000_000L * (n + 1)));
+            }
+
             var rowStore = Substitute.For<IRowStore>();
             rowStore.GetTableInstancesAsync(Document, new PeriodKey(Period), Arg.Any<CancellationToken>())
-                    .Returns([new TableInstanceRef(Instance, Document, table.Id, 9, Period)]);
+                    .Returns([
+                        new TableInstanceRef(Instance, Document, table.Id, 9, Period),
+                        .. extra.Select((e, n) => new TableInstanceRef(Instance + 1 + n, Document, e.Table.Id, 9, Period)),
+                    ]);
             rowStore.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), new PeriodKey(Period), Arg.Any<CancellationToken>())
-                    .Returns(new Dictionary<long, IReadOnlyDictionary<string, long>>
-                    {
-                        [Instance] = Enumerable.Range(0, Rows).ToDictionary(KeyOf, IdOf),
-                    });
+                    .Returns(rowIdMap);
 
             var key = new PeriodKey(Period);
             var values = new Dictionary<CellAddress, CellValueData>();
@@ -211,6 +254,15 @@ public sealed class CalculationRejectionReasonsTests
                 if (RefFilled)
                 {
                     values[new CellAddress(key, IdOf(i), overhauledRef.Id)] = new() { ValueString = "48" };
+                }
+            }
+
+            foreach (var (e, n) in extra.Select((e, n) => (e, n)))
+            {
+                for (var i = 0; i < Rows; i++)
+                {
+                    values[new CellAddress(key, IdOf(i) + (1_000_000L * (n + 1)), e.Status.Id)] = new() { ValueString = "1" };
+                    values[new CellAddress(key, IdOf(i) + (1_000_000L * (n + 1)), e.Fuel.Id)] = new() { ValueString = "36" };
                 }
             }
 
