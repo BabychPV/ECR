@@ -127,6 +127,11 @@ public sealed class RoleSheetScopeRulesTests
         Assert.True(both.ApprovesAt(Project, "S04", Nov));
         Assert.False(both.ApprovesAt(Project, "S05", Nov));
 
+        // Погоджує лише там, де погоджує роль саме цієї області: заступник без погодження на S04 — ні, хоч супервізор на S03 — так.
+        var mixed = Profile([Layer(deputy: false), Layer(approver: false, sheets: ["S04"])]);
+        Assert.True(EditRules.CanApprove(mixed, submitted).IsAllowed);
+        Assert.False(EditRules.CanApprove(mixed, Cell("S04", status: DocumentStatus.Submitted)).IsAllowed);
+
         // Заступник без права погодження — не погоджує.
         Assert.False(EditRules.CanApprove(Profile([Layer(approver: false)]), submitted).IsAllowed);
         Assert.False(Profile([Layer(approver: false)]).ApprovesSomewhereIn(Project));
@@ -146,6 +151,7 @@ public sealed class RoleSheetScopeRulesTests
         Assert.Equal(GrantLevel.None, EditRules.Effective(Profile([Layer()], ownerScoped: false), Cell()));
         Assert.False(Profile([Layer()], ownerScoped: false).SeesDocument(Project, Owner));
         Assert.False(Profile([Layer()], integration: true).HasDocumentRoleScopeIn(Project));
+        Assert.False(Profile([Layer()], permissions: [AccessProfile.AdministerAllPermission]).HasDocumentRoleScopeIn(Project));
         Assert.False(Profile([Layer()], integration: true).ApprovesAt(Project, "S03", Nov));
 
         var denied = Profile([Layer()], denies: [$"{ResourceKind.Project}:{Project}"]);
