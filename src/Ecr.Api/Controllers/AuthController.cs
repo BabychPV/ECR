@@ -113,8 +113,11 @@ public sealed class AuthController(
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ На відміну від <c>POST /api/v1/logout</c>, штамп НЕ прокручується: бездіяльність однієї вкладки (браузера) не
-    /// має виводити ту саму людину з іншого пристрою, де вона працює. Копія цієї cookie однаково мертва: момент
-    /// останньої дії в ній старий, і сервер відкине її за межею (<see cref="IdleSession"/>).
+    /// має виводити ту саму людину з іншого пристрою, де вона працює (D-471).
+    ///
+    /// ⛔ PT2-1: «копія цієї cookie однаково мертва» було неправдою — момент дії лежить у САМІЙ cookie, тож копію
+    /// можна було «підтримувати» запитами до 12 год. Тепер відкликається саме цей сеанс (<c>sec.RevokedSession</c>):
+    /// cookie і її копії сервер відкидає, інші сеанси користувача живуть.
     /// </remarks>
     [HttpPost("logout/idle")]
     [Authorize]
@@ -126,6 +129,7 @@ public sealed class AuthController(
         // ⛔ PT2-1: вихід через бездіяльність — теж вихід: сеанс симуляції цього входу закривається (V-06), інакше він
         // лишався відкритим в `aud.SimulationSession` назавжди.
         await EndOwnSimulationAsync(ct).ConfigureAwait(false);
+        await IdleSession.RevokeSessionAsync(HttpContext, User, "idle-client").ConfigureAwait(false);
 
         await IdleSession.AuditIdleSignOutAsync(HttpContext, User, minutes, by: "client").ConfigureAwait(false);
 

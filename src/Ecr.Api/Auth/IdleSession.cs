@@ -102,6 +102,9 @@ public static partial class IdleSession
             context.RejectPrincipal();
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme).ConfigureAwait(false);
             await EndSimulationAsync(http, principal).ConfigureAwait(false); // PT2-1
+
+            // PT2-1: копія цієї cookie зі свіжішим моментом дії (її «підтримували» запитами) вмирає разом із сеансом.
+            await RevokeSessionAsync(http, principal, "idle-server").ConfigureAwait(false);
             await AuditIdleSignOutAsync(http, principal, minutes, by: "server").ConfigureAwait(false);
             return false;
         }
@@ -199,6 +202,55 @@ public static partial class IdleSession
         }
     }
 
+    /// <summary>Чи відкликано сеанс цієї cookie (PT2-1). Cookie без ідентифікатора сеансу — не відкликана.</summary>
+    /// <param name="context">Контекст перевірки cookie.</param>
+    internal static async Task<bool> IsRevokedAsync(CookieValidatePrincipalContext context)
+    {
+        if (!Guid.TryParseExact(
+                context.Principal?.FindFirstValue(AuthenticationSetup.SessionIdClaim), "N", out var sessionId))
+        {
+            return false;
+        }
+
+        var http = context.HttpContext;
+        return await http.RequestServices.GetRequiredService<Ecr.Infrastructure.Security.SessionRevocations>()
+            .IsRevokedAsync(sessionId, http.RequestAborted).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// PT2-1: відкликає сеанс цієї cookie — її копії сервер більше не приймає; інші сеанси користувача живуть (D-471).
+    /// </summary>
+    /// <param name="http">Запит.</param>
+    /// <param name="principal">Суб'єкт cookie, сеанс якої відкликається.</param>
+    /// <param name="reason"><c>idle-client</c> або <c>idle-server</c>.</param>
+    /// <remarks>Збій запису не повертає cookie цього запиту до життя (вона вже стерта) — слід у лог.</remarks>
+    internal static async Task RevokeSessionAsync(HttpContext http, ClaimsPrincipal principal, string reason)
+    {
+        if (!Guid.TryParseExact(principal.FindFirstValue(AuthenticationSetup.SessionIdClaim), "N", out var sessionId)
+            || !int.TryParse(
+                principal.FindFirstValue(AuthenticationSetup.UserIdClaim),
+                NumberStyles.None, CultureInfo.InvariantCulture, out var userId))
+        {
+            return;
+        }
+
+        // Рядок потрібен рівно до абсолютної межі сеансу: далі cookie мертва й без нього.
+        var signedInAt = ReadUnix(principal, AuthenticationSetup.AuthTimeClaim)?.UtcDateTime
+                         ?? http.RequestServices.GetRequiredService<Ecr.Domain.Abstractions.IClock>().UtcNow;
+        var expiresAt = signedInAt + AuthenticationSetup.AbsoluteSessionLifetime;
+
+        try
+        {
+            await http.RequestServices.GetRequiredService<Ecr.Infrastructure.Security.SessionRevocations>()
+                .RevokeAsync(sessionId, userId, expiresAt, reason, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            LogSessionNotRevoked(
+                http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Ecr.Auth"), failure, userId);
+        }
+    }
+
     /// <summary>
     /// PT2-1: прострочена cookie несла сеанс симуляції — закрити його, інакше він відкритий в
     /// <c>aud.SimulationSession</c> назавжди (те саме, що V-06 закрив для звичайного виходу).
@@ -251,6 +303,11 @@ public static partial class IdleSession
         Level = LogLevel.Warning,
         Message = "Вихід через бездіяльність: сеанс симуляції {SessionId} користувача {UserId} не закрито.")]
     private static partial void LogSimulationNotEnded(ILogger logger, Exception exception, long sessionId, int userId);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Вихід через бездіяльність: сеанс користувача {UserId} не відкликано — копія cookie чинна до своєї межі.")]
+    private static partial void LogSessionNotRevoked(ILogger logger, Exception exception, int userId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Журнал безпеки: не записано вихід користувача {UserId}.")]
     private static partial void LogAuditFailed(ILogger logger, Exception exception, int userId);

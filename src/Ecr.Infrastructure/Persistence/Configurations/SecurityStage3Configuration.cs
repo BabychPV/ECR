@@ -105,6 +105,29 @@ public sealed class LoginAttemptConfiguration : IEntityTypeConfiguration<LoginAt
     }
 }
 
+/// <summary>Конфігурація <see cref="RevokedSession"/> (PT2-1).</summary>
+public sealed class RevokedSessionConfiguration : IEntityTypeConfiguration<RevokedSession>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<RevokedSession> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.ToTable("RevokedSession", "sec");
+        builder.HasKey(x => x.Id);
+
+        // Ідентифікатор сеансу приходить із cookie, база його не генерує.
+        builder.Property(x => x.Id).HasColumnName("SessionId").ValueGeneratedNever();
+        builder.Property(x => x.RevokedAt).HasPrecision(3);
+        builder.Property(x => x.ExpiresAt).HasPrecision(3);
+        builder.Property(x => x.Reason).HasMaxLength(32).IsRequired();
+
+        // ⚠ Без зовнішнього ключа на sec.User: рядок короткоживучий (до 12 год) і не має заважати видаленню запису.
+        // Індекс — для прибирання прострочених рядків.
+        builder.HasIndex(x => x.ExpiresAt).HasDatabaseName("IX_RevokedSession_ExpiresAt");
+    }
+}
+
 /// <summary>Конфігурація <see cref="ApprovalRoute"/>.</summary>
 public sealed class ApprovalRouteConfiguration : IEntityTypeConfiguration<ApprovalRoute>
 {
