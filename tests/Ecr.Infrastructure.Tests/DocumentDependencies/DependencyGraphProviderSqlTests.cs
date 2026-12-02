@@ -169,6 +169,40 @@ public sealed class DependencyGraphProviderSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// b30 AC-3: публікація (шаблону чи методології) будує свіжий граф ВСЕРЕДИНІ своєї транзакції (перевірка циклу,
+    /// <c>GetFreshAsync</c>); після коміту ревізія та сама, тож наступне читання (запис комірки, ворота джерела) бере
+    /// готовий граф з кешу, а не перебудовує його 1-3 с на шляху запису.
+    /// </summary>
+    /// <remarks>Мутація: у <c>GetCoreAsync</c> не класти збудований граф у <c>memory</c> - тест червоний.</remarks>
+    [Fact]
+    public async Task Граф_збудований_у_транзакції_публікації_віддається_наступному_читанню_з_кешу_без_перебудови()
+    {
+        await NewRegistryAsync();
+        var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
+        await SourceAsync(source);
+        var late = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: PeriodKey);
+        await AddFormulaAsync(late, $"DOCVALUE('{Source}', 'FG_Internal', 'X')", extract: true, publish: false);
+
+        var memory = new MemoryCache(new MemoryCacheOptions());
+        await using var writer = sql.CreateContext();
+        var inTransaction = WindowedProvider(writer, memory);
+        DependencyGraphSnapshot built;
+        await using (var tx = await writer.Database.BeginTransactionAsync())
+        {
+            await writer.TemplateVersions.Where(v => v.Id == late.TemplateVersionId).ExecuteUpdateAsync(x => x
+                .SetProperty(v => v.Status, TemplateVersionStatus.Published).SetProperty(v => v.PublishedAt, Now).SetProperty(v => v.PublishedByUserId, 1));
+            built = await inTransaction.GetFreshAsync(CancellationToken.None);
+            await tx.CommitAsync();
+        }
+
+        Assert.Contains(built.ConsumersOf(source.TemplateId), d => d.ConsumerTemplateId == late.TemplateId);
+
+        await using var reader = sql.CreateContext();
+        var next = await WindowedProvider(reader, memory).GetAsync(CancellationToken.None);
+        Assert.Same(built, next);
+    }
+
+    /// <summary>
     /// MS x B179: методологія (скрипт чи формули), що читає РЕЗУЛЬТАТИ іншої методології й пише в ІНШИЙ шаблон, - споживач
     /// довідника, який читає джерело результатів; ланцюг транзитивний, а без ребра читання шаблон у графі не з'являється.
     /// </summary>
