@@ -38,6 +38,14 @@ test.describe('gridToolbarStable: кнопки панелі таблиці не 
     for (const width of Widths) {
       await page.setViewportSize({ width, height: 900 });
       await setStatus(page, '');
+      // ✎ b27 (прогін 46748219859: «0 кнопок» — вимір ішов раніше, ніж панель домалювала кнопки після зміни ширини):
+      // спершу чекаємо кнопки (опитування), і лише тоді міряємо; сама перевірка нижче не послаблена.
+      await expect
+        .poll(async () => (await buttonXs(page)).length, {
+          message: `${String(width)}: кнопки панелі не з'явились`,
+          timeout: 30_000,
+        })
+        .toBeGreaterThan(1);
       const baseline = await buttonXs(page);
       expect(baseline.length, `${String(width)}: на панелі немає кнопок`).toBeGreaterThan(1);
 

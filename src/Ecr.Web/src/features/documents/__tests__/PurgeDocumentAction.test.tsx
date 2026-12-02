@@ -183,4 +183,24 @@ describe('PurgeDocumentAction: Delete document with data (✎ 29.11)', () => {
     },
     Slow,
   );
+
+  it(
+    '✎ b27 AC-2: частина залежних невидима — перегляд каже лише «приховані», без назв і кількості; видалення недоступне',
+    async () => {
+      const state = respond({ blocker: 'err.ECR-DOC-0409.purgeHasDependantsHidden', dependants: [] });
+      show(true);
+      const dialog = await openDialog();
+
+      const hidden = await waitFor(() => {
+        const node = dialog.querySelector('[data-purge-blocker="dependantsHidden"]');
+        expect(node).not.toBeNull();
+        return node!;
+      });
+      expect(hidden.textContent).toContain('⟦documents.purge.dependantsHidden⟧');
+      expect(dialog.querySelector('[data-purge-blocker="dependants"]')).toBeNull();
+      expect(within(dialog).getByRole('textbox', { name: /documents\.purge\.typeCode/ }).hasAttribute('disabled')).toBe(true);
+      expect(state.posts).toEqual([]);
+    },
+    Slow,
+  );
 });

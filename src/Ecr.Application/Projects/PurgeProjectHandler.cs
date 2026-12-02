@@ -118,6 +118,16 @@ public sealed class PurgeProjectHandler(
         var facts = await purge.ReadFactsAsync(projectId, lockForDelete: false, ct).ConfigureAwait(false)
                     ?? throw ProjectVisibility.NotFound(projectId);
 
+        // ✎ b27 (P-1201-LIMITS, AC-2): перегляд — за тим самим правилом, що й відмова: невидимих викликачеві залежних і
+        // документів з мапами подій не названо й не пораховано; є невидимі — причина «приховані», без кількості.
+        var dependants = await VisibleAsync(profile, facts.Dependants, ct).ConfigureAwait(false);
+        var eventMaps = await VisibleAsync(profile, facts.EventMaps, ct).ConfigureAwait(false);
+        var blocker = BlockerKey(facts);
+        if (blocker == DependantsKey && dependants.Count < facts.Dependants.Count)
+        {
+            blocker = DependantsHiddenKey;
+        }
+
         return new ProjectPurgePreviewDto(
             projectId,
             facts.Code,
@@ -126,11 +136,11 @@ public sealed class PurgeProjectHandler(
             facts.Counts,
             facts.DataMonths,
             facts.ArchivedPeriodKeys,
-            facts.Dependants,
-            facts.EventMaps,
+            dependants,
+            eventMaps,
             facts.ApprovedMonths,
             facts.Warnings,
-            BlockerKey(facts));
+            blocker);
     }
 
     /// <summary>Видаляє проєкт з усіма даними.</summary>
@@ -184,7 +194,9 @@ public sealed class PurgeProjectHandler(
                     });
             }
 
-            Refuse(projectId, facts, await VisibleAsync(profile, facts.Dependants, innerCt).ConfigureAwait(false));
+            Refuse(
+                projectId, facts, await VisibleAsync(profile, facts.Dependants, innerCt).ConfigureAwait(false),
+                await VisibleAsync(profile, facts.EventMaps, innerCt).ConfigureAwait(false));
 
             // ⛔ Структура кожного документа — ВИНЯТКОВО, як у видаленні документа (X8-05): запис, що вже в транзакції,
             // або завершується до видалення (і зникає разом із рештою), або чекає й бачить 404.
@@ -281,9 +293,13 @@ public sealed class PurgeProjectHandler(
     /// <param name="projectId">Проєкт.</param>
     /// <param name="facts">Факти.</param>
     /// <param name="visible">Залежні, яких викликач бачить.</param>
-    public static void Refuse(int projectId, ProjectPurgeFacts facts, IReadOnlyList<ProjectPurgeDependant> visible)
+    /// <param name="visibleEventMaps">Документи з мапами подій, яких викликач бачить; <c>null</c> — усі (тести, ручні виклики).</param>
+    public static void Refuse(
+        int projectId, ProjectPurgeFacts facts, IReadOnlyList<ProjectPurgeDependant> visible,
+        IReadOnlyList<ProjectPurgeDependant>? visibleEventMaps = null)
     {
         ArgumentNullException.ThrowIfNull(facts);
+        visibleEventMaps ??= facts.EventMaps;
 
         var key = BlockerKey(facts);
         if (key is null)
@@ -311,14 +327,15 @@ public sealed class PurgeProjectHandler(
         {
             throw new ConcurrencyConflictException(
                 "ECR-PRD-0409",
-                $"Документи проєкту {facts.Code} мають мапи подій джерела ({facts.EventMaps.Count}): спершу приберіть їх у Sources.",
+                $"Документи проєкту {facts.Code} мають мапи подій джерела ({visibleEventMaps.Count}): спершу приберіть їх у Sources.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = EventMapKey,
                     ["projectId"] = id,
                     ["code"] = facts.Code,
-                    ["count"] = facts.EventMaps.Count.ToString(CultureInfo.InvariantCulture),
-                    ["documents"] = string.Join(", ", facts.EventMaps.Select(d => d.BusinessKey)),
+                    // ✎ b27 (AC-2): лише документи, які викликач бачить, — і їх кількість.
+                    ["count"] = visibleEventMaps.Count.ToString(CultureInfo.InvariantCulture),
+                    ["documents"] = string.Join(", ", visibleEventMaps.Select(d => d.BusinessKey)),
                 });
         }
 

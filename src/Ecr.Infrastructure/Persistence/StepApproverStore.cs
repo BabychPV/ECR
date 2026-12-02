@@ -13,7 +13,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// ⚠ Лише передфільтр, як і <c>SheetWorkflowMailStore</c>: роль кроку + непорожній не-Deny грант рівня ≥ Approve
 /// на проєкт (або на один із поданих аркушів), призначення, активний користувач; плюс учасники документа з
-/// наданням Approve. Область ролі (ScopeJson), строки дії призначення (RoleAssignment.IsEffectiveOn — єдине формулювання\n/// межі), заборони, вікна доступу — справа рішення про затвердження.
+/// наданням Approve. Область ролі (ScopeJson) і заборони, вікна доступу — справа рішення про затвердження.
+/// ✎ b27: строки дії призначення УЖЕ враховано тут (<c>RoleValidityCalendar</c> — доба в поясі проєкту, межі включні):
+/// призначення, що ще/вже не діє, кандидата не дає й не займає місця в ліміті. Плата — ще одне звернення (пояси проєктів).
 /// ⛔ Порядок кандидатів — за Id користувача (детермінований), ліміт — на рядки «користувач × роль».
 /// </remarks>
 public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowStore workflow)
@@ -60,7 +62,7 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
         {
             return await OwnerModeAsync(
                 [.. states.Select(s => new SubmittedStepRef(s.SheetDefId, s.SheetCopyId, null, null))],
-                states[0].CreatedByUserId, maxCandidates, ct).ConfigureAwait(false);
+                states[0].CreatedByUserId, projectId, maxCandidates, ct).ConfigureAwait(false);
         }
 
         var route = await workflow.FindRouteAsync(projectId, states[0].TemplateVersionId, ct).ConfigureAwait(false);
@@ -103,7 +105,11 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
             where u.IsActive
                   && (stepRoleIds.Contains(a.RoleId) || anyOneStage)
                   && approveGrants.Any(g => g.RoleId == a.RoleId)
-            select new Row { UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)a.RoleId };
+            select new Row
+            {
+                UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)a.RoleId,
+                ScopeJson = a.ScopeJson, ValidFrom = a.ValidFrom, ValidTo = a.ValidTo,
+            };
 
         var participants =
             from ea in db.EditAssignments.AsNoTracking()
@@ -115,13 +121,19 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
                   && (ea.SheetCode == null || sheetCodes.Contains(ea.SheetCode))
                   && (ea.PeriodKeyValue == null || ea.PeriodKeyValue == periodKey)
                   && (ea.ExpiresAt == null || ea.ExpiresAt > now)
-            select new Row { UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)null };
+            select new Row
+            {
+                UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)null,
+                ScopeJson = (string?)null, ValidFrom = (DateOnly?)null, ValidTo = (DateOnly?)null,
+            };
 
-        var rows = await holders.Union(participants)
+        var all = await holders.Union(participants)
             .OrderBy(x => x.UserId).ThenBy(x => x.RoleId)
-            .Take(maxCandidates + 1)
             .ToListAsync(ct).ConfigureAwait(false);
 
+        // ✎ b27 (role-dates-mail): носій, чия роль ще/вже не діє в проєкті документа, не кандидат і не займає місця в
+        // ліміті — те саме правило, що в профілі доступу (`RoleValidityCalendar`). Учасники (RoleId = null) без дат.
+        var rows = await EffectiveAsync(all, projectId, ct).ConfigureAwait(false);
         var capped = rows.Count > maxCandidates;
 
         return new StepApproverFacts(
@@ -130,9 +142,24 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
             capped);
     }
 
+    /// <summary>Рядки, чиє призначення діє зараз у проєкті (учасники без ролі — завжди); ліміт — вище, на цьому списку.</summary>
+    private async Task<List<Row>> EffectiveAsync(List<Row> rows, int projectId, CancellationToken ct)
+    {
+        if (!rows.Exists(r => r.RoleId is not null))
+        {
+            return rows;
+        }
+
+        var calendar = await Security.RoleValidityZones.LoadAsync(db, clock.UtcNow, ct).ConfigureAwait(false);
+
+        // Дублів «користувач × роль» немає: унікальні індекси призначень (Q-222), а учасники (RoleId = null) вже різні в UNION.
+        return rows.FindAll(
+            r => r.RoleId is null || calendar.IsEffectiveIn(r.ScopeJson, r.ValidFrom, r.ValidTo, projectId));
+    }
+
     /// <summary>Кандидати режиму власника: власник документа ∪ носії ролей з ApproveAny і ViewAll (активні).</summary>
     private async Task<StepApproverFacts> OwnerModeAsync(
-        List<SubmittedStepRef> steps, int ownerUserId, int maxCandidates, CancellationToken ct)
+        List<SubmittedStepRef> steps, int ownerUserId, int projectId, int maxCandidates, CancellationToken ct)
     {
         var supervisorRoles = db.RolePermissions.AsNoTracking()
             .Where(rp => rp.PermissionCode == Application.Security.AccessProfile.ApproveAnyPermission
@@ -143,18 +170,27 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
         var owner =
             from u in db.Users.AsNoTracking()
             where u.IsActive && u.Id == ownerUserId
-            select new Row { UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)null };
+            select new Row
+            {
+                UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)null,
+                ScopeJson = (string?)null, ValidFrom = (DateOnly?)null, ValidTo = (DateOnly?)null,
+            };
 
         var supervisors =
             from a in db.RoleAssignments.AsNoTracking()
             join u in db.Users.AsNoTracking() on a.UserId equals u.Id
             where u.IsActive && supervisorRoles.Contains(a.RoleId)
-            select new Row { UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)a.RoleId };
+            select new Row
+            {
+                UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)a.RoleId,
+                ScopeJson = a.ScopeJson, ValidFrom = a.ValidFrom, ValidTo = a.ValidTo,
+            };
 
-        var rows = await owner.Union(supervisors)
+        // ✎ b27 (role-dates-mail): суперкористувач — лише з призначенням, що діє зараз у проєкті документа.
+        var all = await owner.Union(supervisors)
             .OrderBy(x => x.UserId).ThenBy(x => x.RoleId)
-            .Take(maxCandidates + 1)
             .ToListAsync(ct).ConfigureAwait(false);
+        var rows = await EffectiveAsync(all, projectId, ct).ConfigureAwait(false);
 
         return new StepApproverFacts(
             steps,
@@ -169,5 +205,11 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
         public string DisplayName { get; set; } = string.Empty;
 
         public int? RoleId { get; set; }
+
+        public string? ScopeJson { get; set; }
+
+        public DateOnly? ValidFrom { get; set; }
+
+        public DateOnly? ValidTo { get; set; }
     }
 }
