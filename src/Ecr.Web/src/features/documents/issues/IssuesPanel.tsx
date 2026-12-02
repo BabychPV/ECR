@@ -4,7 +4,7 @@ import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import { formatDateTime } from '@/shared/format/datetime';
 import { formatCount } from '@/shared/format/plural';
 import { t } from '@/shared/i18n';
-import type { DocumentIssues, IssueItem, IssueKind, IssueTarget, IssueTotals } from './documentIssuesModel';
+import { issueOnSheet, type DocumentIssues, type IssueItem, type IssueKind, type IssueTarget, type IssueTotals } from './documentIssuesModel';
 import './issues.css';
 
 /** Технічні панелі причин розрахунку (формули, коди, кроки) — лише в «Details» і лише на запит (`D-132`). */
@@ -100,8 +100,8 @@ export const IssuesPanel = memo(function IssuesPanel({
   // Умовчання — цей аркуш; на ньому чисто, а в документі є — увесь документ (людина не бачить «0» поруч із проблемами).
   const [chosen, setChosen] = useState<IssuesScope | null>(null);
   const scope: IssuesScope = chosen ?? (totals.sheet === 0 && totals.document > 0 ? 'document' : 'sheet');
-  const shown = issues.items.filter((item) => scope === 'document' || item.sheetKey === null || item.sheetKey === activeSheet);
-  const single = totals.sheet === totals.document && issues.items.every((item) => item.sheetKey === null || item.sheetKey === activeSheet);
+  const shown = issues.items.filter((item) => scope === 'document' || issueOnSheet(item, activeSheet));
+  const single = totals.sheet === totals.document && issues.items.every((item) => issueOnSheet(item, activeSheet));
 
   return (
     <div data-inspector-issues-list="" data-issues-scope={scope}>

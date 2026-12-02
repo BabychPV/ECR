@@ -4,7 +4,7 @@ import type { FormulaErrorIssue, SourceIssue } from '@/features/calculationIssue
 import type { NeedsInputTable } from '@/features/grid/needsInputState';
 import type { TableAttention } from '@/features/grid/rowAttentionStore';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../../useUnmatchedRows';
-import { buildDocumentIssues, editedCellKey, issueTotals, type IssueNames, type IssueSources } from '../documentIssuesModel';
+import { buildDocumentIssues, editedCellKey, issueOnSheet, issueTotals, type IssueNames, type IssueSources } from '../documentIssuesModel';
 
 /**
  * ✎ D-584 (людина 28.11): одна модель проблем документа. Без фіксу червоні: модуля немає, кнопка рахувала лише
@@ -226,6 +226,37 @@ describe('buildDocumentIssues', () => {
     expect(issues.items[0]?.entries.map((entry) => entry.target)).toEqual([
       { type: 'cell', tableInstanceId: A.tableInstanceId, rowKey: 'R7', columnCode: null },
     ]);
+  });
+
+  /** ✎ integ-issues-source-this-sheet AC-1..AC-3: проблема джерела з відомими рядками — лише на аркушах цих рядків. */
+  it('проблема джерела: «This sheet» лише на аркушах її рядків, без відомих аркушів — на всіх; «Whole document» без змін', () => {
+    const source = (rowsOf: { tableCode: string; sheetCopyId: number | null; rowKey: string }[]): SourceIssue => ({
+      kind: 'SourceMonthEmpty',
+      monthNumber: 6,
+      sourcePeriodKey: Period,
+      sourceDocumentId: 42,
+      sourceDocumentKey: 'HSE400-2026',
+      sourceProjectCode: 'P1',
+      sourceApprovedAt: null,
+      approvedAt: null,
+      rows: rowsOf,
+    });
+    const known = buildDocumentIssues(
+      sources({ calc: [{ periodKey: Period, rows: rows({ sourceIssues: [source([{ tableCode: 'T1', sheetCopyId: null, rowKey: 'R7' }])] }) }] }),
+    );
+    const [item] = known.items;
+    expect(item?.sheetKey).toBeNull();
+    expect(item?.sheetKeys).toEqual(['A']);
+    expect(issueOnSheet(item!, 'A')).toBe(true);
+    expect(issueOnSheet(item!, 'B')).toBe(false);
+    // Лічильник «N on this sheet» = перелік «This sheet»; документ — без змін.
+    expect(issueTotals(known, 'A')).toMatchObject({ sheet: 1, document: 1 });
+    expect(issueTotals(known, 'B')).toMatchObject({ sheet: 0, document: 1 });
+
+    const unknown = buildDocumentIssues(sources({ calc: [{ periodKey: Period, rows: rows({ sourceIssues: [source([])] }) }] }));
+    expect(unknown.items[0]?.sheetKeys).toEqual([]);
+    expect(issueTotals(unknown, 'A').sheet).toBe(1);
+    expect(issueTotals(unknown, 'B').sheet).toBe(1);
   });
 
   it('рядки «inactive» — не проблема; рядок з утраченим посиланням — пункт з причиною', () => {
