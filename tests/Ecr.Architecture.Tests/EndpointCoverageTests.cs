@@ -412,6 +412,13 @@ public sealed partial class EndpointCoverageTests
         new("app/NotFoundPage.tsx", "route.handle.labelKey", 1, "app/routes.ts", RouteLabelKeys,
             "404: «Можливо, ви мали на увазі» — назва пункту меню."),
 
+        // ⚠ Producer = null: ключі приходять ІЗ СЕРВЕРА (`messageKey` зауваження й причини звіту імпорту пакета шаблону);
+        // їхню наявність в сіді стереже `TemplateImportMessagesSeedTests`.
+        new("features/templates/templateImportModel.ts", "key", 1, null, [],
+            "Текст зауваження звіту імпорту шаблону: issue.messageKey з сервера."),
+        new("features/templates/templateImportModel.ts", "reason.messageKey", 1, null, [],
+            "Текст причини несумісності звіту імпорту шаблону: reason.messageKey з сервера."),
+
         new("features/grid/permissions.ts", "Hints[reason]", 1, "features/grid/permissions.ts",
             [
                 "deny.NoGrant", "deny.PeriodNotOpenYet", "deny.PeriodClosed", "deny.OutOfAccessWindow",

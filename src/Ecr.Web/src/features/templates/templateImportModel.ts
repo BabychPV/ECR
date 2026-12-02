@@ -226,50 +226,73 @@ export function ownedRegistries(report: TemplateImportReport): ReadonlyMap<strin
   return map;
 }
 
-/** Напис виду зауваження (блокер, попередження, зауваження публікації). Ключі — літералами. */
-export function issueKindText(kind: string): string {
+/** Причина несумісності залежності (ключ каталогу й параметри від сервера). */
+export type ImportReason = components['schemas']['TemplateImportReasonDto'];
+
+/** Напис місця (`header`, `table:T`, `list:T.F`, `group`) — з каталогу. Ключі — літералами. */
+function whereText(token: string): string {
+  if (token === 'header') return t('templatePackage.where.header');
+  if (token === 'group') return t('templatePackage.where.group');
+  if (token.startsWith('table:')) return t('templatePackage.where.table', { code: token.slice('table:'.length) });
+  if (token.startsWith('list:')) return t('templatePackage.where.list', { code: token.slice('list:'.length) });
+
+  return token;
+}
+
+/** Напис виду залежності (`registry`, `permitType`, `permitGroup`). Ключі — літералами. */
+function kindNounText(kind: string): string {
   switch (kind) {
-    case 'missingUnit':
-      return t('templatePackage.issue.missingUnit');
-    case 'missingMethodology':
-      return t('templatePackage.issue.missingMethodology');
-    case 'dependencyNotAccepted':
-      return t('templatePackage.issue.dependencyNotAccepted');
-    case 'permitGroupMemberNotAccepted':
-      return t('templatePackage.issue.permitGroupMemberNotAccepted');
-    case 'incompatibleDependency':
-      return t('templatePackage.issue.incompatibleDependency');
-    case 'dependencyInaccessible':
-      return t('templatePackage.issue.dependencyInaccessible');
-    case 'expressionInvalid':
-      return t('templatePackage.issue.expressionInvalid');
-    case 'structureInvalid':
-      return t('templatePackage.issue.structureInvalid');
-    case 'versionRenamed':
-      return t('templatePackage.issue.versionRenamed');
-    case 'additionsSkipped':
-      return t('templatePackage.issue.additionsSkipped');
-    case 'existingDiffers':
-      return t('templatePackage.issue.existingDiffers');
-    case 'inactiveEntriesSkipped':
-      return t('templatePackage.issue.inactiveEntriesSkipped');
-    case 'entryOrderNotPreserved':
-      return t('templatePackage.issue.entryOrderNotPreserved');
-    case 'expressionsNotChecked':
-      return t('templatePackage.issue.expressionsNotChecked');
-    case 'publishWillFail':
-      return t('templatePackage.issue.publishWillFail');
-    case 'packageWarning':
-      return t('templatePackage.issue.packageWarning');
-    case 'registryRulesValidatedOnApply':
-      return t('templatePackage.issue.registryRulesValidatedOnApply');
-    case 'permitInactiveItemsSkipped':
-      return t('templatePackage.issue.permitInactiveItemsSkipped');
-    case 'publishCheck':
-      return t('templatePackage.issue.publishCheck');
+    case 'registry':
+      return t('templatePackage.kindNoun.registry');
+    case 'permitType':
+      return t('templatePackage.kindNoun.permitType');
+    case 'permitGroup':
+      return t('templatePackage.kindNoun.permitGroup');
     default:
       return kind;
   }
+}
+
+/** Ознака «неактивне» у переліку розбіжностей (`… (inactive)`) — локалізованим словом. */
+function itemsText(items: string): string {
+  return items.split(', ').map((item) => (item.endsWith(' (inactive)') ? `${item.slice(0, -' (inactive)'.length)} ${t('templatePackage.itemInactive')}` : item)).join(', ');
+}
+
+/**
+ * Параметри тексту з сервера: дані (коди, лічильники) лишаються як є; службові токени (`kind`, `where`, `items`) — словами
+ * з каталогу, щоб у ru/kz жодне слово не лишилося англійським чи українським.
+ */
+export function localizedParams(params: Readonly<Record<string, string>> | null | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(params ?? {})) {
+    result[key] = key === 'kind' ? kindNounText(value) : key === 'where' ? whereText(value) : key === 'items' ? itemsText(value) : value;
+  }
+
+  return result;
+}
+
+/**
+ * Текст зауваження (блокера, попередження, зауваження публікації) із каталогу за `messageKey` і `params` сервера.
+ *
+ * ⚠ Без ключа (старий сервер) лишається запасний `detail` — не локалізований, але нічого не губиться.
+ */
+export function issueText(issue: ImportIssue): string {
+  const key = issue.messageKey;
+  if (key === undefined || key === null || key.length === 0) return issue.detail;
+
+  return t(key, localizedParams(issue.params));
+}
+
+/** Текст причини несумісності із каталогу за ключем і параметрами сервера. */
+export function reasonText(reason: ImportReason): string {
+  return t(reason.messageKey, localizedParams(reason.params));
+}
+
+/** Текст валідатора іншої підсистеми (ручний шлях типу дозволу), який причина несе параметром `message`; інакше `null`. */
+export function foreignMessageOf(reason: ImportReason): string | null {
+  const message = reason.params['message'];
+
+  return message === undefined || message.length === 0 ? null : message;
 }
 
 /** Напис статусу залежності. Ключі — літералами. */
@@ -288,75 +311,6 @@ export function dependencyStatusText(status: string): string {
     default:
       return status;
   }
-}
-
-/** Напис причини несумісності за кодом (`код: пояснення`); невідомий код — `null`. Ключі — літералами. */
-export function reasonCodeText(code: string): string | null {
-  switch (code) {
-    case 'dependencyInaccessible':
-      return t('templatePackage.reason.dependencyInaccessible');
-    case 'inactiveEntryRequired':
-      return t('templatePackage.reason.inactiveEntryRequired');
-    case 'entryValueUnitUnsupported':
-      return t('templatePackage.reason.entryValueUnitUnsupported');
-    case 'permitCategoryDiffers':
-      return t('templatePackage.reason.permitCategoryDiffers');
-    case 'permitChoiceCodeNotReproducible':
-      return t('templatePackage.reason.permitChoiceCodeNotReproducible');
-    case 'permitDefinitionInvalid':
-      return t('templatePackage.reason.permitDefinitionInvalid');
-    case 'permitDraftWithTables':
-      return t('templatePackage.reason.permitDraftWithTables');
-    case 'permitGroupMemberNotPublished':
-      return t('templatePackage.reason.permitGroupMemberNotPublished');
-    case 'permitGroupMemberUnknown':
-      return t('templatePackage.reason.permitGroupMemberUnknown');
-    case 'permitRegistryCodeMismatch':
-      return t('templatePackage.reason.permitRegistryCodeMismatch');
-    case 'permitRegistryExists':
-      return t('templatePackage.reason.permitRegistryExists');
-    case 'permitRegistryMissing':
-    case 'permitTypeRegistryMissing':
-      return t('templatePackage.reason.permitRegistryMissing');
-    case 'permitRuleKindUnsupported':
-      return t('templatePackage.reason.permitRuleKindUnsupported');
-    case 'permitTypeDraftOpen':
-      return t('templatePackage.reason.permitTypeDraftOpen');
-    case 'permitTypeNotPublished':
-      return t('templatePackage.reason.permitTypeNotPublished');
-    case 'permitUnitMissing':
-      return t('templatePackage.reason.permitUnitMissing');
-    case 'registryRefersToPermitRegistry':
-      return t('templatePackage.reason.registryRefersToPermitRegistry');
-    default:
-      return null;
-  }
-}
-
-/** Частина причини несумісності: впізнаваний код (з локалізованим написом) і сирий текст сервера. */
-export interface ReasonPart {
-  readonly code: string | null;
-  readonly text: string | null;
-  readonly raw: string;
-}
-
-/**
- * Розбір причини `код: пояснення; код: пояснення`. Пояснення сервера написане розробником (не локалізоване): воно лишається
- * «сирим» і показується окремо як технічна подробиця, а людині віддається локалізований напис коду.
- */
-export function reasonParts(reason: string | null): readonly ReasonPart[] {
-  if (reason === null || reason.length === 0) return [];
-
-  return reason
-    .split('; ')
-    .filter((part) => part.length > 0)
-    .map((raw) => {
-      const colon = raw.indexOf(':');
-      const code = colon > 0 ? raw.slice(0, colon).trim() : raw.trim();
-      const text = /^[A-Za-z][A-Za-z0-9]*$/.test(code) ? reasonCodeText(code) : null;
-
-      return { code: text === null ? null : code, text, raw };
-    });
 }
 
 /** Ім'я файлу експорту за замовчуванням, якщо сервер його не назвав. */

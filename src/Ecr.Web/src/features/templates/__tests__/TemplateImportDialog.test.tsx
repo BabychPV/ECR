@@ -144,6 +144,26 @@ describe('TemplateImportDialog', () => {
     expect(document.querySelector('[data-tpl-why-disabled]')).not.toBeNull();
   });
 
+  it('тексти зауважень і причин — з каталогу за ключем сервера; українського запасного detail на екрані немає', async () => {
+    mockServer(() => json({}));
+    show();
+    await pickFile();
+    await screen.findByText('⟦templatePackage.ssrs.heading⟧');
+
+    const blocker = document.querySelector('[data-tpl-section="blockers"]') as HTMLElement;
+    expect(blocker.textContent).toContain('templatePackage.msg.dependencyNotAccepted');
+    expect(document.body.textContent).not.toContain('Без згоди на створення');
+    expect(document.body.textContent).not.toContain('Версія 1.0.0.0 уже є');
+
+    // Причини несумісності групи: за ключем; текст валідатора іншої підсистеми — окремо й названий як такий.
+    const group = document.querySelector('[data-tpl-dependency="GRP"]') as HTMLElement;
+    expect(group.querySelector('[data-tpl-reason-code="permitGroupMemberUnknown"]')?.textContent).toContain('templatePackage.reasonMsg.permitGroupMemberUnknown');
+    const foreign = group.querySelectorAll('[data-technical-details]');
+    expect(foreign).toHaveLength(1);
+    expect(foreign[0]?.textContent).toContain('templatePackage.otherSubsystem');
+    expect(foreign[0]?.textContent).toContain('validator text');
+  });
+
   it('список «що буде додано» розкривається кнопкою з aria-expanded', async () => {
     mockServer(() => json({}));
     show();

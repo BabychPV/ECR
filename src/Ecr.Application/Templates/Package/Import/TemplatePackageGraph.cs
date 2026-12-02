@@ -131,7 +131,8 @@ public sealed class TemplatePackageGraph
         }
         catch (Exception ex) when (ex is DomainException or ArgumentException or Errors.EcrException)
         {
-            problems.Add(new TemplateImportIssueDto("structureInvalid", location, ex.Message));
+            problems.Add(TemplateImportMessages.Issue(
+                "structureInvalid", "structureInvalid", location, ex.Message, ("message", ex.Message)));
             return null;
         }
     }

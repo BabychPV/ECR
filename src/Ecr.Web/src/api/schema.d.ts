@@ -49314,6 +49314,8 @@ export interface components {
             ownedBy?: null | string;
             /** @description Причина несумісності: `код: пояснення` (кілька — через `;`). */
             reason: null | string;
+            /** @description Причини несумісності з ключами каталогу й параметрами (string? TemplateImportDependencyDto.Reason — лише запасний текст). */
+            reasons?: components["schemas"]["TemplateImportReasonDto"][];
             /** @description Чи без неї шаблон не працює. */
             required: boolean;
             /** @description Відсутнє, без чого шаблон не працює. */
@@ -49325,12 +49327,31 @@ export interface components {
         };
         /** @description Зауваження плану. */
         TemplateImportIssueDto: {
-            /** @description Подробиця. */
+            /** @description Українське пояснення — лише запасний текст для журналів і споживачів API, НЕ для показу в інтерфейсі. */
             detail: string;
             /** @description Вид. */
             kind: string;
             /** @description Де (аркуш/таблиця/…). */
             location: string;
+            /** @description Ключ каталогу тексту для людини (en/ru/kz); параметри — у IReadOnlyDictionary&lt;string, string&gt;? TemplateImportIssueDto.Params. */
+            messageKey?: null | string;
+            /** @description Дані для тексту (коди, лічильники, назви) — без прози. */
+            params?: null | {
+                [key: string]: string;
+            };
+        };
+        /** @description Причина несумісності залежності. */
+        TemplateImportReasonDto: {
+            /** @description Код причини. */
+            code: string;
+            /** @description Запасний український текст (не для інтерфейсу). */
+            detail: string;
+            /** @description Ключ каталогу тексту. */
+            messageKey: string;
+            /** @description Дані для тексту. */
+            params: {
+                [key: string]: string;
+            };
         };
         /** @description Перейменування під час імпорту. */
         TemplateImportRenameDto: {

@@ -38,9 +38,36 @@ export function planReport(overrides: Partial<TemplateImportReport> = {}): Templ
         existingDifferences: [], existingDifferencesTotal: 0, reason: null,
       },
     ],
-    permitGroups: [],
-    blockers: [{ kind: 'dependencyNotAccepted', location: 'registry STATUSES', detail: 'Без згоди на створення шаблон не імпортується' }],
-    warnings: [{ kind: 'versionRenamed', location: 'TPL', detail: 'Версія 1.0.0.0 уже є' }],
+    permitGroups: [
+      {
+        code: 'GRP', status: 'incompatible', required: true, requiredBy: ['template'], additions: null, requiredAdditions: [],
+        existingDifferences: [], existingDifferencesTotal: 0,
+        reason: 'permitGroupMemberUnknown: типу X немає ні в пакеті, ні в базі',
+        reasons: [
+          {
+            code: 'permitGroupMemberUnknown', messageKey: 'templatePackage.reasonMsg.permitGroupMemberUnknown',
+            params: { type: 'X' }, detail: 'permitGroupMemberUnknown: типу X немає ні в пакеті, ні в базі',
+          },
+          {
+            code: 'permitDefinitionInvalid', messageKey: 'templatePackage.reasonMsg.permitDefinitionInvalid',
+            params: { message: 'validator text', key: '' }, detail: 'permitDefinitionInvalid: validator text',
+          },
+        ],
+      },
+    ],
+    blockers: [
+      {
+        kind: 'dependencyNotAccepted', location: 'registry STATUSES', detail: 'Без згоди на створення шаблон не імпортується',
+        messageKey: 'templatePackage.msg.dependencyNotAccepted',
+        params: { kind: 'registry', code: 'STATUSES', requiredBy: 'column S1/T1/STATUS' },
+      },
+    ],
+    warnings: [
+      {
+        kind: 'versionRenamed', location: 'TPL', detail: 'Версія 1.0.0.0 уже є',
+        messageKey: 'templatePackage.msg.versionRenamed', params: { from: '1.0.0.0', to: '1.0.0.1' },
+      },
+    ],
     ssrsImpact: { newColumns: ['S1/T1/NEWCOL'], removedColumns: ['S1/T1/OLDCOL'], typeFamilyChanges: [], removedTables: ['S1/T9'], wideTables: [] },
     renames: [{ kind: 'relation', from: 'REL1', to: 'REL1_v<id нової версії>' }],
     missingPermissions: [],

@@ -4,10 +4,11 @@ import { t } from '@/shared/i18n';
 import { TechnicalDetails } from '@/shared/ui/ErrorAlert';
 import {
   dependencyStatusText,
-  issueKindText,
+  foreignMessageOf,
+  issueText,
   ownerKey,
   ownedRegistries,
-  reasonParts,
+  reasonText,
   type DependencyChoice,
   type ImportDependency,
   type ImportIssue,
@@ -80,8 +81,8 @@ function Expandable({
 function IssueRow({ issue }: { readonly issue: ImportIssue }): JSX.Element {
   return (
     <List.Item data-tpl-issue={issue.kind}>
-      <Text size="sm" component="span" fw={500}>
-        {issueKindText(issue.kind)}
+      <Text size="sm" component="span">
+        {issueText(issue)}
       </Text>
       {issue.location.length > 0 && (
         <>
@@ -89,7 +90,6 @@ function IssueRow({ issue }: { readonly issue: ImportIssue }): JSX.Element {
           <Code>{issue.location}</Code>
         </>
       )}
-      {issue.detail.length > 0 && <TechnicalDetails label={t('templatePackage.technicalDetails')}>{issue.detail}</TechnicalDetails>}
     </List.Item>
   );
 }
@@ -164,7 +164,7 @@ function DependencyCard({
   readonly nested?: boolean;
   readonly children?: JSX.Element | null;
 }): JSX.Element {
-  const parts = reasonParts(dependency.reason);
+  const reasons = dependency.reasons ?? [];
   const checkboxLabel =
     choice === null
       ? null
@@ -235,18 +235,21 @@ function DependencyCard({
           </Stack>
         )}
 
-        {parts.length > 0 && (
+        {reasons.length > 0 && (
           <Stack gap="xs" data-tpl-reason="">
-            {parts.map((part, index) => (
-              <div key={`${part.raw}|${String(index)}`}>
-                <Text size="sm" c="statusError">
-                  {part.text ?? t('templatePackage.reason.generic')}
-                </Text>
-                {(part.text === null || part.raw.length > 0) && (
-                  <TechnicalDetails label={t('templatePackage.technicalDetails')}>{part.raw}</TechnicalDetails>
-                )}
-              </div>
-            ))}
+            {reasons.map((reason, index) => {
+              const foreign = foreignMessageOf(reason);
+
+              return (
+                <div key={`${reason.code}|${String(index)}`} data-tpl-reason-code={reason.code}>
+                  <Text size="sm" c="statusError">
+                    {reasonText(reason)}
+                  </Text>
+                  {/* ⚠ Лише текст ІНШОЇ підсистеми (валідатор ручного шляху): він не з каталогу плану й не локалізований. */}
+                  {foreign !== null && <TechnicalDetails label={t('templatePackage.otherSubsystem')}>{foreign}</TechnicalDetails>}
+                </div>
+              );
+            })}
           </Stack>
         )}
 

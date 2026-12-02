@@ -7,7 +7,10 @@ import {
   importBlockReasons,
   ownedRegistries,
   parsePackageText,
-  reasonParts,
+  foreignMessageOf,
+  issueText,
+  localizedParams,
+  reasonText,
   unmetRequirements,
 } from '../templateImportModel';
 import { PackageJson, planReport, readyReport } from './templateImportFixtures';
@@ -98,13 +101,25 @@ describe('templateImportModel', () => {
     expect(parsePackageText(PackageJson, PackageJson.length).ok).toBe(true);
   });
 
-  it('причина несумісності: код розпізнається і дає напис, пояснення сервера лишається сирим', () => {
-    const parts = reasonParts('permitTypeDraftOpen: у типу відкрита чернетка; поле X: тип A ≠ B');
+  it('зауваження й причина відмальовуються з каталогу за ключем сервера з параметрами, а не з українського detail', () => {
+    const issue = planReport().blockers[0]!;
 
-    expect(parts[0]?.code).toBe('permitTypeDraftOpen');
-    expect(parts[0]?.text).not.toBeNull();
-    expect(parts[1]?.code).toBeNull();
-    expect(parts[1]?.raw).toBe('поле X: тип A ≠ B');
-    expect(reasonParts(null)).toEqual([]);
+    // Каталог у тесті порожній: `t()` показує ключ і параметри — отже, текст береться з ключа, не з `detail`.
+    expect(issueText(issue)).toContain('templatePackage.msg.dependencyNotAccepted');
+    expect(issueText(issue)).toContain('code=STATUSES');
+    expect(issueText(issue)).not.toContain('Без згоди');
+    // Службовий токен виду залежності підміняється словом з каталогу.
+    expect(localizedParams({ kind: 'registry', code: 'X' })['kind']).toContain('templatePackage.kindNoun.registry');
+    expect(localizedParams({ where: 'table:TBL' })['where']).toContain('templatePackage.where.table');
+    expect(localizedParams({ items: 'rule:R9 (inactive), field:F' })['items']).toContain('templatePackage.itemInactive');
+
+    const reason = planReport().permitGroups[0]!.reasons![0]!;
+    expect(reasonText(reason)).toContain('templatePackage.reasonMsg.permitGroupMemberUnknown');
+    expect(foreignMessageOf(reason)).toBeNull();
+    expect(foreignMessageOf(planReport().permitGroups[0]!.reasons![1]!)).toBe('validator text');
+  });
+
+  it('без ключа (старий сервер) лишається запасний detail', () => {
+    expect(issueText({ kind: 'x', location: '', detail: 'запасний' })).toBe('запасний');
   });
 });

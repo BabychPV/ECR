@@ -80,18 +80,20 @@ public static class TemplateImportPermits
     {
         ArgumentNullException.ThrowIfNull(type);
         var problems = new List<string>();
-        void Expect(string actual, string expected, string what)
+        void Expect(string actual, string expected, string what, string where)
         {
             if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
             {
-                problems.Add($"permitRegistryCodeMismatch: {what} — реєстр {actual}, публікація типу дасть {expected}");
+                problems.Add(TemplateImportMessages.Reason(
+                    "permitRegistryCodeMismatch", $"{what} — реєстр {actual}, публікація типу дасть {expected}",
+                    ("where", where), ("actual", actual), ("expected", expected)));
             }
         }
 
-        Expect(type.HeaderRegistry, PermitHeaderFields.HeaderRegistryCode(type.Code), "шапка");
+        Expect(type.HeaderRegistry, PermitHeaderFields.HeaderRegistryCode(type.Code), "шапка", "header");
         foreach (var table in type.Tables)
         {
-            Expect(table.Registry, PermitHeaderFields.TableRegistryCode(type.Code, table.Code), "таблиця " + table.Code);
+            Expect(table.Registry, PermitHeaderFields.TableRegistryCode(type.Code, table.Code), "таблиця " + table.Code, "table:" + table.Code);
         }
 
         foreach (var field in type.Fields.Where(f => f.ListScope == PermitListScope.TypeOnly && f.ListRegistry is not null))
@@ -99,11 +101,13 @@ public static class TemplateImportPermits
             var table = type.Tables.FirstOrDefault(t => string.Equals(t.Registry, field.Registry, StringComparison.OrdinalIgnoreCase));
             if (table is null)
             {
-                problems.Add($"permitRegistryCodeMismatch: список {field.Field} — реєстр поля {field.Registry} не є таблицею типу");
+                problems.Add(TemplateImportMessages.Reason(
+                    "permitListRegistryNotTable", $"список {field.Field} — реєстр поля {field.Registry} не є таблицею типу",
+                    ("field", field.Field), ("registry", field.Registry)));
                 continue;
             }
 
-            Expect(field.ListRegistry!, PermitHeaderFields.ListRegistryCode(type.Code, table.Code, field.Field), $"список {table.Code}.{field.Field}");
+            Expect(field.ListRegistry!, PermitHeaderFields.ListRegistryCode(type.Code, table.Code, field.Field), $"список {table.Code}.{field.Field}", $"list:{table.Code}.{field.Field}");
         }
 
         return problems;
@@ -117,7 +121,9 @@ public static class TemplateImportPermits
         var expected = Permits.Groups.PermitGroupErrors.RegistryCode(group.Code);
         return string.Equals(group.Registry, expected, StringComparison.OrdinalIgnoreCase)
             ? null
-            : $"permitRegistryCodeMismatch: реєстр групи {group.Registry}, створення групи дасть {expected}";
+            : TemplateImportMessages.Reason(
+                "permitRegistryCodeMismatch", $"реєстр групи {group.Registry}, створення групи дасть {expected}",
+                ("where", "group"), ("actual", group.Registry), ("expected", expected));
     }
 
     /// <summary>
@@ -147,7 +153,9 @@ public static class TemplateImportPermits
         {
             if (!registries.TryGetValue(table.Registry, out var registry))
             {
-                problems.Add($"permitRegistryMissing: реєстру таблиці {table.Code} ({table.Registry}) немає");
+                problems.Add(TemplateImportMessages.Reason(
+                    "permitRegistryMissing", $"реєстру таблиці {table.Code} ({table.Registry}) немає",
+                    ("where", "table:" + table.Code), ("registry", table.Registry)));
                 continue;
             }
 
@@ -163,7 +171,9 @@ public static class TemplateImportPermits
                 {
                     if (meta.ListRegistry is null || !registries.TryGetValue(meta.ListRegistry, out var list))
                     {
-                        problems.Add($"permitRegistryMissing: реєстру списку {table.Code}.{field.Code} ({meta.ListRegistry ?? "—"}) немає");
+                        problems.Add(TemplateImportMessages.Reason(
+                            "permitRegistryMissing", $"реєстру списку {table.Code}.{field.Code} ({meta.ListRegistry ?? "—"}) немає",
+                            ("where", $"list:{table.Code}.{field.Code}"), ("registry", meta.ListRegistry ?? "—")));
                     }
                     else
                     {
@@ -181,7 +191,9 @@ public static class TemplateImportPermits
                     unit = unitId(unitCode);
                     if (unit is null)
                     {
-                        problems.Add($"permitUnitMissing: одиниці {unitCode} стовпця {table.Code}.{field.Code} немає");
+                        problems.Add(TemplateImportMessages.Reason(
+                            "permitUnitMissing", $"одиниці {unitCode} стовпця {table.Code}.{field.Code} немає",
+                            ("unit", unitCode), ("column", $"{table.Code}.{field.Code}")));
                     }
                 }
 
@@ -208,7 +220,9 @@ public static class TemplateImportPermits
         IReadOnlyList<PermitTypeRuleDto> headerRules = [];
         if (!registries.TryGetValue(type.HeaderRegistry, out var header))
         {
-            problems.Add($"permitRegistryMissing: реєстру шапки {type.HeaderRegistry} немає");
+            problems.Add(TemplateImportMessages.Reason(
+                "permitRegistryMissing", $"реєстру шапки {type.HeaderRegistry} немає",
+                ("where", "header"), ("registry", type.HeaderRegistry)));
         }
         else
         {
@@ -373,7 +387,7 @@ public static class TemplateImportPermits
                     {
                         if (off.Contains(choice))
                         {
-                            differences.Add($"choice:{wanted.Code}.{column.Code}={choice} (неактивне)");
+                            differences.Add($"choice:{wanted.Code}.{column.Code}={choice} (inactive)");
                         }
                         else
                         {
@@ -414,13 +428,16 @@ public static class TemplateImportPermits
             PermitTypeDefinitionValidator.Validate(typeCode, normalized, published is null ? null : PermitTypeAssembler.Normalize(published));
             PermitTypeDefinitionValidator.ValidateForPublish(normalized);
             return PermitTypeCodec.IsOversized(PermitTypeCodec.Serialize(normalized))
-                ? "permitDefinitionInvalid: чернетка типу більша за межу"
+                ? TemplateImportMessages.Reason("permitDefinitionInvalid", "чернетка типу більша за межу", ("message", string.Empty), ("key", "oversized"))
                 : null;
         }
         catch (BusinessRuleException ex)
         {
             var key = ex.Details?.GetValueOrDefault("messageKey") as string;
-            return $"permitDefinitionInvalid: {ex.Message}" + (key is null ? string.Empty : $" ({key})");
+            // ⚠ `message` — текст валідатора ручного шляху (інша підсистема); `key` — його ключ каталогу, якщо є.
+            return TemplateImportMessages.Reason(
+                "permitDefinitionInvalid", $"{ex.Message}" + (key is null ? string.Empty : $" ({key})"),
+                ("message", ex.Message), ("key", key ?? string.Empty));
         }
     }
 
@@ -447,7 +464,7 @@ public static class TemplateImportPermits
             }
             else if (inactive.Contains(rule.Code))
             {
-                differences.Add($"rule:{prefix}{rule.Code} (неактивне)");
+                differences.Add($"rule:{prefix}{rule.Code} (inactive)");
             }
             else
             {
@@ -467,7 +484,9 @@ public static class TemplateImportPermits
             // Публікація типу пише лише вирази; правило іншого виду ручний шлях типу не виразить.
             if (rule.RuleKind != RegistryRuleKind.Expression)
             {
-                problems.Add($"permitRuleKindUnsupported: перевірка {rule.Code} ({where}) виду {rule.RuleKind}");
+                problems.Add(TemplateImportMessages.Reason(
+                    "permitRuleKindUnsupported", $"перевірка {rule.Code} ({where}) виду {rule.RuleKind}",
+                    ("rule", rule.Code), ("where", where == "шапка" ? "header" : "table:" + where), ("kind", rule.RuleKind.ToString())));
                 continue;
             }
 

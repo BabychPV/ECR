@@ -72,22 +72,26 @@ public static class TemplateImportPlanner
             targetVersion = NextFreeVersion(version.Version, state.Versions.Select(v => v.Version));
             requestedVersion = version.Version;
             renames.Add(new TemplateImportRenameDto("version", version.Version, targetVersion));
-            warnings.Add(new TemplateImportIssueDto(
-                "versionRenamed", package.Template.Code, $"Версія {version.Version} уже є в шаблоні; чернетку буде створено як {targetVersion}."));
+            warnings.Add(TemplateImportMessages.Issue(
+                "versionRenamed", "versionRenamed", package.Template.Code,
+                $"Версія {version.Version} уже є в шаблоні; чернетку буде створено як {targetVersion}.",
+                ("from", version.Version), ("to", targetVersion)));
         }
 
         // ── Одиниці й методології: лише посилання ───────────────────────────────
         var units = new HashSet<string>(state.UnitCodes, StringComparer.OrdinalIgnoreCase);
         foreach (var unit in package.Dependencies.Units.Where(u => !units.Contains(u.Code)))
         {
-            blockers.Add(new TemplateImportIssueDto("missingUnit", unit.Code, $"Одиниці «{unit.Code}» немає в каталозі."));
+            blockers.Add(TemplateImportMessages.Issue(
+                "missingUnit", "missingUnit", unit.Code, $"Одиниці «{unit.Code}» немає в каталозі.", ("code", unit.Code)));
         }
 
         var methodologies = new HashSet<string>(state.MethodologyCodes, StringComparer.Ordinal);
         foreach (var methodology in package.Dependencies.Methodologies.Where(m => !methodologies.Contains(m.Code)))
         {
-            blockers.Add(new TemplateImportIssueDto(
-                "missingMethodology", methodology.Code, $"Методології «{methodology.Code}» немає: спершу імпортуйте пакет методологій."));
+            blockers.Add(TemplateImportMessages.Issue(
+                "missingMethodology", "missingMethodology", methodology.Code,
+                $"Методології «{methodology.Code}» немає: спершу імпортуйте пакет методологій.", ("code", methodology.Code)));
         }
 
         // ── Залежності ──────────────────────────────────────────────────────────
@@ -129,16 +133,24 @@ public static class TemplateImportPlanner
         Accept(permitGroups, accept?.CreatePermitTypes, accept?.ExtendPermitTypes, "permitGroup", blockers, warnings);
         GroupMembersAccepted(permitTypes, permitGroups, accept, blockers);
 
+        // Причини несумісності — у структурованому вигляді (ключ + параметри); `Reason` лишається запасним текстом.
+        registries = [.. registries.Select(DecodeReasons)];
+        permitTypes = [.. permitTypes.Select(DecodeReasons)];
+        permitGroups = [.. permitGroups.Select(DecodeReasons)];
+
         foreach (var denied in registries.Concat(permitTypes).Concat(permitGroups).Where(d => d.Status == InaccessibleStatus))
         {
-            blockers.Add(new TemplateImportIssueDto(
-                "dependencyInaccessible", denied.Code, "Залежність уже є в базі, але вам не можна її читати: порівняння неможливе."));
+            blockers.Add(TemplateImportMessages.Issue(
+                "dependencyInaccessible", "dependencyInaccessible", denied.Code,
+                "Залежність уже є в базі, але вам не можна її читати: порівняння неможливе.", ("code", denied.Code)));
         }
 
         foreach (var incompatible in registries.Where(r => r.OwnedBy is null).Concat(permitTypes).Concat(permitGroups)
                      .Where(d => d.Status == "incompatible"))
         {
-            blockers.Add(new TemplateImportIssueDto("incompatibleDependency", incompatible.Code, incompatible.Reason ?? string.Empty));
+            blockers.Add(TemplateImportMessages.Issue(
+                "incompatibleDependency", "incompatibleDependency", incompatible.Code, incompatible.Reason ?? string.Empty,
+                ("code", incompatible.Code), ("count", TemplateImportMessages.Num(incompatible.Reasons.Count))));
         }
 
         // ── Структура й вирази ──────────────────────────────────────────────────
@@ -147,7 +159,8 @@ public static class TemplateImportPlanner
         blockers.AddRange(structureProblems);
         if (formulaEngine is null)
         {
-            warnings.Add(new TemplateImportIssueDto("expressionsNotChecked", package.Template.Code, "Рушій виразів недоступний: вирази перевірить публікація."));
+            warnings.Add(TemplateImportMessages.Issue(
+                "expressionsNotChecked", "expressionsNotChecked", package.Template.Code, "Рушій виразів недоступний: вирази перевірить публікація."));
         }
         else
         {
@@ -165,7 +178,8 @@ public static class TemplateImportPlanner
 
         foreach (var warning in package.Warnings ?? [])
         {
-            warnings.Add(new TemplateImportIssueDto("packageWarning", package.Template.Code, warning));
+            warnings.Add(TemplateImportMessages.Issue(
+                "packageWarning", "packageWarning", package.Template.Code, warning, ("message", warning)));
         }
 
         var ssrs = state.TemplateExists ? SsrsImpact(version, state.Versions) : null;
@@ -173,7 +187,8 @@ public static class TemplateImportPlanner
         {
             foreach (var change in ssrs.TypeFamilyChanges)
             {
-                warnings.Add(new TemplateImportIssueDto("publishWillFail", change, "Зміна родини типу колонки: публікацію буде відхилено (D-478)."));
+                warnings.Add(TemplateImportMessages.Issue(
+                    "publishWillFail", "publishWillFail", change, "Зміна родини типу колонки: публікацію буде відхилено (D-478).", ("change", change)));
             }
         }
 
@@ -408,9 +423,10 @@ public static class TemplateImportPlanner
             var registry = package.Dependencies.Registries.FirstOrDefault(r => Same(r.Code, plan.Code));
             if (registry?.Rules is { Count: > 0 } rules)
             {
-                warnings.Add(new TemplateImportIssueDto(
-                    "registryRulesValidatedOnApply", "registry " + plan.Code,
-                    $"Правил у довіднику, що створюється: {rules.Count.ToString(CultureInfo.InvariantCulture)}; їхні вирази перевірить запис, а не цей план."));
+                warnings.Add(TemplateImportMessages.Issue(
+                    "registryRulesValidatedOnApply", "registryRulesValidatedOnApply", "registry " + plan.Code,
+                    $"Правил у довіднику, що створюється: {rules.Count.ToString(CultureInfo.InvariantCulture)}; їхні вирази перевірить запис, а не цей план.",
+                    ("code", plan.Code), ("count", TemplateImportMessages.Num(rules.Count))));
             }
         }
 
@@ -433,19 +449,37 @@ public static class TemplateImportPlanner
                 .Sum(code => byCode.TryGetValue(code, out var l) ? l.Entries.Count(e => !e.IsActive) : 0);
             if (inactiveRules + inactiveChoices > 0)
             {
-                warnings.Add(new TemplateImportIssueDto(
-                    "permitInactiveItemsSkipped", "permitType " + plan.Code,
+                warnings.Add(TemplateImportMessages.Issue(
+                    "permitInactiveItemsSkipped", "permitInactiveItemsSkipped", "permitType " + plan.Code,
                     $"Неактивні не переносяться: перевірок — {inactiveRules.ToString(CultureInfo.InvariantCulture)}, "
-                    + $"значень списків «лише для типу» — {inactiveChoices.ToString(CultureInfo.InvariantCulture)}."));
+                    + $"значень списків «лише для типу» — {inactiveChoices.ToString(CultureInfo.InvariantCulture)}.",
+                    ("code", plan.Code), ("rules", TemplateImportMessages.Num(inactiveRules)), ("choices", TemplateImportMessages.Num(inactiveChoices))));
             }
         }
+    }
+
+    private static TemplateImportDependencyDto DecodeReasons(TemplateImportDependencyDto dependency)
+    {
+        if (dependency.Reason is null)
+        {
+            return dependency;
+        }
+
+        var parts = dependency.Reason.Split("; ", StringSplitOptions.RemoveEmptyEntries);
+
+        return dependency with
+        {
+            Reason = string.Join("; ", parts.Select(TemplateImportMessages.Plain)),
+            Reasons = [.. parts.Select(TemplateImportMessages.Decode)],
+        };
     }
 
     /// <summary>Статус залежності, яку викликач не має права читати.</summary>
     public const string InaccessibleStatus = "inaccessible";
 
     private static TemplateImportDependencyDto Inaccessible(TemplateImportDependencyDto plan)
-        => new(plan.Code, InaccessibleStatus, plan.Required, plan.RequiredBy, null, [], [], 0, "dependencyInaccessible");
+        => new(plan.Code, InaccessibleStatus, plan.Required, plan.RequiredBy, null, [], [], 0,
+            TemplateImportMessages.Reason("dependencyInaccessible", "залежність недоступна для читання"));
 
     private static TemplateImportDependencyDto Registry(
         TemplatePackageRegistryDto package, TemplatePackageRegistryDto? existing, Needs needs)
@@ -464,7 +498,9 @@ public static class TemplateImportPlanner
             {
                 return new TemplateImportDependencyDto(
                     package.Code, "incompatible", requiredBy.Count > 0, Cap(requiredBy), null, [], [], 0,
-                    "потрібних шаблону записів немає в пакеті: " + string.Join(", ", absent));
+                    TemplateImportMessages.Reason(
+                        "registryEntriesMissingInPackage", "потрібних шаблону записів немає в пакеті: " + string.Join(", ", absent),
+                        ("entries", TemplateImportMessages.List(absent))));
             }
 
             var all = package.Fields.Select(x => "field:" + x.Code)
@@ -484,7 +520,7 @@ public static class TemplateImportPlanner
 
         if (package.IsHierarchical && !existing.IsHierarchical && package.Levels.Count > 0)
         {
-            incompatible.Add("наявний довідник плоский, а пакет — ієрархічний");
+            incompatible.Add(TemplateImportMessages.Reason("registryHierarchyDiffers", "наявний довідник плоский, а пакет — ієрархічний"));
         }
 
         if (package.IsTemporal != existing.IsTemporal)
@@ -508,11 +544,15 @@ public static class TemplateImportPlanner
 
             if (field.DataType != other.DataType)
             {
-                incompatible.Add($"поле {field.Code}: тип {other.DataType} ≠ {field.DataType}");
+                incompatible.Add(TemplateImportMessages.Reason(
+                    "registryFieldTypeDiffers", $"поле {field.Code}: тип {other.DataType} ≠ {field.DataType}",
+                    ("field", field.Code), ("existing", other.DataType.ToString()), ("package", field.DataType.ToString())));
             }
             else if (!string.Equals(field.RefRegistry, other.RefRegistry, StringComparison.OrdinalIgnoreCase))
             {
-                incompatible.Add($"поле {field.Code}: посилання на {other.RefRegistry ?? "—"} ≠ {field.RefRegistry ?? "—"}");
+                incompatible.Add(TemplateImportMessages.Reason(
+                    "registryFieldRefDiffers", $"поле {field.Code}: посилання на {other.RefRegistry ?? "—"} ≠ {field.RefRegistry ?? "—"}",
+                    ("field", field.Code), ("existing", other.RefRegistry ?? "—"), ("package", field.RefRegistry ?? "—")));
             }
             else if (!SameJson(field, other))
             {
@@ -564,7 +604,9 @@ public static class TemplateImportPlanner
                 .ToList();
             if (unavailable.Count > 0)
             {
-                incompatible.Add("потрібних шаблону записів немає ні в пакеті, ні в базі: " + string.Join(", ", unavailable));
+                incompatible.Add(TemplateImportMessages.Reason(
+                    "registryEntriesUnavailable", "потрібних шаблону записів немає ні в пакеті, ні в базі: " + string.Join(", ", unavailable),
+                    ("entries", TemplateImportMessages.List(unavailable))));
             }
         }
 
@@ -611,23 +653,27 @@ public static class TemplateImportPlanner
         var inactive = toAdd.Where(e => !e.IsActive).Select(e => e.Code).Order(StringComparer.Ordinal).ToList();
         if (inactive.Count > 0)
         {
-            warnings.Add(new TemplateImportIssueDto(
-                "inactiveEntriesSkipped", location,
-                "Неактивні записи не імпортуються (ручного способу зробити запис неактивним немає): " + string.Join(", ", Cap(inactive))));
+            warnings.Add(TemplateImportMessages.Issue(
+                "inactiveEntriesSkipped", "inactiveEntriesSkipped", location,
+                "Неактивні записи не імпортуються (ручного способу зробити запис неактивним немає): " + string.Join(", ", Cap(inactive)),
+                ("code", package.Code), ("entries", TemplateImportMessages.List(Cap(inactive))), ("count", TemplateImportMessages.Num(inactive.Count))));
             var required = needs.Entries.TryGetValue(package.Code, out var codes) ? codes : [];
             var requiredInactive = inactive.Where(required.Contains).ToList();
             if (requiredInactive.Count > 0)
             {
-                problems.Add("inactiveEntryRequired: шаблону потрібні неактивні записи " + string.Join(", ", requiredInactive));
+                problems.Add(TemplateImportMessages.Reason(
+                    "inactiveEntryRequired", "шаблону потрібні неактивні записи " + string.Join(", ", requiredInactive),
+                    ("entries", TemplateImportMessages.List(requiredInactive))));
             }
         }
 
         var active = toAdd.Where(e => e.IsActive).ToList();
         if (active.Count > 1 || (active.Count > 0 && existingCodes.Count > 0))
         {
-            warnings.Add(new TemplateImportIssueDto(
-                "entryOrderNotPreserved", location,
-                "Порядок нових записів ручний запис не задає: вони стануть у кінець переліку, порядок пакета не зберігається."));
+            warnings.Add(TemplateImportMessages.Issue(
+                "entryOrderNotPreserved", "entryOrderNotPreserved", location,
+                "Порядок нових записів ручний запис не задає: вони стануть у кінець переліку, порядок пакета не зберігається.",
+                ("code", package.Code)));
         }
 
         var fieldUnits = package.Fields.ToDictionary(f => f.Code, StringComparer.Ordinal);
@@ -641,8 +687,10 @@ public static class TemplateImportPlanner
             .ToList();
         if (unitMismatch.Count > 0)
         {
-            problems.Add("entryValueUnitUnsupported: одиниця значення відрізняється від одиниці поля, ручний запис її не задає — "
-                + string.Join(", ", Cap(unitMismatch)));
+            problems.Add(TemplateImportMessages.Reason(
+                "entryValueUnitUnsupported",
+                "одиниця значення відрізняється від одиниці поля, ручний запис її не задає — " + string.Join(", ", Cap(unitMismatch)),
+                ("values", TemplateImportMessages.List(Cap(unitMismatch)))));
         }
 
         var additions = plan.Additions is null
@@ -753,7 +801,10 @@ public static class TemplateImportPlanner
                 {
                     Status = "incompatible",
                     Reason = string.Join("; ", [.. plan.Reason is null ? [] : new[] { plan.Reason },
-                        "registryRefersToPermitRegistry: поле посилається на реєстр типу чи групи дозволів, якого ще немає: " + string.Join(", ", targets)]),
+                        TemplateImportMessages.Reason(
+                            "registryRefersToPermitRegistry",
+                            "поле посилається на реєстр типу чи групи дозволів, якого ще немає: " + string.Join(", ", targets),
+                            ("fields", TemplateImportMessages.List(targets)))]),
                 };
         }
     }
@@ -776,7 +827,8 @@ public static class TemplateImportPlanner
             // ⛔ Реєстр типу вже є, а типу немає: публікація відмовила б (код зайнятий), а «полагодити» чужий реєстр не можна.
             foreach (var code in TemplateImportPermits.OwnedRegistries(package).Where(context.StateRegistries.ContainsKey))
             {
-                incompatible.Add($"permitRegistryExists: реєстр {code} уже є, а типу {package.Code} немає");
+                incompatible.Add(TemplateImportMessages.Reason(
+                    "permitRegistryExists", $"реєстр {code} уже є, а типу {package.Code} немає", ("registry", code), ("owner", package.Code)));
             }
 
             if (package.Status == PermitTypeStatus.Draft)
@@ -784,7 +836,8 @@ public static class TemplateImportPlanner
                 // Ніколи не опублікований тип у базі — лише рядок типу й порожня шапка: так його й створюємо (без публікації).
                 if (package.Tables.Count > 0 || package.Fields.Any(f => !Same(f.Registry, package.HeaderRegistry)))
                 {
-                    incompatible.Add("permitDraftWithTables: тип у стані чернетки не може мати таблиць у реєстрах");
+                    incompatible.Add(TemplateImportMessages.Reason(
+                        "permitDraftWithTables", "тип у стані чернетки не може мати таблиць у реєстрах", ("type", package.Code)));
                 }
             }
             else
@@ -813,12 +866,16 @@ public static class TemplateImportPlanner
 
         if (package.Category != existing.Category)
         {
-            incompatible.Add($"permitCategoryDiffers: категорія {existing.Category} ≠ {package.Category}");
+            incompatible.Add(TemplateImportMessages.Reason(
+                "permitCategoryDiffers", $"категорія {existing.Category} ≠ {package.Category}",
+                ("existing", existing.Category.ToString()), ("package", package.Category.ToString())));
         }
 
         if (!Same(package.HeaderRegistry, existing.HeaderRegistry))
         {
-            incompatible.Add($"permitRegistryCodeMismatch: реєстр шапки {existing.HeaderRegistry} ≠ {package.HeaderRegistry}");
+            incompatible.Add(TemplateImportMessages.Reason(
+                "permitRegistryCodeMismatch", $"реєстр шапки {existing.HeaderRegistry} ≠ {package.HeaderRegistry}",
+                ("where", "header"), ("actual", package.HeaderRegistry), ("expected", existing.HeaderRegistry)));
         }
 
         var existingTables = existing.Tables.ToDictionary(t => t.Code, StringComparer.OrdinalIgnoreCase);
@@ -826,7 +883,9 @@ public static class TemplateImportPlanner
         {
             if (existingTables.TryGetValue(table.Code, out var other) && !Same(table.Registry, other.Registry))
             {
-                incompatible.Add($"permitRegistryCodeMismatch: таблиця {table.Code} — реєстр {other.Registry} ≠ {table.Registry}");
+                incompatible.Add(TemplateImportMessages.Reason(
+                    "permitRegistryCodeMismatch", $"таблиця {table.Code} — реєстр {other.Registry} ≠ {table.Registry}",
+                    ("where", "table:" + table.Code), ("actual", table.Registry), ("expected", other.Registry)));
             }
         }
 
@@ -847,7 +906,8 @@ public static class TemplateImportPlanner
                 incompatible.AddRange(packageProblems);
                 if (context.OpenDrafts.Contains(package.Code))
                 {
-                    incompatible.Add($"permitTypeDraftOpen: у типу {package.Code} відкрита чернетка нової версії — доповнення її не перезапише");
+                    incompatible.Add(TemplateImportMessages.Reason(
+                        "permitTypeDraftOpen", $"у типу {package.Code} відкрита чернетка нової версії — доповнення її не перезапише", ("type", package.Code)));
                 }
 
                 // Нові таблиці й списки типу — нові реєстри: їхні коди мусять бути вільні.
@@ -855,7 +915,8 @@ public static class TemplateImportPlanner
                 foreach (var code in TemplateImportPermits.OwnedRegistries(package)
                              .Where(c => !known.Contains(c) && context.StateRegistries.ContainsKey(c)))
                 {
-                    incompatible.Add($"permitRegistryExists: реєстр {code} уже є, але не належить типу {package.Code}");
+                    incompatible.Add(TemplateImportMessages.Reason(
+                        "permitRegistryExists", $"реєстр {code} уже є, але не належить типу {package.Code}", ("registry", code), ("owner", package.Code)));
                 }
 
                 if (incompatible.Count == 0 && TemplateImportPermits.Check(package.Code, merged.Content, current) is { } invalid)
@@ -872,7 +933,8 @@ public static class TemplateImportPlanner
             additions.AddRange(Items(content, draft: package.Status == PermitTypeStatus.Draft));
             if (additions.Count > 0)
             {
-                incompatible.Add($"permitTypeNotPublished: тип {package.Code} у базі ще не опублікований — доповнити його імпортом не можна");
+                incompatible.Add(TemplateImportMessages.Reason(
+                    "permitTypeNotPublished", $"тип {package.Code} у базі ще не опублікований — доповнити його імпортом не можна", ("type", package.Code)));
             }
         }
 
@@ -928,7 +990,9 @@ public static class TemplateImportPlanner
                 var missing = wanted.Where(code => !have.Entries.Any(e => Same(e.Code, code))).Order(StringComparer.Ordinal).ToList();
                 if (missing.Count > 0)
                 {
-                    yield return $"permitChoiceCodeNotReproducible: шаблону потрібні записи {field.ListRegistry}: {string.Join(", ", missing)}, яких немає в базі";
+                    yield return TemplateImportMessages.Reason(
+                        "permitChoiceMissingInBase", $"шаблону потрібні записи {field.ListRegistry}: {string.Join(", ", missing)}, яких немає в базі",
+                        ("registry", field.ListRegistry!), ("entries", TemplateImportMessages.List(missing)));
                 }
 
                 continue;
@@ -945,7 +1009,9 @@ public static class TemplateImportPlanner
                 .ToList();
             if (wrong.Count > 0)
             {
-                yield return $"permitChoiceCodeNotReproducible: публікація дасть значенням {field.ListRegistry} інші коди, ніж потрібні шаблону: {string.Join(", ", wrong)}";
+                yield return TemplateImportMessages.Reason(
+                    "permitChoiceCodeNotReproducible", $"публікація дасть значенням {field.ListRegistry} інші коди, ніж потрібні шаблону: {string.Join(", ", wrong)}",
+                    ("registry", field.ListRegistry!), ("entries", TemplateImportMessages.List(wrong)));
             }
         }
     }
@@ -972,11 +1038,13 @@ public static class TemplateImportPlanner
             var inBase = context.StateTypes.GetValueOrDefault(member);
             if (inPackage is null && inBase is null)
             {
-                incompatible.Add($"permitGroupMemberUnknown: типу {member} немає ні в пакеті, ні в базі");
+                incompatible.Add(TemplateImportMessages.Reason(
+                    "permitGroupMemberUnknown", $"типу {member} немає ні в пакеті, ні в базі", ("type", member)));
             }
             else if ((inBase ?? inPackage)!.Status != PermitTypeStatus.Published)
             {
-                incompatible.Add($"permitGroupMemberNotPublished: тип {member} не опублікований — до групи входять лише опубліковані");
+                incompatible.Add(TemplateImportMessages.Reason(
+                    "permitGroupMemberNotPublished", $"тип {member} не опублікований — до групи входять лише опубліковані", ("type", member)));
             }
         }
 
@@ -984,7 +1052,8 @@ public static class TemplateImportPlanner
         {
             if (context.StateRegistries.ContainsKey(package.Registry))
             {
-                incompatible.Add($"permitRegistryExists: реєстр {package.Registry} уже є, а групи {package.Code} немає");
+                incompatible.Add(TemplateImportMessages.Reason(
+                    "permitRegistryExists", $"реєстр {package.Registry} уже є, а групи {package.Code} немає", ("registry", package.Registry), ("owner", package.Code)));
             }
 
             var all = added.Select(m => "member:" + m).ToList();
@@ -996,7 +1065,9 @@ public static class TemplateImportPlanner
 
         if (!Same(package.Registry, existing.Registry))
         {
-            incompatible.Add($"permitRegistryCodeMismatch: реєстр групи {existing.Registry} ≠ {package.Registry}");
+            incompatible.Add(TemplateImportMessages.Reason(
+                "permitRegistryCodeMismatch", $"реєстр групи {existing.Registry} ≠ {package.Registry}",
+                ("where", "group"), ("actual", package.Registry), ("expected", existing.Registry)));
         }
 
         var additions = added.Select(m => "member:" + m).ToList();
@@ -1045,9 +1116,10 @@ public static class TemplateImportPlanner
                 .ToList();
             if (notAccepted.Count > 0)
             {
-                blockers.Add(new TemplateImportIssueDto(
-                    "permitGroupMemberNotAccepted", "permitGroup " + group.Code,
-                    "Група потребує типів, створення яких не погоджено: " + string.Join(", ", notAccepted)));
+                blockers.Add(TemplateImportMessages.Issue(
+                    "permitGroupMemberNotAccepted", "permitGroupMemberNotAccepted", "permitGroup " + group.Code,
+                    "Група потребує типів, створення яких не погоджено: " + string.Join(", ", notAccepted),
+                    ("code", group.Code), ("types", TemplateImportMessages.List(notAccepted))));
             }
         }
     }
@@ -1074,9 +1146,10 @@ public static class TemplateImportPlanner
                 case "missing" when !creating.Contains(dependency.Code):
                     if (dependency.Required)
                     {
-                        blockers.Add(new TemplateImportIssueDto(
-                            "dependencyNotAccepted", $"{kind} {dependency.Code}",
-                            "Без згоди на створення шаблон не імпортується; потрібен для: " + string.Join(", ", dependency.RequiredBy)));
+                        blockers.Add(TemplateImportMessages.Issue(
+                            "dependencyNotAccepted", "dependencyNotAccepted", $"{kind} {dependency.Code}",
+                            "Без згоди на створення шаблон не імпортується; потрібен для: " + string.Join(", ", dependency.RequiredBy),
+                            ("kind", kind), ("code", dependency.Code), ("requiredBy", TemplateImportMessages.List(dependency.RequiredBy))));
                     }
 
                     break;
@@ -1084,16 +1157,19 @@ public static class TemplateImportPlanner
                 case "differs" when !extending.Contains(dependency.Code):
                     if (dependency.RequiredAdditions.Count > 0)
                     {
-                        blockers.Add(new TemplateImportIssueDto(
-                            "dependencyNotAccepted", $"{kind} {dependency.Code}",
+                        blockers.Add(TemplateImportMessages.Issue(
+                            "dependencyNotAccepted", "dependencyRequiredAdditions", $"{kind} {dependency.Code}",
                             "Бракує потрібного шаблону (" + string.Join(", ", dependency.RequiredAdditions)
-                            + "); без згоди на доповнення шаблон не імпортується. Потрібен для: " + string.Join(", ", dependency.RequiredBy)));
+                            + "); без згоди на доповнення шаблон не імпортується. Потрібен для: " + string.Join(", ", dependency.RequiredBy),
+                            ("kind", kind), ("code", dependency.Code), ("missing", TemplateImportMessages.List(dependency.RequiredAdditions)),
+                            ("requiredBy", TemplateImportMessages.List(dependency.RequiredBy))));
                     }
                     else if (dependency.Additions is not null)
                     {
-                        warnings.Add(new TemplateImportIssueDto(
-                            "additionsSkipped", $"{kind} {dependency.Code}",
-                            $"Без згоди на доповнення {dependency.Additions.Total.ToString(CultureInfo.InvariantCulture)} елемент(ів) не буде додано; шаблон без них працює."));
+                        warnings.Add(TemplateImportMessages.Issue(
+                            "additionsSkipped", "additionsSkipped", $"{kind} {dependency.Code}",
+                            $"Без згоди на доповнення {dependency.Additions.Total.ToString(CultureInfo.InvariantCulture)} елемент(ів) не буде додано; шаблон без них працює.",
+                            ("kind", kind), ("code", dependency.Code), ("count", TemplateImportMessages.Num(dependency.Additions.Total))));
                     }
 
                     break;
@@ -1101,9 +1177,11 @@ public static class TemplateImportPlanner
 
             if (dependency.ExistingDifferencesTotal > 0)
             {
-                warnings.Add(new TemplateImportIssueDto(
-                    "existingDiffers", $"{kind} {dependency.Code}",
-                    "Наявне відрізняється від пакета й НЕ змінюється: " + string.Join(", ", dependency.ExistingDifferences)));
+                warnings.Add(TemplateImportMessages.Issue(
+                    "existingDiffers", "existingDiffers", $"{kind} {dependency.Code}",
+                    "Наявне відрізняється від пакета й НЕ змінюється: " + string.Join(", ", dependency.ExistingDifferences),
+                    ("kind", kind), ("code", dependency.Code), ("items", TemplateImportMessages.List(dependency.ExistingDifferences)),
+                    ("count", TemplateImportMessages.Num(dependency.ExistingDifferencesTotal))));
             }
         }
     }
@@ -1129,13 +1207,13 @@ public static class TemplateImportPlanner
                 foreach (var formula in table.Formulas)
                 {
                     var site = new ExpressionSite(tableDef.Id, formula.RowKey, ColumnId(formula.Column));
-                    Check(formula.Expression, formula.Dialect, site, scope, $"{sheet.Code}/{table.Code} формула {formula.Scope} {formula.Column ?? formula.RowKey}", blockers);
+                    Check(formula.Expression, formula.Dialect, site, scope, $"{sheet.Code}/{table.Code} formula {formula.Scope} {formula.Column ?? formula.RowKey}", blockers);
                 }
 
                 foreach (var rule in table.ValidationRules)
                 {
                     var site = new ExpressionSite(tableDef.Id, null, ColumnId(rule.Column));
-                    Check(rule.Expression, ExpressionDialect.Template, site, scope, $"{sheet.Code}/{table.Code} правило {rule.Code}", blockers);
+                    Check(rule.Expression, ExpressionDialect.Template, site, scope, $"{sheet.Code}/{table.Code} rule {rule.Code}", blockers);
                 }
             }
         }
@@ -1148,14 +1226,19 @@ public static class TemplateImportPlanner
         var diagnostics = new List<ExpressionDiagnostic>();
         if ((expression?.Length ?? 0) > Domain.Entities.Configuration.FormulaDef.MaxExpressionLength)
         {
-            blockers.Add(new TemplateImportIssueDto("expressionInvalid", location, "Вираз довший за межу колонки."));
+            blockers.Add(TemplateImportMessages.Issue(
+                "expressionInvalid", "expressionTooLong", location, "Вираз довший за межу колонки.",
+                ("max", TemplateImportMessages.Num(Domain.Entities.Configuration.FormulaDef.MaxExpressionLength))));
             return;
         }
 
         PublishChecks.CheckExpression(expression ?? string.Empty, dialect, site, scope, diagnostics);
         if (diagnostics.Count > 0)
         {
-            blockers.Add(new TemplateImportIssueDto("expressionInvalid", location, $"«{expression}»: {diagnostics[0].Message}"));
+            // ⚠ Текст діагностики — від розбірника виразів (інша підсистема), не з каталогу плану: показується як є.
+            blockers.Add(TemplateImportMessages.Issue(
+                "expressionInvalid", "expressionInvalid", location, $"«{expression}»: {diagnostics[0].Message}",
+                ("expression", expression ?? string.Empty), ("message", diagnostics[0].Message)));
         }
     }
 

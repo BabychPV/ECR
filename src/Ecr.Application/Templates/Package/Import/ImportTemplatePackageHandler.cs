@@ -427,6 +427,7 @@ public sealed class ImportTemplatePackageHandler(
         var version = await versions.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);
         return [.. PublishChecks.Run(version, formulaEngine)
             .Take(TemplateImportPlanner.ListCap)
-            .Select(d => new TemplateImportIssueDto("publishCheck", d.Code, d.Message))];
+            .Select(d => TemplateImportMessages.Issue(
+                "publishCheck", "publishCheck", d.Code, d.Message, ("code", d.Code), ("message", d.Message)))];
     }
 }

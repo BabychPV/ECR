@@ -7379,3 +7379,18 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 - Нові зауваження плану (`warnings`): `registryRulesValidatedOnApply` (довідник, що створюється, має правила — їхні вирази
   перевіряє запис, не план; повторити перевірку без запису неможливо) і `permitInactiveItemsSkipped` (неактивні перевірки й
   значення списків «лише для типу» типу дозволу не переносяться; у `detail` — лічильники). Форма DTO не змінилась.
+
+## ✎ 2026-12-03 Пакет шаблону: звіт імпорту локалізується ключами
+
+- Кожне зауваження звіту (`blockers`, `warnings`, `publishBlockers`) — `TemplateImportIssueDto` — несе, крім машинних `kind` і
+  `location`, **`messageKey`** (`templatePackage.msg.<ім'я>`) і **`params`** (словник рядків: коди, лічильники, назви аркушів,
+  таблиць, колонок — лише дані, без прози). Текст для людини складає клієнт із каталогу (en/ru/kz, секція `TPLPKG`).
+- Кожна залежність має **`reasons[]`** — `{ code, messageKey (templatePackage.reasonMsg.<код>), params, detail }`. Службові
+  токени в `params`: `kind` (`registry`/`permitType`/`permitGroup`), `where` (`header`, `table:T`, `list:T.F`, `group`),
+  `items` (перелік через кому; неактивні — суфікс ` (inactive)`).
+- **`detail` і `reason` лишаються лише запасним НЕЛОКАЛІЗОВАНИМ українським текстом для журналів і споживачів API** — інтерфейс
+  їх не показує. Винятки — тексти, що приходять з інших підсистем (розбірник виразів, валідатор ручного шляху типу дозволу, перевірки
+  публікації, попередження експортера): вони лежать у `params.message`, а клієнт показує їх як є, позначивши джерело.
+- Елементи `additions`, `existingDifferences`, `requiredBy`, `ssrsImpact` — токени-дані (`field:Код`, `S/T/Колонка`), не проза.
+- Сторож `TemplateImportMessagesSeedTests` (Architecture): кожне ім'я зауваження й код причини, які створює код плану, є в
+  `TemplateImportMessages` і має текст en/ru/kz у `TPLPKG-template-package.sql`.

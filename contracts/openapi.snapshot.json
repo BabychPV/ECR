@@ -34949,6 +34949,13 @@
               "string"
             ]
           },
+          "reasons": {
+            "description": "Причини несумісності з ключами каталогу й параметрами (string? TemplateImportDependencyDto.Reason — лише запасний текст).",
+            "items": {
+              "$ref": "#/components/schemas/TemplateImportReasonDto"
+            },
+            "type": "array"
+          },
           "required": {
             "description": "Чи без неї шаблон не працює.",
             "type": "boolean"
@@ -34989,7 +34996,7 @@
         "description": "Зауваження плану.",
         "properties": {
           "detail": {
-            "description": "Подробиця.",
+            "description": "Українське пояснення — лише запасний текст для журналів і споживачів API, НЕ для показу в інтерфейсі.",
             "type": "string"
           },
           "kind": {
@@ -34999,11 +35006,59 @@
           "location": {
             "description": "Де (аркуш/таблиця/…).",
             "type": "string"
+          },
+          "messageKey": {
+            "description": "Ключ каталогу тексту для людини (en/ru/kz); параметри — у IReadOnlyDictionary&lt;string, string&gt;? TemplateImportIssueDto.Params.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Дані для тексту (коди, лічильники, назви) — без прози.",
+            "type": [
+              "null",
+              "object"
+            ]
           }
         },
         "required": [
           "kind",
           "location",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "TemplateImportReasonDto": {
+        "description": "Причина несумісності залежності.",
+        "properties": {
+          "code": {
+            "description": "Код причини.",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Запасний український текст (не для інтерфейсу).",
+            "type": "string"
+          },
+          "messageKey": {
+            "description": "Ключ каталогу тексту.",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Дані для тексту.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "messageKey",
+          "params",
           "detail"
         ],
         "type": "object"

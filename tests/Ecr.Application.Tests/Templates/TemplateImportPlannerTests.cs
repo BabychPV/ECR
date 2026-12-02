@@ -492,7 +492,7 @@ public sealed class TemplateImportPlannerTests
         var plan = report.PermitTypes.Single();
         Assert.True(plan.Status == "differs", plan.Reason);
         Assert.Equal(["choice:TBL.KIND=Flare", "column:TBL.NOTE"], plan.Additions!.Items);
-        Assert.Equal(["column:TBL.NUM", "choice:TBL.KIND=Old (неактивне)"], plan.ExistingDifferences);
+        Assert.Equal(["column:TBL.NUM", "choice:TBL.KIND=Old (inactive)"], plan.ExistingDifferences);
         Assert.Empty(plan.RequiredAdditions);
         Assert.Contains(report.Warnings, w => w is { Kind: "existingDiffers", Location: "permitType PT1" });
         Assert.Equal("planned", report.Outcome);
@@ -571,7 +571,7 @@ public sealed class TemplateImportPlannerTests
 
         Assert.Empty(merged.Additions);
         Assert.Empty(merged.Content.Rules);
-        Assert.Equal(["rule:R9 (неактивне)"], merged.Differences);
+        Assert.Equal(["rule:R9 (inactive)"], merged.Differences);
     }
 
     /// <summary>Наявний довідник під забороною: один статус <c>inaccessible</c>, без вмісту, порівнянь і попереджень про нього.</summary>
@@ -651,6 +651,53 @@ public sealed class TemplateImportPlannerTests
         Assert.DoesNotContain(
             TemplateImportPlanner.Plan(Package(), state, AcceptAll, Engine).Warnings,
             w => w.Kind == "permitInactiveItemsSkipped");
+    }
+
+    /// <summary>Кожне зауваження звіту несе ключ каталогу й параметри (дані, не проза), кожна причина — код, ключ і параметри.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Кожне_зауваження_і_причина_звіту_мають_ключ_каталогу_і_параметри()
+    {
+        var package = Package();
+        var reports = new[]
+        {
+            TemplateImportPlanner.Plan(package, EmptyState(), accept: null, Engine),
+            TemplateImportPlanner.Plan(package, EmptyState() with { UnitCodes = ["t"], MethodologyCodes = ["M1", "M2"] }, AcceptAll, Engine),
+            TemplateImportPlanner.Plan(package, SameState(package), accept: null, formulaEngine: null),
+        };
+        var issues = reports.SelectMany(r => r.Blockers.Concat(r.Warnings)).ToList();
+        var reasons = reports.SelectMany(r => r.Registries.Concat(r.PermitTypes).Concat(r.PermitGroups)).SelectMany(d => d.Reasons).ToList();
+
+        Assert.NotEmpty(issues);
+        Assert.All(issues, i =>
+        {
+            Assert.StartsWith(TemplateImportMessages.IssuePrefix, i.MessageKey, StringComparison.Ordinal);
+            Assert.Contains(i.MessageKey![TemplateImportMessages.IssuePrefix.Length..], TemplateImportMessages.IssueNames);
+            Assert.NotNull(i.Params);
+        });
+        Assert.All(reasons, r => Assert.Contains(r.Code, TemplateImportMessages.ReasonCodes));
+    }
+
+    /// <summary>Причина несумісності розбирається у код, ключ і параметри; запасний текст лишається у <c>Reason</c>.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Несумісність_має_структуровані_причини_а_reason_лишається_запасним_текстом()
+    {
+        var package = Package();
+        var statuses = package.Dependencies.Registries.Single(r => r.Code == "STATUSES");
+        var changed = statuses with { Fields = [.. statuses.Fields.Select(f => f with { DataType = f.DataType == CellDataType.String ? CellDataType.Decimal : f.DataType })] };
+        var baseState = SameState(package);
+        var state = baseState with { Registries = [.. baseState.Registries.Where(r => r.Code != "STATUSES"), changed] };
+
+        var report = TemplateImportPlanner.Plan(package, state, AcceptAll, Engine);
+
+        var dependency = report.Registries.Single(r => r.Code == "STATUSES");
+        Assert.Equal("incompatible", dependency.Status);
+        var reason = Assert.Single(dependency.Reasons, r => r.Code == "registryFieldTypeDiffers");
+        Assert.Equal(TemplateImportMessages.ReasonPrefix + "registryFieldTypeDiffers", reason.MessageKey);
+        Assert.True(reason.Params.ContainsKey("field") && reason.Params.ContainsKey("existing") && reason.Params.ContainsKey("package"));
+        Assert.DoesNotContain('', dependency.Reason!);
+        Assert.Contains("поле", dependency.Reason!, StringComparison.Ordinal);
     }
 
     // ── Опора ─────────────────────────────────────────────────────────────

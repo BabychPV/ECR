@@ -122,6 +122,9 @@ public sealed record TemplateImportDependencyDto(
     /// ручний шлях власника; згода, права й блокери — на власникові, статус тут лише довідковий.
     /// </summary>
     public string? OwnedBy { get; init; }
+
+    /// <summary>Причини несумісності з ключами каталогу й параметрами (<see cref="Reason"/> — лише запасний текст).</summary>
+    public IReadOnlyList<TemplateImportReasonDto> Reasons { get; init; } = [];
 }
 
 /// <summary>Що буде додано в залежність.</summary>
@@ -132,8 +135,23 @@ public sealed record TemplateImportAdditionsDto(int Total, IReadOnlyList<string>
 /// <summary>Зауваження плану.</summary>
 /// <param name="Kind">Вид.</param>
 /// <param name="Location">Де (аркуш/таблиця/…).</param>
-/// <param name="Detail">Подробиця.</param>
-public sealed record TemplateImportIssueDto(string Kind, string Location, string Detail);
+/// <param name="Detail">Українське пояснення — лише запасний текст для журналів і споживачів API, НЕ для показу в інтерфейсі.</param>
+public sealed record TemplateImportIssueDto(string Kind, string Location, string Detail)
+{
+    /// <summary>Ключ каталогу тексту для людини (en/ru/kz); параметри — у <see cref="Params"/>.</summary>
+    public string? MessageKey { get; init; }
+
+    /// <summary>Дані для тексту (коди, лічильники, назви) — без прози.</summary>
+    public IReadOnlyDictionary<string, string>? Params { get; init; }
+}
+
+/// <summary>Причина несумісності залежності.</summary>
+/// <param name="Code">Код причини.</param>
+/// <param name="MessageKey">Ключ каталогу тексту.</param>
+/// <param name="Params">Дані для тексту.</param>
+/// <param name="Detail">Запасний український текст (не для інтерфейсу).</param>
+public sealed record TemplateImportReasonDto(
+    string Code, string MessageKey, IReadOnlyDictionary<string, string> Params, string Detail);
 
 /// <summary>Вплив на стабільні в'юхи SSRS (порівняння з опублікованими версіями за кодами).</summary>
 /// <param name="NewColumns">Нові колонки — в'юхи розширяться.</param>
