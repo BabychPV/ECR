@@ -404,6 +404,12 @@ app.MapControllers();
 // вона не потрібна.
 if (app.Environment.IsDevelopment())
 {
+    // ⛔ PT2-2: без прогріву перший запит схеми валить процес на Windows (stack overflow). Пояснення — у файлі.
+    if (OpenApiXmlCommentWarmup.Run(typeof(Program).Assembly) < 0)
+    {
+        app.Logger.LogOpenApiXmlCommentCacheMissing();
+    }
+
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
@@ -415,7 +421,9 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => fa
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
     Predicate = check => check.Tags.Contains("ready"),
-    ResponseWriter = HealthResponse.WriteReadyAsync,
+
+    // PT2-4 (D-585): подробиці — після входу або з самого сервера; анонімові з мережі — назви й стани.
+    ResponseWriter = HealthResponse.WriteReadyForCallerAsync,
 });
 
 // /health/db віддає ПОДРОБИЦІ: режим редакції, RCSI, файлові групи, запас

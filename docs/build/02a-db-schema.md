@@ -2849,6 +2849,19 @@ CREATE TABLE sec.LoginAttempt
 GO
 
 CREATE INDEX IX_LoginAttempt_User ON sec.LoginAttempt (UserName, AttemptedAt DESC) ON [INDEXES];
+
+-- ✎ 2026-12-02 (PT2-1, D-586): відкликані сеанси входу. Рядок живе до абсолютної межі сеансу (12 год від входу);
+-- прострочені прибирає сам запис відкликання. Зовнішнього ключа на sec.[User] немає навмисно.
+CREATE TABLE sec.RevokedSession
+(
+    SessionId uniqueidentifier NOT NULL,   -- заявка ecr:sid cookie сеансу
+    UserId    int              NOT NULL,
+    RevokedAt datetime2(3)     NOT NULL,
+    ExpiresAt datetime2(3)     NOT NULL,
+    Reason    nvarchar(32)     NOT NULL,   -- idle-client | idle-server
+    CONSTRAINT PK_RevokedSession PRIMARY KEY (SessionId)
+);
+CREATE INDEX IX_RevokedSession_ExpiresAt ON sec.RevokedSession (ExpiresAt);
 GO
 
 -- Налаштування інтерфейсу користувача (BE-20, міграція BE20UserPreference):

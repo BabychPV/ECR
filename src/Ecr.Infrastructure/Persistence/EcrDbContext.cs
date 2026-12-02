@@ -189,6 +189,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     public DbSet<PasswordPolicy> PasswordPolicies => Set<PasswordPolicy>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<LoginAttempt> LoginAttempts => Set<LoginAttempt>();
+
+    /// <summary>Відкликані сеанси входу (PT2-1).</summary>
+    public DbSet<RevokedSession> RevokedSessions => Set<RevokedSession>();
     public DbSet<UserPreference> UserPreferences => Set<UserPreference>();
 
     // wf

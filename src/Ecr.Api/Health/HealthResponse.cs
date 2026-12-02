@@ -51,6 +51,48 @@ public static class HealthResponse
     public static Task WriteReadyAsync(HttpContext context, HealthReport report)
         => WriteAsync(context, report, ReadyReportRedactedChecks);
 
+    /// <summary>
+    /// Звіт <c>/health/ready</c> за тим, хто питає (PT2-4, D-585): подробиці — користувачеві після входу або запиту
+    /// із самого сервера; анонімові з мережі — лише назви перевірок, стани й фрази з білого списку.
+    /// </summary>
+    /// <param name="context">Запит.</param>
+    /// <param name="report">Звіт перевірок.</param>
+    public static Task WriteReadyForCallerAsync(HttpContext context, HealthReport report)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(report);
+
+        return context.User.Identity?.IsAuthenticated == true || IsLocalCaller(context)
+            ? WriteReadyAsync(context, report)
+            : WriteAsync(context, report, report.Entries.Keys.ToHashSet(StringComparer.Ordinal));
+    }
+
+    /// <summary>Чи прийшов запит із самого сервера (скрипт розгортання, SCM), а не з мережі чи через проксі.</summary>
+    /// <param name="context">Запит.</param>
+    /// <remarks>
+    /// ⚠ Запит із <c>X-Forwarded-For</c> локальним не вважається: за проксі на тому самому хості локальним виглядав би
+    /// кожен. Проксі, що цього заголовка не дописує, — помилка налаштування (попередження
+    /// <c>EcrConfigurationValidation</c>). З'єднання без адреси (хост у пам'яті — тести) — локальне: мережі там немає.
+    /// </remarks>
+    public static bool IsLocalCaller(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (context.Request.Headers.ContainsKey(Security.ForwardedClientAddress.ForwardedForHeader))
+        {
+            return false;
+        }
+
+        var connection = context.Connection;
+        if (connection.RemoteIpAddress is not { } remote)
+        {
+            return true;
+        }
+
+        return System.Net.IPAddress.IsLoopback(remote)
+            || (connection.LocalIpAddress is { } local && remote.Equals(local));
+    }
+
     private static Task WriteAsync(HttpContext context, HealthReport report, IReadOnlySet<string>? redactedChecks)
     {
         ArgumentNullException.ThrowIfNull(context);

@@ -118,6 +118,7 @@ public sealed class OutboundConnectionPolicyTests
 
         // ── Власна база ECR (рядок з'єднання EcrDbContext / конфігурації) ──────────────────────────
         OwnDb("src/Ecr.Infrastructure/Security/SimulationService.cs", 4),
+        OwnDb("src/Ecr.Infrastructure/Security/SessionRevocations.cs", 2), // PT2-1: читання й запис відкликання сеансу
         OwnDb("src/Ecr.Infrastructure/Startup/SchemaValidator.cs", 1),
         OwnDb("src/Ecr.Infrastructure/Startup/SqlCapabilitiesProbe.cs", 1),       // StartupSequence: db.Database
         OwnDb("src/Ecr.Infrastructure/Jobs/SqlDistributedLock.cs", 1),           // QuartzJobAdapter, RegistrySyncJob: db.Database

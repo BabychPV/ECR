@@ -337,6 +337,159 @@ public sealed class IdleSignOutApiTests(SqlServerFixture sql) : IDisposable
         }
     }
 
+    /// <summary>
+    /// PT2-1: вихід через бездіяльність закриває сеанс симуляції цього входу — і коли його просить вкладка
+    /// (<c>POST /logout/idle</c>), і коли прострочену cookie помічає сервер. Доти сеанс лишався відкритим в
+    /// <c>aud.SimulationSession</c> назавжди (те, що V-06 закрив для звичайного виходу).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутаційні докази (лише локально): прибрати <c>EndOwnSimulationAsync</c> з <c>LogoutIdle</c> — червоніє рядок
+    /// <c>client</c>; прибрати <c>EndSimulationAsync</c> з <c>IdleSession.ValidateAsync</c> — червоніє рядок <c>server</c>.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "PT2-1")]
+    [InlineData("client")]
+    [InlineData("server")]
+    public async Task Вихід_через_бездіяльність_закриває_сеанс_симуляції(string by)
+    {
+        await ArrangeUserAsync(withPermission: "Security.Simulate").ConfigureAwait(true);
+        var subjectId = await ArrangeSubjectAsync().ConfigureAwait(true);
+        var time = new ShiftedTime();
+        using var app = CreateApp(time, minutes: 30);
+        using var client = app.CreateClient();
+        Assert.True((await LoginAsync(client).ConfigureAwait(true)).IsSuccessStatusCode);
+
+        var start = await client.PostAsJsonAsync(
+            new Uri("/api/v1/security/simulation", UriKind.Relative),
+            new { subjectUserId = subjectId, reason = "PT2-1 idle" }).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Created, start.StatusCode);
+        var sessionId = (await start.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(true))
+            .GetProperty("sessionId").GetInt64();
+        Assert.Null(await SimulationEndedAtAsync(sessionId).ConfigureAwait(true));
+
+        if (by == "client")
+        {
+            var idle = await client
+                .PostAsync(new Uri("/api/v1/logout/idle", UriKind.Relative), content: null).ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.NoContent, idle.StatusCode);
+        }
+        else
+        {
+            time.Offset = TimeSpan.FromMinutes(40);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(Me).ConfigureAwait(true)).StatusCode);
+        }
+
+        Assert.NotNull(await SimulationEndedAtAsync(sessionId).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// PT2-1: вихід через бездіяльність відкликає САМЕ ЦЕЙ сеанс — копія його cookie більше не приймається, а другий
+    /// сеанс того самого користувача (інший пристрій) живе далі (D-471).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутаційні докази (лише локально): прибрати <c>RevokeSessionAsync</c> з <c>LogoutIdle</c> — копія відповідає 200;
+    /// крутити замість цього штамп — другий сеанс відповідає 401.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "PT2-1")]
+    public async Task Копія_cookie_мертва_після_logout_idle_а_інший_сеанс_живий()
+    {
+        await ArrangeUserAsync().ConfigureAwait(true);
+        using var app = CreateApp(new ShiftedTime(), minutes: 30);
+        using var raw = app.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        using var otherDevice = app.CreateClient();
+
+        var cookie = CookieOf(await LoginAsync(raw).ConfigureAwait(true));
+        Assert.True((await LoginAsync(otherDevice).ConfigureAwait(true)).IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(raw, HttpMethod.Get, Me, cookie).ConfigureAwait(true)).StatusCode);
+
+        var idle = await SendAsync(
+            raw, HttpMethod.Post, new Uri("/api/v1/logout/idle", UriKind.Relative), cookie).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NoContent, idle.StatusCode);
+
+        // Та сама cookie, якою щойно вийшли, — це і є «копія зловмисника»: ні читання, ні продовження.
+        Assert.Equal(
+            HttpStatusCode.Unauthorized, (await SendAsync(raw, HttpMethod.Get, Me, cookie).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await SendAsync(raw, HttpMethod.Post, Activity, cookie).ConfigureAwait(true)).StatusCode);
+
+        // Інший пристрій тієї самої людини не зачеплено.
+        Assert.Equal(HttpStatusCode.OK, (await otherDevice.GetAsync(Me).ConfigureAwait(true)).StatusCode);
+    }
+
+    /// <summary>
+    /// PT2-1: власник мовчить довше за межу, а копію його cookie «підтримують» запитами. Щойно сервер бачить
+    /// прострочену cookie власника, сеанс відкликано — і свіжіша копія теж мертва.
+    /// </summary>
+    /// <remarks>⛔ Мутаційний доказ (лише локально): прибрати <c>RevokeSessionAsync</c> з <c>IdleSession.ValidateAsync</c> — копія відповідає 200.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "PT2-1")]
+    public async Task Копія_яку_підтримували_запитами_мертва_після_серверного_виходу_власника()
+    {
+        await ArrangeUserAsync().ConfigureAwait(true);
+        var time = new ShiftedTime();
+        using var app = CreateApp(time, minutes: 30);
+        using var raw = app.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+
+        var owner = CookieOf(await LoginAsync(raw).ConfigureAwait(true));
+
+        // Копія продовжує себе на 20-й хвилині й отримує cookie зі свіжим моментом дії.
+        time.Offset = TimeSpan.FromMinutes(20);
+        var kept = await SendAsync(raw, HttpMethod.Post, Activity, owner).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NoContent, kept.StatusCode);
+        var copy = CookieOf(kept);
+
+        // 40-ва хвилина: копія ще в межі (20 хв без дій), cookie власника — прострочена.
+        time.Offset = TimeSpan.FromMinutes(40);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(raw, HttpMethod.Get, Me, copy).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized, (await SendAsync(raw, HttpMethod.Get, Me, owner).ConfigureAwait(true)).StatusCode);
+
+        Assert.Equal(
+            HttpStatusCode.Unauthorized, (await SendAsync(raw, HttpMethod.Get, Me, copy).ConfigureAwait(true)).StatusCode);
+    }
+
+    private static string CookieOf(HttpResponseMessage response)
+    {
+        Assert.True(response.IsSuccessStatusCode, $"Очікувалась cookie сеансу, відповідь {response.StatusCode}.");
+        return response.Headers.GetValues("Set-Cookie").First().Split(';')[0];
+    }
+
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, Uri uri, string cookie)
+    {
+        using var request = new HttpRequestMessage(method, uri);
+        request.Headers.Add("Cookie", cookie);
+        return await client.SendAsync(request).ConfigureAwait(false);
+    }
+
+    private async Task<int> ArrangeSubjectAsync()
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var subject = new User($"idles_{_tag}", $"idles_{_tag}", AuthProvider.Local);
+        subject.SetPassword(new PasswordHasher().Hash(Password));
+        db.Users.Add(subject);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return subject.Id;
+    }
+
+    private async Task<DateTime?> SimulationEndedAtAsync(long sessionId)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT EndedAt FROM aud.SimulationSession WHERE Id = @id;";
+        command.Parameters.AddWithValue("@id", sessionId);
+        var raw = await command.ExecuteScalarAsync().ConfigureAwait(false);
+        return raw is null or DBNull ? null : (DateTime)raw;
+    }
+
     private readonly List<EcrApiFactory> _factories = [];
 
     private WebApplicationFactory<Program> CreateApp(ShiftedTime time, int minutes)
