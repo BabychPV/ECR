@@ -21998,6 +21998,17 @@
             },
             "type": "array"
           },
+          "incomplete": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectPurgeProgress",
+                "description": "✎ b29 AC-5: попереднє видалення проєкту порціями обірвалось — видалено N з M документів; повторне видалення продовжить.\n`null` — видалення не починалось (або завершене)."
+              }
+            ]
+          },
           "projectId": {
             "description": "Проєкт.",
             "format": "int32",
@@ -22028,6 +22039,26 @@
           "approvedMonths",
           "warnings",
           "blocker"
+        ],
+        "type": "object"
+      },
+      "ProjectPurgeProgress": {
+        "description": "✎ b29 AC-5: прогрес незавершеного видалення проєкту порціями — видалено Deleted з\nTotal документів.",
+        "properties": {
+          "deleted": {
+            "description": "Видалено документів.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Документів було на початку видалення.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleted",
+          "total"
         ],
         "type": "object"
       },
@@ -22143,6 +22174,17 @@
           "periodKind": {
             "$ref": "#/components/schemas/PeriodKind",
             "description": "Періодичність."
+          },
+          "purgeIncomplete": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectPurgeProgress",
+                "description": "✎ b29 AC-5: видалення проєкту порціями обірвалось — видалено N з M документів; `null` — ні. Проєкт у переліку\nпозначається «видалення не завершено», дія «Продовжити видалення» — та сама, що й «Видалити з усіма даними»."
+              }
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/ProjectStatus",

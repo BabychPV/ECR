@@ -8,6 +8,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Реалізація <see cref="IProjectStore"/> над <see cref="EcrDbContext"/>.</summary>
 public sealed class ProjectStore(EcrDbContext db) : IProjectStore
 {
+    /// <summary>Рядок переліку: підсумок і JSON-маркер незавершеного видалення (✎ b29 AC-5).</summary>
+    private sealed record ListRow(ProjectSummary Summary, string? PurgeJson);
+
     /// <inheritdoc />
     public Task<PagedResult<ProjectSummary>> ListAsync(
         CursorRequest page, IReadOnlyCollection<int> visibleIds, CancellationToken ct)
@@ -36,22 +39,30 @@ public sealed class ProjectStore(EcrDbContext db) : IProjectStore
             .Where(p => p.Id > after && visibleIds.Contains(p.Id))
             .OrderBy(p => p.Id)
             .Take(page.Limit + 1)
-            .Select(p => new ProjectSummary(
-                p.Id,
-                p.Code,
-                p.Status,
-                p.TimeZoneId,
-                p.PeriodKind,
-                p.CurrentPeriodId,
-                db.Periods.Count(period => period.ProjectId == p.Id),
-                db.Documents.Count(document => document.ProjectId == p.Id
-                                               && (!ownOnlyIds.Contains(p.Id) || document.CreatedByUserId == userId)),
-                p.DocumentAccessMode))
+            .Select(p => new ListRow(
+                new ProjectSummary(
+                    p.Id,
+                    p.Code,
+                    p.Status,
+                    p.TimeZoneId,
+                    p.PeriodKind,
+                    p.CurrentPeriodId,
+                    db.Periods.Count(period => period.ProjectId == p.Id),
+                    db.Documents.Count(document => document.ProjectId == p.Id
+                                                   && (!ownOnlyIds.Contains(p.Id) || document.CreatedByUserId == userId)),
+                    p.DocumentAccessMode),
+
+                // ✎ b29 AC-5: JSON тягнеться лише коли в ньому є маркер «видалення не завершено».
+                p.ExternalSettingsJson != null && p.ExternalSettingsJson.Contains(ProjectPurgeProgress.MarkerProperty)
+                    ? p.ExternalSettingsJson
+                    : null))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         var hasMore = rows.Count > page.Limit;
-        var items = rows.Take(page.Limit).ToList();
+        var items = rows.Take(page.Limit)
+            .Select(r => r.Summary with { PurgeIncomplete = ProjectPurgeProgress.Parse(r.PurgeJson) })
+            .ToList();
 
         return new PagedResult<ProjectSummary>(
             items, hasMore ? Cursor.Encode(items[^1].Id) : null, TotalCount: null);

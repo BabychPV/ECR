@@ -48,5 +48,10 @@ export function usePurgeProject(
       await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
       onDeleted?.();
     },
+    // ✎ b29 AC-5: збій посередині порціями — перелік і перегляд перечитуються: проєкт позначено «видалення не завершено»,
+    // перегляд показує «видалено N з M» і кнопку «Продовжити видалення» (та сама дія).
+    onError: async () => {
+      await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
+    },
   });
 }

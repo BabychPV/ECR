@@ -145,7 +145,7 @@ public sealed class CollectionRunnerRefusalEventSqlTests(SqlServerFixture sql)
     public async Task Сирий_виняток_транспорту_лишається_0503_без_події_в_журналі_покриття()
     {
         // ⚠ Страж межі: недоступне джерело — затримка (ФВ-11.3), не застряглі дані.
-        // Причина — як і до фіксу: `ECR-INT-0503` + `jobs.collectionSourceError`.
+        // Причина: `ECR-INT-0503` + ключ `jobs.collectionSourceUnexpected` (b29: ключ, а не англійський текст у `detail`).
         await using var db = sql.CreateContext();
         var stand = await ArrangeAsync(db);
 
@@ -163,14 +163,13 @@ public sealed class CollectionRunnerRefusalEventSqlTests(SqlServerFixture sql)
                 .SingleAsync(r => r.SourceEntityId == stand.SourceEntityId, CancellationToken.None);
             Assert.Equal("Degraded", run.Status);
             Assert.True(
-                CollectionRunnerMessageEnvelopeTests.IsReason(run.ErrorMessage, "jobs.collectionSourceError", "ECR-INT-0503"),
+                CollectionRunnerMessageEnvelopeTests.IsReason(run.ErrorMessage, "jobs.collectionSourceUnexpected", "ECR-INT-0503"),
                 run.ErrorMessage);
             // ⛔ SEC (TIER2): у збережене поле `itg.CollectionRun.ErrorMessage` (його читає клієнт)
             // сирий текст транспорту не потрапляє — лише код і кореляція.
-            Assert.Contains(
+            Assert.Equal(
                 "ECR-SYS-0500",
-                CollectionRunnerMessageEnvelopeTests.Decode(run.ErrorMessage).Inner!.Params!["detail"],
-                StringComparison.Ordinal);
+                CollectionRunnerMessageEnvelopeTests.Decode(run.ErrorMessage).Inner!.Params!["code"]);
             foreach (var secret in new[] { "AF is down", "pi01.internal", "sqlq-db01", "Secret123" })
             {
                 Assert.DoesNotContain(secret, run.ErrorMessage!, StringComparison.Ordinal);

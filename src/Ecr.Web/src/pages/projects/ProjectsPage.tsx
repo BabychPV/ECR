@@ -148,7 +148,20 @@ export function ProjectsPage(): JSX.Element {
       key: 'status',
       label: t('projects.column.status'),
       sortValue: (row) => row.project.status,
-      render: (row) => <StatusBadge kind="project" state={row.project.status} />,
+      render: (row) => (
+        <>
+          <StatusBadge kind="project" state={row.project.status} />
+          {/* ✎ b29 AC-5: видалення обірвалось посередині — проєкт у переліку позначено, продовжити — на вкладці Lifecycle. */}
+          {row.project.purgeIncomplete != null && (
+            <Text size="xs" c="statusError" fw={600} data-project-purge-incomplete="">
+              {t('projects.purge.incomplete.badge', {
+                deleted: row.project.purgeIncomplete.deleted,
+                total: row.project.purgeIncomplete.total,
+              })}
+            </Text>
+          )}
+        </>
+      ),
     },
     {
       key: 'current',

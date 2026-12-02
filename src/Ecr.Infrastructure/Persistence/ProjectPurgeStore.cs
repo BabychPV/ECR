@@ -33,6 +33,7 @@ public sealed class ProjectPurgeStore(
         public string Code { get; set; } = null!;
         public int Status { get; set; }
         public bool IsArchiving { get; set; }
+        public string? SettingsJson { get; set; }
     }
 
     /// <inheritdoc />
@@ -41,12 +42,12 @@ public sealed class ProjectPurgeStore(
         // ⚠ UPDLOCK у транзакції видалення: паралельна активація/архівація чи нова прив'язка чекають кінця видалення.
         var row = lockForDelete
             ? await db.Database.SqlQuery<ProjectRow>($"""
-                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving
+                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving, p.ExternalSettingsJson AS SettingsJson
                   FROM doc.Project AS p WITH (UPDLOCK, ROWLOCK)
                  WHERE p.Id = {projectId}
                 """).FirstOrDefaultAsync(ct).ConfigureAwait(false)
             : await db.Database.SqlQuery<ProjectRow>($"""
-                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving
+                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving, p.ExternalSettingsJson AS SettingsJson
                   FROM doc.Project AS p
                  WHERE p.Id = {projectId}
                 """).FirstOrDefaultAsync(ct).ConfigureAwait(false);
@@ -136,7 +137,8 @@ public sealed class ProjectPurgeStore(
             dependants,
             eventMaps,
             approvedMonths,
-            warnings);
+            warnings,
+            ProjectPurgeProgress.Parse(row.SettingsJson));
     }
 
     /// <inheritdoc />
@@ -144,9 +146,48 @@ public sealed class ProjectPurgeStore(
     {
         ArgumentNullException.ThrowIfNull(documentIds);
 
+        return await GuardConcurrentChangeAsync(projectId, () => PurgeCoreAsync(projectId, documentIds, ct)).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<ProjectPurgeResult> PurgeDocumentsAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        return await GuardConcurrentChangeAsync(projectId, () => PurgeDocumentsCoreAsync(documentIds, ct)).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task PurgeProjectRowsAsync(int projectId, CancellationToken ct)
+        => await GuardConcurrentChangeAsync(projectId, async () =>
+        {
+            await PurgeProjectRowsCoreAsync(projectId, ct).ConfigureAwait(false);
+            return 0;
+        }).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task MarkPurgeIncompleteAsync(int projectId, ProjectPurgeProgress progress, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
+
+        // ⛔ Маркер — у наявній колонці (без DDL), як `migratingTo`: інші властивості JSON (кількість періодів) не чіпаються.
+        var marker = JsonSerializer.Serialize(new { deleted = progress.Deleted, total = progress.Total });
+        var whole = JsonSerializer.Serialize(new Dictionary<string, object> { [ProjectPurgeProgress.MarkerProperty] = new { deleted = progress.Deleted, total = progress.Total } });
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE doc.Project
+               SET ExternalSettingsJson = CASE
+                       WHEN ExternalSettingsJson IS NULL OR ISJSON(ExternalSettingsJson) <> 1
+                           THEN {whole}
+                       ELSE JSON_MODIFY(ExternalSettingsJson, '$.purgePending', JSON_QUERY({marker})) END
+             WHERE Id = {projectId}
+            """, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<T> GuardConcurrentChangeAsync<T>(int projectId, Func<Task<T>> action)
+    {
         try
         {
-            return await PurgeCoreAsync(projectId, documentIds, ct).ConfigureAwait(false);
+            return await action().ConfigureAwait(false);
         }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 547)
         {
@@ -164,6 +205,13 @@ public sealed class ProjectPurgeStore(
     }
 
     private async Task<ProjectPurgeResult> PurgeCoreAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct)
+    {
+        var result = await PurgeDocumentsCoreAsync(documentIds, ct).ConfigureAwait(false);
+        await PurgeProjectRowsCoreAsync(projectId, ct).ConfigureAwait(false);
+        return result;
+    }
+
+    private async Task<ProjectPurgeResult> PurgeDocumentsCoreAsync(IReadOnlyList<long> documentIds, CancellationToken ct)
     {
         // ✎ R3 C2-d: задачі документів проєкту — та сама семантика, що «Скасувати» в черзі (DbJobQueue.RequestCancelAsync):
         // у черзі — Cancelled одразу, виконувана — позначка CancelRequestedAt (робітник зупиниться на найближчій перевірці).
@@ -202,6 +250,11 @@ public sealed class ProjectPurgeStore(
             cells += await documents.DeleteAsync(documentId, ct).ConfigureAwait(false);
         }
 
+        return new ProjectPurgeResult(cells, cancelledJobs);
+    }
+
+    private async Task PurgeProjectRowsCoreAsync(int projectId, CancellationToken ct)
+    {
         // Прогони рівня проєкту (DocumentId = NULL): кроки, входи, результати й проблеми — FK на прогін.
         var runs = await db.CalculationRuns.AsNoTracking()
             .Where(r => r.ProjectId == projectId)
@@ -238,7 +291,6 @@ public sealed class ProjectPurgeStore(
             """, ct).ConfigureAwait(false);
 
         await projects.DeleteAsync(projectId, ct).ConfigureAwait(false);
-        return new ProjectPurgeResult(cells, cancelledJobs);
     }
 
     private Task<long> CellCountAsync(long documentId, CancellationToken ct)
