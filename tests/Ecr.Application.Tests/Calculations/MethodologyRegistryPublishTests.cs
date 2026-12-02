@@ -331,8 +331,35 @@ public sealed class MethodologyRegistryPublishTests
         var diff = await Publish();
 
         Assert.True(_version.IsPublished);
-        Assert.Contains(diff.Warnings ?? [], w => w.Contains("«TOTAL»", StringComparison.Ordinal)
-                                                  && w.Contains("GAS_COMPOSITION", StringComparison.Ordinal));
+        // Без каталогу — англійський запас, а не українська для всіх.
+        var warning = Assert.Single(diff.Warnings ?? [], w => w.Contains("\"TOTAL\"", StringComparison.Ordinal)
+                                                              && w.Contains("GAS_COMPOSITION", StringComparison.Ordinal));
+        Assert.DoesNotMatch("[іїєґІЇЄҐа-яА-Я]", warning);
+    }
+
+    /// <summary>
+    /// B30 AC-2: попередження 21а береться з каталогу мовою читача (ключ <c>publish.warning.registryScanUnindexed</c>
+    /// з підставленим реченням <c>expr.registryScanUnindexed</c>), а не зашитою українською.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "ФВ-9.18")]
+    public async Task Попередження_фільтра_без_індексу_береться_з_каталогу_мовою_читача()
+    {
+        Formulas([Formula(1, "TOTAL", "REGSUM('GAS_COMPOSITION', ROW.MOL_PCT > 0, ROW.MOL_PCT)")]);
+        var catalog = Substitute.For<IUiStringCatalog>();
+        catalog.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new UiStringCatalog("ru", 1, new Dictionary<string, string>
+        {
+            ["publish.warning.registryScanUnindexed"] = "Формула {formula} (позиция {position}): {message}",
+            ["expr.registryScanUnindexed"] = "Фильтр {function} по справочнику «{registry}» без индекса.",
+        }));
+
+        var diff = await PublishWith(catalog);
+
+        var warning = Assert.Single(diff.Warnings ?? [], w => w.Contains("GAS_COMPOSITION", StringComparison.Ordinal));
+        Assert.StartsWith("Формула TOTAL (позиция ", warning, StringComparison.Ordinal);
+        Assert.Contains("Фильтр REGSUM по справочнику «GAS_COMPOSITION» без индекса.", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("«TOTAL»", warning, StringComparison.Ordinal);
     }
 
     /// <summary>Перевірка 20: одиниця поля довідника бере участь у перевірці одиниць.</summary>
@@ -689,10 +716,12 @@ public sealed class MethodologyRegistryPublishTests
 
     // ─────────────────────────────────────────────────────────────────────────
 
-    private Task<MethodologyPublicationDiff> Publish()
+    private Task<MethodologyPublicationDiff> Publish() => PublishWith(null);
+
+    private Task<MethodologyPublicationDiff> PublishWith(IUiStringCatalog? catalog)
         => new PublishMethodologyHandler(
                 _module, _store, _formulas, _bindings, _units, _uow, _audit, _access, _user, _clock,
-                _registries, _keys, _uses)
+                _registries, _keys, _uses, catalog)
             .HandleAsync(VersionId, "RT-23b", From, CancellationToken.None);
 
     /// <summary>Формули §5.6; <paramref name="overrides"/> заміняють вираз за кодом.</summary>
