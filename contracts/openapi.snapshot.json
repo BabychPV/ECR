@@ -35033,6 +35033,13 @@
             "description": "Чи сухий прогін.",
             "type": "boolean"
           },
+          "missingPermissions": {
+            "description": "Права, яких бракує викликачу для залежностей, що потребують згоди (створення чи доповнення).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "outcome": {
             "description": "`planned`, `created`, `unchanged`, `blocked`, `conflict`.",
             "type": "string"
@@ -35058,6 +35065,13 @@
           "planHash": {
             "description": "Хеш плану: надіслати з записом.",
             "type": "string"
+          },
+          "publishBlockers": {
+            "description": "Зауваження перевірок публікації по створеній чернетці (не заважають створенню).",
+            "items": {
+              "$ref": "#/components/schemas/TemplateImportIssueDto"
+            },
+            "type": "array"
           },
           "registries": {
             "description": "Довідники-залежності.",
@@ -35087,6 +35101,14 @@
           "template": {
             "$ref": "#/components/schemas/TemplateImportTemplatePlanDto",
             "description": "Що буде з шаблоном."
+          },
+          "templateVersionId": {
+            "description": "Створена чернетка; `null` — нічого не створено.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "warnings": {
             "description": "Попередження.",
@@ -83423,7 +83445,7 @@
     },
     "/api/v1/templates/import": {
       "post": {
-        "description": "Формат чи межі пакета — `422 ECR-REQ-0422`; блокери — `422 ECR-TMPL-0422` зі звітом; план застарів —\n`409 ECR-TMPL-0409` з новим звітом. Запис (`dryRun=false`) у цій збірці ще недоступний.",
+        "description": "Формат чи межі пакета — `422 ECR-REQ-0422`; блокери — `422 ECR-TMPL-0422` зі звітом; план застарів —\n`409 ECR-TMPL-0409` з новим звітом. Запис (`dryRun=false`) створює чернетку однією транзакцією; створення\nзалежностей імпортом ще недоступне (`422`).",
         "parameters": [
           {
             "description": "`true` — лише звіт, нічого не пишеться.",
@@ -83557,7 +83579,7 @@
             "description": "Too Many Requests"
           }
         },
-        "summary": "План імпорту пакета шаблону: шаблон (новий чи нова версія наявного, завжди чернетка), кожна залежність, блокери,\nвплив на звіти SSRS і хеш плану. Право `Template.Import`.",
+        "summary": "План або запис імпорту пакета шаблону: шаблон (новий чи нова версія наявного, завжди чернетка), кожна залежність, блокери,\nвплив на звіти SSRS і хеш плану. Право `Template.Import`.",
         "tags": [
           "TemplateImport"
         ]

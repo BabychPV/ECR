@@ -7303,8 +7303,19 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   Нічого не прийнято наперед: обов'язкова відсутня/неповна залежність без коду в `accept` — блокер
   `dependencyNotAccepted`. Групи типів дозволів — під згодами типів дозволів.
 - `dryRun=false`: `planHash` не збігається — **409 `ECR-TMPL-0409`** `templateImportPlanStale` з новим звітом; блокери —
-  **422 `ECR-TMPL-0422`** `templateImportBlocked` зі звітом; тотожна чернетка того самого номера — `200 unchanged`. Сам
-  ЗАПИС у цій збірці ще не реалізовано — **422** `templateImportApplyUnavailable`, нічого не записано.
+  **422 `ECR-TMPL-0422`** `templateImportBlocked` зі звітом; тотожна чернетка того самого номера — `200 unchanged`.
+  ✎ слайс 2b-1: інакше — ЗАПИС чернетки (новий шаблон або нова версія наявного) однією транзакцією разом із подією
+  журналу безпеки **`TemplatePackageImported`** (хто, код, версія, SHA-256 пакета, створені/доповнені залежності, лічильники);
+  `200` з `outcome = created`, `applied = true`, `templateVersionId`, `publishBlockers` (перевірки виразів публікації по
+  збереженій чернетці — не відкочують її), `renames` (номер версії; коди зв'язків, зайняті в системі, — суфікс `_v<id>`, як
+  у клоні). Шаблон серіалізується `sp_getapplock` на код (власник — транзакція): паралельний тотожний запис — **409**.
+  Пакет посилається на відсутній довідник/запис/одиницю/колонку — **422** `templateImportReferenceMissing` (`kind`, `code`).
+  Кеш метаданих інвалідується ЛИШЕ після коміту. Звіт має `missingPermissions` — глобальні права ручного шляху, яких бракує
+  викликачу на залежності, що потребують згоди (`Registry.EditDefinition`/`Registry.Publish`/`Registry.EditData`,
+  `Permit.EditType`/`Permit.PublishType`). Створення й доповнення ЗАЛЕЖНОСТЕЙ ще не виконується: запис зі згодою на
+  залежність, яку довелося б писати, — **422** `templateImportDependencyWriteUnavailable` (`codes`), нічого не записано.
+- Порт **`ITemplatePackageDraftWriter`** (`WriteAsync(package, versionNumber, userId, utcNow)` → `TemplateImportWriteResult`) —
+  запис чернетки в транзакції викликача, у порядку клону; реалізація `TemplatePackageDraftWriter` (Infrastructure).
 - Порт **`ITemplateImportStateReader`** (`ReadAsync(package)` → `TemplateImportState`): наявний шаблон і версії (вміст
   опублікованих/застарілих і чернетки того самого номера — у формі пакета), наявні довідники/типи/групи з кодами пакета
   (тим самим мапером, що й експорт), одиниці, методології, зайняті коди зв'язків; реалізація `TemplatePackageReader`.

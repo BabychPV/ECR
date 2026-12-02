@@ -16,8 +16,14 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-TMPL-0409.templateImportPlanStale', N'kz', N'Импорт жоспары ескірді: тексерістен кейін деректер өзгерді. Жаңа есепті қараңыз; ештеңе жазылмады.'),
     (N'err.ECR-TMPL-0422.templateImportBlocked', N'ru', N'Импорт шаблона отклонён: блокеров — {count}. Ничего не записано.'),
     (N'err.ECR-TMPL-0422.templateImportBlocked', N'kz', N'Үлгі импорты қабылданбады: бөгеттер саны — {count}. Ештеңе жазылмады.'),
-    (N'err.ECR-TMPL-0422.templateImportApplyUnavailable', N'ru', N'Запись импорта шаблона пока недоступна: доступна только проверка (план).'),
-    (N'err.ECR-TMPL-0422.templateImportApplyUnavailable', N'kz', N'Үлгі импортын жазу әзірге қолжетімсіз: тек тексеру (жоспар) қолжетімді.'),
+    (N'err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable', N'ru', N'Создание и дополнение справочников и типов разрешений при импорте пока недоступно ({codes}): создайте их вручную или снимите согласие. Ничего не записано.'),
+    (N'err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable', N'kz', N'Импорт кезінде анықтамалықтар мен рұқсат түрлерін құру және толықтыру әзірге қолжетімсіз ({codes}): оларды қолмен құрыңыз немесе келісімді алып тастаңыз. Ештеңе жазылмады.'),
+    (N'err.ECR-TMPL-0422.templateImportReferenceMissing', N'ru', N'Пакет ссылается на {kind} «{code}», которого нет. Ничего не записано.'),
+    (N'err.ECR-TMPL-0422.templateImportReferenceMissing', N'kz', N'Пакет жоқ {kind} «{code}» нысанына сілтейді. Ештеңе жазылмады.'),
+    (N'err.ECR-TMPL-0409.templateImportBusy', N'ru', N'Шаблон «{code}» сейчас импортируется другим запросом. Повторите попытку.'),
+    (N'err.ECR-TMPL-0409.templateImportBusy', N'kz', N'«{code}» үлгісі қазір басқа сұраумен импортталуда. Қайталап көріңіз.'),
+    (N'audit.eventLabel.TemplatePackageImported', N'ru', N'Шаблон импортирован из пакета'),
+    (N'audit.eventLabel.TemplatePackageImported', N'kz', N'Үлгі пакеттен импортталды'),
     (N'err.ECR-REQ-0429.tooManyTemplateImports', N'ru', N'Слишком много запросов импорта шаблона за короткое время. Подождите и повторите.'),
     (N'err.ECR-REQ-0429.tooManyTemplateImports', N'kz', N'Қысқа уақытта үлгі импортына сұраулар тым көп. Күте тұрып, қайталаңыз.')
        ) AS v ([Key], Lang, Val)
@@ -36,7 +42,10 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.templatePackageLimit', N'en', N'The package exceeds the limit "{limit}": {actual} where the maximum is {max}.', 1),
     (N'err.ECR-TMPL-0409.templateImportPlanStale', N'en', N'The import plan is out of date: data changed after the check. Review the new report; nothing was written.', 1),
     (N'err.ECR-TMPL-0422.templateImportBlocked', N'en', N'Template import rejected: {count} blocker(s). Nothing was written.', 1),
-    (N'err.ECR-TMPL-0422.templateImportApplyUnavailable', N'en', N'Writing a template import is not available yet: only the check (plan) is.', 1),
+    (N'err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable', N'en', N'Creating or extending registries and permit types during import is not available yet ({codes}): create them manually or withdraw the consent. Nothing was written.', 1),
+    (N'err.ECR-TMPL-0422.templateImportReferenceMissing', N'en', N'The package refers to {kind} "{code}", which does not exist. Nothing was written.', 1),
+    (N'err.ECR-TMPL-0409.templateImportBusy', N'en', N'Template "{code}" is being imported by another request. Try again.', 1),
+    (N'audit.eventLabel.TemplatePackageImported', N'en', N'Template imported from a package', 1),
     (N'err.ECR-REQ-0429.tooManyTemplateImports', N'en', N'Too many template import requests in a short time. Wait a moment and try again.', 1)
     -- ru/kz — окремою порцією `TPLPKG:template-package` вище.
        ) AS v ([Key], Lang, Val, Scope)

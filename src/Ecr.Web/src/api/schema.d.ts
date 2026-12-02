@@ -30799,10 +30799,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * План імпорту пакета шаблону: шаблон (новий чи нова версія наявного, завжди чернетка), кожна залежність, блокери,
+         * План або запис імпорту пакета шаблону: шаблон (новий чи нова версія наявного, завжди чернетка), кожна залежність, блокери,
          *     вплив на звіти SSRS і хеш плану. Право `Template.Import`.
          * @description Формат чи межі пакета — `422 ECR-REQ-0422`; блокери — `422 ECR-TMPL-0422` зі звітом; план застарів —
-         *     `409 ECR-TMPL-0409` з новим звітом. Запис (`dryRun=false`) у цій збірці ще недоступний.
+         *     `409 ECR-TMPL-0409` з новим звітом. Запис (`dryRun=false`) створює чернетку однією транзакцією; створення
+         *     залежностей імпортом ще недоступне (`422`).
          */
         post: {
             parameters: {
@@ -49340,6 +49341,8 @@ export interface components {
             blockers: components["schemas"]["TemplateImportIssueDto"][];
             /** @description Чи сухий прогін. */
             dryRun: boolean;
+            /** @description Права, яких бракує викликачу для залежностей, що потребують згоди (створення чи доповнення). */
+            missingPermissions?: string[];
             /** @description `planned`, `created`, `unchanged`, `blocked`, `conflict`. */
             outcome: string;
             /** @description SHA-256 пакета. */
@@ -49350,6 +49353,8 @@ export interface components {
             permitTypes: components["schemas"]["TemplateImportDependencyDto"][];
             /** @description Хеш плану: надіслати з записом. */
             planHash: string;
+            /** @description Зауваження перевірок публікації по створеній чернетці (не заважають створенню). */
+            publishBlockers?: components["schemas"]["TemplateImportIssueDto"][];
             /** @description Довідники-залежності. */
             registries: components["schemas"]["TemplateImportDependencyDto"][];
             /** @description Перейменування під час імпорту. */
@@ -49357,6 +49362,11 @@ export interface components {
             ssrsImpact: null | components["schemas"]["TemplateImportSsrsImpactDto"];
             /** @description Що буде з шаблоном. */
             template: components["schemas"]["TemplateImportTemplatePlanDto"];
+            /**
+             * Format: int32
+             * @description Створена чернетка; `null` — нічого не створено.
+             */
+            templateVersionId?: null | number;
             /** @description Попередження. */
             warnings: components["schemas"]["TemplateImportIssueDto"][];
         };

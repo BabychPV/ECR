@@ -16,7 +16,7 @@ namespace Ecr.Api.Controllers;
 public sealed class TemplateImportController(ImportTemplatePackageHandler import) : ControllerBase
 {
     /// <summary>
-    /// План імпорту пакета шаблону: шаблон (новий чи нова версія наявного, завжди чернетка), кожна залежність, блокери,
+    /// План або запис імпорту пакета шаблону: шаблон (новий чи нова версія наявного, завжди чернетка), кожна залежність, блокери,
     /// вплив на звіти SSRS і хеш плану. Право <c>Template.Import</c>.
     /// </summary>
     /// <param name="request">Пакет, згоди на залежності, хеш плану.</param>
@@ -24,7 +24,8 @@ public sealed class TemplateImportController(ImportTemplatePackageHandler import
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Формат чи межі пакета — <c>422 ECR-REQ-0422</c>; блокери — <c>422 ECR-TMPL-0422</c> зі звітом; план застарів —
-    /// <c>409 ECR-TMPL-0409</c> з новим звітом. Запис (<c>dryRun=false</c>) у цій збірці ще недоступний.
+    /// <c>409 ECR-TMPL-0409</c> з новим звітом. Запис (<c>dryRun=false</c>) створює чернетку однією транзакцією; створення
+    /// залежностей імпортом ще недоступне (<c>422</c>).
     /// </remarks>
     [HttpPost("import")]
 

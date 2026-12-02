@@ -57,7 +57,17 @@ public sealed record TemplateImportReportDto(
     IReadOnlyList<TemplateImportIssueDto> Blockers,
     IReadOnlyList<TemplateImportIssueDto> Warnings,
     TemplateImportSsrsImpactDto? SsrsImpact,
-    IReadOnlyList<TemplateImportRenameDto> Renames);
+    IReadOnlyList<TemplateImportRenameDto> Renames)
+{
+    /// <summary>Права, яких бракує викликачу для залежностей, що потребують згоди (створення чи доповнення).</summary>
+    public IReadOnlyList<string> MissingPermissions { get; init; } = [];
+
+    /// <summary>Зауваження перевірок публікації по створеній чернетці (не заважають створенню).</summary>
+    public IReadOnlyList<TemplateImportIssueDto> PublishBlockers { get; init; } = [];
+
+    /// <summary>Створена чернетка; <c>null</c> — нічого не створено.</summary>
+    public int? TemplateVersionId { get; init; }
+}
 
 /// <summary>План шаблону.</summary>
 /// <param name="Code">Код шаблону.</param>
@@ -156,3 +166,10 @@ public sealed record TemplateImportState(
     IReadOnlyList<string> UnitCodes,
     IReadOnlyList<string> MethodologyCodes,
     IReadOnlyList<string> TakenRelationCodes);
+
+/// <summary>Результат запису чернетки.</summary>
+/// <param name="TemplateId">Шаблон.</param>
+/// <param name="TemplateVersionId">Створена чернетка.</param>
+/// <param name="Renames">Перейменування під час запису (коди зв'язків).</param>
+public sealed record TemplateImportWriteResult(
+    int TemplateId, int TemplateVersionId, IReadOnlyList<TemplateImportRenameDto> Renames);

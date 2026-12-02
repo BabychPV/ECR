@@ -13,6 +13,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
@@ -114,16 +115,6 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         Assert.Equal("err.ECR-TMPL-0409.templateImportPlanStale", stale.GetProperty("messageKey").GetString());
         Assert.Equal(64, stale.GetProperty("report").GetProperty("planHash").GetString()!.Length);
 
-        // Свіжий хеш: план чистий, але запис у цій збірці ще не виконується — 422 і теж нічого не записано.
-        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true).ConfigureAwait(true), HttpStatusCode.OK)
-            .ConfigureAwait(true);
-        var apply = await JsonAsync(
-                await PostAsync(client, package, dryRun: false, planHash: plan.GetProperty("planHash").GetString())
-                    .ConfigureAwait(true),
-                HttpStatusCode.UnprocessableEntity)
-            .ConfigureAwait(true);
-        Assert.Equal("err.ECR-TMPL-0422.templateImportApplyUnavailable", apply.GetProperty("messageKey").GetString());
-
         Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
     }
 
@@ -169,6 +160,185 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         Assert.Equal(8L * 1024 * 1024, endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize);
     }
 
+    /// <summary>
+    /// Головний сценарій: експорт → імпорт під НОВИМ кодом → повторний експорт дає той самий пакет (з точністю до коду й
+    /// моменту експорту); рівно один шаблон і одна чернетка, залежності не чіпались, подія в журналі; повтор — <c>unchanged</c>.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Експорт_імпорт_під_новим_кодом_і_повторний_експорт_тотожні()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, All).ConfigureAwait(true);
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+        var newCode = seeded.TemplateCode + "C";
+        package["template"]!["code"] = newCode;
+        var before = await CountsAsync().ConfigureAwait(true);
+
+        var created = await ApplyAsync(client, package).ConfigureAwait(true);
+
+        Assert.Equal("created", created.GetProperty("outcome").GetString());
+        Assert.True(created.GetProperty("applied").GetBoolean());
+        var versionId = created.GetProperty("templateVersionId").GetInt32();
+        var after = await CountsAsync().ConfigureAwait(true);
+        Assert.Equal(before.Templates + 1, after.Templates);
+        Assert.Equal(before.Versions + 1, after.Versions);
+        Assert.Equal((before.Registries, before.Entries), (after.Registries, after.Entries));
+
+        await using (var db = Context())
+        {
+            var version = await db.TemplateVersions.AsNoTracking().SingleAsync(v => v.Id == versionId).ConfigureAwait(true);
+            Assert.Equal(TemplateVersionStatus.Draft, version.Status);
+        }
+
+        var again = await ExportAsync(client, versionId).ConfigureAwait(true);
+        Assert.Equal(Normalize(package), Normalize(again));
+        Assert.Equal(1, await EventCountAsync("TemplatePackageImported", newCode).ConfigureAwait(true));
+
+        var repeat = await ApplyAsync(client, package).ConfigureAwait(true);
+        Assert.Equal("unchanged", repeat.GetProperty("outcome").GetString());
+        Assert.Equal(after, await CountsAsync().ConfigureAwait(true));
+    }
+
+    /// <summary>Нова версія поруч з ОПУБЛІКОВАНОЮ: номер зайнятий → наступний вільний; опублікована й документи незмінні.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Нова_версія_поруч_з_опублікованою_не_чіпає_опубліковану_й_документи()
+    {
+        var seeded = await SeedAsync(publish: true).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, All).ConfigureAwait(true);
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+        var publishedBefore = await PublishedChecksumAsync(seeded.VersionId).ConfigureAwait(true);
+
+        var created = await ApplyAsync(client, package).ConfigureAwait(true);
+
+        Assert.Equal("newVersionOfExisting", created.GetProperty("template").GetProperty("mode").GetString());
+        Assert.Equal("1.0.0.1", created.GetProperty("template").GetProperty("version").GetString());
+        Assert.Equal(publishedBefore, await PublishedChecksumAsync(seeded.VersionId).ConfigureAwait(true));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Відмова_від_обовязкової_залежності_422_і_нічого_не_записано()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, All).ConfigureAwait(true);
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "R";
+        RenameRegistry(package, seeded.RegistryCode, seeded.RegistryCode + "X");
+        var before = await CountsAsync().ConfigureAwait(true);
+
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        var problem = await JsonAsync(
+                await PostAsync(client, package, dryRun: false, planHash: plan.GetProperty("planHash").GetString()).ConfigureAwait(true),
+                HttpStatusCode.UnprocessableEntity)
+            .ConfigureAwait(true);
+
+        Assert.Equal("err.ECR-TMPL-0422.templateImportBlocked", problem.GetProperty("messageKey").GetString());
+        Assert.Contains(
+            problem.GetProperty("report").GetProperty("blockers").EnumerateArray(),
+            b => b.GetProperty("kind").GetString() == "dependencyNotAccepted");
+        Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
+    }
+
+    /// <summary>Згода на створення довідника в цій збірці — чесна відмова 422 без запису; план називає бракуючі права.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Згода_на_створення_залежності_422_і_план_називає_бракуючі_права()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, All).ConfigureAwait(true);
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "D";
+        var missingCode = seeded.RegistryCode + "X";
+        RenameRegistry(package, seeded.RegistryCode, missingCode);
+        var accept = new JsonObject
+        {
+            ["createRegistries"] = new JsonArray(missingCode),
+            ["extendRegistries"] = null,
+            ["createPermitTypes"] = null,
+            ["extendPermitTypes"] = null,
+        };
+        var before = await CountsAsync().ConfigureAwait(true);
+
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true, accept: accept).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        Assert.Equal(
+            "Registry.EditData,Registry.EditDefinition,Registry.Publish",
+            string.Join(",", plan.GetProperty("missingPermissions").EnumerateArray().Select(p => p.GetString())));
+
+        var problem = await JsonAsync(
+                await PostAsync(client, package, dryRun: false, plan.GetProperty("planHash").GetString(), accept).ConfigureAwait(true),
+                HttpStatusCode.UnprocessableEntity)
+            .ConfigureAwait(true);
+        Assert.Equal("err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable", problem.GetProperty("messageKey").GetString());
+        Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
+    }
+
+    /// <summary>⛔ Атомарність: відмова ПІЗНО (після запису структури, до формул) — ні шаблону, ні версії, ні події.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Пізня_відмова_відкочує_все()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(
+            s => s.AddSingleton<Ecr.Infrastructure.Persistence.ITemplateImportFaultProbe, FailingProbe>()));
+        using var client = await SignedInAsync(baseApp, app, All).ConfigureAwait(true);
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+        var newCode = seeded.TemplateCode + "F";
+        package["template"]!["code"] = newCode;
+        var before = await CountsAsync().ConfigureAwait(true);
+
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        var response = await PostAsync(client, package, dryRun: false, planHash: plan.GetProperty("planHash").GetString())
+            .ConfigureAwait(true);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
+        Assert.Equal(0, await EventCountAsync("TemplatePackageImported", newCode).ConfigureAwait(true));
+    }
+
+    /// <summary>Два однакові записи одночасно: рівно одна чернетка; другий — 409, ніколи 500 і ніколи дві чернетки.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Два_одночасні_записи_одна_чернетка()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var first = await SignedInAsync(app, All).ConfigureAwait(true);
+        using var second = await SignedInAsync(app, All).ConfigureAwait(true);
+        var package = await ExportAsync(first, seeded.VersionId).ConfigureAwait(true);
+        var newCode = seeded.TemplateCode + "P";
+        package["template"]!["code"] = newCode;
+        var plan = await JsonAsync(await PostAsync(first, package, dryRun: true).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        var hash = plan.GetProperty("planHash").GetString();
+
+        var responses = await Task.WhenAll(
+            PostAsync(first, package, dryRun: false, planHash: hash),
+            PostAsync(second, package, dryRun: false, planHash: hash)).ConfigureAwait(true);
+
+        var codes = string.Join(",", responses.Select(r => (int)r.StatusCode).Order());
+        Assert.True(codes == "200,409", codes + " " + string.Join(" | ", app.ServerErrors));
+        await using var db = Context();
+        Assert.Equal(
+            1,
+            await db.TemplateVersions.CountAsync(v => db.Templates.Any(t => t.Id == v.TemplateId && t.Code == newCode)).ConfigureAwait(true));
+    }
+
     // ── Опора ─────────────────────────────────────────────────────────────
 
     private sealed record Seeded(int VersionId, string TemplateCode, string RegistryCode);
@@ -176,13 +346,89 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
     private static Uri Import(bool dryRun)
         => new($"/api/v1/templates/import?dryRun={(dryRun ? "true" : "false")}", UriKind.Relative);
 
-    private static Task<HttpResponseMessage> PostAsync(HttpClient client, JsonNode package, bool dryRun, string? planHash = null)
+    private static Task<HttpResponseMessage> PostAsync(
+        HttpClient client, JsonNode package, bool dryRun, string? planHash = null, JsonNode? accept = null)
         => client.PostAsJsonAsync(Import(dryRun), new JsonObject
         {
             ["package"] = package.DeepClone(),
-            ["accept"] = null,
+            ["accept"] = accept?.DeepClone(),
             ["planHash"] = planHash,
         });
+
+    private static async Task<JsonElement> ApplyAsync(HttpClient client, JsonNode package)
+    {
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true).ConfigureAwait(false), HttpStatusCode.OK)
+            .ConfigureAwait(false);
+        return await JsonAsync(
+                await PostAsync(client, package, dryRun: false, planHash: plan.GetProperty("planHash").GetString()).ConfigureAwait(false),
+                HttpStatusCode.OK)
+            .ConfigureAwait(false);
+    }
+
+    private static string Normalize(JsonNode package)
+    {
+        var copy = package.DeepClone();
+        copy["exportedAt"] = null;
+        copy["template"]!["code"] = null;
+        return copy.ToJsonString();
+    }
+
+    private static void RenameRegistry(JsonNode package, string from, string to)
+    {
+        foreach (var registry in package["dependencies"]!["registries"]!.AsArray())
+        {
+            if (registry!["code"]!.GetValue<string>() == from)
+            {
+                registry["code"] = to;
+            }
+        }
+
+        foreach (var table in package["templateVersion"]!["sheets"]!.AsArray().SelectMany(s => s!["tables"]!.AsArray()))
+        {
+            foreach (var column in table!["columns"]!.AsArray().Where(c => c!["lookupRegistry"]?.GetValue<string>() == from))
+            {
+                column!["lookupRegistry"] = to;
+            }
+
+            foreach (var entry in table["rowExclusion"]?["countedEntries"]?.AsArray() ?? [])
+            {
+                entry!["registry"] = to;
+            }
+        }
+    }
+
+    private async Task<int> EventCountAsync(string eventType, string templateCode)
+    {
+        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM aud.SecurityEvent WHERE EventType = @type AND DetailsJson LIKE @code;";
+        command.Parameters.AddWithValue("@type", eventType);
+        command.Parameters.AddWithValue("@code", "%\"" + templateCode + "\"%");
+        return (int)(await command.ExecuteScalarAsync().ConfigureAwait(false))!;
+    }
+
+    /// <summary>Відбиток рядків cfg опублікованої версії (аркуші, таблиці, колонки, стан) і кількість прив'язок документів (проєкт+шаблон) до неї.</summary>
+    private async Task<string> PublishedChecksumAsync(int versionId)
+    {
+        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT CONCAT("
+            + "(SELECT CHECKSUM_AGG(CHECKSUM(Id, Code, Ordinal, IsDeleted)) FROM cfg.SheetDef WHERE TemplateVersionId = @v), '|', "
+            + "(SELECT CHECKSUM_AGG(CHECKSUM(t.Id, t.Code, t.SheetDefId, t.RowExclusionJson)) FROM cfg.TableDef t JOIN cfg.SheetDef s ON s.Id = t.SheetDefId WHERE s.TemplateVersionId = @v), '|', "
+            + "(SELECT CHECKSUM_AGG(CHECKSUM(c.Id, c.Code, c.DataType, c.LookupRegistryDefId)) FROM cfg.ColumnDef c JOIN cfg.TableDef t ON t.Id = c.TableDefId JOIN cfg.SheetDef s ON s.Id = t.SheetDefId WHERE s.TemplateVersionId = @v), '|', "
+            + "(SELECT CONCAT(Status, ':', Version) FROM cfg.TemplateVersion WHERE Id = @v), '|', "
+            + "(SELECT COUNT(*) FROM doc.ProjectTemplateVersion WHERE TemplateVersionId = @v));";
+        command.Parameters.AddWithValue("@v", versionId);
+        return (string)(await command.ExecuteScalarAsync().ConfigureAwait(false))!;
+    }
+
+    private sealed class FailingProbe : Ecr.Infrastructure.Persistence.ITemplateImportFaultProbe
+    {
+        public void AfterStructure() => throw new InvalidOperationException("Тест: пізня відмова імпорту.");
+    }
 
     private static async Task<JsonNode> ExportAsync(HttpClient client, int versionId)
     {
@@ -212,7 +458,7 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
             await db.RegistryEntries.CountAsync().ConfigureAwait(false));
     }
 
-    private async Task<Seeded> SeedAsync()
+    private async Task<Seeded> SeedAsync(bool publish = false)
     {
         var tag = $"{Guid.NewGuid():N}"[..8].ToUpperInvariant();
         await using var db = Context();
@@ -247,6 +493,12 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         table.SetRowExclusion(new TableRowExclusion("STATUS", [entry.Id]));
         await db.SaveChangesAsync().ConfigureAwait(false);
 
+        if (publish)
+        {
+            version.Publish(1, Now);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+
         return new Seeded(version.Id, template.Code, registry.Code);
     }
 
@@ -255,7 +507,11 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
-    private async Task<HttpClient> SignedInAsync(EcrApiFactory app, IReadOnlyList<string> permissions)
+    private Task<HttpClient> SignedInAsync(EcrApiFactory app, IReadOnlyList<string> permissions)
+        => SignedInAsync(app, app, permissions);
+
+    private async Task<HttpClient> SignedInAsync(
+        EcrApiFactory errors, Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> app, IReadOnlyList<string> permissions)
     {
         var name = $"tpi_{Guid.NewGuid():N}"[..20];
 
@@ -286,7 +542,7 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
             new Uri("/api/v1/login/local", UriKind.Relative),
             new { userName = name, password = Password }).ConfigureAwait(false);
 
-        Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
+        Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {errors.ErrorsText}");
 
         return client;
     }

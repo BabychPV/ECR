@@ -154,6 +154,8 @@ public static class DependencyInjection
         services.AddScoped<TemplatePackageReader>(); // пакет шаблону (експорт і стан для імпорту)
         services.AddScoped<ITemplatePackageReader>(sp => sp.GetRequiredService<TemplatePackageReader>());
         services.AddScoped<ITemplateImportStateReader>(sp => sp.GetRequiredService<TemplatePackageReader>());
+        services.AddScoped<ITemplatePackageDraftWriter, TemplatePackageDraftWriter>(); // пакет шаблону (запис чернетки)
+        services.AddSingleton<ITemplateImportFaultProbe, NoTemplateImportFault>(); // шов тесту атомарності імпорту
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         // Стеля таймауту команд перерахунку (діапазон 30–3600 с); глобальний `Database:CommandTimeoutSeconds` — для решти.

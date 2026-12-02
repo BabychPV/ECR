@@ -35,8 +35,8 @@ export type TemplateImportRequest = components['schemas']['TemplateImportRequest
 export type TemplateImportReport = components['schemas']['TemplateImportReportDto'];
 
 /**
- * План імпорту пакета шаблону (`dryRun=true`): шаблон, кожна залежність, блокери, вплив на SSRS і `planHash`. Право
- * `Template.Import`. Запис (`dryRun=false`) сервер у цій збірці ще не виконує.
+ * Імпорт пакета шаблону: план (`dryRun=true` — шаблон, кожна залежність, блокери, вплив на SSRS, `planHash`) або запис
+ * чернетки (`dryRun=false` з `planHash` плану). Право `Template.Import`.
  */
 export function planTemplateImport(request: TemplateImportRequest, dryRun = true): Promise<TemplateImportReport> {
   return apiFetch<TemplateImportReport>(
