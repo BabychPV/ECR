@@ -208,6 +208,77 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ b30 (role-scope-lows AC-2/AC-3, R3): річний документ, заступник власника звужений аркушем і СІЧНЕМ. Застарілі місяці й
+    /// час прогону рахуються по всьому року — тож заступник на січні не отримує ні застарілого вересня, ні часу прогону вересня
+    /// (лише час прогону січня); вересень — 404. Власник бачить обидва місяці, як і до зміни.
+    /// </summary>
+    /// <remarks>
+    /// Мутація (локально, «build OK»): у <c>GetDocumentCalcStatusHandler</c> прибрати річну умову <c>hidden</c> (лише місяць
+    /// запиту) — червоний (застарілий вересень у відповіді заступника).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task B30_заступник_на_місяць_не_бачить_застарілості_й_прогону_інших_місяців_року()
+    {
+        var s = await ArrangeAsync(yearLayout: true).ConfigureAwait(true);
+        var deputyName = $"calcdp_{Guid.NewGuid():N}"[..20];
+        try
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                var version = await VersionAsync(db).ConfigureAwait(true);
+                await SetStateAsync(db, s.Document, Month, PeriodState.Open).ConfigureAwait(true);
+                await MonthRunAsync(db, s.Document, version, Anchor, RunAt.AddDays(-1)).ConfigureAwait(true);
+                await MonthRunAsync(db, s.Document, version, Month, RunAt).ConfigureAwait(true);
+                await EditAsync(db, s.Document, Anchor, RunAt.AddHours(1)).ConfigureAwait(true);
+                await EditAsync(db, s.Document, Month, RunAt.AddHours(2)).ConfigureAwait(true);
+
+                // Режим власника: документ — користувача сценарію; заступник — на аркуш і січень.
+                db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(s.Document.DocumentId, s.Document.SheetDefId));
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.OwnerScoped} WHERE Id = {s.Document.ProjectId};").ConfigureAwait(true);
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE doc.Document SET CreatedByUserId = {s.UserId} WHERE Id = {s.Document.DocumentId};").ConfigureAwait(true);
+                var deputyUser = new User(deputyName, deputyName, AuthProvider.Local);
+                deputyUser.SetPassword(new PasswordHasher().Hash(Password));
+                db.Users.Add(deputyUser);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                var deputyRole = await db.Roles.Where(r => r.Code == EcrCode.Create("DocumentDeputy")).Select(r => r.Id).SingleAsync().ConfigureAwait(true);
+                var assignment = new RoleAssignment(deputyRole, deputyUser.Id, null);
+                assignment.SetScope(RoleAssignmentScope.Create(
+                    [s.Document.ProjectId], [s.Document.SheetCode], new PeriodKey(Anchor), new PeriodKey(Anchor)));
+                db.RoleAssignments.Add(assignment);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+            }
+
+            using var app = new EcrApiFactory(sql);
+            using var deputy = await SignedInAsync(app, deputyName).ConfigureAwait(true);
+            using var owner = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+            var narrowed = await StatusAsync(deputy, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.DoesNotContain(
+                Month, narrowed.GetProperty("staleMonths").EnumerateArray().Select(m => m.GetProperty("periodKey").GetInt32()));
+            Assert.Equal(JsonValueKind.Null, narrowed.GetProperty("resultsStale").ValueKind);
+            Assert.Equal(RunAt.AddDays(-1).AddMinutes(1), narrowed.GetProperty("calculatedAt").GetDateTime().ToUniversalTime());
+
+            var september = await deputy.GetAsync(new Uri(
+                $"/api/v1/documents/{Num(s.Document.DocumentId)}/calc-status?periodKey={Num(Month)}", UriKind.Relative)).ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.NotFound, september.StatusCode);
+
+            // AC-3: власник — обидва застарілі місяці й час найновішого прогону року.
+            var full = await StatusAsync(owner, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.Equal(
+                new[] { Anchor, Month }, full.GetProperty("staleMonths").EnumerateArray().Select(m => m.GetProperty("periodKey").GetInt32()).ToArray());
+            Assert.Equal(RunAt.AddMinutes(1), full.GetProperty("calculatedAt").GetDateTime().ToUniversalTime());
+        }
+        finally
+        {
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
     private static async Task<JsonElement> StatusAsync(HttpClient client, long documentId, int periodKey)
     {
         var response = await client.GetAsync(new Uri(
