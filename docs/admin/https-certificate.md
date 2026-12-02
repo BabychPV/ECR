@@ -322,6 +322,8 @@ $name = 'ecr.customer.local'                                   # ім'я з SAN
 Test-NetConnection $name -Port 443                             # TcpTestSucceeded : True
 
 # Ланцюг і ім'я перевіряє сам Invoke-RestMethod: помилка тут = SAN або довіра
+# ✎ 2026-12-02 (D-585): запускати НА САМОМУ СЕРВЕРІ — з іншого ПК анонімний запит отримає стани без description і data
+# (подробиці — на екрані /admin/health після входу).
 $ready = Invoke-RestMethod "https://$name/health/ready"
 $ready.status                                                  # Healthy або Degraded (Degraded — дивись checks)
 $ready.checks | Where-Object name -eq 'transport' | Select-Object status, description, data

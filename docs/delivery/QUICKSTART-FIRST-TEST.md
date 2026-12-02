@@ -157,7 +157,7 @@ $bp = Read-Host -AsSecureString -Prompt 'Разовий пароль bootstrap (
 
 ```powershell
 Get-Service EcrApi, EcrWorker                                # обидві Running
-Invoke-RestMethod https://ecr.test.local/health/ready        # status: Healthy або Degraded з причиною
+Invoke-RestMethod https://ecr.test.local/health/ready        # status: Healthy або Degraded; причина — лише із самого сервера (D-585)
 ```
 
 1. Відкрити `https://<ім'я з сертифіката>/` (або `http://<сервер>:5000/` з `-AllowHttp`)

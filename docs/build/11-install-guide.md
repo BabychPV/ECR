@@ -738,6 +738,7 @@ Restart-Service EcrWorker
   доводить, що Kestrel віддає САМЕ заданий сертифікат. Вручну:
 
   ```powershell
+  # ✎ D-585: подробиці перевірок видно лише із самого сервера або після входу (/admin/health)
   (Invoke-WebRequest https://ecr.customer.local/health/ready -UseBasicParsing).Content   # 200; перевірка "transport"
   ```
 
