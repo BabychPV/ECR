@@ -98,6 +98,7 @@ public sealed class ScriptRowSelector(
         var matched = new List<RowRuleMatch>();
         var excluded = new List<string>();
         var excludedEmpty = new List<string>();
+        var excludedByKey = new List<string>();
         var empty = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var (rowKey, rowId) in table.RowIds)
@@ -118,6 +119,11 @@ public sealed class ScriptRowSelector(
                     excludedEmpty.Add(rowKey);
                 }
             }
+            else if (ScriptRowActivity.ExcludedByKey(clauses, ColumnText, entryIdText, rowKey))
+            {
+                // ✎ integ-water-v3: `where row.key != "S3_9"` — виключено за задумом: ні «немає правила», ні «неактивний».
+                excludedByKey.Add(rowKey);
+            }
         }
 
         return new RowMatchOutcome(
@@ -127,6 +133,7 @@ public sealed class ScriptRowSelector(
         {
             Read = new TableSliceRead(tableInstanceId, table.Period, table.Slice, table.RowIds),
             ExcludedEmpty = excludedEmpty,
+            ExcludedByKey = excludedByKey,
         };
     }
 }
