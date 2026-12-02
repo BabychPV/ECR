@@ -99,12 +99,15 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
                         && ((g.ResourceKind == ResourceKind.Project && g.ResourceId == projectId)
                             || (g.ResourceKind == ResourceKind.Sheet && sheetIds.Contains(g.ResourceId))));
 
+        var (lastExpired, firstNotYet) = CoarseToday(now);
         var holders =
             from a in db.RoleAssignments.AsNoTracking()
             join u in db.Users.AsNoTracking() on a.UserId equals u.Id
             where u.IsActive
                   && (stepRoleIds.Contains(a.RoleId) || anyOneStage)
                   && approveGrants.Any(g => g.RoleId == a.RoleId)
+                  && (a.ValidFrom == null || a.ValidFrom < firstNotYet)
+                  && (a.ValidTo == null || a.ValidTo > lastExpired)
             select new Row
             {
                 UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)a.RoleId,
@@ -142,6 +145,19 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
             capped);
     }
 
+    /// <summary>
+    /// ✎ b28 (огляд R3, AC-2): ГРУБИЙ фільтр дат у SQL — «сьогодні» в будь-якому поясі (UTC−12…UTC+14) лежить у
+    /// [дата UTC − 1; дата UTC + 1]. Призначення, чий (включний) кінець не пізніше дати UTC − 2 або початок не раніше
+    /// дати UTC + 2, не діє ніде й не переноситься з бази. Точне правило (доба в поясі проєкту, <c>RoleValidityCalendar</c>)
+    /// — і далі в <see cref="EffectiveAsync"/>; ліміт — після нього.
+    /// </summary>
+    /// <param name="utcNow">Момент (UTC).</param>
+    private static (DateOnly LastExpired, DateOnly FirstNotYet) CoarseToday(DateTime utcNow)
+    {
+        var today = DateOnly.FromDateTime(utcNow);
+        return (today.AddDays(-2), today.AddDays(2));
+    }
+
     /// <summary>Рядки, чиє призначення діє зараз у проєкті (учасники без ролі — завжди); ліміт — вище, на цьому списку.</summary>
     private async Task<List<Row>> EffectiveAsync(List<Row> rows, int projectId, CancellationToken ct)
     {
@@ -176,10 +192,13 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
                 ScopeJson = (string?)null, ValidFrom = (DateOnly?)null, ValidTo = (DateOnly?)null,
             };
 
+        var (lastExpired, firstNotYet) = CoarseToday(clock.UtcNow);
         var supervisors =
             from a in db.RoleAssignments.AsNoTracking()
             join u in db.Users.AsNoTracking() on a.UserId equals u.Id
             where u.IsActive && supervisorRoles.Contains(a.RoleId)
+                  && (a.ValidFrom == null || a.ValidFrom < firstNotYet)
+                  && (a.ValidTo == null || a.ValidTo > lastExpired)
             select new Row
             {
                 UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)a.RoleId,
