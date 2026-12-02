@@ -5157,6 +5157,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/template-versions/{id}/month-input-aliases` | `Template.View` | 7 |
 | `PUT` | `/api/v1/template-versions/{id}/month-input-aliases` | `Template.Edit` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/structure` | `Template.View` | 1 |
+| `GET` | `/api/v1/template-versions/{id}/export` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |
@@ -7257,3 +7258,24 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   - **PSS-31 (клієнт)** — тестовий обчислювач `evaluate.ts` тримає ту саму межу конкатенації 1 000 знаків (`#VALUE`), що й
     `Evaluator.MaxConcatenatedTextLength`; спільний набір `expression-equivalence.json` має випадки межі й знака понад.
   - Ключі каталогу — сід `MS-pss-script-security.sql` (en/ru/kz; **kz — робочий переклад, на звірку**).
+
+## ✎ 2026-12-02 Пакет шаблону `ecr-template-package` v1: експорт (DESIGN-TEMPLATE-PACKAGE-2026-12-02)
+
+- **`GET /api/v1/template-versions/{id}/export`** (право `Template.View`, межа частоти `DocumentExportRateLimitPolicy` — той
+  самий кошик, що й експорт документа) — файл `<код шаблону>-<версія>.ecr-template.json` (`application/json`,
+  `Content-Disposition` через `ExportAttachment.Header`). Версії немає — **404 `ECR-TMPL-0404`**
+  (`err.ECR-TMPL-0404.templateVersion`).
+- Пакет (`TemplatePackageDto`, `src/Ecr.Application/Templates/Package/`): верхні ключі `format`, `version`, `exportedAt`,
+  `exportedFrom`, `template`, `templateVersion`, `dependencies` (`units`, `methodologies`, `registries`, `permitTypes`,
+  `permitGroups`), `warnings`. **Жодного Id бази**: внутрішні посилання — кодами (аркуш/таблиця/колонка, ключ рядка,
+  стиль, група заголовків), зовнішні — кодами каталогу (одиниця, довідник, запис = код довідника + код запису,
+  методологія, тип дозволу). `decimal` — рядками. М'яко видалене не вивантажується; посилання без коду — у `warnings`.
+- Не переносяться (рішення): `PeriodAccessRuleDef`, `PermitSheetBinding*`, вміст `CalculationBinding` (лише коди
+  методологій), маршрути погодження, стан і політика джерела документа, аудит, Id. Реєстри типів і груп дозволів —
+  опис без записів (`entriesOmitted = permitData`: записи там — самі дозволи, рішення 12).
+- Порт **`ITemplatePackageReader`** (`ReadAsync(templateVersionId)` → `TemplatePackageSource?`) — повний граф версії
+  `AsNoTracking` + замикання довідників за посиланнями; реалізація `TemplatePackageReader` (Infrastructure).
+- Подія журналу безпеки **`TemplatePackageExported`** (`templateVersionId`, `templateCode`, `version`, `sha256` САМЕ
+  відданих байтів, `bytes`, `registries`, `permitTypes`, `warnings`).
+- Сторож `TemplatePackageFieldMapTests` (Architecture): кожна збережувана властивість сутностей шаблону (модель EF) —
+  або в пакеті, або в переліку «не експортується» з причиною (`TemplatePackageFieldMap`).

@@ -76742,6 +76742,59 @@
         ]
       }
     },
+    "/api/v1/template-versions/{id}/export": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Версія шаблону.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Вивантажує версію шаблону пакетом `ecr-template-package` v1 (JSON-файл, без Id бази). Право\n`Template.View`.",
+        "tags": [
+          "TemplatePackage"
+        ]
+      }
+    },
     "/api/v1/template-versions/{id}/formulas/{formulaId}/manual-override": {
       "put": {
         "description": "`403` — немає `Template.Edit`; `404 ECR-TMPL-0404` — у версії немає такої (живої) формули.\nВимкнення наявні ручні значення не стирає — лише забороняє нові.",
@@ -84404,6 +84457,9 @@
     },
     {
       "name": "TableDiscussions"
+    },
+    {
+      "name": "TemplatePackage"
     },
     {
       "name": "Templates"

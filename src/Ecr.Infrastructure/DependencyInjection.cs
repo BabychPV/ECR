@@ -151,6 +151,7 @@ public static class DependencyInjection
             ReadInt(configuration, "Integration:CatalogTimeoutSeconds", Application.Integration.SourceCatalogPolicy.DefaultTimeoutSeconds),
             1, 60))));
         services.AddScoped<ITemplateVersionStore, TemplateVersionStore>();
+        services.AddScoped<ITemplatePackageReader, TemplatePackageReader>(); // пакет шаблону (експорт)
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         // Стеля таймауту команд перерахунку (діапазон 30–3600 с); глобальний `Database:CommandTimeoutSeconds` — для решти.

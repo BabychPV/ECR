@@ -42,6 +42,7 @@ public static class DependencyInjection
         services.AddScoped<CreateTemplateVersionHandler>();
         services.AddScoped<CloneTemplateVersionHandler>();
         services.AddScoped<GetTemplateStructureHandler>();
+        services.AddScoped<Templates.Package.ExportTemplatePackageHandler>(); // пакет шаблону (експорт)
         services.AddScoped<Templates.SearchColumnDefsHandler>();
         services.AddScoped<GetAccessMatrixHandler>();
         services.AddScoped<Projects.ListPeriodPoliciesHandler>();
