@@ -702,6 +702,7 @@ public sealed partial class EndpointCoverageTests
              "audit.eventLabel.RegistryValueChanged",
              "audit.eventLabel.SheetSubmitWarningsAcknowledged",
              "audit.eventLabel.TemplateArchived",
+             "audit.eventLabel.TemplatePackageExported",
              "audit.eventLabel.TemplateRestored",
              "audit.eventLabel.UiStringsImported",
              "audit.eventLabel.UnitUpdated",

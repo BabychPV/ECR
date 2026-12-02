@@ -9,6 +9,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 
 namespace Ecr.Application.Templates.Package;
@@ -76,6 +77,8 @@ public sealed class ExportTemplatePackageHandler(
                     ["versionId"] = templateVersionId.ToString(CultureInfo.InvariantCulture),
                 });
 
+        await RequireRegistriesReadableAsync(source, ct).ConfigureAwait(false);
+
         var now = clock.UtcNow;
         var package = TemplatePackageMapper.Map(source, now, ProductVersion);
         var content = JsonSerializer.SerializeToUtf8Bytes(package, SerializerOptions);
@@ -107,6 +110,39 @@ public sealed class ExportTemplatePackageHandler(
             ExportFileName.Sanitize($"{package.Template.Code}-{package.TemplateVersion.Version}", "template"),
             sha256);
     }
+
+    /// <summary>
+    /// ⛔ Пакет несе опис і ВСІ записи кожного довідника-залежності (зокрема реєстрів дозволів і досяжних через поля):
+    /// читати їх тут можна лише тому, кому їх можна читати й напряму — та сама перевірка, що в
+    /// <c>GetRegistryEntriesHandler</c> без документа (<c>Registry.View</c> або грант Read, заборона виграє). Хоч одна
+    /// відмова — відмова всього експорту, без часткового пакета. Текст і деталі НЕ називають довідника: заборонений має
+    /// лишатися невідрізненним від відсутнього (S18).
+    /// </summary>
+    private async Task RequireRegistriesReadableAsync(TemplatePackageSource source, CancellationToken ct)
+    {
+        foreach (var registry in source.Registries)
+        {
+            try
+            {
+                await Registries.RegistryAccess
+                    .RequireAsync(access, currentUser, RegistryReadPermission, GrantLevel.Read, registry.Definition.Id, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is AccessDeniedException or NotFoundException)
+            {
+                throw new AccessDeniedException(
+                    ErrorCodes.Forbidden,
+                    "Шаблон посилається на довідники, які вам не можна читати: пакет не вивантажено.",
+                    new Dictionary<string, object?> { ["messageKey"] = RegistriesDeniedMessageKey });
+            }
+        }
+    }
+
+    /// <summary>Право на читання довідників (як у <c>GetRegistryEntriesHandler</c>).</summary>
+    public const string RegistryReadPermission = "Registry.View";
+
+    /// <summary>Ключ відмови: шаблон посилається на довідник, якого не можна читати.</summary>
+    public const string RegistriesDeniedMessageKey = "err.ECR-AUTH-0403.templateExportRegistries";
 
     private static string? ProductVersion { get; } = PublicApi.GetPublicBootstrapHandler.MarketingVersion(
         typeof(ExportTemplatePackageHandler).Assembly

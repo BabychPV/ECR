@@ -7265,6 +7265,10 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   самий кошик, що й експорт документа) — файл `<код шаблону>-<версія>.ecr-template.json` (`application/json`,
   `Content-Disposition` через `ExportAttachment.Header`). Версії немає — **404 `ECR-TMPL-0404`**
   (`err.ECR-TMPL-0404.templateVersion`).
+  ✎ Ревʼю слайсу 1: пакет несе ВСІ записи довідників-залежностей, тож кожен такий довідник (зокрема реєстри дозволів
+  і досяжні через поля-посилання) має пройти ту саму перевірку читання, що `GET /registries/{code}/entries` без документа
+  (`Registry.View` або грант Read; Deny виграє). Хоч одна відмова — **403 `ECR-AUTH-0403`**
+  `err.ECR-AUTH-0403.templateExportRegistries`, без часткового пакета; текст не називає довідника (Deny = відсутній).
 - Пакет (`TemplatePackageDto`, `src/Ecr.Application/Templates/Package/`): верхні ключі `format`, `version`, `exportedAt`,
   `exportedFrom`, `template`, `templateVersion`, `dependencies` (`units`, `methodologies`, `registries`, `permitTypes`,
   `permitGroups`), `warnings`. **Жодного Id бази**: внутрішні посилання — кодами (аркуш/таблиця/колонка, ключ рядка,

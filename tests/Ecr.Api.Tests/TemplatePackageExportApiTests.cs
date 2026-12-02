@@ -19,7 +19,7 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// <c>GET /api/v1/template-versions/{id}/export</c> через справжній конвеєр і справжню базу: без <c>Template.View</c> —
-/// 403 і жодного байта пакета; з правом — файл <c>.ecr-template.json</c> без Id бази й подія журналу безпеки з
+/// 403 і жодного байта пакета; без читання довідника-залежності (право чи Deny) — теж 403; з правами — файл <c>.ecr-template.json</c> без Id бази й подія журналу безпеки з
 /// SHA-256 саме тих байтів.
 /// </summary>
 /// <remarks>
@@ -56,7 +56,7 @@ public sealed class TemplatePackageExportApiTests(SqlServerFixture sql)
     {
         var seeded = await SeedAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
-        using var client = await SignedInAsync(app, ["Template.View"]).ConfigureAwait(true);
+        using var client = await SignedInAsync(app, ["Template.View", "Registry.View"]).ConfigureAwait(true);
 
         var response = await client.GetAsync(Export(seeded.VersionId)).ConfigureAwait(true);
         var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(true);
@@ -93,9 +93,51 @@ public sealed class TemplatePackageExportApiTests(SqlServerFixture sql)
         Assert.Equal("1.0.0.0", details.GetProperty("version").GetString());
     }
 
+    /// <summary>
+    /// ⛔ Пакет несе всі записи довідників-залежностей: без <c>Registry.View</c> — 403 із ключем, що НЕ називає
+    /// довідника, і жодної події експорту.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Без_права_читати_довідники_403_без_назви_довідника()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, ["Template.View"]).ConfigureAwait(true);
+
+        var response = await client.GetAsync(Export(seeded.VersionId)).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{response.StatusCode}: {body}");
+        Assert.Contains("err.ECR-AUTH-0403.templateExportRegistries", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(seeded.RegistryCode, body, StringComparison.Ordinal);
+        Assert.Equal(0, await EventCountAsync(seeded.TemplateCode).ConfigureAwait(true));
+    }
+
+    /// <summary>Заборона (Deny) на довідник, на який посилається шаблон, перекриває <c>Registry.View</c>: 403, а не частковий пакет.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Заборона_на_довідник_залежність_403()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, ["Template.View", "Registry.View"], denyRegistryId: seeded.RegistryId)
+            .ConfigureAwait(true);
+
+        var response = await client.GetAsync(Export(seeded.VersionId)).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{response.StatusCode}: {body}");
+        Assert.Contains("err.ECR-AUTH-0403.templateExportRegistries", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(seeded.RegistryCode, body, StringComparison.Ordinal);
+        Assert.Equal(0, await EventCountAsync(seeded.TemplateCode).ConfigureAwait(true));
+    }
+
     // ── Опора ─────────────────────────────────────────────────────────────
 
-    private sealed record Seeded(int VersionId, string TemplateCode, string RegistryCode, long EntryId);
+    private sealed record Seeded(int VersionId, string TemplateCode, string RegistryCode, int RegistryId, long EntryId);
 
     private static Uri Export(int versionId)
         => new($"/api/v1/template-versions/{versionId.ToString(System.Globalization.CultureInfo.InvariantCulture)}/export", UriKind.Relative);
@@ -136,7 +178,7 @@ public sealed class TemplatePackageExportApiTests(SqlServerFixture sql)
         table.SetRowExclusion(new TableRowExclusion("STATUS", [entry.Id]));
         await db.SaveChangesAsync().ConfigureAwait(false);
 
-        return new Seeded(version.Id, template.Code, registry.Code, entry.Id);
+        return new Seeded(version.Id, template.Code, registry.Code, registry.Id, entry.Id);
     }
 
     private async Task<int> EventCountAsync(string templateCode)
@@ -171,7 +213,8 @@ public sealed class TemplatePackageExportApiTests(SqlServerFixture sql)
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
-    private async Task<HttpClient> SignedInAsync(EcrApiFactory app, IReadOnlyList<string> permissions)
+    private async Task<HttpClient> SignedInAsync(
+        EcrApiFactory app, IReadOnlyList<string> permissions, int? denyRegistryId = null)
     {
         var name = $"tpk_{Guid.NewGuid():N}"[..20];
 
@@ -191,6 +234,11 @@ public sealed class TemplatePackageExportApiTests(SqlServerFixture sql)
             foreach (var permission in permissions)
             {
                 db.RolePermissions.Add(new RolePermission(role.Id, permission));
+            }
+
+            if (denyRegistryId is { } denied)
+            {
+                db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Registry, denied, GrantLevel.Read, isDeny: true));
             }
 
             db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, principalSid: null));
