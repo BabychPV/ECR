@@ -191,7 +191,7 @@ public sealed class ScriptEnvironmentChecker(
 
             foreach (var (column, span) in MatchColumnsOf(clause.Where).Concat(MatchColumnsOf(clause.Active)))
             {
-                if (!tables.Any(t => t.Columns.Any(c => string.Equals(c.Code, column, StringComparison.OrdinalIgnoreCase))))
+                if (!MatchColumns.IsSpecial(column) && !tables.Any(t => t.Columns.Any(c => string.Equals(c.Code, column, StringComparison.OrdinalIgnoreCase))))
                 {
                     diagnostics.Add(UnknownColumn(span, column, string.Join(", ", clause.Tables.Select(t => t.ToString()))));
                 }

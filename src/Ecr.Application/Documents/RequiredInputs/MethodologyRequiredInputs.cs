@@ -179,7 +179,7 @@ public sealed class MethodologyRequiredInputs(
             if (applied.Exclusion is { } exclusion && !ReferenceEquals(exclusion, RowExclusionRule.None)
                 && (rowKey is not null && isStored is not null
                     ? exclusion.Classify(StatusOf, rowKey, isStored)
-                    : exclusion.Classify(StatusOf)) is var outcome
+                    : rowKey is not null ? exclusion.ClassifyRow(StatusOf, rowKey) : exclusion.Classify(StatusOf)) is var outcome
                 && (RowExclusionRule.IsExcluded(outcome) || outcome == RowExclusionOutcome.NotMatched))
             {
                 continue;

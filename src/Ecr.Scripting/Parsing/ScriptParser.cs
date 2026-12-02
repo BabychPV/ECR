@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Expressions.Ast;
 using Ecr.Scripting.Lexing;
@@ -911,7 +911,18 @@ public static partial class ScriptParser
 
             Advance();
             Expect(ScriptTokenKind.Dot, "'.'");
-            var column = ExpectIdent("a column code").Text;
+            // B27-UX: `row.key` — ключ рядка (службові рядки на кшталт S3_9); `key` — службове слово, не код колонки.
+            string column;
+            if (IsKw("key"))
+            {
+                Advance();
+                column = MatchColumns.RowKey;
+            }
+            else
+            {
+                column = ExpectIdent("a column code").Text;
+            }
+
             if (IsKw("in"))
             {
                 Advance();
@@ -1382,3 +1393,4 @@ public static class ScriptNumbers
         return text == "-0" ? "0" : text;
     }
 }
+

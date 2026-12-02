@@ -1,4 +1,4 @@
-// src/Ecr.Application/Calculations/RowExclusion/ScriptRowActivity.cs
+﻿// src/Ecr.Application/Calculations/RowExclusion/ScriptRowActivity.cs
 using Ecr.Application.Ports;
 using Ecr.Scripting;
 
@@ -53,14 +53,22 @@ public static class ScriptRowActivity
     /// Неактивний — <see cref="RowExclusionOutcome.ExcludedEmpty"/>, якщо в умові активності, що спрацювала останньою,
     /// бодай одна колонка порожня; інакше <see cref="RowExclusionOutcome.ExcludedInactive"/>.
     /// </remarks>
+    /// <param name="rowKey">
+    /// Ключ рядка — значення <c>row.key</c> (B27-UX); <c>null</c> — невідомий (умова на ключ тоді хибна, як порожнє поле).
+    /// </param>
     public static RowExclusionOutcome Classify(
         IReadOnlyList<RowsClause> clauses,
         Func<string, string?> columnText,
-        Func<string, string, string?> entryIdText)
+        Func<string, string, string?> entryIdText,
+        string? rowKey = null)
     {
         ArgumentNullException.ThrowIfNull(clauses);
         ArgumentNullException.ThrowIfNull(columnText);
         ArgumentNullException.ThrowIfNull(entryIdText);
+
+        // ✎ B27-UX: `row.key` — службова «колонка»: її текст — ключ рядка, а не комірка (інші колонки — як були).
+        var cellText = columnText;
+        columnText = column => MatchColumns.IsSpecial(column) ? rowKey : cellText(column);
 
         var isActive = true;
         MatchNode? failedActive = null;
@@ -119,3 +127,4 @@ public static class ScriptRowActivity
             _ => [],
         };
 }
+
