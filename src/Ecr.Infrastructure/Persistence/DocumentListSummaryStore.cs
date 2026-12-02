@@ -94,6 +94,12 @@ public sealed class DocumentListSummaryStore(
                 SELECT DISTINCT h.d, h.c COLLATE DATABASE_DEFAULT
                 FROM OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') h
                 WHERE h.d IS NOT NULL AND h.c IS NOT NULL;
+                -- ✎ P-1201-LIMITS (R3), b25: пари області звуженої ролі — раз у табличну змінну (c = NULL — будь-який аркуш проєкту).
+                DECLARE @roleSheets TABLE (p int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NULL, INDEX ix_p (p));
+                INSERT INTO @roleSheets (p, c)
+                SELECT DISTINCT r.p, r.code COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({rsSheets}) WITH (p int '$.p', code nvarchar(200) '$.c') r
+                WHERE r.p IS NOT NULL;
                 SELECT
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Submitted = 0 AND x.Approved = 0 THEN 1 ELSE 0 END), 0) AS Draft,
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Draft > 0 AND x.Submitted + x.Approved > 0 THEN 1 ELSE 0 END), 0) AS PartlySubmitted,
@@ -162,7 +168,7 @@ public sealed class DocumentListSummaryStore(
                            OR EXISTS (SELECT 1
                                       FROM doc.DocumentSheet rs
                                       JOIN cfg.SheetDef rsd ON rsd.Id = rs.SheetDefId AND rsd.IsDeleted = 0
-                                      JOIN OPENJSON({rsSheets}) WITH (p int '$.p', c nvarchar(200) '$.c') rk
+                                      JOIN @roleSheets rk
                                         ON rk.p = d.ProjectId AND (rk.c IS NULL OR rk.c = rsd.Code COLLATE DATABASE_DEFAULT)
                                       WHERE rs.DocumentId = d.Id AND rs.IsIncluded = 1))
                     GROUP BY d.Id, d.ProjectId, d.TemplateId, d.CreatedByUserId, nk.p
@@ -381,6 +387,12 @@ public sealed class DocumentListSummaryStore(
                 SELECT DISTINCT h.d, h.c COLLATE DATABASE_DEFAULT
                 FROM OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') h
                 WHERE h.d IS NOT NULL AND h.c IS NOT NULL;
+                -- ✎ P-1201-LIMITS (R3), b25: пари області звуженої ролі — раз у табличну змінну (c = NULL — будь-який аркуш проєкту).
+                DECLARE @roleSheets TABLE (p int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NULL, INDEX ix_p (p));
+                INSERT INTO @roleSheets (p, c)
+                SELECT DISTINCT r.p, r.code COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({rsSheets}) WITH (p int '$.p', code nvarchar(200) '$.c') r
+                WHERE r.p IS NOT NULL;
                 DECLARE @none TABLE (p int NOT NULL, k int NOT NULL, t int NOT NULL, PRIMARY KEY (p, k, t));   -- t = -1: документ без шаблону
                 INSERT INTO @none (p, k, t)
                 SELECT DISTINCT n.p, n.k, ISNULL(n.t, -1)
@@ -477,7 +489,7 @@ public sealed class DocumentListSummaryStore(
                            OR EXISTS (SELECT 1
                                       FROM doc.DocumentSheet rs
                                       JOIN cfg.SheetDef rsd ON rsd.Id = rs.SheetDefId AND rsd.IsDeleted = 0
-                                      JOIN OPENJSON({rsSheets}) WITH (p int '$.p', c nvarchar(200) '$.c') rk
+                                      JOIN @roleSheets rk
                                         ON rk.p = d.ProjectId AND (rk.c IS NULL OR rk.c = rsd.Code COLLATE DATABASE_DEFAULT)
                                       WHERE rs.DocumentId = d.Id AND rs.IsIncluded = 1))
                     GROUP BY d.Id, d.ProjectId, d.TemplateId, d.CreatedByUserId
