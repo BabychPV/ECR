@@ -1,17 +1,17 @@
-import { badgeLook } from '@/shared/ui/StatusBadge';
-import { lazy, Suspense, useEffect, useId, useState, type JSX } from 'react';
-import { Badge, Button, Group, Popover, Text, VisuallyHidden } from '@mantine/core';
+import { lazy, Suspense, useEffect, useState, type JSX } from 'react';
+import { Button, Group, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
-import { untilTextInZone } from '@/shared/siteMoment';
 import { getDocumentPeriodReopen, periodReopenKey } from './api';
 
 type PeriodState = components['schemas']['PeriodState'];
 
 /** Діалог — окремим чанком (`D-132`): поле дати й часу потрібне лише тому, хто відкриває місяць. */
+const ReopenedDocumentChip = lazy(async () => ({ default: (await import('./ReopenedDocumentChip')).ReopenedDocumentChip }));
+
 const loadDialog = () => import('./DocumentPeriodReopenDialog');
 const DocumentPeriodReopenDialog = lazy(async () => ({ default: (await loadDialog()).DocumentPeriodReopenDialog }));
 
@@ -44,9 +44,6 @@ interface DocumentPeriodReopenArgs {
    */
   readonly timeZoneId?: string | null | undefined;
 }
-
-/** Строк у поясі майданчика тим самим форматом, що й рядок місяця в PeriodsPage; без поясу — пояс браузера. */
-const untilText = untilTextInZone;
 
 interface DocumentPeriodReopen {
   /** Стан місяця ДЛЯ ЦЬОГО документа: діючий виняток робить закритий місяць `Grace` (як сервер). */
@@ -128,38 +125,18 @@ export function useDocumentPeriodReopen({ documentId, periodKey, periodState, ti
     }
   }
 
-  // ✎ DOCUX L8 (№9): «відкрито для документа до …» — ЧИП у рядку стану (хто, чому — у ⓘ і для читалки), а не банер.
-  // Пояснення чипа — опис (`aria-describedby`), не частина назви кнопки.
-  const reopenDetailId = useId();
+  // ✎ DOCUX L8 (№9): «відкрито для документа до …» — ЧИП у рядку стану. ✎ b27 route-budget: код чипа — лінивий чанк.
   const banner =
     active === null ? null : (
-      <span data-testid="document-period-reopened">
-      <Popover position="bottom-start" withArrow shadow="md" width={360}>
-        <Popover.Target>
-          <Badge
-            component="button"
-            type="button"
-            size="sm"
-            variant="transparent"
-            radius="xs"
-            c={badgeLook('info').text}
-            bg={badgeLook('info').bg}
-            styles={{ root: { textTransform: 'none', letterSpacing: 'normal', fontWeight: 500, cursor: 'pointer' } }}
-            aria-describedby={reopenDetailId}
-          >
-            {`${t('document.reopen.activeTitle', { until: untilText(active.openUntil, timeZoneId) })} ⓘ`}
-          </Badge>
-        </Popover.Target>
-        <Popover.Dropdown>
-          <Text size="sm">
-            {t('document.reopen.activeBody', { period, reason: active.reason, by: active.openedByName ?? String(active.openedByUserId) })}
-          </Text>
-        </Popover.Dropdown>
-      </Popover>
-      <VisuallyHidden id={reopenDetailId}>
-        {` ${t('document.reopen.activeBody', { period, reason: active.reason, by: active.openedByName ?? String(active.openedByUserId) })}`}
-      </VisuallyHidden>
-      </span>
+      <Suspense fallback={null}>
+        <ReopenedDocumentChip
+          period={period}
+          openUntil={active.openUntil}
+          reason={active.reason}
+          openedBy={active.openedByName ?? String(active.openedByUserId)}
+          timeZoneId={timeZoneId}
+        />
+      </Suspense>
     );
 
   const dialog =
