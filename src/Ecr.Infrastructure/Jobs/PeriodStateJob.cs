@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -188,7 +188,8 @@ public sealed partial class PeriodStateJob(
                         skip.Period.PeriodKeyValue,
                         skip.Current.ToString(),
                         skip.Computed.ToString(),
-                        SkippedPeriodTransition.Reason));
+                        SkippedPeriodTransition.Reason,
+                        SkippedPeriodTransition.ReasonKey));
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -964,7 +965,7 @@ public sealed partial class PeriodStateJob(
     }
 
     /// <summary>Пропущений зворотний перехід — пункт <c>DetailsJson</c>.</summary>
-    private sealed record SkippedEntry(string Project, int Period, string From, string To, string Reason);
+    private sealed record SkippedEntry(string Project, int Period, string From, string To, string Reason, string ReasonKey);
 
     /// <summary>Проєкт, на якому прогін упав.</summary>
     private sealed record FailedEntry(string ProjectCode, Exception Error);

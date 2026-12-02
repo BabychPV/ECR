@@ -84,6 +84,121 @@ public sealed partial class UserFacingMessageLanguageTests
             + Environment.NewLine + string.Join(Environment.NewLine, offenders));
     }
 
+    [GeneratedRegex(@"Require(?:Draft|Own)\(\s*(?:[^;]*?,\s*)?""[^""]*[Ѐ-ӿ]")]
+    private static partial Regex PartLiteral();
+
+    [GeneratedRegex(@"new\(""(?<code>\w+)"",\s*""[^""]*"",\s*Family\)")]
+    private static partial Regex MethodologyPartDeclaration();
+
+    /// <summary>
+    /// AC-1 (✎ 25.11): предмет відмови версії методології («склад формул», «Константа») — ключ каталогу
+    /// <c>methodology.part.*</c>/<c>methodology.child.*</c> із текстом у en/ru/kz, а не український літерал у
+    /// <c>RequireDraft</c>/<c>RequireOwn</c>.
+    /// </summary>
+    /// <remarks>
+    /// Мутація: повернути <c>RequireDraft("склад формул")</c> у <c>MethodologyVersion.AddFormula</c> — перший пункт червоний
+    /// (і код не збереться); прибрати рядок <c>methodology.part.formulaSet</c> із сіду — другий червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Предмет_відмови_версії_методології_має_ключ_каталогу_у_трьох_мовах()
+    {
+        var source = SourceTree.Production("Ecr.Domain")
+            .Single(f => f.Path.EndsWith("MethodologyVersion.cs", StringComparison.Ordinal));
+        var text = StripLineComments(source.Text);
+
+        Assert.DoesNotMatch(PartLiteral(), text);
+
+        var parts = MethodologyPartDeclaration().Matches(text).Select(m => m.Groups["code"].Value).ToList();
+
+        // ⛔ Регулярка, що перестала збігатися, дала б зелене без жодної перевірки.
+        Assert.True(parts.Count >= 25, $"Знайдено лише {parts.Count} предметів відмови — сторож зламався.");
+
+        var seed = SeedSql.Text;
+        var missing = new List<string>();
+        foreach (var (owner, family) in new[] { ("DraftPart", "methodology.part"), ("OwnPart", "methodology.child") })
+        {
+            foreach (var code in parts.Where(c => DeclaredIn(text, owner, c)))
+            {
+                foreach (var lang in new[] { "en", "ru", "kz" })
+                {
+                    if (!seed.Contains($"(N'{family}.{code}', N'{lang}'", StringComparison.Ordinal))
+                    {
+                        missing.Add($"{family}.{code} [{lang}]");
+                    }
+                }
+            }
+        }
+
+        Assert.True(
+            missing.Count == 0,
+            "Немає рядка каталогу (сід, файл фічі І18N-server-language-rest.sql): " + string.Join(", ", missing));
+    }
+
+    /// <summary>Ключі каталогу, які названо в коді цієї пачки (✎ 25.11); кожен мусить бути в сіді en/ru/kz.</summary>
+    private static readonly string[] RestKeys =
+    [
+        "err.ECR-UOM-4221.differentDimension",
+        "periodState.skipped.backward",
+    ];
+
+    [GeneratedRegex(@"""[^""\n]*[Ѐ-ӿ][^""\n]*""\s*,\s*null\s*\)")]
+    private static partial Regex CyrillicTextWithoutDetails();
+
+    /// <summary>
+    /// AC-4 (✎ 25.11): арми <c>ExceptionHandlingMiddleware.Map</c>, що самі народжують текст відмови, несуть
+    /// <c>messageKey</c> (деталі не <c>null</c>); ключі цієї пачки є в сіді трьома мовами й названі в коді.
+    /// </summary>
+    /// <remarks>
+    /// Мутація: повернути в арм <c>CK_Conv_SameDimension</c> колишнє <c>…розмірностями.", null)</c> — перший пункт червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Арми_middleware_з_власним_текстом_несуть_ключ_каталогу_а_ключі_є_у_трьох_мовах()
+    {
+        var all = SourceTree.Production("Ecr.Api", "Ecr.Application", "Ecr.Infrastructure", "Ecr.Domain");
+        var middleware = all.Single(f => f.Path.EndsWith("ExceptionHandlingMiddleware.cs", StringComparison.Ordinal));
+        var code = StripLineComments(middleware.Text);
+
+        Assert.DoesNotMatch(CyrillicTextWithoutDetails(), code);
+
+        var seed = SeedSql.Text;
+        var joined = string.Join('\n', all.Select(f => f.Text));
+        var problems = new List<string>();
+        foreach (var key in RestKeys)
+        {
+            if (!joined.Contains($"\"{key}\"", StringComparison.Ordinal))
+            {
+                problems.Add($"{key}: у коді не названо");
+            }
+
+            foreach (var lang in new[] { "en", "ru", "kz" })
+            {
+                if (!seed.Contains($"(N'{key}', N'{lang}'", StringComparison.Ordinal))
+                {
+                    problems.Add($"{key} [{lang}]: немає рядка в сіді");
+                }
+            }
+        }
+
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    /// <summary>Чи оголошено <paramref name="code"/> у вкладеному класі <paramref name="owner"/>.</summary>
+    private static bool DeclaredIn(string text, string owner, string code)
+    {
+        var start = text.IndexOf($"class {owner}", StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return false;
+        }
+
+        var end = text.IndexOf("    }", start, StringComparison.Ordinal);
+        return end > start && text[start..end].Contains($"new(\"{code}\"", StringComparison.Ordinal);
+    }
+
     /// <summary>Текст аргументів від відкривної дужки до парної закривної (рядкові літерали пропускаються).</summary>
     private static string Arguments(string text, int open)
     {

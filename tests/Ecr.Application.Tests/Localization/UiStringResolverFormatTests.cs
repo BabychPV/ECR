@@ -85,4 +85,35 @@ public sealed class UiStringResolverFormatTests
 
         Assert.Equal("BusinessRule", UiStringResolver.WithLocalizedReason(catalog, parameters)["reason"]);
     }
+
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public void Предмет_відмови_підставляється_текстом_каталогу_мовою_читача()
+    {
+        var catalog = new UiStringCatalog("en", 1, new Dictionary<string, string>
+        {
+            ["methodology.part.formulaSet"] = "the formula set",
+        });
+        var parameters = UiStringResolver.Parameters(new Dictionary<string, object?>
+        {
+            ["what"] = "склад формул",
+            ["whatKey"] = "methodology.part.formulaSet",
+        });
+
+        Assert.Equal(
+            "Cannot change the formula set.",
+            UiStringResolver.Format("Cannot change {what}.", UiStringResolver.WithLocalizedWhat(catalog, parameters)));
+    }
+
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public void Предмет_відмови_без_ключа_в_каталозі_лишається_запасним_текстом()
+    {
+        var catalog = new UiStringCatalog("en", 1, new Dictionary<string, string>());
+        var parameters = UiStringResolver.Parameters(new Dictionary<string, object?>
+        {
+            ["what"] = "склад формул",
+            ["whatKey"] = "methodology.part.formulaSet",
+        });
+
+        Assert.Equal("склад формул", UiStringResolver.WithLocalizedWhat(catalog, parameters)["what"]);
+    }
 }
