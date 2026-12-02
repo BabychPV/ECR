@@ -87,7 +87,7 @@ public sealed class QuartzFailureWithDirtyTrackerTests(SqlServerFixture sql)
         jobDetail.JobDataMap.Returns(jobData);
 
         var triggerData = new JobDataMap();
-        triggerData.Put(QuartzJobScheduler.RetryAttemptKey, attempt.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        triggerData[QuartzJobScheduler.RetryAttemptKey] = attempt.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         var trigger = Substitute.For<ITrigger>();
         trigger.JobDataMap.Returns(triggerData);
