@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useMediaQuery } from '@mantine/hooks';
 import { useTableStatus } from '@/features/documents/api';
 import { countByTable, issuesOfSheet } from '@/features/calculationIssues/calculationIssuesModel';
+import { useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
 import { useCalculationIssues } from '@/features/calculationIssues/useCalculationIssues';
 import { focusSoon } from '@/shared/a11y/focus';
 import { localized } from '@/shared/i18n/localized';
@@ -115,9 +116,13 @@ export function SheetWorkspace({
   // запит той самий, що в панелі сторінки (один ключ - один запит), помилка читання тут мовчки без позначок.
   const sheetCopyId = tables[0]?.sheetCopyId ?? null;
   const issuesQuery = useCalculationIssues(documentId, periodKey, sheetCopyId);
+  // ✎ integ-required-inputs-submit-gap AC-3: бейдж таблиці не рахує «Missing input» поданого/затвердженого місяця (рядок «року» несе
+  // `monthNumber`; станів місяців читаємо лише коли такі рядки є — місячний документ нового запиту не робить).
+  const yearRows = Array.isArray(issuesQuery.data?.items) && issuesQuery.data.items.some((issue) => issue.monthNumber != null);
+  const lockedMonths = useLockedMonths(documentId, periodKey, yearRows, tables);
   const issueCounts = useMemo(
-    () => countByTable(issuesOfSheet(issuesQuery.data, tables, sheetCopyId)),
-    [issuesQuery.data, tables, sheetCopyId],
+    () => countByTable(issuesOfSheet(issuesQuery.data, tables, sheetCopyId, lockedMonths)),
+    [issuesQuery.data, tables, sheetCopyId, lockedMonths],
   );
 
   /*

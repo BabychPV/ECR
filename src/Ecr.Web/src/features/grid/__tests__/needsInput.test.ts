@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RequiredInputCell } from '@/api/client';
+import { markedMonthColumns } from '../monthColumnStatus';
 import { needsInputByColumn, needsInputCells, needsInputHint, needsInputMaps, type NeedsInputSources } from '../needsInput';
 
 /**
@@ -174,5 +175,48 @@ describe('needsInputCells', () => {
     expect(maps.warning.get('typed:FUEL')).toBe('⟦grid.needsInput.hintMethodologyWarn (methodologies=ECW_C05_01)⟧');
     expect(maps.blocked.get('fixed:QTY')).toContain('grid.needsInput.hintMethodology (');
     expect(needsInputByColumn(cells).get('FUEL')).toBe(1);
+  });
+});
+
+/*
+ * ✎ integ-required-inputs-submit-gap AC-2 (людина 02.12: «якщо в мене не працювало обладнення в цьому місяці — тоді я подав і
+ * попереджень не має бути, але якщо я повертаюся у чернетку — так, вони мають повернутися»). Колонка місяця, поданого чи
+ * затвердженого (`markedMonthColumns` → `lockedColumns`), позначок «Required» не має; чернетка (і повернений у чернетку) — має.
+ */
+describe('needsInputCells: місяці, заблоковані подаванням, — без позначок; чернетка — з ними', () => {
+  const MonthColumns = [
+    { code: 'Land_Status', isRequired: false },
+    { code: 'QTY_M10', isRequired: false },
+    { code: 'QTY_M11', isRequired: false },
+  ];
+  const month = (statuses: Partial<Record<'QTY_M10' | 'QTY_M11', string>>): NeedsInputSources => {
+    const locked = markedMonthColumns(
+      (Object.entries(statuses) as [string, string][]).map(([columnCode, sheetStatus]) => ({ tableDefId: 5, columnCode, sheetStatus })) as never,
+      5,
+    );
+    return sources({
+      columns: MonthColumns,
+      rows: [{ rowKey: 'EQ1', rowKind: 'Item' }],
+      shown: [{ __rowKey: 'EQ1', Land_Status: 1 }],
+      warnings: [inputCell('EQ1', 'QTY_M10'), inputCell('EQ1', 'QTY_M11')],
+      server: [{ rowKey: 'EQ1', columnCode: 'QTY_M10', level: 'warn', methodologies: ['M8'] }],
+      issues: [{ rowKey: 'EQ1', kind: 'MissingInputs', methodologyCode: 'M8', columns: [{ code: 'QTY_M10' }, { code: 'QTY_M11' }] }],
+      lockedColumns: new Set(locked.keys()),
+    });
+  };
+
+  it('жовтень подано, листопад — чернетка: позначки лише в листопаді (усі джерела: попередження, сервер, перелік проблем)', () => {
+    expect(keys(needsInputCells(month({ QTY_M10: 'Submitted', QTY_M11: 'Draft' })))).toEqual(['EQ1:QTY_M11:warn:methodology']);
+  });
+
+  it('затверджений місяць — теж без позначок', () => {
+    expect(keys(needsInputCells(month({ QTY_M10: 'Approved', QTY_M11: 'Submitted' })))).toEqual([]);
+  });
+
+  it('повернули в чернетку (Draft/Rejected) — позначки повертаються', () => {
+    expect(keys(needsInputCells(month({ QTY_M10: 'Draft', QTY_M11: 'Rejected' })))).toEqual([
+      'EQ1:QTY_M10:warn:methodology',
+      'EQ1:QTY_M11:warn:methodology',
+    ]);
   });
 });
