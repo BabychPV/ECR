@@ -341,15 +341,16 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
         await new ReportViewGenerator(db, monthRouter: router).GenerateAsync(s.Doc.TemplateVersionId, CancellationToken.None);
     }
 
-    private static readonly Regex TableReads = new(@"Table '([^']+)'\. Scan count \d+, logical reads (\d+)", RegexOptions.Compiled);
+    private static readonly Regex TableReads = new(@"Table '([^']+)'\. Scan count (\d+), logical reads (\d+)", RegexOptions.Compiled);
 
     // ByTable: читання за таблицями (найбільші першими) — щоб червоне називало, хто читає, а не лише скільки.
-    private sealed record Run(long Reads, long CpuMs, long CompileCpuMs, int Rows, string ByTable);
+    private sealed record Run(long Reads, long CpuMs, long CompileCpuMs, int Rows, string ByTable, IReadOnlyDictionary<string, long> Scans);
 
     private async Task<Run> MeasureAsync(string query)
     {
         long reads = 0, cpu = 0, compile = 0;
         var byTable = new Dictionary<string, long>(StringComparer.Ordinal);
+        var scans = new Dictionary<string, long>(StringComparer.Ordinal);
         await using var connection = new SqlConnection(sql.ConnectionString);
         connection.InfoMessage += (_, e) =>
         {
@@ -357,7 +358,8 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
             foreach (Match m in TableReads.Matches(e.Message))
             {
                 var table = m.Groups[1].Value;
-                byTable[table] = byTable.GetValueOrDefault(table) + long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+                scans[table] = scans.GetValueOrDefault(table) + long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+                byTable[table] = byTable.GetValueOrDefault(table) + long.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
             }
 
             foreach (Match m in Cpu.Matches(e.Message)) { cpu += long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture); }
@@ -375,7 +377,7 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
             """;
         var count = (int)(await command.ExecuteScalarAsync())!;
         return new Run(
-            reads, cpu, compile, count, string.Join(", ", byTable.OrderByDescending(t => t.Value).Take(6).Select(t => $"{t.Key}={t.Value}")));
+            reads, cpu, compile, count, string.Join(", ", byTable.OrderByDescending(t => t.Value).Take(6).Select(t => $"{t.Key}={t.Value}")), scans);
     }
 
     private async Task<System.Xml.Linq.XDocument> PlanAsync(string query)
@@ -572,6 +574,85 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
             // Відсічка партицій (calc.CalculationResult - по місяцю): seek результатів з предикатом _PeriodKey торкається ОДНІЄЇ партиції
             // (Land: 3-12 із 25), бо cr.PeriodKey = ti.PeriodKey, а _PeriodKey береться з ti.
             Assert.True(onOneFacts.CalculationResultPartitions <= 1, report);
+        }
+        finally
+        {
+            await CleanupAsync(s);
+        }
+    }
+
+    /// <summary>
+    /// b29 (rpt-sheetname-perf): <c>_SheetDisplayName</c> раніше був корельованим скалярним агрегатом по doc.DocumentSheet НА КОЖЕН
+    /// рядок вʼюхи; тепер - один наборовий LEFT JOIN із групуванням за документом. ⚠ Фізичний план обирає оптимізатор: на цій версії SQL\n    /// Server план і лічильники до/після ті самі (замір - у виводі тесту), подвоєння читань відтворювалось лише на плані CI (SQL 2019).
+    /// Дані: рядки doc.DocumentSheet (оригінал на документ, копії - у перших трьох) створює виробничий <c>CreateCopy</c>.
+    /// Назва не змінилась: «Назва N» лише в документах із копіями (N = CopyOrdinal екземпляра), в інших - «Назва».
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task Назва_аркуша_у_вʼюсі_Land_читає_DocumentSheet_наборово_а_не_на_кожен_рядок()
+    {
+        var s = await BuildAsync();
+        try
+        {
+            List<long> docIds;
+            await using (var db = sql.CreateContext())
+            {
+                docIds = await db.TableInstances.AsNoTracking().Where(i => i.TableDefId == s.Doc.TableDefId)
+                    .Select(i => i.DocumentId).Distinct().OrderBy(i => i).ToListAsync();
+                var originals = docIds.Select(d => new DocumentSheet(d, s.Doc.SheetDefId)).ToList();
+                db.DocumentSheets.AddRange(originals);
+                await db.SaveChangesAsync();
+                db.DocumentSheets.AddRange(originals.Take(3).Select(o => o.CreateCopy(2)));
+                await db.SaveChangesAsync();
+            }
+
+            await GenerateAsync(s, routing: true);
+            var star = $"SELECT * FROM rpt.[{s.View}]";
+            await MeasureAsync(star);
+            var run = await MeasureAsync(star);
+            var plan = await PlanAsync(star);
+            System.Xml.Linq.XNamespace sp = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+            var sheetOps = string.Join("; ", plan.Descendants(sp + "RelOp")
+                .Where(o => o.Elements(sp + "IndexScan").Elements(sp + "Object").Any(x => (string?)x.Attribute("Table") == "[DocumentSheet]"))
+                .Select(o => $"{(string?)o.Attribute("PhysicalOp")} idx={(string?)o.Elements(sp + "IndexScan").Elements(sp + "Object").First().Attribute("Index")} "
+                             + $"exec={o.Descendants(sp + "RunTimeCountersPerThread").Sum(c => (long)c.Attribute("ActualExecutions")!)}"));
+            await using var defConnection = new SqlConnection(sql.ConnectionString);
+            await defConnection.OpenAsync();
+            await using var defCommand = defConnection.CreateCommand();
+            defCommand.CommandText = $"SELECT OBJECT_DEFINITION(OBJECT_ID(N'rpt.[{s.View}]'))";
+            var definition = (string)(await defCommand.ExecuteScalarAsync())!;
+            var hasGroupJoin = definition.Contains(") AS gsn ON gsn.DocumentId = d.Id", StringComparison.Ordinal);
+            var report = $"rows={s.Rows}: {run} DocumentSheet scans={run.Scans.GetValueOrDefault("DocumentSheet")} planOps=[{sheetOps}] groupJoinInView={hasGroupJoin}";
+            output.WriteLine(report);
+
+            Assert.Equal(s.Rows, run.Rows);
+            // Форма: назва групи читається наборовим приєднанням, а не корельованим агрегатом по doc.DocumentSheet у списку вибору
+            // (раніше "FROM doc.DocumentSheet AS g WHERE g.DocumentId = d.Id" на кожен рядок). Мутація: повернути підзапит - червоніє.
+            Assert.True(hasGroupJoin, report);
+            Assert.DoesNotContain("FROM doc.DocumentSheet AS g WHERE g.DocumentId = d.Id", definition, StringComparison.Ordinal);
+            // Не гірше за раніше: лічильник сканувань таблиці не більший за число рядків вʼюхи (+1); "до" це ті самі 577 (замір у звіті).
+            Assert.True(run.Scans.GetValueOrDefault("DocumentSheet") <= s.Rows + 1, report);
+
+            await using var connection = new SqlConnection(sql.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT DISTINCT _DocumentId, _SheetDisplayName FROM rpt.[{s.View}]";
+            var names = new Dictionary<long, string>();
+            await using (var reader = await command.ExecuteReaderAsync())
+            {
+                while (await reader.ReadAsync())
+                {
+                    names.Add(reader.GetInt64(0), reader.GetString(1));
+                }
+            }
+
+            Assert.Equal(docIds.Count, names.Count);
+            // Документи без копій — «Назва» (одна й та сама), із копіями — «Назва 1» (номер оригіналу в групі).
+            var withCopies = docIds.Take(3).ToHashSet();
+            var baseName = Assert.Single(names.Where(p => !withCopies.Contains(p.Key)).Select(p => p.Value).Distinct());
+            Assert.All(names.Where(p => withCopies.Contains(p.Key)), p => Assert.Equal(baseName + " 1", p.Value));
         }
         finally
         {
