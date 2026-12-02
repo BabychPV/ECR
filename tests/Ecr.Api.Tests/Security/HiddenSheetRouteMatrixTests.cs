@@ -473,6 +473,15 @@ public sealed class HiddenSheetRouteMatrixTests(SqlServerFixture sql)
             db.RolePermissions.Add(new RolePermission(role.Id, permission));
         }
 
+        // ⚠ Контроль "none" не має залежати від чужих рядків спільної бази: огляд кампанії ховає лічильники аркушів, щойно
+        // в базі є проєкт режиму власника, документів якого читач не бачить (P-1129-ACCESS, SheetVisibility.SeesAllSheets) —
+        // а такі проєкти лишають тести режиму власника (OwnerModeApiTests, DocumentCalcStatusApiTests). Document.ViewAll
+        // відкриває роль без обмежень і в них, тож контроль «B змінює відповідь» не залежить від порядку класів у шарді.
+        if (how == "none")
+        {
+            db.RolePermissions.Add(new RolePermission(role.Id, Ecr.Application.Security.AccessProfile.ViewAllPermission));
+        }
+
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, b.ProjectId, GrantLevel.Manage));
         if (how == "deny")
         {
