@@ -1,4 +1,4 @@
-using Ecr.Application.Calculations;
+﻿using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Documents.RequiredInputs;
@@ -367,6 +367,49 @@ public sealed partial class PatchCellsHandler(
         => previous is null || request.Rows.Any(r => r.Cells.Any(c => c.OverrideReason is not null))
             ? applied
             : WithoutUnchanged(applied, previous);
+
+    /// <summary>
+    /// ✎ B27-UX (stale-banner-audit): рядки батчу, у яких НІЧОГО не змінилося (те саме значення; очищення вже порожньої
+    /// комірки), не «торкаються» — ні <c>ModifiedAt</c>/версія рядка, ні захоплення очікуваної версії.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Дефект: такий рядок піднімав версію БЕЗ жодного запису в журналі значень (U-22/RC16-2 — зміни без зміни не
+    /// журналяться), тож опитування змін аркуша бачило рядок із новою версією й без автора й показувало самому автору (і всім
+    /// іншим) «This sheet was updated by another user» без імені й часу. Данина — без змін даних: версія рядка про
+    /// незмінене нічого не каже. Нові рядки (створені цим батчем), рядки зі зміненою коміркою й будь-який рядок, для якого
+    /// <paramref name="previous"/> не знає комірки, лишаються як були (консервативно: зайвий дотик краще за пропущений).
+    /// Версія такого рядка у відповіді PATCH — поточна (запасне читання <c>TouchedRowVersionsAsync</c>).
+    /// </remarks>
+    private static (List<long> Touched, IReadOnlyDictionary<long, string>? Claimed) WithoutNoOpRows(
+        CellChangeLists changes, IReadOnlyDictionary<CellAddress, CellValueData> previous, HashSet<string> createdRowKeys)
+    {
+        var changed = new HashSet<long>();
+        foreach (var u in changes.Upserts)
+        {
+            if (!(previous.TryGetValue(u.Address, out var was) && was == u.Value))
+            {
+                changed.Add(u.Address.TableRowId);
+            }
+        }
+
+        foreach (var d in changes.Deletes)
+        {
+            if (previous.ContainsKey(d))
+            {
+                changed.Add(d.TableRowId);
+            }
+        }
+
+        bool Real(long id)
+            => id < 0 || changed.Contains(id)
+               || (changes.RowKeyById.TryGetValue(id, out var key) && createdRowKeys.Contains(key));
+        var touched = changes.Touched.Where(Real).ToList();
+        var claimed = changes.ExpectedRowVersions is { } expected
+            ? expected.Where(p => Real(p.Key)).ToDictionary(p => p.Key, p => p.Value)
+            : null;
+
+        return (touched, claimed);
+    }
 
     /// <summary>Зміни без комірок, чиє значення рівне попередньому (стерти відсутню комірку теж нема чого).</summary>
     private static CellChangeLists WithoutUnchanged(
@@ -2862,10 +2905,11 @@ public sealed partial class PatchCellsHandler(
             var auditPrevious = previous;
             if (routed is null)
             {
+                var (touchedRows, claimedVersions) = WithoutNoOpRows(changes, previous, context.Creations.Select(c => c.RowKey).ToHashSet(StringComparer.Ordinal));
                 newVersions = await cellStore.ApplyAsync(
                     new CellChangeSet(
-                        request.TableInstanceId, changes.Upserts, changes.Deletes, changes.Touched,
-                        context.UserId, isLateEdit, changes.ExpectedRowVersions),
+                        request.TableInstanceId, changes.Upserts, changes.Deletes, touchedRows,
+                        context.UserId, isLateEdit, claimedVersions),
                     innerCt).ConfigureAwait(false);
             }
             else
@@ -4028,3 +4072,7 @@ public sealed record RecalculationSeed(
         })];
     }
 }
+
+
+
+
