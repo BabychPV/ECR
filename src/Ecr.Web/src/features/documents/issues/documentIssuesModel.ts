@@ -13,6 +13,7 @@ import { groupBySheet } from '../sheetCopies/sheetGroups';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
+import { isLockedMissingInput } from '@/features/calculationIssues/lockedMonths';
 import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
 
@@ -174,6 +175,12 @@ export interface IssueSources {
    * «Missing input» такої комірки, якщо вона вже НЕ порожня в сітці, — не показується до кінця перерахунку. Не задано — нічого.
    */
   readonly calcSaved?: ReadonlySet<string>;
+  /**
+   * ✎ integ-required-inputs-submit-gap AC-3 (людина 02.12): місяці, заблоковані робочим процесом (подано / затверджено), —
+   * `lockedMonthKey(tableDefId, periodKey)`. «Missing input» такого місяця не показується й не рахується (збережені проблеми
+   * не видаляються); повернення місяця в чернетку повертає їх. Не задано — нічого.
+   */
+  readonly lockedMonths?: ReadonlySet<string>;
 }
 
 /** Правила перевірки, які замінює живий перелік обов'язкових комірок змонтованої таблиці. */
@@ -492,6 +499,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   const liveEmpty = new Set<string>();
   for (const live of sources.needsInput) for (const cell of live.cells) liveEmpty.add(calcSavedCellKey(live.tableInstanceId, cell.rowKey, cell.columnCode));
   const calcSaved = sources.calcSaved ?? new Set<string>();
+  const lockedMonths = sources.lockedMonths ?? new Set<string>();
   const fresh = (issue: CalculationIssue): CalculationIssue | null => {
     if (calcSaved.size === 0 || issue.kind !== 'MissingInputs') return issue;
     const columns = issue.columns ?? [];
@@ -526,6 +534,11 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       const sheetRows: UnmatchedRows = {
         issues: own(rows.issues)
           .filter(isPersonFacingIssue)
+          .filter((issue) => {
+            if (issue.kind !== 'MissingInputs' || lockedMonths.size === 0) return true;
+            const table = byCode.get(tableKey(issue.tableCode, issue.sheetCopyId ?? null));
+            return !isLockedMissingInput(issue, table?.tableDefId, month.periodKey, lockedMonths);
+          })
           .flatMap((issue) => {
             const shown = fresh(issue);
             return shown === null ? [] : [shown];

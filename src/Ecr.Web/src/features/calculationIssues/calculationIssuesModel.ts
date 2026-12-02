@@ -1,5 +1,6 @@
 import type { DocumentTableDto } from '@/api/types';
 import type { CalculationIssue, CalculationIssues } from './api';
+import { isLockedMissingInput } from './lockedMonths';
 import { isPersonFacingIssue } from './personFacing';
 
 /**
@@ -13,14 +14,23 @@ export function issuesOfSheet(
   data: CalculationIssues | undefined,
   tables: readonly DocumentTableDto[],
   sheetCopyId: number | null,
+  /** ✎ integ-required-inputs-submit-gap AC-3: заблоковані робочим процесом місяці (`lockedMonths.ts`) — їхній «Missing input» бейджа не дає. */
+  lockedMonths: ReadonlySet<string> = new Set(),
+  periodKey: number | null = null,
 ): readonly CalculationIssue[] {
   // `items` обов'язковий у контракті; перевірка лишається, бо відповідь без нього не має валити сторінку.
   const items: readonly CalculationIssue[] | undefined = data?.items;
   if (!Array.isArray(items)) return [];
 
   const codes = new Set(tables.map((table) => table.tableCode));
+  const defOf = new Map(tables.map((table) => [table.tableCode, table.tableDefId]));
 
-  return items.filter((issue) => (issue.sheetCopyId ?? null) === sheetCopyId && codes.has(issue.tableCode));
+  return items.filter(
+    (issue) =>
+      (issue.sheetCopyId ?? null) === sheetCopyId &&
+      codes.has(issue.tableCode) &&
+      !isLockedMissingInput(issue, defOf.get(issue.tableCode), periodKey, lockedMonths),
+  );
 }
 
 /**

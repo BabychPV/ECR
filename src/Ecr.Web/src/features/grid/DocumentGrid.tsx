@@ -1590,6 +1590,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       warnings: requiredInputWarnings,
       issues: [...(issuesMonth.data?.items ?? []), ...(issuesYear.data?.items ?? [])].filter(ownCopy),
       server: Array.isArray(requiredServer.data?.cells) ? requiredServer.data.cells : [],
+      lockedColumns: new Set(monthStatus.keys()),
       editable: (rowKey, code) => {
         const column = byCode.get(code);
         if (column === undefined || !decide(data, rowKey, column).editable) return false;
@@ -1597,7 +1598,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         return state !== 'calculated' && state !== 'readOnly';
       },
     });
-  }, [data, readOnly, rows, requiredInputBlocked, requiredInputWarnings, issuesMonth.data, issuesYear.data, requiredServer.data, sheetCopyId, flags]);
+  }, [data, readOnly, rows, requiredInputBlocked, requiredInputWarnings, issuesMonth.data, issuesYear.data, requiredServer.data, sheetCopyId, flags, monthStatus]);
   // ✎ DOCUX L9: рамка 2 px — після спроби подати (усі порожні обов'язкові) і на комірках, через які збереження відхилено.
   const emphasized = useNeedsInputEmphasis();
   const rejectedKeys = useMemo(
