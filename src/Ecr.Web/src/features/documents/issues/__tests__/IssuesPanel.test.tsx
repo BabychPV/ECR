@@ -115,6 +115,49 @@ describe('IssuesPanel: свіжість проблем розрахунку (int
   });
 });
 
+describe('IssuesPanel: проблема джерела лише на своїх аркушах (integ-issues-source-this-sheet)', () => {
+  const sourceIssue = (sheetKeys: string[]): IssueItem =>
+    item({ id: 's1', sheetKey: null, sheetName: '', sheetKeys, kind: 'source', problem: 'No gas composition in November 2026', count: 3 });
+
+  const showSource = (sheetKeys: string[], activeSheet: string): void => {
+    const issues: DocumentIssues = { checked: true, items: [sourceIssue(sheetKeys), item({ id: 'a1' })] };
+    render(
+      <MantineProvider theme={testTheme}>
+        <IssuesPanel
+          issues={issues}
+          totals={issueTotals(issues, activeSheet)}
+          activeSheet={activeSheet}
+          activeSheetName={`Sheet ${activeSheet}`}
+          onGo={() => undefined}
+          onSplit={() => undefined}
+          checkedPeriod="June 2026"
+          checkedAt={null}
+        />
+      </MantineProvider>,
+    );
+  };
+
+  it('відомі аркуші рядків: на чужому аркуші пункту немає, лічильник = перелік; «Whole document» — усі', () => {
+    showSource(['B', 'C'], 'A');
+    expect(document.querySelectorAll('[data-issue-id]')).toHaveLength(1);
+    expect(screen.getByText('⟦inspector.issues.scopeSheet (count=1)⟧')).toBeTruthy();
+    expect(screen.getByText('⟦inspector.issues.scopeDocument (count=4)⟧')).toBeTruthy();
+    fireEvent.click(screen.getByText('⟦inspector.issues.scopeDocument (count=4)⟧'));
+    expect(document.querySelectorAll('[data-issue-id]')).toHaveLength(2);
+  });
+
+  it('свій аркуш — пункт є; аркуші невідомі — на кожному аркуші, як і доти', () => {
+    showSource(['B', 'C'], 'B');
+    expect(document.querySelectorAll('[data-issue-id]')).toHaveLength(1);
+    expect(screen.getByText('⟦inspector.issues.scopeSheet (count=3)⟧')).toBeTruthy();
+    cleanup();
+
+    showSource([], 'A');
+    expect(document.querySelectorAll('[data-issue-id]')).toHaveLength(2);
+    expect(document.querySelector('[data-issues-scope]')).toBeTruthy();
+  });
+});
+
 describe('IssuesPanel', () => {
   it('за замовчуванням — цей аркуш; перемикач показує обидва числа; «Whole document» — розділи за аркушами', () => {
     show('A');

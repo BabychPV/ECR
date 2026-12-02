@@ -70,6 +70,11 @@ export interface IssueItem {
   /** Ключ вкладки аркуша; `null` — документ цілком (шапка, джерело HSE400). */
   readonly sheetKey: string | null;
   readonly sheetName: string;
+  /**
+   * ✎ integ-issues-source-this-sheet: для пункту рівня документа (`sheetKey === null`, джерело HSE400) — аркуші його відомих
+   * зачеплених рядків; порожньо/немає — аркуші невідомі, пункт показується на кожному.
+   */
+  readonly sheetKeys?: readonly string[];
   readonly kind: IssueKind;
   readonly severity: IssueSeverity;
   /** ЩО не так — простими словами. */
@@ -592,6 +597,17 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       id: `calc:${id}`,
       sheetKey: sheet?.key ?? null,
       sheetName: sheet?.name ?? '',
+      sheetKeys:
+        sheet === null
+          ? [
+              ...new Set(
+                [...acc.cells.values()].flatMap(({ cell }) => {
+                  const owner = byInstance.get(cell.tableInstanceId);
+                  return owner === undefined ? [] : [sheetOfTable(owner).key];
+                }),
+              ),
+            ]
+          : [sheet.key],
       kind: sheet === null ? 'source' : 'calc',
       severity,
       problem: text.problem,
@@ -817,6 +833,14 @@ export interface IssueTotals {
   readonly documentErrors: number;
 }
 
+/** Чи показувати пункт у «This sheet»: пункт аркуша — на своєму; джерела — лише на аркушах зачеплених рядків (невідомі — на всіх). */
+export function issueOnSheet(item: Pick<IssueItem, 'sheetKey' | 'sheetKeys'>, activeSheet: string | null): boolean {
+  if (item.sheetKey !== null) return item.sheetKey === activeSheet;
+  const keys = item.sheetKeys ?? [];
+
+  return keys.length === 0 || (activeSheet !== null && keys.includes(activeSheet));
+}
+
 export function issueTotals(issues: DocumentIssues, activeSheet: string | null): IssueTotals {
   let sheet = 0;
   let document = 0;
@@ -825,7 +849,7 @@ export function issueTotals(issues: DocumentIssues, activeSheet: string | null):
   for (const item of issues.items) {
     document += item.count;
     if (item.severity === 'error') documentErrors += item.count;
-    if (item.sheetKey === null || item.sheetKey === activeSheet) {
+    if (issueOnSheet(item, activeSheet)) {
       sheet += item.count;
       if (item.severity === 'error') sheetErrors += item.count;
     }
