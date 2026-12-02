@@ -33,13 +33,23 @@ public static class AnnualDecisionRecheck
     /// <param name="decision">Дозволене рішення про комірку, прийняте поза транзакцією.</param>
     /// <param name="deniedCount">Скільки комірок відхиляє відмова (для <c>deniedCount</c>).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="ownPeriod">
+    /// ✎ b27 (P-1201-SUBMIT-LOCK): період екземпляра таблиці комірки. Рішення НЕ річне (місячна комірка) — стан аркуша
+    /// цього періоду перечитується під спільним замком: подання (або затвердження) між рішенням і комітом запис
+    /// відхиляє, бо подане не править ніхто. <c>null</c> — як було: нерічне рішення не повторюється.
+    /// </param>
     /// <exception cref="AccessDeniedException"><c>ECR-ACCS-0403</c>, <c>deniedCells</c> з причиною під замком.</exception>
     public static async Task EnsureAsync(
         ISheetEditGate? gate, long documentId, int sheetDefId, long? sheetCopyId, EditDecision decision, int deniedCount,
-        CancellationToken ct)
+        CancellationToken ct, PeriodKey? ownPeriod = null)
     {
         if (decision.AnnualPeriods is not { Count: > 0 } annual)
         {
+            if (ownPeriod is { } own)
+            {
+                await EnsureOwnPeriodAsync(gate, documentId, sheetDefId, sheetCopyId, own, deniedCount, ct).ConfigureAwait(false);
+            }
+
             return;
         }
 
@@ -89,6 +99,32 @@ public static class AnnualDecisionRecheck
         }
 
         var reason = aggregate switch
+        {
+            DocumentStatus.Submitted => (EditDenyReason?)EditDenyReason.DocumentSubmitted,
+            DocumentStatus.Approved => EditDenyReason.DocumentApproved,
+            _ => null,
+        };
+
+        if (reason is { } denied)
+        {
+            throw Denied(denied, deniedCount);
+        }
+    }
+
+    /// <summary>Місячна комірка: стан аркуша ЇЇ періоду під спільним замком; подано чи затверджено — відмова.</summary>
+    private static async Task EnsureOwnPeriodAsync(
+        ISheetEditGate? gate, long documentId, int sheetDefId, long? sheetCopyId, PeriodKey period, int deniedCount,
+        CancellationToken ct)
+    {
+        // ⚠ Замка немає лише в тестових фабриках (у проді вприснуто завжди) — нерічне рішення, як і доти, не повторюється.
+        // Річне fail-closed (вище): воно ніколи не обходилось без замка.
+        if (gate is null)
+        {
+            return;
+        }
+
+        var status = await gate.EnterEditOfAsync(documentId, sheetDefId, period, sheetCopyId, ct).ConfigureAwait(false);
+        var reason = status switch
         {
             DocumentStatus.Submitted => (EditDenyReason?)EditDenyReason.DocumentSubmitted,
             DocumentStatus.Approved => EditDenyReason.DocumentApproved,

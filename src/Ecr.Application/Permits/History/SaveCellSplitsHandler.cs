@@ -95,14 +95,18 @@ public sealed class SaveCellSplitsHandler(
             // ✎ B79 (Q9): річні рішення (не-місячна числова колонка річної таблиці) — повторно під замками аркушів року,
             // до будь-якого запису. Частини без суми (jh3) не йдуть через PATCH, тож без цього місяць, затверджений між
             // рішенням і комітом, їх би не зупинив. Порядок — за аркушем і копією: замки двох поділів не беруться навхрест.
+            // ✎ b27 (P-1201-SUBMIT-LOCK): місячна комірка (рішення не річне) без суми теж не йде через PATCH — її місяць
+            // перечитується під замком власного періоду: подання між рішенням і комітом запис відхиляє. Комірки з сумою
+            // перевіряє сам PATCH нижче.
             foreach (var plan in plans
-                         .Where(p => p.Decision.AnnualPeriods is { Count: > 0 })
-                         .OrderBy(p => p.Table.SheetDefId).ThenBy(p => p.Instance.SheetCopyId ?? 0))
+                         .Where(p => p.Decision.AnnualPeriods is { Count: > 0 } || p.Total is null)
+                         .OrderBy(p => p.Table.SheetDefId).ThenBy(p => p.Instance.SheetCopyId ?? 0)
+                         .ThenBy(p => p.Instance.PeriodKey))
             {
                 await AnnualDecisionRecheck
                     .EnsureAsync(
                         sheetGate, documentId, plan.Table.SheetDefId, plan.Instance.SheetCopyId, plan.Decision, plans.Count,
-                        innerCt)
+                        innerCt, new PeriodKey(plan.Instance.PeriodKey))
                     .ConfigureAwait(false);
             }
 

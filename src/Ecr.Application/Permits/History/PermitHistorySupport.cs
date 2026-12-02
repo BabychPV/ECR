@@ -103,7 +103,8 @@ internal sealed record PermitHistoryRow(
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування транзакції.</param>
     public Task EnsureStillEditableAsync(ISheetEditGate? gate, long documentId, CancellationToken ct)
-        => AnnualDecisionRecheck.EnsureAsync(gate, documentId, Table.SheetDefId, Instance.SheetCopyId, Decision, 1, ct);
+        => AnnualDecisionRecheck.EnsureAsync(
+            gate, documentId, Table.SheetDefId, Instance.SheetCopyId, Decision, 1, ct, new PeriodKey(Instance.PeriodKey));
 }
 
 /// <summary>A header permit field resolved for a history write.</summary>
