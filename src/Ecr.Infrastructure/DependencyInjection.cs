@@ -357,6 +357,7 @@ public static class DependencyInjection
             sp.GetRequiredService<Application.Common.ICurrentUser>()));
         services.AddSingleton<Application.Security.IPasswordHasher, PasswordHasher>();
         services.AddScoped<SecurityStampValidator>();
+        services.AddScoped<SessionRevocations>(); // PT2-1: відкликання одного сеансу (вихід через бездіяльність)
         services.AddScoped<SelfStampRotation>();
         services.AddScoped<IUserStore>(sp => new UserStore(
             sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<SelfStampRotation>()));

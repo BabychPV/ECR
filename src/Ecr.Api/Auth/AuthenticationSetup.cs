@@ -62,6 +62,13 @@ public static partial class AuthenticationSetup
     /// </remarks>
     public const string AuthTimeClaim = "ecr:authtime";
 
+    /// <summary>Claim з ідентифікатором СЕАНСУ входу (PT2-1): за ним відкликається один сеанс, а не всі сеанси користувача.</summary>
+    /// <remarks>
+    /// ⚠ Ставиться один раз на вході й переноситься перевиданнями cookie — як <see cref="AuthTimeClaim"/>. Cookie,
+    /// видана до появи заявки, її не має: вона живе до своєї абсолютної межі (12 год) і окремо не відкликається.
+    /// </remarks>
+    public const string SessionIdClaim = "ecr:sid";
+
     /// <summary>
     /// Абсолютна межа сесії від входу, незалежно від активності (S21).
     /// </summary>
@@ -203,6 +210,11 @@ public static partial class AuthenticationSetup
                     AuthTimeClaim, now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
             }
 
+            if (!identity.HasClaim(c => c.Type == SessionIdClaim))
+            {
+                identity.AddClaim(new Claim(SessionIdClaim, Guid.NewGuid().ToString("N")));
+            }
+
             // D-471: вхід — теж дія людини; відлік бездіяльності починається з нього.
             IdleSession.StampOnSignIn(identity, now);
         }
@@ -225,6 +237,15 @@ public static partial class AuthenticationSetup
         if (long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds)
             && now - DateTimeOffset.FromUnixTimeSeconds(seconds) < AbsoluteSessionLifetime)
         {
+            // PT2-1: сеанс відкликано виходом через бездіяльність — cookie і її копії мертві, інші сеанси живуть.
+            if (await IdleSession.IsRevokedAsync(context).ConfigureAwait(false))
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme)
+                             .ConfigureAwait(false);
+                return;
+            }
+
             // D-471: у межах 12 год — ще й межа бездіяльності (її відмова сама стирає cookie й пише журнал).
             await IdleSession.ValidateAsync(context, now).ConfigureAwait(false);
             return;
