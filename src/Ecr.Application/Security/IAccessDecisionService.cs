@@ -70,6 +70,16 @@ public interface IAccessDecisionService
     /// <summary>Чи може користувач читати документ.</summary>
     public Task<EditDecision> CanReadDocumentAsync(AccessProfile profile, long documentId, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ b30 (role-scope-lows AC-2): те саме для даних КОНКРЕТНОГО періоду — роль заступника чи супервізора, звужена місяцями,
+    /// відкриває документ лише в місяцях своєї області (інакше — як невидимий). Ролі, власник і надання — як без періоду.
+    /// </summary>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період даних; <c>null</c> — будь-який період області (як перевантаження без періоду).</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<EditDecision> CanReadDocumentAsync(AccessProfile profile, long documentId, int? periodKey, CancellationToken ct);
+
     /// <summary>Проєкт документа; <c>null</c> — документа немає.</summary>
     /// <remarks>
     /// Потрібен для проєктного функціонального права (ФВ-6.14,
@@ -82,7 +92,7 @@ public interface IAccessDecisionService
     /// (S6, ФВ-6.6: заборона виграє на будь-якому рівні й на читанні).
     /// </summary>
     /// <remarks>
-    /// ⚠ НЕ заміна <see cref="CanReadDocumentAsync"/>: видимість документа
+    /// ⚠ НЕ заміна <see cref="CanReadDocumentAsync(AccessProfile, long, CancellationToken)"/>: видимість документа
     /// викликач перевіряє першою (невидимий документ — 404), а ця межа лише
     /// звужує вже видимий.
     /// </remarks>

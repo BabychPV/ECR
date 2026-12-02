@@ -49,6 +49,44 @@ public static class DocumentVisibility
     }
 
     /// <summary>
+    /// ✎ b30 (role-scope-lows AC-2): вимагає, щоб документ був видимий у ПЕРІОДІ даних запиту, і проєктне право. Роль
+    /// заступника чи супервізора, звужена місяцями, поза своїми місяцями документа не бачить — 404, як картка
+    /// (<c>GET /documents/{id}?periodKey=</c>), а не 200 з даними чужого місяця.
+    /// </summary>
+    /// <param name="access">Служба рішень доступу.</param>
+    /// <param name="profile">Профіль користувача.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період даних запиту.</param>
+    /// <param name="permission">Проєктне право дії; <c>null</c> — лише видимість.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <exception cref="NotFoundException"><c>ECR-DOC-0404</c> — документа немає або він невидимий у періоді.</exception>
+    /// <remarks>
+    /// ⚠ Профіль без звуженої ролі заступника чи супервізора (повні ролі, власник, надання) — рівно те саме, що без періоду:
+    /// ні нового звернення, ні іншої відповіді.
+    /// </remarks>
+    public static async Task RequireVisibleInPeriodAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, string? permission,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(profile);
+
+        if (!profile.ProjectsSeenWithinScope().Any())
+        {
+            await RequireVisibleAsync(access, profile, documentId, ct).ConfigureAwait(false);
+        }
+        else if (!(await access.CanReadDocumentAsync(profile, documentId, periodKey, ct).ConfigureAwait(false)).IsAllowed)
+        {
+            throw NotFound(documentId);
+        }
+
+        if (permission is not null)
+        {
+            await RequirePermissionAsync(access, profile, documentId, permission, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Вимагає видимості документа І проєктного права в його проєкті
     /// (ФВ-6.14).
     /// </summary>

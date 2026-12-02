@@ -64,16 +64,24 @@ public sealed class GetDocumentCalcStatusHandler(
         var profile = await PermissionCheck
             .RequireInAnyProjectAsync(access, currentUser, Permission, ct)
             .ConfigureAwait(false);
-        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
+        // ✎ b30: роль, звужена місяцями, поза своїм місяцем документа не бачить (404, як картка).
+        await DocumentVisibility.RequireVisibleInPeriodAsync(access, profile, documentId, key.Value, Permission, ct).ConfigureAwait(false);
 
         var projectId = await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false)
                         ?? throw DocumentVisibility.NotFound(documentId);
 
-        var hidden = DocumentSheetVisibility.HasRestrictions(profile)
-                     && DocumentSheetVisibility.IsProjectNarrowed(
-                         (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key));
-
         var year = await YearOfAsync(projectId, key, ct).ConfigureAwait(false);
+
+        // ✎ b30 (role-scope-lows AC-2): у річній розкладці застарілі місяці й час прогону — по ВСЬОМУ року, тож читач, якому
+        // схований хоч один місяць року (роль, звужена місяцями), їх не отримує — як і читач зі схованим у місяці запиту.
+        var hidden = false;
+        if (DocumentSheetVisibility.HasRestrictions(profile))
+        {
+            var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+            hidden = DocumentSheetVisibility.IsProjectNarrowed(scope.InPeriod(key))
+                     || (year is { } y && Enumerable.Range(1, 12)
+                         .Any(m => DocumentSheetVisibility.IsProjectNarrowed(scope.InPeriod(PeriodKey.Create(y, m)))));
+        }
 
         var me = currentUser.UserId;
         var jobs = (await store.ActiveAsync(documentId, ct).ConfigureAwait(false))
@@ -121,7 +129,8 @@ public sealed class GetDocumentCalcStatusHandler(
     private async Task<(IReadOnlyList<CalcStaleMonthDto> Months, DateTime? CalculatedAt, RecalculationFailureFact? Failure)> FactsAsync(
         long documentId, int projectId, PeriodKey key, int? year, bool hidden, IReadOnlyList<ActiveRecalculationFact> jobs, CancellationToken ct)
     {
-        int[] runPeriods = year is { } y
+        // ✎ b30: звуженому читачу час прогону — лише за період запиту (інші місяці року можуть бути схованими).
+        int[] runPeriods = year is { } y && !hidden
             ? [.. Enumerable.Range(1, 12).Select(m => (y * 100) + m)]
             : [key.Value];
         var calculatedAt = Utc(await store.CalculatedAtAsync(documentId, projectId, runPeriods, ct).ConfigureAwait(false));
