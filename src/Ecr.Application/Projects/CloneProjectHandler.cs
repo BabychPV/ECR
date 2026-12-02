@@ -174,7 +174,7 @@ public sealed class CloneProjectHandler(
                         Operation: "Clone",
                         OldJson: JsonSerializer.Serialize(new { sourceProjectId, code = source.Code }),
                         NewJson: JsonSerializer.Serialize(new { projectId = clone.Id, code = clone.Code }),
-                        ChangeReason: $"Клон проєкту {source.Code}",
+                        ChangeReason: StoredMessage.Encode("audit.reason.projectCloned", ("code", source.Code)),
                         ChangedByUserId: userId,
                         CorrelationId: currentUser.CorrelationId),
                     innerCt).ConfigureAwait(false);

@@ -642,9 +642,13 @@ public sealed class RegistrySyncJob(
             Operation: "Relink",
             OldJson: RelinkJson(context, relink.RegistryEntryId, relink.OldExternalId),
             NewJson: RelinkJson(context, relink.RegistryEntryId, relink.NewExternalId),
-            ChangeReason: $"Синк довідника «{context.RegistryCode}»: елемент AF перестворено з новим GUID "
-                          + $"(шлях {relink.Path}) — зв'язок запису {relink.RegistryEntryId.ToString(CultureInfo.InvariantCulture)} "
-                          + $"перев'язано з «{relink.OldExternalId}» на «{relink.NewExternalId}» (D-212 (7)).",
+            ChangeReason: StoredMessage.Encode(
+                "audit.reason.registryRelinked",
+                ("registry", context.RegistryCode),
+                ("path", relink.Path),
+                ("entryId", relink.RegistryEntryId),
+                ("oldId", relink.OldExternalId),
+                ("newId", relink.NewExternalId)),
             ChangedByUserId: user.UserId
                              ?? throw new InvalidOperationException("Спроба синку без автора svc-integration."),
             CorrelationId: user.CorrelationId);

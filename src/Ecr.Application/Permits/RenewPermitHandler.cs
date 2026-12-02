@@ -118,7 +118,7 @@ public sealed class RenewPermitHandler(
                     Operation: "RenewPermit",
                     OldJson: System.Text.Json.JsonSerializer.Serialize(new { id = permitId }),
                     NewJson: System.Text.Json.JsonSerializer.Serialize(new { id = draft.Id, type = type.Code, number = source.Number, rows = copied }),
-                    ChangeReason: $"Дозвіл «{source.Number}» ({type.Code}) поновлено: {newFrom:yyyy-MM-dd} — {newTo:yyyy-MM-dd}, рядків скопійовано: {copied}.",
+                    ChangeReason: StoredMessage.Encode("audit.reason.permitRenewed", ("number", source.Number), ("type", type.Code), ("from", $"{newFrom:yyyy-MM-dd}"), ("to", $"{newTo:yyyy-MM-dd}"), ("copied", copied)),
                     ChangedByUserId: userId,
                     CorrelationId: currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);

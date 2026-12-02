@@ -144,7 +144,71 @@ public sealed partial class UserFacingMessageLanguageTests
         "notify.delivery.duplicateSuppressed",
         "notify.delivery.noSender",
         "notify.delivery.noRecipients",
+        "audit.reason.methodologyImported",
+        "audit.reason.permitActivated",
+        "audit.reason.permitDraftDeleted",
+        "audit.reason.permitRenewed",
+        "audit.reason.projectCloned",
+        "audit.reason.registryCsvImported",
+        "audit.reason.flaringRegistryProvisioned",
+        "audit.reason.flertMirrorProvisioned",
+        "audit.reason.flertGasOwnedByEcr",
+        "audit.reason.registryRelinked",
     ];
+
+    [GeneratedRegex(@"ChangeReason\s*:\s*\$?""[^""\n]*[\u0400-\u04FF]")]
+    private static partial Regex ChangeReasonLiteral();
+
+    /// <summary>
+    /// AC-2 (✎ 25.11): причина зміни в журналі структури (<c>ChangeReason:</c>) пишеться конвертом
+    /// <c>StoredMessage.Encode(ключ, …)</c>; клієнт (<c>structureChangeReasonText</c>) і експорт розгортають його мовою читача.
+    /// Старі рядки в журналі — дані, лишаються читабельними як є.
+    /// </summary>
+    /// <remarks>
+    /// Межа: бачить літерал, що починається в тому самому рядку, що й <c>ChangeReason:</c>.
+    /// Мутація: повернути в <c>CloneProjectHandler</c> <c>ChangeReason: $"Клон проєкту …"</c> — червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Причина_зміни_в_журналі_не_пишеться_українським_літералом()
+    {
+        var files = SourceTree.Production("Ecr.Application", "Ecr.Infrastructure", "Ecr.Api", "Ecr.Domain");
+        var offenders = new List<string>();
+        var sites = 0;
+        foreach (var file in files)
+        {
+            var text = StripLineComments(file.Text);
+            sites += Regex.Count(text, @"ChangeReason\s*:");
+            foreach (Match site in ChangeReasonLiteral().Matches(text))
+            {
+                offenders.Add($"{file.Path}:{LineOf(text, site.Index)}");
+            }
+        }
+
+        Assert.True(sites > 0, "Не знайдено жодного ChangeReason: — сторож зламався.");
+        Assert.True(
+            offenders.Count == 0,
+            "ChangeReason — український літерал: StoredMessage.Encode(\"audit.reason.…\") + ключ у сід і case у structureChangeReason.ts (✎ 25.11):"
+            + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Ключі_причин_журналу_розгортає_клієнт()
+    {
+        var client = File.ReadAllText(Path.Combine(
+            SourceTree.Root, "src", "Ecr.Web", "src", "features", "audit", "structureChangeReason.ts"));
+        var missing = RestKeys
+            .Where(k => k.StartsWith("audit.reason.", StringComparison.Ordinal))
+            .Where(k => !client.Contains($"case '{k}':", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.True(
+            missing.Count == 0,
+            "Клієнт не розгортає ключ причини (додай case у structureChangeReason.ts): " + string.Join(", ", missing));
+    }
 
     [GeneratedRegex(@"(?:\bAppendAsync|\bMarkFailed)\s*\(")]
     private static partial Regex DeliveryFailureSite();

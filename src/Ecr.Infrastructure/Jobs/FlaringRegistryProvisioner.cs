@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs
+using Ecr.Application.Errors;
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Ports;
@@ -216,7 +217,7 @@ public sealed class FlaringRegistryProvisioner(
                     clock.UtcNow, TemplateVersionId: 0, EntityType: "cfg.RegistryDef", EntityId: def.Id, ChangeClass.Guarded,
                     ProvisionOperation, OldJson: null,
                     NewJson: JsonSerializer.Serialize(new { registry = def.Code, isTemporal = def.IsTemporal }),
-                    ChangeReason: "SGF-flaring (DESIGN-sg-flaring §5.7): довідник факелів заведено разом зі складом газу.",
+                    ChangeReason: StoredMessage.Encode("audit.reason.flaringRegistryProvisioned"),
                     userId, currentUser.CorrelationId),
                 ct).ConfigureAwait(false);
         }

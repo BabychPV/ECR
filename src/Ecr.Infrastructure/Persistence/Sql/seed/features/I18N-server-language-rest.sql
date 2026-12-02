@@ -142,3 +142,49 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- I18N:notify-delivery-en ── кінець секції ──
+-- I18N:audit-reasons ── ru/kz AC-2: причини змін у журналі структури (конверт + ключ); старі записи лишаються текстом; власна порція ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'audit.reason.methodologyImported', N'ru', N'Импорт пакета {name} v{version}'),
+    (N'audit.reason.methodologyImported', N'kz', N'{name} v{version} пакетін импорттау'),
+    (N'audit.reason.permitActivated', N'ru', N'Разрешение «{number}» ({type}) активировано.'),
+    (N'audit.reason.permitActivated', N'kz', N'«{number}» рұқсаты ({type}) іске қосылды.'),
+    (N'audit.reason.permitDraftDeleted', N'ru', N'Черновик разрешения «{number}» ({type}) удалён вместе со строками: {rows}.'),
+    (N'audit.reason.permitDraftDeleted', N'kz', N'«{number}» рұқсат жобасы ({type}) жолдарымен бірге жойылды: {rows}.'),
+    (N'audit.reason.permitRenewed', N'ru', N'Разрешение «{number}» ({type}) продлено: {from} — {to}, строк скопировано: {copied}.'),
+    (N'audit.reason.permitRenewed', N'kz', N'«{number}» рұқсаты ({type}) ұзартылды: {from} — {to}, көшірілген жолдар: {copied}.'),
+    (N'audit.reason.projectCloned', N'ru', N'Клон проекта {code}'),
+    (N'audit.reason.projectCloned', N'kz', N'{code} жобасының клоны'),
+    (N'audit.reason.registryCsvImported', N'ru', N'Импорт CSV справочника «{registry}»: добавлено {added}, обновлено {updated}.'),
+    (N'audit.reason.registryCsvImported', N'kz', N'«{registry}» анықтамалығын CSV импорттау: қосылды {added}, жаңартылды {updated}.'),
+    (N'audit.reason.flaringRegistryProvisioned', N'ru', N'SGF-flaring (DESIGN-sg-flaring §5.7): справочник факелов заведён вместе со составом газа.'),
+    (N'audit.reason.flaringRegistryProvisioned', N'kz', N'SGF-flaring (DESIGN-sg-flaring §5.7): алау анықтамалығы газ құрамымен бірге құрылды.'),
+    (N'audit.reason.flertMirrorProvisioned', N'ru', N'FLERT F0 (D-476): справочник зеркала состава газа заведён задачей синка (FEATURE-REGISTRY-TABLES §11.4).'),
+    (N'audit.reason.flertMirrorProvisioned', N'kz', N'FLERT F0 (D-476): газ құрамы айна анықтамалығын синк тапсырмасы құрды (FEATURE-REGISTRY-TABLES §11.4).'),
+    (N'audit.reason.flertGasOwnedByEcr', N'ru', N'D-NEW (человек 24.11): состав газа — собственность ECR; бывшее зеркало FLERT редактируется на странице «Состав газа».'),
+    (N'audit.reason.flertGasOwnedByEcr', N'kz', N'D-NEW (адам 24.11): газ құрамы — ECR меншігі; бұрынғы FLERT айнасы «Газ құрамы» бетінде өңделеді.'),
+    (N'audit.reason.registryRelinked', N'ru', N'Синк справочника «{registry}»: элемент AF пересоздан с новым GUID (путь {path}) — связь записи {entryId} перепривязана с «{oldId}» на «{newId}» (D-212 (7)).'),
+    (N'audit.reason.registryRelinked', N'kz', N'«{registry}» анықтамалығын синктеу: AF элементі жаңа GUID-пен қайта құрылды (жол {path}) — {entryId} жазбасының байланысы «{oldId}» мәнінен «{newId}» мәніне қайта байланыстырылды (D-212 (7)).')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- I18N:audit-reasons ── кінець секції ──
+-- I18N:audit-reasons-en ── en до секції вище ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'audit.reason.methodologyImported', N'en', N'Import of package {name} v{version}', 1),
+    (N'audit.reason.permitActivated', N'en', N'Permit "{number}" ({type}) activated.', 1),
+    (N'audit.reason.permitDraftDeleted', N'en', N'Permit draft "{number}" ({type}) deleted together with its rows: {rows}.', 1),
+    (N'audit.reason.permitRenewed', N'en', N'Permit "{number}" ({type}) renewed: {from} — {to}, rows copied: {copied}.', 1),
+    (N'audit.reason.projectCloned', N'en', N'Clone of project {code}', 1),
+    (N'audit.reason.registryCsvImported', N'en', N'CSV import of registry "{registry}": added {added}, updated {updated}.', 1),
+    (N'audit.reason.flaringRegistryProvisioned', N'en', N'SGF-flaring (DESIGN-sg-flaring §5.7): the flare registry was created together with the gas composition.', 1),
+    (N'audit.reason.flertMirrorProvisioned', N'en', N'FLERT F0 (D-476): the gas composition mirror registry was created by the sync job (FEATURE-REGISTRY-TABLES §11.4).', 1),
+    (N'audit.reason.flertGasOwnedByEcr', N'en', N'D-NEW (human, 24.11): the gas composition is owned by ECR; the former FLERT mirror is edited on the "Gas composition" page.', 1),
+    (N'audit.reason.registryRelinked', N'en', N'Registry "{registry}" sync: the AF element was recreated with a new GUID (path {path}) — the link of entry {entryId} was relinked from "{oldId}" to "{newId}" (D-212 (7)).', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- I18N:audit-reasons-en ── кінець секції ──
