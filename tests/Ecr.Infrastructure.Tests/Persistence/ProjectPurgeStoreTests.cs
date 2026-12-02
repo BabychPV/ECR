@@ -92,6 +92,44 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
     }
 
     /// <remarks>
+    /// ✎ b29 AC-5: маркер «видалення не завершено» живе в <c>ExternalSettingsJson.purgePending</c> (без DDL): пишеться і
+    /// оновлюється, не ламає чужі властивості того самого JSON, читається фактами й переліком проєктів, зникає разом із
+    /// проєктом. Мутація: у <c>MarkPurgeIncompleteAsync</c> не писати маркер — червоніє (немає <c>Incomplete</c>).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Маркер_незавершеного_видалення_читається_фактами_й_переліком_і_не_ламає_інші_налаштування()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var a = await builder.BuildAsync(columnCount: 1, rowCount: 1);
+        await using (var seed = builder.CreateContext())
+        {
+            await seed.Database.ExecuteSqlAsync($"UPDATE doc.Project SET ExternalSettingsJson = N'{{\"customPeriodCount\":5}}' WHERE Id = {a.ProjectId}");
+        }
+
+        await using (var db = builder.CreateContext())
+        {
+            var store = Store(db, EmptyGraph());
+            Assert.Null((await store.ReadFactsAsync(a.ProjectId, lockForDelete: false, CancellationToken.None))!.Incomplete);
+            await store.MarkPurgeIncompleteAsync(a.ProjectId, new ProjectPurgeProgress(0, 8), CancellationToken.None);
+            await store.MarkPurgeIncompleteAsync(a.ProjectId, new ProjectPurgeProgress(3, 8), CancellationToken.None);
+        }
+
+        await using (var db = builder.CreateContext())
+        {
+            var facts = (await Store(db, EmptyGraph()).ReadFactsAsync(a.ProjectId, lockForDelete: false, CancellationToken.None))!;
+            Assert.Equal(new ProjectPurgeProgress(3, 8), facts.Incomplete);
+
+            var json = await db.Database.SqlQuery<string>($"SELECT ExternalSettingsJson AS Value FROM doc.Project WHERE Id = {a.ProjectId}").SingleAsync();
+            Assert.Contains("\"customPeriodCount\":5", json, StringComparison.Ordinal);
+
+            var listed = await new ProjectStore(db).ListAsync(new Ecr.Application.Common.CursorRequest(200), [a.ProjectId], CancellationToken.None);
+            Assert.Equal(new ProjectPurgeProgress(3, 8), Assert.Single(listed.Items).PurgeIncomplete);
+        }
+    }
+
+    /// <remarks>
     /// ✎ R3 C2-d: задачі документів проєкту скасовуються тією самою семантикою, що «Скасувати» в черзі; чужі — ні.
     /// Мутація: прибрати UPDATE itg.JobProgress у <c>PurgeCoreAsync</c> — червоніє.
     /// </remarks>

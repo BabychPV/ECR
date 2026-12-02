@@ -26,6 +26,10 @@ namespace Ecr.Application.Projects;
 /// ✎ P-1129-ACCESS: читачеві, що в режимі власника бачить лише власні документи, — кількість ВЛАСНИХ.
 /// </param>
 /// <param name="DocumentAccessMode">✎ P-1129-ACCESS: режим доступу до документів проєкту.</param>
+/// <param name="PurgeIncomplete">
+/// ✎ b29 AC-5: видалення проєкту порціями обірвалось — видалено N з M документів; <c>null</c> — ні. Проєкт у переліку
+/// позначається «видалення не завершено», дія «Продовжити видалення» — та сама, що й «Видалити з усіма даними».
+/// </param>
 public sealed record ProjectSummary(
     int Id,
     string Code,
@@ -35,7 +39,8 @@ public sealed record ProjectSummary(
     int? CurrentPeriodId,
     int PeriodCount,
     int DocumentCount = 0,
-    DocumentAccessMode DocumentAccessMode = DocumentAccessMode.Legacy);
+    DocumentAccessMode DocumentAccessMode = DocumentAccessMode.Legacy,
+    ProjectPurgeProgress? PurgeIncomplete = null);
 
 /// <summary>Перелік проєктів. Право <c>Document.View</c> або <c>Report.ViewRegulatory</c>.</summary>
 /// <remarks>

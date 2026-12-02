@@ -118,10 +118,13 @@ public sealed class PurgeProjectTests
     }
 
     private static ProjectPurgeFacts FactsOf(params ProjectPurgeDocument[] documents)
+        => FactsOf(null, documents);
+
+    private static ProjectPurgeFacts FactsOf(ProjectPurgeProgress? incomplete, params ProjectPurgeDocument[] documents)
         => new(
             Code, ProjectStatus.Active, false, 2, documents,
             new ProjectPurgeCounts(documents.Sum(d => d.Cells), 0, 0, 0, 0, 0, 0, 1),
-            [202601], [], [], [], [], []);
+            [202601], [], [], [], [], [], incomplete);
 
     private static ProjectPurgeDocument Big(long id) => new(id, $"LAND-{id}", "LAND", PurgeProjectHandler.PortionCellBudget);
 
@@ -175,7 +178,7 @@ public sealed class PurgeProjectTests
     public async Task Збій_у_другій_порції_лишає_першу_видаленою_а_повторний_запуск_продовжує()
     {
         _purge.ReadFactsAsync(ProjectId, Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(FactsOf(Big(101), Big(102), Big(103)), FactsOf(Big(102), Big(103)), FactsOf());
+            .Returns(FactsOf(Big(101), Big(102), Big(103)), FactsOf(new ProjectPurgeProgress(1, 3), Big(102), Big(103)), FactsOf());
         _purge.PurgeDocumentsAsync(ProjectId, Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>())
             .Returns(
                 _ => new ProjectPurgeResult(1, 0),
@@ -183,8 +186,17 @@ public sealed class PurgeProjectTests
                 _ => new ProjectPurgeResult(1, 0),
                 _ => new ProjectPurgeResult(1, 0));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        // ✎ AC-5: збій — не загальна 500, а 409 «видалення не завершено: видалено 1 з 3» (ключ каталогу, N і M у подробицях).
+        var failure = await Assert.ThrowsAsync<ConcurrencyConflictException>(
             () => Handler().HandleAsync(ProjectId, Request(), CancellationToken.None));
+        Assert.Equal(PurgeProjectHandler.IncompleteKey, failure.Details!["messageKey"]);
+        Assert.Equal("1", failure.Details["deleted"]);
+        Assert.Equal("3", failure.Details["total"]);
+
+        // Маркер: на старті (0 з 3), після першої порції (1 з 3); лічильник другої порції не записано — її відкат.
+        await _purge.Received(1).MarkPurgeIncompleteAsync(ProjectId, new ProjectPurgeProgress(0, 3), Arg.Any<CancellationToken>());
+        await _purge.Received(1).MarkPurgeIncompleteAsync(ProjectId, new ProjectPurgeProgress(1, 3), Arg.Any<CancellationToken>());
+        await _purge.DidNotReceive().MarkPurgeIncompleteAsync(ProjectId, new ProjectPurgeProgress(2, 3), Arg.Any<CancellationToken>());
 
         await _purge.DidNotReceive().PurgeProjectRowsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
         await _audit.DidNotReceive().WriteStructureChangeAsync(Arg.Any<StructureChangeRecord>(), Arg.Any<CancellationToken>());
@@ -192,6 +204,11 @@ public sealed class PurgeProjectTests
             Arg.Is<SecurityEventRecord>(e => e.EventType == PurgeProjectHandler.PortionEventType), Arg.Any<CancellationToken>());
 
         await Handler().HandleAsync(ProjectId, Request(), CancellationToken.None);
+
+        // ✎ AC-5: повтор не скидає total (3, а не 2 документи, що лишились) і веде лічильник далі: 2 з 3, потім 3 з 3.
+        await _purge.Received(2).MarkPurgeIncompleteAsync(ProjectId, new ProjectPurgeProgress(1, 3), Arg.Any<CancellationToken>());
+        await _purge.Received(1).MarkPurgeIncompleteAsync(ProjectId, new ProjectPurgeProgress(2, 3), Arg.Any<CancellationToken>());
+        await _purge.Received(1).MarkPurgeIncompleteAsync(ProjectId, new ProjectPurgeProgress(3, 3), Arg.Any<CancellationToken>());
 
         // Документ 101 видалено першим запуском і другим не чіпано; 102 (збій) і 103 — продовження.
         await _purge.Received(1).PurgeDocumentsAsync(

@@ -24,6 +24,10 @@ namespace Ecr.Application.Projects;
 /// <param name="Blocker">
 /// Чому видалити не можна: <c>null</c> — можна; інакше ключ каталогу причини (той самий, що у відмові 409).
 /// </param>
+/// <param name="Incomplete">
+/// ✎ b29 AC-5: попереднє видалення проєкту порціями обірвалось — видалено N з M документів; повторне видалення продовжить.
+/// <c>null</c> — видалення не починалось (або завершене).
+/// </param>
 public sealed record ProjectPurgePreviewDto(
     int ProjectId,
     string Code,
@@ -36,7 +40,8 @@ public sealed record ProjectPurgePreviewDto(
     IReadOnlyList<ProjectPurgeDependant> EventMaps,
     IReadOnlyList<int> ApprovedMonths,
     IReadOnlyList<string> Warnings,
-    string? Blocker);
+    string? Blocker,
+    ProjectPurgeProgress? Incomplete = null);
 
 /// <summary>Тіло запиту видалення проєкту з даними.</summary>
 /// <param name="Code">Код проєкту, набраний людиною (має збігтися точно).</param>
@@ -105,6 +110,12 @@ public sealed class PurgeProjectHandler(
     /// <summary>✎ R3 C2-e: ключ відмови «проєкт змінився під час видалення» (новий документ тощо) — 409, не 500.</summary>
     public const string ConcurrentChangeKey = "err.ECR-PRD-0409.purgeConcurrentChange";
 
+    /// <summary>
+    /// ✎ b29 AC-5 (P-1202-PURGE-PORTIONS): ключ відмови «видалення не завершено: видалено {deleted} з {total} документів» —
+    /// порція чи завершальна транзакція зламалась; уже видалене лишилось видаленим, повторне видалення продовжить.
+    /// </summary>
+    public const string IncompleteKey = "err.ECR-PRD-0409.purgeIncomplete";
+
     /// <summary>Попередній перегляд.</summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="ct">Скасування.</param>
@@ -140,7 +151,8 @@ public sealed class PurgeProjectHandler(
             eventMaps,
             facts.ApprovedMonths,
             facts.Warnings,
-            blocker);
+            blocker,
+            facts.Incomplete);
     }
 
     /// <summary>Видаляє проєкт з усіма даними.</summary>
@@ -178,6 +190,7 @@ public sealed class PurgeProjectHandler(
 
         // ✎ b29 (project-delete-large): проєкт, що не вміщається в одну порцію, видаляється ПОРЦІЯМИ — див. PurgePortionedAsync.
         ProjectPurgeFacts? portioned = null;
+        ProjectPurgeProgress? start = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             var facts = await purge.ReadFactsAsync(projectId, lockForDelete: true, innerCt).ConfigureAwait(false)
@@ -203,6 +216,12 @@ public sealed class PurgeProjectHandler(
             if (Portions(facts.Documents).Count > 1)
             {
                 // Перевірки пройдено; ця транзакція нічого не видаляла — порції ідуть кожна у СВОЇЙ транзакції.
+                // ✎ AC-5: маркер «видалення не завершено» ставиться ДО першої порції (повтор після збою зберігає початкове total).
+                var remaining = facts.Documents.Count;
+                var total = facts.Incomplete is { } previous ? Math.Max(previous.Total, previous.Deleted + remaining) : remaining;
+                start = new ProjectPurgeProgress(total - remaining, total);
+                await purge.MarkPurgeIncompleteAsync(projectId, start, innerCt).ConfigureAwait(false);
+                await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
                 portioned = facts;
                 return;
             }
@@ -263,9 +282,9 @@ public sealed class PurgeProjectHandler(
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
-        if (portioned is not null)
+        if (portioned is not null && start is not null)
         {
-            await PurgePortionedAsync(projectId, reason, userId, portioned, ct).ConfigureAwait(false);
+            await PurgePortionedAsync(projectId, reason, userId, portioned, start, ct).ConfigureAwait(false);
         }
     }
 
@@ -330,9 +349,38 @@ public sealed class PurgeProjectHandler(
     /// тримається на порцію, а не на весь проєкт.
     /// </remarks>
     private async Task PurgePortionedAsync(
-        int projectId, string reason, int userId, ProjectPurgeFacts first, CancellationToken ct)
+        int projectId, string reason, int userId, ProjectPurgeFacts first, ProjectPurgeProgress start, CancellationToken ct)
+    {
+        var done = start.Deleted;
+        try
+        {
+            await PurgePortionsCoreAsync(projectId, reason, userId, first, start, n => done = n, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // ✎ b29 AC-5 (рішення людини 02.12: «якщо щось відбулося не так, користувач має про це знати і потім продовжити»):
+            // збій посередині — НЕ загальна 500, а 409 «видалення не завершено: видалено N з M документів». Маркер у проєкті
+            // (зафіксований разом з останньою вдалою порцією) лишає проєкт у переліку позначеним; повторне видалення продовжить.
+            throw new ConcurrencyConflictException(
+                "ECR-PRD-0409",
+                $"Видалення проєкту {first.Code} не завершено: видалено {done} з {start.Total} документів ({ex.GetType().Name}: {ex.Message}). Повторіть — видалення продовжиться.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = IncompleteKey,
+                    ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                    ["code"] = first.Code,
+                    ["deleted"] = done.ToString(CultureInfo.InvariantCulture),
+                    ["total"] = start.Total.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+    }
+
+    private async Task PurgePortionsCoreAsync(
+        int projectId, string reason, int userId, ProjectPurgeFacts first, ProjectPurgeProgress start,
+        Action<int> reportDeleted, CancellationToken ct)
     {
         var portions = Portions(first.Documents);
+        var deleted = start.Deleted;
         long cells = 0;
         var cancelledJobs = 0;
         var index = 0;
@@ -352,6 +400,10 @@ public sealed class PurgeProjectHandler(
                     .ConfigureAwait(false);
                 cells += result.Cells;
                 cancelledJobs += result.CancelledJobs;
+
+                // ✎ AC-5: лічильник — у ТІЙ САМІЙ транзакції, що й видалення порції: відкат порції відкочує й лічильник.
+                await purge.MarkPurgeIncompleteAsync(
+                    projectId, new ProjectPurgeProgress(deleted + portion.Count, start.Total), innerCt).ConfigureAwait(false);
 
                 await audit.WriteSecurityEventAsync(
                     new SecurityEventRecord(
@@ -376,6 +428,9 @@ public sealed class PurgeProjectHandler(
 
                 await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
             }, ct).ConfigureAwait(false);
+
+            deleted += portion.Count;
+            reportDeleted(deleted);
         }
 
         await uow.ExecuteInTransactionAsync(async innerCt =>

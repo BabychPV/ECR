@@ -33,6 +33,7 @@ public sealed class ProjectPurgeStore(
         public string Code { get; set; } = null!;
         public int Status { get; set; }
         public bool IsArchiving { get; set; }
+        public string? SettingsJson { get; set; }
     }
 
     /// <inheritdoc />
@@ -41,12 +42,12 @@ public sealed class ProjectPurgeStore(
         // ⚠ UPDLOCK у транзакції видалення: паралельна активація/архівація чи нова прив'язка чекають кінця видалення.
         var row = lockForDelete
             ? await db.Database.SqlQuery<ProjectRow>($"""
-                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving
+                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving, p.ExternalSettingsJson AS SettingsJson
                   FROM doc.Project AS p WITH (UPDLOCK, ROWLOCK)
                  WHERE p.Id = {projectId}
                 """).FirstOrDefaultAsync(ct).ConfigureAwait(false)
             : await db.Database.SqlQuery<ProjectRow>($"""
-                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving
+                SELECT p.Code AS Code, CAST(p.Status AS int) AS Status, p.IsArchiving AS IsArchiving, p.ExternalSettingsJson AS SettingsJson
                   FROM doc.Project AS p
                  WHERE p.Id = {projectId}
                 """).FirstOrDefaultAsync(ct).ConfigureAwait(false);
@@ -136,7 +137,8 @@ public sealed class ProjectPurgeStore(
             dependants,
             eventMaps,
             approvedMonths,
-            warnings);
+            warnings,
+            ProjectPurgeProgress.Parse(row.SettingsJson));
     }
 
     /// <inheritdoc />
@@ -162,6 +164,24 @@ public sealed class ProjectPurgeStore(
             await PurgeProjectRowsCoreAsync(projectId, ct).ConfigureAwait(false);
             return 0;
         }).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task MarkPurgeIncompleteAsync(int projectId, ProjectPurgeProgress progress, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
+
+        // ⛔ Маркер — у наявній колонці (без DDL), як `migratingTo`: інші властивості JSON (кількість періодів) не чіпаються.
+        var marker = JsonSerializer.Serialize(new { deleted = progress.Deleted, total = progress.Total });
+        var whole = JsonSerializer.Serialize(new Dictionary<string, object> { [ProjectPurgeProgress.MarkerProperty] = new { deleted = progress.Deleted, total = progress.Total } });
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE doc.Project
+               SET ExternalSettingsJson = CASE
+                       WHEN ExternalSettingsJson IS NULL OR ISJSON(ExternalSettingsJson) <> 1
+                           THEN {whole}
+                       ELSE JSON_MODIFY(ExternalSettingsJson, '$.purgePending', JSON_QUERY({marker})) END
+             WHERE Id = {projectId}
+            """, ct).ConfigureAwait(false);
+    }
 
     private static async Task<T> GuardConcurrentChangeAsync<T>(int projectId, Func<Task<T>> action)
     {

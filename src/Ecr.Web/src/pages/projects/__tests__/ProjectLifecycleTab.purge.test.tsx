@@ -27,10 +27,17 @@ interface Preview {
   readonly dependants: { documentId: number; businessKey: string; projectCode: string; reason: string }[];
   readonly eventMaps?: { documentId: number; businessKey: string; projectCode: string; reason: string }[];
   readonly warnings?: string[];
+  /** ✎ b29 AC-5: видалення проєкту порціями обірвалось — видалено N з M. */
+  readonly incomplete?: { deleted: number; total: number } | null;
+  /** ✎ b29 AC-5: POST /purge відмовляє 409 (збій посередині). */
+  readonly purgeFails?: boolean;
 }
 
-function respond(permissions: string[], preview: Preview = { blocker: null, dependants: [] }): { posts: { url: string; body: string }[] } {
-  const state = { posts: [] as { url: string; body: string }[] };
+function respond(
+  permissions: string[],
+  preview: Preview = { blocker: null, dependants: [] },
+): { posts: { url: string; body: string }[]; listReads: () => number } {
+  const state = { posts: [] as { url: string; body: string }[], listCalls: 0, listReads: () => state.listCalls };
 
   vi.stubGlobal(
     'fetch',
@@ -41,6 +48,15 @@ function respond(permissions: string[], preview: Preview = { blocker: null, depe
 
       if (init?.method === 'POST') {
         state.posts.push({ url, body: String(init.body) });
+        if (preview.purgeFails === true) {
+          return json(
+            {
+              code: 'ECR-PRD-0409', title: 'purgeIncomplete', status: 409,
+              details: { messageKey: 'err.ECR-PRD-0409.purgeIncomplete', deleted: '1', total: '3' },
+            },
+            409,
+          );
+        }
         return new Response(null, { status: 204 });
       }
       if (url.includes('/api/v1/me')) {
@@ -76,6 +92,7 @@ function respond(permissions: string[], preview: Preview = { blocker: null, depe
           approvedMonths: [202602],
           warnings: preview.warnings ?? [],
           blocker: preview.blocker,
+          incomplete: preview.incomplete ?? null,
         });
       }
       if (url.includes('/documents/summary')) {
@@ -89,8 +106,15 @@ function respond(permissions: string[], preview: Preview = { blocker: null, depe
         });
       }
       if (url.includes('/api/v1/projects')) {
+        state.listCalls += 1;
+
         return json({
-          items: [{ id: 7, code: 'HSE401_2026', status: 'Active', periodKind: 'Monthly', periodCount: 12, currentPeriodId: null, timeZoneId: 'Asia/Aqtau' }],
+          items: [
+            {
+              id: 7, code: 'HSE401_2026', status: 'Active', periodKind: 'Monthly', periodCount: 12, currentPeriodId: null,
+              timeZoneId: 'Asia/Aqtau', purgeIncomplete: preview.incomplete ?? null,
+            },
+          ],
           nextCursor: null,
           totalCount: 1,
         });
@@ -272,6 +296,53 @@ describe('ProjectLifecycleTab: Delete project with all data (✎ 25.11)', () => 
       await waitFor(() =>
         expect(within(dialog).getByRole('button', { name: '⟦projects.purge.confirm⟧' }).hasAttribute('disabled')).toBe(false),
       );
+    },
+    Slow,
+  );
+
+  it(
+    '✎ b29 AC-5: видалення обірвалось — вкладка і діалог кажуть «видалено N з M», кнопка — «Продовжити видалення», POST той самий',
+    async () => {
+      const state = respond(Admin, { blocker: null, dependants: [], incomplete: { deleted: 2, total: 5 } });
+      show();
+
+      // Банер на вкладці й підпис дії.
+      await waitFor(() => expect(document.querySelector('[data-purge-incomplete-banner]')?.textContent).toContain('deleted=2'));
+      expect(document.querySelector('[data-purge-incomplete-banner]')?.textContent).toContain('total=5');
+      await userEvent.click(await screen.findByRole('button', { name: '⟦projects.lifecycle.purge.continue⟧' }));
+      const dialog = await screen.findByRole('dialog');
+
+      await waitFor(() => expect(dialog.querySelector('[data-purge-incomplete]')).not.toBeNull());
+      expect(dialog.querySelector('[data-purge-incomplete]')?.textContent).toContain('deleted=2');
+      expect(screen.queryByRole('button', { name: '⟦projects.purge.confirm⟧' })).toBeNull();
+      const resume = within(dialog).getByRole('button', { name: '⟦projects.purge.continue⟧' });
+
+      await userEvent.type(within(dialog).getByRole('textbox', { name: /projects\.purge\.reason/ }), 'продовжити');
+      await userEvent.type(within(dialog).getByRole('textbox', { name: /projects\.purge\.typeCode/ }), 'HSE401_2026');
+      await waitFor(() => expect(resume.hasAttribute('disabled')).toBe(false));
+      await userEvent.click(resume);
+
+      await waitFor(() => expect(state.posts.map((p) => p.url)).toEqual(['/api/v1/projects/7/purge']));
+    },
+    Slow,
+  );
+
+  it(
+    '✎ b29 AC-5: збій POST (409 purgeIncomplete) — перелік проєктів перечитується (проєкт позначається), діалог лишається відкритим',
+    async () => {
+      const state = respond(Admin, { blocker: null, dependants: [], purgeFails: true });
+      show();
+      const dialog = await openDialog();
+      await userEvent.type(within(dialog).getByRole('textbox', { name: /projects\.purge\.reason/ }), 'тест');
+      await userEvent.type(within(dialog).getByRole('textbox', { name: /projects\.purge\.typeCode/ }), 'HSE401_2026');
+      const confirm = within(dialog).getByRole('button', { name: '⟦projects.purge.confirm⟧' });
+      await waitFor(() => expect(confirm.hasAttribute('disabled')).toBe(false));
+
+      const before = state.listReads();
+      await userEvent.click(confirm);
+
+      await waitFor(() => expect(state.listReads()).toBeGreaterThan(before));
+      expect(screen.queryByRole('dialog')).not.toBeNull();
     },
     Slow,
   );

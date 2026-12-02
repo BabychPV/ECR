@@ -73,6 +73,7 @@ export function PurgeProjectModal({
   }, [purge.error]);
 
   const data = preview.data;
+  const incomplete = data?.incomplete ?? null;
   const blocked = data === undefined || data.blocker !== null;
   const ready = !blocked && typed === code && reason.trim().length > 0;
 
@@ -100,6 +101,13 @@ export function PurgeProjectModal({
                 })}
               </Alert>
             ) : null}
+
+            {/* ✎ b29 AC-5: попереднє видалення обірвалось — скільки вже видалено; повтор продовжить. */}
+            {incomplete !== null && (
+              <Alert color="statusError" data-purge-incomplete="">
+                {t('projects.purge.incomplete', { deleted: incomplete.deleted, total: incomplete.total })}
+              </Alert>
+            )}
 
             {/* ✎ R3 C2-b: мапи подій на ВЛАСНИХ документах — своя причина й вихід (Sources), не «читають інші проєкти». */}
             {data.eventMaps.length > 0 && (
@@ -225,7 +233,7 @@ export function PurgeProjectModal({
           loading={purgingBusy}
           onClick={() => purge.mutate({ code: typed, reason: reason.trim() })}
         >
-          {t('projects.purge.confirm')}
+          {incomplete === null ? t('projects.purge.confirm') : t('projects.purge.continue')}
         </Button>
       </Group>
     </Modal>
