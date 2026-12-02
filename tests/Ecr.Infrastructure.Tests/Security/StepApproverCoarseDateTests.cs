@@ -116,27 +116,33 @@ public sealed class StepApproverCoarseDateTests(SqlServerFixture sql, ITestOutpu
             long rows = 0;
             long bytes = 0;
             StepApproverFacts? facts = null;
+            long projects = 0;
             for (var run = 0; run < 5; run++)
             {
+                projects = await seed.Projects.AsNoTracking().LongCountAsync();
                 connection.ResetStatistics();
                 var clock = Stopwatch.StartNew();
                 facts = await store.LoadAsync(doc.DocumentId, doc.PeriodKey.Value, 100, CancellationToken.None);
                 times.Add(clock.Elapsed.TotalMilliseconds);
                 var stats = connection.RetrieveStatistics();
                 rows = Convert.ToInt64(stats["SelectRows"], CultureInfo.InvariantCulture);
+                projects = Math.Max(projects, await seed.Projects.AsNoTracking().LongCountAsync());
                 bytes = Convert.ToInt64(stats["BytesReceived"], CultureInfo.InvariantCulture);
             }
 
             times.Sort();
             output.WriteLine(string.Create(
-                CultureInfo.InvariantCulture, $"AC-2 замір: SelectRows={rows}, BytesReceived={bytes}, медіана={times[2]:F1} мс"));
+                CultureInfo.InvariantCulture, $"AC-2 замір: SelectRows={rows} (проєктів у спільній базі: {projects}), BytesReceived={bytes}, медіана={times[2]:F1} мс"));
 
             Assert.NotNull(facts);
             Assert.False(facts.Capped);
             Assert.Equal(live.Select(u => u.Id).Order(), facts.Candidates.Select(c => c.UserId).Order());
 
-            // Носії зі строком, що сплив, з бази не йдуть: рядків — одиниці, а не тисяча.
-            Assert.True(rows < 50, string.Create(CultureInfo.InvariantCulture, $"SelectRows={rows}, BytesReceived={bytes}"));
+            // ⚠ b29: `RoleValidityZones.LoadAsync` читає ВСІ проєкти бази (пояси) — у спільній тестовій базі CI їх ~160,
+            // локально 3–6. Це не носії ролі, тож їх віднімаємо: рядки, що лишились, — документ, маршрут, гранти, носії.
+            // Без фільтра дат сюди додалась би 1 000 прострочених носіїв (≈ +1 000) → червоний.
+            var own = rows - projects;
+            Assert.True(own < 50, string.Create(CultureInfo.InvariantCulture, $"SelectRows={rows}, проєктів={projects}, власних={own}, BytesReceived={bytes}"));
         }
         finally
         {
@@ -148,6 +154,70 @@ public sealed class StepApproverCoarseDateTests(SqlServerFixture sql, ITestOutpu
                 await cleanup.Users.Where(u => ids.Contains(u.Id)).ExecuteDeleteAsync();
                 await cleanup.Database.ExecuteSqlRawAsync("CHECKPOINT");
             }
+        }
+    }
+
+    // ✎ b29 (картка, LOW): краї поясів грубого фільтра. «Зараз» = 20.01.2026 10:00 UTC → у UTC−11 доба 19.01, у UTC+14 — 21.01
+    // (`CK_Project_TzIana` забороняє «+» в імені, тож `Etc/GMT+12` (UTC−12) недоступний; фільтр «дата UTC ± 1» мусить
+    // лишити обидва краї, а точне правило — відсікти зайве). Без області призначення діє пояс майданчика, не проєкту,
+    // тож призначення звужене до проєкту документа.
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-split-lock-order-AC2")]
+    [InlineData("Pacific/Pago_Pago", null, "2026-01-19", true)]   // UTC−11: строк до 19.01 включно — ще діє
+    [InlineData("Pacific/Pago_Pago", null, "2026-01-18", false)]  // 18.01 — уже ні в одному поясі
+    [InlineData("Pacific/Pago_Pago", "2026-01-19", null, true)]   // початок 19.01 — діє
+    [InlineData("Pacific/Pago_Pago", "2026-01-20", null, false)]  // початок 20.01 — для UTC−11 ще завтра
+    [InlineData("Pacific/Kiritimati", "2026-01-21", null, true)]  // UTC+14: початок 21.01 — діє
+    [InlineData("Pacific/Kiritimati", "2026-01-22", null, false)] // 22.01 — ще ніде не настало
+    [InlineData("Pacific/Kiritimati", null, "2026-01-21", true)]  // строк до 21.01 — діє
+    [InlineData("Pacific/Kiritimati", null, "2026-01-20", false)] // 20.01 для UTC+14 уже минуло
+    public async Task Краї_поясів_грубого_фільтра_дат_не_гублять_чинних_і_не_пропускають_прострочених(
+        string zone, string? from, string? to, bool expected)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(columnCount: 2, rowCount: 1, ct: CancellationToken.None);
+        await builder.OpenPeriodAsync(doc);
+        var tag = Guid.NewGuid().ToString("N")[..6];
+
+        await using var seed = builder.CreateContext();
+        await seed.Projects.Where(p => p.Id == doc.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.TimeZoneId, zone));
+        var role = new Role(EcrCode.Create($"SCE_{Guid.NewGuid():N}"[..20]), Text("Coarse edge"));
+        seed.Roles.Add(role);
+        var submitter = NewUser($"Submitter {tag}");
+        var holder = NewUser($"Holder {tag}");
+        seed.Users.AddRange(submitter, holder);
+        await seed.SaveChangesAsync();
+        seed.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, GrantLevel.Approve));
+        var route = new ApprovalRoute(EcrCode.Create($"SCER_{Guid.NewGuid():N}"[..20]), Text("Coarse edge route"), doc.ProjectId);
+        route.AddStep(role.Id);
+        seed.ApprovalRoutes.Add(route);
+        await seed.SaveChangesAsync();
+        var state = new ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
+        state.Submit(submitter.Id, Now, route.Steps[0].Id);
+        seed.ApprovalStates.Add(state);
+        var assignment = new RoleAssignment(role.Id, holder.Id, null);
+        assignment.SetScope(RoleAssignmentScope.Create([doc.ProjectId]));
+        assignment.SetValidity(
+            from is null ? null : DateOnly.Parse(from, CultureInfo.InvariantCulture),
+            to is null ? null : DateOnly.Parse(to, CultureInfo.InvariantCulture));
+        seed.RoleAssignments.Add(assignment);
+        await seed.SaveChangesAsync();
+
+        try
+        {
+            await using var db = builder.CreateContext();
+            var facts = await new StepApproverStore(db, new TestClock(Now), new WorkflowStore(db))
+                .LoadAsync(doc.DocumentId, doc.PeriodKey.Value, 100, CancellationToken.None);
+
+            Assert.NotNull(facts);
+            Assert.Equal(expected, facts.Candidates.Any(c => c.UserId == holder.Id));
+        }
+        finally
+        {
+            await using var cleanup = builder.CreateContext();
+            await cleanup.RoleAssignments.Where(a => a.UserId == holder.Id).ExecuteDeleteAsync();
+            await cleanup.Users.Where(u => u.Id == holder.Id || u.Id == submitter.Id).ExecuteDeleteAsync();
         }
     }
 }
