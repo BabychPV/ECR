@@ -9,6 +9,7 @@ import {
   type CalculationIssues,
 } from '@/features/calculationIssues/api';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
+import { useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
 import { calcStatusKey, getCalcStatus } from '../calcStatus/useDocumentCalcStatus';
 import type { DocumentCalcStatus } from '../calcStatus/calcStatusModel';
 import { useNeedsInputTables } from '@/features/grid/needsInputState';
@@ -65,6 +66,7 @@ export function useDocumentIssues({
     [savedSinceRun],
   );
   const calcState = calcFreshnessOf(calcStatus, savedSinceRun.cells.length);
+  const lockedMonths = useLockedMonths(documentId, periodKey, yearLayout, tables);
 
   const copyIds = useMemo(
     () =>
@@ -111,11 +113,12 @@ export function useDocumentIssues({
         edited,
         names: namesFrom(queryClient, periodKey, rowLabelsOf(attention), tables),
         calcSaved,
+        lockedMonths,
       }),
       calcState,
     }),
     // `needsInput` змінюється й тоді, коли сітка прочитала зріз, — назви рядків із кешу зрізів тоді вже є.
-    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState],
+    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths],
   );
 }
 

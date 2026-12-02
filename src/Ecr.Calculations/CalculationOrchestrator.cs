@@ -401,7 +401,8 @@ public sealed class CalculationOrchestrator(
         IReadOnlyList<string>? AllRowKeys,
         IReadOnlyCollection<string>? ExcludedKeys = null,
         int? MethodologyId = null,
-        IReadOnlyCollection<string>? ExcludedEmptyKeys = null);
+        IReadOnlyCollection<string>? ExcludedEmptyKeys = null,
+        IReadOnlyCollection<string>? ExcludedByKeyKeys = null);
 
     /// <summary>
     /// ✎ R3 F2 (AC-8/AC-9): per row × methodology outcome of every binding that saw the rows of its table: matched →
@@ -456,9 +457,10 @@ public sealed class CalculationOrchestrator(
             }
 
             // D-425: рядок, відсіяний фільтром активності, — «виключений», а не «непокритий»: діагностика
-            // «не підійшло правило» на нього не видається.
+            // «не підійшло правило» на нього не видається. ✎ integ-water-v3: те саме — для рядка, виключеного скриптом явно за
+            // `row.key` (службовий S3_9): виключено за задумом.
             var matched = table
-                .SelectMany(s => s.MatchedKeys.Concat(s.ExcludedKeys ?? []))
+                .SelectMany(s => s.MatchedKeys.Concat(s.ExcludedKeys ?? []).Concat(s.ExcludedByKeyKeys ?? []))
                 .ToHashSet(StringComparer.Ordinal);
 
             // AN-69: методологія - з найменшим Id серед прив'язок таблиці, що бачили рядки (ConcurrentBag не має порядку).
@@ -626,7 +628,7 @@ public sealed class CalculationOrchestrator(
         IReadOnlyList<string> rowKeys = [.. outcome.Matches.Select(m => m.RowKey)];
         rowMatches.Add(new RowMatchSummary(
             binding.TableInstanceId, rowKeys, outcome.AllRowKeys, outcome.Excluded, binding.Descriptor.MethodologyId,
-            outcome.ExcludedEmpty));
+            outcome.ExcludedEmpty, outcome.ExcludedByKey));
 
         // 4. Входи ПАКЕТНО: один запит на методологію × період, не N на рядок.
         //    AN-13 D4: зріз і ключі рядків — ті, що вже прочитало зіставлення правил, а не друге читання.

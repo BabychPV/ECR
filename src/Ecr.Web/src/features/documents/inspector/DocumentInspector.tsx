@@ -40,7 +40,8 @@ import { NoticeList, useNoticeCount } from '../notices/NoticeLine';
 import { useStatusRequests, type InspectorRequest } from '../notices/useOpenStatus';
 import type { MonthUnmatchedRows } from '../useUnmatchedRows';
 import { issuesOutsideRules, type IssuesOutsideRules } from '../validationToast';
-import { issueTotals, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
+import { auditValueText } from '@/features/audit/auditValue';
+import { issueOnSheet, issueTotals, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
 import { IssuesPanel, PermitSplitRule, triggerLabel } from '../issues/IssuesPanel';
 import { useDocumentIssues } from '../issues/useDocumentIssues';
 import { useSilentRevalidation } from '../issues/useSilentRevalidation';
@@ -386,7 +387,7 @@ export function DocumentInspector({
 
   // ✎ LAND-YEAR L7b: документ «рік» — «Year 2026» замість місяця-якоря («January 2026» читалося як «показано січень»).
   const periodLabel = yearLayout ? yearLabel(periodKey) : formatPeriodKey(periodKey) || String(periodKey);
-  const single = issues.items.every((item) => item.sheetKey === null || item.sheetKey === activeSheetKey);
+  const single = issues.items.every((item) => issueOnSheet(item, activeSheetKey));
 
   const cell = useInspectedCell();
   const cellTable =
@@ -837,9 +838,19 @@ function CellHistory({
               </Text>
             </Group>
             <div className="ecr-insp-diff">
-              {change.oldValue === null ? <Text span c="dimmed">—</Text> : <s>{change.oldValue}</s>}
+              {/* ✎ integ-issues-source-this-sheet AC-4: довідникова колонка — назва запису (як у комірці й журналі аркуша), сирий
+                  id — лише в підказці (технічні деталі). */}
+              {change.oldValue === null ? (
+                <Text span c="dimmed">—</Text>
+              ) : (
+                <s title={change.oldValue}>
+                  {auditValueText(change.oldValue, change.columnDataType, change.columnScale, change.oldValueLabelL10n)}
+                </s>
+              )}
               <Glyph size={14} d="M5 12h14M13 6l6 6-6 6" />
-              <span>{change.newValue ?? '—'}</span>
+              <span title={change.newValue ?? undefined}>
+                {change.newValue === null ? '—' : auditValueText(change.newValue, change.columnDataType, change.columnScale, change.newValueLabelL10n)}
+              </span>
             </div>
             <Group gap="xs">
               <Badge size="xs" variant="default" radius="sm" tt="none">

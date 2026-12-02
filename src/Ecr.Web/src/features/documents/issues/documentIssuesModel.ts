@@ -13,6 +13,7 @@ import { groupBySheet } from '../sheetCopies/sheetGroups';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
+import { isLockedMissingInput } from '@/features/calculationIssues/lockedMonths';
 import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
 
@@ -70,6 +71,11 @@ export interface IssueItem {
   /** Ключ вкладки аркуша; `null` — документ цілком (шапка, джерело HSE400). */
   readonly sheetKey: string | null;
   readonly sheetName: string;
+  /**
+   * ✎ integ-issues-source-this-sheet: для пункту рівня документа (`sheetKey === null`, джерело HSE400) — аркуші його відомих
+   * зачеплених рядків; порожньо/немає — аркуші невідомі, пункт показується на кожному.
+   */
+  readonly sheetKeys?: readonly string[];
   readonly kind: IssueKind;
   readonly severity: IssueSeverity;
   /** ЩО не так — простими словами. */
@@ -169,6 +175,12 @@ export interface IssueSources {
    * «Missing input» такої комірки, якщо вона вже НЕ порожня в сітці, — не показується до кінця перерахунку. Не задано — нічого.
    */
   readonly calcSaved?: ReadonlySet<string>;
+  /**
+   * ✎ integ-required-inputs-submit-gap AC-3 (людина 02.12): місяці, заблоковані робочим процесом (подано / затверджено), —
+   * `lockedMonthKey(tableDefId, periodKey)`. «Missing input» такого місяця не показується й не рахується (збережені проблеми
+   * не видаляються); повернення місяця в чернетку повертає їх. Не задано — нічого.
+   */
+  readonly lockedMonths?: ReadonlySet<string>;
 }
 
 /** Правила перевірки, які замінює живий перелік обов'язкових комірок змонтованої таблиці. */
@@ -487,6 +499,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   const liveEmpty = new Set<string>();
   for (const live of sources.needsInput) for (const cell of live.cells) liveEmpty.add(calcSavedCellKey(live.tableInstanceId, cell.rowKey, cell.columnCode));
   const calcSaved = sources.calcSaved ?? new Set<string>();
+  const lockedMonths = sources.lockedMonths ?? new Set<string>();
   const fresh = (issue: CalculationIssue): CalculationIssue | null => {
     if (calcSaved.size === 0 || issue.kind !== 'MissingInputs') return issue;
     const columns = issue.columns ?? [];
@@ -521,6 +534,11 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       const sheetRows: UnmatchedRows = {
         issues: own(rows.issues)
           .filter(isPersonFacingIssue)
+          .filter((issue) => {
+            if (issue.kind !== 'MissingInputs' || lockedMonths.size === 0) return true;
+            const table = byCode.get(tableKey(issue.tableCode, issue.sheetCopyId ?? null));
+            return !isLockedMissingInput(issue, table?.tableDefId, month.periodKey, lockedMonths);
+          })
           .flatMap((issue) => {
             const shown = fresh(issue);
             return shown === null ? [] : [shown];
@@ -592,6 +610,17 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       id: `calc:${id}`,
       sheetKey: sheet?.key ?? null,
       sheetName: sheet?.name ?? '',
+      sheetKeys:
+        sheet === null
+          ? [
+              ...new Set(
+                [...acc.cells.values()].flatMap(({ cell }) => {
+                  const owner = byInstance.get(cell.tableInstanceId);
+                  return owner === undefined ? [] : [sheetOfTable(owner).key];
+                }),
+              ),
+            ]
+          : [sheet.key],
       kind: sheet === null ? 'source' : 'calc',
       severity,
       problem: text.problem,
@@ -817,6 +846,14 @@ export interface IssueTotals {
   readonly documentErrors: number;
 }
 
+/** Чи показувати пункт у «This sheet»: пункт аркуша — на своєму; джерела — лише на аркушах зачеплених рядків (невідомі — на всіх). */
+export function issueOnSheet(item: Pick<IssueItem, 'sheetKey' | 'sheetKeys'>, activeSheet: string | null): boolean {
+  if (item.sheetKey !== null) return item.sheetKey === activeSheet;
+  const keys = item.sheetKeys ?? [];
+
+  return keys.length === 0 || (activeSheet !== null && keys.includes(activeSheet));
+}
+
 export function issueTotals(issues: DocumentIssues, activeSheet: string | null): IssueTotals {
   let sheet = 0;
   let document = 0;
@@ -825,7 +862,7 @@ export function issueTotals(issues: DocumentIssues, activeSheet: string | null):
   for (const item of issues.items) {
     document += item.count;
     if (item.severity === 'error') documentErrors += item.count;
-    if (item.sheetKey === null || item.sheetKey === activeSheet) {
+    if (issueOnSheet(item, activeSheet)) {
       sheet += item.count;
       if (item.severity === 'error') sheetErrors += item.count;
     }

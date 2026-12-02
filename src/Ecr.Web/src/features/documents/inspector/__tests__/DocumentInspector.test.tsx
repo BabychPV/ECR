@@ -340,6 +340,37 @@ describe('інспектор документа (UI-25)', () => {
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/audit/cells'))).toBe(false);
   });
 
+  it('«This cell» довідникової колонки показує назви записів, а сирі id лишає лише в підказці (integ-issues-source-this-sheet AC-4)', async () => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      if (!String(input).includes('/api/v1/audit/cells')) return fetchMock(input);
+
+      return jsonResponse({
+        items: [
+          {
+            changedAt: '2026-09-17T08:12:00Z', changedByUserId: 5, changedByDisplayName: 'M. Petrenko', columnDefId: 33, documentId: 1,
+            isLateEdit: false, isOutOfWindow: false, periodKey: 202609, rowKey: 'R4', origin: 'UserEdit', columnDataType: 'Lookup',
+            oldValue: '36', newValue: '37',
+            oldValueLabelL10n: { values: { en: 'Gasoline' } }, newValueLabelL10n: { values: { en: 'Diesel' } },
+          },
+        ],
+        nextCursor: null,
+      });
+    });
+    render(<Harness entry="/documents/1?panel=history" />);
+    await screen.findAllByRole('listitem');
+    act(() => publishInspectedCell(Cell));
+    const cellRadio = screen.getByRole('radio', { name: '⟦inspector.history.modeCell⟧' }) as HTMLInputElement;
+    await waitFor(() => expect(cellRadio.disabled).toBe(false));
+    fireEvent.click(cellRadio);
+
+    await screen.findByText('M. Petrenko');
+    const diff = document.querySelector('[data-inspector-history] .ecr-insp-diff');
+    expect(diff?.textContent).toContain('Gasoline');
+    expect(diff?.textContent).toContain('Diesel');
+    expect(diff?.textContent).not.toMatch(/\b3[67]\b/);
+    expect(diff?.querySelector('s')?.getAttribute('title')).toBe('36');
+  });
+
   it('вибір комірки НЕ підміняє журнал: «This cell» вмикається, перемикання показує історію комірки, зняття вибору повертає журнал', async () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<Harness entry="/documents/1?panel=history" />);

@@ -74,7 +74,7 @@ public sealed class JobAttemptCorrelationTests
 
         if (jobCorrelation is not null)
         {
-            jobData.Put(QuartzJobScheduler.CorrelationKey, jobCorrelation);
+            jobData[QuartzJobScheduler.CorrelationKey] = jobCorrelation;
         }
 
         if (detail is null)
@@ -87,7 +87,7 @@ public sealed class JobAttemptCorrelationTests
         var triggerData = new JobDataMap();
         if (retries > 0)
         {
-            triggerData.Put(QuartzJobScheduler.RetryAttemptKey, retries.ToString(CultureInfo.InvariantCulture));
+            triggerData[QuartzJobScheduler.RetryAttemptKey] = retries.ToString(CultureInfo.InvariantCulture);
         }
 
         var trigger = Substitute.For<ITrigger>();

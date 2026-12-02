@@ -155,7 +155,7 @@ public sealed class JobStartLatencyTests
 
         if (withStamp)
         {
-            jobData.Put(QuartzJobScheduler.EnqueuedAtKey, EnqueuedAt.Ticks);
+            jobData[QuartzJobScheduler.EnqueuedAtKey] = EnqueuedAt.Ticks;
         }
 
         var jobDetail = Substitute.For<IJobDetail>();

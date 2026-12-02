@@ -76,6 +76,12 @@ export interface NeedsInputSources {
   readonly server?: readonly { readonly rowKey: string; readonly columnCode: string; readonly level: string; readonly methodologies: readonly string[] }[];
   /** Чи людина може писати в комірку (права, стан аркуша, формула). */
   readonly editable: (rowKey: string, columnCode: string) => boolean;
+  /**
+   * ✎ integ-required-inputs-submit-gap AC-2 (людина 02.12: «якщо в мене не працювало обладнення в цьому місяці — тоді я
+   * подав і попереджень не має бути, але якщо я повертаюся у чернетку — так, вони мають повернутися»): колонки МІСЯЦІВ,
+   * заблокованих робочим процесом (подано / затверджено). Їхні порожні входи не позначаються й не рахуються. Не задано — нічого.
+   */
+  readonly lockedColumns?: ReadonlySet<string>;
 }
 
 export function isFilledValue(value: unknown): boolean {
@@ -111,6 +117,7 @@ export function needsInputCells(sources: NeedsInputSources): NeedsInputCell[] {
     const y = rowIndex.get(cell.rowKey);
     const x = columnIndex.get(cell.columnCode);
     if (y === undefined || x === undefined) return;
+    if (sources.lockedColumns?.has(cell.columnCode) === true) return;
     const row = shownByKey.get(cell.rowKey);
     if (row === undefined || isFilledValue(row[cell.columnCode])) return;
     if (!sources.editable(cell.rowKey, cell.columnCode)) return;
