@@ -148,7 +148,16 @@ public abstract record ScriptStatement;
 public sealed record VarStatement(string Name, string? UnitCode, bool IsVisible, AstNode Expr, string SourceText, int Line) : ScriptStatement;
 
 /// <summary><c>output</c>.</summary>
-public sealed record OutputStatement(string Code, string UnitCode, string? SubstanceVar, AstNode Expr, string SourceText, int Line) : ScriptStatement;
+/// <remarks>
+/// ✎ b29 na-not-applicable (варіант 2, рішення людини 02.12): <c>Applies</c> — умова застосовності <c>when (…)</c>;
+/// <c>null</c> — завжди застосовний. <c>false</c> — вихід не застосовний до рядка: помилка або порожнеча виразу НЕ є
+/// проблемою (вихід порожній); число, якщо вираз його все ж дав, пишеться як і раніше (паритет значень). <c>true</c> —
+/// звичайний вихід: помилка виразу (зокрема <c>#N/A</c> відсутнього ключа мапи) лишається проблемою <c>StepError</c>.
+/// <c>AppliesText</c> — текст умови для трейсу.
+/// </remarks>
+public sealed record OutputStatement(
+    string Code, string UnitCode, string? SubstanceVar, AstNode Expr, string SourceText, int Line,
+    AstNode? Applies = null, string? AppliesText = null) : ScriptStatement;
 
 /// <summary><c>reject when</c>.</summary>
 public sealed record RejectStatement(AstNode Cond, string SourceText) : ScriptStatement;

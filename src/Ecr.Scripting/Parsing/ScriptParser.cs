@@ -758,10 +758,23 @@ public static partial class ScriptParser
 
             Expect(ScriptTokenKind.Colon, "':' and a unit");
             var unitTok = ExpectIdent("a unit code");
+
+            // ✎ b29 na-not-applicable: `when (умова)` — для яких рядків (категорій, пар категорія × речовина) вихід
+            // застосовний. Дужки обов'язкові: одиночне `=` усередині виразу читається як порівняння (з діагностикою),
+            // тож без них межа між умовою і `= вираз` була б неоднозначною.
+            Expr? applies = null;
+            if (IsKw("when"))
+            {
+                Advance();
+                Expect(ScriptTokenKind.LParen, "'(' after 'when'");
+                applies = ParseExpr();
+                Expect(ScriptTokenKind.RParen, "')'");
+            }
+
             Expect(ScriptTokenKind.Assign, "'='");
             var init = ParseExpr();
             Expect(ScriptTokenKind.Semicolon, "';'");
-            return new OutputSyntax(code.Text, code.Span, per, perSpan, new UnitRef(unitTok.Text, unitTok.Span), init, SpanFrom(first));
+            return new OutputSyntax(code.Text, code.Span, per, perSpan, new UnitRef(unitTok.Text, unitTok.Span), init, SpanFrom(first), applies);
         }
 
         private IfSyntax ParseIf()
