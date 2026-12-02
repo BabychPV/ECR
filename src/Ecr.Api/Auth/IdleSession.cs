@@ -101,6 +101,7 @@ public static partial class IdleSession
             http.Items[ExpiredItem] = minutes;
             context.RejectPrincipal();
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme).ConfigureAwait(false);
+            await EndSimulationAsync(http, principal).ConfigureAwait(false); // PT2-1
             await AuditIdleSignOutAsync(http, principal, minutes, by: "server").ConfigureAwait(false);
             return false;
         }
@@ -198,6 +199,41 @@ public static partial class IdleSession
         }
     }
 
+    /// <summary>
+    /// PT2-1: прострочена cookie несла сеанс симуляції — закрити його, інакше він відкритий в
+    /// <c>aud.SimulationSession</c> назавжди (те саме, що V-06 закрив для звичайного виходу).
+    /// </summary>
+    /// <param name="http">Запит.</param>
+    /// <param name="principal">Суб'єкт простроченої cookie.</param>
+    /// <remarks>Закривається лише СВІЙ сеанс (актор = власник cookie). Збій не повертає сеанс до життя — слід у лог.</remarks>
+    private static async Task EndSimulationAsync(HttpContext http, ClaimsPrincipal principal)
+    {
+        if (!long.TryParse(
+                principal.FindFirstValue(AuthenticationSetup.SimulationSessionClaim),
+                NumberStyles.None, CultureInfo.InvariantCulture, out var sessionId)
+            || !int.TryParse(
+                principal.FindFirstValue(AuthenticationSetup.UserIdClaim),
+                NumberStyles.None, CultureInfo.InvariantCulture, out var ownerId))
+        {
+            return;
+        }
+
+        try
+        {
+            var simulation = http.RequestServices.GetRequiredService<ISimulationService>();
+            if (await simulation.GetActorAsync(sessionId, CancellationToken.None).ConfigureAwait(false) is { } actor
+                && actor == ownerId)
+            {
+                await simulation.EndAsync(sessionId, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            LogSimulationNotEnded(
+                http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Ecr.Auth"), failure, sessionId, ownerId);
+        }
+    }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private static bool IsActivitySignal(HttpRequest request)
@@ -210,6 +246,11 @@ public static partial class IdleSession
         => long.TryParse(principal.FindFirst(type)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var s)
             ? DateTimeOffset.FromUnixTimeSeconds(s)
             : null;
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Вихід через бездіяльність: сеанс симуляції {SessionId} користувача {UserId} не закрито.")]
+    private static partial void LogSimulationNotEnded(ILogger logger, Exception exception, long sessionId, int userId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Журнал безпеки: не записано вихід користувача {UserId}.")]
     private static partial void LogAuditFailed(ILogger logger, Exception exception, int userId);
