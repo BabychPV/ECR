@@ -44,6 +44,55 @@ public sealed class CalculationReasonsReadCacheTests
         await rows.Received(1).GetRowIdsAsync(5, Feb, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// ⚡ b29 issues-year-perf: відповідь «за рік» читає рядки ВСІХ екземплярів документа в періоді одним пакетом (було: запит на
+    /// пару «екземпляр × період»; doc 96 — 271 → 12). Мутація: <c>PrefetchPeriodRows</c> не вмикати — поштучні запити, червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "b29-issues-year-perf")]
+    public async Task Рядки_періоду_для_відповіді_за_рік_читаються_пакетом_і_ті_самі_що_поштучно()
+    {
+        var rows = Substitute.For<IRowStore>();
+        IReadOnlyList<TableInstanceRef> instances =
+            [new TableInstanceRef(5, 96, 1, 9, 202601), new TableInstanceRef(6, 96, 2, 9, 202601), new TableInstanceRef(7, 96, 3, 9, 202601)];
+        rows.GetTableInstancesAsync(96, Jan, Arg.Any<CancellationToken>()).Returns(instances);
+        rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Jan, Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<long, IReadOnlyDictionary<string, long>>
+            {
+                [5] = new Dictionary<string, long> { ["A"] = 1 },
+                [6] = new Dictionary<string, long> { ["A"] = 2 },
+            });
+        var cache = new CalculationReasonsReadCache { PrefetchPeriodRows = true };
+
+        Assert.Equal(1, (await cache.RowIdsAsync(rows, 96, 5, Jan, CancellationToken.None))["A"]);
+        Assert.Equal(2, (await cache.RowIdsAsync(rows, 96, 6, Jan, CancellationToken.None))["A"]);
+        Assert.Empty(await cache.RowIdsAsync(rows, 96, 7, Jan, CancellationToken.None));   // екземпляр без рядків — порожньо, як поштучно
+
+        await rows.Received(1).GetTableInstancesAsync(96, Jan, Arg.Any<CancellationToken>());
+        await rows.Received(1).GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Jan, Arg.Any<CancellationToken>());
+        await rows.DidNotReceiveWithAnyArgs().GetRowIdsAsync(default, default, default);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "b29-issues-year-perf")]
+    public async Task Без_прапора_пакета_рядки_читаються_поштучно_як_доти_а_невідомий_пакету_екземпляр_окремо()
+    {
+        var rows = Substitute.For<IRowStore>();
+        rows.GetRowIdsAsync(5, Jan, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, long> { ["A"] = 1 });
+        rows.GetTableInstancesAsync(96, Jan, Arg.Any<CancellationToken>()).Returns(Array.Empty<TableInstanceRef>());
+        rows.GetRowIdsAsync(8, Jan, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, long> { ["B"] = 4 });
+
+        var single = new CalculationReasonsReadCache();
+        Assert.Equal(1, (await single.RowIdsAsync(rows, 96, 5, Jan, CancellationToken.None))["A"]);
+        await rows.DidNotReceiveWithAnyArgs().GetTableInstancesAsync(default, default, default);
+
+        var year = new CalculationReasonsReadCache { PrefetchPeriodRows = true };
+        Assert.Equal(4, (await year.RowIdsAsync(rows, 96, 8, Jan, CancellationToken.None))["B"]);
+        await rows.Received(1).GetRowIdsAsync(8, Jan, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "b27-issues-year-batch")]
