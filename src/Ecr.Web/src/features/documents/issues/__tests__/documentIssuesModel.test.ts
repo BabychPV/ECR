@@ -100,6 +100,9 @@ describe('buildDocumentIssues', () => {
     expect(item?.problem).toContain('inspector.issues.calc.hse400.problem');
     expect(item?.why).not.toBeNull();
     expect(item?.target).toEqual({ type: 'hse400', periodKey: Period });
+    // ✎ docvalue-missing-message (2): людський рядок причини, код помилки — другим (технічним) рядком.
+    expect(item?.details[0]).toContain('grid.calcError.cause.notAvailable');
+    expect(item?.details[1]).toContain('inspector.issues.errorCode (code=#N/A)');
     // Друга дія — показати комірки в сітці; розгортання — 56 місць.
     expect(item?.secondary).toMatchObject({ type: 'cell', tableInstanceId: B.tableInstanceId, rowKey: 'R1' });
     expect(item?.entries).toHaveLength(56);

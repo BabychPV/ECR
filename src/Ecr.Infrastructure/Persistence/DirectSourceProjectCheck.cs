@@ -35,6 +35,17 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 internal static partial class DirectSourceProjectCheck
 {
+    /// <summary>Скільки наборів текстів тримати; понад — кеш скидається цілком.</summary>
+    internal const int MaxQueriedTexts = 64;
+
+    private static readonly Ecr.Application.Common.BoundedCache<(string Scope, string Revision, string Versions), List<(int TemplateVersionId, string Text)>> QueriedTexts
+        = new(MaxQueriedTexts);
+
+    private static long _queriedTextLoads;
+
+    /// <summary>Скільки разів тексти методологій довелось читати з бази (для тестів).</summary>
+    internal static long QueriedTextLoads => Interlocked.Read(ref _queriedTextLoads);
+
     /// <summary>Шаблони-джерела, документа яких у проєкті документа за рік періоду немає; порожньо — перешкоди немає.</summary>
     /// <param name="db">Контекст.</param>
     /// <param name="documentId">Документ-споживач.</param>
@@ -62,8 +73,10 @@ internal static partial class DirectSourceProjectCheck
     /// <param name="periodKeys">Періоди.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="mentions">Кеш текстів версій; <c>null</c> — без кешу.</param>
+    /// <param name="revision">⚡ b32: ревізія графа залежностей — дозволяє кеш текстів методологій; <c>null</c> — без кешу.</param>
     internal static async Task<(Dictionary<int, (string ProjectCode, IReadOnlyList<string> Missing)> Found, List<OwnTemplate> Owners)> ReadAsync(
-        EcrDbContext db, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct, FormulaMentionCache? mentions = null)
+        EcrDbContext db, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct, FormulaMentionCache? mentions = null,
+        string? revision = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(periodKeys);
@@ -122,9 +135,28 @@ internal static partial class DirectSourceProjectCheck
                 select new { s.TemplateVersionId, Text = f.Expression });
         }
 
-        var queriedTexts = await texts.ToListAsync(ct).ConfigureAwait(false);        var versionTexts = formulaTexts
+        // ⚡ b32 issues-source-batch: тексти методологій з DOCVALUE (повний скан формул і скриптів, десятки мс) — з кешу за ревізією
+        // графа, коли викликач її назвав, чернеток немає і ми поза транзакцією; інакше читання, як доти.
+        var cacheable = revision is not null && drafts.Count == 0
+                        && db.Database.CurrentTransaction is null && System.Transactions.Transaction.Current is null;
+        var connection = db.Database.GetDbConnection();
+        var textsKey = (
+            $"{connection.DataSource}|{connection.Database}",
+            revision ?? string.Empty,
+            string.Join(',', versionIds.Order()));
+        if (!cacheable || !QueriedTexts.TryGetValue(textsKey, out var queriedTexts))
+        {
+            queriedTexts = [.. (await texts.ToListAsync(ct).ConfigureAwait(false)).Select(m => (m.TemplateVersionId, m.Text))];
+            if (cacheable)
+            {
+                Interlocked.Increment(ref _queriedTextLoads);
+                QueriedTexts.Set(textsKey, queriedTexts);
+            }
+        }
+
+        var versionTexts = formulaTexts
             .SelectMany(v => v.Value.Select(f => (TemplateVersionId: v.Key, Text: f.Expression)))
-            .Concat(queriedTexts.Select(m => (m.TemplateVersionId, m.Text)))
+            .Concat(queriedTexts)
             .ToList();
         if (versionTexts.Count == 0)
         {
@@ -248,3 +280,4 @@ internal static partial class DirectSourceProjectCheck
     [GeneratedRegex(@"DOCVALUE\s*\(\s*(?:'(?<code>[^']+)'|""(?<code>[^""]+)"")", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Literal();
 }
+
