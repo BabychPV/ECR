@@ -123,7 +123,7 @@ internal sealed class CalculationRejectionReasons(
         }
 
         var tableIds = rejected.Select(i => i.TableDefId).Distinct().ToList();
-        var instances = (await rowStore.GetTableInstancesAsync(documentId, period, ct).ConfigureAwait(false))
+        var instances = (await cache.TableInstancesOfPeriodAsync(rowStore, documentId, period, ct).ConfigureAwait(false))
             .Where(i => i.SheetCopyId == sheetCopyId && tableIds.Contains(i.TableDefId))
             .GroupBy(i => i.TableDefId)
             .ToDictionary(g => g.Key, g => g.First());
@@ -132,14 +132,14 @@ internal sealed class CalculationRejectionReasons(
             return result;
         }
 
-        var rowIds = await rowStore
-            .GetRowIdsBatchAsync([.. instances.Values.Select(i => i.TableInstanceId)], period, ct)
+        var rowIds = await cache
+            .RowIdsBatchAsync(rowStore, documentId, [.. instances.Values.Select(i => i.TableInstanceId)], period, ct)
             .ConfigureAwait(false);
 
         var methodologyIds = rejected.Select(i => i.MethodologyId).OfType<int>().Distinct().ToList();
         IReadOnlyList<MethodologyVersion> published = methodologyIds.Count == 0
             ? []
-            : await methodologies.GetPublishedVersionsOfAsync(methodologyIds, ct).ConfigureAwait(false);
+            : await cache.PublishedVersionsOfAsync(methodologies, methodologyIds, ct).ConfigureAwait(false);
         var versionOf = published
             .Where(v => v.EffectiveFrom is not null && v.EffectiveFrom <= bounds.PeriodEnd)
             .GroupBy(v => v.MethodologyId)
@@ -293,6 +293,11 @@ internal sealed class CalculationRejectionReasons(
                     v => $"{v.Value} · {Permits.Validity.PermitMonthCoverage.MonthName(month, v.Key)}",
                     StringComparer.OrdinalIgnoreCase))
                 : column.HeaderL10n;
+
+        if (cache.PrefetchPeriodRows)
+        {
+            await PrimeRulesAsync([.. resolved.Select(r => (r.VersionId, r.Instance.TemplateVersionId))], rulesOf, ct).ConfigureAwait(false);
+        }
 
         foreach (var (issue, versionId, instance, rowId) in resolved)
         {
@@ -454,6 +459,45 @@ internal sealed class CalculationRejectionReasons(
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// ⚡ b30 issues-speed: правила версій, яких відповідь «за рік» ще не компілювала, — ОДНИМ читанням правил усіх версій і ОДНИМ
+    /// перекладом колонок на версію шаблону (раніше: 3 звернення на кожну пару «версія методології × версія шаблону», на
+    /// doc 96 — 33 пари у першому місяці). Результат той самий, що й поштучно: <c>GetRulesOfVersionsAsync</c> віддає ті самі
+    /// активні правила в порядку Priority, Id; <see cref="PrefetchedColumnMapper"/> дає ту саму підмножину відповідників.
+    /// </summary>
+    private async Task PrimeRulesAsync(
+        IReadOnlyList<(int Version, int TemplateVersion)> pairs,
+        Dictionary<(int Version, int TemplateVersion), IReadOnlyList<CompiledMethodologyRule>> rulesOf,
+        CancellationToken ct)
+    {
+        var pending = pairs.Distinct().Where(p => !rulesOf.ContainsKey(p)).ToList();
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        var all = await methodologies.GetRulesOfVersionsAsync([.. pending.Select(p => p.Version).Distinct()], ct)
+            .ConfigureAwait(false);
+        var byVersion = all.GroupBy(r => r.MethodologyVersionId).ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var perTemplate in pending.GroupBy(p => p.TemplateVersion))
+        {
+            var columnIds = perTemplate
+                .Select(p => p.Version).Distinct()
+                .SelectMany(v => byVersion.GetValueOrDefault(v) ?? [])
+                .SelectMany(r => MethodologyRuleMatcher.ColumnIds(r.MatchJson));
+            var mapper = await PrefetchedColumnMapper.CreateAsync(columnMapper, perTemplate.Key, columnIds, ct).ConfigureAwait(false);
+            foreach (var pair in perTemplate)
+            {
+                IReadOnlyList<MethodologyRule> rules = byVersion.GetValueOrDefault(pair.Version) ?? [];
+                var localized = await MethodologyKeyLocalizer
+                    .LocalizeAsync(mapper, pair.TemplateVersion, rules, requiredInputs: null, ct)
+                    .ConfigureAwait(false);
+                rulesOf[pair] = MethodologyRuleMatcher.Compile(localized.Predicates);
+            }
+        }
     }
 
     private static readonly string[] MonthNames =
