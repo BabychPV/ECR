@@ -33,6 +33,23 @@ public interface IFormulaErrorStore
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct);
 
     /// <summary>
+    /// ⚡ b31 issues-sql: стан кількох періодів ОДНИМ запитом (відповідь «за рік»). Для кожного періоду — той самий перелік і
+    /// порядок, що й <see cref="ListAsync"/>; період без помилок — порожній перелік.
+    /// </summary>
+    /// <remarks>Реалізація за замовчуванням — по запиту на період (тестові двійники).</remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<FormulaErrorView>>> ListForPeriodsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, long? sheetCopyId, CancellationToken ct)
+    {
+        var result = new Dictionary<int, IReadOnlyList<FormulaErrorView>>();
+        foreach (var periodKey in periodKeys.Distinct())
+        {
+            result[periodKey] = await ListAsync(documentId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// ✎ B78: назви записів довідника для входів помилки, що є значеннями довідникових колонок («Diesel», а не «37») —
     /// ОДНИМ запитом. Пара не з довідникової колонки чи невідомий запис — відсутня у відповіді.
     /// </summary>

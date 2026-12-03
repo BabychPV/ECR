@@ -83,6 +83,43 @@ public sealed class FormulaErrorStoreTests(SqlServerFixture sql)
         Assert.False(string.IsNullOrEmpty(only.ColumnCode));
     }
 
+    /// <remarks>
+    /// ⚡ b31 issues-sql: читання кількох періодів — ОДНА команда, і для кожного періоду те саме, що дає <c>ListAsync</c> (порядок,
+    /// позиція рядка, коди); період без помилок — порожній перелік. Мутація: прибрати <c>keys.Contains(e.PeriodKey)</c> з
+    /// запиту (лишити перший ключ) — тест червоніє на періоді без рядків у першому ключі.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Читання_кількох_періодів_одна_команда_і_той_самий_перелік_що_по_періоду()
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202610);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var store = new FormulaErrorStore(db);
+            await store.ApplyAsync(
+                [Row(doc, 0, FormulaError.ErrorKind, "#DIV/0"), Row(doc, 1, FormulaError.ErrorKind, "#REF")], [], CancellationToken.None);
+            await db.SaveChangesAsync();
+        }
+
+        await using var reader = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var readStore = new FormulaErrorStore(reader);
+        var empty = doc.PeriodKey.Value + 1;
+        var single = await readStore.ListAsync(doc.DocumentId, doc.PeriodKey.Value, null, CancellationToken.None);
+
+        using var counter = new SqlClientCommandCounter(new CommandTally());
+        counter.Tally.Reset();
+        var many = await readStore.ListForPeriodsAsync(doc.DocumentId, [empty, doc.PeriodKey.Value], null, CancellationToken.None);
+
+        counter.AssertObserved();
+        Assert.Equal(1, counter.Tally.Snapshot().Total);
+        Assert.Empty(many[empty]);
+        Assert.Equal(2, single.Count);
+        Assert.Equal(
+            single.Select(v => (v.Row.TableRowId, v.Row.ColumnDefId, v.Row.ErrorCode, v.TableCode, v.ColumnCode, v.RowOrdinal)),
+            many[doc.PeriodKey.Value].Select(v => (v.Row.TableRowId, v.Row.ColumnDefId, v.Row.ErrorCode, v.TableCode, v.ColumnCode, v.RowOrdinal)));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

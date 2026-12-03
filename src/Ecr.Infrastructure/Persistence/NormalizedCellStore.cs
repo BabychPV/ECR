@@ -748,6 +748,73 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
 
     /// <inheritdoc />
     /// <remarks>
+    /// ⚡ b31 issues-sql: одна адреса-група — як <see cref="ReadCellsAsync"/>; кілька періодів — ОДИН запит із ключами партицій
+    /// у предикаті (<c>PeriodKey IN</c>) замість запиту на період. Зайве (декартів добуток періодів × рядків × колонок) відсіюється
+    /// за набором запитаних адрес, як і там; результат той самий.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsOfPeriodsAsync(
+        IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+
+        var periods = addresses.Select(a => a.PeriodKey.Value).Distinct().ToArray();
+        if (periods.Length <= 1)
+        {
+            return await ReadCellsAsync(addresses, ct).ConfigureAwait(false);
+        }
+
+        var rowIds = addresses.Select(a => a.TableRowId).Distinct().ToArray();
+        var columnIds = addresses.Select(a => a.ColumnDefId).Distinct().ToArray();
+        var cells = await db.CellValues
+            .AsNoTracking()
+            .Where(c => periods.Contains(c.PeriodKeyValue)
+                        && rowIds.Contains(c.TableRowId)
+                        && columnIds.Contains(c.ColumnDefId))
+            .Select(c => new
+            {
+                c.PeriodKeyValue,
+                c.TableRowId,
+                c.ColumnDefId,
+                c.ValueString,
+                c.ValueNumeric,
+                c.ValueDate,
+                c.ValueBool,
+                c.ValueRegistryEntryId,
+                c.ValueUnitId,
+                c.IsCalculated,
+                c.IsEmpty,
+            })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var wanted = addresses.ToHashSet();
+        var result = new Dictionary<CellAddress, CellValueData>();
+        foreach (var cell in cells)
+        {
+            var address = new CellAddress(new PeriodKey(cell.PeriodKeyValue), cell.TableRowId, cell.ColumnDefId);
+            if (!wanted.Contains(address))
+            {
+                continue;
+            }
+
+            result[address] = new CellValueData
+            {
+                ValueString = cell.ValueString,
+                ValueNumeric = cell.ValueNumeric,
+                ValueDate = cell.ValueDate,
+                ValueBool = cell.ValueBool,
+                ValueRegistryEntryId = cell.ValueRegistryEntryId,
+                ValueUnitId = cell.ValueUnitId,
+                IsCalculated = cell.IsCalculated,
+                IsEmpty = cell.IsEmpty,
+            };
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// ⚠ Q-243. Раніше цей метод ЗАВЖДИ відкривав і комітив ВЛАСНУ
     /// транзакцію — навіть коли викликач (<c>PatchCellsHandler.PersistChangesAsync</c>)
     /// уже тримав ширшу транзакцію через <c>IUnitOfWork.BeginTransactionAsync</c>.
