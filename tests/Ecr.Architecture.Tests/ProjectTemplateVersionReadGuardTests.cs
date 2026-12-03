@@ -118,6 +118,215 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         Assert.True(stale.Count == 0, "Читань побільшало-менше, ніж у переліку - зменш Max/прибери запис (храповик):\n  " + string.Join("\n  ", stale));
     }
 
+    // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    // ✎ B2 L5 (план B2 §4, D-589…D-594): версія шаблону ДОКУМЕНТА без періоду. Після переносу «з місяця X» період < X живе
+    // на старій версії, тож «чинна версія» для рішення про період — неправда. Чотири правила, кожне зі своїм переліком
+    // «файл → максимум → причина» (той самий храповик, що вище: новий файл, більше або менше входжень — червоно).
+    // ⚠ На відміну від правила вище, тут коментарі (//, /* */, SQL --) вирізаються до пошуку: рахується код і текст SQL.
+    // ⚠ Межа першого правила: голий стовпець у сирому SQL без псевдоніма (`SELECT CurrentTemplateVersionId FROM
+    // doc.ProjectTemplate`, писар переносу й «чи вживається версія» у TemplateVersionDiscardStore) вираз не бачить.
+    // Причина з позначкою «⚠ B2-leftover» — читання, яке за змістом мало б іти за періодом, але в гілці B2 не переведене
+    // (перелік — у docs/release-notes/b2-from-month.md, «Не перевірено»). Такий запис прибирається разом із виправленням.
+    // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Правило 1: <c>.CurrentTemplateVersionId</c> — чинна версія пари проєкт × шаблон.</summary>
+    private static readonly Dictionary<string, (int Max, string Reason)> CurrentPairVersionReads = new(StringComparer.Ordinal)
+    {
+        ["src/Ecr.Application/Documents/CreateDocumentHandler.cs"] = (2, "новий документ створюється на чинній версії пари"),
+        ["src/Ecr.Application/Documents/GetDocumentTemplateHandler.cs"] = (1, "шаблон для створення нового документа — чинна версія"),
+        ["src/Ecr.Application/Projects/CloneProjectHandler.cs"] = (2, "клон проєкту приєднує шаблони з їхньою чинною версією (запис)"),
+        ["src/Ecr.Application/Projects/ProjectTemplateHandlers.cs"] = (3, "адмін-екран шаблонів проєкту: пара і її чинна версія; журнал відʼєднання"),
+        ["src/Ecr.Infrastructure/DocumentDependencies/DependencyGraphProvider.cs"] = (2, "версії відкритих періодів — кроки шкали; чинна лише запасна для пари без кроку"),
+        ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (1, "живі версії: основна, чинна пари і ВСІ версії шкали (B2 L3, знахідка 11)"),
+        ["src/Ecr.Infrastructure/Persistence/CollectionStore.cs"] = (1, "проєкти, що вживають колонку: без екземплярів — за чинною версією; старі версії — через екземпляри"),
+        ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs"] = (8, "версія за замовчуванням картки/переліку без періоду й ознака Multi; реалізація GetTemplateVersionIdAsync; запасна чинна для шкали"),
+        ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (2, "автор переносу: джерело — чинна версія пари; пари на версії"),
+        ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = (1, "GetDocumentAsync без періоду — лише записувачі (правило 3)"),
+        ["src/Ecr.Infrastructure/Persistence/ProjectTemplateStore.cs"] = (2, "сховище самої пари: читає і віддає її чинну версію"),
+        ["src/Ecr.Infrastructure/Persistence/ProjectVersionTimelineService.cs"] = (1, "шкала: запасна чинна версія, коли кроку немає"),
+        ["src/Ecr.Infrastructure/Persistence/SheetEditGate.cs"] = (1, "замок структури без періоду — чинна версія; з періодом — fn_TemplateVersionOf"),
+        ["src/Ecr.Infrastructure/Persistence/SourceBindingDropSql.cs"] = (1, "живі версії: основна, чинна пари і шкала (doc.ProjectTemplateVersion)"),
+        ["src/Ecr.Infrastructure/Persistence/SourceEventMapStore.cs"] = (1, "адмін-екран відображення подій: відображення живе на Id чинної версії (B-read, переклад у L3)"),
+        ["src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs"] = (5, "лічильники «документи/проєкти на версії»: чинна АБО версія зі шкали (B2 L1)"),
+        ["src/Ecr.Infrastructure/Security/AccessDecisionService.cs"] = (7, "типова версія документа: знімки — обʼєднання версій шкали (Multi), делегатор — версія періоду (B2 L4)"),
+        ["src/Ecr.Infrastructure/Security/EffectiveAccessStore.cs"] = (1, "діагностика доступу: версії пар і шкали проєкту (B2 L1)"),
+        ["src/Ecr.Infrastructure/Security/ResourceNameResolver.cs"] = (1, "аркуші для нових надань (за кодом) — аркуші чинних версій приєднаних шаблонів"),
+        ["src/Ecr.Infrastructure/Startup/MetadataWarmup.cs"] = (1, "прогрів кешу метаданих чинних версій"),
+    };
+
+    /// <summary>Правило 2: <c>IDocumentStore.GetTemplateVersionIdAsync(documentId, ct)</c> — версія документа без періоду.</summary>
+    private static readonly Dictionary<string, (int Max, string Reason)> PeriodlessDocumentVersionReads = new(StringComparer.Ordinal)
+    {
+        ["src/Ecr.Application/Ports/IDocumentStore.cs"] = (2, "оголошення порту і типова реалізація GetTemplateVersionIdForPeriodAsync для двійників у тестах"),
+        ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs"] = (1, "реалізація порту"),
+        ["src/Ecr.Application/Documents/DocumentPeriodVersion.cs"] = (1, "запасна гілка: версії періоду немає — чинна"),
+        ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs"] = (2, "шапка документа — без періоду (екран шапки самого документа)"),
+        ["src/Ecr.Application/Documents/DocumentVersionHandlers.cs"] = (1, "живий стан шапки (рівень документа) у кодах полів; порівняння зі зрізом — за кодом"),
+        ["src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs"] = (2, "перелік передач без періоду (+ знімки інших версій шкали, B2 L4); передача без періоду"),
+        ["src/Ecr.Application/Documents/DocumentSheetCopyHandler.cs"] = (2, "⚠ B2-leftover: IsCopyableAsync — склад документа на чинній версії (так і треба); EnqueueSheetNameRecalculationAsync шукає SHEETNAME лише у формулах чинної версії, тож старі періоди з SHEETNAME лише в старій версії не перераховуються"),
+        ["src/Ecr.Application/Permits/History/PermitHistoryHandlers.cs"] = (1, "сегменти дозволу лежать на Id чинної версії — джерело перекладу у версію періоду (B2 L2)"),
+        ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs"] = (1, "запис історії дозволу шапки — рівень документа; сегменти шапки на Id полів чинної версії"),
+        ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (1, "прогрів плану запиту (документа немає)"),
+    };
+
+    /// <summary>Правило 3: старий підпис <c>IMonthColumnRouter.GetDocumentAsync(documentId, ct)</c> — чинна версія.</summary>
+    private static readonly Dictionary<string, (int Max, string Reason)> PeriodlessRouterDocumentReads = new(StringComparer.Ordinal)
+    {
+        ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = (1, "сам маршрутизатор: невалідний період — як виклик без періоду"),
+        ["src/Ecr.Adapters.Excel/ExcelImporter.cs"] = (1, "записувач (імпорт): лише ворота «маршрутизація діє»; таблиця — AppliesToTable версії періоду"),
+        ["src/Ecr.Application/Documents/CreateRowHandler.cs"] = (1, "записувач: дзеркало рядка в році — лише ProjectId і якір"),
+        ["src/Ecr.Application/Documents/DeleteRowHandler.cs"] = (1, "записувач: ворота дзеркального видалення рядка"),
+        ["src/Ecr.Application/Documents/PatchCellsHandler.MonthRouting.cs"] = (3, "записувач: базовий стан gate-у, дзеркало рядків, власники введених колонок"),
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = (1, "записувач (інтеграція): власники введених колонок"),
+        ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] = (2, "перерахунок: ворота і ProjectId; рішення про обчислювані — за версією екземпляра / переданою версією"),
+        ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (1, "записувач: дзеркала рядків якоря в новому екземплярі; таблиці — AppliesToTable"),
+        ["src/Ecr.Application/Documents/CalculationRejectionReasons.cs"] = (1, "⚠ B2-leftover: читач із відомим періодом — ForeignColumnsAsync бере ознаку обчислюваних колонок чинної версії"),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (1, "⚠ B2-leftover: проходи читачів — таблиці й привʼязки ЧИННОЇ версії і для періодів року на старій версії"),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Forecast.cs"] = (1, "⚠ B2-leftover: те саме, що RecalculationJob (план каскаду)"),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (1, "⚠ B2-leftover: те саме, що RecalculationJob (вибірковий перерахунок)"),
+        ["src/Ecr.Infrastructure/Persistence/DocumentVersionStore.cs"] = (1, "⚠ B2-leftover: читач із періодом — ворота за чинною версією (хибні при зміні розкладки «рік → по місяцях»)"),
+        ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = (1, "⚠ B2-leftover: лічильник заповнення періоду бере знімок ЧИННОЇ версії — таблиці старої версії не знаходяться"),
+    };
+
+    /// <summary>Правило 4: <c>new MonthRoutingDocument(</c> — лише маршрутизатор (версія періоду, A-2).</summary>
+    private static readonly Dictionary<string, (int Max, string Reason)> RoutingDocumentCreations = new(StringComparer.Ordinal)
+    {
+        ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = (3, "єдине місце: без періоду, з періодом, з екземпляра"),
+    };
+
+    [Fact]
+    [Trait("Requirement", "B2")]
+    public void Чинну_версію_пари_CurrentTemplateVersionId_читають_лише_перелічені_файли()
+        => AssertPeriodless(
+            CurrentPairVersion(),
+            CurrentPairVersionReads,
+            path => path.StartsWith("src/Ecr.Infrastructure/Persistence/Configurations/", StringComparison.Ordinal)
+                    || path == "src/Ecr.Domain/Entities/Documents/ProjectTemplate.cs",
+            "Нове читання CurrentTemplateVersionId (чинна версія пари) поза переліком. Версію ПЕРІОДУ дає "
+            + "DocumentPeriodVersion.GetAsync / IProjectVersionTimeline.VersionOfAsync(проєкт, шаблон, період), у запиті — "
+            + "EcrDbContext.TemplateVersionOf; справді чинну версію — додай файл у CurrentPairVersionReads з причиною:");
+
+    [Fact]
+    [Trait("Requirement", "B2")]
+    public void Версію_документа_без_періоду_GetTemplateVersionIdAsync_читають_лише_перелічені_файли()
+        => AssertPeriodless(
+            PeriodlessDocumentVersion(),
+            PeriodlessDocumentVersionReads,
+            _ => false,
+            "Нове читання версії документа без періоду (IDocumentStore.GetTemplateVersionIdAsync). Де період відомий — "
+            + "DocumentPeriodVersion.GetAsync(documents, documentId, periodKey, ct); шапка у версії періоду — "
+            + "IDocumentHeaderStore.GetValuesForVersionAsync; склад і стани — PeriodSheetScope. Без періоду за змістом — додай "
+            + "файл у PeriodlessDocumentVersionReads з причиною:");
+
+    [Fact]
+    [Trait("Requirement", "B2")]
+    public void Старий_підпис_маршрутизатора_GetDocumentAsync_без_періоду_лише_в_перелічених_файлах()
+        => AssertPeriodless(
+            PeriodlessRouterDocument(),
+            PeriodlessRouterDocumentReads,
+            _ => false,
+            "Новий виклик IMonthColumnRouter.GetDocumentAsync(documentId, ct) (версія ЧИННА) поза переліком. Де період відомий — "
+            + "GetDocumentAsync(documentId, period, ct) (версія ПЕРІОДУ, B2 L4); без періоду — лише записувач, з причиною в "
+            + "PeriodlessRouterDocumentReads:");
+
+    [Fact]
+    [Trait("Requirement", "B2")]
+    public void MonthRoutingDocument_створює_лише_маршрутизатор()
+        => AssertPeriodless(
+            RoutingDocumentCreation(),
+            RoutingDocumentCreations,
+            _ => false,
+            "MonthRoutingDocument створюється поза MonthColumnRouter: версію документа для маршрутизації дає лише "
+            + "IMonthColumnRouter.GetDocumentAsync(documentId, period, ct) / ResolveInstancesAsync (версія періоду):");
+
+    [Theory]
+    [Trait("Requirement", "B2")]
+    [InlineData("current", "var v = pt.CurrentTemplateVersionId;", 1)]
+    [InlineData("current", "SELECT pt.CurrentTemplateVersionId FROM doc.ProjectTemplate pt -- pt.CurrentTemplateVersionId", 1)]
+    [InlineData("current", "/// <c>ProjectTemplate.CurrentTemplateVersionId</c>\nint CurrentTemplateVersionId,", 0)]
+    [InlineData("current", "/* x.CurrentTemplateVersionId */ var y = 1;", 0)]
+    [InlineData("period", "var v = await documents.GetTemplateVersionIdAsync(documentId, ct);", 1)]
+    [InlineData("period", "var v = await documents.GetTemplateVersionIdForPeriodAsync(documentId, p, ct);", 0)]
+    [InlineData("period", "// documents.GetTemplateVersionIdAsync(documentId, ct)\nvar y = 1;", 0)]
+    [InlineData("router", "var d = await router.GetDocumentAsync(documentId, ct);", 1)]
+    [InlineData("router", "var d = await monthRouter.GetDocumentAsync(context.Instance.DocumentId, ct);", 1)]
+    [InlineData("router", "var d = await router.GetDocumentAsync(documentId, period, ct);", 0)]
+    [InlineData("router", "var d = await router.GetDocumentAsync(documentId, new PeriodKey(p), ct);", 0)]
+    [InlineData("router", "public Task<MonthRoutingDocument?> GetDocumentAsync(long documentId, CancellationToken ct);", 0)]
+    [InlineData("router", "/// <see cref=\"GetDocumentAsync(long, CancellationToken)\"/>", 0)]
+    [InlineData("routingDocument", "var d = new MonthRoutingDocument(1, 2, 3);", 1)]
+    [InlineData("routingDocument", "MonthRoutingDocument document = found;", 0)]
+    public void Сканер_читань_без_періоду_бачить_код_і_не_бачить_коментарів(string rule, string text, int expected)
+        => Assert.Equal(expected, PeriodlessHits(RuleOf(rule), text).Count);
+
+    private static Regex RuleOf(string rule) => rule switch
+    {
+        "current" => CurrentPairVersion(),
+        "period" => PeriodlessDocumentVersion(),
+        "router" => PeriodlessRouterDocument(),
+        "routingDocument" => RoutingDocumentCreation(),
+        _ => throw new ArgumentOutOfRangeException(nameof(rule), rule, "Невідоме правило."),
+    };
+
+    private static void AssertPeriodless(
+        Regex pattern, Dictionary<string, (int Max, string Reason)> allowed, Func<string, bool> skip, string hint)
+    {
+        Assert.DoesNotContain(allowed, a => string.IsNullOrWhiteSpace(a.Value.Reason));
+
+        var found = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        foreach (var file in SourceTree.Production())
+        {
+            if (skip(file.Path))
+            {
+                continue;
+            }
+
+            var hits = PeriodlessHits(pattern, file.Text);
+            if (hits.Count > 0)
+            {
+                found[file.Path] = hits;
+            }
+        }
+
+        var unlisted = found.Where(f => !allowed.ContainsKey(f.Key))
+            .Select(f => $"{f.Key}: рядки {string.Join(",", f.Value)}").ToList();
+        Assert.True(unlisted.Count == 0, hint + "\n  " + string.Join("\n  ", unlisted));
+
+        var grown = found.Where(f => allowed.TryGetValue(f.Key, out var a) && f.Value.Count > a.Max)
+            .Select(f => $"{f.Key}: {f.Value.Count} > {allowed[f.Key].Max} (рядки {string.Join(",", f.Value)})").ToList();
+        Assert.True(grown.Count == 0, "Лічильник читань зріс (храповик лише вниз):\n  " + string.Join("\n  ", grown) + "\n" + hint);
+
+        var stale = allowed.Where(a => (found.GetValueOrDefault(a.Key)?.Count ?? 0) < a.Value.Max)
+            .Select(a => $"{a.Key}: дозволено {a.Value.Max}, є {found.GetValueOrDefault(a.Key)?.Count ?? 0}").ToList();
+        Assert.True(stale.Count == 0, "Читань поменшало - зменш Max/прибери запис (храповик):\n  " + string.Join("\n  ", stale));
+    }
+
+    /// <summary>Номери рядків збігів <paramref name="pattern"/> у тексті без коментарів (//, /* */, SQL --).</summary>
+    internal static List<int> PeriodlessHits(Regex pattern, string text)
+    {
+        // Коментарі - пробілами тієї ж довжини, переноси рядків зберігаються: номери рядків лишаються точними.
+        var clean = PeriodlessComment().Replace(text, m => new string(m.Value.Select(c => c == '\n' ? '\n' : ' ').ToArray()));
+        return [.. pattern.Matches(clean).Select(m => 1 + clean.AsSpan(0, m.Index).Count('\n'))];
+    }
+
+    [GeneratedRegex(@"\.CurrentTemplateVersionId\b")]
+    private static partial Regex CurrentPairVersion();
+
+    [GeneratedRegex(@"\bGetTemplateVersionIdAsync\s*\(")]
+    private static partial Regex PeriodlessDocumentVersion();
+
+    // Рівно два прості аргументи (`documentId, ct`): виклик із періодом має третій, оголошення — тип перед іменем.
+    [GeneratedRegex(@"\bGetDocumentAsync\s*\(\s*[\w.]+\s*,\s*\w+\s*\)")]
+    private static partial Regex PeriodlessRouterDocument();
+
+    [GeneratedRegex(@"\bnew\s+MonthRoutingDocument\s*\(")]
+    private static partial Regex RoutingDocumentCreation();
+
+    // Той самий вирізувач, що в ProjectTemplateVersionB74GuardTests: `//` не після `:` / лапок / слова, `/* */`, `--` з
+    // пробілом або кінцем рядка (не `i--`).
+    [GeneratedRegex(@"(?<![:""'\w/])//[^\r\n]*|/\*[\s\S]*?\*/|(?<![\w)\]'""\-])--(?=[ \t\r\n]|$)[^\r\n]*", RegexOptions.Multiline)]
+    private static partial Regex PeriodlessComment();
+
     private static string RepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
