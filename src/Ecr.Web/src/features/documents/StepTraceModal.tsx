@@ -127,6 +127,12 @@ export function StepTraceModal({
                       </Text>
                     )}
                   </Group>
+                  {/* ✎ docvalue-missing-message: #N/A від DOCVALUE — людська причина (той самий текст, що в картці проблем). */}
+                  {step.error === '#N/A' && /DOCVALUE\s*\(/i.test(step.expression ?? '') && (
+                    <Text size="sm" data-testid="step-trace-hse400-cause">
+                      {t('inspector.issues.calc.hse400.why')}
+                    </Text>
+                  )}
                   {step.expression !== null && step.expression !== undefined && (
                     <Code block data-testid="step-trace-expression">
                       {step.expression}
