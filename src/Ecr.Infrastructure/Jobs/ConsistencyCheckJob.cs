@@ -699,8 +699,10 @@ public sealed class ConsistencyCheckJob(
 
     /// <summary>
     /// Версії шаблонів, за якими живуть проєкти не в архіві: основна (<c>Project.TemplateVersionId</c>) і чинні версії
-    /// приєднаних шаблонів (<c>doc.ProjectTemplate</c>, B74 P3, D-576). Спільне коло для <c>UNBOUND_CALCULATED_COLUMN</c> і
-    /// правил розрахунку <see cref="CalculationConsistencyChecks"/> (R7, R8).
+    /// приєднаних шаблонів (<c>doc.ProjectTemplate</c>, B74 P3, D-576), а також кожна версія зі шкали проєкту
+    /// (<c>doc.ProjectTemplateVersion</c>): після переносу «з місяця X» періоди до X живуть на СТАРІЙ версії, яка вже не
+    /// чинна (B2, знахідка 11). Спільне коло для <c>UNBOUND_CALCULATED_COLUMN</c> і правил розрахунку
+    /// <see cref="CalculationConsistencyChecks"/> (R7, R8).
     /// </summary>
     /// <param name="db">Контекст.</param>
     internal static IQueryable<int> LiveTemplateVersions(EcrDbContext db)
@@ -710,7 +712,10 @@ public sealed class ConsistencyCheckJob(
             .Select(p => p.TemplateVersionId)
             .Concat(db.ProjectTemplates.AsNoTracking()
                 .Where(pt => db.Projects.Any(p => p.Id == pt.ProjectId && p.Status != ProjectStatus.Archived))
-                .Select(pt => pt.CurrentTemplateVersionId));
+                .Select(pt => pt.CurrentTemplateVersionId))
+            .Concat(db.ProjectTemplateVersions.AsNoTracking()
+                .Where(t => db.Projects.Any(pr => pr.Id == t.ProjectId && pr.Status != ProjectStatus.Archived))
+                .Select(t => t.TemplateVersionId));
 
     /// <summary>
     /// Колонки типу <c>Formula</c> на опублікованій або виведеній з обігу

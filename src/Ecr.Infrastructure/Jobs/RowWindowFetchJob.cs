@@ -11,6 +11,8 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -36,7 +38,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// на те джерело, чиє число лишилося (аудит I1-02).
 /// </para>
 /// </remarks>
-public sealed class RowWindowFetchJob(
+public sealed partial class RowWindowFetchJob(
     EcrDbContext db,
     IEnumerable<IExternalDataSource> sources,
     ICellPatcher patcher,
@@ -44,8 +46,11 @@ public sealed class RowWindowFetchJob(
     IClock clock,
     IBackgroundJobScheduler? jobs = null,
     ICalculationTrigger? recalculation = null,
-    ICoverageJournal? coverage = null) : IRowWindowFetchJob
+    ICoverageJournal? coverage = null,
+    ILogger<RowWindowFetchJob>? logger = null) : IRowWindowFetchJob
 {
+    private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "row-window-fetch";
 
@@ -102,14 +107,29 @@ public sealed class RowWindowFetchJob(
             return;
         }
 
+        // ⛔ B2 (знахідка 16): після переносу «з місяця X» прив'язка вказує на таблицю НОВОЇ версії, а екземпляр періоду < X
+        // — на таблиці старої. Така прив'язка теж належить екземпляру (та сама таблиця іншої версії, версія прив'язки в
+        // шкалі проєкту починається пізніше за період) — тим самим запитом; колонки версії екземпляра — нижче.
+        var instanceTable = instance.TableDefId;
+        var projectId = project.Id;
+        var periodValue = request.PeriodKey;
+        var correspondences = MappingTargetResolver.Correspondences(db);
         var maps = await db.RowWindowMaps
             .AsNoTracking()
             .Include(m => m.Sources)
-            .Where(m => m.TableDefId == instance.TableDefId && m.IsActive)
+            .Where(m => m.IsActive
+                        && (m.TableDefId == instanceTable
+                            || correspondences.Any(k => k.MapTableDefId == m.TableDefId
+                                                        && k.TableDefId == instanceTable
+                                                        && db.ProjectTemplateVersions.Any(v => v.ProjectId == projectId
+                                                                                               && v.TemplateVersionId == k.MapVersionId
+                                                                                               && v.FromPeriodKey > periodValue))))
             .OrderBy(m => m.Id)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        if (maps.Count == 0)
+
+        var views = await ViewsAsync(maps, instance, ct).ConfigureAwait(false);
+        if (views.Count == 0)
         {
             await progress.ReportKeyAsync(100, "jobs.rowWindowSkipped", ct).ConfigureAwait(false);
             return;
@@ -119,7 +139,7 @@ public sealed class RowWindowFetchJob(
         var now = clock.UtcNow;
         var periodKey = new PeriodKey(request.PeriodKey);
 
-        var context = await LoadRowsAsync(instance.Id, request.PeriodKey, maps, ct).ConfigureAwait(false);
+        var context = await LoadRowsAsync(instance.Id, request.PeriodKey, views, ct).ConfigureAwait(false);
         var units = await new UnitCatalog(db).GetAsync(ct).ConfigureAwait(false);
 
         await progress.ReportKeyAsync(20, "jobs.rowWindowReading", ct).ConfigureAwait(false);
@@ -129,10 +149,10 @@ public sealed class RowWindowFetchJob(
         var applied = 0;
         var truncated = false;
 
-        foreach (var map in maps)
+        foreach (var view in views)
         {
             var (done, wasTruncated) = await FetchMapAsync(
-                    map, instance, periodKey, zone, now, units, context, budget, totals, ct)
+                    view, instance, periodKey, zone, now, units, context, budget, totals, ct)
                 .ConfigureAwait(false);
             applied += done.Applied;
             budget -= done.Fetched;
@@ -172,11 +192,62 @@ public sealed class RowWindowFetchJob(
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Прив'язки з колонками в ТАБЛИЦІ ЕКЗЕМПЛЯРА: на звичайному шляху — власні колонки прив'язки (без звернень); для
+    /// екземпляра періоду «до X» (B2) — колонки його версії через <see cref="MappingTargetResolver"/>. Прив'язка, якої
+    /// колонок у версії періоду немає, цьому екземпляру не підтягується (журнал сервера), не помилка.
+    /// </summary>
+    private async Task<List<MapView>> ViewsAsync(List<RowWindowMap> maps, TableInstance instance, CancellationToken ct)
+    {
+        var views = maps
+            .Where(m => m.TableDefId == instance.TableDefId)
+            .Select(m => new MapView(m, m.TargetColumnDefId, m.StartColumnDefId, m.EndColumnDefId, m.SelectorColumnDefId))
+            .ToList();
+        var foreign = maps.Where(m => m.TableDefId != instance.TableDefId).ToList();
+        if (foreign.Count == 0)
+        {
+            return views;
+        }
+
+        var resolved = await new MappingTargetResolver(db)
+            .MapColumnsAsync(
+                [.. foreign.SelectMany(m => new int?[] { m.TargetColumnDefId, m.StartColumnDefId, m.EndColumnDefId, m.SelectorColumnDefId })
+                    .OfType<int>()],
+                instance.TableDefId,
+                instance.DocumentId,
+                ct)
+            .ConfigureAwait(false);
+
+        foreach (var map in foreign)
+        {
+            if (resolved.TryGetValue(map.TargetColumnDefId, out var target)
+                && resolved.TryGetValue(map.StartColumnDefId, out var start)
+                && resolved.TryGetValue(map.EndColumnDefId, out var end)
+                && (map.SelectorColumnDefId is not { } selector || resolved.ContainsKey(selector)))
+            {
+                views.Add(new MapView(
+                    map, target.ColumnDefId, start.ColumnDefId, end.ColumnDefId,
+                    map.SelectorColumnDefId is { } s ? resolved[s].ColumnDefId : null));
+            }
+            else
+            {
+                LogMapNotInPeriodVersion(_logger, map.Id, instance.Id, instance.PeriodKeyValue);
+            }
+        }
+
+        return [.. views.OrderBy(v => v.Map.Id)];
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "RowWindowFetchJob: прив'язка {MapId} не має колонок у версії шаблону періоду {PeriodKey} екземпляра {TableInstanceId} (B2, перенос «з місяця»): цьому періоду не підтягується.")]
+    private static partial void LogMapNotInPeriodVersion(ILogger logger, int mapId, long tableInstanceId, int periodKey);
+
     private async Task<RowContext> LoadRowsAsync(
-        long tableInstanceId, int periodKey, IReadOnlyList<RowWindowMap> maps, CancellationToken ct)
+        long tableInstanceId, int periodKey, IReadOnlyList<MapView> maps, CancellationToken ct)
     {
         var columnIds = maps
-            .SelectMany(m => new int?[] { m.StartColumnDefId, m.EndColumnDefId, m.SelectorColumnDefId })
+            .SelectMany(m => new int?[] { m.Start, m.End, m.Selector })
             .OfType<int>()
             .Distinct()
             .ToList();
@@ -209,17 +280,29 @@ public sealed class RowWindowFetchJob(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        // ⛔ B2: перенос «з місяця» переписав провенанс і СТАРИХ періодів на колонку-ціль нової версії; для екземпляра
+        // періоду «до X» такий запис — чинний запис колонки ЙОГО версії (інакше рядок вважався б не підтягнутим, а
+        // «чинних» на комірку ставало б два). На звичайному шляху псевдонімів немає — ключ той самий, що й доти.
+        var alias = maps
+            .Where(m => m.Target != m.Map.TargetColumnDefId)
+            .GroupBy(m => m.Map.TargetColumnDefId)
+            .ToDictionary(g => g.Key, g => g.First().Target);
+
         return new RowContext(
             [.. cells.GroupBy(c => c.RowKey, StringComparer.OrdinalIgnoreCase)
                 .Select(g => (Key: g.Key, Cells: g.ToDictionary(c => c.ColumnId)))
                 .OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => new RowCells(g.Key, g.Cells))],
             entryCodes,
-            current.ToDictionary(v => (v.RowKey.ToUpperInvariant(), v.ColumnDefId)));
+            alias.Count == 0
+                ? current.ToDictionary(v => (v.RowKey.ToUpperInvariant(), v.ColumnDefId))
+                : current
+                    .GroupBy(v => (v.RowKey.ToUpperInvariant(), alias.GetValueOrDefault(v.ColumnDefId, v.ColumnDefId)))
+                    .ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.RetrievedAt).ThenByDescending(v => v.Id).First()));
     }
 
     private async Task<(MapRun Run, bool Truncated)> FetchMapAsync(
-        RowWindowMap map,
+        MapView view,
         TableInstance instance,
         PeriodKey periodKey,
         TimeZoneInfo zone,
@@ -230,6 +313,7 @@ public sealed class RowWindowFetchJob(
         Totals totals,
         CancellationToken ct)
     {
+        var map = view.Map;
         var entities = await db.SourceEntities
             .AsNoTracking()
             .Where(e => map.Sources.Select(s => s.SourceEntityId).Contains(e.Id))
@@ -246,12 +330,12 @@ public sealed class RowWindowFetchJob(
 
         foreach (var row in context.Rows)
         {
-            row.Cells.TryGetValue(map.StartColumnDefId, out var startCell);
-            row.Cells.TryGetValue(map.EndColumnDefId, out var endCell);
-            context.Current.TryGetValue((row.Key.ToUpperInvariant(), map.TargetColumnDefId), out var current);
+            row.Cells.TryGetValue(view.Start, out var startCell);
+            row.Cells.TryGetValue(view.End, out var endCell);
+            context.Current.TryGetValue((row.Key.ToUpperInvariant(), view.Target), out var current);
 
             var valid = RowWindowFetch.TryResolveWindow(startCell?.Date, endCell?.Date, zone, out var span);
-            var source = PickSource(map, row, context);
+            var source = PickSource(view, row, context);
 
             if (!valid)
             {
@@ -309,8 +393,8 @@ public sealed class RowWindowFetchJob(
             return (new MapRun(0, 0), truncated);
         }
 
-        var applied = await WriteAsync(map, instance, periodKey, items, ct).ConfigureAwait(false);
-        await RecordAsync(map, instance, items, context, now, ct).ConfigureAwait(false);
+        var applied = await WriteAsync(view, instance, periodKey, items, ct).ConfigureAwait(false);
+        await RecordAsync(view, instance, items, context, now, ct).ConfigureAwait(false);
         await JournalStaleAsync(map, periodKey, items, ct).ConfigureAwait(false);
 
         foreach (var item in items)
@@ -331,10 +415,11 @@ public sealed class RowWindowFetchJob(
     }
 
     /// <summary>Джерело рядка: за значенням селектора, інакше «для всіх» (§4.4 крок 2).</summary>
-    private static RowWindowSource? PickSource(RowWindowMap map, RowCells row, RowContext context)
+    private static RowWindowSource? PickSource(MapView view, RowCells row, RowContext context)
     {
+        var map = view.Map;
         string? selector = null;
-        if (map.SelectorColumnDefId is { } selectorColumn && row.Cells.TryGetValue(selectorColumn, out var cell))
+        if (view.Selector is { } selectorColumn && row.Cells.TryGetValue(selectorColumn, out var cell))
         {
             selector = cell.EntryId is { } entryId && context.EntryCodes.TryGetValue(entryId, out var code)
                 ? code
@@ -423,11 +508,11 @@ public sealed class RowWindowFetchJob(
 
     /// <summary>Записує значення в цільову колонку й позначає рядки, де людина була першою.</summary>
     private async Task<int> WriteAsync(
-        RowWindowMap map, TableInstance instance, PeriodKey periodKey, List<Item> items, CancellationToken ct)
+        MapView view, TableInstance instance, PeriodKey periodKey, List<Item> items, CancellationToken ct)
     {
         var cells = items
             .Where(i => i.Fold is { Status: RowWindowValueStatus.Fetched or RowWindowValueStatus.Partial, ValueTarget: not null })
-            .Select(i => new IntegrationCellValue(i.RowKey, map.TargetColumnDefId, i.Fold!.ValueTarget!.Value))
+            .Select(i => new IntegrationCellValue(i.RowKey, view.Target, i.Fold!.ValueTarget!.Value))
             .ToList();
         if (cells.Count == 0)
         {
@@ -588,8 +673,10 @@ public sealed class RowWindowFetchJob(
 
     /// <summary>Знімає чинні записи запитом, потім додає нові (унікальний індекс «чинний — один»).</summary>
     private async Task RecordAsync(
-        RowWindowMap map, TableInstance instance, List<Item> items, RowContext context, DateTime now, CancellationToken ct)
+        MapView view, TableInstance instance, List<Item> items, RowContext context, DateTime now, CancellationToken ct)
     {
+        // B2: провенанс — на колонці версії ЕКЗЕМПЛЯРА (для періоду «до X» — старої).
+        var map = view.Map;
         var recorded = items.Where(i => !i.Abandoned).ToList();
         if (recorded.Count == 0)
         {
@@ -599,7 +686,7 @@ public sealed class RowWindowFetchJob(
         var superseded = new List<long>();
         foreach (var item in recorded)
         {
-            if (context.Current.Remove((item.RowKey.ToUpperInvariant(), map.TargetColumnDefId), out var previous))
+            if (context.Current.Remove((item.RowKey.ToUpperInvariant(), view.Target), out var previous))
             {
                 superseded.Add(previous.Id);
             }
@@ -621,7 +708,7 @@ public sealed class RowWindowFetchJob(
                 instance.PeriodKeyValue,
                 instance.Id,
                 item.RowKey,
-                map.TargetColumnDefId,
+                view.Target,
                 map.Id,
                 item.SourceEntityId,
                 item.SourceField,
@@ -643,13 +730,16 @@ public sealed class RowWindowFetchJob(
                 item.ErrorCode);
 
             db.RowWindowValues.Add(value);
-            context.Current[(item.RowKey.ToUpperInvariant(), map.TargetColumnDefId)] = value;
+            context.Current[(item.RowKey.ToUpperInvariant(), view.Target)] = value;
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Прив'язка з колонками в таблиці екземпляра (B2: для періоду «до X» — колонки старої версії).</summary>
+    private sealed record MapView(RowWindowMap Map, int Target, int Start, int End, int? Selector);
 
     private sealed record CellRead(string RowKey, int ColumnId, DateTime? Date, string? Text, long? EntryId);
 

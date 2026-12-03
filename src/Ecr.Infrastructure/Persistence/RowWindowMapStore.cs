@@ -85,12 +85,21 @@ public sealed class RowWindowMapStore(EcrDbContext db) : IRowWindowMapStore
 
         // Стан — того періоду проєкту документа, якому належить екземпляр: Scheduled ще нема що рахувати,
         // закритий не змінюється (так само відсіює й сама задача підтягування).
+        // ⛔ B2 (знахідка 16): екземпляр періоду «до X» перенесеного «з місяця» проєкту — на таблиці СТАРОЇ версії (та сама
+        // таблиця іншої версії, версія прив'язки в шкалі проєкту починається пізніше за період); підтягування за ним
+        // перекладає колонки на його версію (RowWindowFetchJob).
+        var correspondences = Jobs.MappingTargetResolver.Correspondences(db);
         var instances = await (
                 from t in db.TableInstances.AsNoTracking().OriginalOnly() // RS (Q5): лише оригінал аркуша
                 join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
                 join p in db.Periods.AsNoTracking()
                     on new { d.ProjectId, t.PeriodKeyValue } equals new { p.ProjectId, p.PeriodKeyValue }
-                where t.TableDefId == tableDefId
+                where (t.TableDefId == tableDefId
+                       || correspondences.Any(k => k.MapTableDefId == tableDefId
+                                                   && k.TableDefId == t.TableDefId
+                                                   && db.ProjectTemplateVersions.Any(v => v.ProjectId == d.ProjectId
+                                                                                          && v.TemplateVersionId == k.MapVersionId
+                                                                                          && v.FromPeriodKey > t.PeriodKeyValue)))
                       && t.Id > after
                       && (p.State == PeriodState.Open || p.State == PeriodState.Grace)
                 orderby t.Id
