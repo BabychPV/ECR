@@ -75,6 +75,7 @@ public sealed class DocumentSheetCopyHandler(
     {
         var (profile, userId, projectId) = await AuthorizeAsync(documentId, ct).ConfigureAwait(false);
         var created = new SheetCopyCreated(0, 0);
+        var ownSheetId = sheetDefId;   // аркуш складу документа (за кодом; див. нижче) — після транзакції теж він
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -84,17 +85,21 @@ public sealed class DocumentSheetCopyHandler(
             var group = await copies.FindGroupAsync(documentId, sheetDefId, innerCt).ConfigureAwait(false)
                         ?? throw SheetNotFound(documentId, sheetDefId);
 
-            if (!await IsCopyableAsync(documentId, sheetDefId, innerCt).ConfigureAwait(false))
+            // ✎ B2 L4 (знахідка 8): клієнт у періоді ДО переносу «з місяця» шле Id аркуша СТАРОЇ версії; далі працюємо з
+            // аркушем складу документа (той самий код, версія чинна) — копія створюється для всіх періодів.
+            ownSheetId = group.SheetDefId;
+
+            if (!await IsCopyableAsync(documentId, ownSheetId, innerCt).ConfigureAwait(false))
             {
-                throw NotCopyable(sheetDefId);
+                throw NotCopyable(ownSheetId);
             }
 
-            var (copyId, ordinal) = await copies.AddCopyAsync(documentId, sheetDefId, innerCt).ConfigureAwait(false);
+            var (copyId, ordinal) = await copies.AddCopyAsync(documentId, ownSheetId, innerCt).ConfigureAwait(false);
             created = new SheetCopyCreated(copyId, ordinal);
 
             await WriteAuditAsync(
                 AddedEventType, userId,
-                new { documentId, projectId, sheetDefId, originalId = group.OriginalId, sheetCopyId = copyId, ordinal },
+                new { documentId, projectId, sheetDefId = ownSheetId, originalId = group.OriginalId, sheetCopyId = copyId, ordinal },
                 innerCt).ConfigureAwait(false);
 
             // ✎ PSS-15 (огляд H1): склад документа змінився без журналу правок комірок — дотик документа є входом нічного
@@ -102,11 +107,11 @@ public sealed class DocumentSheetCopyHandler(
             await documents.TouchAsync(documentId, userId, clock.UtcNow, innerCt).ConfigureAwait(false);
 
             // Перша копія робить оригінал «<Назва> 1».
-            await EnqueueSheetNameRecalculationAsync(documentId, projectId, sheetDefId, userId, inTransaction: true, innerCt)
+            await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: true, innerCt)
                 .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
-        await EnqueueSheetNameRecalculationAsync(documentId, projectId, sheetDefId, userId, inTransaction: false, ct)
+        await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: false, ct)
             .ConfigureAwait(false);
 
         return created;
@@ -123,6 +128,7 @@ public sealed class DocumentSheetCopyHandler(
     {
         var normalized = NormalizeName(name);
         var (profile, userId, projectId) = await AuthorizeAsync(documentId, ct).ConfigureAwait(false);
+        var ownSheetId = sheetDefId;   // ✎ B2 L4 (знахідка 8): аркуш складу документа — за кодом, якщо Id із версії старого періоду
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -132,19 +138,21 @@ public sealed class DocumentSheetCopyHandler(
             var group = await copies.FindGroupAsync(documentId, sheetDefId, innerCt).ConfigureAwait(false)
                         ?? throw SheetNotFound(documentId, sheetDefId);
 
+            ownSheetId = group.SheetDefId;
+
             // Шаблон міг зняти позначку, коли копії вже є (Q4): група з копіями перейменовується й далі.
-            if (group.CopyCount == 0 && !await IsCopyableAsync(documentId, sheetDefId, innerCt).ConfigureAwait(false))
+            if (group.CopyCount == 0 && !await IsCopyableAsync(documentId, ownSheetId, innerCt).ConfigureAwait(false))
             {
-                throw NotCopyable(sheetDefId);
+                throw NotCopyable(ownSheetId);
             }
 
-            await copies.RenameGroupAsync(documentId, sheetDefId, normalized, innerCt).ConfigureAwait(false);
+            await copies.RenameGroupAsync(documentId, ownSheetId, normalized, innerCt).ConfigureAwait(false);
 
             await WriteAuditAsync(
                 RenamedEventType, userId,
                 new
                 {
-                    documentId, projectId, sheetDefId,
+                    documentId, projectId, sheetDefId = ownSheetId,
                     oldName = group.NameOverride?.Values, newName = normalized.Values,
                 },
                 innerCt).ConfigureAwait(false);
@@ -152,11 +160,11 @@ public sealed class DocumentSheetCopyHandler(
             // ✎ PSS-15 (огляд H1): назва групи — вхід SHEETNAME() формул; журналу правок комірок вона не лишає.
             await documents.TouchAsync(documentId, userId, clock.UtcNow, innerCt).ConfigureAwait(false);
 
-            await EnqueueSheetNameRecalculationAsync(documentId, projectId, sheetDefId, userId, inTransaction: true, innerCt)
+            await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: true, innerCt)
                 .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
-        await EnqueueSheetNameRecalculationAsync(documentId, projectId, sheetDefId, userId, inTransaction: false, ct)
+        await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: false, ct)
             .ConfigureAwait(false);
     }
 

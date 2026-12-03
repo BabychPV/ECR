@@ -53,7 +53,7 @@ public static class CalculatedOwnerRouting
             return null;
         }
 
-        var routing = await router.GetDocumentAsync(documentId, ct).ConfigureAwait(false);
+        var routing = await router.GetDocumentAsync(documentId, new PeriodKey(instance.PeriodKey), ct).ConfigureAwait(false);
         if (routing is null)
         {
             return null;

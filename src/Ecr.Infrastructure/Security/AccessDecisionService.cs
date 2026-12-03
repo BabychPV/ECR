@@ -1150,11 +1150,42 @@ public sealed class AccessDecisionService(
 
                     // ⛔ PM-EDITASSIGN-P3 (a): Write-передача діє, лише поки делегатор сам може редагувати кожен аркуш
                     // області (як під час видачі); інші рівні — поки власний рівень делегатора їх сягає.
-                    valid = fact.Level == GrantLevel.Write
+                    AccessProfile delegatorProfile = delegator;
+                    var projectId = scope.ProjectId;
+                    var level = fact.Level;
+                    bool Reaches(TemplateVersionSnapshot checkedSnapshot) => level == GrantLevel.Write
                         ? Application.Documents.EditAssignments.DelegatorAuthority.WriteWithinOwnRights(
-                            delegator, scope.ProjectId, snapshot, slice, ownerUserId)
+                            delegatorProfile, projectId, checkedSnapshot, slice, ownerUserId)
                         : Application.Documents.EditAssignments.DelegatorAuthority.OwnLevelReaches(
-                            delegator, scope.ProjectId, snapshot, slice, fact.Level, ownerUserId);
+                            delegatorProfile, projectId, checkedSnapshot, slice, level, ownerUserId);
+
+                    // ✎ B2 L4 (знахідка 10): «області, якої немає у знімку, — ні» мало сенс при ОДНІЙ версії документа. Після
+                    // переносу «з місяця X» період до X лишається на старій версії: передача на його аркуш/таблицю, яких у
+                    // чинній версії вже немає (чи вони перейменовані), хибно вважалась би недійсною — виконавець губив
+                    // доступ. Зріз з періодом перевіряється за версією ЦЬОГО періоду; зріз без періоду, чий аркуш
+                    // зник із чинної версії, — за знімками інших версій шкали. Права делегатора не слабшають: той самий
+                    // `Reaches`, лише над знімком, у якому область існує.
+                    var factSnapshot = snapshot;
+                    if (fact.Period is { } factPeriod
+                        && await RouteScopeAsync(documentId, factPeriod, ct).ConfigureAwait(false) is { } periodScope
+                        && periodScope.TemplateVersionId != scope.TemplateVersionId)
+                    {
+                        factSnapshot = await metadata.GetAsync(periodScope.TemplateVersionId, ct).ConfigureAwait(false);
+                    }
+
+                    valid = Reaches(factSnapshot);
+                    if (!valid && fact.Period is null && fact.SheetCode is { } missingCode
+                        && !snapshot.Sheets.Any(x => !x.IsDeleted && string.Equals(x.Code, missingCode, StringComparison.Ordinal)))
+                    {
+                        foreach (var otherVersionId in await OtherVersionIdsAsync(scope.ProjectId, scope.TemplateVersionId, ct).ConfigureAwait(false))
+                        {
+                            if (Reaches(await metadata.GetAsync(otherVersionId, ct).ConfigureAwait(false)))
+                            {
+                                valid = true;
+                                break;
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1163,6 +1194,22 @@ public sealed class AccessDecisionService(
 
         return result;
     }
+
+    /// <summary>
+    /// ✎ B2 L4 (знахідка 10): версії шкали шаблону документа, крім чинної (за зростанням) — та сама вибірка, що в
+    /// <see cref="ProjectReadSnapshotAsync"/>.
+    /// </summary>
+    private async Task<IReadOnlyList<int>> OtherVersionIdsAsync(int projectId, int currentVersionId, CancellationToken ct)
+        => await db.ProjectTemplateVersions
+            .AsNoTracking()
+            .Where(t => t.ProjectId == projectId && t.TemplateVersionId != currentVersionId)
+            .Where(t => t.TemplateId == db.TemplateVersions.Where(v => v.Id == currentVersionId).Select(v => v.TemplateId).FirstOrDefault())
+            .Select(t => t.TemplateVersionId)
+            .Distinct()
+            .OrderBy(v => v)
+            .Take(200)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
 
     private static bool DelegatorCandidate(EditAssignmentFact f, DateTime utcNow)
         => f.MyProgress is not null && f.DelegatorActive && f.Level != GrantLevel.None

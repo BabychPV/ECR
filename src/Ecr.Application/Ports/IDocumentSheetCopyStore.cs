@@ -25,12 +25,17 @@ public sealed record SheetCopyOrdinal(long SheetCopyId, short Ordinal);
 /// <param name="SheetDefId">Аркуш шаблону.</param>
 /// <param name="NameOverride">Назва групи, задана в документі; <c>null</c> — з шаблону.</param>
 /// <param name="Copies">Копії за зростанням номера; порожньо — копій немає.</param>
+/// <param name="SheetCode">
+/// ✎ B2 L4 (знахідка 8): код аркуша. Після переносу версії «з місяця» склад документа вказує на аркуш ЧИННОЇ версії, а
+/// період до X показує аркуші СТАРОЇ — Id різні, код той самий: групу періоду шукають за кодом. <c>null</c> — сховище
+/// кодів не віддає (ручні обгортки в тестах): лише за Id.
+/// </param>
 public sealed record SheetCopyGroupInfo(
-    int SheetDefId, LocalizedText? NameOverride, IReadOnlyList<SheetCopyOrdinal> Copies);
+    int SheetDefId, LocalizedText? NameOverride, IReadOnlyList<SheetCopyOrdinal> Copies, string? SheetCode = null);
 
 /// <summary>Група аркуша в документі: оригінал і його копії.</summary>
 /// <param name="OriginalId">Оригінал.</param>
-/// <param name="SheetDefId">Аркуш шаблону.</param>
+/// <param name="SheetDefId">Аркуш шаблону, що стоїть у складі документа (Id рядка складу, не обов'язково запитаний).</param>
 /// <param name="NameOverride">Назва групи, задана в документі.</param>
 /// <param name="CopyCount">Скільки копій.</param>
 public sealed record SheetCopyGroup(long OriginalId, int SheetDefId, LocalizedText? NameOverride, int CopyCount);
@@ -59,10 +64,19 @@ public interface IDocumentSheetCopyStore
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyDictionary<long, int>> ChatMessageCountsAsync(long documentId, CancellationToken ct);
 
-    /// <summary>Група аркуша в складі документа; <c>null</c> — аркуша в складі немає.</summary>
+    /// <summary>
+    /// Група аркуша в складі документа; <c>null</c> — аркуша в складі немає.
+    /// </summary>
     /// <param name="documentId">Документ.</param>
-    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="sheetDefId">
+    /// Аркуш — Id із версії будь-якого періоду документа: немає в складі за Id — шукається аркуш складу з тим самим КОДОМ
+    /// (✎ B2 L4, знахідка 8; прецедент — <c>IDocumentStore.HasSheetAsync</c>).
+    /// </param>
     /// <param name="ct">Токен скасування.</param>
+    /// <remarks>
+    /// ⚠ <see cref="SheetCopyGroup.SheetDefId"/> результату — Id аркуша САМОГО СКЛАДУ (може відрізнятися від запитаного):
+    /// ним звертаються до решти методів сховища й до знімка чинної версії.
+    /// </remarks>
     public Task<SheetCopyGroup?> FindGroupAsync(long documentId, int sheetDefId, CancellationToken ct);
 
     /// <summary>Рядок складу документа за Id (оригінал чи копія); <c>null</c> — не належить документу.</summary>

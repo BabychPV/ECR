@@ -20,7 +20,7 @@ internal static class OwnerScopeMask
     /// <param name="metadata">Знімки метаданих.</param>
     /// <param name="anyPeriod">Межі читання документа (без періоду).</param>
     /// <param name="documentId">Документ.</param>
-    /// <param name="viewPeriod">Період перегляду (вивантаження).</param>
+    /// <param name="viewPeriod">Період перегляду (вивантаження); за його версією шаблону беруться колонки маски.</param>
     /// <param name="ct">Токен скасування.</param>
     public static async Task<HashSet<int>> BlockedColumnIdsAsync(
         IMonthColumnRouter? router,
@@ -38,7 +38,10 @@ internal static class OwnerScopeMask
             return blocked;
         }
 
-        var document = await router.GetDocumentAsync(documentId, ct).ConfigureAwait(false);
+        // ⛔ B2 L4 (A-2, знахідка 2): колонки й таблиці — ВЕРСІЇ ПЕРІОДУ перегляду. Вивантаження/порівняння старого періоду
+        // (< X після переносу «з місяця») читає значення за Id колонок СТАРОЇ версії; маска за чинною версією називала б Id
+        // нової версії — колонки чужих місяців лишались би невидимими для маски, а значить ВІДКРИТИМИ для читача.
+        var document = await router.GetDocumentAsync(documentId, viewPeriod, ct).ConfigureAwait(false);
         if (document is null)
         {
             return blocked;
