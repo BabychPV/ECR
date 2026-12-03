@@ -179,6 +179,17 @@ public sealed class DocumentStore(
                                          ?? db.Projects.Where(p => p.Id == d.ProjectId).Select(p => p.TemplateVersionId).FirstOrDefault()))
                     .Select(v => new { Layout = (TemplateLayout?)v.Layout, Mode = (WorkflowMode?)v.WorkflowMode })
                     .FirstOrDefault(),
+                // ✎ B2 L1 (знахідка 3): розкладка версії документа ЗА ПЕРІОД картки — після переносу «з місяця» зі зміною
+                // розкладки («по місяцях» → «рік») минулі роки відкриваються у СВОЇЙ розкладці. Без періоду (0) — `null`:
+                // тоді розкладка типової версії (`VersionFacts.Layout`), як і доти. У тому самому запиті.
+                PeriodLayout = modePeriod == 0
+                    ? null
+                    : db.TemplateVersions
+                        .Where(v => v.Id == (d.TemplateId == null
+                            ? EcrDbContext.VersionOf(d.ProjectId, modePeriod)
+                            : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, modePeriod)))
+                        .Select(v => (TemplateLayout?)v.Layout)
+                        .FirstOrDefault(),
                 // ✎ RPT-STABLE Part B: ознака «кілька версій за періодами» - у тому самому запиті (без зайвого звернення).
                 // ✎ B74 P3: лише рядки шкали шаблону документа.
                 Multi = db.ProjectTemplateVersions.Any(t => t.ProjectId == d.ProjectId
@@ -245,7 +256,8 @@ public sealed class DocumentStore(
         // після кожного PATCH кеш карти холодний, і повний запит періоду заради одного документа - зайвий.
         // ✎ LAND-YEAR B24: річна розкладка — картка показує рік (перегляд = якір), а результати методологій і правки
         // місячних входів лежать у місяцях-власниках: застарілість — АБО за 12 місяцями, «відколи» — найраніший момент.
-        var templateLayout = document.VersionFacts?.Layout;
+        // ✎ B2 L1 (знахідка 3): розкладка версії ПЕРІОДУ картки; версії періоду немає (чи період не вказано) — типової версії.
+        var templateLayout = document.PeriodLayout ?? document.VersionFacts?.Layout;
         var stale = templateLayout == TemplateLayout.YearWithMonthColumns
                     && document.ProjectPeriodKind == PeriodKind.Monthly
                     && period.Value is { } viewKey
@@ -576,6 +588,9 @@ public sealed class DocumentStore(
             return documents;
         }
 
+        // ✎ B2 L1 (знахідка 3): ключ версії для розкладки рядка — період; без нього рік (кінець року); інакше 0 (типова версія).
+        var layoutKey = period.Value ?? (filter.Year is { } layoutYear ? (layoutYear * 100) + 99 : 0);
+
         List<DocumentRow> rows;
         if (versionPlan is { Sorted: true } plan)
         {
@@ -639,7 +654,15 @@ public sealed class DocumentStore(
                     .Select(v => v.Version)
                     .FirstOrDefault(),
                 // D-474: розкладка тієї самої версії — скалярний підзапит у тому самому запиті сторінки.
+                // ✎ B2 L1 (знахідка 3): з періодом (чи роком — кінець року, як `WhereTemplateCode`) — розкладка версії ПЕРІОДУ:
+                // після переносу «з місяця» зі зміною розкладки минулі роки лишаються у своїй. Без періоду й року — типової версії.
                 db.TemplateVersions
+                    .Where(v => layoutKey != 0 && v.Id == (d.TemplateId == null
+                        ? EcrDbContext.VersionOf(d.ProjectId, layoutKey)
+                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, layoutKey)))
+                    .Select(v => (TemplateLayout?)v.Layout)
+                    .FirstOrDefault()
+                ?? db.TemplateVersions
                     .Where(v => v.Id == (db.ProjectTemplates
                                              .Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId)
                                              .Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault()
@@ -1886,7 +1909,10 @@ public sealed class DocumentStore(
     /// — у SQL, до <c>Take</c>: стеля обрізає хвіст, а не випадкові аркуші.
     /// </remarks>
     private IQueryable<SheetStateRow> SheetStatesQuery(long[] documentIds, int periodKey)
-        => ApprovalSheetScope.InScope(db)   // D-558: єдине правило «аркуші, що затверджуються» (без видалених логічно)
+        // ✎ B2 L1 (знахідка 14): склад — У ПЕРІОДІ (аркуш, якого немає у версії періоду, не рахується), а стан рядка шукається
+        // під аркушем ВЕРСІЇ ПЕРІОДУ (`StateDefId`): після переносу «з місяця» стани старих періодів лежать на аркушах старої
+        // версії, тоді як рядок складу вже на чинній. Без переносу `StateDefId == SheetDefId`.
+        => ApprovalSheetScope.InScope(db, periodKey)   // D-558: єдине правило «аркуші, що затверджуються» (без видалених логічно)
             .AsNoTracking()
             .Where(s => documentIds.Contains(s.DocumentId))
             .Join(
@@ -1897,6 +1923,7 @@ public sealed class DocumentStore(
                 {
                     RowId = s.Id, s.DocumentId, s.SheetDefId, s.CopyOfId, s.CopyOrdinal, s.NameOverrideL10n,
                     d.Code, d.NameL10n, d.Ordinal,
+                    StateDefId = PeriodSheetRule.StateOf(s, periodKey),
                 })
             .OrderBy(s => s.DocumentId)
             .ThenBy(s => s.Ordinal)
@@ -1909,12 +1936,13 @@ public sealed class DocumentStore(
                 // ⛔ RS: стан СВОГО рядка складу — копія має власний `wf.ApprovalState` (SheetCopyId = Id рядка), оригінал — без копії.
                 db.ApprovalStates
                     .Where(a => a.DocumentId == s.DocumentId
-                                && a.SheetDefId == s.SheetDefId
+                                && a.SheetDefId == s.StateDefId
                                 && a.PeriodKey == periodKey
                                 && (a.SheetCopyId == s.RowId || (a.SheetCopyId == null && s.CopyOfId == null)))
                     .Select(a => (DocumentStatus?)a.Status)
                     .FirstOrDefault(),
-                s.RowId, s.SheetDefId, s.CopyOfId, s.CopyOrdinal, s.NameOverrideL10n));
+                s.RowId, s.SheetDefId, s.CopyOfId, s.CopyOrdinal, s.NameOverrideL10n))
+            .Expand(db);
 
     /// <summary>Аркуш складу, його назва і стан; <c>null</c> — рядка стану ще немає. Копія — окремий рядок (RS).</summary>
     private sealed record SheetStateRow(
@@ -2087,16 +2115,21 @@ public sealed class DocumentStore(
         // ✎ D-444 (AN-131): документ-надання учасника має ВЛАСНІ межі — пари «документ, аркуш» (VisibleSheetsAsync).
         var states = db.ApprovalStates.Where(a => a.PeriodKey == periodKey);
 
+        // ✎ B2 L1 (знахідка 14): склад — У ПЕРІОДІ (рядок, аркуша якого немає у версії періоду, не рахується), а стан рядка
+        // шукається під аркушем ВЕРСІЇ ПЕРІОДУ (`PeriodSheetRule.StateOf`), не під `s.SheetDefId`: після переносу «з місяця»
+        // стани старих періодів лежать на аркушах старої версії. Без переносу правило дає `s.SheetDefId`.
+        sheets = sheets.Where(s => PeriodSheetRule.StateOf(s, periodKey) != null).Expand(db);
+
         Expression<Func<Document, bool>> rejected = d => sheets.Any(s => s.DocumentId == d.Id
-            && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == s.SheetDefId && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Rejected));
+            && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == PeriodSheetRule.StateOf(s, periodKey) && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Rejected));
         Expression<Func<Document, bool>> draftSheet = d => sheets.Any(s => s.DocumentId == d.Id
-            && !states.Any(a => a.DocumentId == d.Id && a.SheetDefId == s.SheetDefId && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status != DocumentStatus.Draft));
+            && !states.Any(a => a.DocumentId == d.Id && a.SheetDefId == PeriodSheetRule.StateOf(s, periodKey) && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status != DocumentStatus.Draft));
 
         Expression<Func<Document, bool>> sentSheet = d => sheets.Any(s => s.DocumentId == d.Id
-            && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == s.SheetDefId && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null))
+            && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == PeriodSheetRule.StateOf(s, periodKey) && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null))
                 && (a.Status == DocumentStatus.Submitted || a.Status == DocumentStatus.Approved)));
 
-        return state switch
+        var filtered = state switch
         {
             DocumentStatus.Rejected => documents.Where(rejected),
 
@@ -2105,13 +2138,15 @@ public sealed class DocumentStore(
             null => documents.Where(Not(rejected)).Where(draftSheet).Where(sentSheet),
             DocumentStatus.Submitted => documents.Where(Not(rejected)).Where(Not(draftSheet))
                 .Where(d => sheets.Any(s => s.DocumentId == d.Id
-                    && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == s.SheetDefId && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Submitted))),
+                    && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == PeriodSheetRule.StateOf(s, periodKey) && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Submitted))),
             DocumentStatus.Approved => documents
                 .Where(d => sheets.Any(s => s.DocumentId == d.Id))
                 .Where(d => !sheets.Any(s => s.DocumentId == d.Id
-                    && !states.Any(a => a.DocumentId == d.Id && a.SheetDefId == s.SheetDefId && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Approved))),
+                    && !states.Any(a => a.DocumentId == d.Id && a.SheetDefId == PeriodSheetRule.StateOf(s, periodKey) && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Approved))),
             _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Невідомий стан документа."),
         };
+
+        return filtered.Expand(db);
     }
 
     /// <summary>
@@ -2235,28 +2270,30 @@ public sealed class DocumentStore(
         documents = documents.Where(Not(withoutApproval));
 
         // Клітинка стану — рядок `wf.ApprovalState` аркуша складу в розпочатому періоді проєкту документа.
-        Expression<Func<Document, bool>> anyCell = d => sheets.Any(s => s.DocumentId == d.Id)
-            && periods.Any(p => p.DocumentId == d.Id);
+        // ✎ B2 L1 (знахідка 14): клітинка — пара «рядок складу, період», у якій аркуш є у версії ПЕРІОДУ
+        // (`PeriodSheetRule.StateOf != null`); стан клітинки шукається під аркушем версії того періоду (`a.PeriodKey`).
+        Expression<Func<Document, bool>> anyCell = d => sheets.Any(s => s.DocumentId == d.Id
+            && periods.Any(p => p.DocumentId == d.Id && PeriodSheetRule.StateOf(s, p.PeriodKey) != null));
         Expression<Func<Document, bool>> rejected = d => sheets.Any(s => s.DocumentId == d.Id
-            && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == s.SheetDefId && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null))
+            && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == PeriodSheetRule.StateOf(s, a.PeriodKey) && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null))
                 && a.Status == DocumentStatus.Rejected && periods.Any(p => p.DocumentId == d.Id && p.PeriodKey == a.PeriodKey)));
         Expression<Func<Document, bool>> sentCell = d => sheets.Any(s => s.DocumentId == d.Id
-            && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == s.SheetDefId && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null))
+            && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == PeriodSheetRule.StateOf(s, a.PeriodKey) && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null))
                 && (a.Status == DocumentStatus.Submitted || a.Status == DocumentStatus.Approved)
                 && periods.Any(p => p.DocumentId == d.Id && p.PeriodKey == a.PeriodKey)));
         Expression<Func<Document, bool>> submittedCell = d => sheets.Any(s => s.DocumentId == d.Id
-            && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == s.SheetDefId && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null))
+            && states.Any(a => a.DocumentId == d.Id && a.SheetDefId == PeriodSheetRule.StateOf(s, a.PeriodKey) && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null))
                 && a.Status == DocumentStatus.Submitted && periods.Any(p => p.DocumentId == d.Id && p.PeriodKey == a.PeriodKey)));
         Expression<Func<Document, bool>> draftCell = d => sheets.Any(s => s.DocumentId == d.Id
-            && periods.Any(p => p.DocumentId == d.Id
-                && !states.Any(a => a.DocumentId == d.Id && a.SheetDefId == s.SheetDefId && a.PeriodKey == p.PeriodKey
+            && periods.Any(p => p.DocumentId == d.Id && PeriodSheetRule.StateOf(s, p.PeriodKey) != null
+                && !states.Any(a => a.DocumentId == d.Id && a.PeriodKey == p.PeriodKey && a.SheetDefId == PeriodSheetRule.StateOf(s, p.PeriodKey)
                     && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status != DocumentStatus.Draft)));
         Expression<Func<Document, bool>> notApprovedCell = d => sheets.Any(s => s.DocumentId == d.Id
-            && periods.Any(p => p.DocumentId == d.Id
-                && !states.Any(a => a.DocumentId == d.Id && a.SheetDefId == s.SheetDefId && a.PeriodKey == p.PeriodKey
+            && periods.Any(p => p.DocumentId == d.Id && PeriodSheetRule.StateOf(s, p.PeriodKey) != null
+                && !states.Any(a => a.DocumentId == d.Id && a.PeriodKey == p.PeriodKey && a.SheetDefId == PeriodSheetRule.StateOf(s, p.PeriodKey)
                     && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Approved)));
 
-        return state switch
+        var filtered = state switch
         {
             DocumentStatus.Rejected => documents.Where(rejected),
             DocumentStatus.Draft => documents.Where(Not(rejected)).Where(Not(sentCell)),
@@ -2265,6 +2302,8 @@ public sealed class DocumentStore(
             DocumentStatus.Approved => documents.Where(anyCell).Where(Not(notApprovedCell)),
             _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Невідомий стан документа."),
         };
+
+        return filtered.Expand(db);
     }
 
     /// <summary>
@@ -2305,19 +2344,22 @@ public sealed class DocumentStore(
                 // ✎ B147 (B75): версія документа за цей період без подання й затвердження — клітинка «без погодження».
                 WorkflowNone = noneKeys.Any(n =>
                     n.ProjectId == c.ProjectId && n.TemplateId == c.TemplateId && n.PeriodKey == c.PeriodKey),
-                Total = sheets.Count(s => s.DocumentId == c.DocumentId),
+                // ✎ B2 L1 (знахідка 14): склад ПЕРІОДУ клітинки — аркуш, якого немає у версії цього періоду, не рахується,
+                // а стан рядка шукається під аркушем версії періоду (`a.PeriodKey == c.PeriodKey`).
+                Total = sheets.Count(s => s.DocumentId == c.DocumentId && PeriodSheetRule.StateOf(s, c.PeriodKey) != null),
                 Rejected = sheets.Count(s => s.DocumentId == c.DocumentId
-                    && states.Any(a => a.DocumentId == c.DocumentId && a.SheetDefId == s.SheetDefId && a.PeriodKey == c.PeriodKey
+                    && states.Any(a => a.DocumentId == c.DocumentId && a.PeriodKey == c.PeriodKey && a.SheetDefId == PeriodSheetRule.StateOf(s, c.PeriodKey)
                         && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Rejected)),
                 Submitted = sheets.Count(s => s.DocumentId == c.DocumentId
-                    && states.Any(a => a.DocumentId == c.DocumentId && a.SheetDefId == s.SheetDefId && a.PeriodKey == c.PeriodKey
+                    && states.Any(a => a.DocumentId == c.DocumentId && a.PeriodKey == c.PeriodKey && a.SheetDefId == PeriodSheetRule.StateOf(s, c.PeriodKey)
                         && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Submitted)),
                 Approved = sheets.Count(s => s.DocumentId == c.DocumentId
-                    && states.Any(a => a.DocumentId == c.DocumentId && a.SheetDefId == s.SheetDefId && a.PeriodKey == c.PeriodKey
+                    && states.Any(a => a.DocumentId == c.DocumentId && a.PeriodKey == c.PeriodKey && a.SheetDefId == PeriodSheetRule.StateOf(s, c.PeriodKey)
                         && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Approved)),
             })
             .OrderBy(r => r.DocumentId)
             .ThenBy(r => r.PeriodKey)
+            .Expand(db)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

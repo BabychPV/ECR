@@ -907,16 +907,18 @@ public sealed class WorkflowStore(EcrDbContext db) : IWorkflowStore
         // Є що рахувати: документ без складу або з рядком складу, що не затверджений. ✎ F13 p218 #788: рядок складу —
         // оригінал АБО копія (RS: стан копії свій, SheetCopyId = Id рядка); копія-чернетка затвердженого оригіналу — є що рахувати.
         // D-558: склад — єдине правило ApprovalSheetScope (логічно видалений аркуш не затверджується й не блокує «усі затверджені»).
-        var scope = ApprovalSheetScope.InScope(db);
+        // ✎ B2 L1 (знахідка 14): склад — У ПЕРІОДІ (аркуш, якого немає у версії періоду, не блокує «усі затверджені»), а стан
+        // рядка — під аркушем ВЕРСІЇ ПЕРІОДУ: після переносу «з місяця» стани старих періодів лежать на аркушах старої версії.
+        var scope = ApprovalSheetScope.InScope(db, periodKey);
         var recalculable = await documents
-            .AnyAsync(
-                d => !scope.Any(s => s.DocumentId == d.Id && s.CopyOfId == null)
-                     || scope.Any(s => s.DocumentId == d.Id
-                         && !db.ApprovalStates.Any(a => a.DocumentId == d.Id && a.SheetDefId == s.SheetDefId
-                             && ((s.CopyOfId == null && a.SheetCopyId == null) || a.SheetCopyId == s.Id)
-                             && a.PeriodKey == periodKey
-                             && a.Status == Domain.Enums.DocumentStatus.Approved)),
-                ct)
+            .Where(d => !scope.Any(s => s.DocumentId == d.Id && s.CopyOfId == null)
+                        || scope.Any(s => s.DocumentId == d.Id
+                            && !db.ApprovalStates.Any(a => a.DocumentId == d.Id && a.SheetDefId == PeriodSheetRule.StateOf(s, periodKey)
+                                && ((s.CopyOfId == null && a.SheetCopyId == null) || a.SheetCopyId == s.Id)
+                                && a.PeriodKey == periodKey
+                                && a.Status == Domain.Enums.DocumentStatus.Approved)))
+            .Expand(db)
+            .AnyAsync(ct)
             .ConfigureAwait(false);
 
         return !recalculable;
