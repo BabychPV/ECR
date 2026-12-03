@@ -38,8 +38,9 @@ public sealed class GetCalculationRunStatusHandler(
             .ConfigureAwait(false);
 
         // ⛔ B-08: невидимий документ — 404, як і для результатів.
+        // ✎ b30: і поза місяцем ролі, звуженої місяцями (інакше — номер і час прогону чужого місяця).
         await DocumentVisibility
-            .RequireVisibleAsync(access, profile, documentId, GetCalculationResultsHandler.Permission, ct)
+            .RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, GetCalculationResultsHandler.Permission, ct)
             .ConfigureAwait(false);
 
         var run = await results.ReadCurrentRunProfileAsync(documentId, periodKey, ct).ConfigureAwait(false);

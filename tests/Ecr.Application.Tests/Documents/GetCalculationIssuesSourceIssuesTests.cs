@@ -130,6 +130,93 @@ public sealed class GetCalculationIssuesSourceIssuesTests
             Document, Arg.Is<IReadOnlyCollection<int>>(p => p.SequenceEqual(new[] { Period })), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// ✎ b30 (огляд R3 HIGH-1): заступник, звужений СІЧНЕМ, у річному документі (<c>year=true</c>) отримує проблеми джерела лише
+    /// січня — сховищу лютий не передається, і в відповіді лютого немає; запит одного періоду лютого — 404, як картка.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ МУТАЦІЇ («build OK», червоно): у <c>GetCalculationIssuesHandler</c> рік без <c>VisiblePeriodsAsync</c> (усі місяці
+    /// календаря) — лютий у відповіді; один період через <c>RequireVisibleAsync</c> без періоду — 200 замість 404.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task B30_заступник_на_місяць_не_отримує_проблем_джерела_інших_місяців()
+    {
+        const int january = 209901;
+        const int february = 209902;
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(NarrowedToMonth(january));
+
+        // Документ видимий «у будь-якому місяці області» (як до фіксу) — межу дає лише місяць.
+        access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
+              .Returns(EditDecision.Allow());
+        access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Document, january, Arg.Any<CancellationToken>())
+              .Returns(EditDecision.Allow());
+        access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Document, february, Arg.Any<CancellationToken>())
+              .Returns(EditDecision.Deny(EditDenyReason.NoGrant));
+        access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Source, Arg.Any<CancellationToken>())
+              .Returns(EditDecision.Allow());
+
+        var issues = Substitute.For<ICalculationIssueStore>();
+        issues.ListAsync(Document, Arg.Any<int>(), null, Arg.Any<CancellationToken>()).Returns([]);
+        var reader = Substitute.For<ISourceIssueReader>();
+        reader.ListSourceIssuesAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+              .Returns(call => (IReadOnlyList<SourceIssueRow>)[.. call.ArgAt<IReadOnlyCollection<int>>(1)
+                  .Select(p => Changed with { PeriodKey = p, MonthNumber = p % 100, SourcePeriodKey = p })]);
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(true);
+        router.GetDocumentAsync(Document, Arg.Any<CancellationToken>())
+              .Returns(new MonthRoutingDocument(Document, AccessBuilder.ProjectId, 9));
+        router.RoutesComputedVersion(9).Returns(true);
+        router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2099, Arg.Any<CancellationToken>())
+              .Returns((IReadOnlyList<int>)[january, february]);
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(9);
+        var handler = new GetCalculationIssuesHandler(issues, access, user, monthRouter: router, sourceIssues: reader);
+
+        var year = await handler.HandleAsync(Document, january, null, CancellationToken.None, year: true);
+
+        var issue = Assert.Single(year.SourceIssues!);
+        Assert.Equal((1, january), (issue.MonthNumber, issue.SourcePeriodKey));
+        await reader.DidNotReceive().ListSourceIssuesAsync(
+            Document, Arg.Is<IReadOnlyCollection<int>>(p => p.Contains(february)), Arg.Any<CancellationToken>());
+        await Assert.ThrowsAsync<Ecr.Application.Errors.NotFoundException>(
+            () => handler.HandleAsync(Document, february, null, CancellationToken.None));
+    }
+
+    /// <summary>Заступник (режим власника) у проєкті, звужений одним місяцем.</summary>
+    private static AccessProfile NarrowedToMonth(int periodKey)
+    {
+        var layer = new NarrowedAccess(
+            null, new Ecr.Domain.ValueObjects.PeriodKey(periodKey), new Ecr.Domain.ValueObjects.PeriodKey(periodKey),
+            new Dictionary<string, GrantLevel>(), new HashSet<string>(), new HashSet<int> { 5 }, new HashSet<string>())
+        {
+            ActsAsDeputy = true,
+        };
+        var baseProfile = new AccessBuilder { UserId = 9 }.Permission(GetCalculationIssuesHandler.Permission).Build();
+
+        return new AccessProfile
+        {
+            OwnerScopedProjectIds = new HashSet<int> { AccessBuilder.ProjectId },
+            CacheKey = baseProfile.CacheKey,
+            UserId = 9,
+            SecurityStamp = baseProfile.SecurityStamp,
+            Permissions = baseProfile.Permissions,
+            Grants = new Dictionary<string, GrantLevel>(),
+            Denies = new HashSet<string>(),
+            RoleIds = new HashSet<int> { 5 },
+            Scoped = new Dictionary<int, ScopedProjectAccess>
+            {
+                [AccessBuilder.ProjectId] = new(
+                    new Dictionary<string, GrantLevel>(), new HashSet<string>(), new HashSet<int>(), new HashSet<string>())
+                {
+                    Narrowed = [layer],
+                },
+            },
+        };
+    }
+
     private static GetCalculationIssuesHandler Arrange(
         IReadOnlyList<SourceIssueRow> rows, bool sourceVisible, out ISourceIssueReader reader)
     {
