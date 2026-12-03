@@ -883,8 +883,13 @@ public sealed class AccessDecisionService(
     }
 
     /// <inheritdoc />
-    public async Task<EditDecision> CanReadDocumentAsync(
+    public Task<EditDecision> CanReadDocumentAsync(
         AccessProfile profile, long documentId, CancellationToken ct)
+        => CanReadDocumentAsync(profile, documentId, periodKey: null, ct);
+
+    /// <inheritdoc />
+    public async Task<EditDecision> CanReadDocumentAsync(
+        AccessProfile profile, long documentId, int? periodKey, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -898,8 +903,9 @@ public sealed class AccessDecisionService(
         }
 
         // ✎ P-1201-LIMITS (R3): звужена роль заступника чи супервізора — лише документ з аркушем області в складі.
+        // ✎ b30: з періодом даних — лише в місяці області (без періоду — у будь-якому її місяці).
         if (profile.HasDocumentRoleScopeIn(projectId)
-            && (await DocumentsWithinRoleScopeAsync(profile, [documentId], periodKey: null, ct).ConfigureAwait(false))
+            && (await DocumentsWithinRoleScopeAsync(profile, [documentId], periodKey, ct).ConfigureAwait(false))
                 .Contains(documentId))
         {
             return EditDecision.Allow();
@@ -1423,7 +1429,7 @@ public sealed class AccessDecisionService(
     /// <param name="profile">Профіль прав.</param>
     /// <param name="projectId">Проєкт документа.</param>
     /// <remarks>
-    /// ⛔ Одне формулювання на два шляхи: <see cref="CanReadDocumentAsync"/> і
+    /// ⛔ Одне формулювання на два шляхи: <see cref="CanReadDocumentAsync(AccessProfile, long, CancellationToken)"/> і
     /// дії робочого процесу (<see cref="CanSubmitAsync"/>,
     /// <see cref="CanApproveAsync"/>, <see cref="CanReopenAsync"/>), які
     /// проєкт уже мають із <see cref="BuildContextAsync"/> і другого запиту не

@@ -178,6 +178,35 @@ public sealed class PeriodStore(EcrDbContext db, Ecr.Domain.Abstractions.IClock?
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, PeriodBounds>> FindPeriodBoundsOfPeriodsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var keys = periodKeys.Distinct().ToList();
+        if (keys.Count == 0)
+        {
+            return new Dictionary<int, PeriodBounds>();
+        }
+
+        // Той самий ланцюг документ → проєкт → період, що й у FindPeriodBoundsAsync, одним запитом на всі періоди.
+        var rows = await (
+                from document in db.Documents.AsNoTracking()
+                join period in db.Periods.AsNoTracking()
+                    on document.ProjectId equals period.ProjectId
+                where document.Id == documentId && keys.Contains(period.PeriodKeyValue)
+                select new { period.PeriodKeyValue, period.PeriodStart, period.PeriodEnd })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var result = new Dictionary<int, PeriodBounds>();
+        foreach (var row in rows)
+        {
+            result.TryAdd(row.PeriodKeyValue, new PeriodBounds(row.PeriodStart, row.PeriodEnd));
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
     public async Task<Ecr.Domain.Enums.PeriodState?> FindPeriodStateAsync(
         long documentId, int periodKey, CancellationToken ct)
         => (await FindEvaluationStateAsync(documentId, periodKey, ct).ConfigureAwait(false))?.State;

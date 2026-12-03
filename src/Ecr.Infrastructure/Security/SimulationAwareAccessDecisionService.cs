@@ -113,6 +113,10 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.CanReadDocumentAsync(profile, documentId, ct);
 
     /// <inheritdoc />
+    public Task<EditDecision> CanReadDocumentAsync(AccessProfile profile, long documentId, int? periodKey, CancellationToken ct)
+        => inner.CanReadDocumentAsync(profile, documentId, periodKey, ct);
+
+    /// <inheritdoc />
     public Task<int?> DocumentProjectIdAsync(long documentId, CancellationToken ct)
         => inner.DocumentProjectIdAsync(documentId, ct);
 

@@ -104,6 +104,7 @@ public sealed class DocumentOpenWarmerTests : IDisposable
 
         provider = new ServiceCollection()
             .AddScoped(_ => issues).AddScoped(_ => errors).AddScoped(_ => sources).AddScoped(_ => traces).AddScoped(_ => status)
+            .AddSingleton(Config(new() { [DocumentOpenWarmer.HotIssuesEnabledKey] = "false" })) // b31: крок з реальними даними — окремо
             .BuildServiceProvider();
         var warmer = new DocumentOpenWarmer(
             provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DocumentOpenWarmer>.Instance);
@@ -125,6 +126,30 @@ public sealed class DocumentOpenWarmerTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// ✎ b31: крок «проблеми найгарячішого документа» читає базу, тож за вимкненого ключа не кличе нічого (бази в scope
+    /// немає, крок не падає); за ввімкненого — звертається до бази, а збій кроку лише в підсумок (прохід іде далі).
+    /// Мутація: не читати <see cref="DocumentOpenWarmer.HotIssuesEnabledKey"/> → перший випадок червоний.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    public async Task Крок_гарячих_проблем_слухає_ключ_і_не_валить_проходу(bool enabled)
+    {
+        provider = new ServiceCollection()
+            .AddSingleton(Config(new() { [DocumentOpenWarmer.HotIssuesEnabledKey] = enabled ? "true" : "false" }))
+            .BuildServiceProvider();
+        var warmer = new DocumentOpenWarmer(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DocumentOpenWarmer>.Instance)
+        {
+            Steps = [DocumentOpenWarmer.DefaultSteps.Single(s => s.Name == "calculationIssuesHot")],
+        };
+
+        var result = await warmer.WarmAsync(CancellationToken.None).WaitAsync(Safety);
+
+        Assert.Equal(enabled, result.Failed.Contains("calculationIssuesHot"));
+        Assert.Equal(!enabled, result.Done.Contains("calculationIssuesHot"));
+    }
     private static void AssertNoRealId(ICall call, object? arg)
     {
         var where = $"{call.GetMethodInfo().DeclaringType?.Name}.{call.GetMethodInfo().Name}";

@@ -830,6 +830,146 @@ public sealed class RowStore(
 
     /// <inheritdoc />
     /// <remarks>
+    /// ⚡ b31 issues-sql: той самий гарячий запит, що й у <see cref="GetTableInstancesAsync"/> (порядок: копія, Id; стеля на
+    /// період), але на всі періоди разом; період без гарячих екземплярів — фолбек на архів ТИМ САМИМ методом.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<TableInstanceRef>>> GetTableInstancesOfPeriodsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var keys = periodKeys.Distinct().ToList();
+        var result = new Dictionary<int, IReadOnlyList<TableInstanceRef>>();
+        if (keys.Count == 0)
+        {
+            return result;
+        }
+
+        var hot = await db.TableInstances
+            .AsNoTracking()
+            .Where(t => keys.Contains(t.PeriodKeyValue) && t.DocumentId == documentId)
+            .OrderBy(t => t.PeriodKeyValue)
+            .ThenBy(t => t.SheetCopyId)
+            .ThenBy(t => t.Id)
+            .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new { t, d.ProjectId, d.TemplateId, d.CreatedByUserId })
+            .Join(db.Projects, x => x.ProjectId, p => p.Id,
+                  (x, p) => new TableInstanceRef(
+                      x.t.Id, x.t.DocumentId, x.t.TableDefId,
+                      x.TemplateId == null
+                          ? EcrDbContext.VersionOf(x.ProjectId, x.t.PeriodKeyValue)
+                          : EcrDbContext.TemplateVersionOf(x.ProjectId, x.TemplateId.Value, x.t.PeriodKeyValue),
+                      x.t.PeriodKeyValue,
+                      x.t.SheetCopyId,
+                      db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
+                      x.ProjectId,
+                      x.CreatedByUserId))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var key in keys)
+        {
+            var own = hot.Where(r => r.PeriodKey == key).Take(MaxTableInstances).ToList();
+            result[key] = own.Count > 0 || archive is null
+                ? own
+                : await GetTableInstancesAsync(documentId, new PeriodKey(key), ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ⚡ b31 issues-sql: той самий запит, що й <see cref="GetTableInstancesOfTableInYearAsync"/>, але для кількох таблиць разом;
+    /// порядок у таблиці — за ключем періоду.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<TableInstanceRef>>> GetTableInstancesOfTablesInYearAsync(
+        long documentId, IReadOnlyCollection<int> tableDefIds, int year, CancellationToken ct)
+    {
+        var tables = tableDefIds.Distinct().ToList();
+        var result = tables.ToDictionary(t => t, _ => (IReadOnlyList<TableInstanceRef>)[]);
+        if (tables.Count == 0)
+        {
+            return result;
+        }
+
+        var first = year * 100;
+        var instances = await (
+                from t in db.TableInstances.AsNoTracking().OriginalOnly()
+                where t.DocumentId == documentId
+                      && tables.Contains(t.TableDefId)
+                      && t.PeriodKeyValue > first
+                      && t.PeriodKeyValue <= first + PeriodCalendar.MonthsInYear
+                join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
+                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                orderby t.PeriodKeyValue
+                select new
+                {
+                    t.Id, t.DocumentId, t.TableDefId,
+                    TemplateVersionId = d.TemplateId == null
+                        ? EcrDbContext.VersionOf(d.ProjectId, t.PeriodKeyValue)
+                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, t.PeriodKeyValue),
+                    t.PeriodKeyValue,
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var group in instances.GroupBy(i => i.TableDefId))
+        {
+            result[group.Key] =
+                [.. group.Select(i => new TableInstanceRef(i.Id, i.DocumentId, i.TableDefId, i.TemplateVersionId, i.PeriodKeyValue))];
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ⚡ b31 issues-sql: ті самі живі рядки, що й <see cref="GetRowIdsBatchAsync"/>, але для всіх періодів разом (ключ
+    /// партиції — у предикаті); період, у якому гарячих рядків немає, — фолбек на архів ТИМ САМИМ методом.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>>> GetRowIdsOfPeriodsAsync(
+        IReadOnlyDictionary<int, IReadOnlyList<long>> tableInstanceIdsByPeriod, CancellationToken ct)
+    {
+        var result = new Dictionary<int, IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>>();
+        var periods = tableInstanceIdsByPeriod.Where(p => p.Value.Count > 0).Select(p => p.Key).ToList();
+        foreach (var empty in tableInstanceIdsByPeriod.Where(p => p.Value.Count == 0))
+        {
+            result[empty.Key] = new Dictionary<long, IReadOnlyDictionary<string, long>>();
+        }
+
+        if (periods.Count == 0)
+        {
+            return result;
+        }
+
+        var ids = tableInstanceIdsByPeriod.Where(p => p.Value.Count > 0).SelectMany(p => p.Value).Distinct().ToList();
+        var rows = await db.TableRows.AsNoTracking()
+            .Where(r => periods.Contains(r.PeriodKeyValue) && ids.Contains(r.TableInstanceId) && !r.IsDeleted)
+            .Select(r => new { r.PeriodKeyValue, r.TableInstanceId, r.RowKeyValue, r.Id })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        foreach (var period in periods)
+        {
+            var wanted = tableInstanceIdsByPeriod[period].ToHashSet();
+            var own = rows.Where(r => r.PeriodKeyValue == period && wanted.Contains(r.TableInstanceId)).ToList();
+            if (own.Count == 0 && archive is not null)
+            {
+                result[period] = await GetRowIdsBatchAsync(tableInstanceIdsByPeriod[period], new PeriodKey(period), ct)
+                    .ConfigureAwait(false);
+                continue;
+            }
+
+            result[period] = own
+                .GroupBy(r => r.TableInstanceId)
+                .ToDictionary(
+                    g => g.Key,
+                    IReadOnlyDictionary<string, long> (g) =>
+                        g.ToDictionary(r => r.RowKeyValue, r => r.Id, StringComparer.Ordinal));
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// ⛔ L6-02 / N1-04. Створення екземплярів — це ЗАПИС структури документа, а не читання.
     /// Доти метод писав без жодного замка й поза транзакцією: у вікні переносу версії шаблону
     /// (<c>MigrateDocumentVersionHandler</c> бере <c>doc-structure</c> винятково) він вставляв

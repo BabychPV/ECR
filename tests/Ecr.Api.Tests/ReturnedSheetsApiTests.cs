@@ -379,6 +379,46 @@ public sealed class ReturnedSheetsApiTests(SqlServerFixture sql)
         Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
         Assert.Equal("err.ECR-PRD-4223.reopenPeriodFirst", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
     }
+
+    /// <summary>
+    /// ✎ b31 (reopen-draft-status AC-1): повернення аркуша, що вже в <c>Draft</c>, — відмова СТАНУ (<c>409 ECR-DOC-0409
+    /// reopenWrongState</c>, <c>status = Draft</c>), а не прав (<c>403</c>). Права при цьому перевіряються першими: користувач
+    /// без <c>Document.Reopen</c> на тому ж аркуші в <c>Draft</c> лишає <c>403</c> (стан чужому не розкривається).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ МУТАЦІЯ («build OK», червоно): у <c>ReopenDocumentHandler</c> прибрати гілку «аркуш у Draft → ECR-DOC-0409» перед
+    /// <c>ReopenDenied</c> — перший тест червоніє (403), другий лишається зеленим (він сторожить порядок «права → стан»).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "REOPEN-DRAFT-STATUS")]
+    public async Task Повернення_аркуша_що_вже_у_чернетці_дає_409_стану_а_без_права_лишається_403()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var reopener = await NewUserAsync(
+            s.ProjectId, "rtr", GrantLevel.Manage, withView: true, permissions: ["Document.Reopen"]).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var reopenerClient = await SignedInAsync(app, reopener.UserName).ConfigureAwait(true);
+        using var foreignClient = await SignedInAsync(app, s.Submitter.UserName).ConfigureAwait(true);
+
+        // Аркуш Sheet1 ніколи не подавався — це Draft (стан за замовчуванням).
+        using var draft = await reopenerClient.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{Num(s.DocumentId)}/reopen", UriKind.Relative),
+            new { sheetDefId = s.Sheet1, periodKey = s.PeriodKey, reason = "Уже чернетка" }).ConfigureAwait(true);
+        var draftBody = await draft.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(draft.StatusCode == HttpStatusCode.Conflict, $"{draft.StatusCode}: {draftBody}\n{app.ErrorsText}");
+        var problem = JsonDocument.Parse(draftBody).RootElement;
+        Assert.Equal("err.ECR-DOC-0409.reopenWrongState", problem.GetProperty("messageKey").GetString());
+
+        using var foreign = await foreignClient.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{Num(s.DocumentId)}/reopen", UriKind.Relative),
+            new { sheetDefId = s.Sheet1, periodKey = s.PeriodKey, reason = "Без права" }).ConfigureAwait(true);
+        var foreignBody = await foreign.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(foreign.StatusCode == HttpStatusCode.Forbidden, $"{foreign.StatusCode}: {foreignBody}\n{app.ErrorsText}");
+        Assert.Equal("err.ECR-ACCS-0403.permission", JsonDocument.Parse(foreignBody).RootElement.GetProperty("messageKey").GetString());
+    }
+
     private static bool IsNullOrMissing(JsonElement element, string name)
         => !element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null;
 

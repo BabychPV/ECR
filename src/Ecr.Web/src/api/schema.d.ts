@@ -203,8 +203,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Wizard steps 1-3: reads the workbook with a profile (or an unsaved specification) and reports the header block, the
-         *     mapped and unmapped columns, counts and findings. Stateless: nothing is stored. Permission `Registry.EditData`. */
+        /**
+         * Wizard steps 1-3: reads the workbook with a profile (or an unsaved specification) and reports the header block, the
+         *     mapped and unmapped columns, counts and findings. Stateless: nothing is stored. Permission `Registry.EditData`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -314,8 +316,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Region codes and, per region, area codes used by the NAE tree (with the names of its group nodes) - what the import wizard
-         *     offers instead of free text. Permission `Registry.View`. */
+        /**
+         * Region codes and, per region, area codes used by the NAE tree (with the names of its group nodes) - what the import wizard
+         *     offers instead of free text. Permission `Registry.View`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -562,9 +566,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Автори для фільтра «By user» журналів аудиту (✎ P-1124-4): номер і ім'я; логін — лише за збігу імені з іншим
+        /**
+         * Автори для фільтра «By user» журналів аудиту (✎ P-1124-4): номер і ім'я; логін — лише за збігу імені з іншим
          *     автором (✎ AC-7), SID і e-mail — ніколи. Право
-         *     `Security.ViewAudit` — те саме, що відкриває журнали; `GET /users` вимагає `Security.ManageUsers`. */
+         *     `Security.ViewAudit` — те саме, що відкриває журнали; `GET /users` вимагає `Security.ManageUsers`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -658,8 +664,10 @@ export interface paths {
                     limit?: number;
                     /** @description Курсор наступної сторінки. */
                     cursor?: string;
-                    /** @description Пошук (UI-38): підрядок бізнес-ключа документа, ключа рядка чи коду колонки; до 100 знаків (довше
-                     *     обрізається), спецсимволи `LIKE` — буквальні. Лише по видимих читачу рядках. */
+                    /**
+                     * @description Пошук (UI-38): підрядок бізнес-ключа документа, ключа рядка чи коду колонки; до 100 знаків (довше
+                     *     обрізається), спецсимволи `LIKE` — буквальні. Лише по видимих читачу рядках.
+                     */
                     q?: string;
                     /** @description Звітний період змін (AN-98); без нього — усі. Чужі періоди відсіює сервер до сторінки. */
                     periodKey?: number;
@@ -1077,8 +1085,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Типи подій безпеки, що є у вікні, — варіанти фільтра «Event type» (✎ P-1124-4). Право й вікно — як у
-         *     `security`. */
+        /**
+         * Типи подій безпеки, що є у вікні, — варіанти фільтра «Event type» (✎ P-1124-4). Право й вікно — як у
+         *     `security`.
+         */
         get: {
             parameters: {
                 query?: {
@@ -1317,8 +1327,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Типи сутностей журналу структурних змін, що є у вікні, — варіанти фільтра «Entity type» (✎ P-1124-4). Право й
-         *     вікно — як у `structure`. */
+        /**
+         * Типи сутностей журналу структурних змін, що є у вікні, — варіанти фільтра «Entity type» (✎ P-1124-4). Право й
+         *     вікно — як у `structure`.
+         */
         get: {
             parameters: {
                 query?: {
@@ -1473,8 +1485,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Журнал подій погодження аркушів (`wf.ApprovalEvent`): подання, затвердження, відхилення, повернення,
-         *     відкликання — з коментарем. Право `Security.ViewAudit`; вікно обов'язкове й обмежене, як у `cells`. */
+        /**
+         * Журнал подій погодження аркушів (`wf.ApprovalEvent`): подання, затвердження, відхилення, повернення,
+         *     відкликання — з коментарем. Право `Security.ViewAudit`; вікно обов'язкове й обмежене, як у `cells`.
+         */
         get: {
             parameters: {
                 query?: {
@@ -3460,9 +3474,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Граф: вузли (шаблони, довідники, методології), ребра з видом і доказами, згорнуті зв'язки «джерело → споживач»,
+        /**
+         * Граф: вузли (шаблони, довідники, методології), ребра з видом і доказами, згорнуті зв'язки «джерело → споживач»,
          *     рівні порядку обчислення, цикли й зауваження побудови; `revision` — ревізія вхідних даних. Право
-         *     `Calculation.ManageSourceBinding`. */
+         *     `Calculation.ManageSourceBinding`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -4998,8 +5014,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Стан місяця для документа: діючий виняток (якщо є), чи може поточний користувач відкрити місяць і чому ні,
-         *     строк за замовчуванням (кінець доби майданчика). */
+        /**
+         * Стан місяця для документа: діючий виняток (якщо є), чи може поточний користувач відкрити місяць і чому ні,
+         *     строк за замовчуванням (кінець доби майданчика).
+         */
         get: {
             parameters: {
                 query?: {
@@ -5276,8 +5294,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The document's permit history (header fields and visible rows that have one) and the cells that still need to be
-         *     split between two permits, read in periodKey. */
+        /**
+         * The document's permit history (header fields and visible rows that have one) and the cells that still need to be
+         *     split between two permits, read in periodKey.
+         */
         get: {
             parameters: {
                 query?: {
@@ -7092,8 +7112,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject): лише погоджувач поточного кроку
-         *     маршруту. Правити подане не може ніхто (P-1201-SUBMIT-LOCK). Право `Document.View`. */
+        /**
+         * Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject): лише погоджувач поточного кроку
+         *     маршруту. Правити подане не може ніхто (P-1201-SUBMIT-LOCK). Право `Document.View`.
+         */
         get: {
             parameters: {
                 query?: {
@@ -7418,8 +7440,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Експорт огляду року в `.xlsx` (фоном, як експорт документа). Право `Document.Export` і
-         *     `Calculation.View`; книгу забирають через `GET …/export/{exportId}`. */
+        /**
+         * Експорт огляду року в `.xlsx` (фоном, як експорт документа). Право `Document.Export` і
+         *     `Calculation.View`; книгу забирають через `GET …/export/{exportId}`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -7488,8 +7512,10 @@ export interface paths {
                     year?: number;
                     /** @description Ключ таблиці зі зведення (`tables[].key`). */
                     table?: string;
-                    /** @description Курсор наступної сторінки (`nextCursor` попередньої); порожньо — перша. Зіпсований або виданий до
-                     *     перерахунку чи з іншими фільтрами — 422, клієнт читає таблицю з початку. */
+                    /**
+                     * @description Курсор наступної сторінки (`nextCursor` попередньої); порожньо — перша. Зіпсований або виданий до
+                     *     перерахунку чи з іншими фільтрами — 422, клієнт читає таблицю з початку.
+                     */
                     cursor?: string;
                     /** @description Розмір сторінки (1…1000, типово 200). */
                     limit?: number;
@@ -7765,8 +7791,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Різниця версії `from` і версії `to` (або поточного стану, `to=current`):
-         *     змінені комірки, додані й видалені рядки; кожен перелік — не більше 1000, решта — `truncated`. */
+        /**
+         * Різниця версії `from` і версії `to` (або поточного стану, `to=current`):
+         *     змінені комірки, додані й видалені рядки; кожен перелік — не більше 1000, решта — `truncated`.
+         */
         get: {
             parameters: {
                 query?: {
@@ -7831,9 +7859,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Попередній перегляд видалення документа З ДАНИМИ — кількості комірок, результатів, прогонів, проблем, погоджень,
+        /**
+         * Попередній перегляд видалення документа З ДАНИМИ — кількості комірок, результатів, прогонів, проблем, погоджень,
          *     повідомлень чату, місяці; заархівовані періоди (B69), мапи подій джерела і документи, що читають цей (B80), — тоді
-         *     `blocker` називає причину. Право `Project.DeleteWithData` (глобальне, лише SystemAdministrator). */
+         *     `blocker` називає причину. Право `Project.DeleteWithData` (глобальне, лише SystemAdministrator).
+         */
         get: {
             parameters: {
                 query?: never;
@@ -8052,9 +8082,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Оновлює значення полів шапки документа. Право — грант `Write` на
+        /**
+         * Оновлює значення полів шапки документа. Право — грант `Write` на
          *     проєкт документа (через `IAccessDecisionService`, як і `PATCH
-         *     …/cells` — без окремого функціонального права). */
+         *     …/cells` — без окремого функціонального права).
+         */
         patch: {
             parameters: {
                 query?: never;
@@ -8808,9 +8840,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Журнал дій на аркуші за період (панель History): правки значень людьми (сітка, імпорт, правка погоджувача)
+        /**
+         * Журнал дій на аркуші за період (панель History): правки значень людьми (сітка, імпорт, правка погоджувача)
          *     і дії процесу з коментарем; найновіші перші, keyset (50 за замовчуванням, до 100). Право `Document.View`;
-         *     аркуш, закритий читачеві, - `404`, як неіснуючий документ; закриті таблиці в журнал не потрапляють. */
+         *     аркуш, закритий читачеві, - `404`, як неіснуючий документ; закриті таблиці в журнал не потрапляють.
+         */
         get: {
             parameters: {
                 query?: {
@@ -8824,8 +8858,10 @@ export interface paths {
                     limit?: number;
                     /** @description Курсор наступної сторінки. */
                     cursor?: string;
-                    /** @description ✎ LAND-YEAR L6: документ річної розкладки — журнал усіх місяців року періоду, злитий за часом; рядок несе свій
-                     *     `periodKey`. Інша розкладка — як без прапора. */
+                    /**
+                     * @description ✎ LAND-YEAR L6: документ річної розкладки — журнал усіх місяців року періоду, злитий за часом; рядок несе свій
+                     *     `periodKey`. Інша розкладка — як без прапора.
+                     */
                     year?: boolean;
                 };
                 header?: never;
@@ -9159,9 +9195,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** B80 N5 (D-554): що зачепить затвердження чи повернення в роботу аркуша документа-джерела — залежні документи й
+        /**
+         * B80 N5 (D-554): що зачепить затвердження чи повернення в роботу аркуша документа-джерела — залежні документи й
          *     місяці (які вже затверджено), політика зв'язки (`None` | `Warn` | `ConfirmWithReason` | `Block`)
-         *     і відбиток впливу для `confirmedImpact`. Видимість — як у самої дії. */
+         *     і відбиток впливу для `confirmedImpact`. Видимість — як у самої дії.
+         */
         get: {
             parameters: {
                 query?: {
@@ -9173,8 +9211,10 @@ export interface paths {
                     action?: string;
                     /** @description Копія аркуша; не `null` — впливу немає. */
                     sheetCopyId?: number;
-                    /** @description ✎ Для `edit` річного/квартального джерела — місяці (1–12) МІСЯЧНИХ колонок правки (`months=1&amp;months=3`):
-                     *     каскад донесе лише їх, якщо доказ PERF-06b пройде; немає — увесь рік. */
+                    /**
+                     * @description ✎ Для `edit` річного/квартального джерела — місяці (1–12) МІСЯЧНИХ колонок правки (`months=1&amp;months=3`):
+                     *     каскад донесе лише їх, якщо доказ PERF-06b пройде; немає — увесь рік.
+                     */
                     months?: number[];
                 };
                 header?: never;
@@ -9238,9 +9278,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** B80 N5 (D-554, рішення людини 19.11): адміністратор явно просить перерахувати і ЗАТВЕРДЖЕНІ залежні документи-споживачі
+        /**
+         * B80 N5 (D-554, рішення людини 19.11): адміністратор явно просить перерахувати і ЗАТВЕРДЖЕНІ залежні документи-споживачі
          *     аркуша-джерела. Право `Calculation.RecalculateApprovedDependents` (інакше 403), причина обов'язкова (422),
-         *     відбиток впливу — з `GET …/source-impact?action=edit` (застарілий — 409). Усе логується. */
+         *     відбиток впливу — з `GET …/source-impact?action=edit` (застарілий — 409). Усе логується.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -9565,9 +9607,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Комірки таблиці, де порожній обов'язковий вхід методології (`ECR-CALC-0437`): рядки з хоч одним введеним
+        /**
+         * Комірки таблиці, де порожній обов'язковий вхід методології (`ECR-CALC-0437`): рядки з хоч одним введеним
          *     значенням і наперед задані рядки шаблону. `level = block` не дасть подати аркуш (Q6) і зберегти рядок. Право
-         *     `Document.View`; доступ як у зрізу (схована таблиця й чужий екземпляр — 404, сховані колонки відсутні). */
+         *     `Document.View`; доступ як у зрізу (схована таблиця й чужий екземпляр — 404, сховані колонки відсутні).
+         */
         get: {
             parameters: {
                 query?: never;
@@ -9709,8 +9753,10 @@ export interface paths {
                 query?: {
                     /** @description Період. */
                     periodKey?: number;
-                    /** @description ✎ LAND-YEAR L6: документ річної розкладки — останні результати всіх місяців року періоду разом, кожне зауваження з
-                     *     `periodKey` прогону, що його дав; інша розкладка — один період. */
+                    /**
+                     * @description ✎ LAND-YEAR L6: документ річної розкладки — останні результати всіх місяців року періоду разом, кожне зауваження з
+                     *     `periodKey` прогону, що його дав; інша розкладка — один період.
+                     */
                     year?: boolean;
                 };
                 header?: never;
@@ -9803,8 +9849,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Хто й коли подав, погодив, відхилив або повернув аркуші документа за
-         *     період; найновіші перші, не більше 200 подій. Право `Document.View`. */
+        /**
+         * Хто й коли подав, погодив, відхилив або повернув аркуші документа за
+         *     період; найновіші перші, не більше 200 подій. Право `Document.View`.
+         */
         get: {
             parameters: {
                 query?: {
@@ -9812,8 +9860,10 @@ export interface paths {
                     periodKey?: number;
                     /** @description Копія аркуша (RS); без нього - оригінал (для журналу - лише події оригіналів). */
                     sheetCopyId?: number;
-                    /** @description ✎ LAND-YEAR L6: документ річної розкладки — події всіх місяців року періоду, кожна з `periodKey`; інша
-                     *     розкладка — як без прапора. */
+                    /**
+                     * @description ✎ LAND-YEAR L6: документ річної розкладки — події всіх місяців року періоду, кожна з `periodKey`; інша
+                     *     розкладка — як без прапора.
+                     */
                     year?: boolean;
                 };
                 header?: never;
@@ -9866,8 +9916,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Заводить мапінг. Право `Integration.Manage`.
-         *     Друга пара (сутність, поле) з тим самим полем - `409 ECR-INT-0409`. */
+        /**
+         * Заводить мапінг. Право `Integration.Manage`.
+         *     Друга пара (сутність, поле) з тим самим полем - `409 ECR-INT-0409`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -11255,7 +11307,7 @@ export interface paths {
         /**
          * Останні фонові задачі. Право `System.ViewHealth` — або
          *     `mine=true` для ВЛАСНИХ задач (BE-08).
-         * @description     ⛔ Без цього ендпоінта збій задачі був видимий лише тому, хто вже знає
+         * @description ⛔ Без цього ендпоінта збій задачі був видимий лише тому, хто вже знає
          *         її GUID: перелік — єдиний спосіб дізнатися, ЩО впало, а не лише
          *         перевірити те, про що вже здогадався (`ФВ-12.4`).
          *         ⛔ Автора задачі НЕ МОЖНА назвати з запиту. Дія не має і не
@@ -11270,9 +11322,11 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Стан задачі: `Queued`, `Running`, `Succeeded`,
+                    /**
+                     * @description Стан задачі: `Queued`, `Running`, `Succeeded`,
                      *     `Failed`, `Cancelled`. Невідомий — `422`, а не порожній
-                     *     перелік. */
+                     *     перелік.
+                     */
                     state?: string;
                     /** @description Код (тип) задачі, як у `JobSummary.jobCode`. */
                     code?: string;
@@ -11467,7 +11521,7 @@ export interface paths {
         /**
          * Просить задачу завершитися. Чужу чи системну — право `System.RunJob`
          *     (S-2, D-496); свою — автор без права (Q-156).
-         * @description     ⚠ `202`, а не `204`: скасування — прохання, не вбивство.
+         * @description ⚠ `202`, а не `204`: скасування — прохання, не вбивство.
          *         Задача бачить токен і закривається станом `Cancelled` на найближчій
          *         межі батчу, тож у мить відповіді вона ЩЕ ВИКОНУЄТЬСЯ. Клієнт дочитує
          *         стан тим самим `GET /jobs/{jobId}`, яким уже показує прогрес.
@@ -11857,9 +11911,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Подані аркуші, які поточний користувач може затвердити зараз: документ і аркуш видимі йому, крок
+        /**
+         * Подані аркуші, які поточний користувач може затвердити зараз: документ і аркуш видимі йому, крок
          *     маршруту погодження — його ролі, рівень гранта не нижчий за `Approve`, подав не він сам.
-         *     Найдавніші подання першими; без імен схованого. */
+         *     Найдавніші подання першими; без імен схованого.
+         */
         get: {
             parameters: {
                 query?: {
@@ -11913,8 +11969,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Мої передачі: `role=assignee` — виконати; `role=owner` — чекають моєї валідації;
-         *     без `role` — обидва списки. Лише рядки самого викликача, без імен інших виконавців. */
+        /**
+         * Мої передачі: `role=assignee` — виконати; `role=owner` — чекають моєї валідації;
+         *     без `role` — обидва списки. Лише рядки самого викликача, без імен інших виконавців.
+         */
         get: {
             parameters: {
                 query?: {
@@ -12282,11 +12340,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Аркуші, повернені на доопрацювання — відхилені погоджувачем (`Rejected`) або повернені в роботу
+        /**
+         * Аркуші, повернені на доопрацювання — відхилені погоджувачем (`Rejected`) або повернені в роботу
          *     (`Draft`, остання подія — `Reopen`, не самим викликачем; відкликання автором — ні), над якими працює
          *     поточний користувач: власник документа, учасник із наданням ≥ `Write` на аркуш або останній подавач із правом
          *     писати в аркуш; проєкт не заборонений, аркуш видимий йому. Повторне подання прибирає аркуш із переліку.
-         *     Найдавніші повернення першими; без імен схованого. */
+         *     Найдавніші повернення першими; без імен схованого.
+         */
         get: {
             parameters: {
                 query?: {
@@ -13880,8 +13940,10 @@ export interface paths {
                 query?: {
                     /** @description Точні коди категорій (повторюваний параметр); порожньо — без фільтра. */
                     category?: string[];
-                    /** @description `true` — спільні (без категорії) теж (з category) або лише вони (без нього);
-                     *     `false` — без спільних. */
+                    /**
+                     * @description `true` — спільні (без категорії) теж (з category) або лише вони (без нього);
+                     *     `false` — без спільних.
+                     */
                     shared?: boolean;
                     /** @description Частина коду константи, без регістру. */
                     code?: string;
@@ -14089,9 +14151,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** ✎ D-578: ВИВЕДЕНІ обов'язкові входи версії — поля, які читає її скрипт, з винятком методолога (Block/Warn/Optional), якщо
+        /**
+         * ✎ D-578: ВИВЕДЕНІ обов'язкові входи версії — поля, які читає її скрипт, з винятком методолога (Block/Warn/Optional), якщо
          *     він заведений у `required-inputs`. Лише читання; право `Calculation.View`. `status` ≠ `available` —
-         *     автоматичного переліку немає (діє лише перелік методолога). */
+         *     автоматичного переліку немає (діє лише перелік методолога).
+         */
         get: {
             parameters: {
                 query?: never;
@@ -14837,8 +14901,10 @@ export interface paths {
             };
         };
         post?: never;
-        /** Прибирає обов'язкову вхідну колонку чернетки (✎ P-1124-1). Право `Calculation.ManageRequiredInputs` —
-         *     те саме, що й запис. */
+        /**
+         * Прибирає обов'язкову вхідну колонку чернетки (✎ P-1124-1). Право `Calculation.ManageRequiredInputs` —
+         *     те саме, що й запис.
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -15879,8 +15945,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reads an NAE tree workbook (the template layout) and reports rows, planned nodes and file findings. The database is not
-         *     consulted and nothing is written. Permission `Registry.EditData`. */
+        /**
+         * Reads an NAE tree workbook (the template layout) and reports rows, planned nodes and file findings. The database is not
+         *     consulted and nothing is written. Permission `Registry.EditData`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -16021,9 +16089,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview of the NAE tree import over the stored tree: nodes to create, nodes already there (left untouched; a differing
+        /**
+         * Preview of the NAE tree import over the stored tree: nodes to create, nodes already there (left untouched; a differing
          *     stored name is a warning), conflicts by business key (NAE code + region + area). Nothing is written. Permission
-         *     `Registry.EditData`. */
+         *     `Registry.EditData`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -16090,8 +16160,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Empty Excel template of the NAE tree import: `Region | Area | Site | Equipment | NAE code | Name_En | Name_Ru |
-         *     Name_Kz | On_Offshore`. Permission `Registry.View`. */
+        /**
+         * Empty Excel template of the NAE tree import: `Region | Area | Site | Equipment | NAE code | Name_En | Name_Ru |
+         *     Name_Kz | On_Offshore`. Permission `Registry.View`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -16211,8 +16283,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Creates one region root per live entry of the `LAND_REGION` registry. Only for an EMPTY tree (otherwise
-         *     `422 naeTreeNotEmpty`); an explicit action, never automatic. Same permissions as `POST nae-tree/roots`. */
+        /**
+         * Creates one region root per live entry of the `LAND_REGION` registry. Only for an EMPTY tree (otherwise
+         *     `422 naeTreeNotEmpty`); an explicit action, never automatic. Same permissions as `POST nae-tree/roots`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -16595,8 +16669,10 @@ export interface paths {
                     cursor?: string;
                     /** @description Лише доставки цього каналу; без нього — усі. */
                     channelId?: number;
-                    /** @description Лише цей підсумок (`Sent`, `Failed`, `Suppressed`);
-                     *     невідоме значення — `422 ECR-REQ-0422`, а не мовчазне «усі». */
+                    /**
+                     * @description Лише цей підсумок (`Sent`, `Failed`, `Suppressed`);
+                     *     невідоме значення — `422 ECR-REQ-0422`, а не мовчазне «усі».
+                     */
                     status?: string;
                 };
                 header?: never;
@@ -16913,7 +16989,7 @@ export interface paths {
         put?: never;
         /**
          * Відкриває закритий період. Право `Period.Reopen`.
-         * @description     Відкриття періоду і відкриття документа — <b>різні</b> операції з
+         * @description Відкриття періоду і відкриття документа — <b>різні</b> операції з
          *         різними правами (`D-67`). Причина обов'язкова: закритий період —
          *         це поданий стан звітності, і його зміна має бути пояснена в аудиті.
          *         ⚠ Це єдина ручна зміна стану періоду (рішення людини
@@ -17178,8 +17254,10 @@ export interface paths {
                 };
             };
         };
-        /** Змінює назву, опис і активність групи (деактивація - `isActive = false`; використану групу видаляти не можна).
-         *     Право `Permit.EditType`. Токен `rowVersion` - з останнього читання. */
+        /**
+         * Змінює назву, опис і активність групи (деактивація - `isActive = false`; використану групу видаляти не можна).
+         *     Право `Permit.EditType`. Токен `rowVersion` - з останнього читання.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -17246,8 +17324,10 @@ export interface paths {
             };
         };
         post?: never;
-        /** Видаляє групу, яку не використовує жоден шаблон (інакше `409 ECR-PRM-4098`: лише деактивація).
-         *     Право `Permit.EditType`. */
+        /**
+         * Видаляє групу, яку не використовує жоден шаблон (інакше `409 ECR-PRM-4098`: лише деактивація).
+         *     Право `Permit.EditType`.
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -17304,8 +17384,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Замінює склад групи цілком (єдиний шлях зміни складу): коди ОПУБЛІКОВАНИХ типів у порядку показу. Тип може бути
-         *     у кількох групах. Право `Permit.EditType`. Токен `rowVersion` - з останнього читання. */
+        /**
+         * Замінює склад групи цілком (єдиний шлях зміни складу): коди ОПУБЛІКОВАНИХ типів у порядку показу. Тип може бути
+         *     у кількох групах. Право `Permit.EditType`. Токен `rowVersion` - з останнього читання.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -17476,8 +17558,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Додає, змінює й прибирає значення списку: усе або нічого. Спільний довідник - право `Registry.EditData` (або
-         *     грант на нього), «лише для типу» - `Permit.EditType`; таблиця того самого дозволу - `422`. */
+        /**
+         * Додає, змінює й прибирає значення списку: усе або нічого. Спільний довідник - право `Registry.EditData` (або
+         *     грант на нього), «лише для типу» - `Permit.EditType`; таблиця того самого дозволу - `422`.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -17568,8 +17652,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The saved column mapping of the table (shared by all users; empty when none) with its NAE and derivable Region/Area columns.
-         *     Permission `Registry.View` or grant `Read` on the table. */
+        /**
+         * The saved column mapping of the table (shared by all users; empty when none) with its NAE and derivable Region/Area columns.
+         *     Permission `Registry.View` or grant `Read` on the table.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -17606,8 +17692,10 @@ export interface paths {
                 };
             };
         };
-        /** Creates or replaces the saved column mapping. An existing mapping needs `If-Match` with its `rowVersion`
-         *     (changed meanwhile — `409`). Permission `Permit.EditType`. */
+        /**
+         * Creates or replaces the saved column mapping. An existing mapping needs `If-Match` with its `rowVersion`
+         *     (changed meanwhile — `409`). Permission `Permit.EditType`.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -17689,9 +17777,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Resolves the distinct values of the lookup columns by entry code or name (any language); two or more entries with the name —
+        /**
+         * Resolves the distinct values of the lookup columns by entry code or name (any language); two or more entries with the name —
          *     `ambiguous`. A NAE column takes sources only. Derives Region/Area of each resolved NAE source from the NAE tree. Nothing
-         *     is written. Permission `Registry.View` or grant `Read` on the table. */
+         *     is written. Permission `Registry.View` or grant `Read` on the table.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -17761,8 +17851,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** One sheet of an `.xlsx` (at most 5 MB) as text, with the list of its visible sheets; nothing is stored. Permission
-         *     `Registry.EditData` or grant `Write` on the table. */
+        /**
+         * One sheet of an `.xlsx` (at most 5 MB) as text, with the list of its visible sheets; nothing is stored. Permission
+         *     `Registry.EditData` or grant `Write` on the table.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -17991,8 +18083,10 @@ export interface paths {
                 };
             };
         };
-        /** Замінює ЧЕРНЕТКУ визначення цілком (таблиці, стовпці, списки, перевірки). Право
-         *     `Permit.EditType`. Токен `rowVersion` - з останнього читання. */
+        /**
+         * Замінює ЧЕРНЕТКУ визначення цілком (таблиці, стовпці, списки, перевірки). Право
+         *     `Permit.EditType`. Токен `rowVersion` - з останнього читання.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -18180,8 +18274,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Публікує чернетку АТОМАРНО: шапка, усі таблиці й приховані списки - однією транзакцією. Право
-         *     `Permit.PublishType`. */
+        /**
+         * Публікує чернетку АТОМАРНО: шапка, усі таблиці й приховані списки - однією транзакцією. Право
+         *     `Permit.PublishType`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -18260,8 +18356,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Скільки дозволів типу і скільки рядків у кожній його опублікованій таблиці (лише кількості; PM-03b2).
-         *     Право `Registry.View`, як у читання типу. */
+        /**
+         * Скільки дозволів типу і скільки рядків у кожній його опублікованій таблиці (лише кількості; PM-03b2).
+         *     Право `Registry.View`, як у читання типу.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -18477,8 +18575,10 @@ export interface paths {
                 };
             };
         };
-        /** Змінює шапку чернетки чи чинного дозволу (не закінченого). Право `Registry.EditData`. Токен
-         *     `rowVersion` - з останнього читання. */
+        /**
+         * Змінює шапку чернетки чи чинного дозволу (не закінченого). Право `Registry.EditData`. Токен
+         *     `rowVersion` - з останнього читання.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -18758,8 +18858,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Поновлює дозвіл: нова чернетка з копією шапки й усіх рядків; початок = кінець поточного. Право
-         *     `Registry.EditData`. Тіло необов'язкове. */
+        /**
+         * Поновлює дозвіл: нова чернетка з копією шапки й усіх рядків; початок = кінець поточного. Право
+         *     `Registry.EditData`. Тіло необов'язкове.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -18838,8 +18940,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** «Де використано»: документи, період, аркуш-таблиця-рядок чи поле шапки, де дозвіл обрано значенням. Право
-         *     `Registry.View`; у відповідь потрапляють лише документи проєктів, які читач бачить (`Document.View`). */
+        /**
+         * «Де використано»: документи, період, аркуш-таблиця-рядок чи поле шапки, де дозвіл обрано значенням. Право
+         *     `Registry.View`; у відповідь потрапляють лише документи проєктів, які читач бачить (`Document.View`).
+         */
         get: {
             parameters: {
                 query?: {
@@ -18907,8 +19011,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Permit card content: sources (NAE) with their substances and totals per substance. Permission `Registry.View` or grant
-         *     `Read` on the permit's registry. */
+        /**
+         * Permit card content: sources (NAE) with their substances and totals per substance. Permission `Registry.View` or grant
+         *     `Read` on the permit's registry.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -19820,9 +19926,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** ✎ 25.11: попередній перегляд видалення проєкту З ДАНИМИ — документи з ключами, кількості комірок, результатів,
+        /**
+         * ✎ 25.11: попередній перегляд видалення проєкту З ДАНИМИ — документи з ключами, кількості комірок, результатів,
          *     проблем, погоджень, місяці; заархівовані періоди (B69) і документи інших проєктів, що читають цей (B80), — тоді
-         *     `blocker` називає причину. Право `Project.DeleteWithData` (глобальне, лише SystemAdministrator). */
+         *     `blocker` називає причину. Право `Project.DeleteWithData` (глобальне, лише SystemAdministrator).
+         */
         get: {
             parameters: {
                 query?: never;
@@ -20056,8 +20164,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Додати до кожного періоду кількість не поданих аркушів (`notSubmittedSheets`, UI-33); без прапорця поле
-                     *     `null`. Читачу, що має інструменти приховування аркушів, віддається `null` і з прапорцем. */
+                    /**
+                     * @description Додати до кожного періоду кількість не поданих аркушів (`notSubmittedSheets`, UI-33); без прапорця поле
+                     *     `null`. Читачу, що має інструменти приховування аркушів, віддається `null` і з прапорцем.
+                     */
                     withSheetCounts?: boolean;
                 };
                 header?: never;
@@ -20206,7 +20316,7 @@ export interface paths {
         put?: never;
         /**
          * Перерахунок УСЬОГО проєкту. Право `Calculation.Recalculate`.
-         * @description     ⛔ Q-151/Q-162 (аудит фази 1). `RunCalculationHandler` існував,
+         * @description ⛔ Q-151/Q-162 (аудит фази 1). `RunCalculationHandler` існував,
          *         був протестований і не мав звідки його викликати: жоден контролер
          *         на нього не посилався. Задача, яку він ставить у чергу
          *         (`IRecalculationJob`), тепер справді перераховує всі документи
@@ -20320,8 +20430,10 @@ export interface paths {
                 };
             };
         };
-        /** Змінює режим поточного періоду: `Pinned` (період + причина) або `Auto`. Право `Period.Configure`
-         *     і Manage на проєкт. */
+        /**
+         * Змінює режим поточного періоду: `Pinned` (період + причина) або `Auto`. Право `Period.Configure`
+         *     і Manage на проєкт.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -20391,8 +20503,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** «Повернути автоматичний»: знімає закріплення, поточний період одразу — за датою. Право `Period.Configure`
-         *     і Manage на проєкт. */
+        /**
+         * «Повернути автоматичний»: знімає закріплення, поточний період одразу — за датою. Право `Period.Configure`
+         *     і Manage на проєкт.
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -20440,8 +20554,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Шаблони проєкту (основний і приєднані) з маршрутом, що діє для кожного. Право `Project.Manage` у проєкті й
-         *     грант `Manage` на проєкт. */
+        /**
+         * Шаблони проєкту (основний і приєднані) з маршрутом, що діє для кожного. Право `Project.Manage` у проєкті й
+         *     грант `Manage` на проєкт.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -20561,8 +20677,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** B74 P3 (D-576): шаблони проєкту — основний і приєднані, з чинною версією кожного. Право `Document.View` у
-         *     проєкті; невидимий проєкт — `404`, як неіснуючий (S17). */
+        /**
+         * B74 P3 (D-576): шаблони проєкту — основний і приєднані, з чинною версією кожного. Право `Document.View` у
+         *     проєкті; невидимий проєкт — `404`, як неіснуючий (S17).
+         */
         get: {
             parameters: {
                 query?: never;
@@ -21148,11 +21266,15 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description `true` - додатково віддати реєстри шапок опублікованих типів дозволів (код `PRM_` + код типу) як ціль Lookup
-                     *     поля шапки й колонки шаблону. Права ті самі; за замовчуванням ці реєстри приховані. */
+                    /**
+                     * @description `true` - додатково віддати реєстри шапок опублікованих типів дозволів (код `PRM_` + код типу) як ціль Lookup
+                     *     поля шапки й колонки шаблону. Права ті самі; за замовчуванням ці реєстри приховані.
+                     */
                     includePermitHeaders?: boolean;
-                    /** @description Лише цілі Lookup цього документа (колонки й шапка), які читач може обирати: право - `Registry.View` (глобально чи з
-                     *     ролі на проєкт документа) або грант; без полів опису й лічильників. Невидимий документ - 404. */
+                    /**
+                     * @description Лише цілі Lookup цього документа (колонки й шапка), які читач може обирати: право - `Registry.View` (глобально чи з
+                     *     ролі на проєкт документа) або грант; без полів опису й лічильників. Невидимий документ - 404.
+                     */
                     documentId?: number;
                 };
                 header?: never;
@@ -21420,9 +21542,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Крок 1: архівує невикористаний довідник — зникає з переліків вибору й редакторів, нові прив'язки відмовляють,
+        /**
+         * Крок 1: архівує невикористаний довідник — зникає з переліків вибору й редакторів, нові прив'язки відмовляють,
          *     дані й історія лишаються. Причина обов'язкова (`422 ECR-REG-0422`); відмова `409 ECR-REG-0409`:
-         *     `registryAlreadyArchived`, `registrySystem`, `registryInUse`. Подія безпеки `RegistryArchived`. */
+         *     `registryAlreadyArchived`, `registrySystem`, `registryInUse`. Подія безпеки `RegistryArchived`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -21675,10 +21799,12 @@ export interface paths {
                 };
             };
         };
-        /** Зберігає чернетку опису; опублікований опис не змінюється. Право
+        /**
+         * Зберігає чернетку опису; опублікований опис не змінюється. Право
          *     `Registry.EditDefinition` (`BE-24`). Потребує заголовок `If-Match` з
          *     `definitionVersion` опису, з якого збудовано форму: без нього `422 ECR-REQ-0422`
-         *     (`definitionVersionRequired`), інша версія — `409 ECR-REG-0409` (`definitionChanged`). */
+         *     (`definitionVersionRequired`), інша версія — `409 ECR-REG-0409` (`definitionChanged`).
+         */
         put: {
             parameters: {
                 query?: never;
@@ -21749,8 +21875,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: {
-                    /** @description Версія чернетки. У query, а не в тілі: тіло DELETE частина клієнтів і
-                     *     проксі відкидає, а більше нічого запит не несе. */
+                    /**
+                     * @description Версія чернетки. У query, а не в тілі: тіло DELETE частина клієнтів і
+                     *     проксі відкидає, а більше нічого запит не несе.
+                     */
                     rowVersion?: string;
                 };
                 header?: never;
@@ -21886,10 +22014,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Попередній перегляд архівування й видалення: власні рядки довідника (записи, значення, ключі, зв'язки, поля,
+        /**
+         * Попередній перегляд архівування й видалення: власні рядки довідника (записи, значення, ключі, зв'язки, поля,
          *     правила, чернетка, історія) і посилання, що заважають (колонки шаблонів будь-якої версії, поля шапки, поля інших
          *     довідників, ребра використання, скрипти методологій за компільованими кодами, вирази, зв'язки документа-джерела,
-         *     зовнішні джерела й ключі, дозволи, дані документів, системні довідники). Право `Registry.Delete`. */
+         *     зовнішні джерела й ключі, дозволи, дані документів, системні довідники). Право `Registry.Delete`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -21966,13 +22096,17 @@ export interface paths {
                     asOf?: string;
                     /** @description Обраний батьківський запис для каскаду. */
                     parentEntryId?: number;
-                    /** @description Документ, у шапку якого обирається запис: перелік звужується до записів, придатних у вікні проєкту документа
-                     *     (активні, чинні бодай один день вікна), а asOf не потрібен. Невидимий документ - 404. */
+                    /**
+                     * @description Документ, у шапку якого обирається запис: перелік звужується до записів, придатних у вікні проєкту документа
+                     *     (активні, чинні бодай один день вікна), а asOf не потрібен. Невидимий документ - 404.
+                     */
                     documentId?: number;
                     /** @description HSE401: код рівня ієрархічного довідника (`level=` із фільтра колонки) - лише записи цього рівня. */
                     level?: string;
-                    /** @description Документ, у комірку якого обирається запис: право `Registry.View` береться й з ролі на його проєкт. Набір записів
-                     *     не змінює (на відміну від documentId) - діє asOf. Невидимий документ - 404. */
+                    /**
+                     * @description Документ, у комірку якого обирається запис: право `Registry.View` береться й з ролі на його проєкт. Набір записів
+                     *     не змінює (на відміну від documentId) - діє asOf. Невидимий документ - 404.
+                     */
                     accessDocumentId?: number;
                 };
                 header?: never;
@@ -22320,8 +22454,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Документ, у якому показується назва запису: право `Registry.View` береться й з ролі на його проєкт - тоді без значень
-                     *     полів. Невидимий документ - 404. */
+                    /**
+                     * @description Документ, у якому показується назва запису: право `Registry.View` береться й з ролі на його проєкт - тоді без значень
+                     *     полів. Невидимий документ - 404.
+                     */
                     accessDocumentId?: number;
                 };
                 header?: never;
@@ -22363,7 +22499,7 @@ export interface paths {
         post?: never;
         /**
          * Видаляє запис довідника. Право `Registry.EditData` (ФВ-8.6).
-         * @description     ⛔ Запис, на який посилаються дані, не видаляється — `409 ECR-REG-0409`
+         * @description ⛔ Запис, на який посилаються дані, не видаляється — `409 ECR-REG-0409`
          *         з кількістю посилань у `details.references`. Клієнт у відповідь
          *         пропонує закрити запис датою (`POST …/validity`), а не повторює
          *         спробу: повтор дасть ту саму відмову, бо змінити треба не запит, а намір.
@@ -23037,8 +23173,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Зв'язки записів довідника, за зростанням `id`. Право `Registry.View`
-         *     або грант `Read` на довідник. */
+        /**
+         * Зв'язки записів довідника, за зростанням `id`. Право `Registry.View`
+         *     або грант `Read` на довідник.
+         */
         get: {
             parameters: {
                 query?: {
@@ -23591,11 +23729,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Крок 2: видаляє АРХІВОВАНИЙ невикористаний довідник остаточно — незворотно. Тіло — набраний код (точний збіг) і
+        /**
+         * Крок 2: видаляє АРХІВОВАНИЙ невикористаний довідник остаточно — незворотно. Тіло — набраний код (точний збіг) і
          *     причина (`422 ECR-REG-0422`: `purgeCodeMismatch`, `deletionReasonRequired`). Блокери перевіряються
          *     знову в транзакції видалення; відмова `409 ECR-REG-0409`: `registryNotArchived`, `registrySystem`,
          *     `registryInUse`, `registryChangedDuringPurge`. Історія темпоральних таблиць і журнали лишаються.
-         *     Подія безпеки `RegistryDeleted`. */
+         *     Подія безпеки `RegistryDeleted`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -23768,8 +23908,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Повертає довідник з архіву. Причина обов'язкова; відмова `409`: `registryNotArchived`,
-         *     `registrySystem`. Подія безпеки `RegistryRestored`. */
+        /**
+         * Повертає довідник з архіву. Причина обов'язкова; відмова `409`: `registryNotArchived`,
+         *     `registrySystem`. Подія безпеки `RegistryRestored`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -23998,7 +24140,7 @@ export interface paths {
         };
         /**
          * Де використано довідник. Право `Registry.EditDefinition` (`BE-24`).
-         * @description     ⛔ Посилання на сам ДОВІДНИК, а не на окремий його запис: колонки
+         * @description ⛔ Посилання на сам ДОВІДНИК, а не на окремий його запис: колонки
          *         шаблонів типу `Lookup`, поля сусідніх довідників, речовини
          *         методологій, сутності зовнішніх джерел. Відповідь потрібна ДО зміни
          *         опису — сьогодні перевипустити довідник можна наосліп.
@@ -24122,8 +24264,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Ролі для кроків маршруту (ідентифікатор, код, назва). Право `Security.ManageRoles`, `Template.Edit` або
-         *     `Project.Manage`. */
+        /**
+         * Ролі для кроків маршруту (ідентифікатор, код, назва). Право `Security.ManageRoles`, `Template.Edit` або
+         *     `Project.Manage`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -24841,8 +24985,10 @@ export interface paths {
                 };
             };
         };
-        /** Повна заміна налаштувань прив'язки: вікно, селектор, згортка, пороги, `isActive` (пауза й відновлення),
-         *     джерела. Таблиця й колонка-ціль не змінюються. Право `Integration.Manage` і грант `Manage`. */
+        /**
+         * Повна заміна налаштувань прив'язки: вікно, селектор, згортка, пороги, `isActive` (пауза й відновлення),
+         *     джерела. Таблиця й колонка-ціль не змінюються. Право `Integration.Manage` і грант `Manage`.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -25902,8 +26048,10 @@ export interface paths {
                 };
             };
         };
-        /** Повна заміна налаштувань мапінгу: режим об'єму, звуження, поля, `isActive` (пауза й відновлення).
-         *     Право `Integration.Manage` і грант `Manage` на проєкт документа. */
+        /**
+         * Повна заміна налаштувань мапінгу: режим об'єму, звуження, поля, `isActive` (пауза й відновлення).
+         *     Право `Integration.Manage` і грант `Manage` на проєкт документа.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -26869,8 +27017,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Згорнутий ряд тега для графіка: ≤ buckets кошиків (кількість, мін, макс, середнє)
-         *     на все вікно — розмір відповіді не залежить від кількості точок. */
+        /**
+         * Згорнутий ряд тега для графіка: ≤ buckets кошиків (кількість, мін, макс, середнє)
+         *     на все вікно — розмір відповіді не залежить від кількості точок.
+         */
         get: {
             parameters: {
                 query?: {
@@ -27197,8 +27347,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Таблиця подій сутності: стан зв'язку «подія ↔ рядок», час у поясі проєкту й UTC, ключ рядка, документ і
-         *     період. Права — `Read` на документ мапінгу; невидимі документи для користувача не існують. */
+        /**
+         * Таблиця подій сутності: стан зв'язку «подія ↔ рядок», час у поясі проєкту й UTC, ключ рядка, документ і
+         *     період. Права — `Read` на документ мапінгу; невидимі документи для користувача не існують.
+         */
         get: {
             parameters: {
                 query?: {
@@ -27559,8 +27711,10 @@ export interface paths {
                 };
             };
         };
-        /** Замінює набір правил версії-чернетки (порожній список — прибрати всі).
-         *     Право `Template.Edit`; у замороженій версії — `409 ECR-TMPL-0409`. */
+        /**
+         * Замінює набір правил версії-чернетки (порожній список — прибрати всі).
+         *     Право `Template.Edit`; у замороженій версії — `409 ECR-TMPL-0409`.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -27746,8 +27900,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Вивантажує версію шаблону пакетом `ecr-template-package` v1 (JSON-файл, без Id бази). Право
-         *     `Template.View`. */
+        /**
+         * Вивантажує версію шаблону пакетом `ecr-template-package` v1 (JSON-файл, без Id бази). Право
+         *     `Template.View`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -27881,8 +28037,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Поля шапки документа версії — рівень усього документа, не таблиці.
-         *     Право `Template.View`. */
+        /**
+         * Поля шапки документа версії — рівень усього документа, не таблиці.
+         *     Право `Template.View`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -27935,8 +28093,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Створює або змінює поле шапки документа версії-чернетки. Право
-         *     `Template.Edit`. Той самий draft→publish шлях, що `PUT …/columns/{code}`. */
+        /**
+         * Створює або змінює поле шапки документа версії-чернетки. Право
+         *     `Template.Edit`. Той самий draft→publish шлях, що `PUT …/columns/{code}`.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -28104,8 +28264,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** ✎ LAND-YEAR L0b: псевдоніми місячних входів методологій версії (`cfg.MonthInputAlias`). Право
-         *     `Template.View`. */
+        /**
+         * ✎ LAND-YEAR L0b: псевдоніми місячних входів методологій версії (`cfg.MonthInputAlias`). Право
+         *     `Template.View`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -29368,9 +29530,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** ✎ R3 row-active-condition F2 (AC-1): правило таблиці «Rows excluded when» у ЧЕРНЕТЦІ версії шаблону — колонка статусу,
+        /**
+         * ✎ R3 row-active-condition F2 (AC-1): правило таблиці «Rows excluded when» у ЧЕРНЕТЦІ версії шаблону — колонка статусу,
          *     значення, при яких рядок рахується, «порожньо = не рахується», «статус обов'язковий». Право `Template.Edit`.
-         *     Опублікована версія — 409 `ECR-TMPL-0409` (зміна — новою версією, AC-4). */
+         *     Опублікована версія — 409 `ECR-TMPL-0409` (зміна — новою версією, AC-4).
+         */
         put: {
             parameters: {
                 query?: never;
@@ -31996,8 +32160,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Заводить нову похідну одиницю (UI-аудит, lane 4: доти жоден шлях,
-         *     доступний людині, не існував — `Uom.EditCatalog`). */
+        /**
+         * Заводить нову похідну одиницю (UI-аудит, lane 4: доти жоден шлях,
+         *     доступний людині, не існував — `Uom.EditCatalog`).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -33152,13 +33318,17 @@ export interface components {
             effectiveRoleCodes: string[];
             /** @description Ролі, призначення яких існує, але вже (або ще) не діє — строкова підміна. */
             expiredRoleCodes: string[];
-            /** @description Які групи взагалі щось дають. Заповнюється лише носієві
-             *     `Security.ManageUsers`. */
+            /**
+             * @description Які групи взагалі щось дають. Заповнюється лише носієві
+             *     `Security.ManageUsers`.
+             */
             groupAssignmentsInSystem: components["schemas"]["GroupAssignmentView"][];
             /** @description Усі SID груп із квитка — і ті, що збіглися, і ті, що ні. */
             groups: components["schemas"]["GroupSidView"][];
-            /** @description Чи взято перелік груп із квитка ЦІЄЇ сесії. `false` означає «ми не
-             *     знаємо», а не «людина в жодній групі не перебуває». */
+            /**
+             * @description Чи взято перелік груп із квитка ЦІЄЇ сесії. `false` означає «ми не
+             *     знаємо», а не «людина в жодній групі не перебуває».
+             */
             groupsFromTicket: boolean;
             /** @description Ролі, призначені особисто (не через групу). */
             personalRoleCodes: string[];
@@ -33216,8 +33386,10 @@ export interface components {
             cells: components["schemas"]["AccessMatrixCellDto"][];
             /** @description Код аркуша. */
             code: string;
-            /** @description Аркуш має правило, яке залежить від даних документа
-             *     (`SourceWindow` або `Expression`): показана картина неповна. */
+            /**
+             * @description Аркуш має правило, яке залежить від даних документа
+             *     (`SourceWindow` або `Expression`): показана картина неповна.
+             */
             dependsOnData: boolean;
             /** @description Назва аркуша. */
             nameL10n: components["schemas"]["LocalizedText"];
@@ -33348,8 +33520,10 @@ export interface components {
             analysis: components["schemas"]["ImportAnalysis"];
             /** @description Profile used; `null` for an unsaved specification. */
             profileCode: null | string;
-            /** @description ✎ Pass 3: fields of the profile that match no column of the target tables (neither by code nor by display name) — their
-             *     values are read but WILL NOT BE SAVED; the wizard warns about each. */
+            /**
+             * @description ✎ Pass 3: fields of the profile that match no column of the target tables (neither by code nor by display name) — their
+             *     values are read but WILL NOT BE SAVED; the wizard warns about each.
+             */
             unsavedFields?: null | string[];
         };
         /** @description Result of `POST /api/v1/permits/{permitId}/air-limits/import/apply`. */
@@ -33451,8 +33625,10 @@ export interface components {
              * @description Area registry entry; `null` — none.
              */
             areaEntryId?: null | number;
-            /** @description ✎ D-569 (P-1123-1): columns of the two tables no field reads from this file — after the apply they are empty in every row of
-             *     the permit (the last uploaded table is the only current one; nothing is carried over from the replaced rows). */
+            /**
+             * @description ✎ D-569 (P-1123-1): columns of the two tables no field reads from this file — after the apply they are empty in every row of
+             *     the permit (the last uploaded table is the only current one; nothing is carried over from the replaced rows).
+             */
             emptiedColumns?: null | components["schemas"]["AirAddedColumnDto"][];
             /**
              * Format: int64
@@ -33525,17 +33701,21 @@ export interface components {
              * @description Registry entry id (Registry kind: what `regionEntryId`/`areaEntryId` take); `null` for a List choice.
              */
             entryId: null | number;
-            /** @description NAE tree area code (AREA column; only where the tree region has areas: `Offshore` → `OFFSHORE`); `null` — match by
-             *     region only. */
+            /**
+             * @description NAE tree area code (AREA column; only where the tree region has areas: `Offshore` → `OFFSHORE`); `null` — match by
+             *     region only.
+             */
             naeArea: null | string;
             /** @description NAE tree region code the value maps to (REGION column; by normalised name); `null` — not in the NAE tree. */
             naeRegion: null | string;
             /** @description Name (default language) or the choice text. */
             name: string;
         };
-        /** @description ✎ AIR-ON-AIR: one scope column of the AIR permit's sources table (REGION or AREA) as configured on the AIR type with the SAME
+        /**
+         * @description ✎ AIR-ON-AIR: one scope column of the AIR permit's sources table (REGION or AREA) as configured on the AIR type with the SAME
          *     column settings as any permit-type column (data type + list scope): `Text` (String), `Registry` (Lookup, shared
-         *     registry), `List` (Lookup, values of the type, entered separated by «;»). */
+         *     registry), `List` (Lookup, values of the type, entered separated by «;»).
+         */
         AirScopeFieldDto: {
             /** @description Column code (`REGION`, `AREA`). */
             columnCode: string;
@@ -33667,8 +33847,10 @@ export interface components {
         };
         /** @description One substance limit of a source. */
         AirSubstanceDto: {
-            /** @description P1 07.11: values of the columns ADDED to `AIR_SOURCE_SUBSTANCES` (the card's `addedColumns`), by code:
-             *     number (Int / Decimal), text, ISO date `yyyy-MM-dd`, bool or lookup entry id; a column without a value is absent. */
+            /**
+             * @description P1 07.11: values of the columns ADDED to `AIR_SOURCE_SUBSTANCES` (the card's `addedColumns`), by code:
+             *     number (Int / Decimal), text, ISO date `yyyy-MM-dd`, bool or lookup entry id; a column without a value is absent.
+             */
             added?: null | {
                 [key: string]: unknown;
             };
@@ -33849,8 +34031,10 @@ export interface components {
         };
         /** @description Маршрут погодження проєкту. */
         ApprovalRouteDto: {
-            /** @description Чи налаштований власний маршрут. `false` — затвердження одноетапне:
-             *     достатньо одного носія рівня `Approve`. */
+            /**
+             * @description Чи налаштований власний маршрут. `false` — затвердження одноетапне:
+             *     достатньо одного носія рівня `Approve`.
+             */
             hasRoute: boolean;
             /**
              * Format: int32
@@ -33922,8 +34106,10 @@ export interface components {
         };
         /** @description Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject). */
         ApproverEditAvailabilityDto: {
-            /** @description `true` — аркуш поданий, і користувач — погоджувач ПОТОЧНОГО кроку маршруту: клієнт показує Approve/Reject.
-             *             Правити подане не може ніхто; назва поля — історична (контракт не змінюється). */
+            /**
+             * @description `true` — аркуш поданий, і користувач — погоджувач ПОТОЧНОГО кроку маршруту: клієнт показує Approve/Reject.
+             *             Правити подане не може ніхто; назва поля — історична (контракт не змінюється).
+             */
             canApproverEdit: boolean;
         };
         /** @description ✎ B155 (C-7): роль для вибору в кроці маршруту. */
@@ -33988,10 +34174,12 @@ export interface components {
         AuditAuthorView: {
             /** @description Ім'я; порожнє ім'я в записі — `null` (клієнт покаже «користувач #id»). */
             displayName: null | string;
-            /** @description ✎ AC-7 (audit-filters-contract, рішення координатора 26.11): логін (`sec.User.UserName`) — ЛИШЕ коли таке саме
+            /**
+             * @description ✎ AC-7 (audit-filters-contract, рішення координатора 26.11): логін (`sec.User.UserName`) — ЛИШЕ коли таке саме
              *     непорожнє ім'я (точний збіг) має ще бодай один користувач переліку, щоб «By user» розрізнив однакові імена (тимчасові
              *     акаунти вікон) логіном, а не «#id». Унікальне ім'я або без імені — `null`: логіни решти людей не віддаються.
-             *     Право — те саме, що відкриває перелік (`Security.ViewAudit`). */
+             *     Право — те саме, що відкриває перелік (`Security.ViewAudit`).
+             */
             login?: null | string;
             /**
              * Format: int32
@@ -34046,9 +34234,11 @@ export interface components {
             estimatedStartAt: null | string;
             /** @description Задача (опитування — `GET /jobs/{id}` лише для свого; чип опитує цей ресурс). */
             jobId: string;
-            /** @description Звідки задача (CalcJobKinds): `manual` — кнопка людини, `auto` — автоперерахунок після правки чи
+            /**
+             * @description Звідки задача (CalcJobKinds): `manual` — кнопка людини, `auto` — автоперерахунок після правки чи
              *     збору даних, `cascade` — залежні від джерела чи довідника, `scheduled` — нічний розклад, перерахунок проєкту,
-             *     правка шапки. */
+             *     правка шапки.
+             */
             kind: string;
             /** @description Задачу поставив сам читач. */
             own: boolean;
@@ -34107,8 +34297,10 @@ export interface components {
         };
         /** @description Застарілий місяць документа. */
         CalcStaleMonthDto: {
-            /** @description Чому не перерахує (CalcLockedReasons): `closed`, `notOpen`, `approved`, `archived`;
-             *     `null` — bool CalcStaleMonthDto.Recalculable. */
+            /**
+             * @description Чому не перерахує (CalcLockedReasons): `closed`, `notOpen`, `approved`, `archived`;
+             *     `null` — bool CalcStaleMonthDto.Recalculable.
+             */
             lockedReason: null | string;
             /**
              * Format: int32
@@ -34148,8 +34340,10 @@ export interface components {
             methodologyId: number;
             /** @description Який вихід методології лягає в колонку. */
             outputCode: string;
-            /** @description Код таблиці. Заповнює лише перелік прив'язок (`GET …/bindings`);
-             *     в інших відповідях — `null`. */
+            /**
+             * @description Код таблиці. Заповнює лише перелік прив'язок (`GET …/bindings`);
+             *     в інших відповідях — `null`.
+             */
             tableCode?: null | string;
             /**
              * Format: int32
@@ -34173,12 +34367,16 @@ export interface components {
              *     фільтром активності; інакше `null`.
              */
             affectedCount?: null | number;
-            /** @description ✎ 10.11: лише для `CategoryRuleRejected` і `MissingInputs` — порожні колонки рядка, які треба заповнити (для
+            /**
+             * @description ✎ 10.11: лише для `CategoryRuleRejected` і `MissingInputs` — порожні колонки рядка, які треба заповнити (для
              *     `CategoryRuleRejected` — ті, що читає правило категорії; для `MissingInputs` — ті, що читають формули версії),
-             *     у порядку колонок таблиці; `null` — назвати не вдалося або колонка прихована від читача. */
+             *     у порядку колонок таблиці; `null` — назвати не вдалося або колонка прихована від читача.
+             */
             columns?: null | components["schemas"]["CalculationIssueColumnDto"][];
-            /** @description Значення рядка в колонках підказки таблиці (`tables[].columns`, той самий порядок);
-             *     `null` — підказки для таблиці немає; порожній рядок у позиції — комірка порожня. */
+            /**
+             * @description Значення рядка в колонках підказки таблиці (`tables[].columns`, той самий порядок);
+             *     `null` — підказки для таблиці немає; порожній рядок у позиції — комірка порожня.
+             */
             currentValues?: null | string[];
             /**
              * Format: date-time
@@ -34187,11 +34385,13 @@ export interface components {
             detectedAt: string;
             /** @description ✎ B66: лише для `StepError` — код помилки цього виходу (`#VALUE`…); інакше `null`. */
             errorCode?: null | string;
-            /** @description Вид проблеми: `NoMatchingRule`, `CategoryRuleRejected` (✎ 10.11) або `MissingInputs` (AN-164: правило
+            /**
+             * @description Вид проблеми: `NoMatchingRule`, `CategoryRuleRejected` (✎ 10.11) або `MissingInputs` (AN-164: правило
              *     закрило рядок, але формулам бракує входів — жодного результату); ✎ B66: `StepError` (вихід методики рядка без
              *     результату через помилку формули — `#VALUE`, `#ARG`…; одна проблема на рядок) і `RowInactive` (рядки,
              *     відсіяні фільтром активності D-425;
-             *     ОДИН підсумок на таблицю: перший рядок і кількість). Перелік відкритий — невідомий вид клієнт показує як «без правила». */
+             *     ОДИН підсумок на таблицю: перший рядок і кількість). Перелік відкритий — невідомий вид клієнт показує як «без правила».
+             */
             kind: string;
             /** @description Методологія прив'язки таблиці; `null` — невідома. */
             methodologyCode: null | string;
@@ -34214,8 +34414,10 @@ export interface components {
              * @description Номер рядка, з 1, у порядку створення.
              */
             rowNumber: number;
-            /** @description ✎ 10.11: лише для `CategoryRuleRejected` і `MissingInputs` — правило методології, що закрило рядок;
-             *     `null` — невідоме. */
+            /**
+             * @description ✎ 10.11: лише для `CategoryRuleRejected` і `MissingInputs` — правило методології, що закрило рядок;
+             *     `null` — невідоме.
+             */
             ruleCode?: null | string;
             /**
              * Format: int64
@@ -34226,9 +34428,11 @@ export interface components {
             stepCode?: null | string;
             /** @description Код таблиці шаблону. */
             tableCode: string;
-            /** @description ✎ D-565: лише для `StepError` — чи записав ПРОГІН, що дав проблему, кроки цієї методології
+            /**
+             * @description ✎ D-565: лише для `StepError` — чи записав ПРОГІН, що дав проблему, кроки цієї методології
              *     (string CalculationIssueDto.TraceStepsRecorded — показати крок, що впав, і його входи; string CalculationIssueDto.TraceStepsNotRecorded — трасування
-             *     було вимкнено, кроків немає); `null` — не `StepError` або факт невідомий. */
+             *     було вимкнено, кроків немає); `null` — не `StepError` або факт невідомий.
+             */
             traceSteps?: null | string;
         };
         /** @description Методологія підказки таблиці. */
@@ -34243,8 +34447,10 @@ export interface components {
             columns: components["schemas"]["CalculationIssueColumnDto"][];
             /** @description Методології, чиї правила дали варіанти: код і назва (людині показується назва). */
             methodologies: components["schemas"]["CalculationIssueMethodologyDto"][];
-            /** @description Допустимі комбінації: кожен елемент — значення в порядку Columns; порожній рядок у позиції —
-             *     правило цю колонку не обмежує. Без повторів, за зростанням. */
+            /**
+             * @description Допустимі комбінації: кожен елемент — значення в порядку Columns; порожній рядок у позиції —
+             *     правило цю колонку не обмежує. Без повторів, за зростанням.
+             */
             options: string[][];
             /**
              * Format: int64
@@ -34261,21 +34467,27 @@ export interface components {
              * @description ✎ C-1: скільки видимих комірок з помилкою (корені й залежні) всього; `null` — помилок немає.
              */
             formulaErrorTotal?: null | number;
-            /** @description ✎ C-1 (D-475): група «Помилки формул» — ОДИН запис на КОРІНЬ помилки (власна помилка комірки) з кількістю
+            /**
+             * @description ✎ C-1 (D-475): група «Помилки формул» — ОДИН запис на КОРІНЬ помилки (власна помилка комірки) з кількістю
              *     залежних комірок, «не оновлених» через нього (самі залежні позначає сітка, не панель). Залежні, чий корінь у
              *     переліку не показаний (закритий читачеві, інший період чи копія), — один запис на таке джерело. Не більше
-             *     int CalculationIssuesDto.MaxFormulaErrors записів; `null` — помилок немає. */
+             *     int CalculationIssuesDto.MaxFormulaErrors записів; `null` — помилок немає.
+             */
             formulaErrors?: null | components["schemas"]["FormulaErrorIssueDto"][];
             /** @description Проблеми видимих читачеві таблиць; порожньо — проблем немає. */
             items: components["schemas"]["CalculationIssueDto"][];
-            /** @description ✎ B80 N4 (R3.2): проблеми документа-джерела (HSE400) для споживача зв'язки в стані `approvedOnly` — місяць
+            /**
+             * @description ✎ B80 N4 (R3.2): проблеми документа-джерела (HSE400) для споживача зв'язки в стані `approvedOnly` — місяць
              *     споживача не затверджено, а місяць джерела не затверджено; або місяць споживача затверджено, а джерело відтоді
              *     змінилося. `null` — проблем немає, а також ЗАВЖДИ за стану зв'язки `any`, без споживача чи без
-             *     документа-джерела за рік. */
+             *     документа-джерела за рік.
+             */
             sourceIssues?: null | components["schemas"]["SourceIssueDto"][];
-            /** @description Що приймають правила методологій кожної таблиці з проблемами (UAT 08.11 b3): колонки, які згадують правила, і
+            /**
+             * @description Що приймають правила методологій кожної таблиці з проблемами (UAT 08.11 b3): колонки, які згадують правила, і
              *     допустимі комбінації значень. Таблиці немає — підказки немає (правил з колонками цієї таблиці немає, чинної версії
-             *     немає або хоч одна колонка прихована від читача). */
+             *     немає або хоч одна колонка прихована від читача).
+             */
             tables?: null | components["schemas"]["CalculationIssueTableHintDto"][];
         };
         /**
@@ -34527,8 +34739,10 @@ export interface components {
             monthsIncluded: number;
             /** @description Код виходу методології або код колонки формули. */
             outputCode: string;
-            /** @description 12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід
-             *     порожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито. */
+            /**
+             * @description 12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід
+             *     порожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито.
+             */
             states: string;
             /**
              * Format: int32
@@ -34548,8 +34762,10 @@ export interface components {
              */
             yearTotal: null | string;
         };
-        /** @description Сторінка виходів однієї таблиці (`GET …/calculation-results/year/rows`): довідники — лише ті, на які
-         *     посилаються рядки сторінки. */
+        /**
+         * @description Сторінка виходів однієї таблиці (`GET …/calculation-results/year/rows`): довідники — лише ті, на які
+         *     посилаються рядки сторінки.
+         */
         CalculationYearRowsDto: {
             /** @description Колонки формул сторінки. */
             columns: components["schemas"]["CalculationYearColumnDto"][];
@@ -34557,8 +34773,10 @@ export interface components {
             equipment: components["schemas"]["CalculationYearEquipmentDto"][];
             /** @description Методології сторінки. */
             methodologies: components["schemas"]["CalculationYearMethodologyDto"][];
-            /** @description Курсор наступної сторінки (CalculationYearCursor); `null` — сторінка остання. Курсор, виданий до
-             *     перерахунку чи зміни фільтра, сервер відхиляє 422 — клієнт читає таблицю з першої сторінки. */
+            /**
+             * @description Курсор наступної сторінки (CalculationYearCursor); `null` — сторінка остання. Курсор, виданий до
+             *     перерахунку чи зміни фільтра, сервер відхиляє 422 — клієнт читає таблицю з першої сторінки.
+             */
             nextCursor: null | string;
             /** @description Виходи сторінки в порядку показу; індекси — у переліки цієї сторінки. */
             rows: components["schemas"]["CalculationYearRowDto"][];
@@ -34581,8 +34799,10 @@ export interface components {
             id: number;
             nameL10n: components["schemas"]["LocalizedText"];
         };
-        /** @description Зведення огляду року (`GET …/calculation-results/year/summary`): місяці, таблиці з лічильниками, варіанти
-         *     фільтрів — без жодного числа. Числа таблиці — окремими сторінками (CalculationYearRowsDto). */
+        /**
+         * @description Зведення огляду року (`GET …/calculation-results/year/summary`): місяці, таблиці з лічильниками, варіанти
+         *     фільтрів — без жодного числа. Числа таблиці — окремими сторінками (CalculationYearRowsDto).
+         */
         CalculationYearSummaryDto: {
             /**
              * Format: int64
@@ -34667,8 +34887,10 @@ export interface components {
         };
         /** @description Одиниця. */
         CalculationYearUnitDto: {
-            /** @description Чи має сенс сума за рік: маса, енергія, об'єм, кількість речовини — так; швидкість, густина, частка, коефіцієнт,
-             *     відсоток і все невідоме — ні. */
+            /**
+             * @description Чи має сенс сума за рік: маса, енергія, об'єм, кількість речовини — так; швидкість, густина, частка, коефіцієнт,
+             *     відсоток і все невідоме — ні.
+             */
             additive: boolean;
             /** @description Код (`t`, `kg_per_s`). */
             code: string;
@@ -34764,9 +34986,11 @@ export interface components {
              *     цілком.
              */
             totalProjects: number;
-            /** @description Підсумки по ВСІХ проєктах періоду, без стелі переліку. ⛔ Не сума
+            /**
+             * @description Підсумки по ВСІХ проєктах періоду, без стелі переліку. ⛔ Не сума
              *     Projects: сума по обрізаній підмножині читалася б як
-             *     стан кампанії й брехала б саме тоді, коли проєктів більше за стелю. */
+             *     стан кампанії й брехала б саме тоді, коли проєктів більше за стелю.
+             */
             totals: components["schemas"]["CampaignTotals"];
         };
         /** @description Підсумки кампанії по всіх проєктах періоду. */
@@ -34847,8 +35071,10 @@ export interface components {
             since: string;
             source: null | components["schemas"]["FormulaErrorSourceDto"];
         };
-        /** @description ✎ AC-8: колонка, яку змінювали в документі у вікні, — варіант фільтра «Column» (незалежно від завантажених сторінок
-         *     журналу). Лише структура: значень тут немає. */
+        /**
+         * @description ✎ AC-8: колонка, яку змінювали в документі у вікні, — варіант фільтра «Column» (незалежно від завантажених сторінок
+         *     журналу). Лише структура: значень тут немає.
+         */
         CellChangeColumnView: {
             /** @description Код колонки; `null` — колонки вже немає. */
             columnCode?: null | string;
@@ -34865,9 +35091,11 @@ export interface components {
             tableCode?: null | string;
             tableNameL10n?: null | components["schemas"]["LocalizedText"];
         };
-        /** @description Змінена комірка; значення — рядком (decimal без втрати знаків). Тип — як у зрізі подання
+        /**
+         * @description Змінена комірка; значення — рядком (decimal без втрати знаків). Тип — як у зрізі подання
          *     (string? SubmissionPayloadCell.Type): `null` — число або текст, інакше
-         *     `date|bool|ref|unit`. */
+         *     `date|bool|ref|unit`.
+         */
         CellChangeDto: {
             columnCode: string;
             newType: null | string;
@@ -34907,10 +35135,12 @@ export interface components {
              * @description Момент зміни в UTC.
              */
             changedAt: string;
-            /** @description Ім'я автора (`sec.User.DisplayName`); `null` — запису користувача
+            /**
+             * @description Ім'я автора (`sec.User.DisplayName`); `null` — запису користувача
              *     вже немає (`R-18`). ⛔ Не логін: логін і SID показувати людині заборонено
              *     (R-A2, D-86). Журнал показував «By user 3» — число, з яким аудитор нічого
-             *     не зробить. */
+             *     не зробить.
+             */
             changedByDisplayName?: null | string;
             /**
              * Format: int32
@@ -34919,9 +35149,11 @@ export interface components {
             changedByUserId: number;
             /** @description Код колонки; `null` — колонки вже немає. */
             columnCode?: null | string;
-            /** @description Тип колонки (`Decimal`, `Date`…) — щоб клієнт показав значення
+            /**
+             * @description Тип колонки (`Decimal`, `Date`…) — щоб клієнт показав значення
              *     за правилом показу (U-05/U-24), а не у форматі сховища
-             *     (`53.1771000000000000`). */
+             *     (`53.1771000000000000`).
+             */
             columnDataType?: null | string;
             /**
              * Format: int32
@@ -34977,8 +35209,10 @@ export interface components {
              * @description Звітний період.
              */
             periodKey: number;
-            /** @description ✎ D-461: причина ручного значення замість формули (`aud.CellChange.Reason`, `Origin = FormulaOverride`);
-             *     `null` — інші походження. */
+            /**
+             * @description ✎ D-461: причина ручного значення замість формули (`aud.CellChange.Reason`, `Origin = FormulaOverride`);
+             *     `null` — інші походження.
+             */
             reason?: null | string;
             /**
              * @description ✎ Борги 27.11 (п. 5): ключ рядка не є рядком шаблону таблиці колонки (`cfg.RowDef`, і видалений теж) — рядок
@@ -35006,9 +35240,11 @@ export interface components {
             tableCode?: null | string;
             tableNameL10n?: null | components["schemas"]["LocalizedText"];
         };
-        /** @description Конфлікт паралельного редагування. Повертається в
+        /**
+         * @description Конфлікт паралельного редагування. Повертається в
          *     `Extensions2.conflicts` при `ECR-CELL-0409`.
-         *     «Перезаписати мовчки» не є опцією: користувач має побачити розбіжність. */
+         *     «Перезаписати мовчки» не є опцією: користувач має побачити розбіжність.
+         */
         CellConflictDto: {
             /** @description Колонка; `*` — розійшовся весь рядок, конкретної колонки назвати не можна. */
             columnCode: string;
@@ -35021,20 +35257,26 @@ export interface components {
              * @description Момент останньої зміни в UTC; `null` — невідомо.
              */
             theirChangedAt: null | string;
-            /** @description Походження останньої зміни: `UserEdit`, `Import`,
+            /**
+             * @description Походження останньої зміни: `UserEdit`, `Import`,
              *     `ImportOverwrite`, `Recalculation`, `Migration`;
              *     `null` — невідоме. Потрібне
              *     поруч із `system`: «це зробила не людина» без відповіді «а що саме»
-             *     лишає користувача з тим самим питанням. */
+             *     лишає користувача з тим самим питанням.
+             */
             theirOrigin: null | string;
-            /** @description Відображуване ім'я автора останньої зміни. Правка в сітці (`UserEdit`)
+            /**
+             * @description Відображуване ім'я автора останньої зміни. Правка в сітці (`UserEdit`)
              *     та імпорт книги Excel (`Import`, `ImportOverwrite`) — ім'я людини,
              *     яка їх зробила; `system` — зміна не людини (перерахунок, інтеграція,
              *     міграція); `null` — автор невідомий. Ніколи не логін і не SID
-             *     (R-A2, D-86). */
+             *     (R-A2, D-86).
+             */
             theirUser: null | string;
-            /** @description Чинне значення комірки — те, що лежить у сховищі зараз; `null` —
-             *     комірки немає або назвати її неможливо. */
+            /**
+             * @description Чинне значення комірки — те, що лежить у сховищі зараз; `null` —
+             *     комірки немає або назвати її неможливо.
+             */
             theirValue: unknown;
             /** @description Значення, яке надіслав цей користувач. */
             yourValue: unknown;
@@ -35070,9 +35312,11 @@ export interface components {
         };
         /** @description Значення за правилом згортки поруч зі значенням комірки. */
         CellFoldView: {
-            /** @description CellFoldComparison: `Match`; `ManualEdit` — інше значення, останній запис людини;
+            /**
+             * @description CellFoldComparison: `Match`; `ManualEdit` — інше значення, останній запис людини;
              *             `NotUpdated` — інше значення, останній запис машини (точки змінилися після запису); `NotWritten` —
-             *             записів у комірку не було (значення збору не записано); `NotComparable` — числа за правилом немає. */
+             *             записів у комірку не було (значення збору не записано); `NotComparable` — числа за правилом немає.
+             */
             comparison: string;
             /**
              * Format: decimal
@@ -35096,8 +35340,10 @@ export interface components {
              */
             value: null | string;
         };
-        /** @description Результат спрацювання правила умовного форматування (ФВ-2.6/2.7): колір
-         *     `#rrggbb` (або `null` — колір теми) і жирність. */
+        /**
+         * @description Результат спрацювання правила умовного форматування (ФВ-2.6/2.7): колір
+         *     `#rrggbb` (або `null` — колір теми) і жирність.
+         */
         CellFormatDto: {
             /** @description `#rrggbb` або `null` — колір теми. */
             backgroundHex: null | string;
@@ -35105,8 +35351,10 @@ export interface components {
             foregroundHex: null | string;
             /** @description Жирний. */
             isBold: boolean;
-            /** @description Штрих (`hatch` — «неактуальна комірка»); лише від умовного форматування, `null` — немає.
-             *     ⚠ Додано в L6 останнім необов'язковим полем: клієнт, що його не знає, малює решту як раніше. */
+            /**
+             * @description Штрих (`hatch` — «неактуальна комірка»); лише від умовного форматування, `null` — немає.
+             *     ⚠ Додано в L6 останнім необов'язковим полем: клієнт, що його не знає, малює решту як раніше.
+             */
             pattern?: null | string;
         };
         /** @description Подія журналу покриття. */
@@ -35230,29 +35478,43 @@ export interface components {
          * @enum {unknown}
          */
         CellStorageMode: "Normalized" | "Hybrid";
-        /** @description Чи можна фарбувати комірки таблиці (CELL-STYLE P1A): те, що клієнт має знати, щоб не вмикати «Заливку»/«Колір
-         *     тексту» там, де `PATCH …/cell-styles` однаково відмовить 403. */
+        /**
+         * @description Чи можна фарбувати комірки таблиці (CELL-STYLE P1A): те, що клієнт має знати, щоб не вмикати «Заливку»/«Колір
+         *     тексту» там, де `PATCH …/cell-styles` однаково відмовить 403.
+         */
         CellStyleAccessDto: {
-            /** @description `true` — хоч одну ВИДИМУ комірку зрізу можна фарбувати (те саме рішення, що приймає запис). Ознаки колонки
-             *             «обчислювана»/«лише читання» тут НЕ заважають: колір — оформлення, а не дані. */
+            /**
+             * @description `true` — хоч одну ВИДИМУ комірку зрізу можна фарбувати (те саме рішення, що приймає запис). Ознаки колонки
+             *             «обчислювана»/«лише читання» тут НЕ заважають: колір — оформлення, а не дані.
+             */
             canStyle: boolean;
-            /** @description Коли `canStyle` = `false`: стабільне ім'я `EditDenyReason` (те саме, що значення
+            /**
+             * @description Коли `canStyle` = `false`: стабільне ім'я `EditDenyReason` (те саме, що значення
              *     `CellPermissions`; текст — ключ каталогу `deny.{reason}`) — найчастіша причина серед комірок. `null` — коли
-             *     `canStyle` = `true` або комірок у зрізі немає (фарбувати нічого). */
+             *     `canStyle` = `true` або комірок у зрізі немає (фарбувати нічого).
+             */
             deniedReason: null | string;
-            /** @description Решта заборонених комірок (не покриті повністю рядком чи колонкою): ключ `"{rowKey}:{columnCode}"` →
-             *     назва `EditDenyReason`. Лише коли `canStyle` = `true`. */
+            /**
+             * @description Решта заборонених комірок (не покриті повністю рядком чи колонкою): ключ `"{rowKey}:{columnCode}"` →
+             *     назва `EditDenyReason`. Лише коли `canStyle` = `true`.
+             */
             styleDeniedCells: {
                 [key: string]: string;
             };
-            /** @description Видимі колонки, у яких не можна фарбувати жодну комірку (напр. заборона/«лише читання» на колонку за грантом).
-             *     Лише коли `canStyle` = `true`. Схованих/заборонених читачеві колонок тут немає (нерозкриття, S6). */
+            /**
+             * @description Видимі колонки, у яких не можна фарбувати жодну комірку (напр. заборона/«лише читання» на колонку за грантом).
+             *     Лише коли `canStyle` = `true`. Схованих/заборонених читачеві колонок тут немає (нерозкриття, S6).
+             */
             styleDeniedColumnCodes: string[];
-            /** @description Рядки, у яких не можна фарбувати жодну видиму комірку (напр. рядок «лише читання»). Лише коли
-             *     `canStyle` = `true`. */
+            /**
+             * @description Рядки, у яких не можна фарбувати жодну видиму комірку (напр. рядок «лише читання»). Лише коли
+             *     `canStyle` = `true`.
+             */
             styleDeniedRowKeys: string[];
-            /** @description `true` — переліки обрізано до ліміту (`CellStyleAccessPolicy.MaxKeys` ключів усього): комірки, яких тут
-             *             немає, можуть бути заборонені; остаточне рішення — за сервером (403 на запис). */
+            /**
+             * @description `true` — переліки обрізано до ліміту (`CellStyleAccessPolicy.MaxKeys` ключів усього): комірки, яких тут
+             *             немає, можуть бути заборонені; остаточне рішення — за сервером (403 на запис).
+             */
             truncated: boolean;
         };
         /** @description Зміна оформлення однієї комірки. */
@@ -35268,13 +35530,15 @@ export interface components {
             /** @description Ключ рядка. */
             rowKey: string;
         };
-        /** @description Підмножина `StyleDef`, потрібна ЖИВІЙ сітці (директива registry-
+        /**
+         * @description Підмножина `StyleDef`, потрібна ЖИВІЙ сітці (директива registry-
          *     lookup / cell-style, PR B2) — рамки/формат числа тут НЕ несуться:
          *     перші читає лише Excel-експорт (`StyleMapper.cs`), другий сітка вже має
          *     свій (`ColumnDef.DisplayFormat`), а IsBold/кольори/вирівнювання/перенос —
          *     саме те, що змінює вигляд НЕ значення, а КОМІРКИ, тобто прямий аналог
          *     CSS (`font-weight`, `color`, `background-color`, `text-align`,
-         *     `white-space`). */
+         *     `white-space`).
+         */
         CellStyleDto: {
             /** Format: int32 */
             backgroundArgb: null | number;
@@ -35288,8 +35552,10 @@ export interface components {
             verticalAlign: null | number;
             wrapText: boolean;
         };
-        /** @description Область оформлення «рядки × колонки»: сервер розгортає її на живі рядки таблиці й колонки,
-         *     які викликач бачить; права — ті самі, що в `items`. */
+        /**
+         * @description Область оформлення «рядки × колонки»: сервер розгортає її на живі рядки таблиці й колонки,
+         *     які викликач бачить; права — ті самі, що в `items`.
+         */
         CellStyleScope: {
             /**
              * @description `true` — усі колонки, які бачить викликач (приховані/заборонені не входять).
@@ -35503,8 +35769,10 @@ export interface components {
             id: number;
             /** @description Чи стоїть розклад у планувальнику. */
             isEnabled: boolean;
-            /** @description Чому розклад НЕ поставлено; `null` — поставлено. ⚠ Це стан ПОСТАНОВКИ,
-             *     а не збору: відмови самого збору живуть у `itg.CollectionRun`. */
+            /**
+             * @description Чому розклад НЕ поставлено; `null` — поставлено. ⚠ Це стан ПОСТАНОВКИ,
+             *     а не збору: відмови самого збору живуть у `itg.CollectionRun`.
+             */
             lastError: null | string;
             /**
              * Format: date-time
@@ -35652,9 +35920,11 @@ export interface components {
              */
             parentId: null | number;
         };
-        /** @description ✎ D-577 (інспектор комірки): методологія, що пише колонку (`calculatedBy`, з кодом виходу-кроку) або читає її як
+        /**
+         * @description ✎ D-577 (інспектор комірки): методологія, що пише колонку (`calculatedBy`, з кодом виходу-кроку) або читає її як
          *     обов'язковий вхід (`readBy`, `required = true`). Рівень КОЛОНКИ (не комірки): з прив'язок таблиці й чинних версій
-         *     методологій на період — без трасування прогону (D-565). `null` у колонки — немає. */
+         *     методологій на період — без трасування прогону (D-565). `null` у колонки — немає.
+         */
         ColumnMethodologyDto: {
             /** @description Код методології. */
             methodologyCode: string;
@@ -35688,8 +35958,10 @@ export interface components {
             operator: string;
             /** @description `hatch` — штрих («неактуальна комірка»); `null` — без штриху. */
             pattern?: null | string;
-            /** @description Колонка, чиє значення в тому самому рядку перевіряє умова («статус рядка»); `null` — значення самої комірки.
-             *     Для колонки довідника порівнюється КОД запису (без урахування регістру). */
+            /**
+             * @description Колонка, чиє значення в тому самому рядку перевіряє умова («статус рядка»); `null` — значення самої комірки.
+             *     Для колонки довідника порівнюється КОД запису (без урахування регістру).
+             */
             refColumnCode?: null | string;
             /** @description Ключі рядків (лише для `row`), до 500. */
             rowKeys?: null | string[];
@@ -35774,7 +36046,8 @@ export interface components {
              * @description Хто закрив; `null` — ніхто.
              */
             resolvedByUserId: null | number;
-            /** @description Код правила: `ORPHANED_CELL` (комірка посилається на відсутній запис
+            /**
+             * @description Код правила: `ORPHANED_CELL` (комірка посилається на відсутній запис
              *     довідника; `doc.CellValue`, вага 2), `BROKEN_FK` (рядок посилається
              *     на відсутній екземпляр таблиці; `doc.TableRow`, вага 3),
              *     `ARCHIVE_CHECKSUM` (контрольні суми архіву й джерела не збіглися;
@@ -35782,7 +36055,8 @@ export interface components {
              *     `Calculated` версії живого проєкту без чинної прив'язки методології;
              *     `cfg.ColumnDef`, вага 2), `UNSOURCED_FORMULA_COLUMN` (колонка
              *     `Formula` опублікованої або виведеної з обігу версії без формули шаблону
-             *     й без чинної прив'язки методології; `cfg.ColumnDef`, вага 2). */
+             *     й без чинної прив'язки методології; `cfg.ColumnDef`, вага 2).
+             */
             ruleCode: string;
             /**
              * Format: uint8
@@ -35970,9 +36244,11 @@ export interface components {
         };
         /** @description Запит на створення документа. */
         CreateDocumentRequest: {
-            /** @description Людське ім'я документа мовами каталогу; `null` — без імені.
+            /**
+             * @description Людське ім'я документа мовами каталогу; `null` — без імені.
              *     Опційне і суто презентаційне: `BusinessKey` лишається технічним
-             *     ключем незалежно від нього (директива "людське ім'я документа"). */
+             *     ключем незалежно від нього (директива "людське ім'я документа").
+             */
             name?: null | {
                 [key: string]: string;
             };
@@ -36035,14 +36311,18 @@ export interface components {
         };
         /** @description Запит на заведення методології-контейнера. */
         CreateMethodologyRequest: {
-            /** @description Код, унікальний у системі: те, чим на методологію посилаються імпорти
-             *     (`!Name` через `calc.MethodologyImport`) і прив'язки. */
+            /**
+             * @description Код, унікальний у системі: те, чим на методологію посилаються імпорти
+             *     (`!Name` через `calc.MethodologyImport`) і прив'язки.
+             */
             code: string;
             /** @description Група в переліку; `null` — поза групами. */
             group: null | string;
-            /** @description Природа методології. ⛔ Не описове поле: `Bespoke`-модулі правила
+            /**
+             * @description Природа методології. ⛔ Не описове поле: `Bespoke`-модулі правила
              *     прив'язки не мають у принципі, а `Library` не рахує ні для кого — і саме
-             *     на цьому тримається перевірка публікації, яка доти була недосяжна. */
+             *     на цьому тримається перевірка публікації, яка доти була недосяжна.
+             */
             kind: components["schemas"]["MethodologyKind"];
             /** @description Назва мовами каталогу. */
             nameL10n: {
@@ -36058,9 +36338,11 @@ export interface components {
              */
             copyFromVersionId: null | number;
             engine?: null | components["schemas"]["MethodologyEngine"];
-            /** @description Рівень драбини виразності для ПОРОЖНЬОЇ чернетки. Клон бере рівень із
+            /**
+             * @description Рівень драбини виразності для ПОРОЖНЬОЇ чернетки. Клон бере рівень із
              *     джерела: версія, що змінила рівень, — уже інша методологія, а не її нова
-             *     редакція (ФВ-9.2). */
+             *     редакція (ФВ-9.2).
+             */
             level: components["schemas"]["CalculationLevel"];
             /** @description Номер нової версії; унікальний у межах методології (`UQ_MethodologyVersion`). */
             versionNumber: string;
@@ -36192,12 +36474,16 @@ export interface components {
              * @description Версія шаблону, за якою заповнюються документи.
              */
             templateVersionId?: null | number;
-            /** @description ✎ B74 P3 (D-576): версії кількох шаблонів проєкту «рік · об'єкт»; перша (або `TemplateVersionId`) — основний
-             *     шаблон, решта приєднуються тим самим комітом. Кожен шаблон — один раз (`422 ECR-TMPL-0422 duplicateTemplate`). */
+            /**
+             * @description ✎ B74 P3 (D-576): версії кількох шаблонів проєкту «рік · об'єкт»; перша (або `TemplateVersionId`) — основний
+             *     шаблон, решта приєднуються тим самим комітом. Кожен шаблон — один раз (`422 ECR-TMPL-0422 duplicateTemplate`).
+             */
             templateVersionIds?: null | number[];
-            /** @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`). Обов'язковий; після
+            /**
+             * @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`). Обов'язковий; після
              *     відкриття періоду не змінюється. Windows-ідентифікатор або зсув —
-             *     `ECR-CFG-4221`. */
+             *     `ECR-CFG-4221`.
+             */
             timeZoneId: string;
             /**
              * Format: int32
@@ -36209,8 +36495,10 @@ export interface components {
         CreateRegistryDto: {
             /** @description Код, унікальний серед довідників. */
             code: string;
-            /** @description Чи мають майбутні записи вікно дії. Рішення приймається один раз: змінити
-             *     його для довідника з даними означало б перетлумачити вже введені записи. */
+            /**
+             * @description Чи мають майбутні записи вікно дії. Рішення приймається один раз: змінити
+             *     його для довідника з даними означало б перетлумачити вже введені записи.
+             */
             isTemporal: boolean;
             /** @description Назва мовами каталогу. */
             nameL10n: {
@@ -36606,8 +36894,10 @@ export interface components {
             fromId: number;
             /** @description Вид вузла-початку. */
             fromKind: string;
-            /** @description `fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`,
-             *             `documentReference` (✎ hse400-direct-ref P2: `DOCVALUE`, шаблон-джерело → шаблон чи методологія). */
+            /**
+             * @description `fills`, `templateFormula`, `methodology`, `writesInto`, `registryRule`, `methodologyResult`,
+             *             `documentReference` (✎ hse400-direct-ref P2: `DOCVALUE`, шаблон-джерело → шаблон чи методологія).
+             */
             kind: string;
             /**
              * Format: int32
@@ -36633,8 +36923,10 @@ export interface components {
              * @description Id формули / версії методології / прив'язки / правила.
              */
             id: number;
-            /** @description `formulaDependency`, `ast`, `lookupColumn`, `registryUse`, `calculationBinding`,
-             *             `registryRule`, `methodologyDependency`. */
+            /**
+             * @description `formulaDependency`, `ast`, `lookupColumn`, `registryUse`, `calculationBinding`,
+             *             `registryRule`, `methodologyDependency`.
+             */
             source: string;
             /**
              * Format: int32
@@ -36718,9 +37010,11 @@ export interface components {
         };
         /** @description Запит на виведення версії з обігу. */
         DeprecateVersionRequest: {
-            /** @description Причина; потрапляє в журнал публікацій. Обов'язкова: «чому цю версію
+            /**
+             * @description Причина; потрапляє в журнал публікацій. Обов'язкова: «чому цю версію
              *     більше не використовують» — питання, на яке через рік має бути
-             *     відповідь. */
+             *     відповідь.
+             */
             reason: string;
         };
         /** @description Поле, яке читає скрипт. */
@@ -36754,12 +37048,16 @@ export interface components {
              * @description Довжина проблемного фрагмента.
              */
             length: number;
-            /** @description Пояснення англійською — запасний варіант, коли MessageKey відсутній (діагностики публікації — `TypeChecker`,
+            /**
+             * @description Пояснення англійською — запасний варіант, коли MessageKey відсутній (діагностики публікації — `TypeChecker`,
              *     `UnitChecker` і сусіди — його поки не несуть, `Q-303` навмисно обмежена
-             *     синтаксисом парсера/лексера) або клієнт не може його розв'язати. */
+             *     синтаксисом парсера/лексера) або клієнт не може його розв'язати.
+             */
             message: string;
-            /** @description Ключ каталогу рядків для локалізації клієнтом (`Q-303`); `null` —
-             *     клієнт показує Message як є. */
+            /**
+             * @description Ключ каталогу рядків для локалізації клієнтом (`Q-303`); `null` —
+             *     клієнт показує Message як є.
+             */
             messageKey?: null | string;
             /** @description Підстановки для MessageKey. */
             messageParams?: null | {
@@ -36777,9 +37075,11 @@ export interface components {
          * @enum {unknown}
          */
         DocumentAccessMode: "Legacy" | "OwnerScoped";
-        /** @description ✎ D-577 (UX-огляд екрана документа, L3): стан розрахунку документа за період — один об'єкт для чипа «Calculated / Out of
+        /**
+         * @description ✎ D-577 (UX-огляд екрана документа, L3): стан розрахунку документа за період — один об'єкт для чипа «Calculated / Out of
          *     date / Queued / Recalculating / Failed» (`GET /documents/{id}/calc-status`). Стан береться із сервера, тож
-         *     переживає перезавантаження сторінки й показує чужі, нічні та автоматичні перерахунки. */
+         *     переживає перезавантаження сторінки й показує чужі, нічні та автоматичні перерахунки.
+         */
         DocumentCalcStatusDto: {
             /** @description Перерахунки документа в черзі й ті, що виконуються (спершу виконувані); порожньо — немає. */
             activeJobs: components["schemas"]["CalcActiveJobDto"][];
@@ -36799,9 +37099,11 @@ export interface components {
              * @description Період запиту (місяць на екрані).
              */
             periodKey: number;
-            /** @description Застаріло хоч в одному місяці, який МОЖНА перерахувати (Q3, рішення людини 26.11): застарілість закритих, ще не
+            /**
+             * @description Застаріло хоч в одному місяці, який МОЖНА перерахувати (Q3, рішення людини 26.11): застарілість закритих, ще не
              *     відкритих, затверджених місяців і архівованого проєкту — не попередження, а довідка (IReadOnlyList&lt;CalcStaleMonthDto&gt; DocumentCalcStatusDto.StaleMonths з
-             *     `recalculable = false`). `null` — не визначено (ResultsStaleUndeterminedReason? DocumentCalcStatusDto.ResultsStaleUndetermined). */
+             *     `recalculable = false`). `null` — не визначено (ResultsStaleUndeterminedReason? DocumentCalcStatusDto.ResultsStaleUndetermined).
+             */
             resultsStale: null | boolean;
             /**
              * Format: date-time
@@ -36818,9 +37120,11 @@ export interface components {
              */
             year: null | number;
         };
-        /** @description Різниця двох версій документа. `ToVersionId = null` — порівняння з поточним станом;
+        /**
+         * @description Різниця двох версій документа. `ToVersionId = null` — порівняння з поточним станом;
          *     `Truncated` — хоч один перелік обрізано стелею int CompareDocumentVersionsHandler.MaxItems
-         *     (лише клітинки й рядки — полів шапки завжди мало, окрема стеля для них не потрібна). */
+         *     (лише клітинки й рядки — полів шапки завжди мало, окрема стеля для них не потрібна).
+         */
         DocumentCompareDto: {
             addedRows: components["schemas"]["RowChangeDto"][];
             changes: components["schemas"]["CellChangeDto"][];
@@ -36840,14 +37144,18 @@ export interface components {
         DocumentHeaderDto: {
             /** @description Поля в порядку `Ordinal`. */
             fields: components["schemas"]["DocumentHeaderFieldDto"][];
-            /** @description B35 W-2: задачі перерахунку, поставлені ЦІЄЮ правкою шапки (`PATCH`) — по одній на кожен період, куди
+            /**
+             * @description B35 W-2: задачі перерахунку, поставлені ЦІЄЮ правкою шапки (`PATCH`) — по одній на кожен період, куди
              *     перерахунок має право писати (річний документ HSE401 — до 12). Порожньо — правка нічого не змінила або писати
-             *     нікуди; `null` — відповідь `GET` (читання задач не ставить). */
+             *     нікуди; `null` — відповідь `GET` (читання задач не ставить).
+             */
             recalculationJobs?: null | components["schemas"]["HeaderRecalculationJobDto"][];
-            /** @description Версія значень шапки — її клієнт повертає в `baseVersion` наступного
+            /**
+             * @description Версія значень шапки — її клієнт повертає в `baseVersion` наступного
              *     `PATCH`. Виводиться зі ЗНАЧЕНЬ (хеш), а не з колонки: у
              *     `doc.DocumentHeaderValue` немає власного `rowversion`, а
-             *     `doc.Document.RowVersion` змінюється й від правки будь-якої комірки. */
+             *     `doc.Document.RowVersion` змінюється й від правки будь-якої комірки.
+             */
             version: string;
         };
         /** @description Одне поле шапки документа разом із поточним значенням. */
@@ -36879,9 +37187,11 @@ export interface components {
              *     новий формат саме тут означало б розійтися із симетрією.
              */
             lookupRegistryDefId?: null | number;
-            /** @description Поточне значення як «сире» значення CLR; `null` — поле не заповнене
+            /**
+             * @description Поточне значення як «сире» значення CLR; `null` — поле не заповнене
              *     (не розрізняє «ще не заповнили» і «явно стерли» — те саме спрощення,
-             *     що вже діє для `GET …/tables/{id}`). */
+             *     що вже діє для `GET …/tables/{id}`).
+             */
             value: unknown;
         };
         /** @description Створений документ. */
@@ -37004,8 +37314,10 @@ export interface components {
         };
         /** @description ✎ D-450: власники видимих читачеві документів — варіанти фільтра переліку «Власник». */
         DocumentOwnersResponse: {
-            /** @description Люди за спаданням кількості документів, далі за іменем; не більше 50 (`ListDocumentsHandler.MaxOwners`) —
-             *     решту знаходить пошук `q` за іменем. */
+            /**
+             * @description Люди за спаданням кількості документів, далі за іменем; не більше 50 (`ListDocumentsHandler.MaxOwners`) —
+             *     решту знаходить пошук `q` за іменем.
+             */
             items: components["schemas"]["DocumentOwnerOption"][];
         };
         /** @description Стан «місяць відкрито для документа» для сторінки документа. */
@@ -37072,8 +37384,10 @@ export interface components {
              * @description Період; `Рік*100 + Номер`.
              */
             periodKey: number;
-            /** @description `Rejected` / `Draft` / `PartlySubmitted` / `Submitted` / `Approved`; ✎ B147 — `NoApproval`: версія шаблону документа
-             *     за цей період без подання й затвердження (стани аркушів за нього не враховуються). */
+            /**
+             * @description `Rejected` / `Draft` / `PartlySubmitted` / `Submitted` / `Approved`; ✎ B147 — `NoApproval`: версія шаблону документа
+             *     за цей період без подання й затвердження (стани аркушів за нього не враховуються).
+             */
             state: string;
         };
         /** @description Permit history of a document and how many cells still need a split. */
@@ -37166,9 +37480,11 @@ export interface components {
         };
         /** @enum {unknown} */
         DocumentReopenDenial: "NoPermission" | "PeriodNotClosed" | "ProjectArchived" | "PeriodMissing" | null;
-        /** @description ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа
+        /**
+         * @description ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа
          *     (`doc.DocumentPeriodReopen`), який діє зараз — не закритий і строк не минув. Перелік несе їх у
-         *     `reopenedPeriods` рядка (смуга року показує «Reopened for this document» замість «Locked»). */
+         *     `reopenedPeriods` рядка (смуга року показує «Reopened for this document» замість «Locked»).
+         */
         DocumentReopenedPeriod: {
             /**
              * Format: date-time
@@ -37229,47 +37545,67 @@ export interface components {
         DocumentStatus: "Draft" | "Submitted" | "Approved" | "Rejected";
         /** @description Документ у переліку. */
         DocumentSummary: {
-            /** @description ✎ P-1201-DEPUTY: читач — заступник власника в цьому проєкті (режим власника): заповнює й подає аркуші замість власника.
-             *     Рішення СЕРВЕРА; симуляція, архівний проєкт і Legacy — `false`. Лише картка. */
+            /**
+             * @description ✎ P-1201-DEPUTY: читач — заступник власника в цьому проєкті (режим власника): заповнює й подає аркуші замість власника.
+             *     Рішення СЕРВЕРА; симуляція, архівний проєкт і Legacy — `false`. Лише картка.
+             */
             actsAsDeputy?: null | boolean;
-            /** @description ✎ P-1130-ADMIN-ALL (AC-44, AC-45): читач — адміністратор документів, якого тут не обмежують ні власник, ні закритий період,
-             *     ні заборона; клієнт показує йому всі дії. Симуляція — `false`. Лише картка. */
+            /**
+             * @description ✎ P-1130-ADMIN-ALL (AC-44, AC-45): читач — адміністратор документів, якого тут не обмежують ні власник, ні закритий період,
+             *     ні заборона; клієнт показує йому всі дії. Симуляція — `false`. Лише картка.
+             */
             administersAll?: null | boolean;
-            /** @description К6: «хто затвердив» — відображуване ім'я (`D-86`) того, хто останнім затвердив аркуш документа
+            /**
+             * @description К6: «хто затвердив» — відображуване ім'я (`D-86`) того, хто останнім затвердив аркуш документа
              *     (остання подія `Approve`/`ApproveStep` журналу, інакше `ApprovalState.ApprovedByUserId`);
              *     `null` — затвердження ще не було. Це те саме розкриття, що й `GET /workflow/history`; складу
-             *     ролі кроку («хто може») не розкриває. ⛔ Для звуженого читача — `null` (`DocumentSheetVisibility.For`), як і автор. */
+             *     ролі кроку («хто може») не розкриває. ⛔ Для звуженого читача — `null` (`DocumentSheetVisibility.For`), як і автор.
+             */
             approverDisplayName?: null | string;
             /** @description Бізнес-ключ, унікальний у межах проєкту. */
             businessKey: string;
-            /** @description ✎ P-1129-ACCESS: режим власника — чи затверджує й повертає аркуші цей читач (власник або суперкористувач погодження);
-             *     Legacy — `null`: рішення за маршрутом і рівнем, як доти. Лише картка. */
+            /**
+             * @description ✎ P-1129-ACCESS: режим власника — чи затверджує й повертає аркуші цей читач (власник або суперкористувач погодження);
+             *     Legacy — `null`: рішення за маршрутом і рівнем, як доти. Лише картка.
+             */
             canApproveSheets?: null | boolean;
-            /** @description ✎ P-1129-ACCESS: чи показувати «Видалити» — рішення СЕРВЕРА за правом (власник з `Document.Create` чи носій
-             *     `Document.Delete`); стан документа перевіряє сама дія. Лише картка. */
+            /**
+             * @description ✎ P-1129-ACCESS: чи показувати «Видалити» — рішення СЕРВЕРА за правом (власник з `Document.Create` чи носій
+             *     `Document.Delete`); стан документа перевіряє сама дія. Лише картка.
+             */
             canDelete?: null | boolean;
-            /** @description ✎ B143 (D-538): чи може поточний користувач блокувати рядки документа за запитаний період — рішення СЕРВЕРА, те саме, що
+            /**
+             * @description ✎ B143 (D-538): чи може поточний користувач блокувати рядки документа за запитаний період — рішення СЕРВЕРА, те саме, що
              *     приймає `POST /documents/{id}/row-locks` (`RowLockRules.LockDenial`: носій права `Document.RowLock`
              *     або власник документа з рівнем Write на таблицю; архів, архівація й закритий період — ні). `true` — є хоч одна
              *     таблиця, рядки якої він може блокувати; клієнт показує «Заблокувати рядки…» лише за ним (власника документа клієнт
-             *     не знає). Лише картка (`GET /documents/{id}?periodKey=`); `null` — період не задано або це рядок переліку. */
+             *     не знає). Лише картка (`GET /documents/{id}?periodKey=`); `null` — період не задано або це рядок переліку.
+             */
             canLockRows?: null | boolean;
-            /** @description EA-C: чи може поточний користувач керувати передачами місяця — рішення СЕРВЕРА (автор ∨ `Manage` проєкту,
-             *     та сама функція, що в обробниках `edit-assignments`). Клієнт показує пункт меню лише за ним. Лише картка. */
+            /**
+             * @description EA-C: чи може поточний користувач керувати передачами місяця — рішення СЕРВЕРА (автор ∨ `Manage` проєкту,
+             *     та сама функція, що в обробниках `edit-assignments`). Клієнт показує пункт меню лише за ним. Лише картка.
+             */
             canManageEditAccess?: null | boolean;
-            /** @description ✎ P-1201-DEPUTY: режим власника — чи повертає цей читач подані й затверджені аркуші в роботу (власник або погоджувач із
-             *     `Document.Reopen` у ЦЬОМУ проєкті: право з ролі з областю `/me` не показує); Legacy — `null`. Лише картка. */
+            /**
+             * @description ✎ P-1201-DEPUTY: режим власника — чи повертає цей читач подані й затверджені аркуші в роботу (власник або погоджувач із
+             *     `Document.Reopen` у ЦЬОМУ проєкті: право з ролі з областю `/me` не показує); Legacy — `null`. Лише картка.
+             */
             canReopenSheets?: null | boolean;
-            /** @description ✎ P-1129-ACCESS: погоджувати й повертати надіслане за передачами — рішення СЕРВЕРА (власник або суперкористувач; та
-             *     сама функція, що в `validate`/`return`). Лише картка. */
+            /**
+             * @description ✎ P-1129-ACCESS: погоджувати й повертати надіслане за передачами — рішення СЕРВЕРА (власник або суперкористувач; та
+             *     сама функція, що в `validate`/`return`). Лише картка.
+             */
             canReviewEditAccess?: null | boolean;
             /**
              * Format: date-time
              * @description Момент створення.
              */
             createdAt: string;
-            /** @description ✎ P-1129-ACCESS (порція 4): режим доступу проєкту документа (`Legacy` | `OwnerScoped`) — рядком, як
-             *     PeriodKind. Лише картка (`GET /documents/{id}`); перелік — `null`. */
+            /**
+             * @description ✎ P-1129-ACCESS (порція 4): режим доступу проєкту документа (`Legacy` | `OwnerScoped`) — рядком, як
+             *     PeriodKind. Лише картка (`GET /documents/{id}`); перелік — `null`.
+             */
             documentAccessMode?: null | string;
             /**
              * Format: int32
@@ -37297,13 +37633,17 @@ export interface components {
             modifiedAt?: null | string;
             /** @description Хто змінив; `null` — користувача вже немає. */
             modifiedByDisplayName?: null | string;
-            /** @description ✎ P-1129-ACCESS: за що читач бачить документ — `Owner`, `ViewAll`, `Participant` (передачі) або `Role`
-             *     (Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка. */
+            /**
+             * @description ✎ P-1129-ACCESS: за що читач бачить документ — `Owner`, `ViewAll`, `Participant` (передачі) або `Role`
+             *     (Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка.
+             */
             myAccess?: null | string;
             nameL10n?: null | components["schemas"]["LocalizedText"];
-            /** @description Автор документа (`CreatedBy`): відображуване ім'я, не логін (`D-86`); `null` — автора
+            /**
+             * @description Автор документа (`CreatedBy`): відображуване ім'я, не логін (`D-86`); `null` — автора
              *     вже немає. ⛔ Для читача, чий доступ звужено нижче проєкту, — `null` (`DocumentSheetVisibility.For`):
-             *     ім'я людини — окреме розкриття, його не віддаємо там, де документ показано частково. */
+             *     ім'я людини — окреме розкриття, його не віддаємо там, де документ показано частково.
+             */
             ownerDisplayName?: null | string;
             /**
              * Format: int32
@@ -37312,36 +37652,46 @@ export interface components {
              *     ✎ D-450: заповнюють і картка, і перелік — клієнт за ним підписує обраного власника у фільтрі «Власник».
              */
             ownerUserId?: null | number;
-            /** @description AN-63: періодичність проєкту документа — ім'я `Project.PeriodKind`: Monthly/Quarterly/Yearly/Custom (рядок, а не enum:
+            /**
+             * @description AN-63: періодичність проєкту документа — ім'я `Project.PeriodKind`: Monthly/Quarterly/Yearly/Custom (рядок, а не enum:
              *     nullable-enum у схемі додає `null` у спільний `PeriodKind` і ламає типи клієнта) — адитивне поле;
              *     метадані проєкту не секрет, звуження читача його не знімає. Документ власної періодичності не має; `periodKey` не віддається
-             *     (це вісь запиту). Заповнюють і картка, і перелік; `null` лише коли проєкт не знайдено. */
+             *     (це вісь запиту). Заповнюють і картка, і перелік; `null` лише коли проєкт не знайдено.
+             */
             periodKind?: null | string;
-            /** @description ✎ 2026-11-07 Period clarity (п. e2): стан погодження документа за КОЖЕН період проєкту в запитаному році
+            /**
+             * @description ✎ 2026-11-07 Period clarity (п. e2): стан погодження документа за КОЖЕН період проєкту в запитаному році
              *     (`GET /documents?year=`), за зростанням ключа; `null` — рік не запитано. Визначення — те саме, що у фільтра`state`:
              *     `Rejected` / `Draft` / `PartlySubmitted` / `Submitted` / `Approved` за аркушами складу, ВИДИМИМИ читачеві (S18).
-             *     Рахується ОДНИМ запитом на сторінку (`DocumentStore.PeriodStatesBatchAsync`). */
+             *     Рахується ОДНИМ запитом на сторінку (`DocumentStore.PeriodStatesBatchAsync`).
+             */
             periodStates?: null | components["schemas"]["DocumentPeriodState"][];
             /**
              * Format: int32
              * @description Проєкт.
              */
             projectId: number;
-            /** @description ✎ PSS-19a: стан проєкту документа (`Draft` | `Active` | `Archived`) — рядком, як PeriodKind.
+            /**
+             * @description ✎ PSS-19a: стан проєкту документа (`Draft` | `Active` | `Archived`) — рядком, як PeriodKind.
              *     Сторінка документа читала заради нього ВЕСЬ перелік проєктів (до 20 сторінок по 500, послідовно), щоб замкнути дії в
              *     архівованому проєкті. Метадані проєкту не секрет — звуження читача не знімає. Лише картка (`GET /documents/{id}`);
-             *     перелік — `null`; `null` і тоді, коли проєкту не знайдено. */
+             *     перелік — `null`; `null` і тоді, коли проєкту не знайдено.
+             */
             projectStatus?: null | string;
-            /** @description ✎ 10.11: діючі винятки «закритий місяць відкрито для цього документа» (DocumentReopenedPeriod), за
+            /**
+             * @description ✎ 10.11: діючі винятки «закритий місяць відкрито для цього документа» (DocumentReopenedPeriod), за
              *     зростанням місяця. Як і PeriodStates, — лише з роком (`GET /documents?year=`): тоді масив (порожній,
              *     якщо немає), ОДНИМ запитом на сторінку і лише для документів сторінки, тобто вже відібраних межею видимості переліку;
-             *     без року і в картці (`GET /documents/{id}`) — `null` (виняток місяця картка читає окремо). */
+             *     без року і в картці (`GET /documents/{id}`) — `null` (виняток місяця картка читає окремо).
+             */
             reopenedPeriods?: null | components["schemas"]["DocumentReopenedPeriod"][];
-            /** @description Чи застаріли результати методологій документа за період: після початку актуального прогону хтось правив
+            /**
+             * @description Чи застаріли результати методологій документа за період: після початку актуального прогону хтось правив
              *     вхідну комірку (або довідник, який читає методологія). ВИВОДИТЬСЯ запитом, не зберігається. Документ без
              *     результатів — `false`. ⛔ `null` — період не задано, або читач має обмеження нижче проєкту
              *     (`DocumentSheetVisibility.For`): «застаріло за видимими входами» не доводить, що застарів видимий вихід.
-             *     ✎ D-446: другий випадок називає ResultsStaleUndetermined. */
+             *     ✎ D-446: другий випадок називає ResultsStaleUndetermined.
+             */
             resultsStale?: null | boolean;
             /**
              * Format: date-time
@@ -37358,50 +37708,64 @@ export interface components {
             sheetStates: {
                 [key: string]: string;
             };
-            /** @description Аркуші складу з назвою і станом — ті самі рядки, що в
+            /**
+             * @description Аркуші складу з назвою і станом — ті самі рядки, що в
              *     SheetStates, але В ПОРЯДКУ аркушів (`SheetDef.Ordinal`)
              *     і з людською назвою. Потрібне переліку: без назви в колонці «State» стояв
              *     внутрішній код аркуша (`S99819007`). ⚠ Адитивне поле: словник
              *     SheetStates лишається як був. `null` — шлях читання
-             *     його не несе (сховище заповнює завжди; як і стан — порожньо без періоду). */
+             *     його не несе (сховище заповнює завжди; як і стан — порожньо без періоду).
+             */
             sheets?: null | components["schemas"]["DocumentSheetState"][];
-            /** @description ✎ F5-R (D-570): ЗАТВЕРДЖЕНІ періоди документа (`yyyyMM`, за зростанням), чий документ-джерело (склад HSE400, зв'язка
+            /**
+             * @description ✎ F5-R (D-570): ЗАТВЕРДЖЕНІ періоди документа (`yyyyMM`, за зростанням), чий документ-джерело (склад HSE400, зв'язка
              *     будь-якого стану) змінився після затвердження — затверджений місяць каскад не переписує (D-493/D-510), тож числа можуть
              *     бути застарілими: переглянути, повернути в роботу чи перерахувати «з затвердженими» (B80 N5). Лише перелік: з періодом
              *     — цей період, з роком — затверджені місяці смуги. `null` — таких немає (чи шлях читання поле не несе); документа-
-             *     джерела не розкриває. */
+             *     джерела не розкриває.
+             */
             sourceChangedPeriods?: null | number[];
-            /** @description AN-59 (варіант C, D-466): відображувані імена (`D-86`) тих, хто МОЖЕ діяти на ПОТОЧНОМУ кроці погодження
+            /**
+             * @description AN-59 (варіант C, D-466): відображувані імена (`D-86`) тих, хто МОЖЕ діяти на ПОТОЧНОМУ кроці погодження
              *     кожного поданого (`Submitted`) аркуша документа за запитаний період, копії аркушів включно: об'єднання,
              *     без повторів, за іменем (інваріантна культура), не більше 20. Лише імена: ні id, ні логінів, ні пошти.
              *     `null` — немає поданих аркушів, період не задано, або читач звужений нижче проєкту
              *     (`DocumentSheetVisibility.For`, як OwnerDisplayName). Рахується ЛИШЕ для картки одного
              *     документа (`GET /documents/{id}`), перелік поле не несе. Склад — те саме рішення, що й затвердження кроку
-             *     (`CanApproveAsync`), а не друга копія правил. */
+             *     (`CanApproveAsync`), а не друга копія правил.
+             */
             stepApproverNames?: null | string[];
             /**
              * @description `true` — список обрізано (понад 20 імен або понад 100 кандидатів): справжніх погоджувачів може бути більше.
              * @default false
              */
             stepApproverNamesTruncated: boolean;
-            /** @description ✎ B74 P3 (D-576): код шаблону документа (`Document.TemplateId`) — колонка «Template» переліку й картка; у
+            /**
+             * @description ✎ B74 P3 (D-576): код шаблону документа (`Document.TemplateId`) — колонка «Template» переліку й картка; у
              *     проєкті «рік · об'єкт» документи різних шаблонів. `null` — документ без шаблону (до ремонту 99-epilogue).
-             *     Метадані шаблону не секрет — звуження читача не знімає. */
+             *     Метадані шаблону не секрет — звуження читача не знімає.
+             */
             templateCode?: null | string;
-            /** @description D-474: розкладка типової версії шаблону проєкту (`PerMonthCopies` | `YearWithMonthColumns`) — рядком, як
+            /**
+             * @description D-474: розкладка типової версії шаблону проєкту (`PerMonthCopies` | `YearWithMonthColumns`) — рядком, як
              *     PeriodKind (nullable-enum ламає типи клієнта). `null` — проєкту або версії немає. За
-             *     `YearWithMonthColumns` клієнт не показує вибір місяця: документ має одне подання на рік. */
+             *     `YearWithMonthColumns` клієнт не показує вибір місяця: документ має одне подання на рік.
+             */
             templateLayout?: null | string;
-            /** @description RC15: версія шаблону проєкту документа (`TemplateVersion.Version`, рядок). Адитивне поле; метадані шаблону не секрет,
+            /**
+             * @description RC15: версія шаблону проєкту документа (`TemplateVersion.Version`, рядок). Адитивне поле; метадані шаблону не секрет,
              *     тож звуження читача його не знімає. ~~Заповнює лише шлях картки (`FindAsync`); перелік віддає `null`.~~
              *     ✎ RPT-STABLE: заповнюють і картка, і перелік (колонка «Версія» переліку документів) — це ТИПОВА версія документа;
-             *     періоди, що відрізняються, називає TemplateVersionByPeriod. */
+             *     періоди, що відрізняються, називає TemplateVersionByPeriod.
+             */
             templateVersion?: null | string;
-            /** @description ✎ RPT-STABLE (Part A, контракт під Part B «міграція з обраного місяця»): РІДКА карта «ключ періоду → версія шаблону»
+            /**
+             * @description ✎ RPT-STABLE (Part A, контракт під Part B «міграція з обраного місяця»): РІДКА карта «ключ періоду → версія шаблону»
              *     лише для періодів, версія яких ВІДРІЗНЯЄТЬСЯ від TemplateVersion (ключ — рядок `YYYYMM`, значення —
              *     `TemplateVersion.Version`). `null` = усі періоди документа на TemplateVersion (так є зараз:
              *     версія живе лише в проєкті); непорожня карта = документ «змішаний». Версія періоду = карта[період] ?? TemplateVersion.
-             *     Адитивне; метадані шаблону не секрет — звуження читача не знімає. */
+             *     Адитивне; метадані шаблону не секрет — звуження читача не знімає.
+             */
             templateVersionByPeriod?: null | {
                 [key: string]: string;
             };
@@ -37410,12 +37774,14 @@ export interface components {
              * @description Попередження звідти ж; `null` — за тим самим правилом.
              */
             warningCount?: null | number;
-            /** @description ✎ B75: режим погодження версії шаблону документа (`SubmitApprove` | `None`) — рядком, як
+            /**
+             * @description ✎ B75: режим погодження версії шаблону документа (`SubmitApprove` | `None`) — рядком, як
              *     TemplateLayout. За `None` клієнт не показує подання, затвердження й відкликання, а стан
              *     документа — «без погодження». ✎ B147: з періодом — режим версії документа ЗА ЦЕЙ ПЕРІОД (власний шаблон документа
              *     першим), і заповнюють його і картка, і перелік (`GET /documents?periodKey=`); аркуші такого документа віддаються
              *     `Draft` — старі стани після переносу версії не діють. Без періоду: картка — режим типової версії проєкту,
-             *     перелік — `null` (за рік режим несе кожна клітинка PeriodStates: `NoApproval`). */
+             *     перелік — `null` (за рік режим несе кожна клітинка PeriodStates: `NoApproval`).
+             */
             workflowMode?: null | string;
         };
         /** @description Екземпляр таблиці разом з аркушем, якому він належить. */
@@ -37627,9 +37993,11 @@ export interface components {
             guardedOverwritable?: null | number;
             /** @description Запит ніс `acceptGuardedOverwrite = true`. */
             guardedOverwriteAccepted?: null | boolean;
-            /** @description Перелік комірок шаблону, значення яких перезапише формула (за зростанням шляху), не більше
+            /**
+             * @description Перелік комірок шаблону, значення яких перезапише формула (за зростанням шляху), не більше
              *     `MaxGuardedOverwriteItems`; `null` — таких немає. ⛔ Без значень: лише адреса комірки й кількість
-             *     введених значень у ній (по всіх документах і періодах проєкту). */
+             *     введених значень у ній (по всіх документах і періодах проєкту).
+             */
             guardedOverwrittenItems?: null | components["schemas"]["GuardedOverwriteItem"][];
             /** @description ACC-OW: перелік обрізано стелею. */
             guardedOverwrittenItemsTruncated?: null | boolean;
@@ -37649,8 +38017,10 @@ export interface components {
              *     ⛔ Лише кількість.
              */
             lockedDocumentCount?: null | number;
-            /** @description ✎ V-7: ці подані/затверджені пари «аркуш × період» (bool LockedSheetItem.Affected = `true`), не більше
-             *     `MaxLockedItems`; `null` — таких немає. ⛔ Лише коди аркушів, періоди й статуси. */
+            /**
+             * @description ✎ V-7: ці подані/затверджені пари «аркуш × період» (bool LockedSheetItem.Affected = `true`), не більше
+             *     `MaxLockedItems`; `null` — таких немає. ⛔ Лише коди аркушів, періоди й статуси.
+             */
             lockedOverrideItems?: null | components["schemas"]["LockedSheetItem"][];
             /**
              * Format: int32
@@ -37659,8 +38029,10 @@ export interface components {
              *     `migrateLockedOverrides`), доки аркуші не повернуть у роботу. `null` — таких немає.
              */
             lockedOverridesLost?: null | number;
-            /** @description LP-32: перелік поданих/затверджених пар (спершу зачеплені), не більше `MaxLockedItems`; `null` — таких
-             *     аркушів немає. ⛔ Без імен користувачів і значень — лише код аркуша, період, статус. */
+            /**
+             * @description LP-32: перелік поданих/затверджених пар (спершу зачеплені), не більше `MaxLockedItems`; `null` — таких
+             *     аркушів немає. ⛔ Без імен користувачів і значень — лише код аркуша, період, статус.
+             */
             lockedSheetItems?: null | components["schemas"]["LockedSheetItem"][];
             /**
              * @description LP-32: перелік LockedSheetItems обрізано стелею.
@@ -37686,9 +38058,11 @@ export interface components {
              * @default 0
              */
             lockedSheetsCarried: number;
-            /** @description Звіт мап Lookup по цілях запиту (`lookupRemaps`); `null` — мап у запиті не було. ⛔ Лише id записів і
+            /**
+             * @description Звіт мап Lookup по цілях запиту (`lookupRemaps`); `null` — мап у запиті не було. ⛔ Лише id записів і
              *     кількості. Причина відмови `lookupValuesNotMapped` з'являється в `Refusals`, коли є значення без
-             *     придатного відповідника. */
+             *     придатного відповідника.
+             */
             lookupRemapReport?: null | components["schemas"]["LookupRemapReportItem"][];
             /**
              * Format: int64
@@ -37723,14 +38097,18 @@ export interface components {
              * @default 0
              */
             mappingsUnmapped: number;
-            /** @description До 10 (`MaxMappingKeysListed`) ключів: `SHEET.TABLE.COLUMN` колонки вихідної версії для мапінгу збору,
+            /**
+             * @description До 10 (`MaxMappingKeysListed`) ключів: `SHEET.TABLE.COLUMN` колонки вихідної версії для мапінгу збору,
              *     `events SHEET.TABLE` для мапінгу подій і `window SHEET.TABLE.COLUMN` для прив'язки вікна (D-1b).
-             *     ⛔ Лише шлях у шаблоні (його й так показує звіт відмінностей): джерело, сутність і поле джерела не розкриваються. */
+             *     ⛔ Лише шлях у шаблоні (його й так показує звіт відмінностей): джерело, сутність і поле джерела не розкриваються.
+             */
             mappingsUnmappedKeys?: null | string[];
             /** @description Режим. */
             mode: components["schemas"]["VersionMigrationMode"];
-            /** @description ✎ LAND-YEAR L3: шляхи `SHEET.TABLE.COLUMN` немісячних колонок зі значеннями без повного набору місячних цілей
-             *     у річній версії (причина `dataLoss`), не більше `MaxItems`; `null` — таких немає. */
+            /**
+             * @description ✎ LAND-YEAR L3: шляхи `SHEET.TABLE.COLUMN` немісячних колонок зі значеннями без повного набору місячних цілей
+             *     у річній версії (причина `dataLoss`), не більше `MaxItems`; `null` — таких немає.
+             */
             monthColumnsUnmapped?: null | string[];
             /**
              * Format: int64
@@ -37746,8 +38124,10 @@ export interface components {
              *     порядок). `null` — перенос не є переходом на рік.
              */
             nonMonthAnchorRowsCreated?: null | number;
-            /** @description ✎ LAND-YEAR L3 (B-static): комірки немісячних колонок, де якір порожній, а місяці року мають РІЗНІ значення —
-             *     причина відмови `nonMonthConflict` (система не вибирає мовчки). Не більше `MaxItems`; `null` — таких немає. */
+            /**
+             * @description ✎ LAND-YEAR L3 (B-static): комірки немісячних колонок, де якір порожній, а місяці року мають РІЗНІ значення —
+             *     причина відмови `nonMonthConflict` (система не вибирає мовчки). Не більше `MaxItems`; `null` — таких немає.
+             */
             nonMonthConflicts?: null | components["schemas"]["NonMonthConflictItem"][];
             /** @description Перелік NonMonthConflicts обрізано стелею; `null` — переліку немає. */
             nonMonthConflictsTruncated?: null | boolean;
@@ -37805,10 +38185,12 @@ export interface components {
              * @description Скільки введених значень переїде.
              */
             transferredValues: number;
-            /** @description Попередження (не відмови): `effectiveFromShiftedToJanuary` (ключ `documents.migrateWarnEffectiveFromJanuary`,
+            /**
+             * @description Попередження (не відмови): `effectiveFromShiftedToJanuary` (ключ `documents.migrateWarnEffectiveFromJanuary`,
              *     параметри `requested`, `effective`); ✎ B2 L2: `headerFieldsLostForAllPeriods` (ключ
              *     `documents.migrateWarnHeaderFieldsLost`) — поля шапки, яких немає в новій версії, втратять значення для ВСІХ
-             *     періодів, і до X теж; `null` — немає. */
+             *     періодів, і до X теж; `null` — немає.
+             */
             warnings?: null | components["schemas"]["VersionMigrationWarning"][];
         };
         /** @description Куди можна перенести документ: поточна версія й опубліковані версії того самого шаблону. */
@@ -37965,9 +38347,11 @@ export interface components {
              * @description Користувач.
              */
             userId: number;
-            /** @description Чи бачить виконавець документ (і аркуш передачі) за ПРЯМИМИ призначеннями ролей:
+            /**
+             * @description Чи бачить виконавець документ (і аркуш передачі) за ПРЯМИМИ призначеннями ролей:
              *     `Visible` | `NotVisible` | `Unknown` (групи AD чужої людини невідомі; у відповідях, що не є
-             *     переліком передач, не обчислюється). RC20 D-2. */
+             *     переліком передач, не обчислюється). RC20 D-2.
+             */
             visibility?: components["schemas"]["RecipientVisibility"];
         };
         /**
@@ -38035,8 +38419,10 @@ export interface components {
         EffectiveAccessContribution: {
             /** @description Чи бере участь внесок у підсумковий рівень профілю. */
             counted: boolean;
-            /** @description Для аркуша, таблиці й колонки — предок, на якому стоїть грант (`Project:3`, `Sheet:7`), якщо це
-             *     не сам запитаний ресурс; інакше `null`. */
+            /**
+             * @description Для аркуша, таблиці й колонки — предок, на якому стоїть грант (`Project:3`, `Sheet:7`), якщо це
+             *     не сам запитаний ресурс; інакше `null`.
+             */
             inheritedFrom?: null | string;
             /** @description Явна заборона. */
             isDeny: boolean;
@@ -38052,9 +38438,11 @@ export interface components {
             principalSid: null | string;
             /** @description Код ролі. */
             roleCode: string;
-            /** @description `Unscoped` — призначення без області; `InScope` — область містить проєкт; `Narrowed` —
+            /**
+             * @description `Unscoped` — призначення без області; `InScope` — область містить проєкт; `Narrowed` —
              *             область звужена аркушами чи періодами (D-214) і рівня проєкту не піднімає; `OutOfScope` — область
-             *             ресурсу не містить (чи для цього виду ресурсу не діє); `Expired` — призначення не чинне на дату. */
+             *             ресурсу не містить (чи для цього виду ресурсу не діє); `Expired` — призначення не чинне на дату.
+             */
             scope: string;
             /** @description `Grant` — ресурсний грант ролі; `Permission` — глобальне функціональне право ролі. */
             source: string;
@@ -38063,15 +38451,19 @@ export interface components {
         EffectiveAccessView: {
             /** @description Погоджує дані будь-якого документа (`ApproveAny` ∧ `ViewAll`); довідник — `null`. */
             approvesAnyDocument?: null | boolean;
-            /** @description string EffectiveAccessView.DocumentStateNotConsidered для аркуша, таблиці й колонки: розріз не знає стану документа
-             *             й звужень області періодами; для довідника й проєкту — `null`. */
+            /**
+             * @description string EffectiveAccessView.DocumentStateNotConsidered для аркуша, таблиці й колонки: розріз не знає стану документа
+             *             й звужень області періодами; для довідника й проєкту — `null`.
+             */
             caveat?: null | string;
             /** @description Усі внески, включно з тими, що не порахувалися. */
             contributions: components["schemas"]["EffectiveAccessContribution"][];
             /** @description `ExplicitDeny` або `NoGrant`; `null` — рівень є. */
             denyReason: null | string;
-            /** @description ✎ P-1129-ACCESS: режим доступу проєкту, у якому дивляться (`Legacy` | `OwnerScoped`); довідник — `null`.
-             *     У `OwnerScoped` показаний рівень діє лише у ВЛАСНИХ документах людини, якщо SeesAllDocuments = false. */
+            /**
+             * @description ✎ P-1129-ACCESS: режим доступу проєкту, у якому дивляться (`Legacy` | `OwnerScoped`); довідник — `null`.
+             *     У `OwnerScoped` показаний рівень діє лише у ВЛАСНИХ документах людини, якщо SeesAllDocuments = false.
+             */
             documentAccessMode?: null | string;
             /** @description Чи враховані групи сесії; для чужого запису — ні (`P-02`). */
             groupsFromTicket: boolean;
@@ -38164,9 +38556,11 @@ export interface components {
         ExportRequest: {
             /** @description `xlsx` (типово), `csv` (zip, файл на таблицю) або `json` — ФВ-4.2. */
             format?: null | string;
-            /** @description Додати формули у вивантаження (ФВ-4.2): `xlsx` — транслювати вирази в
+            /**
+             * @description Додати формули у вивантаження (ФВ-4.2): `xlsx` — транслювати вирази в
              *     Excel-синтаксис; `csv`/`json` — сирий вираз мовою редактора
-             *     виразів проєкту (без трансляції, бо там немає сітки клітинок). */
+             *     виразів проєкту (без трансляції, бо там немає сітки клітинок).
+             */
             includeFormulas: boolean;
             /** @description Переносити стилі шаблону. */
             includeStyles: boolean;
@@ -38216,8 +38610,10 @@ export interface components {
             functions: components["schemas"]["ExpressionFunctionDto"][];
             /** @description Поля шапки документа — префікс `HDR.`. */
             headers: components["schemas"]["ExpressionSymbolDto"][];
-            /** @description ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела `DOCVALUE` (один документ на проєкт) з таблицями й рядками
-             *     поточної версії — вибір у редакторі; порожньо — джерел немає. */
+            /**
+             * @description ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела `DOCVALUE` (один документ на проєкт) з таблицями й рядками
+             *     поточної версії — вибір у редакторі; порожньо — джерел немає.
+             */
             sources: components["schemas"]["ExpressionSourceTemplateDto"][];
         };
         /** @description ✎ hse400-direct-ref P1: таблиця шаблону-джерела. */
@@ -38249,10 +38645,12 @@ export interface components {
             diagnostics: components["schemas"]["DiagnosticInfo"][];
             /** @description Тип результату виразу; `null` — вираз не розібрався. */
             resultType: null | string;
-            /** @description Які перевірки НЕ виконувалися. ⛔ Порожній перелік зауважень при
+            /**
+             * @description Які перевірки НЕ виконувалися. ⛔ Порожній перелік зауважень при
              *     непорожньому `SkippedChecks` означає «те, що перевіряли, ціле», а не
              *     «вираз правильний»: сплутати ці два твердження означає пообіцяти
-             *     публікацію, якої не буде. */
+             *     публікацію, якої не буде.
+             */
             skippedChecks: string[];
         };
         /**
@@ -38315,9 +38713,11 @@ export interface components {
         FillDown: "None" | "Merge" | "Blank";
         /** @description Версія, яку переносять на скрипт остаточно, і доказ цього тексту. */
         FinalizeFormulasEntryDto: {
-            /** @description Джерело доказу: `reference` (рядки старої системи), `synthetic` (рядки гілок), `legacy` (результати
+            /**
+             * @description Джерело доказу: `reference` (рядки старої системи), `synthetic` (рядки гілок), `legacy` (результати
              *     старої системи), `stored` (збережені `calc.CalculationResult` версії відтворено на тих самих входах), `noRules` (у версії немає правил рядків — ні формули, ні скрипт нічого не рахують),
-             *     `unusedLibrary` (бібліотека, яку ніхто не імпортує). */
+             *     `unusedLibrary` (бібліотека, яку ніхто не імпортує).
+             */
             proof: null | string;
             /**
              * Format: int32
@@ -38326,9 +38726,11 @@ export interface components {
             provenValues: number;
             /** @description SHA-256 (hex) тексту, на якому доведено паритет; має збігатися з `ScriptHash` у базі. */
             scriptHash: null | string;
-            /** @description Текст скрипта, що стане текстом версії (convert «повного життя»: чернетки, витіснені версії, тінь яких усічена межею наступної
+            /**
+             * @description Текст скрипта, що стане текстом версії (convert «повного життя»: чернетки, витіснені версії, тінь яких усічена межею наступної
              *     версії); `null` — береться тіньовий текст із бази. Хеш цього тексту мусить дорівнювати ScriptHash
-             *     (доведено саме його); попередня тінь іде в журнал. */
+             *     (доведено саме його); попередня тінь іде в журнал.
+             */
             text?: null | string;
             /**
              * Format: int32
@@ -38490,8 +38892,10 @@ export interface components {
             formula: null | string;
             /** @description Вхідні значення, що дали помилку (лише видимі колонки); `null` — для Blocked. */
             inputs: null | components["schemas"]["FormulaErrorInputDto"][];
-            /** @description `Error` — власна помилка комірки (корінь); `Blocked` — комірки, не оновлені через помилку в
-             *             Source, корінь якої в переліку не показаний (адреса — перша з таких комірок). */
+            /**
+             * @description `Error` — власна помилка комірки (корінь); `Blocked` — комірки, не оновлені через помилку в
+             *             Source, корінь якої в переліку не показаний (адреса — перша з таких комірок).
+             */
             kind: string;
             /**
              * Format: int32
@@ -38571,11 +38975,15 @@ export interface components {
         };
         /** @description ✎ D-461: що клієнту треба знати, щоб замінити формулу ручним значенням (з причиною) і повернути формулу. */
         FormulaOverrideSliceDto: {
-            /** @description У користувача є право `Document.OverrideFormula` у проєкті документа. Без нього комірки формул лишаються
-             *     `CalculatedCell` у IReadOnlyDictionary&lt;string, string&gt; TableSliceDto.CellPermissions. */
+            /**
+             * @description У користувача є право `Document.OverrideFormula` у проєкті документа. Без нього комірки формул лишаються
+             *     `CalculatedCell` у IReadOnlyDictionary&lt;string, string&gt; TableSliceDto.CellPermissions.
+             */
             canOverride: boolean;
-            /** @description Комірки, де зараз стоїть ручне значення замість формули: ключ `"{rowKey}:{columnCode}"`. Видно й після
-             *     вимкнення прапорця (значення лишається, його можна лише повернути до формули — видаленням). */
+            /**
+             * @description Комірки, де зараз стоїть ручне значення замість формули: ключ `"{rowKey}:{columnCode}"`. Видно й після
+             *     вимкнення прапорця (значення лишається, його можна лише повернути до формули — видаленням).
+             */
             manualCells: {
                 [key: string]: components["schemas"]["FormulaManualCellDto"];
             };
@@ -38629,8 +39037,10 @@ export interface components {
              * @description Молярна маса.
              */
             mw: null | string;
-            /** @description Назва з довідника `COMPONENT` за мовами — лише та, що відрізняється від коду (імпорт заводить компонент із назвою, рівною
-             *     коду FLERT). Порожньо — клієнт показує типову назву з каталогу рядків (`gasComposition.component.&lt;код&gt;`). */
+            /**
+             * @description Назва з довідника `COMPONENT` за мовами — лише та, що відрізняється від коду (імпорт заводить компонент із назвою, рівною
+             *     коду FLERT). Порожньо — клієнт показує типову назву з каталогу рядків (`gasComposition.component.&lt;код&gt;`).
+             */
             names: {
                 [key: string]: string;
             };
@@ -38949,9 +39359,11 @@ export interface components {
         };
         /** @description Наслідок призначення ролі групі. */
         GroupRoleAssignedResult: {
-            /** @description `true` — на цей SID досі не було жодного призначення, тож у cookie вже
+            /**
+             * @description `true` — на цей SID досі не було жодного призначення, тож у cookie вже
              *             залогінених членів групи його немає (`#419`: у квиток кладуться лише групи
-             *             з призначеннями), і роль подіє для них з НАСТУПНОГО входу. */
+             *             з призначеннями), і роль подіє для них з НАСТУПНОГО входу.
+             */
             effectiveAfterNextSignIn: boolean;
             /**
              * Format: int32
@@ -39033,11 +39445,13 @@ export interface components {
              */
             values: number;
         };
-        /** @description Змінене поле шапки документа (ФВ-9.4); значення — рядком, тип — та сама конвенція, що й
+        /**
+         * @description Змінене поле шапки документа (ФВ-9.4); значення — рядком, тип — та сама конвенція, що й
          *     CellChangeDto (`null` — число або текст, інакше `date|bool|ref|unit`).
          *     Без людської назви поля (Label): клієнт резолвить її сам через метадані версії шаблону
          *     (`HeaderFieldDef`) — та сама симетрія, що вже прийнята для Lookup-полів шапки
-         *     (`DocumentHeaderFieldDto` теж не несе назви обраного запису). */
+         *     (`DocumentHeaderFieldDto` теж не несе назви обраного запису).
+         */
         HeaderFieldChangeDto: {
             code: string;
             newType: null | string;
@@ -39161,12 +39575,14 @@ export interface components {
         };
         /** @description Запит на застосування імпорту. */
         ImportApplyRequest: {
-            /** @description ✎ AN-114 (D-338). Рядки, для яких людина свідомо перезаписує чужі правки,
+            /**
+             * @description ✎ AN-114 (D-338). Рядки, для яких людина свідомо перезаписує чужі правки,
              *     зроблені після експорту книги (конфлікти перегляду
              *     `err.ECR-CELL-0409.importRowChangedSinceExport`, їхні значення —
              *     `ImportPreview.overwritable`). Відсутнє/порожнє — конфліктні рядки не
              *     застосовуються, решта — так (AN-103). Рядок, що не був таким конфліктом, —
-             *     422 `ECR-IMP-0422` (`overwriteNotConflict`). */
+             *     422 `ECR-IMP-0422` (`overwriteNotConflict`).
+             */
             overwriteRows?: null | components["schemas"]["ImportOverwriteRow"][];
             /** @description Токен раніше побудованого diff. */
             previewToken: string;
@@ -39179,20 +39595,26 @@ export interface components {
             newValue: unknown;
             /** @description Поточне значення; `null` — порожньо. */
             oldValue: unknown;
-            /** @description ✎ D-461: «буде замінено формулу» — значення ляже як РУЧНЕ ЗНАЧЕННЯ ЗАМІСТЬ ФОРМУЛИ (формула дозволяє, у
+            /**
+             * @description ✎ D-461: «буде замінено формулу» — значення ляже як РУЧНЕ ЗНАЧЕННЯ ЗАМІСТЬ ФОРМУЛИ (формула дозволяє, у
              *     користувача є право `Document.OverrideFormula`); причина журналу — «Excel import». `NewValue = null` у
-             *     такій комірці — повернення формули. */
+             *     такій комірці — повернення формули.
+             */
             replacesFormula?: boolean;
-            /** @description Число з файлу ДО округлення до `Scale` колонки (ФВ-9.16b); `null` — не
-             *     округлювалось. `NewValue` — вже округлене: саме воно буде записано. */
+            /**
+             * @description Число з файлу ДО округлення до `Scale` колонки (ФВ-9.16b); `null` — не
+             *     округлювалось. `NewValue` — вже округлене: саме воно буде записано.
+             */
             roundedFrom?: unknown;
             /** @description Рядок. */
             rowKey: string;
             sheetNameL10n?: null | components["schemas"]["LocalizedText"];
-            /** @description Таблиця зміни. ⛔ `V-10`: у 91 таблиці шаблону ключі рядків і коди колонок
+            /**
+             * @description Таблиця зміни. ⛔ `V-10`: у 91 таблиці шаблону ключі рядків і коди колонок
              *     ОДНАКОВІ (`R1`/`C1`), тож без таблиці рядок переліку не каже,
              *     ДЕ саме зміниться число. `null` лише в плані, збереженому до цієї
-             *     правки. */
+             *     правки.
+             */
             tableCode?: null | string;
             /**
              * Format: int64
@@ -39294,8 +39716,10 @@ export interface components {
             pad?: number;
             /** @description How a cell is read. */
             parser?: components["schemas"]["ImportParser"];
-            /** @description Header variants (any may match). Folded (case, Latin/Cyrillic look-alikes, spaces, hyphens, punctuation ignored);
-             *     `a...b` or `a*b` means "a, then b later in the combined header". */
+            /**
+             * @description Header variants (any may match). Folded (case, Latin/Cyrillic look-alikes, spaces, hyphens, punctuation ignored);
+             *     `a...b` or `a*b` means "a, then b later in the combined header".
+             */
             patterns?: string[];
             /** @description Reference kind to validate against the target registry (`nae`, `substance`); `null` - plain value. */
             reference?: null | string;
@@ -39381,8 +39805,10 @@ export interface components {
             /** @description AF element that holds the equipment tree; `null` — string NaeTreeSchema.DefaultAfRoot (`ECR_01_Air Equipment`). */
             rootPath: null | string;
         };
-        /** @description Рядок книги, для якого людина свідомо перезаписує чужу правку, зроблену
-         *     після експорту (AN-114, D-338). */
+        /**
+         * @description Рядок книги, для якого людина свідомо перезаписує чужу правку, зроблену
+         *     після експорту (AN-114, D-338).
+         */
         ImportOverwriteRow: {
             /** @description Рядок (як `rowKey` відмови-конфлікту перегляду). */
             rowKey: string;
@@ -39408,24 +39834,28 @@ export interface components {
             changes: components["schemas"]["ImportChange"][];
             /** @description Комірки, змінені іншим користувачем після відкриття. */
             conflicts: components["schemas"]["CellConflictDto"][];
-            /** @description ✎ AN-114 (D-338). Комірки рядків, змінених кимось після експорту книги
+            /**
+             * @description ✎ AN-114 (D-338). Комірки рядків, змінених кимось після експорту книги
              *     (у Rejected вони ж — відмовою
              *     `err.ECR-CELL-0409.importRowChangedSinceExport`): `OldValue` — чинне
              *     (чуже) значення, `NewValue` — значення з книги. Застосовуються лише для
              *     рядків, названих у `ImportApplyRequest.OverwriteRows`. ⛔ AN-118: лише
              *     комірки, які людина в книзі змінила відносно експорту; ті, що лишились як
              *     були при вивантаженні, сюди не потрапляють — чуже новіше значення в них
-             *     лишається. */
+             *     лишається.
+             */
             overwritable: components["schemas"]["ImportChange"][];
             /** @description Токен для застосування; діє обмежений час. */
             previewToken: string;
             /** @description Комірки, які буде відхилено, із причиною. */
             rejected: components["schemas"]["ImportRejection"][];
-            /** @description ✎ AN-118 (R1-02). Ключі попереджень про книгу загалом (каталог D-95), які
+            /**
+             * @description ✎ AN-118 (R1-02). Ключі попереджень про книгу загалом (каталог D-95), які
              *     не забороняють застосування, але людина має їх бачити до нього:
              *     `import.outdatedWorkbook` — книгу вивантажено до того, як карта почала
              *     нести версії рядків і відбитки комірок, тож значення, яких у ній не
-             *     чіпали, можуть повернути новіші чужі. `null` — попереджень немає. */
+             *     чіпали, можуть повернути новіші чужі. `null` — попереджень немає.
+             */
             warnings?: null | string[];
         };
         /** @description A stored import profile with its specification. */
@@ -39468,17 +39898,21 @@ export interface components {
         ImportRejection: {
             /** @description Колонка; для відмови цілої таблиці — її код. */
             columnCode: string;
-            /** @description Адреса комірки книги (`B3`), у якій стоїть відхилене значення (P3);
+            /**
+             * @description Адреса комірки книги (`B3`), у якій стоїть відхилене значення (P3);
              *     для значення поза рядками таблиці (`V-10`) — єдиний її орієнтир.
-             *     `null` — відмова цілої таблиці. */
+             *     `null` — відмова цілої таблиці.
+             */
             excelCell?: null | string;
             /** @description Діагностичний текст для журналу — НЕ для показу людині. */
             message: string;
-            /** @description Ключ тексту причини в каталозі (D-95). ⛔ `V-10`: інтерфейс показує текст
+            /**
+             * @description Ключ тексту причини в каталозі (D-95). ⛔ `V-10`: інтерфейс показує текст
              *     за цим ключем мовою користувача, а не string ImportRejection.Message — доти відмови
              *     приходили готовими українськими реченнями («Правило доступу: лише читання.»).
              *     Для відмови правами — `deny.&lt;EditDenyReason&gt;`, ті самі тексти, що
-             *     в підказці сірої комірки сітки. */
+             *     в підказці сірої комірки сітки.
+             */
             messageKey?: null | string;
             /** @description Код причини (`ECR-…`). */
             reasonCode: string;
@@ -39495,8 +39929,10 @@ export interface components {
             tableInstanceId?: null | number;
             tableNameL10n?: null | components["schemas"]["LocalizedText"];
         };
-        /** @description ✎ D-569 (P-1123-1): one row of the preview's list «what the new table replaces» — a parent (ChildKey is
-         *     `null`) or one child of it. */
+        /**
+         * @description ✎ D-569 (P-1123-1): one row of the preview's list «what the new table replaces» — a parent (ChildKey is
+         *     `null`) or one child of it.
+         */
         ImportRowChange: {
             /** @description Child key (substance); `null` — the row is the parent itself. */
             childKey: null | string;
@@ -39579,8 +40015,10 @@ export interface components {
              * @description Документ задачі; `null` — не документна (BE-08).
              */
             documentId?: null | number;
-            /** @description Похідний стан для оператора: `FannedOut` / `Succeeded` /
-             *     `SucceededWithErrors`; `null` — як string JobStatus.State. */
+            /**
+             * @description Похідний стан для оператора: `FannedOut` / `Succeeded` /
+             *     `SucceededWithErrors`; `null` — як string JobStatus.State.
+             */
             effectiveState?: null | string;
             /** @description Текст провалу. */
             error: null | string;
@@ -39614,8 +40052,10 @@ export interface components {
              *     `null` — інший стан, лейн чи режим Quartz. Заповнює `GetJobStatusHandler` (IJobQueuePosition).
              */
             queuePosition?: null | number;
-            /** @description Відносний шлях API до файлу результату (книга експорту) — лише для
-             *     `Succeeded` з файлом і читача з `Document.Export`; інакше `null` (UX-09). */
+            /**
+             * @description Відносний шлях API до файлу результату (книга експорту) — лише для
+             *     `Succeeded` з файлом і читача з `Document.Export`; інакше `null` (UX-09).
+             */
             resultUrl?: null | string;
             /** @description Стан. */
             state: string;
@@ -39626,9 +40066,11 @@ export interface components {
              *     (AN-108 / P2-02, `FormulaRecalcOutcome`). Заповнює `GetJobStatusHandler`.
              */
             writtenCount?: null | number;
-            /** @description L3: періоди (`yyyyMM`, за зростанням), де `Succeeded` перерахунок формул документа справді записав
+            /**
+             * @description L3: періоди (`yyyyMM`, за зростанням), де `Succeeded` перерахунок формул документа справді записав
              *     комірки (задача формул одна на документ, L2). `null` — невідомо (старий конверт, інша задача, нічого не
-             *     записано): клієнт перечитує період правки, як раніше. Заповнює `GetJobStatusHandler`. */
+             *     записано): клієнт перечитує період правки, як раніше. Заповнює `GetJobStatusHandler`.
+             */
             writtenPeriods?: null | number[];
         };
         /** @description Задача в переліку черги — легша за JobStatus. */
@@ -39658,12 +40100,16 @@ export interface components {
              * @description Документ задачі; `null` — не документна (BE-08).
              */
             documentId?: null | number;
-            /** @description ✎ AC-7: бізнес-ключ документа задачі (`doc.Document.BusinessKey`) — «Мої задачі» називають документ так само,
-             *     як перелік документів, а не «Document 96»; `null` — не документна задача або документ видалено. */
+            /**
+             * @description ✎ AC-7: бізнес-ключ документа задачі (`doc.Document.BusinessKey`) — «Мої задачі» називають документ так само,
+             *     як перелік документів, а не «Document 96»; `null` — не документна задача або документ видалено.
+             */
             documentKey?: null | string;
             documentNameL10n?: null | components["schemas"]["LocalizedText"];
-            /** @description Похідний стан для оператора (`SucceededWithErrors` — дайджест сповіщень без
-             *     жодної відправки, `JobCompletionWarning`); `null` — як `State`. */
+            /**
+             * @description Похідний стан для оператора (`SucceededWithErrors` — дайджест сповіщень без
+             *     жодної відправки, `JobCompletionWarning`); `null` — як `State`.
+             */
             effectiveState?: null | string;
             /** @description Код каталогу помилок провалу (BE-08). */
             errorCode?: null | string;
@@ -39685,9 +40131,11 @@ export interface components {
              *     з журналу, тож від сховища — завжди число, `null` лише від інших реалізацій.
              */
             maxAttempts?: null | number;
-            /** @description Повідомлення прогресу мовою читача (BE-08). Каталог рядків вантажиться
+            /**
+             * @description Повідомлення прогресу мовою читача (BE-08). Каталог рядків вантажиться
              *     ОДИН раз на весь перелік (`JobProgressMessageResolver.ResolveManyAsync`),
-             *     а не на кожен рядок. */
+             *     а не на кожен рядок.
+             */
             message?: null | string;
             /**
              * Format: int32
@@ -39757,10 +40205,12 @@ export interface components {
         LanguageDto: {
             /** @description Код мови, напр. `en`. */
             code: string;
-            /** @description Чи є в мові хоч один власний переклад (`R-16`, AN-40 / L9-13); `null` — сервер цього не рахував
+            /**
+             * @description Чи є в мові хоч один власний переклад (`R-16`, AN-40 / L9-13); `null` — сервер цього не рахував
              *     (анонімний `bootstrap`, підробки), і клієнт вирішує сам за каталогом.
              *     ⛔ `null` у JSON не пишеться: анонімний `GET /public/bootstrap` віддає рівно три поля мови
-             *     (`PublicBootstrapTests`), і нове поле туди не просочується. */
+             *     (`PublicBootstrapTests`), і нове поле туди не просочується.
+             */
             hasTranslations?: null | boolean;
             /** @description Чи це мова за замовчуванням; така рівно одна. */
             isDefault: boolean;
@@ -39772,12 +40222,14 @@ export interface components {
             password: string;
             userName: string;
         };
-        /** @description Локалізований текст. Додати мову = додати запис у `sys.Language`, а не
+        /**
+         * @description Локалізований текст. Додати мову = додати запис у `sys.Language`, а не
          *     колонку в двадцяти таблицях (ФВ-2.2). Два формати JSON — не плутати:
          *     колонка БД `…L10n` (`ToJson`/`FromJson`) зберігає плаский словник
          *     `{"en":"…","ru":"…","kz":"…"}`; JSON DTO — тіло запиту й відповіді API
          *     (серіалізація самого об'єкта: властивість `Values`) — обгортка
-         *     `{"values":{"en":"…","ru":"…","kz":"…"}}`. */
+         *     `{"values":{"en":"…","ru":"…","kz":"…"}}`.
+         */
         LocalizedText: {
             values?: null | {
                 [key: string]: string;
@@ -39900,9 +40352,11 @@ export interface components {
             targetRowKey: null | string;
             /** @description Одиниця, в якій значення лягає в ECR. */
             targetUnitCode: null | string;
-            /** @description Ключ каталогу причини, чому значення порожнє через одиниці (D-4): розмірності різні
+            /**
+             * @description Ключ каталогу причини, чому значення порожнє через одиниці (D-4): розмірності різні
              *     (`err.ECR-UOM-0422.fieldMapUnitDimensions`) або конверсію не виконано
-             *     (`err.ECR-UOM-0422.boundaryConversionFailed`); `null` — одиниці не заважають. */
+             *     (`err.ECR-UOM-0422.boundaryConversionFailed`); `null` — одиниці не заважають.
+             */
             unitIssue?: null | string;
         };
         /**
@@ -40017,8 +40471,10 @@ export interface components {
         };
         /** @description Правило категорії константи версії (L-2, `calc.CategoryRule`): вираз «рядок → ключ категорії». */
         MethodologyCategoryRuleDto: {
-            /** @description Вираз діалекту Methodology (`!ECW_Location`, `if(@Land_TypeFuel = …, 'Diesel', …)`);
-             *     `null` — у версії правила немає, і константи резолвляться без категорії. */
+            /**
+             * @description Вираз діалекту Methodology (`!ECW_Location`, `if(@Land_TypeFuel = …, 'Diesel', …)`);
+             *     `null` — у версії правила немає, і константи резолвляться без категорії.
+             */
             expression: null | string;
             /**
              * Format: date-time
@@ -40080,11 +40536,15 @@ export interface components {
              * @description Версія.
              */
             methodologyVersionId: number;
-            /** @description Кожен оголошений вихід з АКТИВНИМИ прив'язками; порожній перелік — вихід рахується,
-             *     але не лягає нікуди. */
+            /**
+             * @description Кожен оголошений вихід з АКТИВНИМИ прив'язками; порожній перелік — вихід рахується,
+             *     але не лягає нікуди.
+             */
             outputs: components["schemas"]["MethodologyOutputCoverageDto"][];
-            /** @description Активні прив'язки, чий `outputCode` ця версія не оголошує: колонка чекає на
-             *     вихід, якого немає, і лишиться порожньою. */
+            /**
+             * @description Активні прив'язки, чий `outputCode` ця версія не оголошує: колонка чекає на
+             *     вихід, якого немає, і лишиться порожньою.
+             */
             waitingBindings: components["schemas"]["CalculationBindingDto"][];
         };
         /**
@@ -40124,8 +40584,10 @@ export interface components {
          * @enum {unknown}
          */
         MethodologyDiffItemKind: "Formula" | "Constant" | "TestCase" | "CategoryRule" | "Script";
-        /** @description Версія методології в **конфігураторі** — на відміну від
-         *     MethodologyVersionDto, тут є і чернетки. */
+        /**
+         * @description Версія методології в **конфігураторі** — на відміну від
+         *     MethodologyVersionDto, тут є і чернетки.
+         */
         MethodologyDraftVersionDto: {
             /** @description Джерело тривалості періоду. */
             calendarMode: components["schemas"]["CalendarMode"];
@@ -40146,9 +40608,11 @@ export interface components {
              * @description Ідентифікатор версії.
              */
             id: number;
-            /** @description Чи можна правити вміст. Відповідь дає СЕРВЕР, а не форма: клієнт, який
+            /**
+             * @description Чи можна правити вміст. Відповідь дає СЕРВЕР, а не форма: клієнт, який
              *     вирішує це сам за `status`, розійдеться з доменом на першому ж новому
-             *     стані версії. */
+             *     стані версії.
+             */
             isEditable: boolean;
             /** @description Рівень драбини виразності. */
             level: components["schemas"]["CalculationLevel"];
@@ -40199,9 +40663,11 @@ export interface components {
         MethodologyFormulaDto: {
             /** @description Похідний список структуровано (лише читання): вид, ім'я, маркер «необов'язковий» — у порядку першої появи у виразі. */
             arguments: components["schemas"]["MethodologyFormulaArgumentDto"][];
-            /** @description ✎ 2026-11-02 (похідні аргументи): ПОХІДНИЙ від Expression`;`-список
+            /**
+             * @description ✎ 2026-11-02 (похідні аргументи): ПОХІДНИЙ від Expression`;`-список
              *     (`@A?;CST.K;!F`), лише для читання. Той самий текст, що лежить у `calc.MethodologyFormula.ArgumentsCsv`;
-             *     рантайм бере з нього маркери `?` (об'єднання по версії). */
+             *     рантайм бере з нього маркери `?` (об'єднання по версії).
+             */
             argumentsCsv: null | string;
             /** @description Код — те, на що посилається `!Name`. */
             code: string;
@@ -40224,8 +40690,10 @@ export interface components {
             outputUnitId: null | number;
             /** @description Число чи текст. */
             resultType: components["schemas"]["FormulaResultType"];
-            /** @description Область формули (L2-1): `Substance` — на кожну речовину (типове), `Row` — раз на рядок,
-             *     до циклу речовин; саме Row-формули бачить правило категорії (`!Name`). */
+            /**
+             * @description Область формули (L2-1): `Substance` — на кожну речовину (типове), `Row` — раз на рядок,
+             *     до циклу речовин; саме Row-формули бачить правило категорії (`!Name`).
+             */
             scope: components["schemas"]["MethodologyFormulaScope"];
         };
         /**
@@ -40274,8 +40742,10 @@ export interface components {
             dryRun: boolean;
             /** @description План по методологіях. */
             methodologies: components["schemas"]["MethodologyImportMethodologyDto"][];
-            /** @description `created` — є що створити (або створено); `unchanged` — усе вже є, без змін;
-             *             `blocked` — блокери; `conflict` — розбіжність із наявними версіями. */
+            /**
+             * @description `created` — є що створити (або створено); `unchanged` — усе вже є, без змін;
+             *             `blocked` — блокери; `conflict` — розбіжність із наявними версіями.
+             */
             outcome: string;
             /** @description Підсумки. */
             totals: components["schemas"]["MethodologyImportTotalsDto"];
@@ -40319,9 +40789,11 @@ export interface components {
         MethodologyImportVersionDto: {
             /** @description `create`, `unchanged` або `conflict`. */
             action: string;
-            /** @description L-2: що пакет робить із правилом категорії версії — `added` (створюється разом з чернеткою),
+            /**
+             * @description L-2: що пакет робить із правилом категорії версії — `added` (створюється разом з чернеткою),
              *     `unchanged` (версія вже є з тим самим правилом), `conflict` (версія є з іншим вмістом);
-             *     `null` — вузла `categoryRule` у пакеті немає. */
+             *     `null` — вузла `categoryRule` у пакеті немає.
+             */
             categoryRule?: null | string;
             /**
              * Format: int32
@@ -40391,8 +40863,10 @@ export interface components {
         };
         /** @description Правило категорії константи версії пакета (L-2). */
         MethodologyPackageCategoryRuleDto: {
-            /** @description Вираз діалекту Methodology над рядком документа, що дає ключ категорії (текст):
-             *     `!ECW_Category`, `if(@Land_TypeFuel = 'Diesel - Дизель', 'Diesel', …)`. */
+            /**
+             * @description Вираз діалекту Methodology над рядком документа, що дає ключ категорії (текст):
+             *     `!ECW_Category`, `if(@Land_TypeFuel = 'Diesel - Дизель', 'Diesel', …)`.
+             */
             expression: null | string;
         };
         /** @description Константа пакета. */
@@ -40419,8 +40893,10 @@ export interface components {
             /** @description Версія значення AF. */
             version: null | string;
         };
-        /** @description Пакет `ecr-methodology-package` v1 — вихід `tools/Ecr.MethodologyImport export`
-         *     (FEATURE-HSE301-VIEW §11.6), вхід `POST /api/v1/methodologies/import`. */
+        /**
+         * @description Пакет `ecr-methodology-package` v1 — вихід `tools/Ecr.MethodologyImport export`
+         *     (FEATURE-HSE301-VIEW §11.6), вхід `POST /api/v1/methodologies/import`.
+         */
         MethodologyPackageDto: {
             /** @description Блокери, знайдені експортером; непорожній — імпорт відмовляє. */
             blockers: null | string[];
@@ -40450,11 +40926,13 @@ export interface components {
             report: null | string;
             /** @description Тип результату, який вивів експортер із тексту: `Text` або `Number`; порожній — `Number`. */
             resultType?: null | string;
-            /** @description Область формули (L2-1): `Row` (раз на рядок, до циклу речовин) або `Substance` (на кожну речовину);
+            /**
+             * @description Область формули (L2-1): `Row` (раз на рядок, до циклу речовин) або `Substance` (на кожну речовину);
              *     без регістру. Порожнє або відсутнє - `Substance`, як до появи поля. Інше значення - блокер
              *     `invalidFormulaScope`. ⚠ Експортер AF мусить виставити `Row` для формул, на які посилається
              *     правило категорії (`!Name`) - разом із їхніми `!`-залежностями: Row-формула не може посилатись
-             *     на формулу речовини. */
+             *     на формулу речовини.
+             */
             scope?: null | string;
             /** @description Початок дії (рядок AF). */
             startDate: null | string;
@@ -40477,8 +40955,10 @@ export interface components {
             constants: components["schemas"]["MethodologyPackageConstantDto"][];
             /** @description Формули (усі версії формул AF). */
             formulas: components["schemas"]["MethodologyPackageFormulaDto"][];
-            /** @description Рівень версії: `Configuration` (за замовчуванням) або `Module` (методологія-модуль HSE400, яку рахує
-             *     `MonthColumnArgumentsModule`). Необов'язкове: пакет без поля читається як і раніше. */
+            /**
+             * @description Рівень версії: `Configuration` (за замовчуванням) або `Module` (методологія-модуль HSE400, яку рахує
+             *     `MonthColumnArgumentsModule`). Необов'язкове: пакет без поля читається як і раніше.
+             */
             level?: null | string;
             /** @description Номер версії в AF. */
             version: string;
@@ -40503,8 +40983,10 @@ export interface components {
              * @description Попередня чинна; `null` — перша версія.
              */
             previousVersionId: null | number;
-            /** @description Попередження публікації — те, що не валить її, але має бути
-             *     показане (№05 §7): оголошений і невжитий аргумент. */
+            /**
+             * @description Попередження публікації — те, що не валить її, але має бути
+             *     показане (№05 §7): оголошений і невжитий аргумент.
+             */
             warnings?: null | string[];
         };
         /** @description Одна публікація версії методології з журналу `aud.PublicationEvent` (F-16). */
@@ -40538,8 +41020,10 @@ export interface components {
             /** @description Номер версії. */
             version: string;
         };
-        /** @description Обов'язкова вхідна колонка методології — gate перед збереженням клітинки
-         *     (директива «обов'язкові вхідні колонки методології»). */
+        /**
+         * @description Обов'язкова вхідна колонка методології — gate перед збереженням клітинки
+         *     (директива «обов'язкові вхідні колонки методології»).
+         */
         MethodologyRequiredInputDto: {
             /** @description Код колонки — підпис замість голого `ColumnDefId` (F-21); лише в переліку. */
             columnCode?: null | string;
@@ -40548,12 +41032,14 @@ export interface components {
              * @description Колонка документа, обов'язкова як вхід.
              */
             columnDefId: number;
-            /** @description ⛔ UI-аудит, lane 5 (`Q-337`): без цього поля панель показувала
+            /**
+             * @description ⛔ UI-аудит, lane 5 (`Q-337`): без цього поля панель показувала
              *     `Column: X, Severity: Block` для колонки, чию прив'язку (`CalculationBinding`)
              *     давно деактивували — вимога й далі блокувала збереження даних для
              *     колонки, яку методологія вже не пише, БЕЗ жодного натяку чому. `false`
              *     НЕ помилка сама по собі: вимогу можна додати ДО прив'язки — лише
-             *     попередження в UI, не заборона. */
+             *     попередження в UI, не заборона.
+             */
             hasActiveBinding: boolean;
             /** @description Текст поверх типового шаблону; `null` — типового шаблону достатньо. */
             hintL10n: null | {
@@ -40640,8 +41126,10 @@ export interface components {
         };
         /** @description Речовина, яку рахує версія методології (`calc.MethodologySubstance`). */
         MethodologySubstanceDto: {
-            /** @description Код запису довідника (`RegistryEntry.Code`, для повітряних речовин — 301, 304, …): те, що
-             *     форма B підставляє у ключ константи `{ключ}_{код}`. */
+            /**
+             * @description Код запису довідника (`RegistryEntry.Code`, для повітряних речовин — 301, 304, …): те, що
+             *     форма B підставляє у ключ константи `{ключ}_{код}`.
+             */
             code: string;
             /** @description Запис довідника видалено логічно (речовина лишилась у складі старої версії). */
             isDeleted: boolean;
@@ -40764,17 +41252,21 @@ export interface components {
         };
         /** @description Запит на перенос документа на нову версію шаблону (ФВ-7.5). */
         MigrateDocumentVersionRequest: {
-            /** @description ACC-OW (необов'язкове; відсутнє або `null` = `false`): `true` — не відмовляти `guardedWithData` там, де «змінене тлумачення» — це лише НОВА комірочна
+            /**
+             * @description ACC-OW (необов'язкове; відсутнє або `null` = `false`): `true` — не відмовляти `guardedWithData` там, де «змінене тлумачення» — це лише НОВА комірочна
              *     формула цільової версії на комірці з уже введеним значенням (поле `CellFormula` у звіті): значення
              *     переїздить, а перерахунок після переносу замінює його результатом формули. Типово `false` (поведінка без
              *     прапора незмінна). Інші класи `guardedWithData` (звуження, тип, одиниця, довідник, обов'язковість, режим
              *     рядків) і подані/затверджені аркуші (`409 sheetsLocked`) прапор НЕ знімає. Те, що буде перезаписано,
-             *     сухий прогін показує до згоди: `guardedOverwritable`, `guardedOverwrittenItems`. */
+             *     сухий прогін показує до згоди: `guardedOverwritable`, `guardedOverwrittenItems`.
+             */
             acceptGuardedOverwrite?: null | boolean;
-            /** @description Необов'язкове (відсутнє або `null` = `false`): згода переписати значення Lookup у ШАПЦІ документів, що мають
+            /**
+             * @description Необов'язкове (відсутнє або `null` = `false`): згода переписати значення Lookup у ШАПЦІ документів, що мають
              *     подані чи затверджені аркуші (`lookupRemaps`). Без згоди такі документи — `422 ECR-SCHM-0422`
              *     (`migrateLookupLockedDocuments`), нічого не записано; їх кількість сухий прогін показує до згоди
-             *     (`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап. */
+             *     (`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап.
+             */
             allowLockedDocuments?: null | boolean;
             /**
              * @description `true` — перенос (не сухий прогін) іде ФОНОВОЮ задачею: відповідь `202` з `jobId`, стан —
@@ -40783,9 +41275,11 @@ export interface components {
              * @default false
              */
             async: boolean;
-            /** @description Підтвердження резервної копії бази перед переносом (шлях і/або час бекапу, до 500 символів). Необов'язкове для малих
+            /**
+             * @description Підтвердження резервної копії бази перед переносом (шлях і/або час бекапу, до 500 символів). Необов'язкове для малих
              *     проєктів; коли переноситься 500 000 значень і більше — обов'язкове: без нього `422 ECR-SCHM-0422`
-             *     (`migrateBackupRequired`), нічого не записано. Значення пишеться в журнал безпеки (початок і завершення переносу). */
+             *     (`migrateBackupRequired`), нічого не записано. Значення пишеться в журнал безпеки (початок і завершення переносу).
+             */
             backupConfirmation?: null | string;
             /** @description `true` — лише звіт, без змін (завжди синхронно: швидкий). */
             dryRun: boolean;
@@ -40794,20 +41288,24 @@ export interface components {
              * @description Період X (`Рік*100+№`) для `Range = FromMonth`; для `WholeProject` ігнорується.
              */
             fromPeriodKey?: null | number;
-            /** @description Необов'язкові мапи записів Lookup по полях ШАПКИ: `[{target:{kind:"header",code}, mappings:[{from,to}]}]`, де
+            /**
+             * @description Необов'язкові мапи записів Lookup по полях ШАПКИ: `[{target:{kind:"header",code}, mappings:[{from,to}]}]`, де
              *     `from` — запис вихідного довідника, `to` — запису довідника цільової версії. Діють лише для поля, чий
              *     довідник між версіями змінився (інакше ціль у звіті має `applied = false`). Повна мапа (кожне вжите значення
              *     має придатний відповідник: існує, у новому довіднику, активний, не видалений, чинний у вікні проєкту) знімає з поля
              *     `guardedWithData` і переписує значення в шапці в тій самій транзакції; часткова — `422 ECR-SCHM-0422`
              *     (`migrateLookupNotMapped`), нічого не записано. Зайві пари ігноруються. Колонки Lookup (`kind = column`)
-             *     не підтримуються (`422 migrateLookupRemapInvalid`). Перерахунок не ставиться. Без поля поведінка незмінна. */
+             *     не підтримуються (`422 migrateLookupRemapInvalid`). Перерахунок не ставиться. Без поля поведінка незмінна.
+             */
             lookupRemaps?: null | components["schemas"]["VersionMigrationLookupRemap"][];
             mode: null | components["schemas"]["VersionMigrationMode"];
             range?: null | components["schemas"]["VersionMigrationRange"];
-            /** @description Необов'язкова мапа «було → стало» кодів таблиць (і колонок) для структури, перейменованої в цільовій версії
+            /**
+             * @description Необов'язкова мапа «було → стало» кодів таблиць (і колонок) для структури, перейменованої в цільовій версії
              *     (напр. `T9a_03 → T9a_17a`): без неї таблиця з новим кодом — «нова», а стара — «зникла», і введені в неї
              *     значення блокують перенос (`dataLoss`). Діє лише там, де відповідника за кодом немає; суперечність парі
-             *     версій — `422 ECR-SCHM-0422` (`renameConflict`). Права ті самі, що й у переносу. */
+             *     версій — `422 ECR-SCHM-0422` (`renameConflict`). Права ті самі, що й у переносу.
+             */
             tableRenames?: null | components["schemas"]["VersionMigrationTableRename"][];
             /**
              * Format: int32
@@ -41044,8 +41542,10 @@ export interface components {
             assignedToMe: components["schemas"]["MyEditAssignmentDto"][];
             /** @description Усі виконавці заповнили — чекає валідації мною (✎ P-1129-ACCESS: суперкористувачеві — у будь-якому документі). */
             awaitingMyValidation: components["schemas"]["MyEditAssignmentDto"][];
-            /** @description ✎ P-1129-ACCESS (AC-9): надіслане мною власникові й ще не погоджене — можна відкликати (`…/recall`). Не задача:
-             *     у лічильник «Мої задачі» не входить. */
+            /**
+             * @description ✎ P-1129-ACCESS (AC-9): надіслане мною власникові й ще не погоджене — можна відкликати (`…/recall`). Не задача:
+             *     у лічильник «Мої задачі» не входить.
+             */
             sentByMe?: null | components["schemas"]["MyEditAssignmentDto"][];
         };
         /** @description Result of `POST /api/v1/nae-tree/af-import`. */
@@ -41077,9 +41577,11 @@ export interface components {
         };
         /** @description One finding of the import: an element that was skipped or a rule that fired. */
         NaeAfIssueDto: {
-            /** @description `noCode` (empty NAE code), `noRegion` (no Region attribute), `duplicateBusinessKey` (same NAE code, region and
+            /**
+             * @description `noCode` (empty NAE code), `noRegion` (no Region attribute), `duplicateBusinessKey` (same NAE code, region and
              *             area twice in AF), `pathFlattened` (more than two grouping levels under the area), `existingElsewhere`
-             *             (the business key already belongs to another node), `sourceIncomplete` (AF listing may be truncated). */
+             *             (the business key already belongs to another node), `sourceIncomplete` (AF listing may be truncated).
+             */
             code: string;
             /** @description Short explanation for the report (English; the UI shows its own text per `Code`). */
             detail: string;
@@ -41135,10 +41637,12 @@ export interface components {
         };
         /** @description One finding of the Excel import of the NAE tree. */
         NaeTreeImportIssueDto: {
-            /** @description `headerNotFound`, `regionRequired`, `badCode`, `areaMismatch` (Area and On_Offshore
+            /**
+             * @description `headerNotFound`, `regionRequired`, `badCode`, `areaMismatch` (Area and On_Offshore
              *             differ), `duplicateInFile`, `existingElsewhere` (the business key belongs to a node under another parent),
              *             `codeTaken` (the technical code belongs to another node), `nameDiffers` (warning: the stored name differs; names are
-             *             not overwritten). */
+             *             not overwritten).
+             */
             code: string;
             /** @description Template column name (`NAE code`), when the finding is about one cell. */
             column: null | string;
@@ -41185,8 +41689,10 @@ export interface components {
             /** @description Sheet that was read. */
             sheetName: string;
         };
-        /** @description ✎ LAND-YEAR L3 (B-static): комірка немісячної колонки, у якої якір року порожній, а місяці року не згодні
-         *     (причина відмови `nonMonthConflict`). Коди — цільової (річної) версії. */
+        /**
+         * @description ✎ LAND-YEAR L3 (B-static): комірка немісячної колонки, у якої якір року порожній, а місяці року не згодні
+         *     (причина відмови `nonMonthConflict`). Коди — цільової (річної) версії.
+         */
         NonMonthConflictItem: {
             /** @description Код колонки. */
             columnCode: string;
@@ -41270,16 +41776,20 @@ export interface components {
             name: string;
             /** @description Несекретні параметри. */
             settings: components["schemas"]["NotificationChannelSettings"];
-            /** @description Чи є канал, чим доставляти. Пошта — bool INotificationSender.IsConfigured,
+            /**
+             * @description Чи є канал, чим доставляти. Пошта — bool INotificationSender.IsConfigured,
              *     те саме джерело, що `notificationTransport.isConfigured` у `/health/facts`.
              *     Teams — bool NotificationChannelView.HasSecret: секрет вебхука і Є його адресою, іншого
              *     налаштування транспорту в Teams немає. ⛔ Лише булеве: хост, адресант чи порт
-             *     сюди не йдуть з тієї ж причини, з якої секрет write-only. */
+             *     сюди не йдуть з тієї ж причини, з якої секрет write-only.
+             */
             transportConfigured: boolean;
-            /** @description Чи бере канал транспорт із налаштувань застосунку. `true` для пошти:
+            /**
+             * @description Чи бере канал транспорт із налаштувань застосунку. `true` для пошти:
              *     сервера в каналі немає й задати його нічим — екран має сказати це словами,
              *     а не лишати порожнє місце там, де колись було поле. `false` для Teams,
-             *     де адреса доставки живе в секреті САМОГО каналу. */
+             *     де адреса доставки живе в секреті САМОГО каналу.
+             */
             transportFromConfiguration: boolean;
         };
         /**
@@ -41322,9 +41832,11 @@ export interface components {
         NotificationEventKind: "JobFailed" | "ConsistencyIssuesFound" | "PartitionsRunningOut" | "CollectionFailed" | "ExportFailed" | "PeriodOpened" | "PeriodGraceStarted" | "SheetSubmitted" | "SheetReturned";
         /** @description Матриця правил цілком. */
         NotificationRuleMatrix: {
-            /** @description УСІ види подій, а не лише ті, на які правило вже є: інакше клієнт не мав би
+            /**
+             * @description УСІ види подій, а не лише ті, на які правило вже є: інакше клієнт не мав би
              *     з чого намалювати порожню клітинку, і «правила немає» виглядало б як
-             *     «події не існує». */
+             *     «події не існує».
+             */
             eventKinds: components["schemas"]["NotificationEventKind"][];
             /** @description Заповнені клітинки. */
             rules: components["schemas"]["NotificationRuleView"][];
@@ -41407,8 +41919,10 @@ export interface components {
              */
             parents: number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfCellChangeView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["CellChangeView"][];
@@ -41420,8 +41934,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfCollectionRunView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["CollectionRunView"][];
@@ -41433,8 +41949,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfCoverageEventView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["CoverageEventView"][];
@@ -41446,8 +41964,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfDocumentSummary: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["DocumentSummary"][];
@@ -41459,8 +41979,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfNotificationDeliveryView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["NotificationDeliveryView"][];
@@ -41472,8 +41994,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfPermitListItemDto: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["PermitListItemDto"][];
@@ -41485,8 +42009,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfPermitTypeListItemDto: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["PermitTypeListItemDto"][];
@@ -41498,8 +42024,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfPiEventView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["PiEventView"][];
@@ -41511,8 +42039,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfProjectSummary: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["ProjectSummary"][];
@@ -41524,8 +42054,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfRawPointView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["RawPointView"][];
@@ -41537,8 +42069,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfRegistryEntryHistoryItemDto: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["RegistryEntryHistoryItemDto"][];
@@ -41550,8 +42084,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfRegistryExternalKeyView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["RegistryExternalKeyView"][];
@@ -41563,8 +42099,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfRegistryRowDto: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["RegistryRowDto"][];
@@ -41576,8 +42114,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfSecurityEventView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["SecurityEventView"][];
@@ -41589,8 +42129,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfSourceEventRowDto: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["SourceEventRowDto"][];
@@ -41602,8 +42144,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfStructureChangeView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["StructureChangeView"][];
@@ -41615,8 +42159,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfTemplateSummary: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["TemplateSummary"][];
@@ -41628,8 +42174,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfTemplateVersionSummary: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["TemplateVersionSummary"][];
@@ -41641,8 +42189,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfUserView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["UserView"][];
@@ -41654,8 +42204,10 @@ export interface components {
              */
             totalCount: null | number;
         };
-        /** @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом. */
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfWorkflowEventView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["WorkflowEventView"][];
@@ -41669,9 +42221,11 @@ export interface components {
         };
         /** @enum {unknown} */
         ParentDeletePolicy: "Restrict" | "Cascade" | null;
-        /** @description Зміна однієї комірки. Три різні операції (R-B4):
+        /**
+         * @description Зміна однієї комірки. Три різні операції (R-B4):
          *     значення — записати; `Value = null` — стерти (рядок видаляється);
-         *     `IsEmpty = true` — явна порожнеча; поле відсутнє в запиті — не чіпати. */
+         *     `IsEmpty = true` — явна порожнеча; поле відсутнє в запиті — не чіпати.
+         */
         PatchCell: {
             /** @description Код колонки. */
             columnCode: string;
@@ -41680,16 +42234,20 @@ export interface components {
              * @default false
              */
             isEmpty: boolean;
-            /** @description ✎ D-461: причина ручного значення замість формули — обов'язкова, коли комірку рахує формула, що дозволяє ручне
+            /**
+             * @description ✎ D-461: причина ручного значення замість формули — обов'язкова, коли комірку рахує формула, що дозволяє ручне
              *     значення (і в користувача є право `Document.OverrideFormula`); обрізається, до 1000 символів, без керівних
              *     символів, крім переносу рядка. Для звичайних комірок ігнорується. Видалення значення (`value: null`) у ручній
-             *     комірці повертає формулу — причина не потрібна. */
+             *     комірці повертає формулу — причина не потрібна.
+             */
             overrideReason?: null | string;
             /** @description Значення; `null` = стерти. */
             value: unknown;
         };
-        /** @description Користувацьке оформлення комірок (заливка, колір тексту, жирність) —
-         *     `PATCH /api/v1/documents/{documentId}/tables/{tableInstanceId}/cell-styles`. */
+        /**
+         * @description Користувацьке оформлення комірок (заливка, колір тексту, жирність) —
+         *     `PATCH /api/v1/documents/{documentId}/tables/{tableInstanceId}/cell-styles`.
+         */
         PatchCellStylesRequest: {
             /** @description Комірки й нове оформлення; одна комірка — один раз. Може бути порожнім, якщо задано Scope. */
             items?: null | components["schemas"]["CellStyleChange"][];
@@ -41712,8 +42270,10 @@ export interface components {
              * @description Комірок, оформлення яких змінено (без no-op).
              */
             appliedCells: number;
-            /** @description Причини відмови з лічильниками (не більше 10; без назв рядків і колонок), лише коли
-             *     DeniedCells більше нуля. */
+            /**
+             * @description Причини відмови з лічильниками (не більше 10; без назв рядків і колонок), лише коли
+             *     DeniedCells більше нуля.
+             */
             deniedByReason?: null | {
                 [key: string]: number;
             };
@@ -41737,15 +42297,19 @@ export interface components {
              */
             skippedCells: number;
         };
-        /** @description Пакетна зміна комірок. Часткове застосування заборонене: конфлікт у
-         *     будь-якому рядку відхиляє весь батч (B04 §2.3). */
+        /**
+         * @description Пакетна зміна комірок. Часткове застосування заборонене: конфлікт у
+         *     будь-якому рядку відхиляє весь батч (B04 §2.3).
+         */
         PatchCellsRequest: {
-            /** @description Людина підтвердила правку комірок, що вимагають підтвердження
+            /**
+             * @description Людина підтвердила правку комірок, що вимагають підтвердження
              *     (`ФВ-2.16`, `AllowWithConfirmation`). Без нього батч правки
              *     людини (`UserEdit`), у якому є хоч одна така комірка, відхиляється
              *     ЦІЛКОМ — `ECR-ACCS-0403` із причиною `ConfirmationRequired`.
              *     Один прапорець на батч, а не перелік адрес: діалог на клієнті теж один на
-             *     пакет (вставка, протягування), а адреси батчу й так несе сам запит. */
+             *     пакет (вставка, протягування), а адреси батчу й так несе сам запит.
+             */
             confirmed?: null | boolean;
             /** @description Джерело зміни: `UserEdit`, `Import`, `Recalculation`. */
             origin: string;
@@ -41769,20 +42333,28 @@ export interface components {
              * @description Скільки комірок записано.
              */
             appliedCells: number;
-            /** @description HSE401: ПЕРЕГЛЯД результатів рядково-локальних формул для відредагованих рядків (≤ 20), щоб похідні колонки
+            /**
+             * @description HSE401: ПЕРЕГЛЯД результатів рядково-локальних формул для відредагованих рядків (≤ 20), щоб похідні колонки
              *     (Компонент/Фаза за кодом забруднювача) з'являлися одразу. Лише для вигляду: єдине джерело істини - фоновий
-             *     перерахунок (`RecalculationJobId`); `null` - перегляду немає. */
+             *     перерахунок (`RecalculationJobId`); `null` - перегляду немає.
+             */
             computedCells?: null | components["schemas"]["ComputedCellDto"][];
-            /** @description Адреси `rowKey:columnCode` комірок, записаних за політикою `Warn`
+            /**
+             * @description Адреси `rowKey:columnCode` комірок, записаних за політикою `Warn`
              *     поза вікном доступу (`ФВ-2.16`, `D-239`): у журналі вони
-             *     позначені `IsOutOfWindow`. Порожній — таких не було. */
+             *     позначені `IsOutOfWindow`. Порожній — таких не було.
+             */
             outOfWindow?: null | string[];
-            /** @description Ідентифікатор поставленої задачі перерахунку формул; `null` —
-             *     перерахунку НЕ поставлено (`BE-05`). */
+            /**
+             * @description Ідентифікатор поставленої задачі перерахунку формул; `null` —
+             *     перерахунку НЕ поставлено (`BE-05`).
+             */
             recalculationJobId?: null | string;
-            /** @description Нові версії рядків, зачеплених цим запитом (оновлені й створені), а НЕ всієї таблиці: `RowKey` →
+            /**
+             * @description Нові версії рядків, зачеплених цим запитом (оновлені й створені), а НЕ всієї таблиці: `RowKey` →
              *     `rowversion` у Base64 (`Convert.ToBase64String`), не hex. Клієнт зливає їх у свій кеш версій. Base64 розрізняє регістр: клієнт повертає значення в `baseVersion` дослівно, а сервер порівнює
-             *     його `Ordinal` — переписане в нижній чи верхній регістр, воно дало б хибний конфлікт `409`. */
+             *     його `Ordinal` — переписане в нижній чи верхній регістр, воно дало б хибний конфлікт `409`.
+             */
             rowVersions: {
                 [key: string]: string;
             };
@@ -41791,16 +42363,20 @@ export interface components {
         };
         /** @description Пакетна зміна шапки документа. */
         PatchDocumentHeaderRequest: {
-            /** @description Версія шапки (`version` з `GET …/header`), з якої почалася правка. Обов'язкова:
+            /**
+             * @description Версія шапки (`version` з `GET …/header`), з якої почалася правка. Обов'язкова:
              *     розбіжність із чинною — `409 ECR-DOC-0409`, а не мовчазне затирання
-             *     чужої правки (enterprise-аудит, `C2`). */
+             *     чужої правки (enterprise-аудит, `C2`).
+             */
             baseVersion: string;
             /** @description Зміни полів; поле, якого немає в списку, не чіпається. */
             fields: components["schemas"]["PatchHeaderField"][];
         };
-        /** @description Зміна одного поля шапки. Той самий контракт, що `PatchCell` (R-B4):
+        /**
+         * @description Зміна одного поля шапки. Той самий контракт, що `PatchCell` (R-B4):
          *     `Value` заповнене — записати; `IsEmpty = true` — явна порожнеча;
-         *     обидва відсутні — поле в запиті помилкове (одне з двох обов'язкове). */
+         *     обидва відсутні — поле в запиті помилкове (одне з двох обов'язкове).
+         */
         PatchHeaderField: {
             /** @description Код поля. */
             code: string;
@@ -41814,9 +42390,11 @@ export interface components {
         };
         /** @description Рядок у пакетній зміні. */
         PatchRow: {
-            /** @description Версія рядка, від якої відштовхується клієнт (`rowversion` у Base64, як віддає зріз;
+            /**
+             * @description Версія рядка, від якої відштовхується клієнт (`rowversion` у Base64, як віддає зріз;
              *     порівнюється з урахуванням регістру).
-             *     `null` означає <b>створення</b> нового рядка (R-B2). */
+             *     `null` означає <b>створення</b> нового рядка (R-B2).
+             */
             baseVersion: null | string;
             /** @description Зміни комірок. */
             cells: components["schemas"]["PatchCell"][];
@@ -41906,20 +42484,24 @@ export interface components {
             periodKind: components["schemas"]["PeriodKind"];
             /** @description Періоди в порядку зростання `PeriodKey`. */
             periods: components["schemas"]["PeriodDto"][];
-            /** @description Політика зсувів проєкту (`Q-337`, lane 2 UI-аудиту): сторінка Periods
+            /**
+             * @description Політика зсувів проєкту (`Q-337`, lane 2 UI-аудиту): сторінка Periods
              *     показувала «Grace until»/«Range» без жодного зв'язку з чотирма цифрами
              *     політики (ярлик `+15/45` у формі створення проєкту показує лише два з
              *     чотирьох, і НЕ на цій сторінці). Клієнт бере ці числа звідси для
-             *     тултипів на заголовках колонок — замість вигаданого пояснення. */
+             *     тултипів на заголовках колонок — замість вигаданого пояснення.
+             */
             policy: components["schemas"]["PeriodPolicyDto"];
             /**
              * Format: int32
              * @description Проєкт.
              */
             projectId: number;
-            /** @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`), у якому пораховані
+            /**
+             * @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`), у якому пораховані
              *     межі. Клієнт отримує саме ідентифікатор, а не зсув: зсув чинний лише на
-             *     момент відповіді і збрехав би на межі переходу на літній час. */
+             *     момент відповіді і збрехав би на межі переходу на літній час.
+             */
             timeZoneId: string;
         };
         /** @description Період у календарі проєкту. */
@@ -42038,8 +42620,10 @@ export interface components {
             code: string;
             /** @description Група для угруповання в UI: `Template`, `Document`, `Calculation` тощо. */
             group: string;
-            /** @description Небезпечне право (`ФВ-6.12`, `D-40`): у складені ролі не входить
-             *     за seed і видається поіменно, а не через матрицю. */
+            /**
+             * @description Небезпечне право (`ФВ-6.12`, `D-40`): у складені ролі не входить
+             *     за seed і видається поіменно, а не через матрицю.
+             */
             isDangerous: boolean;
         };
         /** @description Зіставлена колонка прив'язки у відповіді. */
@@ -42376,8 +42960,10 @@ export interface components {
             /** @description The text as sent. */
             text: string;
         };
-        /** @description Saved column mapping of «Paste from Excel…» / «Import file…» for one permit table (`PRM_&lt;type&gt;_&lt;table&gt;`), shared by
-         *     every user: normalised file header → column code. */
+        /**
+         * @description Saved column mapping of «Paste from Excel…» / «Import file…» for one permit table (`PRM_&lt;type&gt;_&lt;table&gt;`), shared by
+         *     every user: normalised file header → column code.
+         */
         PermitImportMappingDto: {
             /** @description Normalised header (lower case, letters and digits only) → column code; empty when nothing is saved. */
             columns: {
@@ -42885,8 +43471,10 @@ export interface components {
              */
             rowCount: number;
         };
-        /** @description Використання типу дозволу даними: скільки дозволів (екземплярів) і скільки рядків у кожній опублікованій таблиці.
-         *     Лише кількості - жодних значень чи ідентифікаторів записів. */
+        /**
+         * @description Використання типу дозволу даними: скільки дозволів (екземплярів) і скільки рядків у кожній опублікованій таблиці.
+         *     Лише кількості - жодних значень чи ідентифікаторів записів.
+         */
         PermitTypeUsageDto: {
             /**
              * Format: int32
@@ -42903,9 +43491,11 @@ export interface components {
              */
             usedInDocumentCount: number;
         };
-        /** @description «Де використано» дозвіл: документи, у яких він обраний значенням поля шапки чи колонки таблиці або стоїть в історії
+        /**
+         * @description «Де використано» дозвіл: документи, у яких він обраний значенням поля шапки чи колонки таблиці або стоїть в історії
          *     дозволів документа (B56). Лише документи проєктів, які читач бачить (`Document.View`); решта не рахується й не
-         *     називається. Логічно видалені рядки (і їхня історія) не рахуються. */
+         *     називається. Логічно видалені рядки (і їхня історія) не рахуються.
+         */
         PermitUsageDto: {
             /**
              * Format: int32
@@ -43449,8 +44039,10 @@ export interface components {
             /** @description Попередження без блокування (ProjectPurgeWarnings): рішення за людиною. */
             warnings: string[];
         };
-        /** @description ✎ b29 AC-5: прогрес незавершеного видалення проєкту порціями — видалено Deleted з
-         *     Total документів. */
+        /**
+         * @description ✎ b29 AC-5: прогрес незавершеного видалення проєкту порціями — видалено Deleted з
+         *     Total документів.
+         */
         ProjectPurgeProgress: {
             /**
              * Format: int32
@@ -43467,8 +44059,10 @@ export interface components {
         ProjectRecalculationAcceptedResponse: {
             /** @description Задача. */
             jobId: null | string;
-            /** @description У названому періоді затверджено все: задачу НЕ поставлено (JobId — `null`,
-             *     відповідь `200`). */
+            /**
+             * @description У названому періоді затверджено все: задачу НЕ поставлено (JobId — `null`,
+             *     відповідь `200`).
+             */
             nothingToRecalculate: boolean;
             /**
              * Format: int32
@@ -43480,8 +44074,10 @@ export interface components {
              * @description Проєкт.
              */
             projectId: number;
-            /** @description ✎ UAT-recalc-ux: ЗАТВЕРДЖЕНІ аркуші, які перерахунок пропускає (лише видимі читачеві); порожньо — пропусків
-             *     немає. */
+            /**
+             * @description ✎ UAT-recalc-ux: ЗАТВЕРДЖЕНІ аркуші, які перерахунок пропускає (лише видимі читачеві); порожньо — пропусків
+             *     немає.
+             */
             skipped: components["schemas"]["SkippedSheet"][];
             /** @description Пропущених більше, ніж у Skipped (стеля 200). */
             skippedTruncated: boolean;
@@ -43564,8 +44160,10 @@ export interface components {
              * @description Рядок `doc.ProjectTemplate`.
              */
             projectTemplateId: number;
-            /** @description ✎ B74 (24.11): шаблон дозволяє щонайбільше один документ у проєкті (B151); з `DocumentCount` &gt; 0 майстер
-             *     нового документа замість Next пропонує відкрити наявний — створення однаково дало б `409 ECR-DOC-4092`. */
+            /**
+             * @description ✎ B74 (24.11): шаблон дозволяє щонайбільше один документ у проєкті (B151); з `DocumentCount` &gt; 0 майстер
+             *     нового документа замість Next пропонує відкрити наявний — створення однаково дало б `409 ECR-DOC-4092`.
+             */
             singleDocumentPerProject: boolean;
             /** @description Код шаблону (префікс бізнес-ключа в багатошаблонному проєкті). */
             templateCode: string;
@@ -43667,11 +44265,13 @@ export interface components {
         };
         /** @description Запит на публікацію версії. */
         PublishVersionRequest: {
-            /** @description Причина; потрапляє в журнал публікацій. Обов'язкова і непорожня —
+            /**
+             * @description Причина; потрапляє в журнал публікацій. Обов'язкова і непорожня —
              *     той самий патерн, що й `PublishMethodologyRequest.ChangeReason`
              *     (ФВ-14.7): «чому цю версію ввели в обіг» — питання, на яке через рік
              *     має бути відповідь, а не літерал `"Publish"`, однаковий для кожної
-             *     публікації. */
+             *     публікації.
+             */
             reason: string;
         };
         /** @description Тіло запиту видалення документа з даними. */
@@ -43954,16 +44554,20 @@ export interface components {
             documentId: number;
             /** @description Задача. */
             jobId: null | string;
-            /** @description Усе, що просили перерахувати, затверджено: задачу НЕ поставлено (JobId —
-             *     `null`, відповідь `200`), перелік — у Skipped. */
+            /**
+             * @description Усе, що просили перерахувати, затверджено: задачу НЕ поставлено (JobId —
+             *     `null`, відповідь `200`), перелік — у Skipped.
+             */
             nothingToRecalculate: boolean;
             /**
              * Format: int32
              * @description Період; перерахунок завжди адресує пару документ × період.
              */
             periodKey: number;
-            /** @description ✎ UAT-recalc-ux: ЗАТВЕРДЖЕНІ аркуші, які перерахунок пропускає (їхні дані й результати не змінюються,
-             *     ФВ-9.17); подані перераховуються й позначаються. Порожньо — пропусків немає. */
+            /**
+             * @description ✎ UAT-recalc-ux: ЗАТВЕРДЖЕНІ аркуші, які перерахунок пропускає (їхні дані й результати не змінюються,
+             *     ФВ-9.17); подані перераховуються й позначаються. Порожньо — пропусків немає.
+             */
             skipped: components["schemas"]["SkippedSheet"][];
             /** @description Пропущених більше, ніж у Skipped (стеля 200). */
             skippedTruncated: boolean;
@@ -44006,8 +44610,10 @@ export interface components {
         };
         /** @description Один рядок пакета. */
         RegistryBatchItemDto: {
-            /** @description `version` рядка з `GET …/rows` (`D-166`); не збігся — помилка рядка `entryChanged`.
-             *             `null` — без перевірки. */
+            /**
+             * @description `version` рядка з `GET …/rows` (`D-166`); не збігся — помилка рядка `entryChanged`.
+             *             `null` — без перевірки.
+             */
             baseVersion: null | string;
             /** @description Ідентифікатор рядка на клієнті — ним звіт адресує результат. */
             clientRowId: string;
@@ -44018,8 +44624,10 @@ export interface components {
              * @description Наявний запис; `null` — новий (лише для `upsert`).
              */
             id: null | number;
-            /** @description Назва НОВОГО запису мовою за замовчуванням; порожньо — назва дорівнює коду. Для наявного запису
-             *     не приймається (`batchItemNewOnly`): перейменування — форма запису (`POST …/entries`). */
+            /**
+             * @description Назва НОВОГО запису мовою за замовчуванням; порожньо — назва дорівнює коду. Для наявного запису
+             *     не приймається (`batchItemNewOnly`): перейменування — форма запису (`POST …/entries`).
+             */
             name?: null | string;
             /** @description `upsert` або `delete`. */
             op: string;
@@ -44063,10 +44671,12 @@ export interface components {
             dryRun: boolean;
             /** @description Результат кожного рядка пакета в його порядку. */
             rows: components["schemas"]["RegistryBatchRowResult"][];
-            /** @description Порушення правил довідника після пакета (RT-17a, §7.1): записані рядки й батьки композиції.
+            /**
+             * @description Порушення правил довідника після пакета (RT-17a, §7.1): записані рядки й батьки композиції.
              *     Застосований пакет несе лише `Info`/`Warning` (`Error` — відмова
              *     `422 ECR-REG-4221`); `dryRun` — усі рівні, і `Error` теж: так сітка бачить Σ до
-             *     збереження. Порожньо — порушень немає або пакет не дійшов до правил через помилки рядків. */
+             *     збереження. Порожньо — порушень немає або пакет не дійшов до правил через помилки рядків.
+             */
             rules?: components["schemas"]["RegistryRuleViolationDto"][];
             /**
              * Format: int32
@@ -44146,15 +44756,19 @@ export interface components {
             isHierarchical: boolean;
             /** @description Чи мають записи вікно дії; від цього залежить обов'язковість `asOf`. */
             isTemporal: boolean;
-            /** @description Вид цілі Lookup, який визначає СЕРВЕР (клієнт не розпізнає за префіксом коду): `Dictionary` - звичайний довідник,
+            /**
+             * @description Вид цілі Lookup, який визначає СЕРВЕР (клієнт не розпізнає за префіксом коду): `Dictionary` - звичайний довідник,
              *     `PermitHeader` - шапка типу дозволу (`PRM_&lt;TYPE&gt;`), `PermitGroup` - група типів дозволів (прихований
-             *     `PRMG_&lt;КОД&gt;`). Віддається і в переліку, і в `GET {code}/definition`. */
+             *     `PRMG_&lt;КОД&gt;`). Віддається і в переліку, і в `GET {code}/definition`.
+             */
             kind?: components["schemas"]["RegistryDefKind"];
             /** @description Назва мовами каталогу. */
             nameL10n: components["schemas"]["LocalizedText"];
-            /** @description Хто master (`ФВ-8.9`). Потрібен тому, хто складає набір для
+            /**
+             * @description Хто master (`ФВ-8.9`). Потрібен тому, хто складає набір для
              *     перемикання: без нього довідник, який уже в цільовому режимі, і той, який
-             *     ще ні, у переліку виглядають однаково. */
+             *     ще ні, у переліку виглядають однаково.
+             */
             sourceKind: components["schemas"]["RegistrySourceKind"];
             /**
              * Format: date-time
@@ -44162,8 +44776,10 @@ export interface components {
              *     Лише в переліку.
              */
             updatedAt?: null | string;
-            /** @description Відображуване ім'я (не логін) того, хто зберіг опис; `null` без права
-             *     `Registry.EditDefinition`, без запису або якщо користувача вже немає. */
+            /**
+             * @description Відображуване ім'я (не логін) того, хто зберіг опис; `null` без права
+             *     `Registry.EditDefinition`, без запису або якщо користувача вже немає.
+             */
             updatedByDisplayName?: null | string;
             /**
              * Format: int32
@@ -44220,8 +44836,10 @@ export interface components {
             definitionVersion: number;
             draft: null | components["schemas"]["RegistryDefinitionDraftDto"];
         };
-        /** @description Повний опис довідника для конструктора (`ФВ-8.12`): поля, зв'язки,
-         *     правила, мапінг. */
+        /**
+         * @description Повний опис довідника для конструктора (`ФВ-8.12`): поля, зв'язки,
+         *     правила, мапінг.
+         */
         RegistryDefinitionDto: {
             /** @description Код довідника. */
             code: string;
@@ -44246,11 +44864,15 @@ export interface components {
             id: number;
             /** @description Чи мають записи вікно чинності. */
             isTemporal: boolean;
-            /** @description Складені ключі довідника (`D-151`, RT-11), і вимкнені теж: вимкнений ключ пояснює, чому
-             *     колись діяла саме така унікальність. */
+            /**
+             * @description Складені ключі довідника (`D-151`, RT-11), і вимкнені теж: вимкнений ключ пояснює, чому
+             *     колись діяла саме така унікальність.
+             */
             keys?: null | components["schemas"]["RegistryKeyDto"][];
-            /** @description Вид цілі Lookup, який визначає сервер (`Dictionary`, `PermitHeader`, `PermitGroup`): клієнт читає його тут для
-             *     цілі, якої немає в переліку `GET /registries` (опція «unlisted»), а не розпізнає за префіксом коду. */
+            /**
+             * @description Вид цілі Lookup, який визначає сервер (`Dictionary`, `PermitHeader`, `PermitGroup`): клієнт читає його тут для
+             *     цілі, якої немає в переліку `GET /registries` (опція «unlisted»), а не розпізнає за префіксом коду.
+             */
             kind?: components["schemas"]["RegistryDefKind"];
             /** @description Мапінг зовнішніх полів на поля довідника (`ФВ-8.11`). */
             mappings: components["schemas"]["RegistryMappingDto"][];
@@ -44278,9 +44900,11 @@ export interface components {
              * @description Скільки рядків (стеля — 1000, для переліку досить).
              */
             count: number;
-            /** @description Вид (`templateColumn`, `headerField`, `registryField`, `registryUse`,
+            /**
+             * @description Вид (`templateColumn`, `headerField`, `registryField`, `registryUse`,
              *                 `methodologyScript`, `expression`, `externalSource`, `externalKey`,
-             *                 `permit`, `documentData`, `methodology`, `registryLink`, `system`, `foreignKey`). */
+             *                 `permit`, `documentData`, `methodology`, `registryLink`, `system`, `foreignKey`).
+             */
             kind: string;
             /** @description Де саме: `схема.таблиця.стовпець`, методологія з версією тощо. */
             location: string;
@@ -44383,8 +45007,10 @@ export interface components {
         RegistryEntryDetailDto: {
             /** @description Стабільний код. */
             code: string;
-            /** @description Назва ВСІМА мовами каталогу. ⛔ Саме цього бракувало формі: перелік несе
-             *     назву однією мовою, і збереження з нього стирало переклади. */
+            /**
+             * @description Назва ВСІМА мовами каталогу. ⛔ Саме цього бракувало формі: перелік несе
+             *     назву однією мовою, і збереження з нього стирало переклади.
+             */
             displayL10n: components["schemas"]["LocalizedText"];
             /**
              * Format: int64
@@ -44408,15 +45034,19 @@ export interface components {
              * @description Кінець вікна чинності.
              */
             validTo: null | string;
-            /** @description Значення полів: код поля → текст в інваріантному форматі, який приймає
-             *     `POST …/entries`; `null` — поле не заповнене. */
+            /**
+             * @description Значення полів: код поля → текст в інваріантному форматі, який приймає
+             *     `POST …/entries`; `null` — поле не заповнене.
+             */
             values: {
                 [key: string]: string;
             };
         };
-        /** @description Запис довідника для UI і резолвінгу. У комірці зберігається
+        /**
+         * @description Запис довідника для UI і резолвінгу. У комірці зберігається
          *     long RegistryEntryDto.Id, а не string RegistryEntryDto.Display (`ФВ-8.8`) — саме тому
-         *     перейменування не змінює історичні дані. */
+         *     перейменування не змінює історичні дані.
+         */
         RegistryEntryDto: {
             /** @description Стабільний код (для дозволу - його номер). */
             code: string;
@@ -44473,9 +45103,11 @@ export interface components {
             newValue: null | string;
             /** @description Назва цілі `Lookup` або код одиниці поля `Unit` для «було»; інакше `null`. */
             oldDisplay?: null | string;
-            /** @description Було: значення в поданні string? RegistryRowValueDto.Value (число без втрати знаків, дата
+            /**
+             * @description Було: значення в поданні string? RegistryRowValueDto.Value (число без втрати знаків, дата
              *     `yyyy-MM-dd`, `Lookup` — Id цілі); для `validity` — інтервал ISO 8601
-             *     `2026-01-01/2027-01-01` з `..` для відкритого кінця; `null` — не було. */
+             *     `2026-01-01/2027-01-01` з `..` для відкритого кінця; `null` — не було.
+             */
             oldValue: null | string;
         };
         /** @description Ідентифікатор запису довідника. */
@@ -44485,9 +45117,11 @@ export interface components {
              * @description Запис.
              */
             id: number;
-            /** @description Порушення правил довідника рівнів `Info`/`Warning` (RT-17a, §7.1): запис збережено, але
+            /**
+             * @description Порушення правил довідника рівнів `Info`/`Warning` (RT-17a, §7.1): запис збережено, але
              *     правило не виконане. Порожньо — порушень немає. Рівень `Error` сюди не потрапляє — він
-             *     відхиляє запис (`422 ECR-REG-4221`). */
+             *     відхиляє запис (`422 ECR-REG-4221`).
+             */
             warnings?: components["schemas"]["RegistryRuleViolationDto"][];
         };
         /** @description Зміна значення поля наявного запису довідника, яку приносить файл (Y5-07). */
@@ -44508,15 +45142,19 @@ export interface components {
         };
         /** @description Помилка одного рядка імпорту записів довідника. */
         RegistryEntryImportError: {
-            /** @description Поле, якого стосується помилка; `null` — помилка самого рядка (код,
-             *     дублікат), а не конкретного поля. */
+            /**
+             * @description Поле, якого стосується помилка; `null` — помилка самого рядка (код,
+             *     дублікат), а не конкретного поля.
+             */
             field: null | string;
             /** @description Код запису, як його записано у файлі. */
             key: string;
             /** @description Ключ тексту відмови в каталозі. */
             messageKey: string;
-            /** @description Значення для плейсхолдерів `{…}` тексту каталогу (D1): без них клієнт показує сирий шаблон.
-             *     `null` — текст ключа плейсхолдерів не має. */
+            /**
+             * @description Значення для плейсхолдерів `{…}` тексту каталогу (D1): без них клієнт показує сирий шаблон.
+             *     `null` — текст ключа плейсхолдерів не має.
+             */
             params?: null | {
                 [key: string]: string;
             };
@@ -44535,8 +45173,10 @@ export interface components {
             added: number;
             /** @description Чи записано зміни. */
             applied: boolean;
-            /** @description Зміни значень полів НАЯВНИХ записів, які файл приносить (у перевірці `dryRun`) або приніс:
-             *     старе й нове значення текстом; не більше за 1000 (Y5-07). */
+            /**
+             * @description Зміни значень полів НАЯВНИХ записів, які файл приносить (у перевірці `dryRun`) або приніс:
+             *     старе й нове значення текстом; не більше за 1000 (Y5-07).
+             */
             changes?: components["schemas"]["RegistryEntryImportChange"][];
             /** @description Змін більше, ніж показано в `Changes` (Y5-07). */
             changesTruncated?: boolean;
@@ -44552,9 +45192,11 @@ export interface components {
              * @description Записів, у яких змінилося хоча б одне поле.
              */
             updated: number;
-            /** @description Порушення правил довідника рівнів `Info`/`Warning` після застосування файлу (RT-17a):
+            /**
+             * @description Порушення правил довідника рівнів `Info`/`Warning` після застосування файлу (RT-17a):
              *     записи збережено. `Error` — відмова всього файлу `422 ECR-REG-4221`. Прев'ю
-             *     (`dryRun`) правил не виконує: воно нічого не записує. */
+             *     (`dryRun`) правил не виконує: воно нічого не записує.
+             */
             warnings?: components["schemas"]["RegistryRuleViolationDto"][];
         };
         /** @description One place where a registry entry is used (the "where used" panel of the NAE tree). */
@@ -44614,8 +45256,10 @@ export interface components {
              * @description `null` — створення нового запису; інакше — оновлення наявного.
              */
             id: null | number;
-            /** @description Level code in a hierarchical registry (required for a new entry there, ignored in a flat registry);
-             *     `null` on update keeps the current level. */
+            /**
+             * @description Level code in a hierarchical registry (required for a new entry there, ignored in a flat registry);
+             *     `null` on update keeps the current level.
+             */
             levelCode?: null | string;
             /**
              * Format: int64
@@ -44679,13 +45323,17 @@ export interface components {
              * @description Ідентифікатор поля.
              */
             id: number;
-            /** @description Значення веде сервер, а не користувач (НАЕ: `RegionCode`/`AreaCode` виводяться з предків, `AfPath` пише
-             *     завантаження з AF); введене в запиті ігнорується. `null` — відповідь, що ознаки не рахує (не опис довідника); опис дає її завжди. */
+            /**
+             * @description Значення веде сервер, а не користувач (НАЕ: `RegionCode`/`AreaCode` виводяться з предків, `AfPath` пише
+             *     завантаження з AF); введене в запиті ігнорується. `null` — відповідь, що ознаки не рахує (не опис довідника); опис дає її завжди.
+             */
             isReadOnly?: null | boolean;
             /** @description Обов'язковість. */
             isRequired: boolean;
-            /** @description Чи можна звужувати доступ за цим полем. Саме ці поля бере
-             *     `RoleAssignment.ScopeJson`; решта для звуження недоступна. */
+            /**
+             * @description Чи можна звужувати доступ за цим полем. Саме ці поля бере
+             *     `RoleAssignment.ScopeJson`; решта для звуження недоступна.
+             */
             isScopeField: boolean;
             /** @description Код того самого рівня; `null` — поле всіх рівнів (або читач без рівнів). */
             levelCode?: null | string;
@@ -44723,9 +45371,11 @@ export interface components {
             isKey: boolean;
             /** @description Обов'язковість. */
             isRequired: boolean;
-            /** @description Рівень ієрархічного довідника, якому належить поле (типи вузлів НАЕ, 03.11): код рівня — прив'язати; порожній рядок —
+            /**
+             * @description Рівень ієрархічного довідника, якому належить поле (типи вузлів НАЕ, 03.11): код рівня — прив'язати; порожній рядок —
              *     поле всіх рівнів; `null` — без змін (клієнт, що про рівні не знає, прив'язку не знімає; нове поле — усі рівні).
-             *     Обов'язковість прив'язаного поля діє лише для записів його рівня. */
+             *     Обов'язковість прив'язаного поля діє лише для записів його рівня.
+             */
             levelCode?: null | string;
             /**
              * Format: int32
@@ -44835,8 +45485,10 @@ export interface components {
             rowsDropped: number;
             stats: components["schemas"]["ImportStats"];
         };
-        /** @description Layout and mapping of an Excel file onto a two-level target (parent rows with child rows),
-         *     stored as `cfg.RegistryImportProfile.SpecJson` (FEATURE-REGISTRY-TABLES 4.6, NAE/permits plan N4). */
+        /**
+         * @description Layout and mapping of an Excel file onto a two-level target (parent rows with child rows),
+         *     stored as `cfg.RegistryImportProfile.SpecJson` (FEATURE-REGISTRY-TABLES 4.6, NAE/permits plan N4).
+         */
         RegistryImportSpec: {
             /** @description Name of the field whose filled cell starts a child row. */
             childKeyField?: string;
@@ -44967,8 +45619,10 @@ export interface components {
         };
         /** @description Level in a save request; its position in the list is its ordinal. */
         RegistryLevelInput: {
-            /** @description A node of this level may sit under a node of the same level; `null` — unchanged for an existing level, `false` for
-             *     a new one (a client that does not know the flag does not switch it off). */
+            /**
+             * @description A node of this level may sit under a node of the same level; `null` — unchanged for an existing level, `false` for
+             *     a new one (a client that does not know the flag does not switch it off).
+             */
             allowsSelfNesting?: null | boolean;
             /** @description Level code (EcrCode); an existing code keeps the level id. */
             code: string;
@@ -45009,8 +45663,10 @@ export interface components {
         RegistryRelationDto: {
             /** @description Поле-посилання; `null` для M:N — там поля немає. */
             fieldCode: null | string;
-            /** @description Вид: `Hierarchy`, `Cascade`, `Composition` (поле композиції, `D-155`) або
-             *     `Association`. */
+            /**
+             * @description Вид: `Hierarchy`, `Cascade`, `Composition` (поле композиції, `D-155`) або
+             *     `Association`.
+             */
             kind: string;
             /**
              * Format: int32
@@ -45060,8 +45716,10 @@ export interface components {
             values: {
                 [key: string]: components["schemas"]["RegistryRowValueDto"];
             };
-            /** @description Жетон конкуренції (`D-166`): найпізніший `PeriodStart` запису та його значень. Непрозорий
-             *     рядок — клієнт повертає його як `baseVersion` (RT-14), а не розбирає. */
+            /**
+             * @description Жетон конкуренції (`D-166`): найпізніший `PeriodStart` запису та його значень. Непрозорий
+             *     рядок — клієнт повертає його як `baseVersion` (RT-14), а не розбирає.
+             */
             version: string;
         };
         /** @description Значення поля рядка. */
@@ -45070,8 +45728,10 @@ export interface components {
             display: null | string;
             /** @description Код одиниці числового значення; `null` — безрозмірне. */
             unit: null | string;
-            /** @description Значення рядком: число — інваріантно й без втрати знаків (D-30), дата — `yyyy-MM-dd`,
-             *     логічне — `true`/`false`, `Lookup` — ідентифікатор запису-цілі, `Unit` — ідентифікатор одиниці. */
+            /**
+             * @description Значення рядком: число — інваріантно й без втрати знаків (D-30), дата — `yyyy-MM-dd`,
+             *     логічне — `true`/`false`, `Lookup` — ідентифікатор запису-цілі, `Unit` — ідентифікатор одиниці.
+             */
             value: null | string;
         };
         /** @description Правило цілісності довідника. */
@@ -45134,9 +45794,11 @@ export interface components {
             entryId: number;
             /** @description Ключ тексту в каталозі. */
             messageKey: string;
-            /** @description Параметри тексту: `rule`, `entryCode`, `message` (текст правила мовою
+            /**
+             * @description Параметри тексту: `rule`, `entryCode`, `message` (текст правила мовою
              *     користувача); за потреби `value` (значення Σ шаблону «Сума дочірніх»),
-             *     `field`, `errorCode` (вираз дав помилку-значення). */
+             *     `field`, `errorCode` (вираз дав помилку-значення).
+             */
             params: {
                 [key: string]: string;
             };
@@ -45150,8 +45812,10 @@ export interface components {
          * @enum {unknown}
          */
         RegistrySourceKind: "External" | "Hybrid" | "Local";
-        /** @description Мінімальні відомості про довідник-ціль Lookup за ідентифікатором (`GET /registries/by-id/{id}`): для показу поточної цілі
-         *     колонки чи поля шапки, якої немає в переліку цілей («unlisted»). */
+        /**
+         * @description Мінімальні відомості про довідник-ціль Lookup за ідентифікатором (`GET /registries/by-id/{id}`): для показу поточної цілі
+         *     колонки чи поля шапки, якої немає в переліку цілей («unlisted»).
+         */
         RegistryTargetDto: {
             /** @description Код довідника. */
             code: string;
@@ -45206,8 +45870,10 @@ export interface components {
             isMatch: boolean;
             /** @description Level code; `null` for an entry that has no level yet. */
             levelCode: null | string;
-            /** @description Value of the string field `NaeCode` when the registry has one and the node has a value (NAE plan N2: sources render
-             *     as `NaeCode · name`); `null` otherwise. */
+            /**
+             * @description Value of the string field `NaeCode` when the registry has one and the node has a value (NAE plan N2: sources render
+             *     as `NaeCode · name`); `null` otherwise.
+             */
             naeCode?: null | string;
             /**
              * Format: int32
@@ -45295,8 +45961,10 @@ export interface components {
         };
         /** @description Запит на заміну маршруту погодження. */
         ReplaceApprovalRouteRequest: {
-            /** @description Ролі кроків у порядку проходження; порожній набір прибирає маршрут і
-             *     повертає одноетапне затвердження. */
+            /**
+             * @description Ролі кроків у порядку проходження; порожній набір прибирає маршрут і
+             *     повертає одноетапне затвердження.
+             */
             roleIds: number[];
         };
         /** @description Запит на заміну набору ресурсних грантів ролі. */
@@ -45379,16 +46047,20 @@ export interface components {
         ReplaceUserRolesRequest: {
             /** @description Коди ролей; порожній набір прибирає всі. */
             roleCodes: string[];
-            /** @description Області дії за кодом ролі (ФВ-6.14): роль діє лише в перелічених
+            /**
+             * @description Області дії за кодом ролі (ФВ-6.14): роль діє лише в перелічених
              *     проєктах. Поле відсутнє — області наявних призначень ЗБЕРІГАЮТЬСЯ (клієнт,
              *     що про нього не знає, не розширює роль до всіх проєктів); передано —
-             *     роль без запису в ньому діє в усіх проєктах. */
+             *     роль без запису в ньому діє в усіх проєктах.
+             */
             scopes?: null | {
                 [key: string]: components["schemas"]["RoleScopeDto"];
             };
-            /** @description Межі чинності за кодом ролі (ФВ-6.16) — підміна на час відпустки; код
+            /**
+             * @description Межі чинності за кодом ролі (ФВ-6.16) — підміна на час відпустки; код
              *     без запису тут або відсутній словник узагалі — роль безстрокова, як і
-             *     раніше (сумісно з клієнтами, які про це поле не знають). */
+             *     раніше (сумісно з клієнтами, які про це поле не знають).
+             */
             validity?: null | {
                 [key: string]: components["schemas"]["RoleValidityWindow"];
             };
@@ -45402,8 +46074,10 @@ export interface components {
              * @default false
              */
             derived: boolean;
-            /** @description `block` — не дасть подати (Q6); `warn` — попередження. Зберегти рядок не дасть лише заведений методологом Block
-             *             (Derived = `false`); виведений (D-578) блокує тільки подання. */
+            /**
+             * @description `block` — не дасть подати (Q6); `warn` — попередження. Зберегти рядок не дасть лише заведений методологом Block
+             *             (Derived = `false`); виведений (D-578) блокує тільки подання.
+             */
             level: string;
             /** @description Текст мовою читача (як у відповіді PATCH, `ECR-CALC-0437`). */
             message: string;
@@ -45455,11 +46129,13 @@ export interface components {
             resourceId: number;
             /** @description Вид ресурсу: `Project`, `Sheet`, `Table`, `Column`. */
             resourceKind: components["schemas"]["ResourceKind"];
-            /** @description Розв'язаний код ресурсу (`Q-299`) — лише у ВІДПОВІДІ ListResourceGrantsHandler; `null`, якщо ресурс уже видалено
+            /**
+             * @description Розв'язаний код ресурсу (`Q-299`) — лише у ВІДПОВІДІ ListResourceGrantsHandler; `null`, якщо ресурс уже видалено
              *     або посилання «осиротіло». Поле ІГНОРУЄТЬСЯ на запис
              *     (ReplaceResourceGrantsHandler і `IUserStore.ReplaceGrantsAsync`
              *     читають лише перші чотири поля) — клієнту не треба вирізати його з
-             *     чернетки перед збереженням. */
+             *     чернетки перед збереженням.
+             */
             resourceName?: null | string;
         };
         /**
@@ -45541,8 +46217,10 @@ export interface components {
             /** @description Кого повернути; порожньо — усіх «Заповнено». */
             userIds: null | number[];
         };
-        /** @description ✎ D-449: аркуш, повернений на доопрацювання (відхилення погоджувачем або повернення в роботу), що чекає ПОТОЧНОГО користувача
-         *     («Повернуто на доопрацювання» у «My tasks»). */
+        /**
+         * @description ✎ D-449: аркуш, повернений на доопрацювання (відхилення погоджувачем або повернення в роботу), що чекає ПОТОЧНОГО користувача
+         *     («Повернуто на доопрацювання» у «My tasks»).
+         */
         ReturnedSheetItemDto: {
             /**
              * Format: int64
@@ -45658,8 +46336,10 @@ export interface components {
             periods?: null | components["schemas"]["RoleScopePeriodsDto"];
             /** @description Проєкти, у яких роль діє; непорожньо, без повторів. */
             projects: number[];
-            /** @description Коди аркушів (`SheetDef.Code`) — роль діє лише на них; `null` чи
-             *     порожньо — на всіх аркушах. */
+            /**
+             * @description Коди аркушів (`SheetDef.Code`) — роль діє лише на них; `null` чи
+             *     порожньо — на всіх аркушах.
+             */
             sheets?: null | string[];
         };
         /** @description Проміжок звітних періодів області (D-214): межі включні, будь-яка може бути відкритою. */
@@ -45725,8 +46405,10 @@ export interface components {
             countedBy: components["schemas"]["RowCalculationMethodologyDto"][];
             /** @description Methodologies that excluded it, with the reason (`inactive` / `emptyStatus`). */
             notCountedBy: components["schemas"]["RowCalculationMethodologyDto"][];
-            /** @description `Calculated`, `NotCalculatedInactive`, `NotCalculatedEmptyStatus`, `Partly`; `null` — no
-             *             methodology looked at the row (no rule) or the period was not calculated. */
+            /**
+             * @description `Calculated`, `NotCalculatedInactive`, `NotCalculatedEmptyStatus`, `Partly`; `null` — no
+             *             methodology looked at the row (no rule) or the period was not calculated.
+             */
             status: null | string;
             /** @description English label («Calculated», «Not calculated — inactive», …); empty for `null`. */
             statusLabel: string;
@@ -45757,14 +46439,18 @@ export interface components {
         };
         /** @description Рядок зі значеннями. Ключ у Cells — код колонки. */
         RowDto: {
-            /** @description Значення; ключ — код колонки. Присутній ключ зі значенням
-             *                 `null` означає <b>явну порожнечу</b>, відсутній ключ — «не заповнювали» (R-B4). */
+            /**
+             * @description Значення; ключ — код колонки. Присутній ключ зі значенням
+             *                 `null` означає <b>явну порожнечу</b>, відсутній ключ — «не заповнювали» (R-B4).
+             */
             cells: {
                 [key: string]: unknown;
             };
-            /** @description ✎ B175: значення комірок рядка за замовчуванням (`RowDef.CellDefaults`), код колонки → сирий текст — той
+            /**
+             * @description ✎ B175: значення комірок рядка за замовчуванням (`RowDef.CellDefaults`), код колонки → сирий текст — той
              *     самий формат, що `ColumnDto.DefaultValue` (Lookup — код запису). Перекриває дефолт колонки для
-             *     незаповненої комірки; `""` — дефолту колонки в цьому рядку немає. `null` — рядок без власних дефолтів. */
+             *     незаповненої комірки; `""` — дефолту колонки в цьому рядку немає. `null` — рядок без власних дефолтів.
+             */
             defaults?: null | {
                 [key: string]: string;
             };
@@ -45793,8 +46479,10 @@ export interface components {
         };
         /** @description Створений рядок динамічної таблиці. */
         RowKeyResponse: {
-            /** @description Задача формул нового рядка (колонки `SHEETNAME()`); `null` — задачі немає. Клієнт стежить за нею, як за
-             *     `recalculationJobId` PATCH. */
+            /**
+             * @description Задача формул нового рядка (колонки `SHEETNAME()`); `null` — задачі немає. Клієнт стежить за нею, як за
+             *     `recalculationJobId` PATCH.
+             */
             recalculationJobId?: null | string;
             /** @description Ключ рядка; на нього посилаються формули й аудит. */
             rowKey: string;
@@ -45997,11 +46685,15 @@ export interface components {
         };
         /** @description Запит на прив'язку виходу методології до колонки документа. */
         SaveCalculationBindingRequest: {
-            /** @description Вимкнена прив'язка не бере участі в прогоні. Законна одразу: її заводять
-             *     наперед, поки методологію ще правлять. */
+            /**
+             * @description Вимкнена прив'язка не бере участі в прогоні. Законна одразу: її заводять
+             *     наперед, поки методологію ще правлять.
+             */
             isActive: boolean;
-            /** @description Як звузити рядки таблиці; `{}` — усі. ⚠ Порожній рядок відхиляється: він
-             *     не збігається з жодним рядком, і прив'язка мовчки не спрацьовувала б. */
+            /**
+             * @description Як звузити рядки таблиці; `{}` — усі. ⚠ Порожній рядок відхиляється: він
+             *     не збігається з жодним рядком, і прив'язка мовчки не спрацьовувала б.
+             */
             matchJson: string;
         };
         /** @description j2/jh3: save the parts of month cells (partial save allowed — a cell whose parts are all entered gets the total). */
@@ -46278,9 +46970,11 @@ export interface components {
         SaveMethodologyConstantRequest: {
             /** @description Категорія звуження; `null` — константа спільна. */
             category: null | string;
-            /** @description Число, текст або мітка категорії. ⛔ Константа не завжди число: з 6507
+            /**
+             * @description Число, текст або мітка категорії. ⛔ Константа не завжди число: з 6507
              *     констант корпусу 108 нечислові, і ~90 із них ужиті у виразах операндом
-             *     порівняння (поправка 2-біс директиви ПК-1 №05). */
+             *     порівняння (поправка 2-біс директиви ПК-1 №05).
+             */
             kind: components["schemas"]["ConstantKind"];
             /** @description Звідки взято значення: наказ, паспорт установки, вимірювання. */
             source: null | string;
@@ -46315,10 +47009,12 @@ export interface components {
         };
         /** @description Запит на запис формули версії-чернетки. */
         SaveMethodologyFormulaRequest: {
-            /** @description ⚠ ЗАСТАРІЛЕ (похідні аргументи, 2026-11-02; приймається ОДИН реліз, далі — прибрати з запиту). Список
+            /**
+             * @description ⚠ ЗАСТАРІЛЕ (похідні аргументи, 2026-11-02; приймається ОДИН реліз, далі — прибрати з запиту). Список
              *     аргументів більше не вводиться: відповідь несе ПОХІДНИЙ від виразу `argumentsCsv`/`arguments`.
              *     Із цього поля беруться лише маркери `Name?` і переносяться у вираз як `@Name?`; решта ігнорується.
-             *     Необов'язковий аргумент пишеться прямо у виразі: `@Land_Measure_RunningHours?`. */
+             *     Необов'язковий аргумент пишеться прямо у виразі: `@Land_Measure_RunningHours?`.
+             */
             argumentsCsv?: null | string;
             /** @description Вираз діалекту методологій. */
             expression: string;
@@ -46328,9 +47024,11 @@ export interface components {
              *     відхиляється: вимір — властивість числа (ФВ-16.6).
              */
             outputUnitId: null | number;
-            /** @description Що формула повертає: число чи текст. Оголошується явно — у корпусі формула
+            /**
+             * @description Що формула повертає: число чи текст. Оголошується явно — у корпусі формула
              *     повертає `'Сверхнорматив'` як ЗНАЧЕННЯ, і без типу воно пішло б у
-             *     числову колонку результату. */
+             *     числову колонку результату.
+             */
             resultType: components["schemas"]["FormulaResultType"];
             scope?: null | components["schemas"]["MethodologyFormulaScope"];
         };
@@ -46349,9 +47047,11 @@ export interface components {
         };
         /** @description Запит на запис обов'язкової вхідної колонки. */
         SaveMethodologyRequiredInputRequest: {
-            /** @description Текст поверх типового шаблону «Колонка «X» обов'язкова для методології «Y»»;
+            /**
+             * @description Текст поверх типового шаблону «Колонка «X» обов'язкова для методології «Y»»;
              *     `null` — типового шаблону достатньо (ASK директиви «обов'язкові вхідні
-             *     колонки методології»). */
+             *     колонки методології»).
+             */
             hintL10n: null | {
                 [key: string]: string;
             };
@@ -46362,9 +47062,11 @@ export interface components {
         SaveMethodologyRuleRequest: {
             /** @description Вимкнене правило не бере участі ні в зіставленні, ні в матриці покриття. */
             isActive: boolean;
-            /** @description Структурований предикат «колонка → очікуване значення»; `{}` — уся
+            /**
+             * @description Структурований предикат «колонка → очікуване значення»; `{}` — уся
              *     таблиця. ⚠ Не вираз: діалект методологій посилань на комірки не має
-             *     (`Q-026`). */
+             *     (`Q-026`).
+             */
             matchJson: string;
             /**
              * Format: int32
@@ -46494,11 +47196,15 @@ export interface components {
             codeMode?: null | components["schemas"]["RegistryCodeMode"];
             /** @description Повний перелік полів після правки. */
             fields: components["schemas"]["RegistryFieldSaveDto"][];
-            /** @description Повний перелік ключів після правки (RT-11); ключ, якого в переліку немає, вимикається.
-             *     `null` — ключі не змінюються (клієнт, що про ключі не знає, їх не вимикає). */
+            /**
+             * @description Повний перелік ключів після правки (RT-11); ключ, якого в переліку немає, вимикається.
+             *     `null` — ключі не змінюються (клієнт, що про ключі не знає, їх не вимикає).
+             */
             keys?: null | components["schemas"]["RegistryKeySaveDto"][];
-            /** @description Причина зміни. Обов'язкова: опис довідника змінює те, як читаються ВЖЕ
-             *     збережені записи, і питання «чому тут з'явилося це поле» ставлять через рік. */
+            /**
+             * @description Причина зміни. Обов'язкова: опис довідника змінює те, як читаються ВЖЕ
+             *     збережені записи, і питання «чому тут з'явилося це поле» ставлять через рік.
+             */
             reason: string;
             /** @description Повний перелік правил після правки. */
             rules: components["schemas"]["RegistryRuleSaveDto"][];
@@ -46512,8 +47218,10 @@ export interface components {
         };
         /** @description Налаштування рядка фіксованої таблиці чернетки (`W5.2`). */
         SaveRowDefRequest: {
-            /** @description ✎ B175: значення комірок рядка за замовчуванням, код колонки → текст (Lookup — код запису; `""` — прибрати
-             *     дефолт колонки). `null` — не чіпати наявні; `{}` — прибрати всі. */
+            /**
+             * @description ✎ B175: значення комірок рядка за замовчуванням, код колонки → текст (Lookup — код запису; `""` — прибрати
+             *     дефолт колонки). `null` — не чіпати наявні; `{}` — прибрати всі.
+             */
             cellDefaults?: null | {
                 [key: string]: string;
             };
@@ -46540,8 +47248,10 @@ export interface components {
         };
         /** @description Налаштування аркуша чернетки (`ФВ-2.1`). */
         SaveSheetDefRequest: {
-            /** @description RS: аркуш можна копіювати в документі. `null` — не змінювати (новий аркуш — ні); так старий клієнт, що поля не знає,
-             *     не скидає позначку при збереженні. Зняття позначки наявних копій не видаляє. */
+            /**
+             * @description RS: аркуш можна копіювати в документі. `null` — не змінювати (новий аркуш — ні); так старий клієнт, що поля не знає,
+             *     не скидає позначку при збереженні. Зняття позначки наявних копій не видаляє.
+             */
             isCopyable?: null | boolean;
             /** @description Чи обов'язковий аркуш для складу документа. */
             isMandatory: boolean;
@@ -46690,8 +47400,10 @@ export interface components {
         ScopedApprovalRouteDto: {
             /** @description Чи може викликач змінити маршрут цієї області. */
             canEdit: boolean;
-            /** @description Звідки маршрут, що діє: `own` | `template` | `project` | `default` | `none`
-             *     (ApprovalRouteSource). Для області «шаблон, усі проєкти» маршрути окремих проєктів не враховуються. */
+            /**
+             * @description Звідки маршрут, що діє: `own` | `template` | `project` | `default` | `none`
+             *     (ApprovalRouteSource). Для області «шаблон, усі проєкти» маршрути окремих проєктів не враховуються.
+             */
             effectiveSource: string;
             /** @description Кроки маршруту, що діє (власного або успадкованого). */
             effectiveSteps: components["schemas"]["ApprovalStepDto"][];
@@ -46942,8 +47654,10 @@ export interface components {
         };
         /** @description Рядок таблиці в перегляді. */
         ScriptPreviewRow: {
-            /** @description Входи вибраного рядка — поля, які читає скрипт (разом із місячними як розв'язані імена аргументів): з них клієнт
-             *     складає золотий тест (`arguments[{argumentCode, value, valueString, unitId}]`). Для решти рядків — порожньо. */
+            /**
+             * @description Входи вибраного рядка — поля, які читає скрипт (разом із місячними як розв'язані імена аргументів): з них клієнт
+             *     складає золотий тест (`arguments[{argumentCode, value, valueString, unitId}]`). Для решти рядків — порожньо.
+             */
             inputs?: null | components["schemas"]["ScriptPreviewInput"][];
             /** @description `missingInputs`, `stepError` або `rejected`; `null` — без проблем. */
             issue: null | string;
@@ -47078,9 +47792,11 @@ export interface components {
             detailsJson: null | string;
             /** @description Тип: `AccessDenied`, `RoleAssigned`, `SheetSubmitWarningsAcknowledged` тощо. */
             eventType: string;
-            /** @description ✎ debt-1110: пояс майданчика (IANA), у якому клієнт друкує час події — як журнал «Reopen» друкує свій час у поясі
+            /**
+             * @description ✎ debt-1110: пояс майданчика (IANA), у якому клієнт друкує час події — як журнал «Reopen» друкує свій час у поясі
              *     з конверта причини. Подія безпеки не належить проєкту, тож «майданчик» — спільний пояс УСІХ проєктів установки;
-             *     проєктів немає або пояси різні — `null`, і клієнт лишає пояс читача (вгаданий пояс гірший за чесний). */
+             *     проєктів немає або пояси різні — `null`, і клієнт лишає пояс читача (вгаданий пояс гірший за чесний).
+             */
             siteTimeZoneId?: null | string;
             /**
              * Format: int32
@@ -47203,8 +47919,10 @@ export interface components {
         SetMethodologyModesRequest: {
             /** @description Джерело тривалості періоду (ФВ-16.11). */
             calendarMode: components["schemas"]["CalendarMode"];
-            /** @description Арифметика: `Legacy` відтворює числа чинної системи, `Strict`
-             *     віддає `null` там, де та мовчки давала нуль (ФВ-9.9, ФВ-9.14). */
+            /**
+             * @description Арифметика: `Legacy` відтворює числа чинної системи, `Strict`
+             *     віддає `null` там, де та мовчки давала нуль (ФВ-9.9, ФВ-9.14).
+             */
             numericMode: components["schemas"]["NumericMode"];
             /** @description Обсяг журналу обчислення (ФВ-9.13). */
             traceLevel: components["schemas"]["TraceLevel"];
@@ -47232,11 +47950,15 @@ export interface components {
              * @description Ліміт ≥ 1; `null` (не передано, разом із булевим) — без ліміту.
              */
             maxDocumentsPerProject?: null | number;
-            /** @description ⚠ ЗАСТАРІЛО (ще один реліз): `true` — один документ шаблону на проєкт; `false` — без ліміту. Діє, лише коли
-             *     MaxDocumentsPerProject не передано. */
+            /**
+             * @description ⚠ ЗАСТАРІЛО (ще один реліз): `true` — один документ шаблону на проєкт; `false` — без ліміту. Діє, лише коли
+             *     MaxDocumentsPerProject не передано.
+             */
             singleDocumentPerProject?: null | boolean;
-            /** @description ✎ b14 (D-579): `true` — річні дані правляться у вікні «рік проєкту + зміщення»; `false` — за станом періоду;
-             *     `null` (не передано) — без змін. */
+            /**
+             * @description ✎ b14 (D-579): `true` — річні дані правляться у вікні «рік проєкту + зміщення»; `false` — за станом періоду;
+             *     `null` (не передано) — без змін.
+             */
             yearEditWindow?: null | boolean;
         };
         /** @description Розкладка версії-чернетки (D-474). */
@@ -47281,8 +48003,10 @@ export interface components {
         };
         /** @description Рядок журналу дій на аркуші: правка комірки (людини), додавання/видалення рядка або дія робочого процесу. */
         SheetActivityItem: {
-            /** @description Процес: `Submit`, `Approve`, `ApproveStep`, `Reject`, `Reopen`, `Recall`;
-             *     рядок: `RowAdded`, `RowDeleted`. */
+            /**
+             * @description Процес: `Submit`, `Approve`, `ApproveStep`, `Reject`, `Reopen`, `Recall`;
+             *     рядок: `RowAdded`, `RowDeleted`.
+             */
             action: null | string;
             /**
              * Format: date-time
@@ -47365,11 +48089,15 @@ export interface components {
         };
         /** @description Відповідь опитування змін аркуша (живе оновлення сітки). */
         SheetChangesDto: {
-            /** @description Після `since` дані видимих таблиць аркуша змінив ХТОСЬ ІНШИЙ (людина, імпорт, інтеграція, дозвіл; не сам
-             *     викликач і не перерахунок як такий). Власні записи викликача маркер просто пересувають. */
+            /**
+             * @description Після `since` дані видимих таблиць аркуша змінив ХТОСЬ ІНШИЙ (людина, імпорт, інтеграція, дозвіл; не сам
+             *     викликач і не перерахунок як такий). Власні записи викликача маркер просто пересувають.
+             */
             changed: boolean;
-            /** @description Видимі таблиці з чужими змінами (і перерахованими слідом за ними); порожньо, коли `changed = false`.
-             *     Схована від викликача таблиця сюди не потрапляє ніколи. */
+            /**
+             * @description Видимі таблиці з чужими змінами (і перерахованими слідом за ними); порожньо, коли `changed = false`.
+             *     Схована від викликача таблиця сюди не потрапляє ніколи.
+             */
             changedTables: components["schemas"]["SheetChangedTableDto"][];
             /**
              * Format: date-time
@@ -47383,17 +48111,23 @@ export interface components {
              * @description Автор найсвіжішої чужої зміни; `null` — невідомий (зміна без журналу значень).
              */
             lastChangedByUserId: null | number;
-            /** @description Непрозорий маркер; наступне опитування передає його в `since`. Без `since` (перше опитування) — лише
-             *     маркер, `changed = false`. */
+            /**
+             * @description Непрозорий маркер; наступне опитування передає його в `since`. Без `since` (перше опитування) — лише
+             *     маркер, `changed = false`.
+             */
             marker: string;
             /** @description ✎ LIVE-STATUS: поточний стан погодження аркуша за період (`Draft`, якщо подань не було). */
             sheetStatus: components["schemas"]["DocumentStatus"];
-            /** @description Після `since` стан погодження аркуша змінився (будь-ким, і самим викликачем теж — сторінка іншої вкладки має
-             *     оновитися). Окремо від `changed` (дані): клієнт розрізняє зміну стану й зміну комірок. */
+            /**
+             * @description Після `since` стан погодження аркуша змінився (будь-ким, і самим викликачем теж — сторінка іншої вкладки має
+             *     оновитися). Окремо від `changed` (дані): клієнт розрізняє зміну стану й зміну комірок.
+             */
             statusChanged: boolean;
-            /** @description Ревізія стану погодження (непрозора, hex): змінюється на КОЖНОМУ переході — подання, відхилення, затвердження й
+            /**
+             * @description Ревізія стану погодження (непрозора, hex): змінюється на КОЖНОМУ переході — подання, відхилення, затвердження й
              *     крок маршруту (стан той самий, кнопки — інші), повернення в роботу, відкликання. Інша ревізія — перечитати стан
-             *     аркуша (банер, кнопки дій); дані комірок від цього не змінюються. */
+             *     аркуша (банер, кнопки дій); дані комірок від цього не змінюються.
+             */
             statusRevision: string;
         };
         /** @description Результат додавання копії аркуша. */
@@ -47487,24 +48221,32 @@ export interface components {
              */
             periodKey: number;
         };
-        /** @description Результат прогону методології **без запису** (`ФВ-13.5`): що вийде, якщо
-         *     опублікувати. */
+        /**
+         * @description Результат прогону методології **без запису** (`ФВ-13.5`): що вийде, якщо
+         *     опублікувати.
+         */
         SimulationResultDto: {
-            /** @description Різниця з чинною опублікованою версією. Порожня — версія нічого не змінює;
-             *     саме це і треба бачити перед публікацією (`ФВ-9.6`). */
+            /**
+             * @description Різниця з чинною опублікованою версією. Порожня — версія нічого не змінює;
+             *     саме це і треба бачити перед публікацією (`ФВ-9.6`).
+             */
             diffWithPublished: {
                 [key: string]: string;
             };
-            /** @description Чи зійшовся набір цілком. ⛔ Порожній набір — **не** зелений: «тестів
+            /**
+             * @description Чи зійшовся набір цілком. ⛔ Порожній набір — **не** зелений: «тестів
              *     немає, отже все гаразд» — саме та підміна, через яку публікація без
-             *     перевірки виглядає як публікація з перевіркою (`ФВ-9.12`). */
+             *     перевірки виглядає як публікація з перевіркою (`ФВ-9.12`).
+             */
             isGreen: boolean;
             /** @description Код виходу → значення й одиниця. */
             outputs: {
                 [key: string]: string;
             };
-            /** @description Вердикт кожного тесту золотого набору (`ФВ-13.7`) — тим самим правилом,
-             *     яким публікація вирішує, чи набір зелений. */
+            /**
+             * @description Вердикт кожного тесту золотого набору (`ФВ-13.7`) — тим самим правилом,
+             *     яким публікація вирішує, чи набір зелений.
+             */
             testCases: components["schemas"]["TestCaseVerdict"][];
             /** @description Покроковий журнал; у симуляції завжди повний. */
             trace: string[];
@@ -47888,13 +48630,17 @@ export interface components {
             id: number;
             /** @description Чи діє синхронізація за мапінгом. */
             isActive: boolean;
-            /** @description D-465: Id полів, що цілять у колонку місяця (подія EF — окремий рядок; місячні підсумки — формулами шаблону). Нове
+            /**
+             * @description D-465: Id полів, що цілять у колонку місяця (подія EF — окремий рядок; місячні підсумки — формулами шаблону). Нове
              *     таке поле збереження відхиляє; наявні лише позначаються попередженням. `null` — не обчислювалось (відповідь
-             *     на зміну). */
+             *     на зміну).
+             */
             monthColumnFieldIds?: null | number[];
-            /** @description Версія для оптимістичного блокування (hex, AN-40 / L9-06): клієнт повертає її в
+            /**
+             * @description Версія для оптимістичного блокування (hex, AN-40 / L9-06): клієнт повертає її в
              *     `rowVersion` запиту на зміну, і пауза зі застарілого рядка переліку дає `409`,
-             *     а не мовчки відкочує чужу правку полів. */
+             *     а не мовчки відкочує чужу правку полів.
+             */
             rowVersion: string;
             /**
              * Format: int32
@@ -47957,8 +48703,10 @@ export interface components {
             /** @description Подій було більше за стелю проби. */
             truncated: boolean;
         };
-        /** @description D-464: масове видалення зниклих подій, заблоковане лімітом «повної звірки» за прогін синку
-         *     (`JobStatus.eventRemovalBlocked`): скільки подій чекають підтвердження і яка межа. */
+        /**
+         * @description D-464: масове видалення зниклих подій, заблоковане лімітом «повної звірки» за прогін синку
+         *     (`JobStatus.eventRemovalBlocked`): скільки подій чекають підтвердження і яка межа.
+         */
         SourceEventRemovalBlock: {
             /**
              * Format: int32
@@ -47980,13 +48728,17 @@ export interface components {
              * @description Скільки мапінгів прогону заблоковано.
              */
             maps: number;
-            /** @description ✎ Аудит 31.10 (G3): заблоковані мапінги поіменно — саме їх (і не більше кандидатів) підтверджує людина
-             *     (`POST …/source-events/sync` з `confirmRemovals`); `null` — конверт до цієї правки. */
+            /**
+             * @description ✎ Аудит 31.10 (G3): заблоковані мапінги поіменно — саме їх (і не більше кандидатів) підтверджує людина
+             *     (`POST …/source-events/sync` з `confirmRemovals`); `null` — конверт до цієї правки.
+             */
             perMap?: null | components["schemas"]["SourceEventRemovalConfirmation"][];
         };
-        /** @description ✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки
+        /**
+         * @description ✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки
          *     кандидатів на видалення в ньому було заблоковано. Задача видаляє понад ліміт лише в цьому мапінгу й лише якщо
-         *     кандидатів зараз не більше; інакше — звичайні межі й новий банер. */
+         *     кандидатів зараз не більше; інакше — звичайні межі й новий банер.
+         */
         SourceEventRemovalConfirmation: {
             /**
              * Format: int32
@@ -48087,8 +48839,10 @@ export interface components {
         };
         /** @description ✎ Аудит 31.10 (G3): тіло «Отримати з PI зараз» (`POST /sources/{id}/source-events/sync`); порожнє — звичайний синк. */
         SourceEventSyncBody: {
-            /** @description Підтвердження масового видалення — мапінги й кількість кандидатів із `eventRemovalBlocked.perMap` задачі, яку
-             *     людина бачила (D-464); `null` чи порожньо — без підтвердження. */
+            /**
+             * @description Підтвердження масового видалення — мапінги й кількість кандидатів із `eventRemovalBlocked.perMap` задачі, яку
+             *     людина бачила (D-464); `null` чи порожньо — без підтвердження.
+             */
             confirmRemovals?: null | components["schemas"]["SourceEventRemovalConfirmation"][];
         };
         /** @description Шаблон подій джерела з атрибутами — для конфігуратора. */
@@ -48167,15 +48921,19 @@ export interface components {
              * @description Для `crossMonth` — місяць, числа якого читає період; інакше `null`.
              */
             readsPeriodKey: null | number;
-            /** @description ✎ Чому період у переліку: `sourceMonth` — володіє зміненим місяцем джерела; `sourceYear` — зміну не звужено до
+            /**
+             * @description ✎ Чому період у переліку: `sourceMonth` — володіє зміненим місяцем джерела; `sourceYear` — зміну не звужено до
              *     місяців (string? SourceImpactDto.WholeYearReason); `readsYear` — шаблон читає джерело за рік; `crossMonth` —
              *     формули читають обчислені числа місяця ReadsPeriodKey; `annualAnchor` — закритий якір року (річні
-             *     значення); `readerPass` — методологія читає числа перерахованого місяця. */
+             *     значення); `readerPass` — методологія читає числа перерахованого місяця.
+             */
             reason: string;
             /** @description Аркуші залежного документа за період: які буде, а які не буде перераховано (затверджені пропускаються). */
             sheets: components["schemas"]["SourceImpactSheetDto"][];
-            /** @description Чому не буде перераховано: `approved` — затверджений період перерахунок пропускає (D-493/D-510); `dependentsOff` —
-             *     зв'язка не перераховує залежних; `notWritable` — у період писати не можна; інакше `null`. */
+            /**
+             * @description Чому не буде перераховано: `approved` — затверджений період перерахунок пропускає (D-493/D-510); `dependentsOff` —
+             *     зв'язка не перераховує залежних; `notWritable` — у період писати не можна; інакше `null`.
+             */
             skipReason: null | string;
             /** @description Код шаблону залежного документа. */
             templateCode: string;
@@ -48212,8 +48970,10 @@ export interface components {
             required: boolean;
             /** @description Місяці джерела `yyyyMM`, які зміна донесе до каскаду (увесь рік — усі місяці року). */
             sourceMonths: number[];
-            /** @description ✎ Чому зміну джерела не звужено до місяців (каскад будить увесь рік споживачів): `periodApproval` |
-             *     `editedMonthsUnknown` | `queueWithoutMonths` | `annualColumn` | `sourceSpreadsMonths`; `null` — звужено. */
+            /**
+             * @description ✎ Чому зміну джерела не звужено до місяців (каскад будить увесь рік споживачів): `periodApproval` |
+             *     `editedMonthsUnknown` | `queueWithoutMonths` | `annualColumn` | `sourceSpreadsMonths`; `null` — звужено.
+             */
             wholeYearReason: null | string;
         };
         /** @description Аркуш залежного періоду в оцінці впливу. */
@@ -48237,11 +48997,13 @@ export interface components {
              * @description Коли затверджено місяць споживача (UTC, найраніший аркуш); `null` — не затверджено.
              */
             approvedAt: null | string;
-            /** @description `SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й
+            /**
+             * @description `SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й
              *             затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача
              *             затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,
              *             коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу
-             *             немає), а рядки (`Rows`) пораховано на ньому; подання не блокує. */
+             *             немає), а рядки (`Rows`) пораховано на ньому; подання не блокує.
+             */
             kind: string;
             /**
              * Format: int32
@@ -48293,8 +49055,10 @@ export interface components {
         };
         /** @description Наслідок пробного читання одного значення мапінгу (ФВ-13.17). */
         SourcePathProbeResult: {
-            /** @description `false` — шлях є в каталозі джерела, але в пробному вікні
-             *             (int ProbeSourcePathHandler.ProbeWindowDays) для нього немає жодної точки. */
+            /**
+             * @description `false` — шлях є в каталозі джерела, але в пробному вікні
+             *             (int ProbeSourcePathHandler.ProbeWindowDays) для нього немає жодної точки.
+             */
             hasValue: boolean;
             /** @description Шлях, який пробували. */
             path: string;
@@ -48496,9 +49260,11 @@ export interface components {
         };
         /** @description Запит на перемикання master-джерела набору довідників. */
         SwitchSourceKindRequest: {
-            /** @description Причина. Обов'язкова: через рік питання «навіщо перемикали цей набір
+            /**
+             * @description Причина. Обов'язкова: через рік питання «навіщо перемикали цей набір
              *     разом» — єдине, на яке доведеться відповісти, і відповідь має бути в
-             *     журналі, а не в чиїйсь пам'яті. */
+             *     журналі, а не в чиїйсь пам'яті.
+             */
             reason: string;
             /** @description Коди довідників; порожній набір відхиляється. */
             registryCodes: string[];
@@ -48778,8 +49544,10 @@ export interface components {
         };
         /** @description Підсумок чату однієї таблиці. */
         TableDiscussionSummaryItemDto: {
-            /** @description TC02: ключ рядка — «КОД» для оригінала, «КОД#sheetCopyId» для копії (як `sheetStates` у `GET documents/{id}/tables`).
-             *     ✎ P-1129-ACCESS (порція 6): код, що є в кількох аркушах, — «КОД@АРКУШ» («КОД@АРКУШ#sheetCopyId»). */
+            /**
+             * @description TC02: ключ рядка — «КОД» для оригінала, «КОД#sheetCopyId» для копії (як `sheetStates` у `GET documents/{id}/tables`).
+             *     ✎ P-1129-ACCESS (порція 6): код, що є в кількох аркушах, — «КОД@АРКУШ» («КОД@АРКУШ#sheetCopyId»).
+             */
             key: string;
             /**
              * Format: date-time
@@ -48820,8 +49588,10 @@ export interface components {
             unread: number;
         };
         TableDto: {
-            /** @description ✎ D-461: формули окремих КОМІРОК таблиці (область `Cell`) — Id для
-             *     `PUT …/formulas/{formulaId}/manual-override` і стан «Дозволити ручне значення». Порожній — таких немає. */
+            /**
+             * @description ✎ D-461: формули окремих КОМІРОК таблиці (область `Cell`) — Id для
+             *     `PUT …/formulas/{formulaId}/manual-override` і стан «Дозволити ручне значення». Порожній — таких немає.
+             */
             cellFormulas?: components["schemas"]["TemplateCellFormulaDto"][];
             /** @description Код — ідентичність таблиці й адреса в `PUT …/sheets/{sheetCode}/tables/{code}`. */
             code: string;
@@ -48841,10 +49611,12 @@ export interface components {
              * @description Стеля кількості рядків, якщо таблиця приймає додані користувачем.
              */
             maxDynamicRows: null | number;
-            /** @description Назва таблиці всіма мовами каталогу (`ФВ-2.1`-подібний зріз, `W5.1`). До
+            /**
+             * @description Назва таблиці всіма мовами каталогу (`ФВ-2.1`-подібний зріз, `W5.1`). До
              *     цього поля тут не було: `GET …/structure` віддавав таблицю без назви,
              *     бо єдиним її творцем був офлайновий генератор тестових даних, якому підпис
-             *     у веб-формі не був потрібен. */
+             *     у веб-формі не був потрібен.
+             */
             nameL10n: components["schemas"]["LocalizedText"];
             /**
              * Format: int32
@@ -48862,8 +49634,10 @@ export interface components {
          * @enum {unknown}
          */
         TableLayoutKind: "MonthsInColumns" | "MonthsInRows" | "Static" | "PerPeriodInstance";
-        /** @description Зв'язок між таблицями версії, як його бачить редактор (`ФВ-2.12`,
-         *     `ФВ-2.13`). */
+        /**
+         * @description Зв'язок між таблицями версії, як його бачить редактор (`ФВ-2.12`,
+         *     `ФВ-2.13`).
+         */
         TableRelationDto: {
             /** @description Код — його ідентичність і адреса в API. */
             code: string;
@@ -48937,58 +49711,74 @@ export interface components {
          * @enum {unknown}
          */
         TableRowMode: "Fixed" | "Dynamic" | "Mixed";
-        /** @description Зріз таблиці для grid. Порожні комірки не передаються — клієнт бере
+        /**
+         * @description Зріз таблиці для grid. Порожні комірки не передаються — клієнт бере
          *     `DefaultValue` з опису колонки (ФВ-3.8).
-         *     Бюджет усієї операції: p95 1.5 с на 500×60 (tz/08 §8.2). */
+         *     Бюджет усієї операції: p95 1.5 с на 500×60 (tz/08 §8.2).
+         */
         TableSliceDto: {
-            /** @description ✎ C-1 (D-475): комірки зі станом помилки формули: ключ `"{rowKey}:{columnCode}"`; `null` — таких немає
-             *     (більшість зрізів, нуль байтів і нуль звернень). Лише видимі колонки. */
+            /**
+             * @description ✎ C-1 (D-475): комірки зі станом помилки формули: ключ `"{rowKey}:{columnCode}"`; `null` — таких немає
+             *     (більшість зрізів, нуль байтів і нуль звернень). Лише видимі колонки.
+             */
             calcErrors?: null | {
                 [key: string]: components["schemas"]["CellCalcErrorDto"];
             };
-            /** @description Комірки, дозволені лише після ЯВНОГО підтвердження оператора
+            /**
+             * @description Комірки, дозволені лише після ЯВНОГО підтвердження оператора
              *     (`ФВ-2.16`, `AllowWithConfirmation`, `#43`). Ключ — той
              *     самий формат, що й у IReadOnlyDictionary&lt;string, string&gt; TableSliceDto.CellPermissions
              *     (`"{rowKey}:{columnCode}"`); значення — пояснення для діалогу
-             *     підтвердження. Комірка, якої тут немає, підтвердження не потребує. */
+             *     підтвердження. Комірка, якої тут немає, підтвердження не потребує.
+             */
             cellConfirmations: {
                 [key: string]: string;
             };
-            /** @description Умовне форматування (ФВ-2.6/2.7): ключ — той самий
+            /**
+             * @description Умовне форматування (ФВ-2.6/2.7): ключ — той самий
              *     `"{rowKey}:{columnCode}"`; значення — колір/жирність першого
              *     спрацьованого правила колонки. Комірки, якої тут немає, правила не
-             *     зачіпають. Обчислено сервером тією самою функцією, що й Excel-експорт. */
+             *     зачіпають. Обчислено сервером тією самою функцією, що й Excel-експорт.
+             */
             cellFormats?: null | {
                 [key: string]: components["schemas"]["CellFormatDto"];
             };
-            /** @description Компактна мапа заборон: ключ — `"{rowKey}:{columnCode}"`, значення —
+            /**
+             * @description Компактна мапа заборон: ключ — `"{rowKey}:{columnCode}"`, значення —
              *     назва EditDenyReason. Комірка, якої тут
-             *     немає, дозволена. */
+             *     немає, дозволена.
+             */
             cellPermissions: {
                 [key: string]: string;
             };
-            /** @description Користувацьке оформлення комірок (заливка, колір тексту, жирність;
+            /**
+             * @description Користувацьке оформлення комірок (заливка, колір тексту, жирність;
              *     `PATCH …/tables/{id}/cell-styles`): ключ — той самий
              *     `"{rowKey}:{columnCode}"`; значення — CellFormatDto
              *     (`BackgroundHex`/`ForegroundHex` у формі `#rrggbb`, `null` — поле не задано).
              *     Лише комірки з оформленням і лише ВИДИМІ читачеві колонки (нерозкриття: схованої колонки
              *     тут немає, як і в IReadOnlyList&lt;ColumnDto&gt; TableSliceDto.Columns). Шар у сітці — над стилем колонки, під умовним
-             *     форматуванням (IReadOnlyDictionary&lt;string, CellFormatDto&gt;? TableSliceDto.CellFormats). `null`/порожній — оформлення немає. */
+             *     форматуванням (IReadOnlyDictionary&lt;string, CellFormatDto&gt;? TableSliceDto.CellFormats). `null`/порожній — оформлення немає.
+             */
             cellStyles?: null | {
                 [key: string]: components["schemas"]["CellFormatDto"];
             };
             /** @description Опис колонок таблиці. */
             columns: components["schemas"]["ColumnDto"][];
-            /** @description ✎ B79 (квіз 16.11, людина: «і користувач має побачити чому»): видимі стовпці з відмовою
+            /**
+             * @description ✎ B79 (квіз 16.11, людина: «і користувач має побачити чому»): видимі стовпці з відмовою
              *     `DependentMonthsLocked` → аркуші, чиї затверджені місяці від них залежать, з місяцями (ключі періодів).
-             *     Ключ — код колонки. `null` — таких стовпців у зрізі немає (більшість зрізів, нуль байтів). */
+             *     Ключ — код колонки. `null` — таких стовпців у зрізі немає (більшість зрізів, нуль байтів).
+             */
             dependentMonths?: null | {
                 [key: string]: components["schemas"]["DependentMonthsBlockDto"][];
             };
             formulaOverride?: null | components["schemas"]["FormulaOverrideSliceDto"];
-            /** @description Групи заголовків видимих колонок (плоский список). Лише групи, у піддереві яких є хоч одна видима
+            /**
+             * @description Групи заголовків видимих колонок (плоский список). Лише групи, у піддереві яких є хоч одна видима
              *     колонка зрізу (прихована/заборонена колонка випадає зі спану, група без видимих — не віддається).
-             *     Порожній — груп немає. */
+             *     Порожній — груп немає.
+             */
             headerGroups?: components["schemas"]["ColumnHeaderGroupDto"][];
             headerStyle?: null | components["schemas"]["CellStyleDto"];
             /**
@@ -48996,11 +49786,13 @@ export interface components {
              * @description Максимальна глибина дерева груп (3).
              */
             maxHeaderGroupDepth?: number;
-            /** @description Комірки, чия остання зміна — правка за політикою `Warn` поза вікном
+            /**
+             * @description Комірки, чия остання зміна — правка за політикою `Warn` поза вікном
              *     доступу (`ФВ-2.16`, `D-239`); формат — той самий
              *     `"{rowKey}:{columnCode}"`, що й `PatchCellsResponse.OutOfWindow`.
              *     Порожній — таких немає. Читається з `aud.CellChange.IsOutOfWindow`
-             *     одним запитом на зріз, тож значок на сітці переживає перезавантаження. */
+             *     одним запитом на зріз, тож значок на сітці переживає перезавантаження.
+             */
             outOfWindowCells?: null | string[];
             /**
              * Format: int32
@@ -49016,9 +49808,11 @@ export interface components {
              */
             tableInstanceId: number;
         };
-        /** @description Заповненість однієї таблиці документа й кількість зауважень до неї
+        /**
+         * @description Заповненість однієї таблиці документа й кількість зауважень до неї
          *     (`BE-10`) — те, з чого дерево аркушів складає «68 of 91 tables filled»
-         *     і крапку помилки біля таблиці. */
+         *     і крапку помилки біля таблиці.
+         */
         TableStatusDto: {
             /**
              * Format: int32
@@ -49079,8 +49873,10 @@ export interface components {
              * @description Ідентифікатор.
              */
             id: number;
-            /** @description `false` — шаблон архівований: для нових документів не пропонується,
-             *             наявні працюють далі. */
+            /**
+             * @description `false` — шаблон архівований: для нових документів не пропонується,
+             *             наявні працюють далі.
+             */
             isActive: boolean;
             /**
              * Format: int32
@@ -49145,14 +49941,16 @@ export interface components {
             /** @description Формат показу; презентаційне поле. */
             displayFormat: null | string;
             formulaDialect: null | components["schemas"]["ExpressionDialect"];
-            /** @description Текст наявної формули колонки, якщо вона є; `null` — формули ще
+            /**
+             * @description Текст наявної формули колонки, якщо вона є; `null` — формули ще
              *     немає. Додано без нового запиту до бази: `GetTemplateStructureHandler`
              *     читає кешований `TemplateVersionSnapshot`, який уже вантажить
              *     формули (`MetadataCache.LoadAsync`, «ШОСТИЙ запит — ФОРМУЛИ
              *     ШАБЛОНУ») для рушія перерахунку — тут лише додано проєкцію в DTO. До
              *     цього поля кнопка "Formula" в редакторі (`TemplateVersionPage.tsx`)
              *     завжди відкривала порожній редактор, навіть коли формула вже збережена:
-             *     вираз ніде не приходив клієнту без окремого запиту, якого не існувало. */
+             *     вираз ніде не приходив клієнту без окремого запиту, якого не існувало.
+             */
             formulaExpression: null | string;
             /**
              * Format: int32
@@ -49173,9 +49971,11 @@ export interface components {
             id: number;
             /** @description Колонка прихована; презентаційне поле. */
             isHidden: boolean;
-            /** @description ✎ D-474: колонка прив'язана до календарного місяця (структурне поле, лише для читання тут);
+            /**
+             * @description ✎ D-474: колонка прив'язана до календарного місяця (структурне поле, лише для читання тут);
              *                 обробник завжди заповнює `true`/`false`, `null` лише за замовчуванням конструктора (поле необов'язкове в контракті —
-             *                 наявні клієнтські об'єкти колонки лишаються сумісними). */
+             *                 наявні клієнтські об'єкти колонки лишаються сумісними).
+             */
             isMonthColumn?: null | boolean;
             /** @description Колонка недоступна для введення. */
             isReadOnly: boolean;
@@ -49225,9 +50025,11 @@ export interface components {
              */
             versions: number;
         };
-        /** @description Diff двох версій шаблону. Зіставлення — **за ідентичністю** (`Code`,
+        /**
+         * @description Diff двох версій шаблону. Зіставлення — **за ідентичністю** (`Code`,
          *     `RowKey`), не за позицією: інакше будь-яке перевпорядкування дало б
-         *     «змінено все». */
+         *     «змінено все».
+         */
         TemplateDiffDto: {
             /**
              * Format: int32
@@ -49311,8 +50113,10 @@ export interface components {
              * @description Скільки розбіжностей усього.
              */
             existingDifferencesTotal: number;
-            /** @description Лише в довідників: власник реєстру — `permitType КОД` чи `permitGroup КОД`. Такий реєстр створює й доповнює
-             *     ручний шлях власника; згода, права й блокери — на власникові, статус тут лише довідковий. */
+            /**
+             * @description Лише в довідників: власник реєстру — `permitType КОД` чи `permitGroup КОД`. Такий реєстр створює й доповнює
+             *     ручний шлях власника; згода, права й блокери — на власникові, статус тут лише довідковий.
+             */
             ownedBy?: null | string;
             /** @description Причина несумісності: `код: пояснення` (кілька — через `;`). */
             reason: null | string;
@@ -49386,8 +50190,10 @@ export interface components {
             planHash: string;
             /** @description Зауваження перевірок публікації по створеній чернетці (не заважають створенню). */
             publishBlockers?: components["schemas"]["TemplateImportIssueDto"][];
-            /** @description `true` — IReadOnlyList&lt;TemplateImportIssueDto&gt; TemplateImportReportDto.PublishBlockers лише ЧАСТИНА перевірок публікації (вирази формул); остаточний вердикт дає
-             *             публікація. */
+            /**
+             * @description `true` — IReadOnlyList&lt;TemplateImportIssueDto&gt; TemplateImportReportDto.PublishBlockers лише ЧАСТИНА перевірок публікації (вирази формул); остаточний вердикт дає
+             *             публікація.
+             */
             publishBlockersPartial?: boolean;
             /** @description Довідники-залежності. */
             registries: components["schemas"]["TemplateImportDependencyDto"][];
@@ -49904,12 +50710,16 @@ export interface components {
         };
         /** @description Рядок у СТРУКТУРІ шаблону — опис, а не дані. */
         TemplateRowDto: {
-            /** @description ✎ D-461: формула рядка дозволяє ручне значення. ⚠ Цілі формули рядка в колонках вводу редагуються й без
-             *     прапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає. */
+            /**
+             * @description ✎ D-461: формула рядка дозволяє ручне значення. ⚠ Цілі формули рядка в колонках вводу редагуються й без
+             *     прапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.
+             */
             allowManualOverride?: boolean;
             formulaDialect: null | components["schemas"]["ExpressionDialect"];
-            /** @description Текст наявної формули рядка, якщо вона є; `null` — формули ще
-             *     немає. Той самий фікс, що й string? TemplateColumnDto.FormulaExpression. */
+            /**
+             * @description Текст наявної формули рядка, якщо вона є; `null` — формули ще
+             *     немає. Той самий фікс, що й string? TemplateColumnDto.FormulaExpression.
+             */
             formulaExpression: null | string;
             /**
              * Format: int32
@@ -49937,23 +50747,31 @@ export interface components {
             /** @description Вид рядка: `Item`, `Group`, `Balance`, `Note`. */
             rowKind: string;
         };
-        /** @description Структура версії — те, що віддається клієнту й кешується за ключем
-         *     `v{id}:r{rev}` (`ФВ-2.5`). */
+        /**
+         * @description Структура версії — те, що віддається клієнту й кешується за ключем
+         *     `v{id}:r{rev}` (`ФВ-2.5`).
+         */
         TemplateStructureDto: {
-            /** @description Правила складу за групами аркушів (`ФВ-3.2`), директива
+            /**
+             * @description Правила складу за групами аркушів (`ФВ-3.2`), директива
              *     "live-попередження про порушення SheetGroupRule". Клієнт
              *     (`CreateDocumentModal.tsx`) рахує порушення локально при кожній
              *     зміні вибору аркушів, щоб попередити ДО спроби зберегти — сервер
              *     лишається останньою лінією правди через
-             *     `IDocumentStore.ValidateCompositionAsync`. */
+             *     `IDocumentStore.ValidateCompositionAsync`.
+             */
             groupRules: components["schemas"]["SheetGroupRuleDto"][];
-            /** @description Чи дозволяє стан версії структурну правку (`ФВ-7.1`). Рахує СЕРВЕР —
+            /**
+             * @description Чи дозволяє стан версії структурну правку (`ФВ-7.1`). Рахує СЕРВЕР —
              *     той самий прапорець, що й bool TableRelationsDto.IsEditable:
              *     клієнт, який виводив би його зі статусу самостійно, тримав би другу копію
-             *     правила «опублікована незмінна». */
+             *     правила «опублікована незмінна».
+             */
             isEditable: boolean;
-            /** @description D-474: розкладка версії. У чернетці (bool TemplateStructureDto.IsEditable) змінюється `PUT …/layout`; в опублікованій —
-             *     лише показ (значок у редакторі). */
+            /**
+             * @description D-474: розкладка версії. У чернетці (bool TemplateStructureDto.IsEditable) змінюється `PUT …/layout`; в опублікованій —
+             *     лише показ (значок у редакторі).
+             */
             layout?: components["schemas"]["TemplateLayout"];
             /**
              * Format: int32
@@ -50118,8 +50936,10 @@ export interface components {
             /** @description Розбіжності; порожньо, якщо тест зелений. */
             mismatches: components["schemas"]["TestCaseMismatch"][];
         };
-        /** @description Тіло перевірки з'єднання з НЕЗБЕРЕЖЕНИХ значень форми (`POST /api/v1/data-sources/test-connection`,
-         *     P-1126-SRCCRED §13.1). Нічого не зберігає. */
+        /**
+         * @description Тіло перевірки з'єднання з НЕЗБЕРЕЖЕНИХ значень форми (`POST /api/v1/data-sources/test-connection`,
+         *     P-1126-SRCCRED §13.1). Нічого не зберігає.
+         */
         TestDataSourceConnectionRequest: {
             /** @description Як входити: `Windows` або `UserPassword`. */
             authMode?: components["schemas"]["SourceAuthMode"];
@@ -50391,8 +51211,10 @@ export interface components {
              * @default 0
              */
             offsetToBase: string;
-            /** @description Позначення мовами каталогу (UI-21: колонка «Unit» переліку без N+1 по `GET /units/{id}`);
-             *     `null` — тест-дублер не задав. */
+            /**
+             * @description Позначення мовами каталогу (UI-21: колонка «Unit» переліку без N+1 по `GET /units/{id}`);
+             *     `null` — тест-дублер не задав.
+             */
             symbolL10n?: null | {
                 [key: string]: string;
             };
@@ -50648,8 +51470,10 @@ export interface components {
             filterValue: null | string;
             /** @description Чи діє синхронізація за мапінгом (пауза — `false`). */
             isActive: boolean;
-            /** @description Версія, яку бачив клієнт (`rowVersion` мапінгу); інша — `409`; `null` — без
-             *     перевірки (необов'язкове поле: наявні споживачі контракту не ламаються). */
+            /**
+             * @description Версія, яку бачив клієнт (`rowVersion` мапінгу); інша — `409`; `null` — без
+             *     перевірки (необов'язкове поле: наявні споживачі контракту не ламаються).
+             */
             rowVersion?: null | string;
             /** @description Звідки береться об'єм. */
             volumeMode: components["schemas"]["SourceEventVolumeMode"];
@@ -50712,15 +51536,19 @@ export interface components {
             kind: string;
             /** @description Те, чим об'єкт упізнає людина: код. */
             label: string;
-            /** @description Читабельна назва об'єкта (ФВ-8.14, B5.4); `null` — назви немає (клієнт
+            /**
+             * @description Читабельна назва об'єкта (ФВ-8.14, B5.4); `null` — назви немає (клієнт
              *                 показує Label). Нове поле, а не зміна Label:
-             *                 підпис-код лишається для споживачів, що його читають. */
+             *                 підпис-код лишається для споживачів, що його читають.
+             */
             name?: null | string;
             /** @description Маршрут клієнта до об'єкта; `null` — окремого екрана немає. */
             route: null | string;
         };
-        /** @description «Де використовується» — єдина форма відповіді `GET /…/{id}/usage`
-         *     (директива №15, BE-15). */
+        /**
+         * @description «Де використовується» — єдина форма відповіді `GET /…/{id}/usage`
+         *     (директива №15, BE-15).
+         */
         UsageResponse: {
             /** @description Перші int UsageResponse.PageSize посилань. */
             items: components["schemas"]["UsageItemDto"][];
@@ -50841,10 +51669,12 @@ export interface components {
             columnCode: null | string;
             /** @description ✎ D-584: заголовок колонки мовою читача (зі знімка версії шаблону); `null` — без колонки чи невідомо. */
             columnHeader?: null | string;
-            /** @description Код для показу людині (A3): для знахідки Check — код зв'язку без службових `REL-` і суфікса
+            /**
+             * @description Код для показу людині (A3): для знахідки Check — код зв'язку без службових `REL-` і суфікса
              *     `_vN` (номер версії), який дописує клон шаблону; для решти правил — той самий `RuleCode`.
              *     ⛔ `RuleCode` НЕ змінюється: за ним `GetValidationResultHandler` зіставляє збережені знахідки
-             *     із зв'язками, а клієнт — адресу знахідки. */
+             *     із зв'язками, а клієнт — адресу знахідки.
+             */
             displayCode?: null | string;
             /** @description Текст, уже локалізований. */
             message: string;
@@ -50874,8 +51704,10 @@ export interface components {
             columnCode: null | string;
             /** @description Локалізований текст. */
             message: string;
-            /** @description ✎ 25.11: для `ECR-CALC-0437` — коди методологій, яким потрібна колонка (одне повідомлення на рядок і
-             *     колонку); клієнт зводить їх по колонці. `null` — для решти правил. */
+            /**
+             * @description ✎ 25.11: для `ECR-CALC-0437` — коди методологій, яким потрібна колонка (одне повідомлення на рядок і
+             *     колонку); клієнт зводить їх по колонці. `null` — для решти правил.
+             */
             methodologies?: null | string[];
             /** @description Рядок, якого стосується; `null` — рівень таблиці. */
             rowKey: null | string;
@@ -50898,9 +51730,11 @@ export interface components {
              * @description Період, за який виконано перевірку.
              */
             periodKey: number;
-            /** @description Чи документ за цей період узагалі перевіряли. `false` — перевірку ще не
+            /**
+             * @description Чи документ за цей період узагалі перевіряли. `false` — перевірку ще не
              *     запускали, і порожній `Messages` тоді НЕ означає «зауважень немає»
-             *     (`X-32`, `A7-28`). */
+             *     (`X-32`, `A7-28`).
+             */
             validated: boolean;
             /**
              * Format: date-time
@@ -50970,10 +51804,12 @@ export interface components {
             changeClass: components["schemas"]["ChangeClass"];
             /** @description Змінене поле для `Modified`/`Presentation`. */
             field?: null | string;
-            /** @description `Added` — нове в цільовій версії; `Removed` — зникає без даних;
+            /**
+             * @description `Added` — нове в цільовій версії; `Removed` — зникає без даних;
              *             `Lost` — зникає разом із введеними значеннями; `Modified` —
              *             змінюється тлумачення (тип, одиниця, довідник, обов'язковість);
-             *             `Presentation` — лише вигляд. */
+             *             `Presentation` — лише вигляд.
+             */
             kind: string;
             /** @description Стане. */
             newValue?: null | string;
@@ -51034,9 +51870,11 @@ export interface components {
             /** @description ✎ P-1123-4: заявлені перепідписання одиниць колонок цієї таблиці (без перерахунку); `null` — немає. */
             unitRelabels?: null | components["schemas"]["VersionMigrationUnitRelabel"][];
         };
-        /** @description ✎ P-1123-4: заявлене ПЕРЕПІДПИСАННЯ одиниці колонки без перерахунку значень («було безрозмірне → стало підтверджена
+        /**
+         * @description ✎ P-1123-4: заявлене ПЕРЕПІДПИСАННЯ одиниці колонки без перерахунку значень («було безрозмірне → стало підтверджена
          *     одиниця»): числа вже в цій одиниці, змінюється лише підпис. Без заяви зміна одиниці колонки зі значеннями лишається
-         *     `guardedWithData`. */
+         *     `guardedWithData`.
+         */
         VersionMigrationUnitRelabel: {
             /** @description Код колонки у вихідній версії (у таблиці запису мапи). */
             columnCode: string;

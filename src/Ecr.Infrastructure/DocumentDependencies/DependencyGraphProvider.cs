@@ -9,6 +9,8 @@ using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Ecr.Infrastructure.DocumentDependencies;
 
@@ -36,13 +38,15 @@ namespace Ecr.Infrastructure.DocumentDependencies;
 /// (зміна шкали версій проєкту ревізію не зачіпає).
 /// </para>
 /// </remarks>
-public sealed class DependencyGraphProvider(
+public sealed partial class DependencyGraphProvider(
     EcrDbContext db,
     IMemoryCache memory,
     IFormulaEngine formulaEngine,
     IMethodologyRegistryEdges methodologies,
     CacheLifetimes? lifetimes = null,
-    FormulaMentionCache? mentions = null) : IDependencyGraphProvider
+    FormulaMentionCache? mentions = null,
+    IServiceScopeFactory? scopes = null,
+    ILogger<DependencyGraphProvider>? log = null) : IDependencyGraphProvider
 {
     /// <summary>Стеля життя збудованого графа.</summary>
     public static readonly TimeSpan GraphLifetime = TimeSpan.FromMinutes(30);
@@ -50,7 +54,7 @@ public sealed class DependencyGraphProvider(
     private const string RevisionKey = "dependency-graph:rev";
 
     /// <summary>Скільки розборів формул тримати в пам'яті процесу; понад — кеш скидається цілком.</summary>
-    private const int MaxParsedScopes = 50_000;
+    internal const int MaxParsedScopes = 50_000;
 
     private readonly FormulaMentionCache _mentions = mentions ?? new FormulaMentionCache();
 
@@ -58,8 +62,8 @@ public sealed class DependencyGraphProvider(
     /// b25: обсяги читань за ТЕКСТОМ формули (той самий текст — той самий розбір; рушій без стану): нова ревізія графа не
     /// розбирає знову тисячі формул незмінних версій. <c>null</c> у значенні — не розібралось.
     /// </summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(ExpressionDialect Dialect, string Expression), IReadOnlyDictionary<string, PeriodScope>?>
-        ParsedScopes = new();
+    internal static readonly Ecr.Application.Common.BoundedCache<(ExpressionDialect Dialect, string Expression), IReadOnlyDictionary<string, PeriodScope>?>
+        ParsedScopes = new(MaxParsedScopes);
 
     private static readonly SingleFlight<DependencyGraphSnapshot> Flight = new();
 
@@ -68,6 +72,14 @@ public sealed class DependencyGraphProvider(
 
     /// <inheritdoc />
     public Task<DependencyGraphSnapshot> GetFreshAsync(CancellationToken ct) => GetCoreAsync(fresh: true, ct);
+
+    /// <summary>
+    /// ✎ b31 (graph-warm-refresh): скільки живе «останній добрий» граф тієї самої ревізії після спливу
+    /// <see cref="GraphLifetime"/>: його віддає <see cref="GetAsync"/>, поки у фоні будується заміна.
+    /// </summary>
+    public static readonly TimeSpan StaleLifetime = TimeSpan.FromHours(4);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> Refreshing = new(StringComparer.Ordinal);
 
     private async Task<DependencyGraphSnapshot> GetCoreAsync(bool fresh, CancellationToken ct)
     {
@@ -78,19 +90,76 @@ public sealed class DependencyGraphProvider(
             return cached;
         }
 
-        return await Flight.RunAsync(
-                key,
-                async token =>
-                {
-                    var (inputs, until) = await ReadAsync(revision, structure, token).ConfigureAwait(false);
-                    var graph = DependencyGraphAssembler.Assemble(inputs);
-                    memory.Set(key, graph, new MemoryCacheEntryOptions { AbsoluteExpiration = until });
-                    return graph;
-                },
-                ct)
-            .ConfigureAwait(false);
+        // ✎ b31: stale-while-revalidate. Стеля життя минула, а ревізія та сама (структура не змінилась) — граф ще чинний:
+        // віддаємо його одразу, а перебудову веде фонова задача (одна на ревізію). Нова ревізія (публікація, ревізія
+        // методології, документи) ключа не знайде — збірка синхронна, як і доти. `GetFreshAsync` (цикли в транзакції) —
+        // завжди без «старого» графа.
+        if (!fresh && scopes is not null && memory.TryGetValue(StaleKey(key), out DependencyGraphSnapshot? stale) && stale is not null)
+        {
+            StartRefresh(key, revision, structure);
+            return stale;
+        }
+
+        return await BuildAsync(key, revision, structure, ct).ConfigureAwait(false);
     }
 
+    private static string StaleKey(string key) => key + "|last";
+
+    private Task<DependencyGraphSnapshot> BuildAsync(string key, string revision, string structure, CancellationToken ct)
+        => Flight.RunAsync(
+            key,
+            async token =>
+            {
+                var (inputs, until) = await ReadAsync(revision, structure, token).ConfigureAwait(false);
+                var graph = DependencyGraphAssembler.Assemble(inputs);
+                memory.Set(key, graph, new MemoryCacheEntryOptions { AbsoluteExpiration = until });
+                memory.Set(StaleKey(key), graph, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = StaleLifetime });
+                return graph;
+            },
+            ct);
+
+    /// <summary>Фонова перебудова: власний scope (власний <c>DbContext</c>), одна на ключ; збій — у журнал, наступний виклик пробує знову.</summary>
+    private void StartRefresh(string key, string revision, string structure)
+    {
+        if (!Refreshing.TryAdd(key, 0))
+        {
+            return;
+        }
+
+        if (memory.TryGetValue(key, out DependencyGraphSnapshot? done) && done is not null)
+        {
+            Refreshing.TryRemove(key, out _);
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var scope = scopes!.CreateAsyncScope();
+                await using (scope.ConfigureAwait(false))
+                {
+                    var provider = scope.ServiceProvider.GetRequiredService<IDependencyGraphProvider>() as DependencyGraphProvider
+                                   ?? throw new InvalidOperationException("IDependencyGraphProvider не є DependencyGraphProvider.");
+                    _ = await provider.BuildAsync(key, revision, structure, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                if (log is not null)
+                {
+                    LogRefreshFailed(log, ex.GetType().Name);
+                }
+            }
+            finally
+            {
+                Refreshing.TryRemove(key, out _);
+            }
+        });
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Фонова перебудова графа залежностей не вдалась ({ExceptionType}); віддається попередній граф, наступний виклик пробує знову.")]
+    private static partial void LogRefreshFailed(ILogger logger, string exceptionType);
     /// <summary>Ревізія графа: повна (ключ графа) і структурна — без документів і періодів (<see cref="ReadAsync"/>).</summary>
     private sealed record GraphRevision(string Full, string Structure);
 
@@ -106,6 +175,13 @@ public sealed class DependencyGraphProvider(
             .Where(v => v.Status != TemplateVersionStatus.Draft)
             .GroupBy(_ => 1)
             .Select(g => new { Count = g.Count(), Published = g.Max(v => v.PublishedAt), Deprecated = g.Max(v => v.DeprecatedAt) })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        // b30: версія-чернетка за незакритим періодом входить у граф (ReadAsync), але не в `versions` вище; її правка
+        // (TouchDraft → UpdatedAt) мусить міняти ключ, інакше граф лишається зі старими формулами чернетки.
+        var drafts = await db.TemplateVersions.AsNoTracking()
+            .Where(v => v.Status == TemplateVersionStatus.Draft)
+            .GroupBy(_ => 1)
+            .Select(g => new { Count = g.Count(), Updated = g.Max(v => v.UpdatedAt) })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var documents = await db.Documents.AsNoTracking()
             .GroupBy(_ => 1).Select(g => new { Count = g.Count(), Max = g.Max(d => d.Id) })
@@ -124,6 +200,7 @@ public sealed class DependencyGraphProvider(
         var structure = string.Create(
             CultureInfo.InvariantCulture,
             $"tv{versions?.Count}:{versions?.Published?.Ticks}:{versions?.Deprecated?.Ticks}"
+            + $"|dv{drafts?.Count}:{drafts?.Updated?.Ticks}"
             + $"|r{registries?.Count}:{registries?.Definition}:{registries?.Updated?.Ticks}"
             + $"|rr{rules?.Count}:{rules?.Max}|{methodology}");
         var revision = new GraphRevision(
@@ -714,7 +791,7 @@ public sealed class DependencyGraphProvider(
         return scopes;
     }
 
-    private IReadOnlyDictionary<string, PeriodScope>? ParsedOf(string expression, ExpressionDialect dialect)
+    internal IReadOnlyDictionary<string, PeriodScope>? ParsedOf(string expression, ExpressionDialect dialect)
     {
         if (ParsedScopes.TryGetValue((dialect, expression), out var known))
         {
@@ -723,12 +800,7 @@ public sealed class DependencyGraphProvider(
 
         var parsed = formulaEngine.Parse(expression, dialect);
         var scopes = parsed.Expression is null ? null : RegistryReadScopes.Collect(parsed.Expression.Root, dialect);
-        if (ParsedScopes.Count >= MaxParsedScopes)
-        {
-            ParsedScopes.Clear();
-        }
-
-        ParsedScopes[(dialect, expression)] = scopes;
+        ParsedScopes.Set((dialect, expression), scopes);
         return scopes;
     }
 
@@ -749,3 +821,4 @@ public sealed class DependencyGraphProvider(
         return PeriodScope.All;
     }
 }
+

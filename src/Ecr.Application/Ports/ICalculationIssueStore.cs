@@ -99,6 +99,23 @@ public interface ICalculationIssueStore
     /// <returns>Усі таблиці (видимість застосовує обробник), за таблицею й номером рядка.</returns>
     public Task<IReadOnlyList<CalculationIssueRow>> ListAsync(
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct);
+
+    /// <summary>
+    /// ⚡ b31 issues-sql: проблеми кількох періодів ОДНИМ запитом (відповідь «за рік»: раніше — запит на місяць). Для кожного
+    /// переданого періоду — той самий перелік і порядок, що й <see cref="ListAsync"/>; період без проблем — порожній перелік.
+    /// </summary>
+    /// <remarks>Реалізація за замовчуванням — по запиту на період (тестові двійники).</remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<CalculationIssueRow>>> ListForPeriodsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, long? sheetCopyId, CancellationToken ct)
+    {
+        var result = new Dictionary<int, IReadOnlyList<CalculationIssueRow>>();
+        foreach (var periodKey in periodKeys.Distinct())
+        {
+            result[periodKey] = await ListAsync(documentId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
 }
 
 /// <summary>Проблема для запису: рядок екземпляра таблиці без правила.</summary>

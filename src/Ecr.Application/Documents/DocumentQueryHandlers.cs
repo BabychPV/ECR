@@ -283,6 +283,7 @@ public sealed class ListDocumentsHandler(
         // ⛔ Аркуші, схована від читача (Deny / звуження ролі аркушами), не називаються ні кодом,
         // ні назвою, ні станом, ні лічильниками: фільтр — у `DocumentSheetVisibility`.
         visible = await DocumentSheetVisibility.ApplyAsync(access, profile, visible, periodKey, scopes, ct).ConfigureAwait(false);
+        visible = [.. visible.Select(d => RoleMonthsOnly(profile, d))];
 
         // ⛔ `all.TotalCount` НЕ проводиться далі як є — саме це й було дірою:
         // обробник не може перевірити, що число зі сховища враховує гранти, а
@@ -792,6 +793,33 @@ public sealed class ListDocumentsHandler(
         => profile.RoleScopeSheets(listed, periodKey is { } key ? new Ecr.Domain.ValueObjects.PeriodKey(key) : null) is { } scope
             ? new DocumentRoleScope(scope.ProjectIds, scope.Sheets, [.. OwnedProjects(profile, Permission).Order()], profile.UserId)
             : null;
+
+    /// <summary>
+    /// ✎ b30 (role-scope-lows AC-2): смуга року (<see cref="DocumentSummary.PeriodStates"/>) і винятки «місяць відкрито»
+    /// (<see cref="DocumentSummary.ReopenedPeriods"/>) ЧУЖОГО документа, який відкриває лише звужена роль, — лише за місяці
+    /// області ролі; решта місяців року читачеві не відкрита. Власний документ, повні ролі й рядки без року — без змін.
+    /// </summary>
+    /// <param name="profile">Профіль читача.</param>
+    /// <param name="document">Рядок переліку (уже звужений межами читання).</param>
+    internal static DocumentSummary RoleMonthsOnly(AccessProfile profile, DocumentSummary document)
+    {
+        if ((document.PeriodStates is null && document.ReopenedPeriods is null)
+            || document.OwnerUserId == profile.UserId
+            || profile.SeesDocumentsOf(document.ProjectId)
+            || !profile.HasDocumentRoleScopeIn(document.ProjectId))
+        {
+            return document;
+        }
+
+        bool InScope(int periodKey)
+            => profile.RoleScopeSheets([document.ProjectId], new Ecr.Domain.ValueObjects.PeriodKey(periodKey)) is { Sheets.Count: > 0 };
+
+        return document with
+        {
+            PeriodStates = document.PeriodStates is null ? null : [.. document.PeriodStates.Where(s => InScope(s.PeriodKey))],
+            ReopenedPeriods = document.ReopenedPeriods is null ? null : [.. document.ReopenedPeriods.Where(r => InScope(r.PeriodKey))],
+        };
+    }
 
     /// <summary>
     /// Проєкти, документи яких профіль БАЧИТЬ (<see cref="AccessProfile.SeesDocumentsOf"/>), без
