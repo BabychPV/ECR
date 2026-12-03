@@ -38,7 +38,9 @@ public sealed class GetDocumentCalcStatusHandler(
     ITemplateLayoutRegistry? layouts = null,
     IProjectVersionTimeline? timeline = null,
     // ✎ D-577 (огляд M7): короткий кеш застарілості, актуального прогону й провалу на документ і період; без нього — щоразу.
-    IMemoryCache? cache = null)
+    IMemoryCache? cache = null,
+    // ✎ B2 L0 (A-1): шаблон документа для шкали пари (проєкт, шаблон); без нього (тести) — основний шаблон проєкту.
+    IDocumentStore? documents = null)
 {
     /// <summary>
     /// ✎ Огляд M7: скільки живе кеш частини «застарілість + провал». Ключ несе склад живих задач документа (JobId і стан) і
@@ -73,7 +75,7 @@ public sealed class GetDocumentCalcStatusHandler(
                      && DocumentSheetVisibility.IsProjectNarrowed(
                          (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key));
 
-        var year = await YearOfAsync(projectId, key, ct).ConfigureAwait(false);
+        var year = await YearOfAsync(documentId, projectId, key, ct).ConfigureAwait(false);
 
         var me = currentUser.UserId;
         var jobs = (await store.ActiveAsync(documentId, ct).ConfigureAwait(false))
@@ -159,11 +161,20 @@ public sealed class GetDocumentCalcStatusHandler(
     /// Рік, якщо версія ПЕРІОДУ має річну розкладку — те саме правило, що в «Перерахувати» (<see cref="RecalculateDocumentHandler"/>):
     /// натискання на такому документі рахує місяці року, тож і стан — за місяцями року.
     /// </summary>
-    private async Task<int?> YearOfAsync(int projectId, PeriodKey key, CancellationToken ct)
-        => layouts is { HasAny: true } && timeline is not null
-           && layouts.IsYearVersion(await timeline.VersionOfAsync(projectId, key.Value, ct).ConfigureAwait(false))
+    private async Task<int?> YearOfAsync(long documentId, int projectId, PeriodKey key, CancellationToken ct)
+    {
+        if (layouts is not { HasAny: true } || timeline is null)
+        {
+            return null;
+        }
+
+        var templateId = documents is null
+            ? null
+            : await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false);
+        return layouts.IsYearVersion(await timeline.VersionOfAsync(projectId, templateId, key.Value, ct).ConfigureAwait(false))
             ? key.Year
             : null;
+    }
 
     private static DateTime? Utc(DateTime? value)
         => value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;

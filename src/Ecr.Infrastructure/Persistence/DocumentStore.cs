@@ -1574,6 +1574,15 @@ public sealed class DocumentStore(
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<int?> FindTemplateIdAsync(long documentId, CancellationToken ct)
+        => await db.Documents
+            .AsNoTracking()
+            .Where(d => d.Id == documentId)
+            .Select(d => d.TemplateId)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task<int?> FindProjectTemplateVersionIdAsync(int projectId, CancellationToken ct)
         => await db.Projects
             .AsNoTracking()

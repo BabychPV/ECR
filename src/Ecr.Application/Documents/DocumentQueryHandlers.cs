@@ -966,7 +966,7 @@ public sealed class GetDocumentHandler(
             // перейшов на нову версію, у старих періодах лишається на старій розкладці.
             var yearLayout = layouts is { HasAny: true } && timeline is not null
                 ? layouts.IsYearVersion(
-                    await timeline.VersionOfAsync(document.ProjectId, stalePeriod, ct).ConfigureAwait(false))
+                    await timeline.VersionOfAsync(document.ProjectId, document.TemplateId, stalePeriod, ct).ConfigureAwait(false))
                 : string.Equals(result.TemplateLayout, nameof(TemplateLayout.YearWithMonthColumns), StringComparison.Ordinal);
             var year = yearLayout && string.Equals(result.PeriodKind, nameof(PeriodKind.Monthly), StringComparison.Ordinal)
                 ? stalePeriod / 100

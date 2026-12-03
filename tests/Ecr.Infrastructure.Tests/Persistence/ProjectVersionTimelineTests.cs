@@ -97,17 +97,195 @@ public sealed class ProjectVersionTimelineTests(SqlServerFixture sql)
         await using var db = sql.CreateContext();
         var timeline = new ProjectVersionTimelineService(cache, db);
 
-        Assert.Equal(v2, await timeline.VersionOfAsync(projectId, 202605, CancellationToken.None));   // кешовано: шкали немає
+        Assert.Equal(v2, await timeline.VersionOfAsync(projectId, null, 202605, CancellationToken.None));   // кешовано: шкали немає
 
         var templateId = await TemplateOfAsync(v1);
         db.ProjectTemplateVersions.AddRange(
             new ProjectTemplateVersion(projectId, templateId, 202601, v1), new ProjectTemplateVersion(projectId, templateId, 202604, v2));
         await db.SaveChangesAsync();
 
-        Assert.Equal(v2, await timeline.VersionOfAsync(projectId, 202602, CancellationToken.None));          // кеш ще старий
-        Assert.Equal(v1, await timeline.VersionOfFreshAsync(projectId, 202602, CancellationToken.None));     // писар бачить одразу
+        Assert.Equal(v2, await timeline.VersionOfAsync(projectId, null, 202602, CancellationToken.None));          // кеш ще старий
+        Assert.Equal(v1, await timeline.VersionOfFreshAsync(projectId, null, 202602, CancellationToken.None));     // писар бачить одразу
         timeline.Invalidate(projectId);
-        Assert.Equal(v1, await timeline.VersionOfAsync(projectId, 202602, CancellationToken.None));
+        Assert.Equal(v1, await timeline.VersionOfAsync(projectId, null, 202602, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// ✎ B2 L0 (A-1, знахідка 1): шкала — ПАРИ (проєкт, шаблон). Проєкт із двома шаблонами: сервіс із шаблоном дає те саме, що
+    /// <c>doc.fn_TemplateVersionOf</c>, без шаблону — те саме, що <c>doc.fn_VersionOf</c> (основний шаблон), на всіх межах і
+    /// в запасних гілках (чинна версія пари, <c>Project.TemplateVersionId</c>, шаблону в проєкті немає).
+    /// </summary>
+    /// <remarks>
+    /// Мутаційний доказ: у <c>ProjectVersionTimelineService.LoadAsync</c> прибрати <c>t.TemplateId == template</c> — червоніє
+    /// основний шаблон (рядки шаблону B «перебивають» A з 202603).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public async Task Сервіс_з_шаблоном_і_fn_TemplateVersionOf_дають_ту_саму_версію_для_кожного_шаблону_проєкту()
+    {
+        var (a1, a2, a3) = await ThreeVersionsAsync();
+        var (b1, b2, b3) = await ThreeVersionsAsync();
+        var (c1, _, _) = await ThreeVersionsAsync();
+        var templateA = await TemplateOfAsync(a1);
+        var templateB = await TemplateOfAsync(b1);
+        var templateC = await TemplateOfAsync(c1);
+        var projectId = await NewProjectAsync(a3, 202601, 202612);   // основний шаблон - A, чинна - a3
+
+        // Без шкали й без рядків ProjectTemplate: A - Project.TemplateVersionId; B - нічого (0 / NULL).
+        await AssertTemplateParityAsync(projectId, templateA, [202601, 202612], expected: a3);
+        await AssertTemplateParityAsync(projectId, templateB, [202601, 202612], expected: 0);
+
+        // B приєднано з чинною b3, шкали ще немає - b3 на всі періоди; A не змінилась.
+        await using (var db = sql.CreateContext())
+        {
+            db.ProjectTemplates.Add(new ProjectTemplate(projectId, templateB, b3));
+            await db.SaveChangesAsync();
+        }
+
+        await AssertTemplateParityAsync(projectId, templateB, [202601, 202606], expected: b3);
+        await AssertTemplateParityAsync(projectId, templateA, [202606], expected: a3);
+
+        // Шкали обох шаблонів: A - a1 (з 01), a2 (з 05); B - b1 (з 02), b2 (з 03), b3 (з 08).
+        await using (var db = sql.CreateContext())
+        {
+            db.ProjectTemplateVersions.AddRange(
+                new ProjectTemplateVersion(projectId, templateA, 202601, a1),
+                new ProjectTemplateVersion(projectId, templateA, 202605, a2),
+                new ProjectTemplateVersion(projectId, templateB, 202602, b1),
+                new ProjectTemplateVersion(projectId, templateB, 202603, b2),
+                new ProjectTemplateVersion(projectId, templateB, 202608, b3));
+            await db.SaveChangesAsync();
+        }
+
+        var casesA = new Dictionary<int, int>
+        {
+            [202512] = a1, [202601] = a1, [202603] = a1, [202604] = a1, [202605] = a2, [202608] = a2, [203001] = a2,
+        };
+        var casesB = new Dictionary<int, int>
+        {
+            [202512] = b1, [202601] = b1, [202602] = b1, [202603] = b2, [202607] = b2, [202608] = b3, [203001] = b3,
+        };
+        foreach (var (period, expected) in casesA)
+        {
+            await AssertTemplateParityAsync(projectId, templateA, [period], expected);
+        }
+
+        foreach (var (period, expected) in casesB)
+        {
+            await AssertTemplateParityAsync(projectId, templateB, [period], expected);
+        }
+
+        // Шаблону в проєкті немає - 0 / NULL.
+        await AssertTemplateParityAsync(projectId, templateC, [202606], expected: 0);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public async Task Чинна_версія_пари_з_ProjectTemplate_перемагає_Project_TemplateVersionId_як_у_SQL()
+    {
+        var (a1, a2, _) = await ThreeVersionsAsync();
+        var templateA = await TemplateOfAsync(a1);
+        var projectId = await NewProjectAsync(a1, 202601, 202612);
+        await using (var db = sql.CreateContext())
+        {
+            db.ProjectTemplates.Add(new ProjectTemplate(projectId, templateA, a2));
+            await db.SaveChangesAsync();
+        }
+
+        await AssertTemplateParityAsync(projectId, templateA, [202601, 202612], expected: a2);
+        await using var context = sql.CreateContext();
+        var service = new ProjectVersionTimelineService(new MemoryCache(new MemoryCacheOptions()), context);
+        Assert.Equal(a2, await service.CurrentVersionAsync(projectId, null, CancellationToken.None));
+        Assert.Equal(a2, await service.CurrentVersionAsync(projectId, templateA, CancellationToken.None));
+        Assert.Null(await service.CurrentVersionAsync(int.MaxValue, null, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// ✎ B2 L0 (A-1): кеш ключується парою — відповідь для шаблону A не віддається для B; <c>Invalidate(projectId)</c> скидає
+    /// ОБИДВА шаблони проєкту, а кеш іншого проєкту не чіпає.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public async Task Кеш_окремий_на_шаблон_а_Invalidate_скидає_всі_шаблони_проєкту()
+    {
+        var (a1, a2, _) = await ThreeVersionsAsync();
+        var (b1, b2, _) = await ThreeVersionsAsync();
+        var templateA = await TemplateOfAsync(a1);
+        var templateB = await TemplateOfAsync(b1);
+        var projectId = await NewProjectAsync(a1, 202601, 202612);
+        var otherId = await NewProjectAsync(a1, 202601);
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        await using var db = sql.CreateContext();
+        db.ProjectTemplates.Add(new ProjectTemplate(projectId, templateB, b1));
+        await db.SaveChangesAsync();
+        var timeline = new ProjectVersionTimelineService(cache, db);
+
+        Assert.Equal(a1, await timeline.VersionOfAsync(projectId, null, 202606, CancellationToken.None));
+        Assert.Equal(a1, await timeline.VersionOfAsync(projectId, templateA, 202606, CancellationToken.None));
+        Assert.Equal(b1, await timeline.VersionOfAsync(projectId, templateB, 202606, CancellationToken.None));
+        Assert.Equal(a1, await timeline.VersionOfAsync(otherId, null, 202606, CancellationToken.None));
+
+        db.ProjectTemplateVersions.AddRange(
+            new ProjectTemplateVersion(projectId, templateA, 202601, a1), new ProjectTemplateVersion(projectId, templateA, 202604, a2),
+            new ProjectTemplateVersion(projectId, templateB, 202601, b1), new ProjectTemplateVersion(projectId, templateB, 202605, b2),
+            new ProjectTemplateVersion(otherId, templateA, 202601, a2));
+        await db.SaveChangesAsync();
+
+        // Кеш ще старий для всіх ключів проєкту.
+        Assert.Equal(a1, await timeline.VersionOfAsync(projectId, null, 202606, CancellationToken.None));
+        Assert.Equal(b1, await timeline.VersionOfAsync(projectId, templateB, 202606, CancellationToken.None));
+        Assert.Empty(await timeline.GetAsync(projectId, templateB, CancellationToken.None));
+
+        timeline.Invalidate(projectId);
+
+        Assert.Equal(a2, await timeline.VersionOfAsync(projectId, null, 202606, CancellationToken.None));
+        Assert.Equal(a2, await timeline.VersionOfAsync(projectId, templateA, 202606, CancellationToken.None));
+        Assert.Equal(b2, await timeline.VersionOfAsync(projectId, templateB, 202606, CancellationToken.None));
+        Assert.Equal(
+            [new TimelineEntry(202601, b1), new TimelineEntry(202605, b2)],
+            await timeline.GetAsync(projectId, templateB, CancellationToken.None));
+        Assert.Equal(a1, await timeline.VersionOfAsync(otherId, null, 202606, CancellationToken.None));   // інший проєкт - кеш живий
+
+        timeline.Invalidate(int.MaxValue);   // нічого не кешовано - не кидає
+    }
+
+    /// <summary>Сервіс із шаблоном (свіжо й через кеш) і <c>doc.fn_TemplateVersionOf</c> (NULL → 0) дають <paramref name="expected"/>.</summary>
+    private async Task AssertTemplateParityAsync(int projectId, int templateId, int[] periods, int expected)
+    {
+        await using var db = sql.CreateContext();
+        var service = new ProjectVersionTimelineService(new MemoryCache(new MemoryCacheOptions()), db);
+        var mainTemplate = await db.Projects.Where(p => p.Id == projectId)
+            .Select(p => db.TemplateVersions.Where(v => v.Id == p.TemplateVersionId).Select(v => v.TemplateId).First())
+            .SingleAsync();
+        foreach (var period in periods)
+        {
+            var viaService = await service.VersionOfFreshAsync(projectId, templateId, period, CancellationToken.None);
+            var viaCache = await service.VersionOfAsync(projectId, templateId, period, CancellationToken.None);
+            var viaSql = await db.Projects
+                .Where(p => p.Id == projectId)
+                .Select(p => (int?)EcrDbContext.TemplateVersionOf(p.Id, templateId, period))
+                .FirstAsync() ?? 0;
+            Assert.True(expected == viaService, $"шаблон {templateId}, період {period}: сервіс {viaService}, очікувалось {expected}");
+            Assert.Equal(expected, viaCache);
+            Assert.True(expected == viaSql, $"шаблон {templateId}, період {period}: SQL {viaSql}, очікувалось {expected}");
+
+            if (templateId == mainTemplate)
+            {
+                // Основний шаблон: «без шаблону» (null) = doc.fn_VersionOf = той самий результат.
+                Assert.Equal(expected, await service.VersionOfFreshAsync(projectId, null, period, CancellationToken.None));
+                var viaCompat = await db.Projects
+                    .Where(p => p.Id == projectId)
+                    .Select(p => (int?)EcrDbContext.VersionOf(p.Id, period))
+                    .FirstAsync() ?? 0;
+                Assert.Equal(expected, viaCompat);
+            }
+        }
     }
 
     /// <summary>Шаблон версії (B74 PT01: рядок шкали несе TemplateId).</summary>
@@ -123,7 +301,7 @@ public sealed class ProjectVersionTimelineTests(SqlServerFixture sql)
         var service = new ProjectVersionTimelineService(new MemoryCache(new MemoryCacheOptions()), db);
         foreach (var period in periods)
         {
-            var viaService = await service.VersionOfFreshAsync(projectId, period, CancellationToken.None);
+            var viaService = await service.VersionOfFreshAsync(projectId, null, period, CancellationToken.None);
             var viaSql = await db.Projects
                 .Where(p => p.Id == projectId)
                 .Select(p => EcrDbContext.VersionOf(p.Id, period))

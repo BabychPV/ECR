@@ -1480,8 +1480,8 @@ public sealed class MigrateDocumentVersionHandler(
         timeline?.Invalidate(projectId);   // план читає шкалу свіжо: вона може змінитись іншим вузлом
         var entries = timeline is null
             ? []
-            : await OfTemplateAsync(await timeline.GetAsync(projectId, ct).ConfigureAwait(false), target.TemplateId, ct)
-                .ConfigureAwait(false);
+            // ✎ B2 L0 (A-1): шкала ПАРИ (проєкт, шаблон цілі) — рядки інших шаблонів проєкту сюди не потрапляють.
+            : await timeline.GetAsync(projectId, target.TemplateId, ct).ConfigureAwait(false);
         int? first = periodKeys.Count == 0 ? null : periodKeys[0];
 
         if (Range == VersionMigrationRange.WholeProject)
@@ -1533,32 +1533,6 @@ public sealed class MigrateDocumentVersionHandler(
 
         // Початок = перший період проєкту дорівнює «увесь проєкт» для сховища (нема періодів до X).
         return new RangeInfo(effective <= periodKeys[0] ? 0 : effective, effective, warnings);
-    }
-
-    /// <summary>
-    /// ✎ B74 P3 (D-576): шкала проєкту несе рядки ВСІХ його шаблонів (<c>doc.ProjectTemplateVersion</c> ключується парою);
-    /// перенос дивиться лише на сегменти шаблону пари — інакше рядок іншого шаблону робив би «кілька версій».
-    /// </summary>
-    private async Task<IReadOnlyList<Ecr.Domain.ValueObjects.TimelineEntry>> OfTemplateAsync(
-        IReadOnlyList<Ecr.Domain.ValueObjects.TimelineEntry> entries, int templateId, CancellationToken ct)
-    {
-        if (entries.Count == 0)
-        {
-            return entries;
-        }
-
-        var own = new HashSet<int>();
-        foreach (var versionId in entries.Select(e => e.TemplateVersionId).Distinct())
-        {
-            if ((await versions.FindAsync(versionId, ct).ConfigureAwait(false))?.TemplateId == templateId)
-            {
-                own.Add(versionId);
-            }
-        }
-
-        return own.Count == entries.Select(e => e.TemplateVersionId).Distinct().Count()
-            ? entries
-            : [.. entries.Where(e => own.Contains(e.TemplateVersionId))];
     }
 
     /// <summary>
