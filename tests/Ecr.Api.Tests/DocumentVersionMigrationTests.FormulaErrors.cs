@@ -7,6 +7,8 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -127,6 +129,138 @@ public sealed partial class DocumentVersionMigrationTests
             response.StatusCode == HttpStatusCode.OK,
             $"{response.StatusCode}: {await response.Content.ReadAsStringAsync().ConfigureAwait(true)} {app.ErrorsText}");
         Assert.Equal(0, await db.FormulaErrors.CountAsync(e => e.DocumentId == s.Doc.DocumentId).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// The inputs of an error (<c>InputsJson</c>) carry table/column ids of the version that recorded it. The migration
+    /// rewrites them with the same maps as the row itself — otherwise the Issues reader takes every input for a closed
+    /// column and hides the formula and the inputs until the next run (found 2026-12-03 on a stand copy).
+    /// </summary>
+    /// <remarks>
+    /// Mutation (build OK): drop the <c>InputsJson</c> UPDATE in <c>DocumentVersionMigrationStore.InstancesSql</c> — red
+    /// (ids stay on the source version; the reader with access gets <c>formula: null</c>, <c>inputs: []</c>).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-7.5")]
+    [Trait("Task", "R3-F2-AC18")]
+    public async Task Входи_помилки_формули_переїжджають_з_переносом_і_формулу_бачить_лише_той_хто_бачить_вхід()
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels, publishTarget: false).ConfigureAwait(true);
+        await GiveAsync(s, "Document.View", "Calculation.View").ConfigureAwait(true);
+        await FormulaAsync(s.Doc.TableDefId, s.Doc.ColumnDefIds[2]).ConfigureAwait(true);
+        await FormulaAsync(s.TargetTableDefId, s.TargetColumns["C3"]).ConfigureAwait(true);
+        await using (var publish = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            (await publish.TemplateVersions.SingleAsync(v => v.Id == s.TargetVersionId).ConfigureAwait(true))
+                .Publish(1, new DateTime(2026, 1, 16, 9, 0, 0, DateTimeKind.Utc));
+            await publish.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        // The reader without the input column: closed in both versions (a column grant is keyed by the version's column).
+        var sourceInput = s.Doc.ColumnDefIds[1];
+        var targetInput = s.TargetColumns["C2"];
+        var blind = await InputBlindReaderAsync(s, sourceInput, targetInput).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        using var blindClient = await SignedInAsync(app, blind).ConfigureAwait(true);
+        await FullRunAsync(app, s).ConfigureAwait(true);
+
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var errors = await db.FormulaErrors.AsNoTracking().Where(e => e.DocumentId == s.Doc.DocumentId).ToListAsync().ConfigureAwait(true);
+        Assert.Equal(2, errors.Count);
+        var sourceColumnCode = (await db.ColumnDefs.AsNoTracking().SingleAsync(c => c.Id == sourceInput).ConfigureAwait(true)).Code.ToString();
+        var targetColumnCode = (await db.ColumnDefs.AsNoTracking().SingleAsync(c => c.Id == targetInput).ConfigureAwait(true)).Code.ToString();
+        foreach (var error in errors)
+        {
+            // As the run records them: ids and codes of the version of the run. «/» — FOR JSON escapes it, the reader copes.
+            var inputs = JsonSerializer.Serialize(new[]
+            {
+                new
+                {
+                    tableDefId = s.Doc.TableDefId, tableCode = s.SourceTableCode, rowKey = error.RowKey, columnDefId = sourceInput,
+                    columnCode = sourceColumnCode, periodOffset = 0, value = "4/2",
+                },
+            });
+            await db.Database.ExecuteSqlAsync($"UPDATE calc.FormulaError SET InputsJson = {inputs} WHERE Id = {error.Id}").ConfigureAwait(true);
+        }
+
+        var seenBefore = await FormulaIssuesAsync(client, s).ConfigureAwait(true);
+        var blindBefore = await FormulaIssuesAsync(blindClient, s).ConfigureAwait(true);
+
+        var response = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body} {app.ErrorsText}");
+        await CalcErrorsAsync(client, s).ConfigureAwait(true);
+
+        var moved = await db.FormulaErrors.AsNoTracking().Where(e => e.DocumentId == s.Doc.DocumentId).ToListAsync().ConfigureAwait(true);
+        Assert.Equal(2, moved.Count);
+        Assert.All(moved, e =>
+        {
+            var input = Assert.Single(JsonDocument.Parse(e.InputsJson!).RootElement.EnumerateArray());
+            Assert.Equal(s.TargetTableDefId, input.GetProperty("tableDefId").GetInt32());
+            Assert.Equal(targetInput, input.GetProperty("columnDefId").GetInt32());
+            Assert.Equal(s.TargetTableCode, input.GetProperty("tableCode").GetString());
+            Assert.Equal(targetColumnCode, input.GetProperty("columnCode").GetString());
+            Assert.Equal(e.RowKey, input.GetProperty("rowKey").GetString());
+            Assert.Equal(0, input.GetProperty("periodOffset").GetInt32());
+            Assert.Equal("4/2", input.GetProperty("value").GetString());
+        });
+
+        // The reader who sees the input: formula and inputs before and after; the one who does not — neither, in both states.
+        var seenAfter = await FormulaIssuesAsync(client, s).ConfigureAwait(true);
+        var blindAfter = await FormulaIssuesAsync(blindClient, s).ConfigureAwait(true);
+        Assert.Equal(2, seenBefore.Count);
+        Assert.All(seenBefore, e => Assert.Equal(("1 / 0", $"{sourceColumnCode}=4/2"), e));
+        Assert.Equal(2, seenAfter.Count);
+        Assert.All(seenAfter, e => Assert.Equal(("1 / 0", $"{targetColumnCode}=4/2"), e));
+        Assert.Equal(2, blindBefore.Count);
+        Assert.All(blindBefore, e => Assert.Equal(((string?)null, string.Empty), e));
+        Assert.Equal(2, blindAfter.Count);
+        Assert.All(blindAfter, e => Assert.Equal(((string?)null, string.Empty), e));
+    }
+
+    /// <summary>A reader of the project (Issues included) with a deny on the given columns.</summary>
+    private async Task<string> InputBlindReaderAsync(Scenario s, params int[] deniedColumns)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var userName = $"blind_{Guid.NewGuid():N}"[..20];
+        var user = new User(userName, userName, AuthProvider.Local);
+        user.SetPassword(new PasswordHasher().Hash(Password));
+        db.Users.Add(user);
+        var role = new Role(
+            EcrCode.Create($"BLIND_{Guid.NewGuid():N}"),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "Input-blind reader" }));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
+        db.RolePermissions.Add(new RolePermission(role.Id, "Calculation.View"));
+        db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, s.Doc.ProjectId, GrantLevel.Read));
+        foreach (var column in deniedColumns)
+        {
+            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Column, column, GrantLevel.Read, isDeny: true));
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return userName;
+    }
+
+    /// <summary>Formula errors of the Issues panel: the formula text and the inputs («column=value») of each entry.</summary>
+    private static async Task<IReadOnlyList<(string? Formula, string Inputs)>> FormulaIssuesAsync(HttpClient client, Scenario s)
+    {
+        var body = JsonDocument.Parse(await client.GetStringAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/calculation-issues?periodKey={s.Doc.PeriodKey.Value}", UriKind.Relative)).ConfigureAwait(false));
+        return body.RootElement.TryGetProperty("formulaErrors", out var list) && list.ValueKind == JsonValueKind.Array
+            ? [.. list.EnumerateArray().Select(e => (
+                e.TryGetProperty("formula", out var formula) && formula.ValueKind == JsonValueKind.String ? formula.GetString() : null,
+                e.TryGetProperty("inputs", out var inputs) && inputs.ValueKind == JsonValueKind.Array
+                    ? string.Join(';', inputs.EnumerateArray().Select(i => $"{i.GetProperty("columnCode").GetString()}={i.GetProperty("value").GetString()}"))
+                    : string.Empty))]
+            : [];
     }
 
     private async Task FormulaAsync(int tableDefId, int columnDefId)
