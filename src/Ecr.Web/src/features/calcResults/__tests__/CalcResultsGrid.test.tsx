@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { CalcResultsGrid, RowHeight, type ResultLabels } from '../CalcResultsGrid';
+import { CalcResultsGrid, RowHeight, versionLabel, type ResultLabels } from '../CalcResultsGrid';
 import { resolvePage, type GridItem } from '../model';
 import { yearRowsFixture, yearSummaryFixture } from './fixture';
 
@@ -11,6 +11,15 @@ const labels: ResultLabels = {
   unit: () => 't',
   month: (month) => `M${String(month)}`,
 };
+
+// ✎ docvalue-missing-message (3): версія «V3» не стає «vV3». Мутація: повернути `v${version}` — червоніє.
+describe('versionLabel', () => {
+  it('додає «v» лише версії без префікса; «V3»/«v3» — одна літера', () => {
+    expect(versionLabel('2.0')).toBe('v2.0');
+    expect(versionLabel('V3')).toBe('V3');
+    expect(versionLabel('v3')).toBe('V3');
+  });
+});
 
 /** Сумарна ширина рядка в колонках (з урахуванням colSpan). */
 function width(row: HTMLTableRowElement): number {

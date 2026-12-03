@@ -149,6 +149,7 @@ internal sealed class CalculationRejectionReasons(
                     .First().Id);
 
         var argumentsOf = new Dictionary<(int Version, bool AllFormulas), IReadOnlySet<string>>();
+        var ruleKeysOf = new Dictionary<IReadOnlyList<CompiledMethodologyRule>, HashSet<string>>(ReferenceEqualityComparer.Instance);
         var rulesOf = cache.Rules;
 
         // ⚡ 10.11 (людина: «продуктивність на великих навантаженнях»): комірки відхилених рядків читаються ОДНИМ
@@ -348,10 +349,23 @@ internal sealed class CalculationRejectionReasons(
                 rulesOf[(versionId, instance.TemplateVersionId)] = compiled;
             }
 
-            var values = columns.ToDictionary(
-                c => c.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                c => (string?)(TextOf(c) is { Length: > 0 } text ? text : null),
-                StringComparer.Ordinal);
+            // ⚡ b32: предикат дивиться лише у ключі своїх пар (`Matches`: відсутній ключ = не збіг, як і раніше) — значення решти
+            // колонок (сотні на таблицю «місяці в колонках» × кожна проблема) у словник не кладемо.
+            if (!ruleKeysOf.TryGetValue(compiled, out var ruleKeys))
+            {
+                ruleKeysOf[compiled] = ruleKeys = [.. compiled.Where(r => r.Pairs is not null).SelectMany(r => r.Pairs!).Select(p => p.Key)];
+            }
+
+            var values = new Dictionary<string, string?>(StringComparer.Ordinal);
+            foreach (var column in columns)
+            {
+                var key = column.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (ruleKeys.Contains(key))
+                {
+                    values[key] = TextOf(column) is { Length: > 0 } text ? text : null;
+                }
+            }
+
             var ruleCode = MethodologyRuleMatcher.Classify(compiled, values).Winner?.Code;
 
             // 2. Порожні колонки, які згадує правило категорії. AN-164: рядок без входів (`MissingInputs`) — порожні
@@ -808,4 +822,6 @@ internal sealed class CalculationRejectionReasons(
         }
     }
 }
+
+
 

@@ -637,6 +637,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       targetLabel: cause.kind === 'hse400' || sourceTarget !== null ? 'openHse400' : 'goTo',
       secondary: cause.kind === 'hse400' ? firstCell : null,
       details: [
+        // ✎ docvalue-missing-message: відома причина (немає складу HSE400) — людський рядок, код лишається технічним.
+        ...(cause.kind === 'hse400' && cause.errorCode === '#N/A' ? [calcErrorCause(cause.errorCode)] : []),
         ...(cause.errorCode === null ? [] : [t('inspector.issues.errorCode', { code: cause.errorCode })]),
         ...(tableNames.length > 1 ? [tableNames.join(', ')] : []),
       ],

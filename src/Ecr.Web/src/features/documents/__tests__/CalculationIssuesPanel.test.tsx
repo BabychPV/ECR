@@ -99,6 +99,20 @@ describe('CalculationIssuesPanel (B78)', () => {
     expect(screen.getByTestId('document-calc-issue-open-hse400')).toBeDefined();
   });
 
+  // ✎ docvalue-missing-message (1): у вузькій колонці інспектора (≈320 px) текст причини колапсував до одного символа в рядку
+  // (бейдж і кнопки не стискаються, `nowrap`). Тепер рядок переноситься, а колонка тексту має мінімальну ширину.
+  // jsdom не рахує розкладку — перевіряємо контракт стилів (як у Mantine: `--group-wrap`, інлайн `flex`).
+  // Мутація: повернути `wrap="nowrap"` чи `flex: 1` — червоніє.
+  it('рядок причини переноситься, а колонка тексту має мінімальну ширину (інспектор ≈ 320 px)', () => {
+    show(rowsOf({ formulaErrors: [hse400(1, 'Density', 'Gas density', 'Diesel')] }), () => Promise.resolve(true));
+
+    const cause = screen.getByTestId('document-calc-issue');
+    expect(cause.style.getPropertyValue('--group-wrap')).toBe('wrap');
+    const text = screen.getByTestId('document-calc-issue-title').parentElement!;
+    expect(text.style.flex).toBe('1 1 12rem');
+    expect(text.style.minWidth).toContain('12rem');
+  });
+
   it('✎ F13 P2 (doc 96, жовтень): «паливо» — лише назви записів довідника, без текстових входів пошуку', () => {
     // Форма doc 96: T3_00 читає довідникову [Land_TypeFuel] (назвою — сервер), інші таблиці — текстову [TypeOfStreams].
     const streams = (row: number, stream: string): FormulaErrorIssue => ({
