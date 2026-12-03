@@ -183,6 +183,24 @@ describe('needsInputCells', () => {
  * попереджень не має бути, але якщо я повертаюся у чернетку — так, вони мають повернутися»). Колонка місяця, поданого чи
  * затвердженого (`markedMonthColumns` → `lockedColumns`), позначок «Required» не має; чернетка (і повернений у чернетку) — має.
  */
+describe('needsInputCells: рядок без місячних даних (P-1203)', () => {
+  it('level info від сервера - не позначка й не лічильник; перелік проблем порожній - місячні комірки без «Required»', () => {
+    const cells = needsInputCells(
+      sources({
+        columns: [
+          { code: 'FUEL', isRequired: false },
+          { code: 'QTY_M12', isRequired: false },
+        ],
+        rows: [{ rowKey: 'EQ1', rowKind: 'Item' }],
+        shown: [{ __rowKey: 'EQ1' }],
+        server: [{ rowKey: 'EQ1', columnCode: 'FUEL', level: 'info', methodologies: ['M8'] }],
+        issues: [],
+      }),
+    );
+
+    expect(cells).toEqual([]);
+  });
+});
 describe('needsInputCells: місяці, заблоковані подаванням, — без позначок; чернетка — з ними', () => {
   const MonthColumns = [
     { code: 'Land_Status', isRequired: false },

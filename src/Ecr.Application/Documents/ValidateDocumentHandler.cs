@@ -207,7 +207,7 @@ public sealed class ValidateDocumentHandler(
                     : extraRows.GetValueOrDefault(id) ?? new Dictionary<string, long>(StringComparer.Ordinal);
                 var found = RequiredInputs.RequiredInputsScanner.Scan(
                     plan, table, snapshot.ColumnsById, cells, rowIds, currentUser.Language,
-                    Math.Max(0, MaxRequiredInputMessages - listed), _ => true, out var tableTotal);
+                    Math.Max(0, MaxRequiredInputMessages - listed), m => m.Severity != Domain.Enums.ValidationSeverity.Info, out var tableTotal);
                 messages.AddRange(found);
                 listed += found.Count;
                 total += tableTotal;

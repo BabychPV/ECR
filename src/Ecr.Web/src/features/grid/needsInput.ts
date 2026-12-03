@@ -151,6 +151,8 @@ export function needsInputCells(sources: NeedsInputSources): NeedsInputCell[] {
 
   // 2б. Перелік сервера по всіх рядках (і тих, яких не правили): Block / Warn, як налаштовано у версії методології.
   for (const cell of sources.server ?? []) {
+    // ✎ integ-missing-inputs-optional: `info` - нейтральна підказка про порожній тип у рядку без місячних даних: не вимога, не лічиться.
+    if (cell.level === 'info') continue;
     add({ rowKey: cell.rowKey, columnCode: cell.columnCode, level: cell.level === 'block' ? 'block' : 'warn', source: 'methodology', methodologies: cell.methodologies });
   }
 
