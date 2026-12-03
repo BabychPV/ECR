@@ -577,12 +577,28 @@ public sealed class WorkflowStore(EcrDbContext db) : IWorkflowStore
 
         // RS: календар подання — оригіналу аркуша або заданої копії (`sheetCopyId`).
         // ✎ D-6: разом зі станом — автор подання й поточний крок (права по місяцях річного аркуша без читання на місяць).
-        var statuses = await db.ApprovalStates
-            .AsNoTracking()
-            .Where(s => s.DocumentId == documentId && s.SheetDefId == sheetDefId && s.SheetCopyId == sheetCopyId)
-            .Select(s => new { s.PeriodKey, s.Status, s.SubmittedByUserId, s.CurrentStepId })
-            .ToDictionaryAsync(s => s.PeriodKey, ct)
+        // ⛔ B2 (жива перевірка 03.12): календар охоплює ВСІ періоди проєкту, а стан періоду живе під id аркуша ВЕРСІЇ
+        // ЦЬОГО ПЕРІОДУ. Фільтр лише за `sheetDefId` сторінки показував періоди по інший бік межі версій чернетками
+        // (відхилений/затверджений місяць старого року — «Draft», і ціль подання рахувалась від нього). Тому рядок стану
+        // береться за кодом аркуша у версії його періоду; власний id лишається запасним (склад без збігу за кодом).
+        var sheetCode = db.SheetDefs.Where(own => own.Id == sheetDefId).Select(own => own.Code);
+        var stateRows = await (
+                from s in db.ApprovalStates.AsNoTracking()
+                where s.DocumentId == documentId && s.SheetCopyId == sheetCopyId
+                from d in db.Documents
+                where d.Id == s.DocumentId
+                let ofPeriodVersion = db.SheetDefs.Any(sd => sd.Id == s.SheetDefId
+                    && sheetCode.Contains(sd.Code)
+                    && sd.TemplateVersionId == (d.TemplateId == null
+                        ? EcrDbContext.VersionOf(d.ProjectId, s.PeriodKey)
+                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, s.PeriodKey)))
+                where ofPeriodVersion || s.SheetDefId == sheetDefId
+                select new { s.PeriodKey, s.Status, s.SubmittedByUserId, s.CurrentStepId, OfPeriodVersion = ofPeriodVersion })
+            .ToListAsync(ct)
             .ConfigureAwait(false);
+        var statuses = stateRows
+            .GroupBy(s => s.PeriodKey)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(s => s.OfPeriodVersion).First());
 
         // ⛔ C-6: місяць, відкритий лише для ЦЬОГО документа (08.11 (i)), — Grace і в календарі подання, як у рішенні
         // про подання (`AccessDecisionService`, `DocumentPeriodReopenRule`); інакше D-441 його не пропонує.
