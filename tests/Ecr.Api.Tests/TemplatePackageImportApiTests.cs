@@ -177,7 +177,7 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         var seeded = await SeedAsync(publish: true).ConfigureAwait(true);
         var stand = await AddBindingsAsync(seeded.VersionId).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
-        using var client = await SignedInAsync(app, [.. All, "Calculation.EditRule"]).ConfigureAwait(true);
+        using var client = await SignedInAsync(app, [.. All, "Calculation.View", "Calculation.EditRule"]).ConfigureAwait(true);
         var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
 
         var bindings = package["templateVersion"]!["calculationBindings"]!.AsArray();
@@ -234,6 +234,28 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// D-588: версія з прив'язками розрахунку без <c>Calculation.View</c> не вивантажується — 403 із назвою права, а не
+    /// пакет без прив'язок.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Експорт_версії_з_привязками_без_Calculation_View_403()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        await AddBindingsAsync(seeded.VersionId).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, All).ConfigureAwait(true);
+
+        var response = await client.GetAsync(new Uri($"/api/v1/template-versions/{seeded.VersionId}/export", UriKind.Relative))
+            .ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{response.StatusCode}: {body}");
+        Assert.Contains("Calculation.View", body, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// D-588: без права ручного запису прив'язки (<c>Calculation.EditRule</c>) сухий прогін називає його в
     /// <c>missingPermissions</c>, а запис — 403 і нічого не записано (жодної чернетки без прив'язок).
     /// </summary>
@@ -245,7 +267,7 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         var seeded = await SeedAsync().ConfigureAwait(true);
         await AddBindingsAsync(seeded.VersionId).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
-        using var client = await SignedInAsync(app, All).ConfigureAwait(true);
+        using var client = await SignedInAsync(app, [.. All, "Calculation.View"]).ConfigureAwait(true);
         var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
         package["template"]!["code"] = seeded.TemplateCode + "B";
         var before = await CountsAsync().ConfigureAwait(true);
@@ -271,7 +293,7 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
         var seeded = await SeedAsync().ConfigureAwait(true);
         await AddBindingsAsync(seeded.VersionId).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
-        using var client = await SignedInAsync(app, [.. All, "Calculation.EditRule"]).ConfigureAwait(true);
+        using var client = await SignedInAsync(app, [.. All, "Calculation.View", "Calculation.EditRule"]).ConfigureAwait(true);
         var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
         package["template"]!["code"] = seeded.TemplateCode + "H";
         var plan = await JsonAsync(await PostAsync(client, package, dryRun: true).ConfigureAwait(true), HttpStatusCode.OK)
