@@ -131,6 +131,41 @@ public sealed class CalculationIssueStoreTests(SqlServerFixture sql)
         Assert.Equal(1000, stored[^1]);
     }
 
+    /// <remarks>
+    /// ⚡ b31 issues-sql: читання кількох періодів — ОДНА команда, для кожного періоду той самий перелік (порядок, коди), що й
+    /// <c>ListAsync</c>; період без проблем — порожній. Мутація: фільтр <c>keys.Contains(i.PeriodKey)</c> замінити на перший
+    /// ключ — червоніє на періоді з проблемами, що не перший.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Читання_кількох_періодів_одна_команда_і_той_самий_перелік_що_по_періоду()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202705);
+        await using var db = f.Builder.CreateContext();
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        var store = new CalculationIssueStore(db, new TestClock(T0));
+        var table = f.Document.TableInstanceId;
+        await store.ReplaceAsync(
+            run, [table], [Issue(table, 1, f.MethodologyId), Issue(table, 2), Issue(table, 3)], CancellationToken.None);
+        await db.SaveChangesAsync();
+
+        var empty = f.Period + 1;
+        var single = await store.ListAsync(f.Document.DocumentId, f.Period, null, CancellationToken.None);
+
+        using var counter = new SqlClientCommandCounter(new CommandTally());
+        counter.Tally.Reset();
+        var many = await store.ListForPeriodsAsync(f.Document.DocumentId, [empty, f.Period], null, CancellationToken.None);
+
+        counter.AssertObserved();
+        Assert.Equal(1, counter.Tally.Snapshot().Total);
+        Assert.Empty(many[empty]);
+        Assert.Equal(3, single.Count);
+        Assert.Equal(
+            single.Select(r => (r.TableCode, r.RowNumber, r.RowKey, r.Kind, r.MethodologyCode, r.MethodologyId)),
+            many[f.Period].Select(r => (r.TableCode, r.RowNumber, r.RowKey, r.Kind, r.MethodologyCode, r.MethodologyId)));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

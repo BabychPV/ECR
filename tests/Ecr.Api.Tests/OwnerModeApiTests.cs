@@ -25,9 +25,19 @@ namespace Ecr.Api.Tests;
 /// усі проєкти режиму; P7 <c>ListMine</c> без відсікання власної роботи.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed partial class OwnerModeApiTests(SqlServerFixture sql)
+public sealed partial class OwnerModeApiTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private const string Password = "Api-Owner-Mode-2026!";
+
+    private int maxProjectIdBefore;
+
+    /// <summary>✎ b31: режим власника — ознака всієї спільної бази; знімок, щоб прибрати за собою (<see cref="OwnerModeTestCleanup"/>).</summary>
+    public async Task InitializeAsync()
+        => maxProjectIdBefore = await OwnerModeTestCleanup.CaptureAsync(sql.ConnectionString).ConfigureAwait(false);
+
+    /// <summary>Повертає в <c>Legacy</c> усі проєкти, які цей тест перевів у режим власника.</summary>
+    public async Task DisposeAsync()
+        => await OwnerModeTestCleanup.ResetSinceAsync(sql.ConnectionString, maxProjectIdBefore).ConfigureAwait(false);
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]

@@ -200,4 +200,49 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
                     i.CalculationRunId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ⚡ b31 issues-sql: той самий запит і фільтр «поданий/затверджений аркуш не віддає MissingInputs» (за періодом КОЖНОГО
+    /// рядка), але на всі періоди разом; порядок у періоді — той самий (таблиця, номер рядка).
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<CalculationIssueRow>>> ListForPeriodsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, long? sheetCopyId, CancellationToken ct)
+    {
+        var keys = periodKeys.Distinct().ToList();
+        var result = keys.ToDictionary(k => k, _ => (IReadOnlyList<CalculationIssueRow>)[]);
+        if (keys.Count == 0)
+        {
+            return result;
+        }
+
+        var rows = await (
+                from i in db.CalculationIssues.AsNoTracking()
+                where i.DocumentId == documentId && keys.Contains(i.PeriodKey) && i.SheetCopyId == sheetCopyId
+                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                where i.Kind != ICalculationIssueStore.MissingInputs
+                      || !db.ApprovalStates.Any(a => a.DocumentId == documentId && a.PeriodKey == i.PeriodKey
+                                                     && a.SheetDefId == t.SheetDefId && a.SheetCopyId == sheetCopyId
+                                                     && (a.Status == DocumentStatus.Submitted || a.Status == DocumentStatus.Approved))
+                join m in db.Methodologies.AsNoTracking() on i.MethodologyId equals (int?)m.Id into methods
+                from m in methods.DefaultIfEmpty()
+                orderby i.PeriodKey, t.Id, i.RowNumber
+                select new
+                {
+                    i.PeriodKey,
+                    Row = new CalculationIssueRow(
+                        i.TableDefId, t.Code, i.SheetCopyId, i.RowNumber, i.RowKey, i.Kind,
+                        m == null ? null : m.Code, i.DetectedAt, i.MethodologyId, i.StepCode, i.ErrorCode, i.AffectedCount,
+                        i.CalculationRunId),
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var group in rows.GroupBy(r => r.PeriodKey))
+        {
+            result[group.Key] = [.. group.Select(r => r.Row)];
+        }
+
+        return result;
+    }
 }

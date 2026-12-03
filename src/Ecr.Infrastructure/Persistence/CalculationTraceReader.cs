@@ -48,10 +48,13 @@ public sealed class CalculationTraceReader(EcrDbContext db) : ICalculationTraceR
         }
 
         var ids = calculationRunIds.Distinct().ToList();
-        return await db.CalculationRuns
+        // ⚡ b31: лише дві потрібні колонки (раніше — увесь рядок прогону з усіма JSON-полями).
+        var rows = await db.CalculationRuns
             .AsNoTracking()
             .Where(r => ids.Contains(r.Id))
-            .ToDictionaryAsync(r => r.Id, r => r.ModulesProfileJson, ct)
+            .Select(r => new { r.Id, r.ModulesProfileJson })
+            .ToListAsync(ct)
             .ConfigureAwait(false);
+        return rows.ToDictionary(r => r.Id, r => r.ModulesProfileJson);
     }
 }

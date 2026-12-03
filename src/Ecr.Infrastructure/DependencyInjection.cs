@@ -224,7 +224,9 @@ public static class DependencyInjection
             sp.GetRequiredService<IFormulaEngine>(),
             sp.GetRequiredService<IMethodologyRegistryEdges>(),
             sp.GetRequiredService<CacheLifetimes>(),
-            sp.GetRequiredService<DocumentDependencies.FormulaMentionCache>())); // B179 L1
+            sp.GetRequiredService<DocumentDependencies.FormulaMentionCache>(), // B179 L1
+            sp.GetRequiredService<IServiceScopeFactory>(), // b31: фонова перебудова графа у власному scope
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<DocumentDependencies.DependencyGraphProvider>>()));
         services.AddSingleton<DocumentDependencies.FormulaMentionCache>(); // b25: формули незмінних версій, що згадують DOCVALUE / довідник складу
         services.AddSingleton(new Application.Registries.Nae.NaeTreeSettings(
             configuration["AirLimits:NaeRegistryCode"] is { Length: > 0 } naeTree ? naeTree : Application.Registries.Nae.NaeTreeSettings.Default.RegistryCode,
@@ -825,3 +827,4 @@ public static class DependencyInjection
             ? value
             : fallback;
 }
+
