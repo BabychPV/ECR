@@ -24,7 +24,7 @@ public static class YearDocumentPeriods
         IMonthColumnRouter? router, long documentId, PeriodKey period, CancellationToken ct)
     {
         if (router is not { Enabled: true } || !period.IsValid
-            || await router.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is not { } document
+            || await router.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false) is not { } document
             || !router.RoutesComputedVersion(document.TemplateVersionId))
         {
             return null;
@@ -35,13 +35,16 @@ public static class YearDocumentPeriods
     }
 
     /// <summary>
-    /// Чи документ річної розкладки (без читання календаря) — для позначки місяця в рядках відповіді й поза річним режимом.
+    /// Чи документ у періоді <paramref name="period"/> має річну розкладку (без читання календаря) — для позначки місяця в
+    /// рядках відповіді й поза річним режимом.
     /// </summary>
     /// <param name="router">Роутер місячних колонок.</param>
     /// <param name="documentId">Документ.</param>
+    /// <param name="period">Період перегляду: розкладка — властивість версії ПЕРІОДУ (після переносу «з місяця» вона різна).</param>
     /// <param name="ct">Токен скасування.</param>
-    public static async Task<bool> IsYearLayoutAsync(IMonthColumnRouter? router, long documentId, CancellationToken ct)
+    public static async Task<bool> IsYearLayoutAsync(
+        IMonthColumnRouter? router, long documentId, PeriodKey period, CancellationToken ct)
         => router is { Enabled: true }
-           && await router.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is { } document
+           && await router.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false) is { } document
            && router.RoutesComputedVersion(document.TemplateVersionId);
 }

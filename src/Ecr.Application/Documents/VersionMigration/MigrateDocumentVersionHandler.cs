@@ -108,7 +108,9 @@ namespace Ecr.Application.Documents.VersionMigration;
 /// </param>
 /// <param name="Warnings">
 /// Попередження (не відмови): <c>effectiveFromShiftedToJanuary</c> (ключ <c>documents.migrateWarnEffectiveFromJanuary</c>,
-/// параметри <c>requested</c>, <c>effective</c>); <c>null</c> — немає.
+/// параметри <c>requested</c>, <c>effective</c>); ✎ B2 L2: <c>headerFieldsLostForAllPeriods</c> (ключ
+/// <c>documents.migrateWarnHeaderFieldsLost</c>) — поля шапки, яких немає в новій версії, втратять значення для ВСІХ
+/// періодів, і до X теж; <c>null</c> — немає.
 /// </param>
 /// <param name="LockedOverridesLost">
 /// ✎ V-7 (рішення PO 11.11): скільки ручних значень замість формул (D-461), яких формула цільової версії не дозволяє,
@@ -1480,8 +1482,8 @@ public sealed class MigrateDocumentVersionHandler(
         timeline?.Invalidate(projectId);   // план читає шкалу свіжо: вона може змінитись іншим вузлом
         var entries = timeline is null
             ? []
-            : await OfTemplateAsync(await timeline.GetAsync(projectId, ct).ConfigureAwait(false), target.TemplateId, ct)
-                .ConfigureAwait(false);
+            // ✎ B2 L0 (A-1): шкала ПАРИ (проєкт, шаблон цілі) — рядки інших шаблонів проєкту сюди не потрапляють.
+            : await timeline.GetAsync(projectId, target.TemplateId, ct).ConfigureAwait(false);
         int? first = periodKeys.Count == 0 ? null : periodKeys[0];
 
         if (Range == VersionMigrationRange.WholeProject)
@@ -1531,34 +1533,25 @@ public sealed class MigrateDocumentVersionHandler(
             ];
         }
 
+        // ✎ B2 L2 (рішення людини 3б): поле шапки, яке було у версії-джерелі й зникло в новій, переніс видаляє для ВСІХ
+        // періодів (шапка не періодна), у тому числі для тих, що лишаються на старій версії. Відома межа — людина мусить
+        // побачити це ДО застосування. Попередження — у тому самому переліку, без зміни контракту (код — вільний рядок).
+        // Лише коли є періоди до X: при X = перший період стара версія ніде не лишається.
+        if (effective > periodKeys[0] && HasDroppedHeaderFields(from, to))
+        {
+            warnings ??= [];
+            warnings.Add(new VersionMigrationWarning("headerFieldsLostForAllPeriods", "documents.migrateWarnHeaderFieldsLost", effective));
+        }
+
         // Початок = перший період проєкту дорівнює «увесь проєкт» для сховища (нема періодів до X).
         return new RangeInfo(effective <= periodKeys[0] ? 0 : effective, effective, warnings);
     }
 
-    /// <summary>
-    /// ✎ B74 P3 (D-576): шкала проєкту несе рядки ВСІХ його шаблонів (<c>doc.ProjectTemplateVersion</c> ключується парою);
-    /// перенос дивиться лише на сегменти шаблону пари — інакше рядок іншого шаблону робив би «кілька версій».
-    /// </summary>
-    private async Task<IReadOnlyList<Ecr.Domain.ValueObjects.TimelineEntry>> OfTemplateAsync(
-        IReadOnlyList<Ecr.Domain.ValueObjects.TimelineEntry> entries, int templateId, CancellationToken ct)
+    /// <summary>Чи є поле шапки (за кодом), яке є у версії-джерелі й відсутнє (або видалене) у цільовій.</summary>
+    private static bool HasDroppedHeaderFields(TemplateVersionSnapshot from, TemplateVersionSnapshot to)
     {
-        if (entries.Count == 0)
-        {
-            return entries;
-        }
-
-        var own = new HashSet<int>();
-        foreach (var versionId in entries.Select(e => e.TemplateVersionId).Distinct())
-        {
-            if ((await versions.FindAsync(versionId, ct).ConfigureAwait(false))?.TemplateId == templateId)
-            {
-                own.Add(versionId);
-            }
-        }
-
-        return own.Count == entries.Select(e => e.TemplateVersionId).Distinct().Count()
-            ? entries
-            : [.. entries.Where(e => own.Contains(e.TemplateVersionId))];
+        var kept = to.HeaderFields.Where(f => !f.IsDeleted).Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
+        return from.HeaderFields.Any(f => !f.IsDeleted && !kept.Contains(f.Code));
     }
 
     /// <summary>

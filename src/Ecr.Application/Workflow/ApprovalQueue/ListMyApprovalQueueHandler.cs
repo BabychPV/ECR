@@ -163,7 +163,7 @@ public sealed class ListMyApprovalQueueHandler(
                 // Id), тож знімок і маршрут - цієї версії, а не чинної версії проєкту.
                 var versionId = timeline is null || !project.MultiVersion
                     ? project.TemplateVersionId
-                    : await timeline.VersionOfAsync(project.ProjectId, row.PeriodKey, ct).ConfigureAwait(false);
+                    : await timeline.VersionOfAsync(project.ProjectId, row.DocumentTemplateId, row.PeriodKey, ct).ConfigureAwait(false);
 
                 // ✎ B74 P3 (D-576): документ ІНШОГО (не основного) шаблону проєкту — версія його пари за період; маршрут
                 // і знімок — саме цієї версії (B155: маршрут області проєкт × шаблон). Пари немає — як доти.

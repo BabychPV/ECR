@@ -433,7 +433,7 @@ public sealed class GetCellChangesHandler(
             return (filter, false);
         }
 
-        var document = await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false);
+        var document = await monthRouter.GetDocumentAsync(documentId, viewed, ct).ConfigureAwait(false);
         if (document is null)
         {
             return (filter, false);

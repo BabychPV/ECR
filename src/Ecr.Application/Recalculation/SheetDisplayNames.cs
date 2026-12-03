@@ -47,11 +47,24 @@ public static class SheetDisplayNames
         ArgumentNullException.ThrowIfNull(groups);
 
         var bySheet = groups.GroupBy(g => g.SheetDefId).ToDictionary(g => g.Key, g => g.First());
+
+        // ✎ B2 (як `GetDocumentTablesHandler`, L4 знахідка 8): склад документа вказує на аркуші ЧИННОЇ версії, а прогін
+        // періоду до переносу «з місяця» йде за знімком СТАРОЇ — Id аркуша інший, код той самий. Група (назва, копії) —
+        // за Id, а за його відсутності — за кодом; інакше SHEETNAME старого періоду давав назву шаблону без номера копії.
+        var byCode = new Dictionary<string, SheetCopyGroupInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var g in groups.Where(g => g.SheetCode is not null))
+        {
+            byCode.TryAdd(g.SheetCode!, g);
+        }
+
         var names = new Dictionary<int, string>();
 
         foreach (var sheet in snapshot.Sheets)
         {
-            bySheet.TryGetValue(sheet.Id, out var group);
+            if (!bySheet.TryGetValue(sheet.Id, out var group))
+            {
+                byCode.TryGetValue(sheet.Code, out group);
+            }
             var baseName = BaseName(sheet, group?.NameOverride);
             var hasCopies = group is { Copies.Count: > 0 };
 

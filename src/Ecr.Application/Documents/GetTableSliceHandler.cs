@@ -216,7 +216,7 @@ public sealed class GetTableSliceHandler(
         // RS: копії аркушів Q-17 не підтримують (рішення людини 03.11) — власний склад рядків, без дзеркал якоря.
         if (monthRouter is { Enabled: true } && instance.SheetCopyId is null && monthRouter.AppliesToTable(table))
         {
-            var routing = await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false);
+            var routing = await monthRouter.GetDocumentAsync(documentId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct).ConfigureAwait(false);
             var anchor = routing is null
                 ? null
                 : await monthRouter.AnchorOfAsync(routing.ProjectId, instance.PeriodKey / 100, ct).ConfigureAwait(false);

@@ -38187,7 +38187,9 @@ export interface components {
             transferredValues: number;
             /**
              * @description Попередження (не відмови): `effectiveFromShiftedToJanuary` (ключ `documents.migrateWarnEffectiveFromJanuary`,
-             *     параметри `requested`, `effective`); `null` — немає.
+             *     параметри `requested`, `effective`); ✎ B2 L2: `headerFieldsLostForAllPeriods` (ключ
+             *     `documents.migrateWarnHeaderFieldsLost`) — поля шапки, яких немає в новій версії, втратять значення для ВСІХ
+             *     періодів, і до X теж; `null` — немає.
              */
             warnings?: null | components["schemas"]["VersionMigrationWarning"][];
         };

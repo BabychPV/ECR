@@ -18,6 +18,7 @@ internal static class SubmissionPayloadSource
 {
     /// <summary>Payload зрізу: клітинки всіх екземплярів документа за період і значення шапки.</summary>
     /// <remarks>
+    /// ✎ B2 L2: <c>templateVersionId</c> — версія шаблону ПЕРІОДУ (Id полів шапки в <c>headerFieldCodes</c> — її).
     /// ⛔ P3 (перф-аудит): ОДИН пакетний запит на всі екземпляри. Порядок, у якому пакет повертає
     /// комірки, на payload не впливає: <see cref="SubmissionPayload.Write"/> сам сортує за (рядок,
     /// колонка), тож <c>ContentHash</c> для тих самих даних той самий байт-у-байт.
@@ -29,6 +30,7 @@ internal static class SubmissionPayloadSource
         IReadOnlyList<TableInstanceRef> instances,
         PeriodKey periodKey,
         IReadOnlyDictionary<int, string> headerFieldCodes,
+        int templateVersionId,
         CancellationToken ct)
     {
         var cells = new List<CellRecord>();
@@ -47,7 +49,9 @@ internal static class SubmissionPayloadSource
             }
         }
 
-        var headerRaw = await headers.GetValuesAsync(documentId, ct).ConfigureAwait(false);
+        // ✎ B2 L2 (знахідка 15): значення шапки — у Id полів ВЕРСІЇ ПЕРІОДУ (`headerFieldCodes` — з її знімка). Перенос
+        // «з місяця» переписує шапку на Id чинної версії, тож без версії старий місяць губив би шапку в зрізі.
+        var headerRaw = await headers.GetValuesForVersionAsync(documentId, templateVersionId, ct).ConfigureAwait(false);
         var headerByCode = headerRaw
             .Where(kv => headerFieldCodes.ContainsKey(kv.Key))
             .ToDictionary(kv => headerFieldCodes[kv.Key], kv => kv.Value, StringComparer.Ordinal);

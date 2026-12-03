@@ -9843,7 +9843,7 @@
             "type": "integer"
           },
           "warnings": {
-            "description": "Попередження (не відмови): `effectiveFromShiftedToJanuary` (ключ `documents.migrateWarnEffectiveFromJanuary`,\nпараметри `requested`, `effective`); `null` — немає.",
+            "description": "Попередження (не відмови): `effectiveFromShiftedToJanuary` (ключ `documents.migrateWarnEffectiveFromJanuary`,\nпараметри `requested`, `effective`); ✎ B2 L2: `headerFieldsLostForAllPeriods` (ключ\n`documents.migrateWarnHeaderFieldsLost`) — поля шапки, яких немає в новій версії, втратять значення для ВСІХ\nперіодів, і до X теж; `null` — немає.",
             "items": {
               "$ref": "#/components/schemas/VersionMigrationWarning"
             },

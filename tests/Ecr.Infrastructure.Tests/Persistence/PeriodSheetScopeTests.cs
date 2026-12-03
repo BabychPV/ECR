@@ -1,0 +1,293 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/PeriodSheetScopeTests.cs
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// ✎ B2 L0 (B-1): правило «під яким <c>SheetDefId</c> живе стан рядка складу в періоді» (<see cref="PeriodSheetScope"/>) на
+/// справжньому SQL Server — обидва вигляди (LINQ і текст SQL) дають той самий результат на кожному рядку й періоді.
+/// </summary>
+/// <remarks>
+/// Світ: шаблон T — v1 (аркуші A, B, D), v2 (A, C, D видалений логічно); шкала T: v1 з 202601, v2 з 202603 (перенос
+/// «з 03»); склад документа після переносу — A(v2), B(v1, зник у v2), C(v2, новий), D(v1). Другий документ — власного
+/// шаблону T2 (гілка <c>doc.fn_TemplateVersionOf</c>), шкала T2: w1 з 202601, w2 з 202604.
+/// Мутаційні докази: у <see cref="PeriodSheetScope.StateSheetDefIdExpression"/> прибрати <c>!sp.IsDeleted</c> — червоніє D за
+/// 03; замінити гілку <c>TemplateVersionOf</c> на <c>VersionOf</c> — червоніє документ T2; у SQL-вигляді прибрати
+/// <c>IsDeleted = 0</c> — червоніє паритет.
+/// </remarks>
+[Collection("SqlServer")]
+public sealed class PeriodSheetScopeTests(SqlServerFixture sql)
+{
+    private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
+
+    private static readonly int[] Periods = [202512, 202601, 202602, 202603, 202604, 202612];
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public async Task LINQ_вигляд_дає_аркуш_версії_періоду_за_кодом_або_null_коли_аркуша_в_періоді_немає()
+    {
+        var w = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+
+        var expected = new Dictionary<(long Row, int Period), int?>();
+        foreach (var period in Periods)
+        {
+            var old = period < 202603;
+            expected[(w.RowA, period)] = old ? w.A1 : w.A2;          // той самий код: версія періоду
+            expected[(w.RowB, period)] = old ? w.B1 : null;          // прибраний у v2: у періодах ≥ X не рахується
+            expected[(w.RowC, period)] = old ? null : w.C2;          // доданий у v2: у періодах < X не рахується
+            expected[(w.RowD, period)] = old ? w.D1 : null;          // у v2 видалений логічно — теж «немає»
+            expected[(w.RowT2, period)] = period < 202604 ? w.WA1 : w.WA2;   // власний шаблон документа — його шкала
+        }
+
+        foreach (var period in Periods)
+        {
+            var rows = await PeriodSheetScope.InPeriod(db, db.DocumentSheets.Where(s => w.DocumentIds.Contains(s.DocumentId)), period)
+                .Select(r => new { r.Sheet.Id, r.PeriodKey, r.StateSheetDefId })
+                .ToListAsync();
+            Assert.Equal(5, rows.Count);
+            foreach (var row in rows)
+            {
+                Assert.Equal(period, row.PeriodKey);
+                Assert.True(
+                    expected[(row.Id, period)] == row.StateSheetDefId,
+                    $"рядок {row.Id}, період {period}: {row.StateSheetDefId}, очікувалось {expected[(row.Id, period)]}");
+            }
+        }
+
+        // Версія періоду = версія рядка (без переносу): результат - сам SheetDefId рядка.
+        var current = await PeriodSheetScope.InPeriod(db, db.DocumentSheets.Where(s => s.Id == w.RowA), 202612)
+            .Select(r => new { r.Sheet.SheetDefId, r.StateSheetDefId })
+            .SingleAsync();
+        Assert.Equal(current.SheetDefId, current.StateSheetDefId);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public async Task SQL_вигляд_і_LINQ_вигляд_дають_той_самий_результат_з_параметром_і_з_колонкою_періоду()
+    {
+        var w = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var ids = string.Join(",", w.DocumentIds);
+
+        // Колонка періоду (кілька періодів в одному запиті) проти InPeriods.
+        var values = string.Join(",", Periods.Select(p => $"({p})"));
+#pragma warning disable EF1003 // ідентифікатори документів і періоди — числа з тесту, не ввід користувача
+        var viaSqlColumn = await db.Database.SqlQueryRaw<ScopeRow>(
+                "SELECT s.Id AS RowId, p.PeriodKey AS PeriodKey, "
+                + PeriodSheetScope.SqlStateSheetDefId("s", "d", "p.PeriodKey") + " AS StateSheetDefId "
+                + "FROM doc.DocumentSheet s JOIN doc.Document d ON d.Id = s.DocumentId "
+                + $"CROSS JOIN (VALUES {values}) AS p(PeriodKey) WHERE s.DocumentId IN ({ids})")
+            .ToListAsync();
+#pragma warning restore EF1003
+        var periodKeys = Periods.ToList();
+        var viaLinq = await PeriodSheetScope
+            .InPeriods(db, db.DocumentSheets.Where(s => w.DocumentIds.Contains(s.DocumentId)), db.Periods
+                .Where(p => p.ProjectId == w.ProjectId)
+                .Select(p => p.PeriodKeyValue))
+            .Select(r => new ScopeRow { RowId = r.Sheet.Id, PeriodKey = r.PeriodKey, StateSheetDefId = r.StateSheetDefId })
+            .ToListAsync();
+
+        Assert.Equal(5 * Periods.Length, viaSqlColumn.Count);
+        Assert.Equal(Order(viaSqlColumn), Order(viaLinq));
+
+        // Параметр періоду проти InPeriod.
+        foreach (var period in Periods)
+        {
+#pragma warning disable EF1003 // див. вище
+            var viaSqlParameter = await db.Database.SqlQueryRaw<ScopeRow>(
+                    "SELECT s.Id AS RowId, @periodKey AS PeriodKey, "
+                    + PeriodSheetScope.SqlStateSheetDefId("s", "d", "@periodKey") + " AS StateSheetDefId "
+                    + $"FROM doc.DocumentSheet s JOIN doc.Document d ON d.Id = s.DocumentId WHERE s.DocumentId IN ({ids})",
+                    new SqlParameter("@periodKey", period))
+                .ToListAsync();
+#pragma warning restore EF1003
+            var viaInPeriod = await PeriodSheetScope
+                .InPeriod(db, db.DocumentSheets.Where(s => w.DocumentIds.Contains(s.DocumentId)), period)
+                .Select(r => new ScopeRow { RowId = r.Sheet.Id, PeriodKey = r.PeriodKey, StateSheetDefId = r.StateSheetDefId })
+                .ToListAsync();
+            Assert.Equal(Order(viaSqlParameter), Order(viaInPeriod));
+            Assert.Equal(Order(viaSqlParameter), Order(viaSqlColumn.Where(r => r.PeriodKey == period)));
+        }
+
+        Assert.All(periodKeys, p => Assert.Contains(viaLinq, r => r.PeriodKey == p));
+    }
+
+    /// <summary>
+    /// Типове використання ланки L1: з'єднання зі станом РІВНІСТЮ <c>a.SheetDefId == StateSheetDefId</c> — стан старого
+    /// періоду знаходиться на аркуші СТАРОЇ версії, хоч рядок складу вже на новій.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public async Task Стан_старого_періоду_знаходиться_через_аркуш_періоду_а_рядок_без_аркуша_випадає()
+    {
+        var w = await ArrangeAsync();
+        await using (var db0 = sql.CreateContext())
+        {
+            var february = new ApprovalState(w.Document1, w.A1, 202602);   // до переносу: стан на аркуші v1
+            february.Submit(1, Now);
+            february.Approve(1, Now.AddMinutes(1));
+            var march = new ApprovalState(w.Document1, w.A2, 202603);      // після: на аркуші v2
+            march.Submit(1, Now);
+            db0.ApprovalStates.AddRange(february, march);
+            await db0.SaveChangesAsync();
+        }
+
+        await using var db = sql.CreateContext();
+        foreach (var (period, expected) in new[] { (202602, DocumentStatus.Approved), (202603, DocumentStatus.Submitted) })
+        {
+            var rows = await PeriodSheetScope
+                .InPeriod(db, ApprovalSheetScope.InScope(db).Where(s => s.DocumentId == w.Document1), period)
+                .Where(r => r.StateSheetDefId != null)
+                .Select(r => new
+                {
+                    r.Sheet.Id,
+                    Status = db.ApprovalStates
+                        .Where(a => a.DocumentId == r.Sheet.DocumentId
+                                    && a.SheetDefId == r.StateSheetDefId
+                                    && a.PeriodKey == period
+                                    && a.SheetCopyId == null)
+                        .Select(a => (DocumentStatus?)a.Status)
+                        .FirstOrDefault(),
+                })
+                .ToListAsync();
+
+            Assert.Equal(expected, rows.Single(r => r.Id == w.RowA).Status);
+
+            // За 02 рахуються A, B, D (C - ще немає); за 03 - A, C (B зник, D видалений у v2).
+            var counted = period < 202603 ? new[] { w.RowA, w.RowB, w.RowD } : new[] { w.RowA, w.RowC };
+            Assert.Equal(counted.Order().ToList(), rows.Select(r => r.Id).Order().ToList());
+            Assert.All(rows.Where(r => r.Id != w.RowA), r => Assert.Null(r.Status));
+        }
+    }
+
+    [Theory]
+    [InlineData("s;", "d", "@periodKey")]
+    [InlineData("s", "d d", "@periodKey")]
+    [InlineData("pss_own", "d", "@periodKey")]
+    [InlineData("s", "d", "1); DROP TABLE x;--")]
+    [InlineData("s", "d", "")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public void SQL_вигляд_відмовляє_на_псевдонімі_чи_виразі_періоду_що_не_є_простим_ідентифікатором(
+        string sheet, string document, string period)
+        => Assert.Throws<ArgumentException>(() => PeriodSheetScope.SqlStateSheetDefId(sheet, document, period));
+
+    private static List<string> Order(IEnumerable<ScopeRow> rows)
+        => [.. rows.Select(r => $"{r.RowId}/{r.PeriodKey}/{r.StateSheetDefId}").Order(StringComparer.Ordinal)];
+
+    private async Task<World> ArrangeAsync()
+    {
+        await using var db = sql.CreateContext();
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+
+        var (_, v1, v2) = await TemplateAsync(db, "PSS" + tag);
+        var (template2, w1, w2) = await TemplateAsync(db, "PST" + tag);
+
+        var a1 = Sheet(db, v1, "A" + tag);
+        var b1 = Sheet(db, v1, "B" + tag);
+        var d1 = Sheet(db, v1, "D" + tag);
+        var a2 = Sheet(db, v2, "A" + tag);
+        var c2 = Sheet(db, v2, "C" + tag);
+        var d2 = Sheet(db, v2, "D" + tag);
+        var wa1 = Sheet(db, w1, "A" + tag);
+        var wa2 = Sheet(db, w2, "A" + tag);
+        await db.SaveChangesAsync();
+        d2.SoftDelete(1, Now);
+
+        var policyId = await db.PeriodPolicies.Select(p => p.Id).FirstAsync();
+        var project = new Project(
+            EcrCode.Create("PRJ" + tag), Name(tag), new DateOnly(2025, 12, 1), new DateOnly(2026, 12, 31),
+            v2.Id, PeriodKind.Monthly, policyId, "Asia/Atyrau");
+        db.Projects.Add(project);
+        await db.SaveChangesAsync();
+
+        foreach (var period in Periods)
+        {
+            var key = new PeriodKey(period);
+            db.Periods.Add(new Period(project.Id, key, (byte)key.Sequence, new DateOnly(key.Year, key.Sequence, 1),
+                new DateOnly(key.Year, key.Sequence, DateTime.DaysInMonth(key.Year, key.Sequence))));
+        }
+
+        db.ProjectTemplates.Add(new ProjectTemplate(project.Id, template2.Id, w2.Id));
+        db.ProjectTemplateVersions.AddRange(
+            new ProjectTemplateVersion(project.Id, v1.TemplateId, 202601, v1.Id),
+            new ProjectTemplateVersion(project.Id, v1.TemplateId, 202603, v2.Id),
+            new ProjectTemplateVersion(project.Id, template2.Id, 202601, w1.Id),
+            new ProjectTemplateVersion(project.Id, template2.Id, 202604, w2.Id));
+
+        // Склад після переносу «з 03»: A, C — на v2; B (немає у v2) і D (видалений у v2) лишились на v1.
+        var document1 = new Document(project.Id, "DOC1" + tag, 1, Now);
+        document1.IncludeSheet(a2.Id);
+        document1.IncludeSheet(b1.Id);
+        document1.IncludeSheet(c2.Id);
+        document1.IncludeSheet(d1.Id);
+        var document2 = new Document(project.Id, "DOC2" + tag, 1, Now, template2.Id);
+        document2.IncludeSheet(wa2.Id);
+        db.Documents.AddRange(document1, document2);
+        await db.SaveChangesAsync();
+
+        var rows = await db.DocumentSheets.AsNoTracking()
+            .Where(s => s.DocumentId == document1.Id || s.DocumentId == document2.Id)
+            .ToDictionaryAsync(s => (s.DocumentId, s.SheetDefId), s => s.Id);
+
+        return new World(
+            project.Id, document1.Id, [document1.Id, document2.Id],
+            a1.Id, b1.Id, d1.Id, a2.Id, c2.Id, wa1.Id, wa2.Id,
+            rows[(document1.Id, a2.Id)], rows[(document1.Id, b1.Id)], rows[(document1.Id, c2.Id)], rows[(document1.Id, d1.Id)],
+            rows[(document2.Id, wa2.Id)]);
+    }
+
+    private static async Task<(Template Template, TemplateVersion V1, TemplateVersion V2)> TemplateAsync(EcrDbContext db, string code)
+    {
+        var template = new Template(EcrCode.Create(code), Name(code), 1, Now);
+        db.Templates.Add(template);
+        await db.SaveChangesAsync();
+        var v1 = new TemplateVersion(template.Id, "1", 1, Now);
+        db.TemplateVersions.Add(v1);
+        await db.SaveChangesAsync();
+        var v2 = new TemplateVersion(template.Id, "2", 1, Now, v1.Id);
+        db.TemplateVersions.Add(v2);
+        await db.SaveChangesAsync();
+        return (template, v1, v2);
+    }
+
+    private static SheetDef Sheet(EcrDbContext db, TemplateVersion version, string code)
+    {
+        var sheet = new SheetDef(version.Id, EcrCode.Create(code), Name(code), 1);
+        db.SheetDefs.Add(sheet);
+        return sheet;
+    }
+
+    private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    private sealed record World(
+        int ProjectId, long Document1, long[] DocumentIds,
+        int A1, int B1, int D1, int A2, int C2, int WA1, int WA2,
+        long RowA, long RowB, long RowC, long RowD, long RowT2);
+
+    /// <summary>Рядок порівняння двох виглядів (і результат сирого SQL).</summary>
+    private sealed class ScopeRow
+    {
+        public long RowId { get; init; }
+
+        public int PeriodKey { get; init; }
+
+        public int? StateSheetDefId { get; init; }
+    }
+}

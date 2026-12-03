@@ -254,6 +254,9 @@ public sealed class CalculationRejectionReasonsMonthRoutedTests
             Router.RoutesComputedVersion(9).Returns(YearLayout);
             Router.GetDocumentAsync(Document, Arg.Any<CancellationToken>())
                   .Returns(new MonthRoutingDocument(Document, AccessBuilder.ProjectId, 9));
+            // ✎ B2 L4 (A-2): читачі за період (позначка місяця, річний режим) питають версію ПЕРІОДУ.
+            Router.GetDocumentAsync(Document, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+                  .Returns(new MonthRoutingDocument(Document, AccessBuilder.ProjectId, 9));
             Router.ForeignColumnsAsync(Arg.Any<MonthRoutingDocument>(), Arg.Any<TableDef>(), oct, Arg.Any<CancellationToken>())
                   .Returns([.. new[] { status, fuel, power, overhauledRef }
                       .Select(c => new ForeignColumn(tableDef.Columns.Single(x => x.Id == c.Id), jan))]);

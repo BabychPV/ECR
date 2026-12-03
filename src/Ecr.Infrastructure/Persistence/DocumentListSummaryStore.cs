@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Ports;
@@ -19,6 +20,20 @@ public sealed class DocumentListSummaryStore(
 
     /// <summary>Життя запису лічильників застарілих результатів (страховка до епохи й для інших вузлів API).</summary>
     public static readonly TimeSpan StaleCountsTtl = StaleResultsMapCache.Ttl;
+
+    /// <summary>
+    /// ✎ B2 L1 (знахідка 14): підставляє SQL-вигляд правила <see cref="PeriodSheetScope"/> у запит смуги на місце позначок
+    /// <c>@@PSS_STATE_MONTH@@</c> (період — змінна <c>@pssPeriod</c>) і <c>@@PSS_STATE_YEAR@@</c> (період — колонка
+    /// <c>p.PeriodKey</c>). Текст правила — без фігурних дужок, тож шаблон <see cref="FormattableString"/> і його
+    /// параметри лишаються цілими.
+    /// </summary>
+    private static FormattableString WithSheetRule(FormattableString query)
+    {
+        var format = query.Format
+            .Replace("@@PSS_STATE_MONTH@@", PeriodSheetScope.SqlStateSheetDefId("s", "d", "@pssPeriod"), StringComparison.Ordinal)
+            .Replace("@@PSS_STATE_YEAR@@", PeriodSheetScope.SqlStateSheetDefId("s", "d", "p.PeriodKey"), StringComparison.Ordinal);
+        return FormattableStringFactory.Create(format, query.GetArguments());
+    }
 
     /// <inheritdoc />
     /// <remarks>
@@ -80,10 +95,11 @@ public sealed class DocumentListSummaryStore(
 
         // ⚠ Без композиції (ToListAsync, не SingleAsync): пакет із табличними змінними підзапитом бути не може.
         var row = (await db.Database
-            .SqlQuery<SummaryRow>($"""
+            .SqlQuery<SummaryRow>(WithSheetRule($"""
                 -- b25: сховане — у табличні змінні з ключем: OPENJSON у корельованій перевірці розбирався на КОЖЕН рядок складу
                 -- (виконавець із 200 документами — 11 с на смугу).
                 SET NOCOUNT ON;
+                DECLARE @pssPeriod int = {periodKey};   -- B2 L1: період для правила аркуша версії періоду (PeriodSheetScope)
                 DECLARE @hidden TABLE (p int NOT NULL, t int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (p, t, c));   -- t = -1: документ без шаблону
                 INSERT INTO @hidden (p, t, c)
                 SELECT DISTINCT h.p, h.t, h.c COLLATE DATABASE_DEFAULT
@@ -159,6 +175,7 @@ public sealed class DocumentListSummaryStore(
                      AND (nk.t = d.TemplateId OR (nk.t IS NULL AND d.TemplateId IS NULL))
                     LEFT JOIN doc.DocumentSheet s
                       ON s.DocumentId = d.Id AND s.IsIncluded = 1
+                     AND @@PSS_STATE_MONTH@@ IS NOT NULL   -- B2 L1: аркуш є у версії періоду (інакше рядок у періоді не рахується)
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sd
                                      JOIN @hidden h
@@ -170,7 +187,7 @@ public sealed class DocumentListSummaryStore(
                                        ON hp.d = d.Id AND hp.c = sdp.Code COLLATE DATABASE_DEFAULT
                                      WHERE sdp.Id = s.SheetDefId)
                     LEFT JOIN wf.ApprovalState a
-                      ON a.DocumentId = s.DocumentId AND a.SheetDefId = s.SheetDefId AND a.PeriodKey = {periodKey}
+                      ON a.DocumentId = s.DocumentId AND a.SheetDefId = @@PSS_STATE_MONTH@@ AND a.PeriodKey = {periodKey}
                      AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
                     WHERE ({restrict} = 0
                        OR d.ProjectId IN (SELECT v FROM @projects)
@@ -191,7 +208,7 @@ public sealed class DocumentListSummaryStore(
                                       WHERE rs.DocumentId = d.Id AND rs.IsIncluded = 1))
                     GROUP BY d.Id, d.ProjectId, d.TemplateId, d.CreatedByUserId, nk.p
                 ) x
-                """)
+                """))
             .ToListAsync(ct)
             .ConfigureAwait(false))
             .Single();
@@ -391,7 +408,7 @@ public sealed class DocumentListSummaryStore(
 
         // ⚠ Без композиції (ToListAsync, не SingleAsync): пакет із табличними змінними підзапитом бути не може.
         var row = (await db.Database
-            .SqlQuery<SummaryRow>($"""
+            .SqlQuery<SummaryRow>(WithSheetRule($"""
                 -- b25: сховане — у табличні змінні з ключем: OPENJSON у корельованій перевірці розбирався на КОЖЕН рядок складу
                 -- (виконавець із 200 документами — 11 с на смугу).
                 SET NOCOUNT ON;
@@ -499,12 +516,13 @@ public sealed class DocumentListSummaryStore(
                     LEFT JOIN doc.Period p
                       ON s.SheetDefId IS NOT NULL AND p.ProjectId = d.ProjectId
                      AND p.PeriodKey > {from} AND p.PeriodKey < {to} AND p.State <> 0
+                     AND @@PSS_STATE_YEAR@@ IS NOT NULL   -- B2 L1: клітинка — лише там, де аркуш є у версії ЦЬОГО періоду
                      AND NOT EXISTS (SELECT 1   -- B147: період без погодження клітинок не дає
                                      FROM @none nk
                                      WHERE nk.p = d.ProjectId AND nk.k = p.PeriodKey
                                        AND nk.t = ISNULL(d.TemplateId, -1))
                     LEFT JOIN wf.ApprovalState a
-                      ON a.DocumentId = s.DocumentId AND a.SheetDefId = s.SheetDefId AND a.PeriodKey = p.PeriodKey
+                      ON a.DocumentId = s.DocumentId AND a.SheetDefId = @@PSS_STATE_YEAR@@ AND a.PeriodKey = p.PeriodKey
                      AND a.PeriodKey > {from} AND a.PeriodKey < {to}
                      AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
                     WHERE ({restrict} = 0
@@ -530,7 +548,7 @@ public sealed class DocumentListSummaryStore(
                                       WHERE rs.DocumentId = d.Id AND rs.IsIncluded = 1))
                     GROUP BY d.Id, d.ProjectId, d.TemplateId, d.CreatedByUserId
                 ) x
-                """)
+                """))
             .ToListAsync(ct)
             .ConfigureAwait(false))
             .Single();

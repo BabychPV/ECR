@@ -1588,7 +1588,7 @@ public sealed partial class RecalculationJob(
     /// Читач періоду Q — методологія-скрипт, що читає (<c>calc.MethodologyReadTable</c>) таблицю документа, у якої колонка
     /// <c>Calculated</c> для Q має власника з перерахованих періодів (<see cref="IMonthColumnRouter.ForeignColumnsAsync"/>),
     /// і яка прив'язана до екземпляра таблиці в Q. Документ не місячного проєкту й версії без розкладки року не платять
-    /// нічого, окрім одного читання роутера.
+    /// нічого, окрім одного читання роутера на рік скоупу (✎ B2 L4: версія РОКУ, <see cref="ReaderPeriodsByYearAsync"/>).
     /// </para>
     /// <para>
     /// ✎ F7 (огляд PERF-06): і колонки <c>Formula</c> — їх переписує прогін власника й каскад (D-566), а скрипт іншого місяця
@@ -1617,13 +1617,9 @@ public sealed partial class RecalculationJob(
                 continue;
             }
 
-            var routing = await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false);
-            if (routing is null || !monthRouter.RoutesComputedVersion(routing.TemplateVersionId))
-            {
-                continue;
-            }
-
-            foreach (var period in await ReaderPeriodsOfOwnersAsync(routing, scope, ct).ConfigureAwait(false))
+            // ✎ B2 L4: таблиці й прив'язки — версії РОКУ скоупу, а не чинної версії документа (рік до міграції «з місяця X»
+            // лишається на старій версії, і його екземпляри лежать на таблицях старої версії).
+            foreach (var period in await ReaderPeriodsByYearAsync(documentId, scope, ct).ConfigureAwait(false))
             {
                 // ✎ Огляд M3: читача з решти ланцюжка порахує його пізніший крок.
                 if (alsoExclude is not null && alsoExclude.Contains(period))
@@ -1871,9 +1867,61 @@ public sealed partial class RecalculationJob(
         => type is Domain.Enums.CellDataType.Calculated or Domain.Enums.CellDataType.Formula;
 
     /// <summary>
+    /// ✎ B2 L4: маршрут документа для проходів читачів за РОКОМ — (документ, рік) → маршрут версії періоду цього року, або
+    /// <c>null</c>, якщо версія року не маршрутизує обчислювані (<see cref="IMonthColumnRouter.RoutesComputedVersion"/>).
+    /// </summary>
+    /// <remarks>
+    /// Кеш задачі (scoped, як і маршрутизатор): перший запит року бере свій період, решта кроків задачі (вибірковий крок (5),
+    /// прохід читачів після кроків) його перевикористовують — один запит маршрутизатора на (документ, рік), як доти один на
+    /// документ. Версія в межах року однакова, коли версія має таблицю <c>MonthsInColumns</c>: міграція «з місяця X» зсуває
+    /// початок на січень (<c>MigrateDocumentVersionHandler.EffectiveFrom</c>). ⚠ Відомий край: версія, чиї маршрутизовані
+    /// таблиці — лише річні аркуші <c>PerPeriodInstance</c>, може змінитися посеред року; тоді групування за роком неточне.
+    /// </remarks>
+    private readonly Dictionary<(long DocumentId, int Year), MonthRoutingDocument?> _computedRoutingOfYear = [];
+
+    /// <summary>Маршрут року періоду <paramref name="period"/> (див. <see cref="_computedRoutingOfYear"/>).</summary>
+    private async Task<MonthRoutingDocument?> ComputedRoutingOfYearAsync(long documentId, int period, CancellationToken ct)
+    {
+        var key = (documentId, new PeriodKey(period).Year);
+        if (!_computedRoutingOfYear.TryGetValue(key, out var routing))
+        {
+            routing = await monthRouter!.GetDocumentAsync(documentId, new PeriodKey(period), ct).ConfigureAwait(false);
+            if (routing is not null && !monthRouter.RoutesComputedVersion(routing.TemplateVersionId))
+            {
+                routing = null;
+            }
+
+            _computedRoutingOfYear[key] = routing;
+        }
+
+        return routing;
+    }
+
+    /// <summary>
+    /// ✎ B2 L4: <see cref="ReaderPeriodsOfOwnersAsync"/> рік за роком — кожен рік скоупу зі своїм маршрутом
+    /// (<see cref="ComputedRoutingOfYearAsync"/>); рік, чия версія не маршрутизує обчислювані, нічого не дає.
+    /// </summary>
+    private async Task<IReadOnlyList<int>> ReaderPeriodsByYearAsync(
+        long documentId, IReadOnlyCollection<int> scope, CancellationToken ct)
+    {
+        var result = new List<int>();
+        foreach (var ofYear in scope.Distinct().GroupBy(p => new PeriodKey(p).Year).OrderBy(g => g.Key))
+        {
+            int[] periods = [.. ofYear.Order()];
+            if (await ComputedRoutingOfYearAsync(documentId, periods[0], ct).ConfigureAwait(false) is { } routing)
+            {
+                result.AddRange(await ReaderPeriodsOfOwnersAsync(routing, periods, ct).ConfigureAwait(false));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Періоди року (поза <paramref name="scope"/>), де є читач колонки <c>Calculated</c> чи ✎ F7 <c>Formula</c> з власником у
     /// <paramref name="scope"/>.
     /// </summary>
+    /// <remarks>⛔ B2 L4: <paramref name="routing"/> — маршрут версії РОКУ <paramref name="scope"/> (<see cref="ReaderPeriodsByYearAsync"/>).</remarks>
     private async Task<IReadOnlyList<int>> ReaderPeriodsOfOwnersAsync(
         MonthRoutingDocument routing, int[] scope, CancellationToken ct)
     {

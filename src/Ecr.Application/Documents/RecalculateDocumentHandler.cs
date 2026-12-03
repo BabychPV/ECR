@@ -471,7 +471,9 @@ public sealed class RecalculateDocumentHandler(
         if (layouts is not { HasAny: true }
             || timeline is null
             || await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false) is not { } projectId
-            || !layouts.IsYearVersion(await timeline.VersionOfAsync(projectId, periodKey.Value, ct).ConfigureAwait(false)))
+            || !layouts.IsYearVersion(await timeline.VersionOfAsync(
+                projectId, await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false), periodKey.Value, ct)
+                .ConfigureAwait(false)))
         {
             return false;
         }
@@ -513,7 +515,9 @@ public sealed class RecalculateDocumentHandler(
             return null;
         }
 
-        return layouts.IsYearVersion(await timeline.VersionOfAsync(projectId, periodKey.Value, ct).ConfigureAwait(false))
+        // ✎ B2 L0 (A-1): шкала ПАРИ (проєкт, шаблон документа), не рядки всіх шаблонів проєкту.
+        var templateId = await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false);
+        return layouts.IsYearVersion(await timeline.VersionOfAsync(projectId, templateId, periodKey.Value, ct).ConfigureAwait(false))
             ? periodKey.Year
             : null;
     }

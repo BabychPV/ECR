@@ -193,7 +193,7 @@ public sealed class CompareDocumentVersionsHandler(
         // для неї порожні. Прапор вимкнено — як було (поведінка не змінюється).
         // ✎ D-474: маршрутизація — властивість версії шаблону документа, тож питаємо про ДОКУМЕНТ.
         var routed = monthRouter is { Enabled: true }
-            && await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is not null;
+            && await monthRouter.GetDocumentAsync(documentId, key, ct).ConfigureAwait(false) is not null;
         var columnScope = routed ? readable.InPeriod(key) : readable;
 
         return await DiffAsync(

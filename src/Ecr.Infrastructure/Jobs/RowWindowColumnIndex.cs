@@ -69,6 +69,40 @@ public sealed class RowWindowColumnIndex(IServiceScopeFactory scopes, IClock clo
                     .OfType<int>()
                     .ToHashSet());
 
+        // ⛔ B2 (знахідка 16): після переносу «з місяця X» прив'язка — на таблиці НОВОЇ версії, а правка вікна в періоді
+        // < X іде в таблицю старої: та сама таблиця іншої версії теж має колонки вікна (переклад — MappingTargetResolver).
+        // Лише таблиці версій, якими справді живуть ранні періоди перенесеного проєкту (шкала: рядок версії таблиці
+        // раніше за рядок версії прив'язки); без переносу набір порожній і знімок той самий, що доти.
+        if (byTable.Count > 0)
+        {
+            var mapTables = byTable.Keys.ToList();
+            var foreign = await (
+                    from k in MappingTargetResolver.Correspondences(db)
+                    where mapTables.Contains(k.MapTableDefId)
+                    join ot in db.TableDefs.AsNoTracking() on k.TableDefId equals ot.Id
+                    join os in db.SheetDefs.AsNoTracking() on ot.SheetDefId equals os.Id
+                    where db.ProjectTemplateVersions.Any(late => late.TemplateVersionId == k.MapVersionId
+                                                                 && db.ProjectTemplateVersions.Any(early => early.ProjectId == late.ProjectId
+                                                                                                            && early.TemplateId == late.TemplateId
+                                                                                                            && early.TemplateVersionId == os.TemplateVersionId
+                                                                                                            && early.FromPeriodKey < late.FromPeriodKey))
+                    select new { k.MapTableDefId, k.TableDefId })
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            if (foreign.Count > 0)
+            {
+                var resolver = new MappingTargetResolver(db);
+                foreach (var pair in foreign.Where(f => !byTable.ContainsKey(f.TableDefId)).GroupBy(f => f.TableDefId))
+                {
+                    var columns = pair.SelectMany(p => byTable[p.MapTableDefId]).Distinct().ToList();
+                    var resolved = await resolver.MapColumnsAsync(columns, pair.Key, documentId: null, ct).ConfigureAwait(false);
+                    byTable[pair.Key] = resolved.Values.Select(r => r.ColumnDefId).ToHashSet();
+                }
+            }
+        }
+
         var fresh = new Snapshot(byTable, clock.UtcNow + Ttl);
         lock (gate)
         {

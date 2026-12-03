@@ -46,6 +46,11 @@ public sealed class ValidateDocumentHandlerTests
         var store = Substitute.For<IDocumentHeaderStore>();
         store.GetExpressionValuesAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, ExpressionValue>());
+
+        // ✎ B2 L2: перевірка шапки читає значення у Id полів версії періоду — тести задають їх через `GetValuesAsync`
+        // (одна версія), тож версійне читання повертає те саме.
+        store.GetValuesForVersionAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call => store.GetValuesAsync(call.ArgAt<long>(0), call.ArgAt<CancellationToken>(2)));
         return store;
     }
 
