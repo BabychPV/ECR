@@ -304,16 +304,35 @@ public sealed partial class SourceEventSyncJob(
         var documentIds = pairs.Select(p => p.DocumentId).Distinct().ToList();
         var tableIds = pairs.Select(p => p.TableDefId).Distinct().ToList();
 
-        var live = await (
-                from i in db.TableInstances.AsNoTracking().OriginalOnly() // RS (Q5): події джерел — лише в оригінал
-                join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
-                join p in db.Periods.AsNoTracking()
-                    on new { d.ProjectId, i.PeriodKeyValue } equals new { p.ProjectId, p.PeriodKeyValue }
-                join project in db.Projects.AsNoTracking() on d.ProjectId equals project.Id
-                where documentIds.Contains(i.DocumentId)
-                      && tableIds.Contains(i.TableDefId)
-                      && (p.State == PeriodState.Open || p.State == PeriodState.Grace)
-                select new { i.DocumentId, i.TableDefId, p.PeriodStart, p.PeriodEnd, project.TimeZoneId })
+        var direct =
+            from i in db.TableInstances.AsNoTracking().OriginalOnly() // RS (Q5): події джерел — лише в оригінал
+            join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+            join p in db.Periods.AsNoTracking()
+                on new { d.ProjectId, i.PeriodKeyValue } equals new { p.ProjectId, p.PeriodKeyValue }
+            join project in db.Projects.AsNoTracking() on d.ProjectId equals project.Id
+            where documentIds.Contains(i.DocumentId)
+                  && tableIds.Contains(i.TableDefId)
+                  && (p.State == PeriodState.Open || p.State == PeriodState.Grace)
+            select new { i.DocumentId, i.TableDefId, p.PeriodStart, p.PeriodEnd, project.TimeZoneId };
+
+        // ⛔ B2 (знахідка 16): відкритий період «до X» живе на таблиці СТАРОЇ версії — його екземпляр теж розширює вікно
+        // (ключ пари — таблиця МАПІНГУ, тож рядок несе її, а не таблицю екземпляра). Тією самою командою (UNION ALL).
+        var foreign =
+            from k in MappingTargetResolver.Correspondences(db)
+            where tableIds.Contains(k.MapTableDefId)
+            join i in db.TableInstances.AsNoTracking().OriginalOnly() on k.TableDefId equals i.TableDefId
+            join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+            join p in db.Periods.AsNoTracking()
+                on new { d.ProjectId, i.PeriodKeyValue } equals new { p.ProjectId, p.PeriodKeyValue }
+            join project in db.Projects.AsNoTracking() on d.ProjectId equals project.Id
+            where documentIds.Contains(i.DocumentId)
+                  && (p.State == PeriodState.Open || p.State == PeriodState.Grace)
+                  && db.ProjectTemplateVersions.Any(v => v.ProjectId == d.ProjectId
+                                                         && v.TemplateVersionId == k.MapVersionId
+                                                         && v.FromPeriodKey > i.PeriodKeyValue)
+            select new { i.DocumentId, TableDefId = k.MapTableDefId, p.PeriodStart, p.PeriodEnd, project.TimeZoneId };
+
+        var live = await direct.Concat(foreign)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -670,15 +689,39 @@ public sealed partial class SourceEventSyncJob(
             .ToList();
 
         // RS (Q5): лише оригінал аркуша — інакше ToDictionary за періодом падав би на копії.
-        var instances = await db.TableInstances
-            .AsNoTracking()
-            .OriginalOnly()
-            .Where(t => t.DocumentId == map.DocumentId && t.TableDefId == map.TableDefId)
-            .ToDictionaryAsync(t => t.PeriodKeyValue, t => t.Id, ct)
+        // ⛔ B2 (знахідка 16): після переносу «з місяця X» мапінг вказує на таблицю НОВОЇ версії, а екземпляр періоду < X
+        // — на таблиці старої. Той самий запит бере й такий екземпляр (та сама таблиця іншої версії, версія мапінгу в
+        // шкалі проєкту починається пізніше за період); колонки його версії дає MappingTargetResolver при записі.
+        var mapTable = map.TableDefId;
+        var documentProject = projectId.Value;
+        var correspondences = MappingTargetResolver.Correspondences(db);
+        var instanceRows = await (
+                from t in db.TableInstances.AsNoTracking().OriginalOnly()
+                where t.DocumentId == map.DocumentId
+                      && (t.TableDefId == mapTable
+                          || correspondences.Any(k => k.MapTableDefId == mapTable
+                                                      && k.TableDefId == t.TableDefId
+                                                      && db.ProjectTemplateVersions.Any(v => v.ProjectId == documentProject
+                                                                                             && v.TemplateVersionId == k.MapVersionId
+                                                                                             && v.FromPeriodKey > t.PeriodKeyValue)))
+                join td in db.TableDefs.AsNoTracking() on t.TableDefId equals td.Id
+                select new { t.PeriodKeyValue, t.Id, t.TableDefId, td.SheetDefId })
+            .ToListAsync(ct)
             .ConfigureAwait(false);
+        var byPeriod = instanceRows
+            .GroupBy(t => t.PeriodKeyValue)
+            .ToDictionary(g => g.Key, g => g.OrderBy(t => t.TableDefId == mapTable ? 0 : 1).ThenBy(t => t.Id).First());
+        var instances = byPeriod.ToDictionary(p => p.Key, p => p.Value.Id);
+
+        // Екземпляри СТАРОЇ версії (періоди «до X»): таблиця й аркуш їхньої версії.
+        var foreign = byPeriod.Values
+            .Where(t => t.TableDefId != mapTable)
+            .ToDictionary(t => t.Id, t => (t.TableDefId, t.SheetDefId, Period: t.PeriodKeyValue));
+        var foreignSheets = foreign.Values.ToDictionary(f => f.Period, f => f.SheetDefId);
 
         // ⛔ D-464: стан аркуша таблиці мапінгу за ВСІ періоди — одним запитом. Поданий/затверджений аркуш —
         // без запису й без видалення (планувальник: SheetLocked), а в журнал — ОДНА подія на період за прогін.
+        // B2: період «до X» — стан аркуша СТАРОЇ версії (стани погодження перенос «з місяця» не переписує).
         var sheetDefId = await db.TableDefs
             .AsNoTracking()
             .Where(t => t.Id == map.TableDefId)
@@ -686,16 +729,7 @@ public sealed partial class SourceEventSyncJob(
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
         var lockedSheets = sheetDefId is { } sheet
-            ? (await db.ApprovalStates
-                    .AsNoTracking()
-                    .OriginalOnly() // RS: стан КОПІЇ не замикає запис в оригінал
-                    .Where(a => a.DocumentId == map.DocumentId && a.SheetDefId == sheet
-                                && (a.Status == DocumentStatus.Submitted || a.Status == DocumentStatus.Approved))
-                    .Select(a => new { a.PeriodKey, a.Status })
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false))
-                .GroupBy(a => a.PeriodKey)
-                .ToDictionary(g => g.Key, g => g.First().Status)
+            ? await LockedSheetsAsync(map.DocumentId, sheet, foreignSheets, ct).ConfigureAwait(false)
             : [];
         var report = new MapReport();
 
@@ -739,7 +773,7 @@ public sealed partial class SourceEventSyncJob(
 
         // ── Етап 1: запис рядків.
         var appliedPeriods = new HashSet<int>();
-        var writes = await WriteRowsAsync(map, plan, fields, tz, units, appliedPeriods, ct).ConfigureAwait(false);
+        var writes = await WriteRowsAsync(map, plan, fields, foreign, tz, units, appliedPeriods, ct).ConfigureAwait(false);
 
         // ⛔ L3-03: патчер ділить із задачею scoped-контекст і на гонці за рядок робить
         // ChangeTracker.Clear() — зв'язки відчеплено, і зміни етапу 2 (Written, Missing, Rekey…)
@@ -811,7 +845,8 @@ public sealed partial class SourceEventSyncJob(
         var requestedInTransaction = new HashSet<int>();
         try
         {
-            var removed = await ApplyRemovalsAsync(map, decision, appliedPeriods, requestedInTransaction, links, linkByEventId, totals, events, ct)
+            var removed = await ApplyRemovalsAsync(
+                    map, decision, foreignSheets, appliedPeriods, requestedInTransaction, links, linkByEventId, totals, events, ct)
                 .ConfigureAwait(false);
 
             // Подія переїхала в братній шаблон (чи дублюється в ньому): зв'язок знімаємо, РЯДОК лишається —
@@ -1098,6 +1133,7 @@ public sealed partial class SourceEventSyncJob(
     private async Task<HashSet<string>> ApplyRemovalsAsync(
         SourceEventMap map,
         RemovalDecision decision,
+        Dictionary<int, int> foreignSheets,
         HashSet<int> appliedPeriods,
         HashSet<int> requestedInTransaction,
         List<SourceEventLink> links,
@@ -1187,12 +1223,15 @@ public sealed partial class SourceEventSyncJob(
                     // `doc.Period`/`doc.TableRow` під HOLDLOCK, ставило за собою подання тих періодів, автозбереження
                     // їхніх редакторів і `PeriodStateJob`. Не взято — видалення цього періоду лишається наступному прогону.
                     var periodKey = item.State.PeriodKey!.Value;
+
+                    // B2: період «до X» — аркуш СТАРОЇ версії (його замок і його стан погодження).
+                    var periodSheet = foreignSheets.TryGetValue(periodKey, out var oldSheet) ? oldSheet : sheetDefId;
                     if (!locked.TryGetValue(periodKey, out var taken))
                     {
                         taken = await TryAppLockAsync(
                                 connection,
                                 tx,
-                                SheetEditGate.ResourceOf(map.DocumentId, sheetDefId, periodKey),
+                                SheetEditGate.ResourceOf(map.DocumentId, periodSheet, periodKey),
                                 wait: locked.Count == 0,
                                 innerCt)
                             .ConfigureAwait(false);
@@ -1205,7 +1244,7 @@ public sealed partial class SourceEventSyncJob(
                         continue;
                     }
 
-                    if (await RecheckRemovalAsync(connection, tx, map, sheetDefId, item, innerCt).ConfigureAwait(false) is { } refusal)
+                    if (await RecheckRemovalAsync(connection, tx, map, periodSheet, item, innerCt).ConfigureAwait(false) is { } refusal)
                     {
                         refused.Add(refusal);
                         skipped++;
@@ -1869,13 +1908,15 @@ public sealed partial class SourceEventSyncJob(
         SourceEventMap map,
         SourceEventSyncPlan plan,
         IReadOnlyList<SourceEventFieldPlan> fields,
+        Dictionary<long, (int TableDefId, int SheetDefId, int Period)> foreign,
         TimeZoneInfo tz,
         UnitCatalogSnapshot? units,
         HashSet<int> appliedPeriods,
         CancellationToken ct)
     {
         var outcomes = new Dictionary<string, RowOutcome>(StringComparer.OrdinalIgnoreCase);
-        var columnIds = fields.ToDictionary(f => f.ColumnCode, f => f.ColumnDefId, StringComparer.Ordinal);
+        var ownColumnIds = fields.ToDictionary(f => f.ColumnCode, f => f.ColumnDefId, StringComparer.Ordinal);
+        MappingTargetResolver? resolver = null;
 
         var groups = plan.Items
             .Where(i => i.Action == SourceEventAction.Write)
@@ -1883,6 +1924,17 @@ public sealed partial class SourceEventSyncJob(
 
         foreach (var group in groups)
         {
+            // ⛔ B2 (знахідка 16): екземпляр періоду «до X» — на таблиці СТАРОЇ версії: поля пишуться в колонки ЙОГО
+            // версії (той самий шлях або родовід перейменувань). Колонки, якої у версії періоду немає, — без поля.
+            var groupFields = fields;
+            var columnIds = ownColumnIds;
+            if (foreign.TryGetValue(group.Key.Instance, out var old))
+            {
+                resolver ??= new MappingTargetResolver(db);
+                groupFields = await ForeignFieldsAsync(map, fields, old.TableDefId, group.Key.PeriodKey, resolver, ct).ConfigureAwait(false);
+                columnIds = groupFields.ToDictionary(f => f.ColumnCode, f => f.ColumnDefId, StringComparer.Ordinal);
+            }
+
             var rows = new List<IntegrationRowUpsert>();
             var cellsByRow = new Dictionary<string, IReadOnlyList<IntegrationRowCell>>(StringComparer.OrdinalIgnoreCase);
 
@@ -1893,7 +1945,7 @@ public sealed partial class SourceEventSyncJob(
                     continue;
                 }
 
-                var built = SourceEventRowBuilder.Build(item.Event, fields, tz, units);
+                var built = SourceEventRowBuilder.Build(item.Event, groupFields, tz, units);
                 var outcome = new RowOutcome();
                 foreach (var miss in built.Unmapped)
                 {
@@ -2063,6 +2115,66 @@ public sealed partial class SourceEventSyncJob(
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// B2 (знахідка 16): стан аркуша за періодами — аркуш таблиці мапінгу, а для періоду «до X» — аркуш старої версії
+    /// (<paramref name="foreignSheets"/>), бо стани погодження перенос «з місяця» не переписує. Один запит.
+    /// </summary>
+    private async Task<Dictionary<int, DocumentStatus>> LockedSheetsAsync(
+        long documentId, int sheetDefId, IReadOnlyDictionary<int, int> foreignSheets, CancellationToken ct)
+    {
+        var sheetIds = foreignSheets.Values.Append(sheetDefId).Distinct().ToList();
+        var states = await db.ApprovalStates
+            .AsNoTracking()
+            .OriginalOnly() // RS: стан КОПІЇ не замикає запис в оригінал
+            .Where(a => a.DocumentId == documentId && sheetIds.Contains(a.SheetDefId)
+                        && (a.Status == DocumentStatus.Submitted || a.Status == DocumentStatus.Approved))
+            .Select(a => new { a.PeriodKey, a.SheetDefId, a.Status })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return states
+            .Where(a => a.SheetDefId == (foreignSheets.TryGetValue(a.PeriodKey, out var old) ? old : sheetDefId))
+            .GroupBy(a => a.PeriodKey)
+            .ToDictionary(g => g.Key, g => g.First().Status);
+    }
+
+    /// <summary>
+    /// B2 (знахідка 16): поля мапінгу, перекладені на колонки таблиці екземпляра старої версії; поле без колонки у версії
+    /// періоду випадає (журнал сервера), решта пишеться.
+    /// </summary>
+    private async Task<IReadOnlyList<SourceEventFieldPlan>> ForeignFieldsAsync(
+        SourceEventMap map,
+        IReadOnlyList<SourceEventFieldPlan> fields,
+        int tableDefId,
+        int periodKey,
+        MappingTargetResolver resolver,
+        CancellationToken ct)
+    {
+        var resolved = await resolver
+            .MapColumnsAsync([.. fields.Select(f => f.ColumnDefId)], tableDefId, map.DocumentId, ct)
+            .ConfigureAwait(false);
+
+        var result = new List<SourceEventFieldPlan>(fields.Count);
+        foreach (var field in fields)
+        {
+            if (resolved.TryGetValue(field.ColumnDefId, out var column))
+            {
+                result.Add(field with { ColumnDefId = column.ColumnDefId, ColumnCode = column.Code });
+            }
+            else
+            {
+                LogFieldNotInPeriodVersion(_logger, map.Id, field.ColumnCode, periodKey);
+            }
+        }
+
+        return result;
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "SourceEventSyncJob: мапінг подій {MapId} — колонки {Column} немає у версії шаблону періоду {PeriodKey} (B2, перенос «з місяця»): поле цьому періоду не пишеться.")]
+    private static partial void LogFieldNotInPeriodVersion(ILogger logger, int mapId, string column, int periodKey);
 
     /// <summary>Поля мапінгу з колонками, записами довідників і явними відповідностями.</summary>
     /// <remarks>D-465: одне місце з переглядом — <see cref="SourceEventFieldPlans.LoadAsync"/>.</remarks>
