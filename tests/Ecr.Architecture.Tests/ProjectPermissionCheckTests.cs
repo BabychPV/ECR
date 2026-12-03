@@ -107,6 +107,8 @@ public sealed class ProjectPermissionCheckTests
     /// </summary>
     private static readonly Dictionary<string, string> DynamicCodeSites = new(StringComparer.Ordinal)
     {
+        ["Ecr.Application.Templates.Package.Import.ImportTemplatePackageHandler::RequireDependencyRightsAsync"] =
+            "TPLPKG: права ручного шляху на довідники-залежності імпорту — константи RegistryDefinitionPermissions (Registry.EditDefinition, Registry.Publish), RegistryDataPermission і GetRegistryDefinitionHandler.Permission (Registry.View), для типів і груп дозволів — PermitEditPermission (Permit.EditType) і PermitPublishPermission (Permit.PublishType); усі глобальні.",
         ["Ecr.Application.Integration.ListCollectionRunsHandler::HandleAsync"] =
             "RequireAnyAsync з переліком Integration.View/Integration.Manage — обидва глобальні.",
         ["Ecr.Application.Permits.PermitLocator::FindAsync"] =

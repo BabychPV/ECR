@@ -72,8 +72,14 @@ public sealed partial class MetadataCacheInvalidationTests
     /// викликачі перевіряються. <c>PermitBindingStore</c> (PM-11c: прапор <c>HasActivePermitBindings</c> у знімку) —
     /// адаптер над <c>Add/Remove</c>; його викликачі <c>SavePermitBindingHandler</c> і <c>DeletePermitBindingHandler</c>
     /// беруть блок версії, тож самі потрапляють у записувачі й тут перевіряються на <c>InvalidateAsync</c> після коміту.
+    /// <para>✎ TPLPKG: <c>TemplatePackageMapper</c> і <c>TemplatePackageGraph</c> будують сутності лише В ПАМ'ЯТІ (заглушка версії
+    /// для залежностей пакета, тимчасовий граф для перевірки виразів імпорту) і в базу нічого не пишуть.</para>
+    /// <para>✎ TPLPKG: <c>TemplatePackageDraftWriter</c> — адаптер, як клон: пише лише НОВУ чернетку (її ключа в кеші ще
+    /// немає) у транзакції викликача; викликач <c>ImportTemplatePackageHandler</c> інвалідує кеш ПІСЛЯ коміту.</para>
     /// </remarks>
-    private static readonly string[] Plumbing = ["TemplateVersionStore", "DraftVersionLock", "PermitBindingStore"];
+    private static readonly string[] Plumbing =
+        ["TemplateVersionStore", "DraftVersionLock", "PermitBindingStore", "TemplatePackageMapper", "TemplatePackageGraph",
+         "TemplatePackageDraftWriter"];
 
     [Fact]
     [Trait("Requirement", "ФВ-2.12")]

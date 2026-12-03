@@ -630,6 +630,8 @@ try {
         nameL10n        = @{ en = 'E2E administrator' }
         permissionCodes = @(
             'Template.View', 'Template.Edit', 'Template.Publish',
+            # ✎ TPLPKG: план імпорту пакета шаблону (`POST /templates/import`). Лише тестова роль стенда.
+            'Template.Import',
             # ✎ batch-4: `Registry.EditDefinition` — `registriesList.spec` на свіжому стенді
             # заводить порожній довідник (сід довідників не має). Лише тестова роль стенда;
             # права bootstrap і ролей продукту не змінюються.

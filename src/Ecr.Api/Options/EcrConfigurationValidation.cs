@@ -70,6 +70,7 @@ public static partial class EcrConfigurationValidation
         ("Security:RateLimit:ValidatePermitPerMinute", 1),
         (Ecr.Api.Security.TableDiscussionPostRateLimitPolicy.PermitKey, 1),
         (Ecr.Api.Security.DocumentExportRateLimitPolicy.PermitKey, 1),
+        (Ecr.Api.Security.TemplateImportRateLimitPolicy.PermitKey, 1), // TPLPKG
         ("Security:RateLimit:HealthReadyPermitPerMinute", 1),
         (Ecr.Api.Security.LoginRateLimiting.AnonymousReadPermitKey, 1), // PSS-29
         (Ecr.Infrastructure.Security.LoginAttemptRetention.IntervalMinutesKey, 1), // PSS-24
