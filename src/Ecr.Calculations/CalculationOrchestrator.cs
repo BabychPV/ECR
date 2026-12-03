@@ -366,6 +366,21 @@ public sealed class CalculationOrchestrator(
         return profile;
     }
 
+    /// <summary>
+    /// ✎ integ-missing-inputs-optional: методологія читає місячні дані (порожній псевдонім серед відсутніх аргументів), а ЖОДНИЙ
+    /// місячний псевдонім рядка не має значення - за місяць активності немає.
+    /// </summary>
+    private static bool HasNoActivity(CalculationInput input, IReadOnlyList<string> missing)
+    {
+        if (input.ActivityAliases is not { Count: > 0 } activity || !missing.Any(activity.Contains))
+        {
+            return false;
+        }
+
+        return !input.Arguments.Any(a => activity.Contains(a.ArgumentCode)
+            && (a.Value is not null || !string.IsNullOrWhiteSpace(a.ValueString) || a.EntryId is not null));
+    }
+
     private static int IndexOfKey(IReadOnlyList<string> keys, string key)
     {
         for (var i = 0; i < keys.Count; i++)
@@ -707,7 +722,10 @@ public sealed class CalculationOrchestrator(
                     // AN-164: рядок закрито правилом, але жодного значення — бо формулам бракує аргументів. Без цього
                     // сліду він був тихим нулем: 0 результатів, 0 невдалих кроків (`#NULL` — «немає значення»), 0 проблем.
                     // ✎ D-578 (Q2): і рядок з частиною виходів — модуль називає аргументи лише коли хоч одного виходу немає.
-                    if (output.MissingArguments is { Count: > 0 } missingArguments)
+                    // ✎ integ-missing-inputs-optional (P-1203-MISSING-INPUTS-NOT-ERROR): рядок, де ВСІ місячні дані порожні (за
+                    // місяць немає активності), - не проблема (ні MissingInputs, ні StepError: його #ARG - той самий наслідок);
+                    // результату й так немає, розрахунок не змінюється. Частково заповнені дані - як доти.
+                    if (output.MissingArguments is { Count: > 0 } missingArguments && !HasNoActivity(input, missingArguments))
                     {
                         missingInputs.Add((RowOf(input), missingArguments));
                     }
