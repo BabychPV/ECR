@@ -180,9 +180,6 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = (1, "записувач (інтеграція): власники введених колонок"),
         ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] = (2, "перерахунок: ворота і ProjectId; рішення про обчислювані — за версією екземпляра / переданою версією"),
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (1, "записувач: дзеркала рядків якоря в новому екземплярі; таблиці — AppliesToTable"),
-        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (1, "⚠ B2-leftover: проходи читачів — таблиці й привʼязки ЧИННОЇ версії і для періодів року на старій версії"),
-        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Forecast.cs"] = (1, "⚠ B2-leftover: те саме, що RecalculationJob (план каскаду)"),
-        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (1, "⚠ B2-leftover: те саме, що RecalculationJob (вибірковий перерахунок)"),
     };
 
     /// <summary>Правило 4: <c>new MonthRoutingDocument(</c> — лише маршрутизатор (версія періоду, A-2).</summary>

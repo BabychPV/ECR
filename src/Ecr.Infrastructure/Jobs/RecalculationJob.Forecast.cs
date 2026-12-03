@@ -121,11 +121,10 @@ public sealed partial class RecalculationJob : ISourceCascadePlanner
         }
 
         // Проходи читачів результатів поза планом — те саме правило, що EnqueueOwnerPeriodReadersAsync після кроків.
-        if (monthRouter is { Enabled: true } && plan.Count > 0
-            && await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is { } routing
-            && monthRouter.RoutesComputedVersion(routing.TemplateVersionId))
+        // ✎ B2 L4: маршрут — версії року плану, не чинна версія документа.
+        if (monthRouter is { Enabled: true } && plan.Count > 0)
         {
-            foreach (var period in await ReaderPeriodsOfOwnersAsync(routing, [.. plan], ct).ConfigureAwait(false))
+            foreach (var period in await ReaderPeriodsByYearAsync(documentId, [.. plan], ct).ConfigureAwait(false))
             {
                 if (!plan.Contains(period)
                     && await ReaderPassSkipAsync(ReaderPassRequest(request, documentId, period), ct).ConfigureAwait(false)
