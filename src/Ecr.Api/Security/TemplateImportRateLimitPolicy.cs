@@ -21,7 +21,7 @@ public sealed class TemplateImportRateLimitPolicy(IConfiguration configuration)
     public const string PermitKey = "Security:RateLimit:TemplateImportPermitPerMinute";
 
     /// <summary>Межа за хвилину на користувача, якщо конфігурація мовчить (ім'я унікальне — див. <see cref="DocumentExportRateLimitPolicy.DefaultExportPermit"/>).</summary>
-    public const int DefaultTemplateImportPermit = 4;
+    public const int DefaultTemplateImportPermit = 30;
 
     /// <summary>Ключ каталогу подробиці відмови (повним літералом — так його шукає сторож каталогу).</summary>
     public const string DetailKey = "err.ECR-REQ-0429.tooManyTemplateImports";

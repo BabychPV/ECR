@@ -7292,7 +7292,7 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 - **`POST /api/v1/templates/import?dryRun=true|false`**, тіло `TemplateImportRequest { package, accept { createRegistries,
   extendRegistries, createPermitTypes, extendPermitTypes }, planHash }`; невідомі властивості JSON — `400`
   (`JsonUnmappedMemberHandling.Disallow`). Право перевіряється ДО читання тіла (`RequirePermissionsBeforeBody`), стеля тіла
-  8 МБ (`413`), межа частоти `template-import` (`Security:RateLimit:TemplateImportPermitPerMinute`, типово 4/хв на
+  8 МБ (`413`), межа частоти `template-import` (`Security:RateLimit:TemplateImportPermitPerMinute`, типово 30/хв на
   користувача, `429` `tooManyTemplateImports`). Формат чи межі пакета (`TemplatePackageLimits`) — **422 `ECR-REQ-0422`**
   `templatePackageFormat` / `templatePackageLimit` (`limit`, `actual`, `max`).
 - Відповідь — `TemplateImportReportDto`: `outcome` (`planned`/`blocked`/`unchanged`), `planHash`, `packageSha256`,
