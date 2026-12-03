@@ -163,10 +163,19 @@ public static class MonthDecisionRights
             return [];
         }
 
-        var firstStepId = await RecallSheetHandler
-            .FirstStepIdAsync(workflow, documents, documentId, projectId, ct)
-            .ConfigureAwait(false);
+        // ✎ B2 L2 (знахідка 7): перший крок — маршруту версії КОЖНОГО місяця (після переносу «з місяця» вони різні).
+        var result = new List<int>();
+        foreach (var k in own)
+        {
+            var firstStepId = await RecallSheetHandler
+                .FirstStepIdAsync(workflow, documents, documentId, projectId, k, ct)
+                .ConfigureAwait(false);
+            if (ApprovalState.IsRecallableState(byKey[k].SheetStatus, byKey[k].CurrentStepId, firstStepId))
+            {
+                result.Add(k);
+            }
+        }
 
-        return [.. own.Where(k => ApprovalState.IsRecallableState(byKey[k].SheetStatus, byKey[k].CurrentStepId, firstStepId))];
+        return result;
     }
 }

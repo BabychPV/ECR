@@ -514,7 +514,8 @@ public static class PermitCoverageIssues
             return [];
         }
 
-        var values = await headers.GetValuesAsync(documentId, ct).ConfigureAwait(false);
+        // ✎ B2 L2: значення — у Id полів версії ПЕРІОДУ (`fields` — з її знімка), а не чинної версії документа.
+        var values = await headers.GetValuesForVersionAsync(documentId, snapshot.TemplateVersionId, ct).ConfigureAwait(false);
         var picked = fields
             .Where(f => values.TryGetValue(f.Id, out var v) && v.ValueRegistryEntryId is not null)
             .Select(f => (Field: f, EntryId: values[f.Id].ValueRegistryEntryId!.Value))

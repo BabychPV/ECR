@@ -465,3 +465,110 @@ internal static class PermitHistoryReader
     private static string Name(IReadOnlyDictionary<long, RegistryEntry> entries, long id, string? language)
         => entries.TryGetValue(id, out var e) ? PatchCellsHandler.PermitName(e, language) : id.ToString(CultureInfo.InvariantCulture);
 }
+
+/// <summary>
+/// ✎ B2 L2 (знахідка 6): переклад Id цілей сегментів історії дозволу у версію ПЕРІОДУ. Сегменти (<c>doc.PermitSegment</c>) після
+/// переносу «з місяця» лежать на Id ЧИННОЇ версії для всіх періодів, а екземпляри таблиць, комірки й знімок старого періоду —
+/// на старій; без перекладу історія дозволу старого місяця порожня.
+/// </summary>
+internal sealed class SegmentTranslation
+{
+    private readonly IReadOnlyDictionary<int, int>? columns;
+    private readonly IReadOnlyDictionary<int, int>? tables;
+    private readonly IReadOnlyDictionary<int, int>? headerFields;
+
+    private SegmentTranslation(
+        IReadOnlyDictionary<int, int>? columns, IReadOnlyDictionary<int, int>? tables, IReadOnlyDictionary<int, int>? headerFields)
+    {
+        this.columns = columns;
+        this.tables = tables;
+        this.headerFields = headerFields;
+    }
+
+    /// <summary>Версія періоду збігається з версією сегментів: Id як є.</summary>
+    public static SegmentTranslation Identity { get; } = new(null, null, null);
+
+    /// <summary>Будує переклад для сегментів документа у версію знімка <paramref name="period"/>.</summary>
+    /// <param name="segments">Усі сегменти документа.</param>
+    /// <param name="period">Знімок версії періоду.</param>
+    /// <param name="current">Знімок чинної версії (її Id лежать у сегментах).</param>
+    /// <param name="mapper">Відображення колонок за шляхом.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async Task<SegmentTranslation> BuildAsync(
+        IReadOnlyList<PermitSegmentRecord> segments,
+        TemplateVersionSnapshot period,
+        TemplateVersionSnapshot current,
+        IColumnPathMapper mapper,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(segments);
+        ArgumentNullException.ThrowIfNull(period);
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(mapper);
+
+        var columnIds = segments.Select(s => s.Segment.ColumnDefId).OfType<int>().Distinct().ToList();
+        var columnMap = columnIds.Count == 0
+            ? new Dictionary<int, int>()
+            : (await mapper.MapToVersionAsync(columnIds, period.TemplateVersionId, ct).ConfigureAwait(false))
+                .ToDictionary(p => p.Key, p => p.Value);
+
+        var tableMap = new Dictionary<int, int>();
+        foreach (var (source, target) in columnMap)
+        {
+            if (period.ColumnsById.TryGetValue(target, out var column))
+            {
+                // Таблиця сегмента — таблиця ВІДОБРАЖЕНОЇ колонки (одна на колонку; сегмент зберігає її поруч з колонкою).
+                tableMap[source] = column.TableDefId;
+            }
+        }
+
+        var fieldByCode = period.HeaderFields.Where(f => !f.IsDeleted).GroupBy(f => f.Code, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
+        var fieldMap = new Dictionary<int, int>();
+        foreach (var field in current.HeaderFields.Where(f => !f.IsDeleted))
+        {
+            if (fieldByCode.TryGetValue(field.Code, out var target))
+            {
+                fieldMap[field.Id] = target;
+            }
+        }
+
+        // Ключ tables — Id КОЛОНКИ сегмента (а не таблиці): так таблиця береться з її відображеної колонки.
+        return new SegmentTranslation(columnMap, tableMap, fieldMap);
+    }
+
+    /// <summary>Поле шапки сегмента у версії періоду; <c>null</c> — не поле шапки або поля у версії немає.</summary>
+    public int? HeaderField(PermitSegment segment)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        return segment.HeaderFieldDefId is not { } id
+            ? null
+            : headerFields is null ? id : headerFields.TryGetValue(id, out var mapped) ? mapped : null;
+    }
+
+    /// <summary>Колонка сегмента у версії періоду; <c>null</c> — не рядковий сегмент або колонки у версії немає.</summary>
+    public int? Column(PermitSegment segment)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        return segment.ColumnDefId is not { } id
+            ? null
+            : columns is null ? id : columns.TryGetValue(id, out var mapped) ? mapped : null;
+    }
+
+    /// <summary>Таблиця сегмента у версії періоду; <c>null</c> — не рядковий сегмент або таблиці у версії немає.</summary>
+    public int? Table(PermitSegment segment)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        if (segment.TableDefId is not { } id)
+        {
+            return null;
+        }
+
+        if (tables is null || segment.ColumnDefId is not { } columnId)
+        {
+            return id;
+        }
+
+        return tables.TryGetValue(columnId, out var mapped) ? mapped : null;
+    }
+}

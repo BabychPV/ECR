@@ -151,7 +151,9 @@ public sealed class PreviewPermitBindingHandler(
                 ?? throw PermitBindingErrors.PreviewPeriodUnknown(periodKey);
             periodEnd ??= bounds.PeriodEnd;
 
-            if (await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false) != templateVersionId)
+            // ✎ B2 L2 (знахідка 5): порівняння з версією ПЕРІОДУ документа, а не з чинною — старий період після переносу
+            // «з місяця» живе на старій версії, і попередження про «іншу версію» було б хибним.
+            if (await DocumentPeriodVersion.GetAsync(documents, documentId, periodKey, ct).ConfigureAwait(false) != templateVersionId)
             {
                 warnings.Add(Warning(
                     "binding.warning.documentOtherVersion",

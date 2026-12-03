@@ -119,7 +119,7 @@ public sealed class RecallSheetHandler(
                 });
         }
 
-        var firstStepId = await FirstStepIdAsync(documentId, projectId, ct).ConfigureAwait(false);
+        var firstStepId = await FirstStepIdAsync(documentId, projectId, key.Value, ct).ConfigureAwait(false);
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -220,26 +220,29 @@ public sealed class RecallSheetHandler(
             return new RecallAvailabilityDto(false);
         }
 
-        var firstStepId = await FirstStepIdAsync(documentId, projectId, ct).ConfigureAwait(false);
+        var firstStepId = await FirstStepIdAsync(documentId, projectId, key.Value, ct).ConfigureAwait(false);
 
         return new RecallAvailabilityDto(state.IsRecallable(firstStepId));
     }
 
-    /// <summary>Перший крок ЧИННОГО маршруту — той самий вибір, що в <c>CurrentApprovalStepAsync</c>.</summary>
-    private Task<int?> FirstStepIdAsync(long documentId, int? projectId, CancellationToken ct)
-        => FirstStepIdAsync(workflow, documents, documentId, projectId, ct);
+    /// <summary>Перший крок маршруту версії ПЕРІОДУ — той самий вибір, що в <c>CurrentApprovalStepAsync</c>.</summary>
+    private Task<int?> FirstStepIdAsync(long documentId, int? projectId, int periodKey, CancellationToken ct)
+        => FirstStepIdAsync(workflow, documents, documentId, projectId, periodKey, ct);
 
     /// <summary>
-    /// Перший крок чинного маршруту документа (правило відкликання); ✎ D-6: спільний із підказкою «що можна відкликати»
-    /// по місяцях річного аркуша (<see cref="MonthDecisionRights"/>), щоб правило не роздвоїлось.
+    /// Перший крок маршруту документа за версією ПЕРІОДУ (правило відкликання); ✎ D-6: спільний із підказкою «що можна
+    /// відкликати» по місяцях річного аркуша (<see cref="MonthDecisionRights"/>), щоб правило не роздвоїлось.
+    /// ✎ B2 L2 (знахідка 7): після переносу «з місяця» старий період живе на старій версії — і маршрут бере її, а не чинну.
     /// </summary>
     /// <param name="workflow">Сховище процесу.</param>
     /// <param name="documents">Сховище документів.</param>
     /// <param name="documentId">Документ.</param>
     /// <param name="projectId">Проєкт документа; <c>null</c> — маршруту немає.</param>
+    /// <param name="periodKey">Період, версію якого брати.</param>
     /// <param name="ct">Токен скасування.</param>
     public static async Task<int?> FirstStepIdAsync(
-        IWorkflowStore workflow, IDocumentStore documents, long documentId, int? projectId, CancellationToken ct)
+        IWorkflowStore workflow, IDocumentStore documents, long documentId, int? projectId, int periodKey,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(workflow);
         ArgumentNullException.ThrowIfNull(documents);
@@ -249,7 +252,8 @@ public sealed class RecallSheetHandler(
             return null;
         }
 
-        var templateVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
+        var templateVersionId = await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, periodKey, ct)
+            .ConfigureAwait(false);
         var route = await workflow.FindRouteAsync(project, templateVersionId, ct).ConfigureAwait(false);
 
         return route?.FirstStep?.Id;
