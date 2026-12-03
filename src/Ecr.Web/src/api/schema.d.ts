@@ -24412,6 +24412,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/report-datasets/template-version-impact/{templateVersionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Наслідки публікації версії шаблону для звітних наборів — для діалогу публікації версії. Право
+         *     `Template.Publish`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Версія шаблону. */
+                    templateVersionId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReportDatasetCoverageItemDto"][];
+                        "text/json": components["schemas"]["ReportDatasetCoverageItemDto"][];
+                        "text/plain": components["schemas"]["ReportDatasetCoverageItemDto"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/report-datasets/{id}/draft": {
         parameters: {
             query?: never;
@@ -24768,6 +24812,58 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-datasets/{id}/out-of-range-rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Рядки з даними поза межею джерел діючої редакції: кількості за місяцями. Читає дані — на вимогу. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Набір. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOutOfRangeRows"][];
+                        "text/json": components["schemas"]["DatasetOutOfRangeRows"][];
+                        "text/plain": components["schemas"]["DatasetOutOfRangeRows"][];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
             };
@@ -37556,6 +37652,26 @@ export interface components {
             service?: null | string;
             /** @description Для ReportDatasetMapKind.Constant: значення текстом. */
             value?: null | string;
+        };
+        /** @description Рядки з даними поза межею джерел діючої редакції: місяць вʼюхи-джерела, якого не читає жодна гілка набору. */
+        DatasetOutOfRangeRows: {
+            /**
+             * Format: int32
+             * @description Місяць `yyyymm`.
+             */
+            periodKey: number;
+            /**
+             * Format: int64
+             * @description Кількість рядків із даними.
+             */
+            rows: number;
+            /**
+             * Format: int32
+             * @description Перша гілка над цією вʼюхою.
+             */
+            sourceOrdinal: number;
+            /** @description Стабільна вʼюха джерела. */
+            viewName: string;
         };
         /** @description Рядки перегляду набору. */
         DatasetPreview: {

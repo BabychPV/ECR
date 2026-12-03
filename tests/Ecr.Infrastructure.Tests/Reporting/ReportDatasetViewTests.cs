@@ -416,6 +416,56 @@ public sealed class ReportDatasetViewTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// «Рядки поза межею» (<c>rpt.usp_DatasetOutOfRangeRows</c>): місяці вʼюхи-джерела, яких не читає жодна гілка набору.
+    /// Стара таблиця до 2026-06 має рядок за 2026-07; нова «місяць — рядок» з 2026-07 має місяці до нього.
+    /// </summary>
+    [Fact]
+    public async Task Рядки_поза_межею_рахуються_за_місяцями_вʼюхи_джерела()
+    {
+        var split = await CreateAsync("OorSplit", OldUntil(202606), NewFrom(202607));
+        await PublishAsync(split);
+
+        // Без межі — вʼюха покрита цілком.
+        var open = await CreateAsync("OorOpen", OldUntil(null));
+        await PublishAsync(open);
+
+        // Дві гілки над однією вʼюхою з межами, що доповнюють одна одну: поза межею нічого.
+        var whole = await CreateAsync("OorWhole", OldUntil(202606), OldUntil(null) with { Label = "old2", FromYearMonth = 202607 });
+        await PublishAsync(whole);
+
+        // Гілка мапить лише порожню колонку: рядки поза межею є, але даних, які читав би набір, у них немає.
+        var blank = await CreateAsync("OorBlank", OldUntil(202606) with
+        {
+            Map = new Dictionary<string, DatasetMapSpec> { ["Note"] = new(ReportDatasetMapKind.Column, Column: "Blank") },
+        });
+        await PublishAsync(blank);
+
+        // «Перша непорожня» теж рахується колонкою з даними.
+        var first = await CreateAsync("OorFirst", OldUntil(202605) with
+        {
+            Map = new Dictionary<string, DatasetMapSpec> { ["Note"] = new(ReportDatasetMapKind.FirstNonEmpty, Columns: ["Blank", "Note"]) },
+        });
+        await PublishAsync(first);
+
+        var draftOnly = await CreateAsync("OorDraft", OldUntil(202606));
+
+        await using var db = _sql.CreateContext();
+        var generator = new ReportDatasetViewGenerator(db);
+
+        Assert.Equal(
+            ["1|v_T_S_Old|202607|1", "2|v_T_S_New_m|202601|1", "2|v_T_S_New_m|202605|1", "2|v_T_S_New_m|202606|1"],
+            (await generator.OutOfRangeRowsAsync(split, default)).Select(r => $"{r.SourceOrdinal}|{r.ViewName}|{r.PeriodKey}|{r.Rows}").ToList());
+        Assert.Empty(await generator.OutOfRangeRowsAsync(open, default));
+        Assert.Empty(await generator.OutOfRangeRowsAsync(whole, default));
+        Assert.Empty(await generator.OutOfRangeRowsAsync(blank, default));
+        Assert.Equal(
+            ["202606|1", "202607|1"],
+            (await generator.OutOfRangeRowsAsync(first, default)).Select(r => $"{r.PeriodKey}|{r.Rows}").ToList());
+        Assert.Empty(await generator.OutOfRangeRowsAsync(draftOnly, default));
+        Assert.Empty(await generator.OutOfRangeRowsAsync(int.MaxValue, default));
+    }
+
     [Fact]
     public async Task Перелік_наборів_показує_стан_редакцій_і_шаблони_джерел()
     {

@@ -5175,6 +5175,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/report-datasets/source-columns` | `ReportDataset.View` | 7 |
 | `POST` | `/api/v1/report-datasets/source-columns/automap` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/report-datasets/coverage` | `ReportDataset.View` | 7 |
+| `GET` | `/api/v1/report-datasets/{id}/out-of-range-rows` | `ReportDataset.View` | 7 |
+| `GET` | `/api/v1/report-datasets/template-version-impact/{templateVersionId}` | `Template.Publish` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |
@@ -7466,6 +7468,15 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     перейменувань (попередження); `typeConflict` — колонка має різні родини типу в різних версіях (помилка);
     `newColumns` — у таблиці зʼявились колонки, яких набір не читає (довідка). З `templateVersionId` ця версія (хоч і
     чернетка) рахується останньою у своєму шаблоні, а відповідь містить лише набори, що читають цей шаблон.
+  - `GET …/{id}/out-of-range-rows` — рядки з даними поза межею джерел діючої редакції: `[{ sourceOrdinal, viewName,
+    periodKey, rows }]` — місяці стабільної вʼюхи джерела, яких не читає жодна гілка набору (процедура
+    `rpt.usp_DatasetOutOfRangeRows`). ⚠ Читає дані повним проходом вʼюхи поза межею, віддає лише кількості; кличеться
+    на вимогу, не при відкритті сторінки. Вʼюху, яку хоч одна гілка читає без межі, не перевіряє; рядок рахується,
+    якщо непорожня хоч одна колонка джерела, яку набір мапить. `404` — набору немає.
+  - `GET …/template-version-impact/{templateVersionId}` — те саме покриття з версією-кандидатом, але під правом
+    `Template.Publish`: діалог публікації версії шаблону показує, які набори вона зачепить, до підтвердження.
+    Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` (204) не змінює — попередження читається
+    окремим запитом, а не каналом у відповіді публікації.
 - **Права** — `ReportDataset.View`, `.Edit`, `.Publish`, `.PreviewData`; усі глобальні (опис набору спільний для проєктів).
 - **Помилки** — `ECR-RDS-0404`, `ECR-RDS-0409`, `ECR-RDS-0422` (§7). Сід текстів — `RDS-report-datasets.sql`
   (en/ru/kz; **kz — робочий переклад, на звірку**).

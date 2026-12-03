@@ -138,6 +138,13 @@ public sealed record DatasetViewState(string ViewName, int PublishedRevision, in
     public bool IsCurrent => State == "Current";
 }
 
+/// <summary>Рядки з даними поза межею джерел діючої редакції: місяць вʼюхи-джерела, якого не читає жодна гілка набору.</summary>
+/// <param name="SourceOrdinal">Перша гілка над цією вʼюхою.</param>
+/// <param name="ViewName">Стабільна вʼюха джерела.</param>
+/// <param name="PeriodKey">Місяць <c>yyyymm</c>.</param>
+/// <param name="Rows">Кількість рядків із даними.</param>
+public sealed record DatasetOutOfRangeRows(int SourceOrdinal, string ViewName, int PeriodKey, long Rows);
+
 /// <summary>Рядки перегляду набору.</summary>
 /// <param name="Columns">Імена колонок.</param>
 /// <param name="Rows">Значення за порядком колонок.</param>
@@ -156,12 +163,20 @@ public interface IReportDatasetViewGenerator
     public Task<DatasetSourceSchema> DescribeSourceAsync(
         string templateCode, string sheetCode, string tableCode, ReportDatasetSourceShape shape, CancellationToken ct);
 
-    /// <summary>Перші рядки редакції (чернетки теж) для одного проєкту.</summary>
-    /// <exception cref="Errors.BusinessRuleException">Опис редакції не збирається у вʼюху.</exception>
     /// <summary>Стан вʼюх усіх діючих наборів з опублікованою редакцією.</summary>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<DatasetViewState>> ViewStatesAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Рядки з даними поза межею джерел діючої редакції (<c>rpt.usp_DatasetOutOfRangeRows</c>). ⚠ Читає дані: на вимогу й
+    /// нічною перевіркою, не в запитах сторінок.
+    /// </summary>
+    /// <param name="datasetId">Набір.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetOutOfRangeRows>> OutOfRangeRowsAsync(int datasetId, CancellationToken ct);
+
+    /// <summary>Перші рядки редакції (чернетки теж) для одного проєкту.</summary>
+    /// <exception cref="Errors.BusinessRuleException">Опис редакції не збирається у вʼюху.</exception>
     public Task<DatasetPreview> PreviewAsync(
         int revisionId, int projectId, int? periodFrom, int? periodTo, int? sourceOrdinal, int top, CancellationToken ct);
 }

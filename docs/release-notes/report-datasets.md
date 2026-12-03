@@ -20,7 +20,7 @@
 **Новий скрипт `17-rpt-datasets.sql`** (виконується після `05-rpt-views.sql`; порядок у `tools/deploy-ecr.ps1` та
 інструкції встановлення оновлено): функція `rpt.fn_DatasetSourceView`, тригери незмінності опублікованої редакції,
 процедури `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`,
-`rpt.usp_DatasetViewState`, довідкова вʼюха
+`rpt.usp_DatasetViewState`, `rpt.usp_DatasetOutOfRangeRows`, довідкова вʼюха
 `rpt.v_DatasetColumn`. Скрипт ідемпотентний і сумісний із SQL Server 2016.
 
 **Нові права облікового запису служби** — видати після оновлення (повний скрипт прав — в інструкції встановлення):
@@ -30,6 +30,7 @@ GRANT EXECUTE ON OBJECT::rpt.usp_GenerateDatasetViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DescribeDatasetSource TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_PreviewDataset TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DatasetViewState TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::rpt.usp_DatasetOutOfRangeRows TO [<SERVICE_ACCOUNT>];
 ```
 
 Усі чотири процедури — `WITH EXECUTE AS OWNER`: прав на DDL служба не отримує. Обліковому запису, яким звіти (SSRS)

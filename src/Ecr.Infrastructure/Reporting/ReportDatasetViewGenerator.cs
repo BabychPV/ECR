@@ -147,6 +147,25 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         }
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DatasetOutOfRangeRows>> OutOfRangeRowsAsync(int datasetId, CancellationToken ct)
+    {
+        var result = new List<DatasetOutOfRangeRows>();
+        await using var command = await CreateAsync("rpt.usp_DatasetOutOfRangeRows", ct).ConfigureAwait(false);
+        command.Parameters.Add(new SqlParameter("@DatasetId", SqlDbType.Int) { Value = datasetId });
+        command.CommandTimeout = OutOfRangeTimeoutSeconds;
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            result.Add(new DatasetOutOfRangeRows(reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt64(3)));
+        }
+
+        return result;
+    }
+
+    /// <summary>Перевірка «поза межею» читає дані повним проходом вʼюхи — їй довший тайм-аут, ніж запитам сторінок.</summary>
+    private const int OutOfRangeTimeoutSeconds = 300;
+
     private async Task<DbCommand> CreateAsync(string procedure, CancellationToken ct)
     {
         var connection = db.Database.GetDbConnection();

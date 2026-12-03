@@ -309,6 +309,36 @@ public sealed class ReportDatasetQueries(
     }
 
     /// <summary>
+    /// Рядки з даними поза межею джерел діючої редакції — «хтось вніс дані у стару таблицю після межі». ⚠ Читає дані
+    /// (лише кількості за місяцями): кнопкою на сторінці набору, не при кожному відкритті.
+    /// </summary>
+    /// <param name="datasetId">Набір.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<IReadOnlyList<DatasetOutOfRangeRows>> OutOfRangeRowsAsync(int datasetId, CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        if (!await store.ExistsAsync(datasetId, ct).ConfigureAwait(false))
+        {
+            throw ReportDatasetChecker.NotFound(datasetId);
+        }
+
+        return await views.OutOfRangeRowsAsync(datasetId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Що публікація версії шаблону зробить зі звітними наборами — для діалогу публікації версії. Те саме покриття з
+    /// версією-кандидатом, але під правом публікації шаблону: той, хто публікує версію, має бачити наслідки й без прав
+    /// на набори. Лише структура; публікації не блокує.
+    /// </summary>
+    /// <param name="templateVersionId">Версія шаблону, яку збираються опублікувати.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<IReadOnlyList<ReportDatasetCoverageItemDto>> TemplateVersionImpactAsync(int templateVersionId, CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, "Template.Publish", ct).ConfigureAwait(false);
+        return await coverage.EvaluateAsync(null, templateVersionId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Автомапінг нового джерела: пропозиція на кожну колонку набору (той самий код → перейменування колонок шаблону →
     /// схожість назв). Лише метадані; у чернетку нічого не пише — пропозицію підтверджує людина.
     /// </summary>

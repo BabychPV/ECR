@@ -113,6 +113,26 @@ public sealed class ReportDatasetsController(
         [FromQuery] int? datasetId, [FromQuery] int? templateVersionId, CancellationToken ct)
         => Ok(await queries.CoverageAsync(datasetId, templateVersionId, ct).ConfigureAwait(false));
 
+    /// <summary>Рядки з даними поза межею джерел діючої редакції: кількості за місяцями. Читає дані — на вимогу.</summary>
+    /// <param name="id">Набір.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("{id:int}/out-of-range-rows")]
+    [ProducesResponseType<IReadOnlyList<DatasetOutOfRangeRows>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<DatasetOutOfRangeRows>>> OutOfRangeRows(int id, CancellationToken ct)
+        => Ok(await queries.OutOfRangeRowsAsync(id, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Наслідки публікації версії шаблону для звітних наборів — для діалогу публікації версії. Право
+    /// <c>Template.Publish</c>.
+    /// </summary>
+    /// <param name="templateVersionId">Версія шаблону.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("template-version-impact/{templateVersionId:int}")]
+    [ProducesResponseType<IReadOnlyList<ReportDatasetCoverageItemDto>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<ReportDatasetCoverageItemDto>>> TemplateVersionImpact(int templateVersionId, CancellationToken ct)
+        => Ok(await queries.TemplateVersionImpactAsync(templateVersionId, ct).ConfigureAwait(false));
+
     /// <summary>Автомапінг нового джерела: пропозиція колонки джерела на кожну колонку набору.</summary>
     /// <param name="request">Колонки набору й таблиця джерела.</param>
     /// <param name="ct">Скасування.</param>

@@ -370,6 +370,22 @@ public sealed class ReportDatasetsApiTests(SqlServerFixture sql)
         Assert.Equal("Warning", item.GetProperty("level").GetString());
         Assert.Equal(1, item.GetProperty("sourceOrdinal").GetInt32());
 
+        // Рядки поза межею: набір без межі — порожньо; чужому — 403; набору немає — 404.
+        var outOfRange = await client.GetAsync(At(created.DatasetId, "out-of-range-rows")).ConfigureAwait(true);
+        Assert.True(outOfRange.StatusCode == HttpStatusCode.OK, $"{outOfRange.StatusCode}: {app.ErrorsText}");
+        Assert.Empty((await JsonAsync(outOfRange).ConfigureAwait(true)).EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.GetAsync(At(created.DatasetId, "out-of-range-rows")).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(At(2147483000, "out-of-range-rows")).ConfigureAwait(true)).StatusCode);
+
+        // Наслідки публікації версії шаблону: право публікації шаблону, а не права на набори.
+        using var publisher = await SignedInAsync(app, ["Template.Publish"]).ConfigureAwait(true);
+        var impact = new Uri($"{Root}/template-version-impact/2147483000", UriKind.Relative);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(impact).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await publisher.GetAsync(uri).ConfigureAwait(true)).StatusCode);
+        var impactAnswer = await publisher.GetAsync(impact).ConfigureAwait(true);
+        Assert.True(impactAnswer.StatusCode == HttpStatusCode.OK, $"{impactAnswer.StatusCode}: {app.ErrorsText}");
+        Assert.Empty((await JsonAsync(impactAnswer).ConfigureAwait(true)).EnumerateArray());
+
         // Версії-кандидата немає — немає й наборів, яких вона стосується.
         var none = await client.GetAsync(new Uri($"{Root}/coverage?templateVersionId=2147483000", UriKind.Relative)).ConfigureAwait(true);
         Assert.Empty((await JsonAsync(none).ConfigureAwait(true)).EnumerateArray());

@@ -7744,6 +7744,37 @@
         ],
         "type": "object"
       },
+      "DatasetOutOfRangeRows": {
+        "description": "Рядки з даними поза межею джерел діючої редакції: місяць вʼюхи-джерела, якого не читає жодна гілка набору.",
+        "properties": {
+          "periodKey": {
+            "description": "Місяць `yyyymm`.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "description": "Кількість рядків із даними.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sourceOrdinal": {
+            "description": "Перша гілка над цією вʼюхою.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "viewName": {
+            "description": "Стабільна вʼюха джерела.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceOrdinal",
+          "viewName",
+          "periodKey",
+          "rows"
+        ],
+        "type": "object"
+      },
       "DatasetPreview": {
         "description": "Рядки перегляду набору.",
         "properties": {
@@ -75174,6 +75205,58 @@
         ]
       }
     },
+    "/api/v1/report-datasets/template-version-impact/{templateVersionId}": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Версія шаблону.",
+            "in": "path",
+            "name": "templateVersionId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Наслідки публікації версії шаблону для звітних наборів — для діалогу публікації версії. Право\n`Template.Publish`.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
     "/api/v1/report-datasets/{id}/draft": {
       "get": {
         "parameters": [
@@ -75699,6 +75782,78 @@
           }
         },
         "summary": "Файл опису набору (`ecr-report-dataset.json`): чернетка, а без неї — діюча редакція.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/out-of-range-rows": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Набір.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetOutOfRangeRows"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetOutOfRangeRows"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetOutOfRangeRows"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Рядки з даними поза межею джерел діючої редакції: кількості за місяцями. Читає дані — на вимогу.",
         "tags": [
           "ReportDatasets"
         ]

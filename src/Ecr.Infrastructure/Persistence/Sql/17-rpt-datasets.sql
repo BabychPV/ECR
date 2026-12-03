@@ -624,3 +624,90 @@ BEGIN
      ORDER BY x.ViewName;
 END;
 GO
+
+-- -----------------------------------------------------------------------------
+-- Рядки з даними поза межею джерел діючої редакції (PLAN.md, 6.2: «хтось вніс дані у стару таблицю після межі»).
+-- -----------------------------------------------------------------------------
+-- Результат: SourceOrdinal, ViewName, PeriodKey, Rows — скільки рядків стабільної вʼюхи джерела за місяць не читає ЖОДНА
+-- гілка набору над цією вʼюхою. Рядок на (вʼюху, місяць), не більше 500 місяців на вʼюху; SourceOrdinal — перша гілка
+-- над цією вʼюхою.
+--   * Вʼюха, яку хоч одна гілка читає без межі, покрита цілком — її не перевіряємо.
+--   * «З даними»: хоч одна колонка джерела, яку набір мапить (вид «колонка» чи «перша непорожня»), не порожня. Таблиці
+--     зі сталими рядками мають рядки в кожному документі — без цієї умови вони давали б попередження щомісяця.
+--     Гілки без жодної такої колонки рахують усі рядки.
+--   * Перелік версій шаблону й відбір рядків гілки не враховуються: це свідоме звуження автора, а не межа в часі.
+--   * Місяць рядка — як у генераторі: для «місяць — рядок» рік періоду й _Month.
+-- ⚠ ЧИТАЄ ДАНІ (повний прохід вʼюхи поза межею): нічна перевірка й на вимогу, не при публікації. Віддає лише кількості.
+-- EXECUTE AS OWNER: службі не потрібен SELECT на стабільних вʼюхах поза тим, що вона вже має.
+CREATE OR ALTER PROCEDURE rpt.usp_DatasetOutOfRangeRows
+    @DatasetId int
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @result TABLE (SourceOrdinal int NOT NULL, ViewName sysname NOT NULL, PeriodKey int NOT NULL, [Rows] bigint NOT NULL);
+    DECLARE @rev int = (SELECT TOP (1) r.Id FROM cfg.ReportDatasetRevision AS r WHERE r.DatasetId = @DatasetId AND r.Status = 1 ORDER BY r.Id DESC);
+
+    DECLARE @ord int, @tpl nvarchar(100), @sheet nvarchar(100), @tbl nvarchar(100), @shape tinyint,
+            @view sysname, @oid int, @period nvarchar(400), @inside nvarchar(max), @data nvarchar(max), @sql nvarchar(max);
+
+    DECLARE cur_oor CURSOR LOCAL FAST_FORWARD FOR
+        SELECT MIN(s.Ordinal), s.TemplateCode, s.SheetCode, s.TableCode, s.Shape
+          FROM cfg.ReportDatasetSource AS s
+         WHERE s.RevisionId = @rev
+         GROUP BY s.TemplateCode, s.SheetCode, s.TableCode, s.Shape
+        HAVING MIN(CASE WHEN s.FromYearMonth IS NULL AND s.ToYearMonth IS NULL THEN 0 ELSE 1 END) = 1
+         ORDER BY MIN(s.Ordinal);
+    OPEN cur_oor;
+    FETCH NEXT FROM cur_oor INTO @ord, @tpl, @sheet, @tbl, @shape;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SET @view = rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape);
+        SET @oid = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
+        -- Вʼюхи немає або вона без службових колонок періоду — це показує стан вʼюх набору, а не ця перевірка.
+        IF @oid IS NOT NULL
+           AND EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = N'_PeriodKey')
+           AND (@shape = 0 OR EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = N'_Month'))
+        BEGIN
+            SET @period = CASE @shape WHEN 0 THEN N's.[_PeriodKey]'
+                               ELSE N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN s.[_PeriodKey] / 100 * 100 + s.[_Month] ELSE s.[_PeriodKey] END' END;
+
+            SET @inside = STUFF((SELECT CONCAT(N' OR p.PeriodKey BETWEEN ', COALESCE(s.FromYearMonth, 0), N' AND ', COALESCE(s.ToYearMonth, 999912))
+                                   FROM cfg.ReportDatasetSource AS s
+                                  WHERE s.RevisionId = @rev AND s.TemplateCode = @tpl AND s.SheetCode = @sheet AND s.TableCode = @tbl AND s.Shape = @shape
+                                  ORDER BY s.Ordinal
+                                    FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
+
+            SET @data = STUFF((SELECT N' OR s.' + QUOTENAME(u.name) + N' IS NOT NULL'
+                                 FROM (SELECT DISTINCT c.name
+                                         FROM cfg.ReportDatasetSource AS s
+                                         JOIN cfg.ReportDatasetMap AS m ON m.SourceId = s.Id
+                                        CROSS APPLY (SELECT JSON_VALUE(m.ArgsJson, N'$.column') AS col WHERE m.Kind = 0
+                                                     UNION ALL
+                                                     SELECT j.[value] FROM OPENJSON(CASE WHEN m.Kind = 3 THEN m.ArgsJson END, N'$.columns') AS j) AS x
+                                         JOIN sys.columns AS c ON c.object_id = @oid AND c.name = x.col
+                                        WHERE s.RevisionId = @rev AND s.TemplateCode = @tpl AND s.SheetCode = @sheet AND s.TableCode = @tbl
+                                          AND s.Shape = @shape AND c.name NOT LIKE N'[_]%') AS u
+                                ORDER BY u.name
+                                  FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
+
+            SET @sql = CONCAT(N'SELECT TOP (500) ', @ord, N', @v, p.PeriodKey, COUNT_BIG(*)
+  FROM rpt.', QUOTENAME(@view), N' AS s
+ CROSS APPLY (SELECT ', @period, N' AS PeriodKey) AS p
+ WHERE NOT (', @inside, N')', CASE WHEN @data IS NULL THEN N'' ELSE N'
+   AND (' + @data + N')' END, N'
+ GROUP BY p.PeriodKey
+ ORDER BY p.PeriodKey
+OPTION (RECOMPILE);');
+            INSERT INTO @result (SourceOrdinal, ViewName, PeriodKey, [Rows])
+            EXEC sys.sp_executesql @sql, N'@v sysname', @v = @view;
+        END
+
+        FETCH NEXT FROM cur_oor INTO @ord, @tpl, @sheet, @tbl, @shape;
+    END
+    CLOSE cur_oor;
+    DEALLOCATE cur_oor;
+
+    SELECT r.SourceOrdinal, r.ViewName, r.PeriodKey, r.[Rows] FROM @result AS r ORDER BY r.SourceOrdinal, r.PeriodKey;
+END;
+GO
