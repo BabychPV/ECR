@@ -151,6 +151,8 @@ export function needsInputCells(sources: NeedsInputSources): NeedsInputCell[] {
 
   // 2б. Перелік сервера по всіх рядках (і тих, яких не правили): Block / Warn, як налаштовано у версії методології.
   for (const cell of sources.server ?? []) {
+    // ✎ integ-missing-inputs-optional: `info` - нейтральна підказка про порожній тип у рядку без місячних даних: не вимога, не лічиться.
+    if (cell.level === 'info') continue;
     add({ rowKey: cell.rowKey, columnCode: cell.columnCode, level: cell.level === 'block' ? 'block' : 'warn', source: 'methodology', methodologies: cell.methodologies });
   }
 
@@ -164,6 +166,47 @@ export function needsInputCells(sources: NeedsInputSources): NeedsInputCell[] {
   }
 
   return [...byCell.values()].sort((a, b) => a.rowIndex - b.rowIndex || a.columnIndex - b.columnIndex);
+}
+
+/**
+ * ✎ integ-missing-inputs-optional (P-1203): НЕЙТРАЛЬНА підказка «Required» на порожньому типі/атрибуті рядка БЕЗ місячних даних (сервер: рівень `info`).
+ * Не вимога: не входить у `needsInputCells` (отже, не в «N required cells empty», F8, Issues, ①/⚠) і ніколи не блокує.
+ */
+export interface NeedsInfoCell {
+  readonly rowKey: string;
+  readonly columnCode: string;
+  readonly methodologies: readonly string[];
+}
+
+export function needsInputInfoCells(sources: NeedsInputSources): NeedsInfoCell[] {
+  if (sources.shown === null) return [];
+  const shownByKey = new Map(sources.shown.map((row) => [row.__rowKey, row]));
+  const counted = new Set(needsInputCells(sources).map((cell) => `${cell.rowKey}\u0000${cell.columnCode}`));
+  const rowKeys = new Set(sources.rows.map((row) => row.rowKey));
+  const columnCodes = new Set(sources.columns.map((column) => column.code));
+  const result: NeedsInfoCell[] = [];
+  for (const cell of sources.server ?? []) {
+    if (cell.level !== 'info') continue;
+    if (!rowKeys.has(cell.rowKey) || !columnCodes.has(cell.columnCode)) continue;
+    if (sources.lockedColumns?.has(cell.columnCode) === true) continue;
+    const row = shownByKey.get(cell.rowKey);
+    if (row === undefined || isFilledValue(row[cell.columnCode])) continue;
+    if (!sources.editable(cell.rowKey, cell.columnCode)) continue;
+    if (counted.has(`${cell.rowKey}\u0000${cell.columnCode}`)) continue;
+    result.push({ rowKey: cell.rowKey, columnCode: cell.columnCode, methodologies: cell.methodologies });
+  }
+
+  return result;
+}
+
+/** Ключ комірки → пояснення нейтральної підказки (ключ літералом - сторож каталогу). */
+export function needsInputInfoMap(cells: readonly NeedsInfoCell[]): ReadonlyMap<string, string> {
+  const map = new Map<string, string>();
+  for (const cell of cells) {
+    map.set(needsKey(cell.rowKey, cell.columnCode), t('grid.needsInput.hintInfo', { methodologies: cell.methodologies.join(', ') }));
+  }
+
+  return map;
 }
 
 /** Пояснення комірки словами (підказка, рядок формул, живий регіон) — ключі літералами (сторож каталогу). */

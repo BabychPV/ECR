@@ -92,6 +92,20 @@ public sealed class CalculationInputBuilder(
             ? snapshot.MonthInputAliasesFor(instance.TableDefId, periodKey.Sequence)
             : [];
 
+        // ✎ integ-missing-inputs-optional: «місячні дані» = псевдоніми з РЕДАГОВНОЮ колонкою (конфігурація шаблону, не імена);
+        // немає жодного редаговного - усі псевдоніми (напр. лише розрахункові Volume/Concentration).
+        IReadOnlySet<string>? activityAliases = null;
+        if (aliases.Count > 0)
+        {
+            var editable = aliases
+                .Where(a => snapshot.ColumnsById.TryGetValue(a.ColumnDefId, out var column) && !column.IsReadOnly)
+                .Select(a => a.Alias)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            activityAliases = editable.Count > 0
+                ? editable
+                : aliases.Select(a => a.Alias).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
         var inputs = new List<CalculationInput>(rowKeys.Count);
 
         foreach (var rowKey in rowKeys)
@@ -143,7 +157,10 @@ public sealed class CalculationInputBuilder(
                 rowKey,
                 // AN-5: похідні аргументи події факела (Total/Duration/FlareUnitMode/…) — лише для рядка
                 // події й лише там, де колонки з тим самим кодом немає; нових запитів нема.
-                FlareEventArguments.Derive(arguments)));
+                FlareEventArguments.Derive(arguments))
+            {
+                ActivityAliases = activityAliases,
+            });
         }
 
         return inputs;

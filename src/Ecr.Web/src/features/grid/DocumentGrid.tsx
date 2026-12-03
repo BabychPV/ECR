@@ -146,7 +146,15 @@ import { attachStickyGroupLabels, withHeaderGroups } from './headerGroups';
 import { installTruncationTooltip } from './truncationTooltip';
 import { mergePatchNotices, PatchNoticesAlert, type PatchNotice } from './patchNotices';
 import { dedupeRequiredInputs, RequiredInputsBlockedAlert } from './requiredInputsAlert';
-import { needsInputByColumn, needsInputCells, needsInputMaps, type NeedsInputCell } from './needsInput';
+import {
+  needsInputByColumn,
+  needsInputCells,
+  needsInputInfoCells,
+  needsInputInfoMap,
+  needsInputMaps,
+  type NeedsInputCell,
+  type NeedsInputSources,
+} from './needsInput';
 import { clearNeedsInput, installNeedsInputKeys, publishNeedsInput, stepNeedsInput, useNeedsInputEmphasis } from './needsInputStore';
 import { useNoticeHost } from '@/features/documents/notices/noticeStore';
 import { useOpenStatus } from '@/features/documents/notices/useOpenStatus';
@@ -1577,12 +1585,12 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     queryFn: () => getRequiredInputs(documentId, tableInstanceId),
     enabled: false,
   });
-  const needsCells = useMemo<readonly NeedsInputCell[]>(() => {
-    if (data === undefined || readOnly) return [];
+  const needsSources = useMemo<NeedsInputSources | null>(() => {
+    if (data === undefined || readOnly) return null;
     const byCode = new Map(data.columns.map((column) => [column.code, column]));
     const ownCopy = (issue: { readonly sheetCopyId?: number | null }): boolean => (issue.sheetCopyId ?? null) === sheetCopyId;
 
-    return needsInputCells({
+    return {
       columns: data.columns,
       rows: data.rows,
       shown: rows,
@@ -1597,8 +1605,11 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         const state = cellStateOf(data, rowKey, column, flags, readOnly);
         return state !== 'calculated' && state !== 'readOnly';
       },
-    });
+    };
   }, [data, readOnly, rows, requiredInputBlocked, requiredInputWarnings, issuesMonth.data, issuesYear.data, requiredServer.data, sheetCopyId, flags, monthStatus]);
+  const needsCells = useMemo<readonly NeedsInputCell[]>(() => (needsSources === null ? [] : needsInputCells(needsSources)), [needsSources]);
+  // ✎ integ-missing-inputs-optional: нейтральна підказка «Required» (info) - окремо від вимог: не лічиться, не блокує.
+  const needsInfo = useMemo(() => (needsSources === null ? new Map<string, string>() : needsInputInfoMap(needsInputInfoCells(needsSources))), [needsSources]);
   // ✎ DOCUX L9: рамка 2 px — після спроби подати (усі порожні обов'язкові) і на комірках, через які збереження відхилено.
   const emphasized = useNeedsInputEmphasis();
   const rejectedKeys = useMemo(
@@ -1607,8 +1618,8 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   );
   const needsMaps = useMemo(() => {
     const keys = needsCells.map((cell) => cellKey(cell.rowKey, cell.columnCode));
-    return { ...needsInputMaps(needsCells), strong: new Set(keys.filter((key) => emphasized || rejectedKeys.has(key))) };
-  }, [needsCells, emphasized, rejectedKeys]);
+    return { ...needsInputMaps(needsCells), info: needsInfo, strong: new Set(keys.filter((key) => emphasized || rejectedKeys.has(key))) };
+  }, [needsCells, needsInfo, emphasized, rejectedKeys]);
   // ✎ DOCUX L7/L9 (замість банера №24 «Cannot save: N required column(s) missing»): рядок повідомлень — «Not saved: N
   // required cells empty · Go to next (F8)»; знімається, щойно ці комірки заповнено.
   const blockedLive = needsCells.filter((cell) => rejectedKeys.has(cellKey(cell.rowKey, cell.columnCode))).length;
@@ -3821,6 +3832,8 @@ export function gridColumns(
   requiredInput: {
     blocked: ReadonlyMap<string, string>;
     warning: ReadonlyMap<string, string>;
+    /** ✎ integ-missing-inputs-optional: нейтральна підказка «Required» (не вимога). */
+    info?: ReadonlyMap<string, string>;
     /** ✎ DOCUX L9: підсилена рамка (спроба подати / відхилене збереження). */
     strong?: ReadonlySet<string>;
   },
@@ -4187,8 +4200,14 @@ export function gridColumns(
         // окрема задача, не ця).
         // ✎ DOCUX L2 (§4.2): слово «Required» у самій порожній комірці + внутрішня рамка кольору рівня (`cell-states.css`,
         // `ecr-cell-needs-input--block|--warn`); старий «!» 10 px прибрано. Модель уже лишила лише порожні редаговні комірки.
-        const requiredInputMessage = requiredInput.blocked.get(key) ?? requiredInput.warning.get(key);
-        const needsLevel = requiredInput.blocked.has(key) ? 'block' : requiredInput.warning.has(key) ? 'warn' : null;
+        const requiredInputMessage = requiredInput.blocked.get(key) ?? requiredInput.warning.get(key) ?? requiredInput.info?.get(key);
+        const needsLevel = requiredInput.blocked.has(key)
+          ? 'block'
+          : requiredInput.warning.has(key)
+            ? 'warn'
+            : requiredInput.info?.has(key) === true
+              ? 'info'
+              : null;
         const requiredInputClass =
           needsLevel === null
             ? null
@@ -4346,7 +4365,7 @@ export function gridColumns(
           // розрізнення станів, не залежачи від жодного кольору (`ФВ-14.18`).
           ...(state === null ? {} : { 'data-cell-state': state }),
           // ✎ DOCUX L2: вимога — і для читалки (`aria-required`/`aria-invalid`), не лише кольором і словом.
-          ...(needsLevel === null ? {} : { 'data-needs-input': needsLevel, 'aria-required': 'true', 'aria-invalid': 'true' }),
+          ...(needsLevel === null ? {} : needsLevel === 'info' ? { 'data-needs-input': 'info' } : { 'data-needs-input': needsLevel, 'aria-required': 'true', 'aria-invalid': 'true' }),
           ...(isOutOfWindow ? { 'data-out-of-window': 'true' } : {}),
           ...(manual === null ? {} : { 'data-formula-manual': 'true' }),
           ...(calcError === null ? {} : { 'data-calc-error': calcError.kind }),
