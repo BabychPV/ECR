@@ -1,6 +1,7 @@
 // src/Ecr.Application/Calculations/MethodologyRegistryChecks.cs
 using System.Globalization;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -162,6 +163,7 @@ public static class MethodologyRegistryChecks
     /// <param name="shapes">Форми довідників.</param>
     /// <param name="warnings">Куди складати попередження 21а; <c>null</c> — нікуди.</param>
     /// <param name="argumentRegistries">Код Lookup-колонки → код довідника для аргументів <c>@Col</c> (RC14); <c>null</c> — невідомо.</param>
+    /// <param name="strings">Каталог текстів мовою читача; <c>null</c> — англійський запас.</param>
     /// <exception cref="BusinessRuleException">
     /// Код першої знахідки: <c>ECR-TMPL-4222</c> (15, 16, 19) або <c>ECR-TMPL-0422</c> (17),
     /// обидва — 422. <c>messageKey</c> і підстановки — першої знахідки, <c>formula</c>,
@@ -175,7 +177,8 @@ public static class MethodologyRegistryChecks
         IReadOnlyList<ParsedFormula> formulas,
         IRegistryShapeSource shapes,
         ICollection<string>? warnings = null,
-        IReadOnlyDictionary<string, string>? argumentRegistries = null)
+        IReadOnlyDictionary<string, string>? argumentRegistries = null,
+        UiStringCatalog? strings = null)
     {
         ArgumentNullException.ThrowIfNull(formulas);
         ArgumentNullException.ThrowIfNull(shapes);
@@ -201,8 +204,7 @@ public static class MethodologyRegistryChecks
 
             foreach (var scan in scans.Where(s => s.MessageKey == ScanUnindexedKey))
             {
-                warnings.Add($"Формула «{formula.Code}» (позиція "
-                             + scan.Position.ToString(CultureInfo.InvariantCulture) + "): " + scan.Message);
+                warnings.Add(ScanWarning(formula.Code, scan, strings));
             }
         }
 
@@ -375,6 +377,30 @@ public static class MethodologyRegistryChecks
         "expr.registryKeyPartType",
         "expr.entryRefMisuse",
     };
+
+    /// <summary>
+    /// Текст попередження 21а: з каталогу мовою читача (<c>publish.warning.registryScanUnindexed</c> з
+    /// самим реченням <see cref="ScanUnindexedKey"/>); без каталогу — англійський запас, не українська.
+    /// </summary>
+    private static string ScanWarning(string formula, ExpressionDiagnostic scan, UiStringCatalog? strings)
+    {
+        var position = scan.Position.ToString(CultureInfo.InvariantCulture);
+        if (strings is null)
+        {
+            return $"Formula \"{formula}\" (position {position}): {scan.Message}";
+        }
+
+        var message = UiStringResolver.Format(UiStringResolver.Resolve(strings, ScanUnindexedKey), scan.MessageParams);
+
+        return UiStringResolver.Format(
+            UiStringResolver.Resolve(strings, "publish.warning.registryScanUnindexed"),
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["formula"] = formula,
+                ["position"] = position,
+                ["message"] = message,
+            });
+    }
 
     private static bool IsRegistryDiagnostic(ExpressionDiagnostic diagnostic)
         => diagnostic.MessageKey is { } key && BlockingKeys.Contains(key);

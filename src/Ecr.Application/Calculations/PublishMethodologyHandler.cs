@@ -512,7 +512,7 @@ public sealed class PublishMethodologyHandler(
             : MethodologyRegistryChecks.FormulaRegistries(parsed, argumentRegistries);
         if (registryShapes is not null)
         {
-            MethodologyRegistryChecks.RequireValidReferences(registryScope, registryShapes, warnings, argumentRegistries);
+            MethodologyRegistryChecks.RequireValidReferences(registryScope, registryShapes, warnings, argumentRegistries, strings);
         }
 
         // ⛔ ФВ-16.6/16.7: т + кг без CONVERT — відмова `ECR-TMPL-4223` до

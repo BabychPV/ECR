@@ -60,6 +60,15 @@ public interface ICellStore
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct);
 
     /// <summary>
+    /// ⚡ b31 issues-sql: те саме, що <see cref="ReadCellsAsync"/>, але адреси кількох періодів — ОДНИМ запитом (відповідь
+    /// «за рік»: раніше — запит на період). Результат той самий.
+    /// </summary>
+    /// <remarks>Реалізація за замовчуванням — <see cref="ReadCellsAsync"/> (запит на період; тестові двійники).</remarks>
+    public Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsOfPeriodsAsync(
+        IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
+        => ReadCellsAsync(addresses, ct);
+
+    /// <summary>
     /// Застосовує набір змін однією транзакцією. Часткове застосування
     /// заборонене: або весь батч, або нічого (B04 §2.3).
     /// Бюджет: p95 &lt; 150 мс на 100 комірок.

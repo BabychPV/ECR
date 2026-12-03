@@ -75,12 +75,21 @@ public sealed class GetCalculationIssuesHandler(
             .RequireInAnyProjectAsync(access, currentUser, Permission, ct)
             .ConfigureAwait(false);
 
-        // ⛔ B-08: невидимий документ — 404, а не 403.
-        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
-
+        // ⛔ B-08: невидимий документ — 404, а не 403. ✎ b30 (огляд R3 HIGH-1): роль, звужена місяцями, поза своїм місяцем — 404.
         var view = new PeriodKey(periodKey);
+        if (view.IsValid)
+        {
+            await DocumentVisibility.RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, Permission, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
+        }
+
+        // ✎ b30 (огляд R3 HIGH-1): рік — лише місяці, у яких читач бачить документ (і проблеми рядків, і проблеми джерела).
         var months = year
-            ? await YearDocumentPeriods.ResolveAsync(monthRouter, documentId, view, ct).ConfigureAwait(false)
+            && await YearDocumentPeriods.ResolveAsync(monthRouter, documentId, view, ct).ConfigureAwait(false) is { } all
+            ? await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, all, ct).ConfigureAwait(false)
             : null;
         if (months is null)
         {
@@ -100,10 +109,19 @@ public sealed class GetCalculationIssuesHandler(
         // Рік: проблеми кожного місяця — тим самим шляхом, що й один період (межі читання СВОГО місяця), потім разом.
         // ⚡ b27: читання рядків/комірок періодів-власників і правил версій — спільні для місяців однієї відповіді.
         var shared = new CalculationReasonsReadCache { PrefetchPeriodRows = true };
+
+        // ⚡ b31 issues-sql: проблеми й помилки формул УСІХ місяців — по одному запиту (раніше по запиту на місяць).
+        var issueRows = await issues.ListForPeriodsAsync(documentId, months, sheetCopyId, ct).ConfigureAwait(false);
+        var errorRows = formulaErrors is null
+            ? null
+            : await formulaErrors.ListForPeriodsAsync(documentId, months, sheetCopyId, ct).ConfigureAwait(false);
+        var prefetched = new YearRows(issueRows, errorRows);
+        await PrimeYearAsync(profile, shared, documentId, sheetCopyId, months, prefetched, ct).ConfigureAwait(false);
+
         var parts = new List<CalculationIssuesDto>(months.Count);
         foreach (var month in months)
         {
-            parts.Add(await PeriodAsync(profile, documentId, month, sheetCopyId, month % 100, ct, shared).ConfigureAwait(false));
+            parts.Add(await PeriodAsync(profile, documentId, month, sheetCopyId, month % 100, ct, shared, prefetched).ConfigureAwait(false));
         }
 
         var errors = parts.Where(p => p.FormulaErrors is not null).SelectMany(p => p.FormulaErrors!).ToList();
@@ -205,22 +223,103 @@ public sealed class GetCalculationIssuesHandler(
         ];
     }
 
+    /// <summary>⚡ b31: проблеми й помилки формул усіх місяців відповіді «за рік», прочитані наперед одним запитом.</summary>
+    private sealed record YearRows(
+        IReadOnlyDictionary<int, IReadOnlyList<CalculationIssueRow>> Issues,
+        IReadOnlyDictionary<int, IReadOnlyList<FormulaErrorView>>? Errors);
+
+    /// <summary>
+    /// ⚡ b31 issues-sql: наперед (по одному запиту на ВСІ місяці) — межі періодів, профілі прогонів, екземпляри й рядки, профілі
+    /// прогонів кроків проблем; перший прохід за місяцями збирає адреси комірок і правила, а їх читання — разом. Другий прохід
+    /// (<see cref="PeriodAsync"/>) бере все з пам'яті. Відповідь та сама: збір лише прибирає зайві звернення.
+    /// </summary>
+    private async Task PrimeYearAsync(
+        AccessProfile profile, CalculationReasonsReadCache shared, long documentId, long? sheetCopyId, IReadOnlyList<int> months,
+        YearRows prefetched, CancellationToken ct)
+    {
+        var withRows = months
+            .Where(m => (prefetched.Issues.TryGetValue(m, out var i) && i.Count > 0)
+                        || (prefetched.Errors is not null && prefetched.Errors.TryGetValue(m, out var e) && e.Count > 0))
+            .ToList();
+        if (withRows.Count == 0)
+        {
+            return;
+        }
+
+        // Профілі прогонів кроків проблем StepError — один запит на всі місяці (TraceFactsAsync бере з пам'яті).
+        var runIds = prefetched.Issues.Values
+            .SelectMany(v => v)
+            .Where(r => r.Kind == ICalculationIssueStore.StepError && r.CalculationRunId is not null)
+            .Select(r => r.CalculationRunId!.Value)
+            .Distinct()
+            .ToList();
+        if (traces is not null && runIds.Count > 0)
+        {
+            shared.TraceProfiles = await traces.ReadRunProfilesAsync(runIds, ct).ConfigureAwait(false);
+        }
+
+        if (reasons is null || rowStore is null || periods is null)
+        {
+            return;
+        }
+
+        await shared.PrimeYearAsync(rowStore, periods, results, documentId, months, ct).ConfigureAwait(false);
+
+        // Опубліковані версії методологій усіх місяців — одним читанням (лише кеш: що саме побачить читач, не змінюється).
+        var methodologyIds = prefetched.Issues.Values
+            .SelectMany(v => v)
+            .Where(r => HasRuleReason(r.Kind))
+            .Select(r => r.MethodologyId)
+            .OfType<int>()
+            .Distinct()
+            .ToList();
+        if (methodologies is not null && methodologyIds.Count > 0)
+        {
+            _ = await shared.PublishedVersionsOfAsync(methodologies, methodologyIds, ct).ConfigureAwait(false);
+        }
+
+        // Перший прохід: лише збір адрес комірок (нічого не читає з бази й нічого не віддає).
+        shared.CollectOnly = true;
+        try
+        {
+            foreach (var month in withRows)
+            {
+                await PeriodAsync(profile, documentId, month, sheetCopyId, month % 100, ct, shared, prefetched).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            shared.CollectOnly = false;
+        }
+
+        await reasons.FlushCollectedAsync(shared, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Проблеми одного періоду (межі читання цього періоду); <paramref name="monthNumber"/> — позначка рядків.</summary>
     private async Task<CalculationIssuesDto> PeriodAsync(
         AccessProfile profile, long documentId, int periodKey, long? sheetCopyId, int? monthNumber, CancellationToken ct,
-        CalculationReasonsReadCache? shared = null)
+        CalculationReasonsReadCache? shared = null, YearRows? prefetched = null)
     {
-        var rows = await issues.ListAsync(documentId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
+        var rows = prefetched is not null && prefetched.Issues.TryGetValue(periodKey, out var preRows)
+            ? preRows
+            : await issues.ListAsync(documentId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
         IReadOnlyList<FormulaErrorView> errorRows = formulaErrors is null
             ? []
-            : await formulaErrors.ListAsync(documentId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
+            : prefetched?.Errors is not null && prefetched.Errors.TryGetValue(periodKey, out var preErrors)
+                ? preErrors
+                : await formulaErrors.ListAsync(documentId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
         if (rows.Count == 0 && errorRows.Count == 0)
         {
             return new CalculationIssuesDto([]);
         }
 
         var key = new PeriodKey(periodKey);
-        var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var anyPeriod = shared?.ReadScope ?? await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        if (shared is not null)
+        {
+            shared.ReadScope = anyPeriod;
+        }
+
         var readable = key.IsValid ? anyPeriod.InPeriod(key) : anyPeriod;
 
         // Q-17 (G5): межа D-214 періоду-власника колонки — одна область на власника (їх ≤ 13), як OwnerScopeMask.
@@ -236,6 +335,20 @@ public sealed class GetCalculationIssuesHandler(
         }
 
         var visible = rows.Where(r => readable.CanReadTable(r.TableDefId)).ToList();
+
+        // ⚡ b31: перший прохід «за рік» — лише збір (адреси комірок, правила); відповіді не будує.
+        if (shared is { CollectOnly: true })
+        {
+            var toCollect = visible.Where(r => HasRuleReason(r.Kind)).ToList();
+            if (reasons is not null && toCollect.Count > 0 && key.IsValid)
+            {
+                _ = await reasons.BuildAsync(documentId, key, sheetCopyId, toCollect, readable.CanReadColumn, CanReadInOwner, ct, shared)
+                    .ConfigureAwait(false);
+            }
+
+            return new CalculationIssuesDto([]);
+        }
+
         var names = await LookupNamesAsync(errorRows, ct).ConfigureAwait(false);
         var (formulaErrorItems, visibleErrorCount) = FormulaErrorsOf(errorRows, readable, names, currentUser.Language, monthNumber);
 
@@ -248,7 +361,7 @@ public sealed class GetCalculationIssuesHandler(
             : await hints.BuildAsync(documentId, key, sheetCopyId, unmatched, readable.CanReadColumn, ct)
                 .ConfigureAwait(false);
 
-        var traceFacts = await TraceFactsAsync(visible, ct).ConfigureAwait(false);
+        var traceFacts = await TraceFactsAsync(visible, shared, ct).ConfigureAwait(false);
 
         var rejected = visible.Where(r => HasRuleReason(r.Kind)).ToList();
         var why = reasons is null || rejected.Count == 0 || !key.IsValid
@@ -400,7 +513,7 @@ public sealed class GetCalculationIssuesHandler(
     /// ✎ D-565: факт «чиї кроки записано» прогонів, що дали проблеми <c>StepError</c>, — одним запитом.
     /// </summary>
     private async Task<IReadOnlyDictionary<long, TraceStepsFact?>> TraceFactsAsync(
-        IReadOnlyList<CalculationIssueRow> rows, CancellationToken ct)
+        IReadOnlyList<CalculationIssueRow> rows, CalculationReasonsReadCache? shared, CancellationToken ct)
     {
         var runIds = rows
             .Where(r => r.Kind == ICalculationIssueStore.StepError && r.CalculationRunId is not null)
@@ -412,7 +525,10 @@ public sealed class GetCalculationIssuesHandler(
             return new Dictionary<long, TraceStepsFact?>();
         }
 
-        var profiles = await traces.ReadRunProfilesAsync(runIds, ct).ConfigureAwait(false);
+        // ⚡ b31: у відповіді «за рік» профілі прочитано наперед усім місяцям разом — беруться ті, що потрібні цьому місяцю.
+        IReadOnlyDictionary<long, string?> profiles = shared?.TraceProfiles is { } preloaded
+            ? runIds.Where(preloaded.ContainsKey).ToDictionary(id => id, id => preloaded[id])
+            : await traces.ReadRunProfilesAsync(runIds, ct).ConfigureAwait(false);
         return profiles.ToDictionary(p => p.Key, p => ModuleProfile.ReadTraceSteps(p.Value));
     }
 

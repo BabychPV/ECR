@@ -104,6 +104,11 @@ public sealed class MonthRoutedCellStore(
         => inner.ReadCellsAsync(addresses, ct);
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsOfPeriodsAsync(
+        IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
+        => inner.ReadCellsOfPeriodsAsync(addresses, ct);
+
+    /// <inheritdoc />
     public Task<IReadOnlyDictionary<long, string>> ApplyAsync(CellChangeSet changes, CancellationToken ct)
         => inner.ApplyAsync(changes, ct);
 

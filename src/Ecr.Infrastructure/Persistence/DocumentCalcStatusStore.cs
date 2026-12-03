@@ -102,15 +102,16 @@ public sealed class DocumentCalcStatusStore(EcrDbContext db) : IDocumentCalcStat
             .AsNoTracking()
             .Where(p => p.State == Failed && p.UpdatedAt > sinceUtc && p.DocumentId == documentId && p.JobCode == code)
             .OrderByDescending(p => p.UpdatedAt)
-            .Select(p => new { p.JobId, p.UpdatedAt, p.ErrorCode, p.CorrelationId, p.TargetKey, p.CreatedByUserId })
+            .Select(p => new { p.JobId, p.UpdatedAt, p.ErrorCode, p.CorrelationId, p.TargetKey, p.CreatedByUserId, p.Payload })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
+        // ✎ b30: місяць провалу — звуженому місяцями читачу провал чужого місяця не показується.
         return row is null
             ? null
             : new RecalculationFailureFact(
                 row.JobId, DateTime.SpecifyKind(row.UpdatedAt, DateTimeKind.Utc), row.ErrorCode, row.CorrelationId,
-                row.TargetKey, row.CreatedByUserId);
+                row.TargetKey, row.CreatedByUserId, ChainOf(row.Payload).Current);
     }
 
     /// <summary>

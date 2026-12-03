@@ -1,5 +1,11 @@
 using System.Diagnostics;
+using Ecr.Application.Common;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Entities.Security;
+using Ecr.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -41,6 +47,7 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
     [
         ("calculationIssues", WarmCalculationIssuesAsync),
         ("calcStatus", WarmCalcStatusAsync),
+        ("calculationIssuesHot", WarmHotDocumentIssuesAsync),
     ];
 
     /// <summary>Один прохід прогріву. Не кидає нічого, крім скасування.</summary>
@@ -94,6 +101,85 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
         if (sp.GetService<ICalculationTraceReader>() is { } traces)
         {
             _ = await traces.ReadRunProfilesAsync([NoId], ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// ✎ b31 (issues-cold-start): ключ вмикання кроку «проблеми найгарячішого документа» (типово <c>true</c>).
+    /// </summary>
+    public const string HotIssuesEnabledKey = "Startup:WarmIssuesOfHotDocument";
+
+    /// <summary>Скількох перших активних користувачів перебрати в пошуках того, хто має право <c>Document.View</c>.</summary>
+    internal const int MaxActorCandidates = 20;
+
+    /// <summary>
+    /// ✎ b31: справжній перший виклик панелі проблем на справжніх даних — документ і період із НАЙБІЛЬШИМ числом
+    /// проблем розрахунку, рік <c>year=true</c>. Холодна панель після прогріву «порожняками» ще коштувала ~3 с (JIT
+    /// узагальнень над кортежами, компіляція EF-запитів, яких без даних не буває); виконана раз на старті, вона робить
+    /// перше відкриття користувача таким самим, як наступні. Відповідь відкидається, ніщо не пишеться.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Це ВИКЛЮЧЕННЯ з правила «жодного рішення доступу» цього класу, і воно вузьке: виконує обробник так само, як
+    /// фонова задача виконує його від імені автора (<see cref="JobActorScope"/>); автор — перший активний користувач,
+    /// якому профіль дає <c>Document.View</c> (службовий запис інтеграції пропускається). Результат нікуди не віддається,
+    /// тож права не обходяться й нічого не витікає; кеші, які наповнюються, — метадані й профіль, ті самі, що наповнив би
+    /// перший запит. Немає проблем, користувача чи права — крок нічого не робить. Вимикається <see cref="HotIssuesEnabledKey"/>.
+    /// </remarks>
+    private static async Task WarmHotDocumentIssuesAsync(IServiceProvider sp, CancellationToken ct)
+    {
+        if (sp.GetService<IConfiguration>() is { } configuration && !configuration.GetValue(HotIssuesEnabledKey, defaultValue: true))
+        {
+            return;
+        }
+
+        var db = sp.GetRequiredService<EcrDbContext>();
+        var hot = await db.CalculationIssues.AsNoTracking()
+            .GroupBy(i => new { i.DocumentId, i.PeriodKey })
+            .Select(g => new { g.Key.DocumentId, g.Key.PeriodKey, Rows = g.Count() })
+            .OrderByDescending(x => x.Rows)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (hot is null)
+        {
+            return;
+        }
+
+        var candidates = await db.Users.AsNoTracking()
+            .Where(u => u.IsActive)
+            .OrderBy(u => u.Id)
+            .Select(u => new { u.Id, u.UserName })
+            .Take(MaxActorCandidates)
+            .ToListAsync(ct).ConfigureAwait(false);
+        var access = sp.GetRequiredService<IAccessDecisionService>();
+        var factory = sp.GetRequiredService<IServiceScopeFactory>();
+        foreach (var candidate in candidates.Where(c => !User.IsServiceAccountName(c.UserName)))
+        {
+            var profile = await access.BuildProfileAsync(candidate.Id, ct).ConfigureAwait(false);
+            if (!profile.Permissions.Contains(GetCalculationIssuesHandler.Permission))
+            {
+                continue;
+            }
+
+            var scope = factory.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
+            {
+                var actor = scope.ServiceProvider.GetService<JobActorScope>();
+                if (actor is null)
+                {
+                    return;
+                }
+
+                using var author = actor.Enter(new JobActor(candidate.Id, candidate.UserName, "en", [], "warmup-issues"));
+                try
+                {
+                    _ = await scope.ServiceProvider.GetRequiredService<GetCalculationIssuesHandler>()
+                        .HandleAsync(hot.DocumentId, hot.PeriodKey, null, ct, year: true).ConfigureAwait(false);
+                    return;
+                }
+                catch (Exception ex) when (ex is Ecr.Application.Errors.EcrException)
+                {
+                    // Документ цьому читачеві не видно (404/403) — наступний кандидат.
+                }
+            }
         }
     }
 

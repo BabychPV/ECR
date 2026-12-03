@@ -185,6 +185,26 @@ public interface ICalculationResultStore
     public Task<CurrentRunProfile?> ReadCurrentRunProfileAsync(long documentId, int periodKey, CancellationToken ct);
 
     /// <summary>
+    /// ⚡ b31 issues-sql: профілі актуальних прогонів кількох періодів — два запити на всі періоди (раніше — три на період).
+    /// Для кожного періоду — той самий прогін, що й <see cref="ReadCurrentRunProfileAsync"/>; немає прогону — немає й ключа.
+    /// </summary>
+    /// <remarks>Реалізація за замовчуванням — по запиту на період (тестові двійники).</remarks>
+    public async Task<IReadOnlyDictionary<int, CurrentRunProfile>> ReadCurrentRunProfilesAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var result = new Dictionary<int, CurrentRunProfile>();
+        foreach (var periodKey in periodKeys.Distinct())
+        {
+            if (await ReadCurrentRunProfileAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } profile)
+            {
+                result[periodKey] = profile;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Результати КОНКРЕТНОГО прогону документа за період — те, що вже записали методології цього прогону
     /// (MS, план §13.9: методологія-читач бачить результат джерела з того самого прогону).
     /// </summary>

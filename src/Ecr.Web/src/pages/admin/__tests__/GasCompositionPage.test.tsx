@@ -75,7 +75,7 @@ const Detail = {
   ],
 };
 
-function serve(options: { streams?: unknown[]; available?: boolean; canImport?: boolean } = {}): ReturnType<typeof vi.fn> {
+function serve(options: { streams?: unknown[]; available?: boolean; canImport?: boolean; lastRun?: unknown } = {}): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('/ui-strings/')) return json({ languageCode: 'en', revision: 1, strings: Catalog });
@@ -98,7 +98,7 @@ function serve(options: { streams?: unknown[]; available?: boolean; canImport?: 
         streams: options.streams ?? [Stream],
         canEdit: true,
         canImport: options.canImport ?? true,
-        import: { available: options.available ?? false, lastRun: null },
+        import: { available: options.available ?? false, lastRun: options.lastRun ?? null },
       });
     }
     if (url.endsWith('/api/v1/gas-composition/streams/11')) return json(Detail);
@@ -176,6 +176,35 @@ describe('D-NEW: сторінка «Склад газу»', () => {
     await waitFor(() =>
       expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith('/gas-composition/import') && (init as RequestInit | undefined)?.method === 'POST')).toBe(true),
     );
+  });
+
+  it('B30 AC-3: причина відмови імпорту — текст каталогу за кодом, а не сире речення журналу сервера (FlertSyncRunDto.message)', async () => {
+    // ⛔ `message` — перше зауваження журналу (`FlertMappingIssue.Detail`, написане українською для оператора); сторінка його
+    // не показує: мовою читача говорить лише `reason` через ключ `gasComposition.import.reason.*`.
+    const raw = 'Рядок відхилено writer-ом — пропущено.';
+    serve({
+      streams: [],
+      available: true,
+      lastRun: {
+        startedAt: '2026-11-24T10:00:00Z',
+        finishedAt: '2026-11-24T10:00:05Z',
+        status: 'Failed',
+        reason: 'writerRejected',
+        sourceRows: 10,
+        added: 0,
+        updated: 0,
+        deactivated: 0,
+        reactivated: 0,
+        issueCount: 1,
+        message: raw,
+      },
+    });
+    await loadCatalog('en', 'private');
+    show();
+
+    const banner = await screen.findByTestId('gas-import');
+    expect(banner.textContent).not.toContain(raw);
+    expect(banner.textContent).toContain(Catalog['gasComposition.import.reason.writerRejected']!);
   });
 
   it('без права імпорту кнопки немає, а пояснення є', async () => {

@@ -4939,6 +4939,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CFG-0422.condFormatOperand` | 422 | операнд правила не відповідає оператору чи типу колонки (нечислове значення, верхня межа менша за нижню) |
 | `err.ECR-CFG-0422.condFormatOperator` | 422 | невідомий оператор умовного форматування |
 | `err.ECR-REQ-0422.condFormatIfMatch` | 422 | `PUT …/conditional-formats` без `If-Match` (зміну випадку «змінили між читанням і записом» дає `ECR-TMPL-0409 condFormatChanged`) |
+| `err.ECR-DOC-0409.reopenWrongState` | 409 | ✎ b31: `POST /documents/{id}/reopen` для аркуша (або копії), що вже в `Draft`: відмова СТАНУ, не прав (`status = Draft`). Без `Document.Reopen` лишається `403 ECR-ACCS-0403 permission` (права — першими, стан чужому не розкривається); `403 reopenDenied` — лише коли відмова не про стан (грант, роль кроку, архів, симуляція) |
 | `err.ECR-DOC-0409.migrateProjectArchived` | 409 | перенос документів на нову версію шаблону: проєкт в архіві (ФВ-7.5) |
 | `err.ECR-DOC-0409.migrateSheetsLocked` | 409 | перенос версії зачепив би подані/затверджені аркуші (LP-32; решта поданих переноситься без змін) |
 | `err.ECR-DOC-0409.migrateLockedOverrides` | 409 | ✎ V-7: перенос версії зняв би ручні значення замість формул (D-461) на поданих/затверджених аркушах (`lockedOverrides`, `lockedOverrideSheets`, `lockedOverrideItems` — `SHEET\|період\|статус`); спершу повернути аркуші в роботу |
@@ -5259,7 +5260,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/recalculate` | `Document.View` | 2 |
 | `POST` | `/api/v1/documents/{id}/submit` | — | 3 |
 | `POST` | `/api/v1/documents/{id}/approve` | — | 3 |
-| `POST` | `/api/v1/documents/{id}/reopen` | `Document.Reopen` | 3 |
+| `POST` | `/api/v1/documents/{id}/reopen` | `Document.Reopen` (✎ b31: аркуш уже в `Draft` → `409 ECR-DOC-0409 reopenWrongState`, а не `403`; без права — `403 permission` першим) | 3 |
 | `POST` | `/api/v1/documents/{id}/source-impact/recalculate-approved` | `Calculation.RecalculateApprovedDependents` (✎ B80 N5, D-554, рішення людини 19.11: адміністратор явно просить перерахувати й ЗАТВЕРДЖЕНІ залежні після правки джерела; тіло `{ sheetDefId, periodKey, hash, reason }`; без права — 403, без причини — 422 `ECR-SRC-0422`, застарілий відбиток — 409 `ECR-SRC-0409`; → 200 `{ queued, approvedDependents }`; подія безпеки `ApprovedDependentsRecalculationRequested`) | 5 |
 | `GET` | `/api/v1/documents/{id}/source-impact` | `Document.View` (✎ B80 N5, D-554: вплив затвердження / повернення із затвердженого аркуша документа-джерела на залежні документи; невидимий документ чи аркуш — 404) | 5 |
 | `GET` | `/api/v1/documents/{id}/workflow/history` | `Document.View` | 3 |

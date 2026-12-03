@@ -23,9 +23,20 @@ namespace Ecr.Api.Tests;
 /// → червоніє <c>Власник_документа_в_режимі_власника_бачить_рік_свого_документа_і_лише_його</c>.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class DocumentYearsApiTests(SqlServerFixture sql)
+public sealed class DocumentYearsApiTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private const string Password = "Api-Document-Years-2026!";
+
+    private int maxProjectIdBefore;
+
+    /// <summary>✎ b31: режим власника — ознака всієї спільної бази; знімок, щоб прибрати за собою (<see cref="OwnerModeTestCleanup"/>).</summary>
+    public async Task InitializeAsync()
+        => maxProjectIdBefore = await OwnerModeTestCleanup.CaptureAsync(sql.ConnectionString).ConfigureAwait(false);
+
+    /// <summary>Повертає в <c>Legacy</c> усі проєкти, які цей тест перевів у режим власника.</summary>
+    public async Task DisposeAsync()
+        => await OwnerModeTestCleanup.ResetSinceAsync(sql.ConnectionString, maxProjectIdBefore).ConfigureAwait(false);
+
     private const string Permission = "Document.View";
 
     [Fact]
