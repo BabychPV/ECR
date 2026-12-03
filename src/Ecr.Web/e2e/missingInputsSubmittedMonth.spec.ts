@@ -42,6 +42,7 @@ test('B30 submitted month: a monthly-template document drops the missing-input i
   await page.setViewportSize({ width: 1440, height: 900 });
   const created = { roleId: 0, userId: 0 };
   let arranged: Arranged | null = null;
+  const state = { submitted: false };
   try {
     const ids = await createEditor(page, browser);
     created.roleId = ids.roleId;
@@ -53,10 +54,11 @@ test('B30 submitted month: a monthly-template document drops the missing-input i
       await editor.close();
     }
     await recalculate(page, arranged);
-    await runScenario(page, arranged);
+    await runScenario(page, arranged, state);
   } finally {
     // Базова лінія стенда: місяць у чернетці (409 — уже не Submitted: теж база); користувач — без ролей, роль видаляється ПІСЛЯ.
-    if (arranged !== null) {
+    // Лише якщо місяць досі подано: після (в) він уже в чернетці, а Reopen не-поданого сервер відхиляє (403).
+    if (arranged !== null && state.submitted) {
       const back = await page.request.post(`/api/v1/documents/${String(arranged.documentId)}/reopen`, {
         data: { sheetDefId: arranged.sheetDefId, periodKey: arranged.periodKey, reason: 'e2e: B30, повернення базової лінії' },
       });
@@ -67,7 +69,7 @@ test('B30 submitted month: a monthly-template document drops the missing-input i
   }
 });
 
-async function runScenario(page: Page, arranged: Arranged): Promise<void> {
+async function runScenario(page: Page, arranged: Arranged, state: { submitted: boolean }): Promise<void> {
   expect(arranged.sheetDefId, 'аркуш документа').toBeGreaterThan(0);
   const documentUrl = `/documents/${String(arranged.documentId)}?periodKey=${String(arranged.periodKey)}`;
 
@@ -88,6 +90,7 @@ async function runScenario(page: Page, arranged: Arranged): Promise<void> {
     data: { sheetDefId: arranged.sheetDefId, periodKey: arranged.periodKey, acknowledgeWarnings: true },
   });
   expect(submit.status(), `submit: ${String(submit.status())} ${await submit.text()}`).toBe(204);
+  state.submitted = true;
   expect(await issuesOf(page, arranged), 'у поданого місяця немає MissingInputs («Required» не показується)').toHaveLength(0);
   await page.goto(documentUrl);
   // ⛔ Панель відкрита й завантажена (порожній стан), лише потім нуль: revealCalcPanels чекає пункт і тут не годиться.
@@ -102,6 +105,7 @@ async function runScenario(page: Page, arranged: Arranged): Promise<void> {
     data: { sheetDefId: arranged.sheetDefId, periodKey: arranged.periodKey, reason: 'e2e: B30, повернення в чернетку' },
   });
   expect(reopen.status(), `reopen: ${String(reopen.status())} ${await reopen.text()}`).toBe(204);
+  state.submitted = false;
   await expect.poll(async () => (await issuesOf(page, arranged)).length, { timeout: 60_000, message: 'після Reopen MissingInputs не повернувся' }).toBe(1);
   await page.goto(documentUrl);
   await revealCalcPanels(page);
