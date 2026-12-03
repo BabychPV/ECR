@@ -156,7 +156,7 @@ public sealed class ApprovalSnapshotRefresh(
             .ToDictionary(f => f.Id, f => f.Code);
 
         var live = await SubmissionPayloadSource
-            .ReadAsync(cellStore, headers, documentId, instances, periodKey, headerFieldCodes, ct)
+            .ReadAsync(cellStore, headers, documentId, instances, periodKey, headerFieldCodes, templateVersionId, ct)
             .ConfigureAwait(false);
         // ⛔ PERF: лише НАЙНОВІШИЙ зріз, і спершу без payload. Раніше `GetSnapshotsAsync` тягнув payload УСІХ
         // зрізів аркуша за період (~10 МБ кожен на документі з 91 таблицею; кожне подання додає зріз) —
@@ -186,7 +186,7 @@ public sealed class ApprovalSnapshotRefresh(
             .ConfigureAwait(false);
 
         var payload = await SubmissionPayloadSource
-            .ReadAsync(cellStore, headers, documentId, instances, periodKey, headerFieldCodes, ct)
+            .ReadAsync(cellStore, headers, documentId, instances, periodKey, headerFieldCodes, templateVersionId, ct)
             .ConfigureAwait(false);
 
         // ⚠ Режими й версії методологій — так само `null`, як у зрізі подання (Q-155): чесне «невідомо».

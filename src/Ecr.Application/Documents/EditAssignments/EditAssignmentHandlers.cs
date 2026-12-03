@@ -24,7 +24,11 @@ public sealed class ListEditAssignmentsHandler(
     IDocumentStore documents,
     IMetadataCache metadata,
     Common.ICurrentUser currentUser,
-    Domain.Abstractions.IClock clock)
+    Domain.Abstractions.IClock clock,
+
+    // ✎ B2 L4 (знахідка 9): шкала версій документа — щоб передача на аркуш, якого немає в чинній версії (його ще показує
+    // період до переносу «з місяця»), не ховалась. Необов'язковий лише заради тестів, що конструюють обробник вручну.
+    IProjectVersionTimeline? timeline = null)
 {
     /// <summary>Стеля профілів виконавців, які перелік будує для позначки видимості (решта — <c>Unknown</c>).</summary>
     private const int MaxVisibilityProfiles = 200;
@@ -44,9 +48,21 @@ public sealed class ListEditAssignmentsHandler(
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
         var scope = DocumentReadScope.For(profile, document.ProjectId, snapshot, document.CreatedByUserId);
 
+        // ✎ B2 L4 (знахідка 9): перелік — без періоду, тож «аркуша немає у знімку» не означає «схований»: аркуш міг зникнути з
+        // чинної версії, лишаючись у періодах до переносу «з місяця». Код, якого чинна версія НЕ має, читач бачить, коли
+        // його бачить за знімком ІНШОЇ версії шкали (ті самі ролі, той самий документ); код, що в чинній версії є, вирішує
+        // лише чинний знімок (заборона не обходиться старою версією).
         var all = await assignments.ListByDocumentAsync(documentId, ct).ConfigureAwait(false);
+        var currentCodes = snapshot.Sheets.Where(x => !x.IsDeleted).Select(x => x.Code).ToHashSet(StringComparer.Ordinal);
+        IReadOnlyList<DocumentReadScope> otherScopes = all.Any(a => a.SheetCode is not null && !currentCodes.Contains(a.SheetCode))
+            ? await OtherVersionScopesAsync(profile, document, templateVersionId, ct).ConfigureAwait(false)
+            : [];
+        bool CanSeeSheet(string code)
+            => scope.CanReadSheetCode(code)
+               || (!currentCodes.Contains(code) && otherScopes.Any(o => o.CanReadSheetCode(code)));
+
         var visible = all
-            .Where(a => a.SheetCode is null || scope.CanReadSheetCode(a.SheetCode))
+            .Where(a => a.SheetCode is null || CanSeeSheet(a.SheetCode))
             .OrderBy(a => a.PeriodKeyValue ?? 0).ThenBy(a => a.MonthNumber ?? 0).ThenBy(a => a.SliceKey, StringComparer.Ordinal)
             .ToList();
 
@@ -123,6 +139,29 @@ public sealed class ListEditAssignmentsHandler(
                 profile, document.ProjectId, document.CreatedByUserId,
                 document.ProjectStatus == ProjectStatus.Archived || document.IsArchiving),
             CanTransferOwner: TransferDocumentOwnerHandler.CanTransfer(profile, document));
+    }
+
+    /// <summary>
+    /// Межі читання викликача за знімками ІНШИХ версій шкали документа (без чинної): ролі ті самі, знімок — старої версії.
+    /// </summary>
+    private async Task<IReadOnlyList<DocumentReadScope>> OtherVersionScopesAsync(
+        AccessProfile profile, EditAssignmentDocumentRef document, int currentVersionId, CancellationToken ct)
+    {
+        if (timeline is null)
+        {
+            return [];
+        }
+
+        var templateId = await documents.FindTemplateIdAsync(document.Id, ct).ConfigureAwait(false);
+        var line = await timeline.GetAsync(document.ProjectId, templateId, ct).ConfigureAwait(false);
+        var result = new List<DocumentReadScope>();
+        foreach (var versionId in line.Select(e => e.TemplateVersionId).Where(v => v != currentVersionId).Distinct())
+        {
+            var other = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+            result.Add(DocumentReadScope.For(profile, document.ProjectId, other, document.CreatedByUserId));
+        }
+
+        return result;
     }
 }
 
@@ -358,7 +397,11 @@ public sealed class UpsertEditAssignmentHandler(
         }
 
         // «Лише в межах власних прав»: з даних шаблону, у сесії того, хто передає.
-        var templateVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
+        // ✎ B2 L4 (знахідка 9): передача на конкретний період — межі власних прав за версією ЦЬОГО періоду: аркуш, якого немає
+        // в чинній версії (його ще показує період до переносу «з місяця»), інакше був би «невідомим» і недоступним.
+        var templateVersionId = slice.PeriodKey is { } slicePeriod
+            ? await DocumentPeriodVersion.GetAsync(documents, documentId, slicePeriod, ct).ConfigureAwait(false)
+            : await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
         RequireWithinOwnRights(profile, document, snapshot, slice, level);
 

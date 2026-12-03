@@ -44,7 +44,8 @@ public sealed class DocumentVersionStore(
         // Прапор вимкнено → нижче лишається прямий запит, як було.
         // ✎ D-474: маршрутизація — властивість версії шаблону документа, тож питаємо про ДОКУМЕНТ.
         if (router is { Enabled: true } && cellStore is not null
-            && await router.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is not null)
+            // ✎ B2 (A-2): маршрутизація — за версією ПЕРІОДУ порівняння (після переносу «з місяця» вона може відрізнятися).
+            && await router.GetDocumentAsync(documentId, periodKey, ct).ConfigureAwait(false) is not null)
         {
             var instanceIds = await db.TableInstances.AsNoTracking()
                 .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == p)

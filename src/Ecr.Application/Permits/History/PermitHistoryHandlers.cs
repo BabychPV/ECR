@@ -49,7 +49,9 @@ public sealed class AddRowPermitHandler(
     ValidateDocumentHandler? revalidate = null,
     IValidationResultStore? validationResults = null,
     IPeriodStore? periods = null,    // ✎ C-10: межі періоду комірки для одиниці поділу (квартал/рік). `null` (тести) — як для місячного.
-    ISheetEditGate? sheetGate = null)    // ✎ B79 (Q9): повторна перевірка річного рішення під замками аркушів року.
+    ISheetEditGate? sheetGate = null,    // ✎ B79 (Q9): повторна перевірка річного рішення під замками аркушів року.
+    IDocumentStore? documents = null,    // ✎ B2 (L5, дефект 2): версія сегментів (чинна) для перекладу цілі запису. `null` (тести) — Id екземпляра.
+    IColumnPathMapper? columnMapper = null)    // ✎ B2 (L5, дефект 2): колонка версії періоду → колонка версії сегментів.
 {
     /// <summary>Adds the permit and returns the row's history.</summary>
     public async Task<RowPermitHistoryDto> HandleAsync(long documentId, AddRowPermitRequest request, CancellationToken ct)
@@ -57,11 +59,15 @@ public sealed class AddRowPermitHandler(
         ArgumentNullException.ThrowIfNull(request);
         var row = await PermitHistoryRow.ResolveAsync(
             documentId, request.TableInstanceId, request.RowKey, request.ColumnCode,
-            rows, cells, metadata, access, currentUser, permitTargets, ct).ConfigureAwait(false);
+            rows, cells, metadata, access, currentUser, permitTargets, ct, documents, columnMapper).ConfigureAwait(false);
+        var target = row.SegmentTarget;
 
         var window = PermitHistoryRules.Window(row.Instance.PeriodKey);
+
+        // ✎ B2 (L5, дефект 2): сегменти — на Id версії сегментів (`target`), не екземпляра: інакше в старому місяці після
+        // переносу «з місяця» дата й розрив рахуються без наявної історії, а новий сегмент лягає на старі Id.
         var segments = await store
-            .RowSegmentsAsync(documentId, row.Table.Id, row.Instance.SheetCopyId, row.RowKey, row.Column.Id, ct)
+            .RowSegmentsAsync(documentId, target.TableDefId, row.Instance.SheetCopyId, row.RowKey, target.ColumnDefId, ct)
             .ConfigureAwait(false);
         PermitHistoryRules.EnsureDate(request.ValidFrom, window, segments);
 
@@ -119,7 +125,7 @@ public sealed class AddRowPermitHandler(
 
         var now = clock.UtcNow;
         var segment = PermitSegment.ForRow(
-            documentId, row.Table.Id, row.Instance.SheetCopyId, row.RowKey, row.Column.Id,
+            documentId, target.TableDefId, row.Instance.SheetCopyId, row.RowKey, target.ColumnDefId,
             request.ValidFrom, next.Id, row.Profile.UserId, now);
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
@@ -131,7 +137,7 @@ public sealed class AddRowPermitHandler(
             PermitHistoryRules.EnsureUnchanged(
                 segments.Select(s => s.Id),
                 await store.LockRowSegmentsAsync(
-                        documentId, row.Table.Id, row.Instance.SheetCopyId, row.RowKey, row.Column.Id, innerCt)
+                        documentId, target.TableDefId, row.Instance.SheetCopyId, row.RowKey, target.ColumnDefId, innerCt)
                     .ConfigureAwait(false));
             store.Add(segment);
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
@@ -169,7 +175,9 @@ public sealed class UndoRowPermitHandler(
     ValidateDocumentHandler? revalidate = null,
     IValidationResultStore? validationResults = null,
     IPeriodStore? periods = null,    // ✎ C-10: див. AddRowPermitHandler.
-    ISheetEditGate? sheetGate = null)    // ✎ B79 (Q9): див. AddRowPermitHandler.
+    ISheetEditGate? sheetGate = null,    // ✎ B79 (Q9): див. AddRowPermitHandler.
+    IDocumentStore? documents = null,    // ✎ B2 (L5, дефект 2): див. AddRowPermitHandler.
+    IColumnPathMapper? columnMapper = null)
 {
     /// <summary>Removes the latest permit and returns the row's history.</summary>
     public async Task<RowPermitHistoryDto> HandleAsync(long documentId, UndoRowPermitRequest request, CancellationToken ct)
@@ -177,10 +185,12 @@ public sealed class UndoRowPermitHandler(
         ArgumentNullException.ThrowIfNull(request);
         var row = await PermitHistoryRow.ResolveAsync(
             documentId, request.TableInstanceId, request.RowKey, request.ColumnCode,
-            rows, cells, metadata, access, currentUser, permitTargets, ct).ConfigureAwait(false);
+            rows, cells, metadata, access, currentUser, permitTargets, ct, documents, columnMapper).ConfigureAwait(false);
+        var target = row.SegmentTarget;
 
+        // ✎ B2 (L5, дефект 2): сегменти — на Id версії сегментів (див. AddRowPermitHandler).
         var segments = await store
-            .RowSegmentsAsync(documentId, row.Table.Id, row.Instance.SheetCopyId, row.RowKey, row.Column.Id, ct)
+            .RowSegmentsAsync(documentId, target.TableDefId, row.Instance.SheetCopyId, row.RowKey, target.ColumnDefId, ct)
             .ConfigureAwait(false);
         if (segments.Count == 0)
         {
@@ -188,8 +198,7 @@ public sealed class UndoRowPermitHandler(
         }
 
         var last = segments[^1];
-        if (await store.RowHasPartsOfAsync(documentId, row.Table.Id, row.Instance.SheetCopyId, row.RowKey, last.RegistryEntryId, ct)
-                .ConfigureAwait(false))
+        if (await HasPartsOfAsync(store, documentId, row, last.RegistryEntryId, ct).ConfigureAwait(false))
         {
             throw PermitHistoryRules.NothingToUndo();
         }
@@ -207,13 +216,11 @@ public sealed class UndoRowPermitHandler(
             PermitHistoryRules.EnsureUnchanged(
                 segments.Select(s => s.Id),
                 await store.LockRowSegmentsAsync(
-                        documentId, row.Table.Id, row.Instance.SheetCopyId, row.RowKey, row.Column.Id, innerCt)
+                        documentId, target.TableDefId, row.Instance.SheetCopyId, row.RowKey, target.ColumnDefId, innerCt)
                     .ConfigureAwait(false));
 
             // ⛔ D-1: частини місяця — повторно ПІД замком (поділ бере той самий замок, див. SaveCellSplitsHandler).
-            if (await store.RowHasPartsOfAsync(
-                    documentId, row.Table.Id, row.Instance.SheetCopyId, row.RowKey, last.RegistryEntryId, innerCt)
-                    .ConfigureAwait(false))
+            if (await HasPartsOfAsync(store, documentId, row, last.RegistryEntryId, innerCt).ConfigureAwait(false))
             {
                 throw PermitHistoryRules.NothingToUndo();
             }
@@ -234,6 +241,19 @@ public sealed class UndoRowPermitHandler(
             : await periods.FindPeriodBoundsAsync(documentId, row.Instance.PeriodKey, ct).ConfigureAwait(false);
         return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, ct, bounds).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// ✎ B2 (L5, дефект 2): частини місяця партиціоновані й після переносу «з місяця» лежать на Id версії СВОГО місяця
+    /// (до X — стара, з X — чинна), тож дозвіл перевіряється під обома Id таблиці рядка; без переносу — один запит, як досі.
+    /// </summary>
+    private static async Task<bool> HasPartsOfAsync(
+        IPermitHistoryStore store, long documentId, PermitHistoryRow row, long registryEntryId, CancellationToken ct)
+        => await store.RowHasPartsOfAsync(documentId, row.Table.Id, row.Instance.SheetCopyId, row.RowKey, registryEntryId, ct)
+               .ConfigureAwait(false)
+           || (row.SegmentTarget.TableDefId != row.Table.Id
+               && await store.RowHasPartsOfAsync(
+                       documentId, row.SegmentTarget.TableDefId, row.Instance.SheetCopyId, row.RowKey, registryEntryId, ct)
+                   .ConfigureAwait(false));
 }
 
 /// <summary>
@@ -471,7 +491,8 @@ public sealed class GetPermitHistoryHandler(
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IPermitRegistryIndex? permitTargets = null,
-    IPeriodStore? periods = null)    // ✎ C-10: межі періоду для одиниці поділу (квартал/рік).
+    IPeriodStore? periods = null,    // ✎ C-10: межі періоду для одиниці поділу (квартал/рік).
+    IColumnPathMapper? columnMapper = null)    // ✎ B2 L2 (знахідка 6): Id сегментів (чинна версія) → колонки версії періоду.
 {
     /// <summary>The history.</summary>
     public async Task<DocumentPermitHistoryDto> HandleAsync(long documentId, int periodKey, CancellationToken ct)
@@ -493,14 +514,25 @@ public sealed class GetPermitHistoryHandler(
         var bounds = periods is null
             ? null
             : await periods.FindPeriodBoundsAsync(documentId, periodKey, ct).ConfigureAwait(false);
-        var snapshot = await metadata.GetAsync(
-            await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+
+        // ✎ B2 L2 (знахідка 6): структура й шапка — за версією ПЕРІОДУ (її бачить екземпляр і сітка), а не чинною. Сегменти ж
+        // після переносу «з місяця» лежать на Id ЧИННОЇ версії для всіх періодів (`PermitSegment` переписано), тож їхні Id
+        // перекладаються у версію періоду: колонка — за шляхом (`IColumnPathMapper`), поле шапки — за кодом.
+        var periodVersionId = await DocumentPeriodVersion.GetAsync(documents, documentId, periodKey, ct).ConfigureAwait(false);
+        var snapshot = await metadata.GetAsync(periodVersionId, ct).ConfigureAwait(false);
+        var currentVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
+        var translate = periodVersionId != currentVersionId && columnMapper is not null
+            ? await SegmentTranslation.BuildAsync(
+                segments, snapshot, await metadata.GetAsync(currentVersionId, ct).ConfigureAwait(false), columnMapper, ct).ConfigureAwait(false)
+            : SegmentTranslation.Identity;
         var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(period);
 
         // Header fields with history.
-        var headerValues = await headers.GetValuesAsync(documentId, ct).ConfigureAwait(false);
+        var headerValues = await headers.GetValuesForVersionAsync(documentId, periodVersionId, ct).ConfigureAwait(false);
         var headerItems = new List<(HeaderFieldDef Field, long BaseId, List<PermitSegmentRecord> Segments)>();
-        foreach (var group in segments.Where(s => s.Segment.HeaderFieldDefId is not null).GroupBy(s => s.Segment.HeaderFieldDefId!.Value))
+        foreach (var group in segments
+                     .Where(s => translate.HeaderField(s.Segment) is not null)
+                     .GroupBy(s => translate.HeaderField(s.Segment)!.Value))
         {
             var field = snapshot.HeaderFields.FirstOrDefault(f => f.Id == group.Key && !f.IsDeleted);
             if (field is not null && headerValues.TryGetValue(field.Id, out var value) && value.ValueRegistryEntryId is { } baseId)
@@ -512,9 +544,9 @@ public sealed class GetPermitHistoryHandler(
         // Rows with history, visible to the reader, present in the period.
         var tables = snapshot.Sheets.SelectMany(s => s.Tables).ToDictionary(t => t.Id);
         var rowGroups = segments
-            .Where(s => s.Segment.TableDefId is { } t && tables.ContainsKey(t)
-                        && readable.CanReadTable(t) && readable.CanReadColumn(s.Segment.ColumnDefId!.Value))
-            .GroupBy(s => (s.Segment.TableDefId!.Value, s.Segment.SheetCopyId, s.Segment.RowKey!, s.Segment.ColumnDefId!.Value))
+            .Where(s => translate.Table(s.Segment) is { } t && tables.ContainsKey(t)
+                        && readable.CanReadTable(t) && readable.CanReadColumn(translate.Column(s.Segment)!.Value))
+            .GroupBy(s => (translate.Table(s.Segment)!.Value, s.Segment.SheetCopyId, s.Segment.RowKey!, translate.Column(s.Segment)!.Value))
             .ToList();
 
         var instances = rowGroups.Count == 0

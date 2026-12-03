@@ -99,6 +99,7 @@ internal static class MaterializationTargets
                   && m.TargetColumnDefId != null
                   && c.Id == m.TargetColumnDefId
             join td in db.TableDefs.AsNoTracking() on c.TableDefId equals td.Id
+            join sd in db.SheetDefs.AsNoTracking() on td.SheetDefId equals sd.Id
             join s in db.DocumentSheets.AsNoTracking() on td.SheetDefId equals s.SheetDefId
             join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
             join p in db.Periods.AsNoTracking() on d.ProjectId equals p.ProjectId
@@ -110,7 +111,23 @@ internal static class MaterializationTargets
                                                  && t.DocumentId == d.Id
                                                  && t.TableDefId == td.Id
                                                  && t.PeriodKeyValue == p.PeriodKeyValue)
-            select new { m.SourceEntityId, DocumentId = d.Id, d.ProjectId, p.PeriodKeyValue, p.PeriodStart, p.PeriodEnd };
+            select new
+            {
+                m.SourceEntityId,
+                DocumentId = d.Id,
+                d.ProjectId,
+                p.PeriodKeyValue,
+                p.PeriodStart,
+                p.PeriodEnd,
+                TableDefId = td.Id,
+
+                // ⛔ B2 (знахідка 16): період «до X» — версія мапінгу в шкалі проєкту починається пізніше. Екземпляр такого
+                // періоду живе на СТАРІЙ версії: таблиці мапінгу (нової версії) в ньому не буде ніколи, тож «відсутній
+                // екземпляр» тут — не той самий доказ, що на звичайному шляху (нижче — окремо, без повторів і відмови).
+                BeforeMappingVersion = db.ProjectTemplateVersions.Any(v => v.ProjectId == d.ProjectId
+                                                                           && v.TemplateVersionId == sd.TemplateVersionId
+                                                                           && v.FromPeriodKey > p.PeriodKeyValue),
+            };
 
         if (sourceEntityId is { } entity)
         {
@@ -138,6 +155,19 @@ internal static class MaterializationTargets
             query = query.Where(x => x.PeriodStart <= startTo);
         }
 
+        // ⛔ B2 (знахідка 16): період «до X» уже має екземпляр ТІЄЇ САМОЇ таблиці старої версії — нічого не бракує.
+        var correspondences = MappingTargetResolver.Correspondences(db);
+        query = query.Where(x => !x.BeforeMappingVersion
+                                 || !db.TableInstances.Any(t => t.SheetCopyId == null
+                                                                && t.DocumentId == x.DocumentId
+                                                                && t.PeriodKeyValue == x.PeriodKeyValue
+                                                                && correspondences.Any(k => k.MapTableDefId == x.TableDefId
+                                                                                            && k.TableDefId == t.TableDefId)));
+
+        // ⚠ B2: пару періоду «до X» без екземпляра заводимо ОДИН раз і не перевіряємо: стара версія може не мати цієї
+        // таблиці зовсім (додана новою версією) — тоді заводити нічого, і це не збій. Звичайні пари — першими.
+        var ensuredBeforeX = new HashSet<(long DocumentId, int PeriodKey)>();
+
         // ⛔ Вердикт Land (RC15, P2): два паралельні перші збори в один свіжий документ. Програвший гонку
         // `UQ_TableInstance` у `RowStore.EnsureTableInstancesAsync` ковтає конфлікт і повертає 0 - це
         // правильно (переможець створив усе), але задача мусить у цьому ПЕРЕКОНАТИСЬ, а не припускати:
@@ -145,14 +175,33 @@ internal static class MaterializationTargets
         // виняток (задача Failed/Retry), а не завершуємося «Succeeded» з порожнім результатом.
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            var missing = await query
-                .Select(x => new { x.DocumentId, x.PeriodKeyValue })
+            var found = await query
+                .Select(x => new { x.DocumentId, x.PeriodKeyValue, x.BeforeMappingVersion })
                 .Distinct()
-                .OrderBy(x => x.PeriodKeyValue)
+                .OrderBy(x => x.BeforeMappingVersion)
+                .ThenBy(x => x.PeriodKeyValue)
                 .ThenBy(x => x.DocumentId)
                 .Take(limit)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
+
+            var beforeX = found
+                .Where(x => x.BeforeMappingVersion && ensuredBeforeX.Add((x.DocumentId, x.PeriodKeyValue)))
+                .Select(x => new { x.DocumentId, x.PeriodKeyValue })
+                .Distinct()
+                .ToList();
+            var missing = found
+                .Where(x => !x.BeforeMappingVersion)
+                .Select(x => new { x.DocumentId, x.PeriodKeyValue })
+                .Distinct()
+                .ToList();
+
+            foreach (var pair in beforeX)
+            {
+                await rowStore
+                    .EnsureTableInstancesAsync(pair.DocumentId, Domain.ValueObjects.PeriodKey.Parse(pair.PeriodKeyValue), ct)
+                    .ConfigureAwait(false);
+            }
 
             if (missing.Count == 0)
             {
@@ -207,7 +256,7 @@ internal static class MaterializationTargets
         // ⚠ Звуження до таблиці — через колонку мапінгу: пара «сутність +
         // екземпляр» існує, лише коли сутність має мапінг саме в таблицю
         // екземпляра.
-        var query =
+        var direct =
             from m in db.EntityFieldMaps.AsNoTracking()
             from c in db.ColumnDefs.AsNoTracking()
             where m.IsActive
@@ -232,6 +281,41 @@ internal static class MaterializationTargets
                 project.TimeZoneId,
                 p.State,
             };
+
+        // ⛔ B2 (знахідка 16): після переносу «з місяця X» мапінг вказує на колонку НОВОЇ версії, а екземпляр періоду < X —
+        // на таблиці старої: та сама таблиця іншої версії (MappingTargetResolver.Correspondences), і лише для документа,
+        // у шкалі проєкту якого версія мапінгу починається ПІЗНІШЕ за період екземпляра. Тією самою командою (UNION ALL);
+        // проєкт без переносу цією гілкою нічого не отримує. Колонку версії екземпляра знаходить задача матеріалізації.
+        var foreign =
+            from m in db.EntityFieldMaps.AsNoTracking()
+            from c in db.ColumnDefs.AsNoTracking()
+            where m.IsActive
+                  && m.TargetRowKey != null
+                  && m.TargetColumnDefId != null
+                  && c.Id == m.TargetColumnDefId
+            join k in MappingTargetResolver.Correspondences(db) on c.TableDefId equals k.MapTableDefId
+            join t in db.TableInstances.AsNoTracking().OriginalOnly() on k.TableDefId equals t.TableDefId
+            join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
+            where db.ProjectTemplateVersions.Any(v => v.ProjectId == d.ProjectId
+                                                      && v.TemplateVersionId == k.MapVersionId
+                                                      && v.FromPeriodKey > t.PeriodKeyValue)
+            join p in db.Periods.AsNoTracking()
+                on new { d.ProjectId, t.PeriodKeyValue } equals new { p.ProjectId, p.PeriodKeyValue }
+            join project in db.Projects.AsNoTracking() on d.ProjectId equals project.Id
+            select new
+            {
+                m.SourceEntityId,
+                d.ProjectId,
+                t.DocumentId,
+                TableInstanceId = t.Id,
+                t.PeriodKeyValue,
+                p.PeriodStart,
+                p.PeriodEnd,
+                project.TimeZoneId,
+                p.State,
+            };
+
+        var query = direct.Concat(foreign);
 
         if (sourceEntityId is { } entity)
         {

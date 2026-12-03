@@ -126,19 +126,33 @@ public sealed class GetDocumentTablesHandler(
         // ⛔ RS: екземпляр — за (таблиця, копія); `0` — оригінал. Копії стоять ПІСЛЯ оригінала свого аркуша за номером
         // (`sheetOrdinal`, потім `copyOrdinal`) і ділять з ним `sheetCode`/`sheetOrdinal`.
         var byTableCopy = instances.ToDictionary(i => (i.TableDefId, CopyKey: i.SheetCopyId ?? 0));
-        var groupOf = sheetCopies is null
-            ? new Dictionary<int, SheetCopyGroupInfo>()
-            : (await sheetCopies.ListGroupsAsync(documentId, ct).ConfigureAwait(false)).ToDictionary(g => g.SheetDefId);
+        IReadOnlyList<SheetCopyGroupInfo> groups = sheetCopies is null
+            ? []
+            : await sheetCopies.ListGroupsAsync(documentId, ct).ConfigureAwait(false);
+        var groupOf = groups.ToDictionary(g => g.SheetDefId);
+
+        // ✎ B2 L4 (знахідка 8): склад документа вказує на аркуші ЧИННОЇ версії, а період до X перенесення «з місяця» показує
+        // аркуші СТАРОЇ — Id різні, код той самий. Група (назва, копії) знаходиться за Id, а за його відсутності — за кодом.
+        var groupByCode = new Dictionary<string, SheetCopyGroupInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var g in groups.Where(g => g.SheetCode is not null))
+        {
+            groupByCode.TryAdd(g.SheetCode!, g);
+        }
+
         // TC02: скільки живих повідомлень чату в кожній копії — для підтвердження видалення (ОДИН запит до зведень чату,
         // лише коли в документі є копії).
-        var chatCounts = sheetCopies is not null && groupOf.Values.Any(g => g.Copies.Count > 0)
+        var chatCounts = sheetCopies is not null && groups.Any(g => g.Copies.Count > 0)
             ? await sheetCopies.ChatMessageCountsAsync(documentId, ct).ConfigureAwait(false)
             : new Dictionary<long, int>();
         var result = new List<DocumentTableDto>(instances.Count);
 
         foreach (var sheet in snapshot.Sheets.Where(s => !s.IsDeleted).OrderBy(s => s.Ordinal))
         {
-            groupOf.TryGetValue(sheet.Id, out var group);
+            if (!groupOf.TryGetValue(sheet.Id, out var group))
+            {
+                groupByCode.TryGetValue(sheet.Code, out group);
+            }
+
             var groupName = SheetCopyNaming.Effective(sheet.NameL10n, group?.NameOverride);
             var hasCopies = group is { Copies.Count: > 0 };
 

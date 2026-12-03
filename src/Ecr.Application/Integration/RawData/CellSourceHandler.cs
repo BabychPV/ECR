@@ -387,7 +387,7 @@ public sealed class CellSourceHandler(
             return null;
         }
 
-        var document = await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false);
+        var document = await monthRouter.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false);
         if (document is null)
         {
             return null;

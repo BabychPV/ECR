@@ -55,7 +55,7 @@ internal static class OwnerPeriodColumns
             return null;
         }
 
-        var document = await router.GetDocumentAsync(documentId, ct).ConfigureAwait(false);
+        var document = await router.GetDocumentAsync(documentId, viewPeriod, ct).ConfigureAwait(false);
         if (document is null)
         {
             return null;

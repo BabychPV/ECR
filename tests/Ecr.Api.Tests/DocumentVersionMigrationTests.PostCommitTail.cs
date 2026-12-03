@@ -263,13 +263,17 @@ public sealed partial class DocumentVersionMigrationTests
     private sealed class AbortingTimeline(IProjectVersionTimeline inner, AbortAfterCommitProbe probe, IHttpContextAccessor http)
         : IProjectVersionTimeline
     {
-        public Task<int> VersionOfAsync(int projectId, int periodKey, CancellationToken ct) => inner.VersionOfAsync(projectId, periodKey, ct);
+        public Task<int> VersionOfAsync(int projectId, int? templateId, int periodKey, CancellationToken ct)
+            => inner.VersionOfAsync(projectId, templateId, periodKey, ct);
 
-        public Task<int> VersionOfFreshAsync(int projectId, int periodKey, CancellationToken ct) => inner.VersionOfFreshAsync(projectId, periodKey, ct);
+        public Task<int> VersionOfFreshAsync(int projectId, int? templateId, int periodKey, CancellationToken ct)
+            => inner.VersionOfFreshAsync(projectId, templateId, periodKey, ct);
 
-        public Task<IReadOnlyList<TimelineEntry>> GetAsync(int projectId, CancellationToken ct) => inner.GetAsync(projectId, ct);
+        public Task<IReadOnlyList<TimelineEntry>> GetAsync(int projectId, int? templateId, CancellationToken ct)
+            => inner.GetAsync(projectId, templateId, ct);
 
-        public Task<int?> CurrentVersionAsync(int projectId, CancellationToken ct) => inner.CurrentVersionAsync(projectId, ct);
+        public Task<int?> CurrentVersionAsync(int projectId, int? templateId, CancellationToken ct)
+            => inner.CurrentVersionAsync(projectId, templateId, ct);
 
         public void Invalidate(int projectId)
         {

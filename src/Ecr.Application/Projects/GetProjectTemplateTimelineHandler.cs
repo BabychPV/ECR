@@ -53,9 +53,10 @@ public sealed class GetProjectTemplateTimelineHandler(
             Security.PermissionCheck.RequireIn(profile, "Document.View", projectId);
         }
 
-        var current = await timeline.CurrentVersionAsync(projectId, ct).ConfigureAwait(false)
+        // ✎ B2 L0 (A-1): ресурс без шаблону — шкала ОСНОВНОГО шаблону проєкту (як doc.fn_VersionOf), не рядки всіх шаблонів.
+        var current = await timeline.CurrentVersionAsync(projectId, templateId: null, ct).ConfigureAwait(false)
                       ?? throw ProjectVisibility.NotFound(projectId);
-        var entries = await timeline.GetAsync(projectId, ct).ConfigureAwait(false);
+        var entries = await timeline.GetAsync(projectId, templateId: null, ct).ConfigureAwait(false);
 
         var items = new List<ProjectTemplateTimelineItemDto>(entries.Count);
         foreach (var entry in entries)

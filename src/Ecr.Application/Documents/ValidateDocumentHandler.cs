@@ -48,7 +48,8 @@ public sealed class ValidateDocumentHandler(
     IMethodologyStore? methodologies = null,
     IScriptRuntimeStore? scriptRuntime = null,
     ISourceMonthApprovalGate? sourceMonthGate = null,
-    ISourceCascadePendingGate? cascadeGate = null)
+    ISourceCascadePendingGate? cascadeGate = null,
+    IColumnPathMapper? columnMapper = null)    // ✎ B2 (L5, дефект 3): сегменти історії дозволу (чинна версія) → версія періоду.
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -236,7 +237,9 @@ public sealed class ValidateDocumentHandler(
             var requiredHeader = RequiredHeaderCheck.RequiredFields(headerSnapshot.HeaderFields);
             if (requiredHeader.Count > 0)
             {
-                var rawHeader = await headers.GetValuesAsync(documentId, ct).ConfigureAwait(false);
+                // ✎ B2 L2 (знахідка 15): значення шапки — у Id полів версії ПЕРІОДУ (як `headerSnapshot`).
+                var rawHeader = await headers.GetValuesForVersionAsync(documentId, instances[0].TemplateVersionId, ct)
+                    .ConfigureAwait(false);
                 var emptyHeader = RequiredHeaderCheck.EmptyCodes(requiredHeader, rawHeader);
                 if (emptyHeader.Count > 0)
                 {
@@ -257,7 +260,7 @@ public sealed class ValidateDocumentHandler(
             var permitSnapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
             messages.AddRange(await PermitCoverageIssues
                 .RunAsync(permitTargets, registries, cellStore, rowStore, periods, headers, dataMonths,
-                    permitSnapshot, documentId, instances, periodKey, currentUser.Language, ct, permitHistory)
+                    permitSnapshot, documentId, instances, periodKey, currentUser.Language, ct, permitHistory, columnMapper)
                 .ConfigureAwait(false));
         }
 

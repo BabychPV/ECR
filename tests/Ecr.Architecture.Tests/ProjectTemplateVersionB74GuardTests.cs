@@ -38,7 +38,7 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
         // P2 (ядро): єдина точка «яка версія» → (проєкт, шаблон) / документ.
         ["Ecr.Infrastructure.Persistence.ProjectVersionTimelineService"] = 1,          // P2: переїде на ProjectTemplate
         ["Ecr.Infrastructure.Persistence.DocumentStore"] = 9,                          // P2: версія документа з Document.TemplateId
-        ["Ecr.Infrastructure.Persistence.MonthColumnRouter"] = 2,                      // P2: версія документа, не проєкту
+        ["Ecr.Infrastructure.Persistence.MonthColumnRouter"] = 1,                      // P2: версія документа, не проєкту
         ["Ecr.Application.Documents.GetDocumentTemplateHandler"] = 1,                  // P2: версія документа
 
         // P2 (безпека; з диференційними Deny-тестами на реальному шляху).

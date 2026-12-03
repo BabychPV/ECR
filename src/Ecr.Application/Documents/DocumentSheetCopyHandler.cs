@@ -5,6 +5,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
@@ -48,7 +49,11 @@ public sealed class DocumentSheetCopyHandler(
     // тим самим шляхом, що правка шапки (`IRecalculationJob`). Необов'язкові лише заради тестів, що конструюють обробник
     // вручну; DI підставляє обидва.
     IBackgroundJobScheduler? jobs = null,
-    IPeriodStore? periods = null)
+    IPeriodStore? periods = null,
+
+    // ✎ B2: шкала версій пари (проєкт, шаблон) — версія КОЖНОГО періоду для перерахунку SHEETNAME (кешоване читання,
+    // один запит на документ). `null` (тести, що конструюють обробник вручну) — усі періоди на чинній версії, як до B2.
+    IProjectVersionTimeline? timeline = null)
 {
     /// <summary>Право на зміну складу документа.</summary>
     public const string Permission = "Document.Create";
@@ -75,6 +80,7 @@ public sealed class DocumentSheetCopyHandler(
     {
         var (profile, userId, projectId) = await AuthorizeAsync(documentId, ct).ConfigureAwait(false);
         var created = new SheetCopyCreated(0, 0);
+        var ownSheetId = sheetDefId;   // аркуш складу документа (за кодом; див. нижче) — після транзакції теж він
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -84,17 +90,21 @@ public sealed class DocumentSheetCopyHandler(
             var group = await copies.FindGroupAsync(documentId, sheetDefId, innerCt).ConfigureAwait(false)
                         ?? throw SheetNotFound(documentId, sheetDefId);
 
-            if (!await IsCopyableAsync(documentId, sheetDefId, innerCt).ConfigureAwait(false))
+            // ✎ B2 L4 (знахідка 8): клієнт у періоді ДО переносу «з місяця» шле Id аркуша СТАРОЇ версії; далі працюємо з
+            // аркушем складу документа (той самий код, версія чинна) — копія створюється для всіх періодів.
+            ownSheetId = group.SheetDefId;
+
+            if (!await IsCopyableAsync(documentId, ownSheetId, innerCt).ConfigureAwait(false))
             {
-                throw NotCopyable(sheetDefId);
+                throw NotCopyable(ownSheetId);
             }
 
-            var (copyId, ordinal) = await copies.AddCopyAsync(documentId, sheetDefId, innerCt).ConfigureAwait(false);
+            var (copyId, ordinal) = await copies.AddCopyAsync(documentId, ownSheetId, innerCt).ConfigureAwait(false);
             created = new SheetCopyCreated(copyId, ordinal);
 
             await WriteAuditAsync(
                 AddedEventType, userId,
-                new { documentId, projectId, sheetDefId, originalId = group.OriginalId, sheetCopyId = copyId, ordinal },
+                new { documentId, projectId, sheetDefId = ownSheetId, originalId = group.OriginalId, sheetCopyId = copyId, ordinal },
                 innerCt).ConfigureAwait(false);
 
             // ✎ PSS-15 (огляд H1): склад документа змінився без журналу правок комірок — дотик документа є входом нічного
@@ -102,11 +112,11 @@ public sealed class DocumentSheetCopyHandler(
             await documents.TouchAsync(documentId, userId, clock.UtcNow, innerCt).ConfigureAwait(false);
 
             // Перша копія робить оригінал «<Назва> 1».
-            await EnqueueSheetNameRecalculationAsync(documentId, projectId, sheetDefId, userId, inTransaction: true, innerCt)
+            await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: true, innerCt)
                 .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
-        await EnqueueSheetNameRecalculationAsync(documentId, projectId, sheetDefId, userId, inTransaction: false, ct)
+        await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: false, ct)
             .ConfigureAwait(false);
 
         return created;
@@ -123,6 +133,7 @@ public sealed class DocumentSheetCopyHandler(
     {
         var normalized = NormalizeName(name);
         var (profile, userId, projectId) = await AuthorizeAsync(documentId, ct).ConfigureAwait(false);
+        var ownSheetId = sheetDefId;   // ✎ B2 L4 (знахідка 8): аркуш складу документа — за кодом, якщо Id із версії старого періоду
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -132,19 +143,21 @@ public sealed class DocumentSheetCopyHandler(
             var group = await copies.FindGroupAsync(documentId, sheetDefId, innerCt).ConfigureAwait(false)
                         ?? throw SheetNotFound(documentId, sheetDefId);
 
+            ownSheetId = group.SheetDefId;
+
             // Шаблон міг зняти позначку, коли копії вже є (Q4): група з копіями перейменовується й далі.
-            if (group.CopyCount == 0 && !await IsCopyableAsync(documentId, sheetDefId, innerCt).ConfigureAwait(false))
+            if (group.CopyCount == 0 && !await IsCopyableAsync(documentId, ownSheetId, innerCt).ConfigureAwait(false))
             {
-                throw NotCopyable(sheetDefId);
+                throw NotCopyable(ownSheetId);
             }
 
-            await copies.RenameGroupAsync(documentId, sheetDefId, normalized, innerCt).ConfigureAwait(false);
+            await copies.RenameGroupAsync(documentId, ownSheetId, normalized, innerCt).ConfigureAwait(false);
 
             await WriteAuditAsync(
                 RenamedEventType, userId,
                 new
                 {
-                    documentId, projectId, sheetDefId,
+                    documentId, projectId, sheetDefId = ownSheetId,
                     oldName = group.NameOverride?.Values, newName = normalized.Values,
                 },
                 innerCt).ConfigureAwait(false);
@@ -152,11 +165,11 @@ public sealed class DocumentSheetCopyHandler(
             // ✎ PSS-15 (огляд H1): назва групи — вхід SHEETNAME() формул; журналу правок комірок вона не лишає.
             await documents.TouchAsync(documentId, userId, clock.UtcNow, innerCt).ConfigureAwait(false);
 
-            await EnqueueSheetNameRecalculationAsync(documentId, projectId, sheetDefId, userId, inTransaction: true, innerCt)
+            await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: true, innerCt)
                 .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
-        await EnqueueSheetNameRecalculationAsync(documentId, projectId, sheetDefId, userId, inTransaction: false, ct)
+        await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: false, ct)
             .ConfigureAwait(false);
     }
 
@@ -264,11 +277,11 @@ public sealed class DocumentSheetCopyHandler(
             return;
         }
 
+        // `sheetDefId` — аркуш складу документа (чинна версія): за ним знаходиться код аркуша.
         var versionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
-        var sheet = snapshot.Sheets.FirstOrDefault(s => s.Id == sheetDefId);
-        if (sheet is null
-            || !Recalculation.SheetDisplayNames.MayUse(sheet.Tables.SelectMany(t => t.Formulas).Select(f => f.Expression)))
+        var own = snapshot.Sheets.FirstOrDefault(s => s.Id == sheetDefId);
+        if (own is null)
         {
             return;
         }
@@ -279,24 +292,76 @@ public sealed class DocumentSheetCopyHandler(
             return;
         }
 
-        // Лише періоди, де аркуш уже має екземпляри (оригінал чи копія): у решті назва порахується при першому
-        // відкритті (`GetDocumentTablesHandler` → `SheetNameRecalculation`), а прогін без екземплярів — марна задача.
-        var opened = await copies
-            .PeriodsWithInstancesAsync(documentId, [.. sheet.Tables.Select(t => t.Id)], ct)
-            .ConfigureAwait(false);
-
+        // ✎ B2 (перенос «з місяця X»): період < X лежить на СТАРІЙ версії — аркуш той самий за кодом, але з іншими Id
+        // аркуша й таблиць і зі своїми формулами. SHEETNAME шукається у формулах аркуша версії ПЕРІОДУ, екземпляри — за
+        // таблицями цієї версії, а задача звужується до аркуша цієї версії (`CopyScope`/цілі прогону — Id знімка періоду).
+        // Версія періоду — з кешованої шкали пари (один запит на документ), не по запиту на місяць.
+        int? templateId = timeline is null
+            ? null
+            : await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false);
+        var sheetOfVersion = new Dictionary<int, SheetDef?> { [versionId] = own };
+        var periodsOfSheet = new Dictionary<int, (SheetDef Sheet, List<PeriodKey> Periods)>();
         foreach (var period in project.Periods.OrderBy(p => p.PeriodKeyValue))
         {
-            if ((opened is not null && !opened.Contains(period.PeriodKeyValue))
-                || period.State == PeriodState.Scheduled
+            if (period.State == PeriodState.Scheduled
                 || Calculations.RecalculationWritePolicy.Check(period.State, hasSubmittedSheets: false)
                 != Calculations.RecalculationWriteDenial.None)
             {
                 continue;
             }
 
-            await SheetNameRecalculation.EnqueueAsync(jobs, documentId, period.Key, sheetDefId, userId, ct)
+            var periodVersion = timeline is null
+                ? 0
+                : await timeline.VersionOfAsync(projectId, templateId, period.PeriodKeyValue, ct).ConfigureAwait(false);
+            if (periodVersion == 0)
+            {
+                periodVersion = versionId;
+            }
+
+            if (!sheetOfVersion.TryGetValue(periodVersion, out var sheet))
+            {
+                var periodSnapshot = await metadata.GetAsync(periodVersion, ct).ConfigureAwait(false);
+                sheet = periodSnapshot.Sheets.FirstOrDefault(
+                    s => !s.IsDeleted && string.Equals(s.Code, own.Code, StringComparison.OrdinalIgnoreCase));
+                sheetOfVersion[periodVersion] = sheet;
+            }
+
+            if (sheet is null)
+            {
+                continue;   // аркуша в версії періоду немає — назву там ніхто не читає
+            }
+
+            if (!periodsOfSheet.TryGetValue(sheet.Id, out var entry))
+            {
+                periodsOfSheet[sheet.Id] = entry = (sheet, []);
+            }
+
+            entry.Periods.Add(period.Key);
+        }
+
+        foreach (var (sheet, sheetPeriods) in periodsOfSheet.Values)
+        {
+            if (!Recalculation.SheetDisplayNames.MayUse(sheet.Tables.SelectMany(t => t.Formulas).Select(f => f.Expression)))
+            {
+                continue;
+            }
+
+            // Лише періоди, де аркуш уже має екземпляри (оригінал чи копія): у решті назва порахується при першому
+            // відкритті (`GetDocumentTablesHandler` → `SheetNameRecalculation`), а прогін без екземплярів — марна задача.
+            var opened = await copies
+                .PeriodsWithInstancesAsync(documentId, [.. sheet.Tables.Select(t => t.Id)], ct)
                 .ConfigureAwait(false);
+
+            foreach (var period in sheetPeriods)
+            {
+                if (opened is not null && !opened.Contains(period.Value))
+                {
+                    continue;
+                }
+
+                await SheetNameRecalculation.EnqueueAsync(jobs, documentId, period, sheet.Id, userId, ct)
+                    .ConfigureAwait(false);
+            }
         }
     }
 

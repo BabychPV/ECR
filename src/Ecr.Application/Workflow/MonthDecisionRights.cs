@@ -51,6 +51,10 @@ public static class MonthDecisionRights
     /// <param name="sheetDefId">Аркуш.</param>
     /// <param name="sheetCopyId">Копія аркуша (RS); <c>null</c> — оригінал.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="timeline">
+    /// ✎ B2 L2: шкала версій проєкту (кешована) — версія кожного поданого місяця без запиту на місяць; <c>null</c> (тестові
+    /// фабрики) — версія місяця поштучно (<see cref="Documents.DocumentPeriodVersion"/>).
+    /// </param>
     public static async Task<IReadOnlyList<MonthColumnStatusDto>> ApplyAsync(
         IReadOnlyList<MonthColumnStatusDto> columns,
         SubmissionCalendar calendar,
@@ -62,7 +66,8 @@ public static class MonthDecisionRights
         long documentId,
         int sheetDefId,
         long? sheetCopyId,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProjectVersionTimeline? timeline = null)
     {
         ArgumentNullException.ThrowIfNull(columns);
         ArgumentNullException.ThrowIfNull(calendar);
@@ -99,7 +104,7 @@ public static class MonthDecisionRights
                 || profile.AdministersAll);
 
         var recallCandidates = await RecallCandidatesAsync(
-                decideKeys.Where(Reversible).ToList(), byKey, workflow, documents, userId, documentId, ct)
+                decideKeys.Where(Reversible).ToList(), byKey, workflow, documents, timeline, userId, documentId, ct)
             .ConfigureAwait(false);
 
         var returnCandidates = approved.Where(Reversible).ToList();
@@ -146,6 +151,7 @@ public static class MonthDecisionRights
         Dictionary<int, SubmissionCalendarPeriod> byKey,
         IWorkflowStore workflow,
         IDocumentStore documents,
+        IProjectVersionTimeline? timeline,
         int userId,
         long documentId,
         CancellationToken ct)
@@ -163,10 +169,47 @@ public static class MonthDecisionRights
             return [];
         }
 
-        var firstStepId = await RecallSheetHandler
-            .FirstStepIdAsync(workflow, documents, documentId, projectId, ct)
-            .ConfigureAwait(false);
+        // ✎ B2 L2 (знахідка 7): перший крок — маршруту версії КОЖНОГО місяця (після переносу «з місяця» вони різні).
+        // ⚠ D-6: ціна не залежить від кількості місяців — версії місяців зі шкали (кешована, шаблон документа читається
+        // раз), маршрут — раз на ВЕРСІЮ, а не на місяць (поштучне fn_VersionOf + маршрут давали +2 запити на місяць).
+        var versions = await VersionsOfAsync(own, documents, timeline, documentId, projectId.Value, ct).ConfigureAwait(false);
+        var firstSteps = new Dictionary<int, int?>();
+        foreach (var version in versions.Values.Distinct())
+        {
+            firstSteps[version] = await RecallSheetHandler
+                .FirstStepIdOfVersionAsync(workflow, projectId.Value, version, ct)
+                .ConfigureAwait(false);
+        }
 
-        return [.. own.Where(k => ApprovalState.IsRecallableState(byKey[k].SheetStatus, byKey[k].CurrentStepId, firstStepId))];
+        return [.. own.Where(k => ApprovalState.IsRecallableState(byKey[k].SheetStatus, byKey[k].CurrentStepId, firstSteps[versions[k]]))];
+    }
+
+    /// <summary>
+    /// Версія шаблону кожного місяця — те саме правило, що <see cref="Documents.DocumentPeriodVersion"/> (шкала пари
+    /// «проєкт, шаблон документа»; невідома — чинна версія документа).
+    /// </summary>
+    private static async Task<Dictionary<int, int>> VersionsOfAsync(
+        IReadOnlyList<int> periodKeys,
+        IDocumentStore documents,
+        IProjectVersionTimeline? timeline,
+        long documentId,
+        int projectId,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<int, int>();
+        int? templateId = timeline is null
+            ? null
+            : await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false);
+        foreach (var k in periodKeys)
+        {
+            var version = timeline is null
+                ? 0
+                : await timeline.VersionOfAsync(projectId, templateId, k, ct).ConfigureAwait(false);
+            result[k] = version != 0
+                ? version
+                : await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, k, ct).ConfigureAwait(false);
+        }
+
+        return result;
     }
 }

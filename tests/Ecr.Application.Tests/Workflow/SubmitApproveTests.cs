@@ -478,6 +478,11 @@ public sealed class SubmitApproveTests
         // `.Where(...)` у кожному тесті цього файлу, не лише в тих, що про шапку.
         store.GetValuesAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, DocumentHeaderValueData>());
+
+        // ✎ B2 L2: подання читає шапку у Id полів версії періоду — тести задають значення через `GetValuesAsync`
+        // (одна версія), тож версійне читання повертає те саме.
+        store.GetValuesForVersionAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call => store.GetValuesAsync(call.ArgAt<long>(0), call.ArgAt<CancellationToken>(2)));
         return store;
     }
 

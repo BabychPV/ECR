@@ -306,6 +306,9 @@ public sealed class CrossPeriodRecalculationTests
         router.Enabled.Returns(true);
         router.GetDocumentAsync(DocumentId, Arg.Any<CancellationToken>())
             .Returns(new MonthRoutingDocument(DocumentId, 1, Version));
+        // ✎ B2 L4 (A-2): перерахунок питає версію ПЕРІОДУ прогону.
+        router.GetDocumentAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new MonthRoutingDocument(DocumentId, 1, Version));
         router.AppliesToTable(Arg.Any<TableDef>()).Returns(true);
         router.ForeignColumnsAsync(
                 Arg.Any<MonthRoutingDocument>(), Arg.Any<TableDef>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())

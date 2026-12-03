@@ -708,7 +708,7 @@ public sealed class RecalculateDocumentSheetScopeTests
         layouts.IsYearVersion(7).Returns(yearLayout);
 
         var timeline = Substitute.For<IProjectVersionTimeline>();
-        timeline.VersionOfAsync(AccessBuilder.ProjectId, Period, Arg.Any<CancellationToken>()).Returns(7);
+        timeline.VersionOfAsync(AccessBuilder.ProjectId, null, Period, Arg.Any<CancellationToken>()).Returns(7);
 
         return Arrange(
             submittedSheet: null, hiddenSheet: null, periodState: anchor, layouts: layouts, timeline: timeline,

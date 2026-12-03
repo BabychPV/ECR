@@ -11,6 +11,8 @@ using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -47,14 +49,25 @@ namespace Ecr.Infrastructure.Jobs;
 /// <c>recalculation</c> необов'язковий лише для прямого конструювання в тестах
 /// запису; контейнер його завжди передає (<c>// HSE301:A4</c> у <c>DependencyInjection</c>).
 /// </remarks>
-public sealed class MaterializeCollectedDataJob(
+public sealed partial class MaterializeCollectedDataJob(
     EcrDbContext db,
     ICellPatcher patcher,
     ICoverageJournal coverage,
     IntegrationActor actor,
     ICalculationTrigger? recalculation = null,
-    IClock? clock = null) : IMaterializeCollectedDataJob
+    IClock? clock = null,
+    ILogger<MaterializeCollectedDataJob>? logger = null) : IMaterializeCollectedDataJob
 {
+    private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "MaterializeCollectedDataJob: мапінг {MapId} (колонка {ColumnDefId}) не має колонки у версії періоду {PeriodKey} екземпляра {TableInstanceId} (B2, перенос «з місяця»): поле цьому періоду не пишеться.")]
+    private static partial void LogColumnNotInPeriodVersion(ILogger logger, int mapId, int columnDefId, long tableInstanceId, int periodKey);
+
+    private void LogColumnNotInPeriodVersion(int mapId, int columnDefId, long tableInstanceId, int periodKey)
+        => LogColumnNotInPeriodVersion(_logger, mapId, columnDefId, tableInstanceId, periodKey);
+
     /// <summary>
     /// Поріг частки покриття згортки за часом, нижче якого значення неповне
     /// (HSE301 §4.1/§4.4: «частка покриття… дає статус <c>Partial</c>»).
@@ -132,21 +145,66 @@ public sealed class MaterializeCollectedDataJob(
             .Where(t => t.Id == task.TableInstanceId && t.PeriodKeyValue == task.PeriodKey)
             .Select(t => t.TableDefId);
 
-        var maps = await db.EntityFieldMaps
-            .AsNoTracking()
-            .Where(m => m.SourceEntityId == task.SourceEntityId
-                        && m.IsActive
-                        && m.TargetRowKey != null
-                        && m.TargetColumnDefId != null
-                        && db.ColumnDefs.Any(c => c.Id == m.TargetColumnDefId
-                                                  && instanceTable.Contains(c.TableDefId)))
+        // ⛔ B2 (знахідка 16): екземпляр періоду «до X» живе на таблиці СТАРОЇ версії, а мапінг після переносу «з місяця X»
+        // — на колонці нової. Такий мапінг теж належить екземпляру (та сама таблиця іншої версії, а версія мапінгу в шкалі
+        // проєкту починається пізніше за період) — тією самою командою; колонку версії екземпляра дає MappingTargetResolver.
+        var correspondences = MappingTargetResolver.Correspondences(db);
+        var rows = await (
+                from m in db.EntityFieldMaps.AsNoTracking()
+                where m.SourceEntityId == task.SourceEntityId
+                      && m.IsActive
+                      && m.TargetRowKey != null
+                      && m.TargetColumnDefId != null
+                from c in db.ColumnDefs.AsNoTracking()
+                where c.Id == m.TargetColumnDefId
+                from table in instanceTable
+                where c.TableDefId == table
+                      || correspondences.Any(k => k.MapTableDefId == c.TableDefId
+                                                  && k.TableDefId == table
+                                                  && db.ProjectTemplateVersions.Any(v => v.ProjectId == task.ProjectId
+                                                                                         && v.TemplateVersionId == k.MapVersionId
+                                                                                         && v.FromPeriodKey > task.PeriodKey))
+                select new { Map = m, ColumnTable = c.TableDefId, InstanceTable = table })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        // Пара таблиць може знайтися і шляхом, і перейменуванням — мапінг один.
+        rows = [.. rows.DistinctBy(r => r.Map.Id)];
+        var maps = rows.Select(r => r.Map).ToList();
         if (maps.Count == 0)
         {
             await progress.ReportKeyAsync(100, "jobs.materializeNoMappings", ct).ConfigureAwait(false);
             return;
+        }
+
+        // Колонка-ціль кожного мапінгу в ТАБЛИЦІ ЕКЗЕМПЛЯРА: на звичайному шляху — сама колонка мапінгу (без звернень).
+        var targets = maps.ToDictionary(m => m.Id, m => m.TargetColumnDefId!.Value);
+        var foreign = rows.Where(r => r.ColumnTable != r.InstanceTable).ToList();
+        if (foreign.Count > 0)
+        {
+            var resolved = await new MappingTargetResolver(db)
+                .MapColumnsAsync([.. foreign.Select(r => r.Map.TargetColumnDefId!.Value)], foreign[0].InstanceTable, task.DocumentId, ct)
+                .ConfigureAwait(false);
+            foreach (var row in foreign)
+            {
+                if (resolved.TryGetValue(row.Map.TargetColumnDefId!.Value, out var column))
+                {
+                    targets[row.Map.Id] = column.ColumnDefId;
+                }
+                else
+                {
+                    // Колонки немає у версії періоду (додана новою версією): поле цьому екземпляру не пишеться — не помилка.
+                    targets.Remove(row.Map.Id);
+                    maps.Remove(row.Map);
+                    LogColumnNotInPeriodVersion(row.Map.Id, row.Map.TargetColumnDefId!.Value, task.TableInstanceId, task.PeriodKey);
+                }
+            }
+
+            if (maps.Count == 0)
+            {
+                await progress.ReportKeyAsync(100, "jobs.materializeNoMappings", ct).ConfigureAwait(false);
+                return;
+            }
         }
 
         // ⛔ Стан періоду перевіряється ОДИН раз і до роботи. Пізній збір за
@@ -207,7 +265,7 @@ public sealed class MaterializeCollectedDataJob(
         // періоду, а не всього періоду. Доти мапінг на `M3` річного періоду отримував суму за рік. Місяць поза
         // періодом (колонка M11 місячного екземпляра жовтня) — не комірка цього періоду: не пишеться й не
         // очищується (з Q-17 її пише період-власник). Один запит на всі колонки-адресати.
-        var targetIds = maps.Select(m => m.TargetColumnDefId!.Value).Distinct().ToList();
+        var targetIds = targets.Values.Distinct().ToList();
         var months = await db.ColumnDefs
             .AsNoTracking()
             .Where(c => targetIds.Contains(c.Id) && c.IsMonthColumn && c.MonthNumber != null)
@@ -220,7 +278,7 @@ public sealed class MaterializeCollectedDataJob(
             => Domain.Entities.Documents.Period.FoldBounds(
                 period.PeriodStart,
                 period.PeriodEnd,
-                months.TryGetValue(map.TargetColumnDefId!.Value, out var month) ? month : null,
+                months.TryGetValue(targets[map.Id], out var month) ? month : null,
                 zone);
 
         // ⛔ D2-02: неповне покриття й «немає даних» сигналізуються лише ПІСЛЯ
@@ -230,7 +288,7 @@ public sealed class MaterializeCollectedDataJob(
         var now = clock?.UtcNow;
 
         var (aggregated, overCeiling, unitFailures, partial, noData) =
-            await AggregateAsync(task, maps, RangeOf, now, ct).ConfigureAwait(false);
+            await AggregateAsync(task, maps, targets, RangeOf, now, ct).ConfigureAwait(false);
 
         // ⛔ D2-02 (HU-13 Q2, варіант A): часткове число ЗАПИСАНО, але не мовчки —
         // подія з часткою покриття; поле без придатних точок НЕ записано й не
@@ -492,6 +550,7 @@ public sealed class MaterializeCollectedDataJob(
     /// <summary>Згортає сирі точки ПЕРІОДУ екземпляра в одне значення на мапінг.</summary>
     /// <param name="task">Завдання.</param>
     /// <param name="maps">Матеріалізовані мапінги сутності.</param>
+    /// <param name="targets">Мапінг → колонка-ціль у таблиці екземпляра (B2: для періоду «до X» — колонка старої версії).</param>
     /// <param name="rangeOf">
     /// Діапазон згортки мапінгу в UTC, <c>[початок, кінець)</c>: період екземпляра або місяць колонки місяця всередині
     /// нього (D-462); <c>null</c> — колонка не належить цьому періоду.
@@ -512,6 +571,7 @@ public sealed class MaterializeCollectedDataJob(
     private async Task<Aggregation> AggregateAsync(
         MaterializeTask task,
         List<EntityFieldMap> maps,
+        Dictionary<int, int> targets,
         Func<EntityFieldMap, Domain.Entities.Documents.Period.UtcRange?> rangeOf,
         DateTime? now,
         CancellationToken ct)
@@ -597,7 +657,7 @@ public sealed class MaterializeCollectedDataJob(
                 if (outcome.Kind == FoldOutcomeKind.Clear)
                 {
                     // ⛔ D-462: комірку ОЧИЩУЄМО тим самим патчером (порожньо, не 0).
-                    result.Add(new IntegrationCellValue(map.TargetRowKey!, map.TargetColumnDefId!.Value, null));
+                    result.Add(new IntegrationCellValue(map.TargetRowKey!, targets[map.Id], null));
                     continue;
                 }
 
@@ -630,7 +690,7 @@ public sealed class MaterializeCollectedDataJob(
                     continue;
                 }
 
-                result.Add(new IntegrationCellValue(map.TargetRowKey!, map.TargetColumnDefId!.Value, storable));
+                result.Add(new IntegrationCellValue(map.TargetRowKey!, targets[map.Id], storable));
             }
         }
 

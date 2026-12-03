@@ -2292,7 +2292,7 @@ public sealed class RecalculationService(
             CancellationToken ct)
     {
         if (monthRouter is not { Enabled: true }
-            || await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is not { } routed)
+            || await monthRouter.GetDocumentAsync(documentId, periodKey, ct).ConfigureAwait(false) is not { } routed)
         {
             return (null, null);
         }
@@ -2334,7 +2334,7 @@ public sealed class RecalculationService(
     {
         if (monthRouter is not { Enabled: true }
             || !monthRouter.RoutesComputedVersion(instance.TemplateVersionId)
-            || await monthRouter.GetDocumentAsync(instance.DocumentId, ct).ConfigureAwait(false) is not { } routed
+            || await monthRouter.GetDocumentAsync(instance.DocumentId, periodKey, ct).ConfigureAwait(false) is not { } routed
             || await monthRouter.AnchorOfAsync(routed.ProjectId, periodKey.Year, ct).ConfigureAwait(false) != periodKey)
         {
             return null;
