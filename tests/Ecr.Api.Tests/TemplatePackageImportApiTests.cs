@@ -174,8 +174,16 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Експорт_імпорт_новою_версією_переносить_привязки_дослівно()
     {
-        var seeded = await SeedAsync(publish: true).ConfigureAwait(true);
+        // Колонку CALC додаємо в чернетку (у опубліковану версію структуру не дописати — ECR-TMPL-0409), публікуємо після.
+        var seeded = await SeedAsync().ConfigureAwait(true);
         var stand = await AddBindingsAsync(seeded.VersionId).ConfigureAwait(true);
+        await using (var publishDb = Context())
+        {
+            var draft = await publishDb.TemplateVersions.SingleAsync(v => v.Id == seeded.VersionId).ConfigureAwait(true);
+            draft.Publish(1, Now);
+            await publishDb.SaveChangesAsync().ConfigureAwait(true);
+        }
+
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, [.. All, "Calculation.View", "Calculation.EditRule"]).ConfigureAwait(true);
         var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
