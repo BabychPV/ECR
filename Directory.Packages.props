@@ -67,7 +67,7 @@
   <ItemGroup Label="Домен і обчислення">
     <!-- NCalc — ОБЧИСЛЮВАЧ, не парсер нашої мови (D-19). Парсер власний. -->
     <PackageVersion Include="NCalcSync" Version="6.1.1" />
-    <PackageVersion Include="ClosedXML" Version="0.104.2" />
+    <PackageVersion Include="ClosedXML" Version="0.105.0" />
     <!--
       ⛔ Microsoft.CodeAnalysis.CSharp.Scripting НЕ підключений (D-105, D-113).
       Рівень 2 (виконання C# на сервері) у першому релізі не будується, а

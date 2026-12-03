@@ -47,7 +47,7 @@ public sealed class ExcelExporterPublishedRangeTests
         var formula = await ExportedFormulaAsync(
             reordered: true, withPublishedGraph: true);
 
-        Assert.Equal("SUM(('Sheet'!A3,'Sheet'!A6,'Sheet'!A5))", formula);
+        Assert.Equal("SUM((Sheet!A3,Sheet!A6,Sheet!A5))", formula);
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class ExcelExporterPublishedRangeTests
         var formula = await ExportedFormulaAsync(
             reordered: false, withPublishedGraph: true);
 
-        Assert.Equal("SUM('Sheet'!A3:'Sheet'!A5)", formula);
+        Assert.Equal("SUM(Sheet!A3:Sheet!A5)", formula);
     }
 
     [Fact]
@@ -71,9 +71,12 @@ public sealed class ExcelExporterPublishedRangeTests
         var formula = await ExportedFormulaAsync(
             reordered: true, withPublishedGraph: false);
 
-        Assert.Equal("SUM('Sheet'!A3:'Sheet'!A5)", formula);
+        Assert.Equal("SUM(Sheet!A3:Sheet!A5)", formula);
     }
 
+    // ClosedXML 0.105 при читанні нормалізує посилання: апострофи навколо імені аркуша лишаються лише там,
+    // де вони потрібні (пробіл, апостроф, цифра/адреса в імені — це перевіряє ExcelExporterSheetNameTests).
+    // Склад і порядок діапазону — те, що доводять ці тести, — не змінився.
     private static async Task<string> ExportedFormulaAsync(bool reordered, bool withPublishedGraph)
     {
         var sheet = new SheetDef(TemplateVersionId, EcrCode.Create("S1"), Text("Sheet"), 1);

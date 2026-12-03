@@ -115,8 +115,12 @@ async function fillFile(region = 'Atyrau', area = 'Offshore'): Promise<void> {
   await pick(text('permits.air.import.area.label'), new RegExp(`^${area}`));
   fireEvent.click(button('wizard.next'));
   await screen.findByRole('heading', { name: text('permits.air.import.step.file') });
-  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
-  if (input === null) throw new Error('file input');
+  // Поле файлу з'являється, коли профілі імпорту завантажено (react-query 5.108 пізніше сповіщає підписників).
+  const input = await waitFor(() => {
+    const found = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (found === null) throw new Error('file input');
+    return found;
+  });
   await userEvent.upload(input, xlsx());
 }
 
@@ -206,6 +210,7 @@ describe('крок 2: відповідність', () => {
   it('збереження як профілю без змін: одна форма, код з назви, специфікація профілю; профіль вибирається', async () => {
     api.saveImportProfile.mockResolvedValue({ ...profile(), code: 'MY_PROFILE', builtIn: false });
     await toMapping();
+    await screen.findByRole('button', { name: text('permits.air.import.map.saveProfile') });
     // Exactly one way to save: the button outside «Advanced»; the form opens only from it.
     expect(screen.getAllByRole('button', { name: text('permits.air.import.map.saveProfile') })).toHaveLength(1);
     expect(screen.queryByLabelText(text('permits.air.import.save.name'))).toBeNull();

@@ -203,7 +203,7 @@ describe('CreateNodeModal', () => {
     expect(within(form).getByText('Region code')).toBeTruthy();
     expect(within(form).getByText('Area code')).toBeTruthy();
 
-    await user.type(within(form).getByLabelText(/registries\.name/), 'Pipe 1090');
+    await user.type(await within(form).findByLabelText(/registries\.name/), 'Pipe 1090');
     await user.type(within(form).getByLabelText(/NAE code/), '36_pod');
     await user.click(within(form).getByRole('button', { name: 'common.save' }));
 
@@ -380,6 +380,8 @@ describe('NodeAttributesForm: відмова ділового ключа', () =>
           new EcrApiError({
             status: 409,
             title: 'taken',
+            errorCode: 'ECR-REG-4094',
+            correlationId: 'c-1',
             extensions2: { messageKey: 'err.ECR-REG-4094.naeCodeTaken', naeCode: '0036_pod', regionCode: 'ATYRAU', areaCode: 'OFFSHORE', entryId: '501', entryCode: 'T-77' },
           } as never),
         );
@@ -404,7 +406,7 @@ describe('NodeAttributesForm: відмова ділового ключа', () =>
     );
 
     const form = await screen.findByRole('form');
-    await user.type(within(form).getByLabelText(/registries\.name/), 'Pipe');
+    await user.type(await within(form).findByLabelText(/registries\.name/), 'Pipe');
     await user.type(within(form).getByLabelText(/NAE code/), '36_pod');
     await user.click(within(form).getByRole('button', { name: 'common.save' }));
 
@@ -434,6 +436,8 @@ describe('NodeAttributesForm: відмова ділового ключа', () =>
           new EcrApiError({
             status: 409,
             title: 'taken',
+            errorCode: 'ECR-REG-4094',
+            correlationId: 'c-1',
             extensions2: { messageKey: 'err.ECR-REG-4094.naeCodeTaken', naeCode: '0036_pod', regionCode: 'MANGISTAU', areaCode: 'ONSHORE', entryId: '601', entryCode: 'T-88' },
           } as never),
         );
@@ -456,7 +460,7 @@ describe('NodeAttributesForm: відмова ділового ключа', () =>
     );
 
     const form = await screen.findByRole('form');
-    await user.type(within(form).getByLabelText(/registries\.name/), 'Mangistau');
+    await user.type(await within(form).findByLabelText(/registries\.name/), 'Mangistau');
     const region = within(form).getByLabelText(/Region code/);
     await user.type(region, 'MANGISTAU');
     await user.click(within(form).getByRole('button', { name: 'common.save' }));
