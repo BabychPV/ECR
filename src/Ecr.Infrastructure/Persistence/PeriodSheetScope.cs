@@ -1,0 +1,180 @@
+// src/Ecr.Infrastructure/Persistence/PeriodSheetScope.cs
+using System.Linq.Expressions;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Ecr.Domain.Entities.Documents;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>
+/// Рядок складу документа разом з аркушем, під яким живе його стан у періоді (<see cref="PeriodSheetScope"/>).
+/// </summary>
+/// <remarks>
+/// ⚠ Клас з <c>init</c>-властивостями, а не позиційний запис: EF Core складає подальші <c>Where</c>/<c>Join</c> лише над
+/// ініціалізацією членів (<c>new T { … }</c>), а над конструктором — ні.
+/// </remarks>
+internal sealed class PeriodSheet
+{
+    /// <summary>Рядок складу (<c>doc.DocumentSheet</c>).</summary>
+    public DocumentSheet Sheet { get; init; } = null!;
+
+    /// <summary>Період (<c>Рік*100+№</c>).</summary>
+    public int PeriodKey { get; init; }
+
+    /// <summary>
+    /// <c>SheetDefId</c>, під яким живуть стани/екземпляри рядка в періоді; <c>null</c> — аркуша у версії періоду немає
+    /// (рядок у цьому періоді не рахується).
+    /// </summary>
+    public int? StateSheetDefId { get; init; }
+}
+
+/// <summary>
+/// ✎ B2 L0 (B-1, B-read): ЄДИНЕ правило «під яким <c>SheetDefId</c> живе стан рядка складу в періоді P» після переносу
+/// версії «з місяця X». Перенос переписує <c>doc.DocumentSheet.SheetDefId</c> на аркуш ЧИННОЇ версії для всіх періодів, а
+/// <c>wf.ApprovalState</c>/екземпляри старих періодів (&lt; X) лишаються на аркушах СТАРОЇ версії. Аркуш той самий, якщо
+/// той самий код (прецедент — <c>DocumentStore.HasSheetAsync</c>).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Правило: версія періоду документа — <c>doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, P)</c> (<c>TemplateId IS NULL</c> —
+/// <c>doc.fn_VersionOf</c>); у ній — не видалений логічно аркуш із кодом аркуша рядка складу. Немає — <c>null</c>:
+/// аркуш, прибраний новою версією, не рахується в періодах ≥ X; доданий новою версією — у періодах &lt; X (рішення людини
+/// 03.12, план B2 §6 п. 2). Версія періоду = версія рядка — результат дорівнює <c>s.SheetDefId</c> (без переносу нічого не
+/// змінюється). Унікальність (версія, код) тримає <c>UQ_SheetDef</c>, тож збіг — щонайбільше один.
+/// </para>
+/// <para>
+/// Два вигляди одного правила: LINQ (<see cref="StateSheetDefIdExpression"/>, <see cref="InPeriod"/>,
+/// <see cref="InPeriods"/>) для запитів EF і текст SQL (<see cref="SqlStateSheetDefId"/>) для сирих запитів переліків.
+/// Паритет доводить <c>PeriodSheetScopeTests</c>. З'єднання зі станом лишається рівністю
+/// <c>a.SheetDefId == StateSheetDefId</c> (seek у партиції <c>wf.ApprovalState</c> зберігається).
+/// </para>
+/// </remarks>
+internal static partial class PeriodSheetScope
+{
+    private static readonly ConstructorInfo PeriodSheetCtor = typeof(PeriodSheet).GetConstructor(Type.EmptyTypes)!;
+    private static readonly PropertyInfo SheetProperty = typeof(PeriodSheet).GetProperty(nameof(PeriodSheet.Sheet))!;
+    private static readonly PropertyInfo PeriodKeyProperty = typeof(PeriodSheet).GetProperty(nameof(PeriodSheet.PeriodKey))!;
+    private static readonly PropertyInfo StateProperty = typeof(PeriodSheet).GetProperty(nameof(PeriodSheet.StateSheetDefId))!;
+
+    /// <summary>
+    /// LINQ-вигляд правила: (рядок складу, період) → <c>SheetDefId</c> стану або <c>null</c>. Для складання у власні
+    /// вирази; готові форми — <see cref="InPeriod"/> і <see cref="InPeriods"/>.
+    /// </summary>
+    /// <param name="db">Контекст (підзапити до <c>cfg.SheetDef</c> і <c>doc.Document</c> перекладаються в SQL).</param>
+    public static Expression<Func<DocumentSheet, int, int?>> StateSheetDefIdExpression(EcrDbContext db)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return (s, periodKey) => (
+                from own in db.SheetDefs
+                where own.Id == s.SheetDefId
+                from d in db.Documents
+                where d.Id == s.DocumentId
+                from sp in db.SheetDefs
+                where sp.TemplateVersionId == (d.TemplateId == null
+                          ? EcrDbContext.VersionOf(d.ProjectId, periodKey)
+                          : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, periodKey))
+                      && sp.Code == own.Code
+                      && !sp.IsDeleted
+                select (int?)sp.Id)
+            .FirstOrDefault();
+    }
+
+    /// <summary>Рядки складу з аркушем стану за ОДИН період (параметр запиту).</summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="sheets">Рядки складу (напр. <c>ApprovalSheetScope.InScope(db)</c>).</param>
+    /// <param name="periodKey">Період.</param>
+    /// <returns>Рядки з <see cref="PeriodSheet.StateSheetDefId"/>; <c>null</c> — рядок у періоді не рахується.</returns>
+    public static IQueryable<PeriodSheet> InPeriod(EcrDbContext db, IQueryable<DocumentSheet> sheets, int periodKey)
+    {
+        ArgumentNullException.ThrowIfNull(sheets);
+        var rule = StateSheetDefIdExpression(db);
+
+        // Період — замикання, а не константа: EF Core робить із нього параметр (один план на всі періоди).
+        var holder = new PeriodHolder(periodKey);
+        var period = Expression.Property(Expression.Constant(holder), nameof(PeriodHolder.Value));
+        var body = new ParameterSwap(rule.Parameters[1], period).Visit(rule.Body);
+        var select = Expression.Lambda<Func<DocumentSheet, PeriodSheet>>(
+            Expression.MemberInit(
+                Expression.New(PeriodSheetCtor),
+                Expression.Bind(SheetProperty, rule.Parameters[0]),
+                Expression.Bind(PeriodKeyProperty, period),
+                Expression.Bind(StateProperty, body)),
+            rule.Parameters[0]);
+        return sheets.Select(select);
+    }
+
+    /// <summary>Рядки складу × періоди (напр. місяці року) з аркушем стану на КОЖЕН період.</summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="sheets">Рядки складу.</param>
+    /// <param name="periodKeys">Періоди (запит, напр. ключі <c>doc.Period</c> проєкту за рік).</param>
+    public static IQueryable<PeriodSheet> InPeriods(EcrDbContext db, IQueryable<DocumentSheet> sheets, IQueryable<int> periodKeys)
+    {
+        ArgumentNullException.ThrowIfNull(sheets);
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var rule = StateSheetDefIdExpression(db);
+        var result = Expression.Lambda<Func<DocumentSheet, int, PeriodSheet>>(
+            Expression.MemberInit(
+                Expression.New(PeriodSheetCtor),
+                Expression.Bind(SheetProperty, rule.Parameters[0]),
+                Expression.Bind(PeriodKeyProperty, rule.Parameters[1]),
+                Expression.Bind(StateProperty, rule.Body)),
+            rule.Parameters);
+        return sheets.SelectMany(_ => periodKeys, result);
+    }
+
+    /// <summary>
+    /// SQL-вигляд правила — скалярний підзапит для сирих запитів (<c>DocumentListSummaryStore</c>, <c>CampaignSummaryStore</c>).
+    /// </summary>
+    /// <param name="sheetAlias">Псевдонім <c>doc.DocumentSheet</c> у зовнішньому запиті (напр. <c>s</c>).</param>
+    /// <param name="documentAlias">Псевдонім <c>doc.Document</c> ТОГО САМОГО документа (напр. <c>d</c>).</param>
+    /// <param name="periodKeyExpression">Період: параметр (<c>@periodKey</c>) або колонка (<c>p.PeriodKey</c>).</param>
+    /// <returns>Текст у дужках; <c>NULL</c> — аркуша у версії періоду немає.</returns>
+    /// <exception cref="ArgumentException">Псевдонім чи вираз періоду — не простий ідентифікатор.</exception>
+    /// <remarks>⚠ Внутрішні псевдоніми — <c>pss_own</c>/<c>pss_sp</c>: зовнішні з такими іменами заборонені.</remarks>
+    public static string SqlStateSheetDefId(string sheetAlias, string documentAlias, string periodKeyExpression)
+    {
+        RequireIdentifier(sheetAlias, nameof(sheetAlias));
+        RequireIdentifier(documentAlias, nameof(documentAlias));
+        if (string.IsNullOrEmpty(periodKeyExpression) || !PeriodExpressionPattern().IsMatch(periodKeyExpression))
+        {
+            throw new ArgumentException($"Вираз періоду «{periodKeyExpression}» — не параметр і не колонка.", nameof(periodKeyExpression));
+        }
+
+        var s = sheetAlias;
+        var d = documentAlias;
+        var p = periodKeyExpression;
+        return "(SELECT TOP (1) pss_sp.Id FROM cfg.SheetDef pss_own "
+               + "JOIN cfg.SheetDef pss_sp ON pss_sp.Code = pss_own.Code AND pss_sp.IsDeleted = 0 "
+               + $"AND pss_sp.TemplateVersionId = CASE WHEN {d}.TemplateId IS NULL THEN doc.fn_VersionOf({d}.ProjectId, {p}) "
+               + $"ELSE doc.fn_TemplateVersionOf({d}.ProjectId, {d}.TemplateId, {p}) END "
+               + $"WHERE pss_own.Id = {s}.SheetDefId)";
+    }
+
+    private static void RequireIdentifier(string alias, string name)
+    {
+        if (string.IsNullOrEmpty(alias)
+            || !IdentifierPattern().IsMatch(alias)
+            || alias.StartsWith("pss_", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"Псевдонім «{alias}» — не простий ідентифікатор SQL (чи зайнятий правилом).", name);
+        }
+    }
+
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex IdentifierPattern();
+
+    [GeneratedRegex(@"^(@[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PeriodExpressionPattern();
+
+    /// <summary>Носій періоду — EF Core перетворює доступ до його поля на параметр запиту.</summary>
+    private sealed class PeriodHolder(int value)
+    {
+        public int Value { get; } = value;
+    }
+
+    /// <summary>Підміняє параметр виразу правила іншим виразом.</summary>
+    private sealed class ParameterSwap(ParameterExpression from, Expression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : base.VisitParameter(node);
+    }
+}
