@@ -19,14 +19,19 @@ namespace Ecr.Api.Tests;
 /// старого періоду живуть на старій версії.
 /// </summary>
 /// <remarks>
-/// Світ: місяці 209901–209904, перенос «з 209903»; 209902 — на v1, 209903 — на v2. Прив'язка дозволу з тим самим кодом є і у
-/// v1 (на таблицю v1), і у v2 (на таблицю v2).
+/// Світ: місяці 209901–209904, перенос «з 209903»; 209902 — на v1, 209903 — на v2. Прив'язка дозволу є і у v1 (на таблицю
+/// v1), і у v2 (на таблицю v2). Код прив'язки унікальний по всій системі (<c>UQ_PermitSheetBinding_Code</c>), тож прив'язка v2
+/// має код клону версії — <c>&lt;код&gt;_v&lt;Id v2&gt;</c>, як її створює клон (<c>TemplateVersionStore.ClonePermitBindings</c>).
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
     private static readonly DateOnly L2PermitFrom = new(2099, 2, 15);
 
-    private static string L2BindingCode(FromMonthWorld w) => "PMB" + w.S.Tag;
+    /// <summary>Код прив'язки у версії: у v1 — вихідний, у v2 — з суфіксом клону <c>_v&lt;Id&gt;</c>.</summary>
+    private static string L2BindingCode(FromMonthWorld w, int templateVersionId)
+        => templateVersionId == w.SourceVersionId
+            ? "PMB" + w.S.Tag
+            : "PMB" + w.S.Tag + "_v" + templateVersionId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Додає ролі користувача світу права, яких бракує для дозволів (читання довідників і шаблонів).</summary>
     private async Task L2GrantAsync(FromMonthWorld w, params string[] permissions)
@@ -42,7 +47,7 @@ public sealed partial class DocumentVersionMigrationTests
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    /// <summary>Тип дозволу, довідники й прив'язка «рядки за об'єктом» з кодом <see cref="L2BindingCode"/> у v1 і v2.</summary>
+    /// <summary>Тип дозволу, довідники й прив'язка «рядки за об'єктом» у v1 і v2 (коди — <see cref="L2BindingCode"/>).</summary>
     private async Task L2ArrangePermitBindingAsync(FromMonthWorld w)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
@@ -63,7 +68,7 @@ public sealed partial class DocumentVersionMigrationTests
         foreach (var (versionId, tableId) in new[] { (w.SourceVersionId, w.S.Doc.TableDefId), (w.TargetVersionId, w.S.TargetTableDefId) })
         {
             db.PermitSheetBindings.Add(new PermitSheetBinding(
-                EcrCode.Create(L2BindingCode(w)), versionId, tableId, type.Id, typeTable.Id,
+                EcrCode.Create(L2BindingCode(w, versionId)), versionId, tableId, type.Id, typeTable.Id,
                 PermitBindingMode.Rows, PermitSelectionRule.ByFacilityPeriodEnd, null));
         }
 
@@ -75,8 +80,9 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <remarks>
     /// Без фіксу (знахідка 4): оновлення за 209902 брало прив'язку ЧИННОЇ версії (на таблицю v2), а екземпляр періоду — на
-    /// таблиці v1 → 404. Мутація: у <c>RefreshPermitBindingHandler</c> повернути <c>GetTemplateVersionIdAsync</c> — червоніє
-    /// 209902; контроль 209903 (v2) лишається зеленим.
+    /// таблиці v1 → 404. Кожен період оновлює прив'язку СВОЄЇ версії (код v1 для 209902, код v2 для 209903) — як її дає
+    /// перелік прив'язок документа за періодом. Мутація: у <c>RefreshPermitBindingHandler</c> повернути
+    /// <c>GetTemplateVersionIdAsync</c> — червоніє 209902 (коду v1 у v2 немає); контроль 209903 (v2) лишається зеленим.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -93,7 +99,7 @@ public sealed partial class DocumentVersionMigrationTests
         foreach (var period in new[] { 209903, 209902 })
         {
             using var response = await w.Client.PostAsync(
-                new Uri($"/api/v1/documents/{w.DocumentId}/permit-bindings/{L2BindingCode(w)}/refresh?periodKey={period}", UriKind.Relative),
+                new Uri($"/api/v1/documents/{w.DocumentId}/permit-bindings/{L2BindingCode(w, w.VersionOf(period))}/refresh?periodKey={period}", UriKind.Relative),
                 content: null).ConfigureAwait(true);
             var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
             Assert.True(response.StatusCode == HttpStatusCode.OK, $"оновлення {period}: {response.StatusCode}: {body} {w.App.ErrorsText}");
@@ -103,7 +109,7 @@ public sealed partial class DocumentVersionMigrationTests
     private static async Task<List<string?>> L2PreviewWarningsAsync(FromMonthWorld w, int templateVersionId, int periodKey)
     {
         using var response = await w.Client.GetAsync(new Uri(
-            $"/api/v1/template-versions/{templateVersionId}/permit-bindings/{L2BindingCode(w)}/preview" +
+            $"/api/v1/template-versions/{templateVersionId}/permit-bindings/{L2BindingCode(w, templateVersionId)}/preview" +
             $"?documentId={w.DocumentId}&periodKey={periodKey}&facilityName=Site%20A", UriKind.Relative)).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"перегляд v{templateVersionId}/{periodKey}: {response.StatusCode}: {body} {w.App.ErrorsText}");
