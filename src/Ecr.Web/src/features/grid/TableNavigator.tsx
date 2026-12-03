@@ -63,8 +63,8 @@ export function TableNavigator({
 
   const allTables = useMemo(() => items.map((item) => item.table), [items]);
   const shown = useMemo(
-    () => filterTableTree(items, { query, errorsOnly }, tableName),
-    [items, query, errorsOnly],
+    () => filterTableTree(items, { query, errorsOnly }, tableName, issueCounts),
+    [items, query, errorsOnly, issueCounts],
   );
   const progress = useMemo(() => sheetProgress(items), [items]);
   const anyStatus = items.some((item) => item.state !== 'unknown');

@@ -85,6 +85,13 @@ describe('filterTableTree', () => {
   it('«лише з помилками»', () => {
     expect(filterTableTree(items, { query: '', errorsOnly: true }, name).map((i) => i.table.tableCode)).toEqual(['WATER']);
   });
+
+  it('«лише з помилками»: помилка перевірки АБО проблема розрахунку; без позначки - ні', () => {
+    const counts = new Map([['AIR', 2], ['WASTE', 0]]);
+
+    expect(filterTableTree(items, { query: '', errorsOnly: true }, name, counts).map((i) => i.table.tableCode)).toEqual(['AIR', 'WATER']);
+    expect(filterTableTree(items, { query: 'waste', errorsOnly: true }, name, counts)).toEqual([]);
+  });
 });
 
 describe('sheetProgress', () => {

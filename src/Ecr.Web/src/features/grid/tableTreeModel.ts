@@ -100,12 +100,14 @@ export function filterTableTree(
   items: readonly TableTreeItem[],
   filter: TableTreeFilter,
   nameOf: (table: DocumentTableDto) => string,
+  issueCounts?: ReadonlyMap<string, number>,
 ): TableTreeItem[] {
   const query = filter.query.trim().toLocaleLowerCase();
   const all = items.map((item) => item.table);
 
   return items.filter((item) => {
-    if (filter.errorsOnly && item.state !== 'error') return false;
+    // Позначка в дереві - помилка перевірки АБО проблема розрахунку (issueCounts, AN-69): фільтр ⚠ бачить обидві.
+    if (filter.errorsOnly && item.state !== 'error' && (issueCounts?.get(item.table.tableCode) ?? 0) <= 0) return false;
     if (query.length === 0) return true;
 
     const haystack = `${String(tableNumber(item.table, all))} ${item.table.tableCode} ${nameOf(item.table)}`;
