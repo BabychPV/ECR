@@ -1,4 +1,4 @@
-﻿// src/Ecr.Application/Ports/ICalculationModule.cs
+// src/Ecr.Application/Ports/ICalculationModule.cs
 
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
@@ -492,7 +492,15 @@ public sealed record CalculationInput(
     long TableInstanceId,
     PeriodKey PeriodKey,
     string? SourceRowKey,
-    IReadOnlyList<CalculationArgument> Arguments);
+    IReadOnlyList<CalculationArgument> Arguments)
+{
+    /// <summary>
+    /// ✎ integ-missing-inputs-optional: імена псевдонімів місяця (<c>cfg.MonthInputAlias</c>), що є МІСЯЧНИМИ ДАНИМИ (колонка псевдоніма
+    /// редаговна; якщо таких немає в таблиці - усі псевдоніми). <c>null</c>/порожньо - таблиця без псевдонімів, правило не діє.
+    /// Рядок, чиї місячні дані порожні всі, не є проблемою <c>MissingInputs</c>: нема активності - нема що рахувати.
+    /// </summary>
+    public IReadOnlySet<string>? ActivityAliases { get; init; }
+}
 
 /// <summary>Один аргумент розрахунку — рядок <c>calc.CalculationInput</c>.</summary>
 /// <remarks>
