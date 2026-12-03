@@ -29,9 +29,20 @@ namespace Ecr.Api.Tests;
 /// документ без видимості; R4 без <c>MayChoose</c> в описі запису.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class OwnerModeMixedTemplatesApiTests(SqlServerFixture sql)
+public sealed class OwnerModeMixedTemplatesApiTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private const string Password = "Api-Mixed-Templates-2026!";
+
+    private int maxProjectIdBefore;
+
+    /// <summary>✎ b31: режим власника — ознака всієї спільної бази; знімок, щоб прибрати за собою (<see cref="OwnerModeTestCleanup"/>).</summary>
+    public async Task InitializeAsync()
+        => maxProjectIdBefore = await OwnerModeTestCleanup.CaptureAsync(sql.ConnectionString).ConfigureAwait(false);
+
+    /// <summary>Повертає в <c>Legacy</c> усі проєкти, які цей тест перевів у режим власника.</summary>
+    public async Task DisposeAsync()
+        => await OwnerModeTestCleanup.ResetSinceAsync(sql.ConnectionString, maxProjectIdBefore).ConfigureAwait(false);
+
     private const int Period = 202601;
 
     [Theory]
