@@ -1462,6 +1462,7 @@ public sealed partial class EndpointCoverageTests
         "GET /api/v1/report-datasets/{p}/export",
         "GET /api/v1/report-datasets/source-columns",
         "POST /api/v1/report-datasets/source-columns/automap",
+        "GET /api/v1/report-datasets/coverage",
 
         // LP-07 (форма B константи): склад речовин версії методології заводить скрипт
         // `tools/land/Import-LandAirSubstances.ps1` / розгортання шаблону; екрана «Речовини версії» ще немає.

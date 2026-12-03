@@ -119,7 +119,7 @@ public static class ReportDatasetAutoMapper
         => ReportDatasetValidator.IsCompatible(source.Kind, column.Kind);
 
     /// <summary>Чи повʼязані два коди ланцюжком перейменувань (у будь-який бік, без циклів).</summary>
-    private static bool Linked(string from, string to, IReadOnlyList<DatasetColumnRename> renames)
+    internal static bool Linked(string from, string to, IReadOnlyList<DatasetColumnRename> renames)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { from };
         var queue = new Queue<string>();

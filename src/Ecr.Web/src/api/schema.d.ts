@@ -24282,6 +24282,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/report-datasets/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Один набір; без нього — усі чинні. */
+                    datasetId?: number;
+                    /** @description Версія шаблону-кандидат. */
+                    templateVersionId?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReportDatasetCoverageItemDto"][];
+                        "text/json": components["schemas"]["ReportDatasetCoverageItemDto"][];
+                        "text/plain": components["schemas"]["ReportDatasetCoverageItemDto"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/report-datasets/source-columns": {
         parameters: {
             query?: never;
@@ -24333,7 +24376,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані. */
+        /** Автомапінг нового джерела: пропозиція колонки джерела на кожну колонку набору. */
         post: {
             parameters: {
                 query?: never;
@@ -46821,7 +46864,7 @@ export interface components {
             /** @description Стабільна вʼюха джерела. */
             viewName: string;
         };
-        /** @description Файл опису набору. */
+        /** @description Запит автомапінгу нового джерела. */
         ReportDatasetAutoMapRequest: {
             /** @description Колонки набору (з чернетки, збереженої чи ні). */
             columns: null | components["schemas"]["DatasetColumnSpec"][];
@@ -46846,6 +46889,33 @@ export interface components {
          * @enum {unknown}
          */
         ReportDatasetColumnKind: "Text" | "Number" | "Date" | "Bool" | "Key";
+        /** @description Файл опису набору. */
+        ReportDatasetCoverageItemDto: {
+            /** @description Колонка набору. */
+            columnCode: null | string;
+            /** @description Його код. */
+            datasetCode: string;
+            /**
+             * Format: int32
+             * @description Набір.
+             */
+            datasetId: number;
+            /** @description Рівень. */
+            level: components["schemas"]["DatasetDiagnosticLevel"];
+            /** @description Текст англійською — запасний. */
+            message: string;
+            /** @description Ключ каталогу рядків (`rds.coverage.*`). */
+            messageKey: string;
+            /** @description Підстановки для ключа. */
+            messageParams: null | {
+                [key: string]: string;
+            };
+            /**
+             * Format: int32
+             * @description Джерело (гілка).
+             */
+            sourceOrdinal: null | number;
+        };
         /** @description Опис набору для редактора: чернетка, а якщо її немає — діюча редакція як основа нової чернетки. */
         ReportDatasetEditorDto: {
             /**

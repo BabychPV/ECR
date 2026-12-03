@@ -5174,6 +5174,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/report-datasets/{id}/export` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/report-datasets/source-columns` | `ReportDataset.View` | 7 |
 | `POST` | `/api/v1/report-datasets/source-columns/automap` | `ReportDataset.View` | 7 |
+| `GET` | `/api/v1/report-datasets/coverage` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |
@@ -7457,6 +7458,14 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     sourceExists, proposals[] }`; пропозиція на кожну колонку набору: `sourceColumn` (або `null`) і `confidence`
     (`Exact` — той самий код, `Renamed` — за перейменуваннями колонок шаблону `cfg.ColumnRename`, `Similar` — схожа
     назва, `None` — пропозиції немає). Лише колонки даних сумісного типу; двозначну схожість не пропонує. У чернетку нічого не пише.
+  - `GET …/coverage?datasetId=&templateVersionId=` — покриття діючих редакцій при зміні шаблону, лише структура
+    (`cfg.*`), даних не читає. Відповідь — перелік `{ datasetId, datasetCode, level, messageKey, message,
+    sourceOrdinal, columnCode, messageParams }`. Правила (`rds.coverage.*`): `tableUnknown` — таблиці джерела немає в
+    жодній опублікованій версії (попередження); `tableGone` — таблиці немає в останній версії, межа джерела відкрита й
+    наступниці не задано (попередження); `columnGone` — замапленої колонки немає в останній версії, з урахуванням
+    перейменувань (попередження); `typeConflict` — колонка має різні родини типу в різних версіях (помилка);
+    `newColumns` — у таблиці зʼявились колонки, яких набір не читає (довідка). З `templateVersionId` ця версія (хоч і
+    чернетка) рахується останньою у своєму шаблоні, а відповідь містить лише набори, що читають цей шаблон.
 - **Права** — `ReportDataset.View`, `.Edit`, `.Publish`, `.PreviewData`; усі глобальні (опис набору спільний для проєктів).
 - **Помилки** — `ECR-RDS-0404`, `ECR-RDS-0409`, `ECR-RDS-0422` (§7). Сід текстів — `RDS-report-datasets.sql`
   (en/ru/kz; **kz — робочий переклад, на звірку**).

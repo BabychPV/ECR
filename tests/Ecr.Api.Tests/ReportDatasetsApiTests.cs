@@ -345,6 +345,36 @@ public sealed class ReportDatasetsApiTests(SqlServerFixture sql)
         Assert.All(missing.GetProperty("proposals").EnumerateArray(), p => Assert.Equal("None", p.GetProperty("confidence").GetString()));
     }
 
+    /// <summary>Покриття через API: без права — 403; набір поверх таблиці, якої немає в шаблонах, — попередження.</summary>
+    [Fact]
+    public async Task Покриття_називає_набір_чия_таблиця_не_з_шаблону()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, ["ReportDataset.View", "ReportDataset.Edit", "ReportDataset.Publish"]).ConfigureAwait(true);
+        using var stranger = await SignedInAsync(app, ["Document.View"]).ConfigureAwait(true);
+        var created = await CreateAsync(client, s, app).ConfigureAwait(true);
+        var published = await client.PostAsJsonAsync(
+            At(created.DatasetId, "draft/publish"), new { rowVersion = created.RowVersion, reason = "first revision" }).ConfigureAwait(true);
+        Assert.True(published.StatusCode == HttpStatusCode.OK, $"{published.StatusCode}: {app.ErrorsText}");
+        var uri = new Uri($"{Root}/coverage?datasetId={created.DatasetId}", UriKind.Relative);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.GetAsync(uri).ConfigureAwait(true)).StatusCode);
+
+        var answer = await client.GetAsync(uri).ConfigureAwait(true);
+        Assert.True(answer.StatusCode == HttpStatusCode.OK, $"{answer.StatusCode}: {app.ErrorsText}");
+        var item = Assert.Single((await JsonAsync(answer).ConfigureAwait(true)).EnumerateArray());
+        Assert.Equal(created.DatasetId, item.GetProperty("datasetId").GetInt32());
+        Assert.Equal(s.Code, item.GetProperty("datasetCode").GetString());
+        Assert.Equal("rds.coverage.tableUnknown", item.GetProperty("messageKey").GetString());
+        Assert.Equal("Warning", item.GetProperty("level").GetString());
+        Assert.Equal(1, item.GetProperty("sourceOrdinal").GetInt32());
+
+        // Версії-кандидата немає — немає й наборів, яких вона стосується.
+        var none = await client.GetAsync(new Uri($"{Root}/coverage?templateVersionId=2147483000", UriKind.Relative)).ConfigureAwait(true);
+        Assert.Empty((await JsonAsync(none).ConfigureAwait(true)).EnumerateArray());
+    }
+
     // ─────────────────────────────── підготовка ───────────────────────────────
 
     private sealed record Seeded(string Template, string Code, int ProjectId);

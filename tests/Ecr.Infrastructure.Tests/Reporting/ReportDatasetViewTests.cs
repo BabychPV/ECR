@@ -359,6 +359,63 @@ public sealed class ReportDatasetViewTests : IAsyncLifetime
         Assert.Equal(["Value", "AsText", "Period"], described.Select(r => (string)r[0]!).ToList());
     }
 
+    /// <summary>
+    /// Покриття читає історію таблиці з <c>cfg.*</c>: опублікована версія зі своїми колонками — без зауважень; набір поверх
+    /// таблиці, якої в шаблонах немає, — попередження; з версією-кандидатом лишаються тільки набори її шаблону.
+    /// </summary>
+    [Fact]
+    public async Task Покриття_читає_історію_версій_шаблону_з_бази()
+    {
+        var doc = await new TestDocumentBuilder(_sql.ConnectionString).BuildAsync(202601, columnCount: 2, rowCount: 1);
+        string template, table;
+        await using (var db = _sql.CreateContext())
+        {
+            var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
+            version.Publish(publishedByUserId: UserId, new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc));
+            await db.SaveChangesAsync();
+            template = (await db.Templates.SingleAsync(t => t.Id == version.TemplateId)).Code;
+            table = (await db.TableDefs.SingleAsync(t => t.Id == doc.TableDefId)).Code;
+        }
+
+        IReadOnlyList<TemplateTableHistory> histories;
+        await using (var db = _sql.CreateContext())
+        {
+            histories = await new ReportDatasetStore(db).TableHistoriesAsync(
+                [new DatasetTableKey(template, doc.SheetCode, table), new DatasetTableKey(template, doc.SheetCode, "NoSuchTable")], null, default);
+        }
+
+        var real = histories[0].Versions.Single();
+        Assert.True(real.HasTable);
+        Assert.False(real.IsCandidate);
+        Assert.Equal(doc.TemplateVersionId, real.TemplateVersionId);
+        Assert.Equal(2, real.Columns.Count);
+        Assert.False(histories[1].Versions.Single().HasTable);
+
+        var source = new DatasetSourceSpec(null, template, doc.SheetCode, table, ReportDatasetSourceShape.Wide, null, null, null, null, null,
+            new Dictionary<string, DatasetMapSpec> { ["Value"] = new(ReportDatasetMapKind.Column, Column: real.Columns[0].Code) });
+        var covered = await CreateAsync(new ReportDatasetSpec(
+            ReportDatasetSpec.CurrentSchema, "CovReal", En("CovReal"), null, null, [new("Value", ReportDatasetColumnKind.Text)], [source]));
+        await PublishAsync(covered);
+        var orphan = await CreateAsync("CovOrphan", OldUntil(null));
+        await PublishAsync(orphan);
+
+        await using (var db = _sql.CreateContext())
+        {
+            var coverage = new ReportDatasetCoverage(new ReportDatasetStore(db));
+
+            Assert.Empty(await coverage.EvaluateAsync(covered, null, default));
+            var item = Assert.Single(await coverage.EvaluateAsync(orphan, null, default));
+            Assert.Equal(("CovOrphan", "rds.coverage.tableUnknown", DatasetDiagnosticLevel.Warning), (item.DatasetCode, item.MessageKey, item.Level));
+
+            // Кандидат: лишаються набори, що читають його шаблон; сама версія — остання, тож зауважень знову немає.
+            var all = await coverage.EvaluateAsync(null, null, default);
+            Assert.Contains(all, i => i.DatasetCode == "CovOrphan");
+            var forVersion = await coverage.EvaluateAsync(null, doc.TemplateVersionId, default);
+            Assert.DoesNotContain(forVersion, i => i.DatasetCode == "CovOrphan");
+            Assert.DoesNotContain(forVersion, i => i.DatasetCode == "CovReal");
+        }
+    }
+
     [Fact]
     public async Task Перелік_наборів_показує_стан_редакцій_і_шаблони_джерел()
     {

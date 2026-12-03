@@ -98,6 +98,20 @@ public interface IReportDatasetStore
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<DatasetColumnRename>> ColumnRenamesAsync(
         string templateCode, string sheetCode, string tableCode, CancellationToken ct);
+
+    /// <summary>Діючі (опубліковані) редакції чинних наборів — для покриття.</summary>
+    /// <param name="datasetId">Один набір; <c>null</c> — усі.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<ReportDatasetRevisionSpec>> PublishedSpecsAsync(int? datasetId, CancellationToken ct);
+
+    /// <summary>
+    /// Історія таблиць шаблону за версіями (опубліковані й застарілі, від найстарішої) — структура <c>cfg.*</c>, без даних.
+    /// </summary>
+    /// <param name="tables">Таблиці.</param>
+    /// <param name="candidateVersionId">Версія-кандидат (може бути чернеткою): стає останньою у своєму шаблоні.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<TemplateTableHistory>> TableHistoriesAsync(
+        IReadOnlyList<DatasetTableKey> tables, int? candidateVersionId, CancellationToken ct);
 }
 
 /// <summary>Наслідок генерації вʼюхи одного набору.</summary>

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Application.ReportDatasets;
 using Ecr.Domain.Entities.ReportDatasets;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,13 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
 
     /// <summary>Межа пар перейменувань однієї таблиці (колонок у таблиці — до 250, версій — десятки).</summary>
     private const int MaxRenames = 5000;
+
+    /// <summary>Межі читання історії таблиць для покриття: версій шаблонів, таблиць і колонок у них.</summary>
+    private const int MaxHistoryVersions = 2000;
+
+    private const int MaxHistoryTables = 10000;
+
+    private const int MaxHistoryColumns = 200000;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ReportDatasetListItem>> ListAsync(string? templateCode, CancellationToken ct)
@@ -294,6 +302,91 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             select new { From = before.Code, To = after.Code }).Distinct().OrderBy(p => p.From).ThenBy(p => p.To).Take(MaxRenames).ToListAsync(ct).ConfigureAwait(false);
 
         return pairs.Select(p => new DatasetColumnRename(p.From, p.To)).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ReportDatasetRevisionSpec>> PublishedSpecsAsync(int? datasetId, CancellationToken ct)
+    {
+        var ids = await (
+            from dataset in db.ReportDatasets.AsNoTracking()
+            join revision in db.ReportDatasetRevisions.AsNoTracking() on dataset.Id equals revision.DatasetId
+            where dataset.IsActive && revision.Status == ReportDatasetRevisionStatus.Published && (datasetId == null || dataset.Id == datasetId)
+            orderby dataset.Id
+            select dataset.Id).Take(MaxListed).ToListAsync(ct).ConfigureAwait(false);
+
+        var result = new List<ReportDatasetRevisionSpec>(ids.Count);
+        foreach (var id in ids)
+        {
+            if (await GetAsync(id, ReportDatasetRevisionStatus.Published, ct).ConfigureAwait(false) is { } spec)
+            {
+                result.Add(spec);
+            }
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TemplateTableHistory>> TableHistoriesAsync(
+        IReadOnlyList<DatasetTableKey> tables, int? candidateVersionId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        if (tables.Count == 0)
+        {
+            return [];
+        }
+
+        var templateCodes = tables.Select(t => t.TemplateCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var sheetCodes = tables.Select(t => t.SheetCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var tableCodes = tables.Select(t => t.TableCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        var versions = await (
+            from version in db.TemplateVersions.AsNoTracking()
+            join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+            where templateCodes.Contains(template.Code) && (version.Status != TemplateVersionStatus.Draft || version.Id == candidateVersionId)
+            orderby version.Id
+            select new { version.Id, TemplateCode = template.Code, version.Version, version.PublishedAt })
+            .Take(MaxHistoryVersions).ToListAsync(ct).ConfigureAwait(false);
+        var versionIds = versions.Select(v => v.Id).ToList();
+
+        var tableRows = await (
+            from table in db.TableDefs.AsNoTracking()
+            join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+            where versionIds.Contains(sheet.TemplateVersionId) && sheetCodes.Contains(sheet.Code) && tableCodes.Contains(table.Code)
+                && !sheet.IsDeleted && !table.IsDeleted
+            orderby table.Id
+            select new { TableId = table.Id, sheet.TemplateVersionId, SheetCode = sheet.Code, TableCode = table.Code })
+            .Take(MaxHistoryTables).ToListAsync(ct).ConfigureAwait(false);
+        var tableIds = tableRows.Select(t => t.TableId).ToList();
+
+        var columnRows = await db.ColumnDefs.AsNoTracking()
+            .Where(c => tableIds.Contains(c.TableDefId) && !c.IsDeleted)
+            .OrderBy(c => c.TableDefId).ThenBy(c => c.Ordinal)
+            .Select(c => new { c.TableDefId, c.Code, c.DataType })
+            .Take(MaxHistoryColumns).ToListAsync(ct).ConfigureAwait(false);
+        var columnsByTable = columnRows.ToLookup(c => c.TableDefId, c => new TemplateTableColumn(c.Code, c.DataType));
+
+        var result = new List<TemplateTableHistory>(tables.Count);
+        foreach (var key in tables)
+        {
+            // Кандидат — останній у своєму шаблоні; решта — за часом публікації.
+            var history = versions
+                .Where(v => string.Equals(v.TemplateCode, key.TemplateCode, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(v => v.Id == candidateVersionId ? 1 : 0).ThenBy(v => v.PublishedAt ?? DateTime.MaxValue).ThenBy(v => v.Id)
+                .Select(v =>
+                {
+                    var table = tableRows.FirstOrDefault(t => t.TemplateVersionId == v.Id
+                        && string.Equals(t.SheetCode, key.SheetCode, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(t.TableCode, key.TableCode, StringComparison.OrdinalIgnoreCase));
+                    return new TemplateTableVersion(
+                        v.Id, v.Version, v.Id == candidateVersionId, table is not null, table is null ? [] : [.. columnsByTable[table.TableId]]);
+                })
+                .ToList();
+            var renames = await ColumnRenamesAsync(key.TemplateCode, key.SheetCode, key.TableCode, ct).ConfigureAwait(false);
+            result.Add(new TemplateTableHistory(key, history, renames));
+        }
+
+        return result;
     }
 
     private async Task<ReportDatasetRevisionSpec?> GetAsync(int datasetId, ReportDatasetRevisionStatus status, CancellationToken ct)

@@ -75,6 +75,69 @@ public sealed record ReportDatasetPublishedDto(
 public sealed record PreviewReportDatasetRequest(int? ProjectId, int? PeriodFrom, int? PeriodTo, int? SourceOrdinal, int? Top);
 
 /// <summary>Файл опису набору.</summary>
+/// <summary>Зауваження покриття одного набору.</summary>
+/// <param name="DatasetId">Набір.</param>
+/// <param name="DatasetCode">Його код.</param>
+/// <param name="Level">Рівень.</param>
+/// <param name="MessageKey">Ключ каталогу рядків (<c>rds.coverage.*</c>).</param>
+/// <param name="Message">Текст англійською — запасний.</param>
+/// <param name="SourceOrdinal">Джерело (гілка).</param>
+/// <param name="ColumnCode">Колонка набору.</param>
+/// <param name="MessageParams">Підстановки для ключа.</param>
+public sealed record ReportDatasetCoverageItemDto(
+    int DatasetId,
+    string DatasetCode,
+    DatasetDiagnosticLevel Level,
+    string MessageKey,
+    string Message,
+    int? SourceOrdinal,
+    string? ColumnCode,
+    IReadOnlyDictionary<string, string>? MessageParams);
+
+/// <summary>
+/// Розрахунок покриття наборів (docs/design/report-datasets/PLAN.md, 6.2) без перевірки прав: його кличуть і запит API,
+/// і публікація версії шаблону.
+/// </summary>
+public sealed class ReportDatasetCoverage(IReportDatasetStore store)
+{
+    /// <summary>Рахує зауваження покриття діючих редакцій.</summary>
+    /// <param name="datasetId">Один набір; <c>null</c> — усі чинні.</param>
+    /// <param name="templateVersionId">Версія-кандидат: лише набори, що читають її шаблон.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<IReadOnlyList<ReportDatasetCoverageItemDto>> EvaluateAsync(int? datasetId, int? templateVersionId, CancellationToken ct)
+    {
+        var specs = await store.PublishedSpecsAsync(datasetId, ct).ConfigureAwait(false);
+        var tables = specs
+            .SelectMany(s => ReportDatasetCoverageRules.Tables(s.Spec))
+            .DistinctBy(k => $"{k.TemplateCode}\u0001{k.SheetCode}\u0001{k.TableCode}".ToUpperInvariant())
+            .ToList();
+        if (tables.Count == 0)
+        {
+            return [];
+        }
+
+        var histories = await store.TableHistoriesAsync(tables, templateVersionId, ct).ConfigureAwait(false);
+        var candidateTemplates = histories
+            .Where(h => h.Versions.Any(v => v.IsCandidate))
+            .Select(h => h.Table.TemplateCode)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var result = new List<ReportDatasetCoverageItemDto>();
+        foreach (var revision in specs)
+        {
+            if (templateVersionId is not null && !(revision.Spec.Sources ?? []).Any(s => candidateTemplates.Contains(s.TemplateCode)))
+            {
+                continue;
+            }
+
+            result.AddRange(ReportDatasetCoverageRules.Evaluate(revision.Spec, histories).Select(d => new ReportDatasetCoverageItemDto(
+                revision.DatasetId, revision.Spec.Code, d.Level, d.MessageKey, d.Message, d.SourceOrdinal, d.ColumnCode, d.MessageParams)));
+        }
+
+        return result;
+    }
+}
+
 /// <summary>Запит автомапінгу нового джерела.</summary>
 /// <param name="Columns">Колонки набору (з чернетки, збереженої чи ні).</param>
 /// <param name="TemplateCode">Код шаблону джерела.</param>
@@ -177,6 +240,7 @@ public sealed class ReportDatasetQueries(
     IReportDatasetStore store,
     IReportDatasetViewGenerator views,
     ReportDatasetChecker checker,
+    ReportDatasetCoverage coverage,
     IAccessDecisionService access,
     ICurrentUser currentUser)
 {
@@ -229,6 +293,19 @@ public sealed class ReportDatasetQueries(
     {
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         return await views.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Покриття діючих редакцій при зміні шаблону: що набір втратить чи пропустить в останній версії шаблону. Лише
+    /// структура, даних не читає.
+    /// </summary>
+    /// <param name="datasetId">Один набір; <c>null</c> — усі чинні.</param>
+    /// <param name="templateVersionId">«Що буде, якщо опублікувати цю версію шаблону»: лише набори, що її читають.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<IReadOnlyList<ReportDatasetCoverageItemDto>> CoverageAsync(int? datasetId, int? templateVersionId, CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        return await coverage.EvaluateAsync(datasetId, templateVersionId, ct).ConfigureAwait(false);
     }
 
     /// <summary>

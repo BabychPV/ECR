@@ -103,6 +103,16 @@ public sealed class ReportDatasetsController(
     }
 
     /// <summary>Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.</summary>
+    /// <summary>Покриття діючих редакцій при зміні шаблону; з <paramref name="templateVersionId"/> — наперед для версії.</summary>
+    /// <param name="datasetId">Один набір; без нього — усі чинні.</param>
+    /// <param name="templateVersionId">Версія шаблону-кандидат.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("coverage")]
+    [ProducesResponseType<IReadOnlyList<ReportDatasetCoverageItemDto>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<ReportDatasetCoverageItemDto>>> Coverage(
+        [FromQuery] int? datasetId, [FromQuery] int? templateVersionId, CancellationToken ct)
+        => Ok(await queries.CoverageAsync(datasetId, templateVersionId, ct).ConfigureAwait(false));
+
     /// <summary>Автомапінг нового джерела: пропозиція колонки джерела на кожну колонку набору.</summary>
     /// <param name="request">Колонки набору й таблиця джерела.</param>
     /// <param name="ct">Скасування.</param>

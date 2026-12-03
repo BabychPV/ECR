@@ -26730,7 +26730,7 @@
         "type": "object"
       },
       "ReportDatasetAutoMapRequest": {
-        "description": "Файл опису набору.",
+        "description": "Запит автомапінгу нового джерела.",
         "properties": {
           "columns": {
             "description": "Колонки набору (з чернетки, збереженої чи ні).",
@@ -26798,6 +26798,68 @@
           "Bool",
           "Key"
         ]
+      },
+      "ReportDatasetCoverageItemDto": {
+        "description": "Файл опису набору.",
+        "properties": {
+          "columnCode": {
+            "description": "Колонка набору.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "datasetCode": {
+            "description": "Його код.",
+            "type": "string"
+          },
+          "datasetId": {
+            "description": "Набір.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "level": {
+            "$ref": "#/components/schemas/DatasetDiagnosticLevel",
+            "description": "Рівень."
+          },
+          "message": {
+            "description": "Текст англійською — запасний.",
+            "type": "string"
+          },
+          "messageKey": {
+            "description": "Ключ каталогу рядків (`rds.coverage.*`).",
+            "type": "string"
+          },
+          "messageParams": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Підстановки для ключа.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "sourceOrdinal": {
+            "description": "Джерело (гілка).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "datasetId",
+          "datasetCode",
+          "level",
+          "messageKey",
+          "message",
+          "sourceOrdinal",
+          "columnCode",
+          "messageParams"
+        ],
+        "type": "object"
       },
       "ReportDatasetEditorDto": {
         "description": "Опис набору для редактора: чернетка, а якщо її немає — діюча редакція як основа нової чернетки.",
@@ -74943,6 +75005,65 @@
         ]
       }
     },
+    "/api/v1/report-datasets/coverage": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Один набір; без нього — усі чинні.",
+            "in": "query",
+            "name": "datasetId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія шаблону-кандидат.",
+            "in": "query",
+            "name": "templateVersionId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
     "/api/v1/report-datasets/source-columns": {
       "get": {
         "parameters": [
@@ -75047,7 +75168,7 @@
             "description": "OK"
           }
         },
-        "summary": "Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.",
+        "summary": "Автомапінг нового джерела: пропозиція колонки джерела на кожну колонку набору.",
         "tags": [
           "ReportDatasets"
         ]
