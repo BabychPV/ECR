@@ -41,6 +41,7 @@ import { yearStateOfPeriods } from '@/features/documents/documentSheets';
 import { permitRowWarningsOf, publishRowFindings } from '@/features/grid/rowAttentionStore';
 import type { HeldEdit } from '@/features/grid/pendingStore';
 import { isEditable } from '@/features/workflow/sheetEditability';
+import { runInBackground } from '@/api/backgroundQueue';
 import { fetchSubmissionTarget, submissionTargetKey } from '@/features/workflow/api';
 import {
   hasCalculationIssues,
@@ -1009,7 +1010,12 @@ export function DocumentPage(): JSX.Element {
   const yearSheetTargets = useQueries({
     queries: (yearTargetsOn ? sheets : []).map((group) => ({
       queryKey: submissionTargetKey(documentId, group.sheetDefId, periodKey, group.sheetCopyId),
-      queryFn: () => fetchSubmissionTarget(documentId, group.sheetDefId, periodKey, group.sheetCopyId),
+      // ✎ login-docopen-speed: неактивні вкладки — через фонову чергу (≤ 2 запити), щоб 19 запитів не займали всі
+      // з'єднання браузера й не затримували довідники сітки; активний аркуш — одразу.
+      queryFn: () =>
+        group.key === active?.key
+          ? fetchSubmissionTarget(documentId, group.sheetDefId, periodKey, group.sheetCopyId)
+          : runInBackground(() => fetchSubmissionTarget(documentId, group.sheetDefId, periodKey, group.sheetCopyId)),
       retry: false,
       // ✎ speed-first-open: активний аркуш — одразу (той самий ключ, що в рядку дій), решта вкладок — після першого зрізу.
       enabled: afterFirstSlice || group.key === active?.key,
