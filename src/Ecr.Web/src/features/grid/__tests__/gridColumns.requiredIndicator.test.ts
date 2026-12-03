@@ -212,5 +212,21 @@ describe('DOCUX L2: заголовок і комірка «потрібне зн
     const warn = gridColumns(slice(), false, NoLocalFlags, {}, { blocked: new Map(), warning: new Map([['R1:C1', 'w']]) });
     expect(String(cellProps(warn, 'C1', 'R1')['class'])).toContain('ecr-cell-needs-input--warn');
   });
+
+  it('P-1203: info - те саме слово «Required», але нейтральний клас; не вимога (без aria-required/aria-invalid), пояснення в title', () => {
+    const info = gridColumns(slice(), false, NoLocalFlags, {}, { blocked: new Map(), warning: new Map(), info: new Map([['R1:C1', 'neutral hint']]) });
+    const props = cellProps(info, 'C1', 'R1');
+
+    expect(String(props['class'])).toContain('ecr-cell-needs-input ecr-cell-needs-input--info');
+    expect(String(props['class'])).not.toContain('--warn');
+    expect(props['data-needs-input']).toBe('info');
+    expect(props['aria-required']).toBeUndefined();
+    expect(props['aria-invalid']).toBeUndefined();
+    expect(String(props['title'])).toContain('neutral hint');
+
+    // Пріоритет: вимога (warn) сильніша за нейтральну підказку тієї самої комірки.
+    const both = gridColumns(slice(), false, NoLocalFlags, {}, { blocked: new Map(), warning: new Map([['R1:C1', 'w']]), info: new Map([['R1:C1', 'i']]) });
+    expect(String(cellProps(both, 'C1', 'R1')['class'])).toContain('--warn');
+  });
 });
 

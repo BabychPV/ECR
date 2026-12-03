@@ -86,6 +86,48 @@ test('missing-input month alias: year document names the month column (with mont
   await page.screenshot({ path: test.info().outputPath('missing-input-month-alias-cell.png'), fullPage: false });
 });
 
+/**
+ * P-1203 (missing-inputs-optional, AC-5): документ «рік» (шаблон з місячними колонками - як 3.00 Stationary Equipment), місяць без
+ * даних. Сервер (стенд не має псевдонімів - відповіді підміняються у браузері у формі, яку дає виправлений сервер) віддає:
+ * жодної проблеми MissingInputs і лише НЕЙТРАЛЬНУ підказку `info` на порожньому типі (колонка NAME). Очікується: комірки місяця без
+ * «Required» (жодних `ecr-cell-needs-input` у колонці місяця), комірка типу - з нейтральним класом `--info`, лічильника
+ * «N required cell(s) empty» немає, панелі «Проблеми розрахунку» немає. Модульні докази сервера - `MissingInputsRowIssueTests`,
+ * `NoActivityRequiredInputsTests`; клієнтські - `needsInput.test.ts`, `gridColumns.requiredIndicator.test.ts`.
+ * ⛔ Без стенда файл ПАДАЄ (вхід/запити до API), а не пропускається (honesty-guard). Локально не запускався - прогін на CI integ.
+ */
+test('P-1203 no-activity month: no calc issue, no «Required» on month cells, neutral hint on the empty type cell, not counted', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page, Operator.user, Operator.password);
+  const arranged = await arrangeYearDocument(page.request);
+
+  await page.route(/\/api\/v1\/documents\/\d+\/calculation-issues/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    body['items'] = ((body['items'] as { kind?: string }[] | undefined) ?? []).filter((item) => item.kind !== 'MissingInputs');
+    await route.fulfill({ response, json: body });
+  });
+  await page.route(/\/api\/v1\/documents\/\d+\/tables\/\d+\/required-inputs/, async (route) => {
+    await route.fulfill({
+      json: {
+        tableInstanceId: 0,
+        total: 1,
+        truncated: false,
+        exclusionColumns: [],
+        cells: [{ rowKey: 'R3', columnCode: 'NAME', level: 'info', methodologies: ['ECW_C05_04'], message: 'info', derived: true }],
+      },
+    });
+  });
+
+  await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.anchor)}`);
+  await expect(page).toHaveURL(new RegExp(`periodKey=${String(arranged.anchor)}`), { timeout: 90_000 });
+
+  // Нейтральна підказка на типі; жодної вимоги (block/warn) у сітці й лічильника в тулбарі.
+  await expect(page.locator('.ecr-cell-needs-input--info').first(), 'нейтральної підказки на типі немає').toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.ecr-cell-needs-input--warn, .ecr-cell-needs-input--block'), 'місячні комірки не мають вимог').toHaveCount(0);
+  await expect(page.locator('[data-needs-input-count]'), 'нейтральна підказка не лічиться').toHaveCount(0);
+  await expect(page.getByTestId('document-calc-issues'), 'проблем розрахунку немає').toHaveCount(0);
+});
 interface YearDocument {
   readonly documentId: number;
   readonly anchor: number;

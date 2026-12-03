@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RequiredInputCell } from '@/api/client';
 import { markedMonthColumns } from '../monthColumnStatus';
-import { needsInputByColumn, needsInputCells, needsInputHint, needsInputMaps, type NeedsInputSources } from '../needsInput';
+import { needsInputByColumn, needsInputCells, needsInputHint, needsInputInfoCells, needsInputInfoMap, needsInputMaps, type NeedsInputSources } from '../needsInput';
 
 /**
  * ✎ DOCUX L2 (§4.1 плану): модель «тут потрібне значення» — шаблон `isRequired` одразу при відкритті, входи методологій
@@ -199,6 +199,32 @@ describe('needsInputCells: рядок без місячних даних (P-1203
     );
 
     expect(cells).toEqual([]);
+  });
+
+  it('info-комірка: окремий перелік, НЕ в needsInputCells, лічильнику колонки й мапах вимог; заповнена - зникає; вимога тієї ж комірки сильніша', () => {
+    const base = {
+      columns: [
+        { code: 'FUEL', isRequired: false },
+        { code: 'QTY_M12', isRequired: false },
+      ],
+      rows: [{ rowKey: 'EQ1', rowKind: 'Item' }],
+      shown: [{ __rowKey: 'EQ1' }],
+      server: [{ rowKey: 'EQ1', columnCode: 'FUEL', level: 'info', methodologies: ['M8'] }],
+      issues: [],
+    };
+
+    const src = sources(base);
+    expect(needsInputInfoCells(src)).toEqual([{ rowKey: 'EQ1', columnCode: 'FUEL', methodologies: ['M8'] }]);
+    expect(needsInputCells(src)).toEqual([]);
+    expect(needsInputByColumn(needsInputCells(src)).size).toBe(0);
+    expect(needsInputMaps(needsInputCells(src)).warning.size + needsInputMaps(needsInputCells(src)).blocked.size).toBe(0);
+    expect([...needsInputInfoMap(needsInputInfoCells(src)).keys()]).toEqual(['EQ1:FUEL']);
+
+    expect(needsInputInfoCells(sources({ ...base, shown: [{ __rowKey: 'EQ1', FUEL: 'Gas' }] }))).toEqual([]);
+    expect(needsInputInfoCells(sources({ ...base, editable: () => false }))).toEqual([]);
+    const stronger = sources({ ...base, warnings: [inputCell('EQ1', 'FUEL')] });
+    expect(needsInputInfoCells(stronger)).toEqual([]);
+    expect(keys(needsInputCells(stronger))).toEqual(['EQ1:FUEL:warn:methodology']);
   });
 });
 describe('needsInputCells: місяці, заблоковані подаванням, — без позначок; чернетка — з ними', () => {
