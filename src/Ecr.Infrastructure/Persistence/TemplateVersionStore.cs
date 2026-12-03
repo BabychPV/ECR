@@ -129,8 +129,13 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
                    d => d.ProjectId,
                    p => p.Id,
                    // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа; без пари — версія проєкту, як доти.
-                   (d, p) => db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId)
-             .AnyAsync(id => id == templateVersionId, ct);
+                   (d, p) => new { d.ProjectId, d.TemplateId, Current = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId })
+             // ✎ B2 L1 (знахідки 12–13): «на версії» — і чинна версія пари, і версія зі ШКАЛИ проєкту: після переносу «з місяця»
+             // старі періоди документа живуть на попередній версії, тож вона не «порожня» (структурні правки заборонені).
+             .AnyAsync(x => x.Current == templateVersionId
+                            || db.ProjectTemplateVersions.Any(t => t.ProjectId == x.ProjectId
+                                && (x.TemplateId == null || t.TemplateId == x.TemplateId)
+                                && t.TemplateVersionId == templateVersionId), ct);
 
     /// <inheritdoc />
     public Task<bool> HasApprovalRouteStepsAsync(int templateVersionId, CancellationToken ct)
@@ -152,8 +157,12 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
                    d => d.ProjectId,
                    p => p.Id,
                    // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа; без пари — версія проєкту, як доти.
-                   (d, p) => db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId)
-             .CountAsync(id => id == templateVersionId, ct);
+                   (d, p) => new { d.ProjectId, d.TemplateId, Current = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId })
+             // ✎ B2 L1 (знахідки 12–13): як у HasDocumentsAsync — документ лічиться раз: і на чинній версії, і на версії зі шкали.
+             .CountAsync(x => x.Current == templateVersionId
+                              || db.ProjectTemplateVersions.Any(t => t.ProjectId == x.ProjectId
+                                  && (x.TemplateId == null || t.TemplateId == x.TemplateId)
+                                  && t.TemplateVersionId == templateVersionId), ct);
 
     /// <inheritdoc />
     public async Task<int> CreateDraftAsync(
@@ -1127,22 +1136,36 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         var versionIds = versions.Select(v => v.Id).ToList();
 
         // ⛔ Лише проєкти, де читач бачить документи; без цього число розкрило б чужі проєкти.
-        var documentsByVersion = new Dictionary<int, int>();
+        var documentsByTemplate = new Dictionary<int, int>();
         if (visibleProjectIds.Count > 0 && versionIds.Count > 0)
         {
             var visible = visibleProjectIds as int[] ?? [.. visibleProjectIds];
-            documentsByVersion = await db.Documents
+            // ✎ B2 L1 (знахідки 12–13): документ живе на кількох версіях шаблону — чинна версія пари плюс версії зі шкали
+            // проєкту (старі періоди після переносу «з місяця»); у підсумку шаблону він один раз (`Distinct` за документом).
+            var onCurrent = db.Documents
                 .AsNoTracking()
                 .Join(
                     db.Projects.AsNoTracking(),
                     d => d.ProjectId,
                     p => p.Id,
                     // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа; без пари — версія проєкту, як доти.
-                    (d, p) => new { p.Id, TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId })
+                    (d, p) => new { DocumentId = d.Id, p.Id, TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId });
+            var onTimeline = db.Documents
+                .AsNoTracking()
+                .Join(
+                    db.ProjectTemplateVersions.AsNoTracking(),
+                    d => d.ProjectId,
+                    t => t.ProjectId,
+                    (d, t) => new { DocumentId = d.Id, Id = d.ProjectId, t.TemplateVersionId, d.TemplateId, TimelineTemplateId = t.TemplateId })
+                .Where(x => x.TemplateId == null || x.TimelineTemplateId == x.TemplateId)
+                .Select(x => new { x.DocumentId, x.Id, x.TemplateVersionId });
+            documentsByTemplate = await onCurrent
+                .Concat(onTimeline)
                 .Where(x => visible.Contains(x.Id) && versionIds.Contains(x.TemplateVersionId))
-                .GroupBy(x => x.TemplateVersionId)
-                .Select(g => new { VersionId = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(x => x.VersionId, x => x.Count, ct)
+                .Join(db.TemplateVersions.AsNoTracking(), x => x.TemplateVersionId, v => v.Id, (x, v) => new { v.TemplateId, x.DocumentId })
+                .GroupBy(x => x.TemplateId)
+                .Select(g => new { TemplateId = g.Key, Count = g.Select(x => x.DocumentId).Distinct().Count() })
+                .ToDictionaryAsync(x => x.TemplateId, x => x.Count, ct)
                 .ConfigureAwait(false);
         }
 
@@ -1180,7 +1203,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
                 own.Count,
                 t.NameL10n,
                 !t.IsActive,
-                own.Sum(v => documentsByVersion.GetValueOrDefault(v.Id)),
+                documentsByTemplate.GetValueOrDefault(t.Id),
                 updated,
                 draft is null ? null : authors.GetValueOrDefault(draft.CreatedByUserId),
                 draft?.CreatedAt,
@@ -1258,8 +1281,12 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
                   d => d.ProjectId,
                   p => p.Id,
                   // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа; без пари — версія проєкту, як доти.
-                  (d, p) => db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId)
-            .CountAsync(versionId => versionIds.Contains(versionId), ct)
+                  (d, p) => new { d.ProjectId, d.TemplateId, Current = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId })
+            // ✎ B2 L1 (знахідки 12–13): документ лічиться раз — і за чинною версією, і за версією зі шкали проєкту.
+            .CountAsync(x => versionIds.Contains(x.Current)
+                             || db.ProjectTemplateVersions.Any(t => t.ProjectId == x.ProjectId
+                                 && (x.TemplateId == null || t.TemplateId == x.TemplateId)
+                                 && versionIds.Contains(t.TemplateVersionId)), ct)
             .ConfigureAwait(false);
 
         return new TemplateCard(
@@ -1336,7 +1363,9 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         => db.Projects
             .AsNoTracking()
             .Where(p => versionIds.Contains(p.TemplateVersionId)
-                        || db.ProjectTemplates.Any(pt => pt.ProjectId == p.Id && versionIds.Contains(pt.CurrentTemplateVersionId)));
+                        || db.ProjectTemplates.Any(pt => pt.ProjectId == p.Id && versionIds.Contains(pt.CurrentTemplateVersionId))
+                        // ✎ B2 L1 (знахідки 12–13): і проєкти, де версія є у ШКАЛІ (старі періоди після переносу «з місяця»).
+                        || db.ProjectTemplateVersions.Any(t => t.ProjectId == p.Id && versionIds.Contains(t.TemplateVersionId)));
 
     /// <summary>Скільки дублікатів найбільше повертає <see cref="FindDuplicateDocumentsAsync"/> (B151).</summary>
     internal const int MaxDuplicateDocuments = 500;

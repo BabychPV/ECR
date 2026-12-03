@@ -42,9 +42,15 @@ public sealed class EffectiveAccessStore(EcrDbContext db) : IEffectiveAccessStor
 
         // ✎ B74 P3 (D-576): ресурс належить проєкту, якщо він у версії будь-якого шаблону проєкту (основного або
         // приєднаного, doc.ProjectTemplate) — аркуші другого шаблону теж мають ланцюг доступу.
+        // ✎ B2 L1 (знахідки 12–13): плюс версії зі ШКАЛИ проєкту (`doc.ProjectTemplateVersion`) — після переносу версії
+        // «з місяця» старі періоди живуть на попередній версії, і її аркуші/таблиці/колонки теж мають ланцюг доступу (інакше
+        // діагностика казала б «ресурсу немає»). Один запит: `UNION ALL` двох джерел.
         var versionIds = await db.ProjectTemplates.AsNoTracking()
             .Where(pt => pt.ProjectId == projectId)
             .Select(pt => pt.CurrentTemplateVersionId)
+            .Concat(db.ProjectTemplateVersions.AsNoTracking()
+                .Where(t => t.ProjectId == projectId)
+                .Select(t => t.TemplateVersionId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
         versionIds.Add(versionId);
