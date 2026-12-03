@@ -153,11 +153,15 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
         });
 
         // RS: у складі має бути САМЕ цей рядок — оригінал (без копій) або копія за її Id.
+        // ✎ B2 (L5, дефект 1): склад після переносу «з місяця X» — на аркушах ЧИННОЇ версії для всіх періодів, а стани
+        // періодів < X — на аркушах СТАРОЇ: рядок складу зіставляється зі станом за аркушем версії ПЕРІОДУ СТАНУ
+        // (`PeriodSheetRule.StateOf`), а не за `s.SheetDefId`. Тим самим запитом (правило — підзапит у SQL), без звернень на рядок.
         if (requireIncludedSheet)
         {
             query = query.Where(x => db.DocumentSheets.Any(
-                s => s.DocumentId == x.DocumentId && s.SheetDefId == x.SheetDefId && s.IsIncluded
-                     && ((x.SheetCopyId == null && s.CopyOfId == null) || s.Id == x.SheetCopyId)));
+                    s => s.DocumentId == x.DocumentId && PeriodSheetRule.StateOf(s, x.PeriodKey) == x.SheetDefId && s.IsIncluded
+                         && ((x.SheetCopyId == null && s.CopyOfId == null) || s.Id == x.SheetCopyId)))
+                .Expand(db);
         }
 
         if (after is not null)
@@ -335,11 +339,13 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             Reason = x.a.Status == DocumentStatus.Rejected ? x.a.RejectedReason : x.a.ReopenReason,
         });
 
+        // ✎ B2 (L5, дефект 1): як у «На затвердження» — аркуш складу за версією періоду стану (`PeriodSheetRule.StateOf`).
         if (requireIncludedSheet)
         {
             query = query.Where(x => db.DocumentSheets.Any(
-                s => s.DocumentId == x.DocumentId && s.SheetDefId == x.SheetDefId && s.IsIncluded
-                     && ((x.SheetCopyId == null && s.CopyOfId == null) || s.Id == x.SheetCopyId)));
+                    s => s.DocumentId == x.DocumentId && PeriodSheetRule.StateOf(s, x.PeriodKey) == x.SheetDefId && s.IsIncluded
+                         && ((x.SheetCopyId == null && s.CopyOfId == null) || s.Id == x.SheetCopyId)))
+                .Expand(db);
         }
 
         if (after is not null)
