@@ -35,8 +35,19 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SubmissionTargetQueryCountTests(SqlServerFixture sql)
+public sealed class SubmissionTargetQueryCountTests : IAsyncLifetime
 {
+    // ⛔ b30 AC-4: ВЛАСНА база. Кількість звернень цього запиту залежить від ГЛОБАЛЬНОГО стану бази: `DocumentSourceIssues.ListAsync`
+    // питає, чи є в базі хоч одна зв'язка `ApprovedOnly`/`Any` (`BindingKindsAsync`), і лише тоді читає стани аркушів і зв'язки
+    // споживача (+ запити 19 й 20 в журналі). У спільній базі колекції такі зв'язки лишають інші класи (напр.
+    // `SourceImpactApiTests`): у складі групи тест давав 20-21 проти 17-19 окремо. Це не дрейф продукту й не привід піднімати
+    // стелю, а залежність виміру від чужих рядків; у власній порожній базі число детерміноване.
+    private readonly SqlServerFixture sql = SqlServerFixture.WithOwnDatabase("_subtgt");
+
+    public Task InitializeAsync() => sql.InitializeAsync();
+
+    public Task DisposeAsync() => sql.DisposeAsync();
+
     /// <summary>Стеля звернень на один теплий запит. ⛔ Лише знижується.</summary>
     /// <remarks>
     /// 17 — точка відліку (D-6, 21.11): штамп профілю, видимість документа й аркуша, календар подання (проєкт, періоди,

@@ -1,5 +1,4 @@
 // src/Ecr.Infrastructure/DocumentDependencies/FormulaMentionCache.cs
-using System.Collections.Concurrent;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -27,7 +26,13 @@ public sealed class FormulaMentionCache
     /// <summary>Скільки записів тримати (база × назва × версія); понад — кеш скидається цілком.</summary>
     public const int MaxEntries = 2048;
 
-    private readonly ConcurrentDictionary<(string Scope, string Needle, int VersionId), IReadOnlyList<FormulaMention>> _entries = new();
+    private readonly Ecr.Application.Common.BoundedCache<(string Scope, string Needle, int VersionId), IReadOnlyList<FormulaMention>> _entries = new(MaxEntries);
+
+    /// <summary>Скільки записів лежить у кеші (для тестів межі).</summary>
+    internal int Count => _entries.Count;
+
+    /// <summary>Кладе запис (для тестів межі); звичайний шлях — <see cref="GetAsync"/>.</summary>
+    internal void Put(string scope, string needle, int versionId) => _entries.Set((scope, needle, versionId), []);
     private long _loads;
 
     /// <summary>Скільки разів тексти довелося читати з бази.</summary>
@@ -86,11 +91,6 @@ public sealed class FormulaMentionCache
                     select new { s.TemplateVersionId, f.Id, f.TableDefId, f.ColumnDefId, f.Expression, f.Dialect })
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(r => r.TemplateVersionId);
-        if (_entries.Count > MaxEntries)
-        {
-            _entries.Clear();
-        }
-
         foreach (var versionId in missing)
         {
             IReadOnlyList<FormulaMention> found =
@@ -98,7 +98,7 @@ public sealed class FormulaMentionCache
             result[versionId] = found;
             if (committed && frozen.Contains(versionId))
             {
-                _entries[(scope, upper, versionId)] = found;
+                _entries.Set((scope, upper, versionId), found);
             }
         }
 
