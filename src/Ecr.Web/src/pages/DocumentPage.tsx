@@ -352,8 +352,20 @@ export function DocumentPage(): JSX.Element {
     if (unresolved && resolved !== null) setUrlPeriod(resolved);
   }, [unresolved, resolved, setUrlPeriod]);
 
+  // Ні картка, ні календар не дали періоду (немає проєкту в картці, помилка, порожній календар, повільна відповідь) —
+  // сторінка монтується як було, а не чекає вічно.
+  const [gateGaveUp, setGateGaveUp] = useState(false);
+  useEffect(() => {
+    if (!unresolved) return undefined;
+    const timer = window.setTimeout(() => setGateGaveUp(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, [unresolved]);
   const settled =
-    base.isError || gateCalendar.isError || (gateCalendar.data !== undefined && resolved === null);
+    gateGaveUp ||
+    base.isError ||
+    gateCalendar.isError ||
+    (base.data !== undefined && gateProjectId === null) ||
+    (gateCalendar.data !== undefined && resolved === null);
   if (unresolved && !settled) return <Skeleton h="60vh" radius="sm" data-document-period-pending="" />;
 
   return <DocumentPageBody />;
