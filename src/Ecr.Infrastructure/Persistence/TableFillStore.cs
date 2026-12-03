@@ -208,7 +208,9 @@ public sealed class TableFillStore(
             return ForeignFill.None;
         }
 
-        var document = await router.GetDocumentAsync(documentId, ct).ConfigureAwait(false);
+        // ✎ B2 (A-2): знімок — версії ПЕРІОДУ: після переносу «з місяця X» екземпляри періоду < X лежать на таблицях старої
+        // версії (інші Id), і знімок чинної версії їх не знаходив — колонки з чужим власником не рахувались.
+        var document = await router.GetDocumentAsync(documentId, periodKey, ct).ConfigureAwait(false);
         if (document is null)
         {
             return ForeignFill.None;

@@ -553,7 +553,9 @@ internal sealed class CalculationRejectionReasons(
             return null;
         }
 
-        var document = await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false);
+        // ✎ B2 (A-2): версія ПЕРІОДУ перегляду — таблиця (`table`) зі знімка версії екземпляра цього періоду, тож і ознака
+        // «обчислювані колонки маршрутизуються» (`RoutesComputedVersion`) мусить бути тієї самої версії, а не чинної.
+        var document = await monthRouter.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false);
         if (document is null)
         {
             return null;
