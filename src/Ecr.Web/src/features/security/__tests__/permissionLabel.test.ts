@@ -121,8 +121,10 @@ describe('Сід покриває ВЕСЬ каталог прав (U-11)', () =
   // ru/kz/en — seed/features/SEC-document-owner-access.sql). Разом 53.
   // ✎ 2026-11-30: 54-те — `Document.AdministerAll` (P-1130-ADMIN-ALL, AC-44; той самий файл сіду).
   // ✎ 2026-12-01: 55-те — `Document.ActAsDeputy` (P-1201-DEPUTY; seed/features/SEC-document-deputy.sql).
-  it('у каталозі 55 прав — рівно стільки колонок і має матриця', () => {
-    expect(codes.size).toBe(55);
+  // ✎ 2026-12-03: 56-те — `Template.Import` (імпорт пакета шаблону, D-587; назви ru/kz/en —
+  // seed/features/TPLPKG-template-package.sql).
+  it('у каталозі 56 прав — рівно стільки колонок і має матриця', () => {
+    expect(codes.size).toBe(56);
   });
 
   it('кожне право має назву в каталозі рядків', () => {

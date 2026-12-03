@@ -34,6 +34,7 @@ public static class PermissionScopes
         "Template.View",
         "Template.Edit",
         "Template.Publish",
+        "Template.Import", // ✎ 02.12 (TPLPKG): імпорт пакета шаблону — шаблон спільний для всіх проєктів
         "Registry.View",
         "Registry.EditData",
         "Registry.EditDefinition",

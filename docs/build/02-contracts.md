@@ -5157,6 +5157,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/template-versions/{id}/month-input-aliases` | `Template.View` | 7 |
 | `PUT` | `/api/v1/template-versions/{id}/month-input-aliases` | `Template.Edit` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/structure` | `Template.View` | 1 |
+| `GET` | `/api/v1/template-versions/{id}/export` | `Template.View` | 7 |
+| `POST` | `/api/v1/templates/import` | `Template.Import` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |
@@ -7257,3 +7259,138 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   - **PSS-31 (клієнт)** — тестовий обчислювач `evaluate.ts` тримає ту саму межу конкатенації 1 000 знаків (`#VALUE`), що й
     `Evaluator.MaxConcatenatedTextLength`; спільний набір `expression-equivalence.json` має випадки межі й знака понад.
   - Ключі каталогу — сід `MS-pss-script-security.sql` (en/ru/kz; **kz — робочий переклад, на звірку**).
+
+## ✎ 2026-12-02 Пакет шаблону `ecr-template-package` v1: експорт (DESIGN-TEMPLATE-PACKAGE-2026-12-02)
+
+- **`GET /api/v1/template-versions/{id}/export`** (право `Template.View`, межа частоти `DocumentExportRateLimitPolicy` — той
+  самий кошик, що й експорт документа) — файл `<код шаблону>-<версія>.ecr-template.json` (`application/json`,
+  `Content-Disposition` через `ExportAttachment.Header`). Версії немає — **404 `ECR-TMPL-0404`**
+  (`err.ECR-TMPL-0404.templateVersion`).
+  ✎ Ревʼю слайсу 1: пакет несе ВСІ записи довідників-залежностей, тож кожен такий довідник (зокрема реєстри дозволів
+  і досяжні через поля-посилання) має пройти ту саму перевірку читання, що `GET /registries/{code}/entries` без документа
+  (`Registry.View` або грант Read; Deny виграє). Хоч одна відмова — **403 `ECR-AUTH-0403`**
+  `err.ECR-AUTH-0403.templateExportRegistries`, без часткового пакета; текст не називає довідника (Deny = відсутній).
+- Пакет (`TemplatePackageDto`, `src/Ecr.Application/Templates/Package/`): верхні ключі `format`, `version`, `exportedAt`,
+  `exportedFrom`, `template`, `templateVersion`, `dependencies` (`units`, `methodologies`, `registries`, `permitTypes`,
+  `permitGroups`), `warnings`. **Жодного Id бази**: внутрішні посилання — кодами (аркуш/таблиця/колонка, ключ рядка,
+  стиль, група заголовків), зовнішні — кодами каталогу (одиниця, довідник, запис = код довідника + код запису,
+  методологія, тип дозволу). `decimal` — рядками. М'яко видалене не вивантажується; посилання без коду — у `warnings`.
+- Не переносяться (рішення): `PeriodAccessRuleDef`, `PermitSheetBinding*`, вміст `CalculationBinding` (лише коди
+  методологій), маршрути погодження, стан і політика джерела документа, аудит, Id. Реєстри типів і груп дозволів —
+  опис без записів (`entriesOmitted = permitData`: записи там — самі дозволи, рішення 12).
+- Порт **`ITemplatePackageReader`** (`ReadAsync(templateVersionId)` → `TemplatePackageSource?`) — повний граф версії
+  `AsNoTracking` + замикання довідників за посиланнями; реалізація `TemplatePackageReader` (Infrastructure).
+- Подія журналу безпеки **`TemplatePackageExported`** (`templateVersionId`, `templateCode`, `version`, `sha256` САМЕ
+  відданих байтів, `bytes`, `registries`, `permitTypes`, `warnings`).
+- Сторож `TemplatePackageFieldMapTests` (Architecture): кожна збережувана властивість сутностей шаблону (модель EF) —
+  або в пакеті, або в переліку «не експортується» з причиною (`TemplatePackageFieldMap`).
+
+## ✎ 2026-12-02 Пакет шаблону: план імпорту (слайс 2a, DESIGN-TEMPLATE-PACKAGE-2026-12-02 §4)
+
+- Нове право **`Template.Import`** (глобальне, безпечне; `SystemAdministrator` — шаблоном `%`, `TemplateAdministrator` —
+  `Template.%`), рядок каталогу — секція `TPLPKG:import` у `00-prelude.sql` (за прецедентом `Registry.Delete`).
+- **`POST /api/v1/templates/import?dryRun=true|false`**, тіло `TemplateImportRequest { package, accept { createRegistries,
+  extendRegistries, createPermitTypes, extendPermitTypes }, planHash }`; невідомі властивості JSON — `400`
+  (`JsonUnmappedMemberHandling.Disallow`). Право перевіряється ДО читання тіла (`RequirePermissionsBeforeBody`), стеля тіла
+  8 МБ (`413`), межа частоти `template-import` (`Security:RateLimit:TemplateImportPermitPerMinute`, типово 30/хв на
+  користувача, `429` `tooManyTemplateImports`). Формат чи межі пакета (`TemplatePackageLimits`) — **422 `ECR-REQ-0422`**
+  `templatePackageFormat` / `templatePackageLimit` (`limit`, `actual`, `max`).
+- Відповідь — `TemplateImportReportDto`: `outcome` (`planned`/`blocked`/`unchanged`), `planHash`, `packageSha256`,
+  `template` (`new` / `newVersionOfExisting`, номер чернетки; зайнятий номер → наступний вільний + `renames`), `registries`,
+  `permitTypes`, `permitGroups` (кожна: `same`/`missing`/`differs`/`incompatible`, `required`, `requiredBy`, `additions`,
+  `requiredAdditions`, `existingDifferences`, `reason`), `blockers`, `warnings`, `ssrsImpact` (нові/зниклі колонки, зміна
+  родини типу D-478, зниклі таблиці, таблиці понад 1000 колонок), `renames` (номер версії, коди зв'язків).
+  Нічого не прийнято наперед: обов'язкова відсутня/неповна залежність без коду в `accept` — блокер
+  `dependencyNotAccepted`. Групи типів дозволів — під згодами типів дозволів.
+- `dryRun=false`: `planHash` не збігається — **409 `ECR-TMPL-0409`** `templateImportPlanStale` з новим звітом; блокери —
+  **422 `ECR-TMPL-0422`** `templateImportBlocked` зі звітом; тотожна чернетка того самого номера — `200 unchanged`.
+  ✎ слайс 2b-1: інакше — ЗАПИС чернетки (новий шаблон або нова версія наявного) однією транзакцією разом із подією
+  журналу безпеки **`TemplatePackageImported`** (хто, код, версія, SHA-256 пакета, створені/доповнені залежності, лічильники);
+  `200` з `outcome = created`, `applied = true`, `templateVersionId`, `publishBlockers` (перевірки виразів публікації по
+  збереженій чернетці — не відкочують її), `renames` (номер версії; коди зв'язків, зайняті в системі, — суфікс `_v<id>`, як
+  у клоні). Шаблон серіалізується `sp_getapplock` на код (власник — транзакція): паралельний тотожний запис — **409**.
+  Пакет посилається на відсутній довідник/запис/одиницю/колонку — **422** `templateImportReferenceMissing` (`kind`, `code`).
+  Кеш метаданих інвалідується ЛИШЕ після коміту. Звіт має `missingPermissions` — глобальні права ручного шляху, яких бракує
+  викликачу на залежності, що потребують згоди (`Registry.EditDefinition`/`Registry.Publish`/`Registry.EditData`,
+  `Permit.EditType`/`Permit.PublishType`; для доповнення — ще `Registry.View`). ✎ слайс 2b-2: ДОВІДНИКИ зі згоди
+  (`createRegistries` / `extendRegistries`) створюються й доповнюються в тій самій транзакції ДО чернетки — тими самими
+  обробниками, що й вручну (`CreateRegistryHandler`, `SaveRegistryHierarchyHandler`, `SaveRegistryDefinitionHandler`,
+  `UpsertRegistryEntryHandler`, `SetEntryValidityHandler`), лише ДОДАВАННЯ: наявні поля/рівні/ключі/записи (код запису без
+  урахування регістру) не змінюються. Права перевіряються ДО запису: створення — `Registry.EditDefinition`, `Registry.Publish`,
+  `Registry.EditData` (якщо є записи); доповнення — ще `Registry.View` і `Registry.EditData` або грант запису на ЦЕЙ
+  довідник (Deny виграє); нестача — **403 `ECR-AUTH-0403`** `err.ECR-AUTH-0403.permission` з `permission` (без назви
+  довідника), нічого не записано. Порядок, неактивність і одиниця окремого значення запису ручним обробником не задаються,
+  тож план показує це наперед: неактивні записи пропускаються (`inactiveEntriesSkipped`; потрібний шаблону — `incompatible`
+  `inactiveEntryRequired`), порядок нових записів не зберігається (`entryOrderNotPreserved`), одиниця значення, відмінна від
+  одиниці поля, — `incompatible` `entryValueUnitUnsupported`. ~~Типи й групи дозволів імпортом ще не пишуться: згода на таку залежність — **422**
+  `templateImportDependencyWriteUnavailable` (`codes`), нічого не записано.~~ (прибрано 02.12, див. «типи й групи дозволів»
+  нижче). `publishBlockersPartial = true`: `publishBlockers` — лише перевірки виразів формул; остаточний вердикт дає публікація.
+- Порт **`ITemplatePackageDraftWriter`** (`WriteAsync(package, versionNumber, userId, utcNow)` → `TemplateImportWriteResult`) —
+  запис чернетки в транзакції викликача, у порядку клону; реалізація `TemplatePackageDraftWriter` (Infrastructure).
+- Порт **`ITemplateImportStateReader`** (`ReadAsync(package)` → `TemplateImportState`): наявний шаблон і версії (вміст
+  опублікованих/застарілих і чернетки того самого номера — у формі пакета), наявні довідники/типи/групи з кодами пакета
+  (тим самим мапером, що й експорт), одиниці, методології, зайняті коди зв'язків; реалізація `TemplatePackageReader`.
+
+- ✎ 2026-12-02 (TPLPKG, правила довідників): кожен довідник пакета несе необов'язкове `rules` (`RegistryRuleDef` за кодами:
+  `code`, `ruleKind`, `expression`, `severity`, `messageL10n`, `parametersJson`, `isActive`; пакет без поля читається як
+  раніше). Довідник, який імпорт СТВОРЮЄ, отримує всі правила через `SaveRegistryDefinitionHandler` (та сама перевірка правил;
+  невалідне правило — `422` обробника, нічого не записано). Правила НАЯВНОГО довідника імпорт не додає й не змінює ніколи:
+  відсутнє чи інше правило — `existingDifferences` (`rule:<код>`). Сторож `TemplatePackageFieldMapTests` покриває `RegistryRuleDef`.
+- ✎ 2026-12-02 (TPLPKG, типи й групи дозволів імпортом): згода `createPermitTypes` / `extendPermitTypes` (групи — під тими
+  самими переліками) ЗАПИСУЄ тип чи групу в транзакції імпорту — після довідників, до чернетки — ПУБЛІЧНИМИ обробниками ручного
+  шляху (`CreatePermitTypeHandler` → `ReplacePermitTypeHandler` → `PublishPermitTypeHandler`; `OpenPermitTypeVersionHandler`;
+  `CreatePermitGroupHandler`, `UpdatePermitGroupHandler` для неактивної групи, `ReplacePermitGroupTypesHandler`), тож ті самі
+  перевірки складу й прав. Реєстри типу (шапка `PRM_<ТИП>`, таблиці `PRM_<ТИП>_<ТАБЛ>`, списки «лише для типу»
+  `PRM_<ТИП>_<ТАБЛ>_<СТОВП>`) і групи (`PRMG_<ГРУПА>`) визначаються за власними посиланнями типів і груп пакета, у звіті мають
+  **`ownedBy`** (`permitType <код>` / `permitGroup <код>`), згоди на довідники й права `Registry.*` не потребують, записом
+  довідників не пишуться (їх створює публікація типу чи створення групи); їхній статус — довідковий, рішення й блокери — на
+  власникові. Склад типу відновлюється з реєстрів пакета як `PermitTypeReader`: стовпці — поля таблиці без композиції,
+  надбудова — `fields`, перевірки — активні правила-вирази реєстрів, `Choices` — активні записи прихованого списку (підпис `en`,
+  інакше код). Відсутній опублікований тип — заведення → чернетка → публікація; тип у стані `Draft` — лише заведення. Наявний
+  тип — лише ДОДАВАННЯ новою версією (відсутні таблиці, стовпці, перевірки, значення списків у кінець); наявне не змінюється й не
+  вимикається, інша форма наявного чи неактивне наявне — `existingDifferences` (`column:T.C`, `rule:…`, `choice:T.C=… (неактивне)`).
+  Наявна група — лише нові типи в кінці складу. Доповнення: `table:T`, `column:T.C`, `rule:CODE` / `rule:T.CODE`,
+  `choice:T.C=підпис`, `member:ТИП`; обов'язкова лише таблиця, реєстр якої — ціль колонки-списку чи поля шапки шаблону; бракуючі
+  типи складу наявної групи — необов'язкові. Чого ручний шлях безпечно не виразить — `incompatible` з кодом причини в `reason`:
+  `permitRegistryCodeMismatch` (код реєстру не той, що дасть публікація/створення групи), `permitRegistryExists` (реєстр типу чи
+  групи вже є без власника), `permitRegistryMissing` (реєстру типу немає в пакеті), `permitTypeRegistryMissing` (наявний тип без
+  своїх реєстрів), `permitDefinitionInvalid` (перевірки заміни чернетки й публікації — з `messageKey`), `permitRuleKindUnsupported`,
+  `permitUnitMissing`, `permitDraftWithTables`, `permitTypeNotPublished` (доповнення ніколи не опублікованого наявного типу),
+  `permitTypeDraftOpen` (відкрита чернетка нової версії), `permitCategoryDiffers`, `permitChoiceCodeNotReproducible` (шаблон
+  потребує записів списку, кодів яких публікація не відтворить), `permitGroupMemberUnknown`, `permitGroupMemberNotPublished`;
+  звичайний довідник, що полем посилається на ще не створений реєстр типу чи групи, — `registryRefersToPermitRegistry`. Блокер
+  `permitGroupMemberNotAccepted` — групу погоджено, а відсутній тип її складу — ні. Права ДО запису: будь-який тип чи група —
+  `Permit.EditType`, публікація (створення опублікованого чи доповнення типу) — `Permit.PublishType`; заборона на реєстр
+  наявного типу чи групи — нестача `Permit.EditType`; **403 `ECR-AUTH-0403`** `err.ECR-AUTH-0403.permission` з `permission`, нічого
+  не записано; `missingPermissions` сухого прогону називає їх. `TemplateImportState` має `openDraftPermitTypes`, а реєстри
+  наявних типів і груп читаються цілком. Кеші `IPermitRegistryIndex` і `PermitGroupSnapshotCache` інвалідуються ще раз ПІСЛЯ
+  коміту (обробники скидають їх у своєму блоці — до справжнього коміту). Подія `TemplatePackageImported` несе ще
+  `createdPermitTypes`, `extendedPermitTypes`, `createdPermitGroups`, `extendedPermitGroups`. Ключ
+  `err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable` прибрано (`#UiRemoved`).
+
+## ✎ 2026-12-03 Пакет шаблону: план не розкриває недоступні довідники; нові зауваження плану
+
+- Якщо пакет має залежності-довідники, типи чи групи дозволів, план (сухий прогін І запис) вимагає **`Registry.View`**
+  (`403` `err.ECR-AUTH-0403.permission`, `permission = Registry.View`), інакше звіт `same/differs` розкривав би наявні довідники.
+- Наявний довідник, тип чи група, на які в викликача **Deny** (та сама перевірка `RegistryAccess` рівня Read, що й в експорті),
+  у звіті мають єдиний статус **`inaccessible`** (без `additions`, `requiredAdditions`, `existingDifferences`), причина —
+  `dependencyInaccessible`, а в `blockers` — вид `dependencyInaccessible` (місце — код залежності). Вміст такої залежності не
+  потрапляє ні у звіт, ні в `planHash`. Запис — `422 templateImportBlocked`.
+- Нові зауваження плану (`warnings`): `registryRulesValidatedOnApply` (довідник, що створюється, має правила — їхні вирази
+  перевіряє запис, не план; повторити перевірку без запису неможливо) і `permitInactiveItemsSkipped` (неактивні перевірки й
+  значення списків «лише для типу» типу дозволу не переносяться; у `detail` — лічильники). Форма DTO не змінилась.
+
+## ✎ 2026-12-03 Пакет шаблону: звіт імпорту локалізується ключами
+
+- Кожне зауваження звіту (`blockers`, `warnings`, `publishBlockers`) — `TemplateImportIssueDto` — несе, крім машинних `kind` і
+  `location`, **`messageKey`** (`templatePackage.msg.<ім'я>`) і **`params`** (словник рядків: коди, лічильники, назви аркушів,
+  таблиць, колонок — лише дані, без прози). Текст для людини складає клієнт із каталогу (en/ru/kz, секція `TPLPKG`).
+- Кожна залежність має **`reasons[]`** — `{ code, messageKey (templatePackage.reasonMsg.<код>), params, detail }`. Службові
+  токени в `params`: `kind` (`registry`/`permitType`/`permitGroup`), `where` (`header`, `table:T`, `list:T.F`, `group`),
+  `items` (перелік через кому; неактивні — суфікс ` (inactive)`).
+- **`detail` і `reason` лишаються лише запасним НЕЛОКАЛІЗОВАНИМ українським текстом для журналів і споживачів API** — інтерфейс
+  їх не показує. Винятки — тексти, що приходять з інших підсистем (розбірник виразів, валідатор ручного шляху типу дозволу, перевірки
+  публікації, попередження експортера): вони лежать у `params.message`, а клієнт показує їх як є, позначивши джерело.
+- Елементи `additions`, `existingDifferences`, `requiredBy`, `ssrsImpact` — токени-дані (`field:Код`, `S/T/Колонка`), не проза.
+- Сторож `TemplateImportMessagesSeedTests` (Architecture): кожне ім'я зауваження й код причини, які створює код плану, є в
+  `TemplateImportMessages` і має текст en/ru/kz у `TPLPKG-template-package.sql`.

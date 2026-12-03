@@ -366,7 +366,12 @@ export function TemplateCardPage(): JSX.Element {
             {/* ⛔ U-19: версії шаблону з переходом до структури кожної —
                 раніше до редактора структури можна було дійти лише назад
                 через перелік шаблонів. */}
-            <TemplateVersionsSection templateId={templateId} editable={editable} newVersionIsPrimary={draftVersion === undefined} />
+            <TemplateVersionsSection
+              templateId={templateId}
+              editable={editable}
+              newVersionIsPrimary={draftVersion === undefined}
+              {...(data === undefined ? {} : { templateCode: data.code })}
+            />
 
             {/* ✎ B155 (варіант C): маршрут погодження шаблону в усіх проєктах — читати з Template.View, змінювати з
                 Template.Edit (`canEdit` приходить від сервера). */}

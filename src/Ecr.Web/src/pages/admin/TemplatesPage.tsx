@@ -33,6 +33,7 @@ import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 import { versionLabel } from '@/features/templates/versionLabel';
+import { useTemplateImport } from '@/features/templates/TemplateImportLauncher';
 
 /**
  * Перелік шаблонів (`UI-34`): поточна версія, чернетка, стан.
@@ -118,6 +119,8 @@ export function TemplatesPage(): JSX.Element {
   });
 
   const editable = can(session.data, 'Template.Edit');
+  // Імпорт пакета шаблону (`Template.Import`): другорядна дія шапки; діалог — ледачий чанк.
+  const templateImport = useTemplateImport();
 
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -348,6 +351,9 @@ export function TemplatesPage(): JSX.Element {
           primary: editable
             ? { label: t('templates.create'), onClick: () => setCreating(true) }
             : undefined,
+          secondary: templateImport.allowed
+            ? [{ label: t('templatePackage.importAction'), onClick: templateImport.open }]
+            : undefined,
         }}
         stats={stats}
         filters={
@@ -448,6 +454,7 @@ export function TemplatesPage(): JSX.Element {
         </Group>
       </Modal>
 
+      {templateImport.dialog}
     </>
   );
 }

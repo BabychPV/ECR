@@ -418,6 +418,7 @@ public static class LoginRateLimiting
             options.AddPolicy<string, DocumentValidateRateLimitPolicy>(DocumentValidateRateLimitPolicy.PolicyName); // P1-08
             options.AddPolicy<string, TableDiscussionPostRateLimitPolicy>(TableDiscussionPostRateLimitPolicy.PolicyName); // S-6
             options.AddPolicy<string, DocumentExportRateLimitPolicy>(DocumentExportRateLimitPolicy.PolicyName); // PT-6
+            options.AddPolicy<string, TemplateImportRateLimitPolicy>(TemplateImportRateLimitPolicy.PolicyName); // TPLPKG
         });
 
         return services;

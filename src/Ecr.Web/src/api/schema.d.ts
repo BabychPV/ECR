@@ -27739,6 +27739,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/template-versions/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Вивантажує версію шаблону пакетом `ecr-template-package` v1 (JSON-файл, без Id бази). Право
+         *     `Template.View`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Версія шаблону. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FileResult"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/template-versions/{id}/formulas/{formulaId}/manual-override": {
         parameters: {
             query?: never;
@@ -30721,6 +30779,104 @@ export interface paths {
                         "application/json": components["schemas"]["TemplateIdResponse"];
                         "text/json": components["schemas"]["TemplateIdResponse"];
                         "text/plain": components["schemas"]["TemplateIdResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/templates/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * План або запис імпорту пакета шаблону: шаблон (новий чи нова версія наявного, завжди чернетка), кожна залежність, блокери,
+         *     вплив на звіти SSRS і хеш плану. Право `Template.Import`.
+         * @description Формат чи межі пакета — `422 ECR-REQ-0422`; блокери — `422 ECR-TMPL-0422` зі звітом; план застарів —
+         *     `409 ECR-TMPL-0409` з новим звітом. Запис (`dryRun=false`) створює чернетку однією транзакцією; створення
+         *     залежностей імпортом ще недоступне (`422`).
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description `true` — лише звіт, нічого не пишеться. */
+                    dryRun?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["TemplateImportRequest"];
+                    "application/json": components["schemas"]["TemplateImportRequest"];
+                    "text/json": components["schemas"]["TemplateImportRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TemplateImportReportDto"];
+                        "text/json": components["schemas"]["TemplateImportReportDto"];
+                        "text/plain": components["schemas"]["TemplateImportReportDto"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
             };
@@ -35069,6 +35225,11 @@ export interface components {
              */
             total: null | string;
         };
+        /**
+         * @description Фізична модель зберігання комірок таблиці (D-21).
+         * @enum {unknown}
+         */
+        CellStorageMode: "Normalized" | "Hybrid";
         /** @description Чи можна фарбувати комірки таблиці (CELL-STYLE P1A): те, що клієнт має знати, щоб не вмикати «Заливку»/«Колір
          *     тексту» там, де `PATCH …/cell-styles` однаково відмовить 403. */
         CellStyleAccessDto: {
@@ -41977,6 +42138,11 @@ export interface components {
             /** @description Назва аркуша. */
             sheetName: string;
         };
+        /**
+         * @description Категорія дозволу (`cfg.PermitTypeDef.Category`, PM-02).
+         * @enum {unknown}
+         */
+        PermitCategory: "Air" | "Water" | "Waste" | "Other";
         /** @description Дозвіл: шапка, життєвий цикл, таблиці й хто його читає. */
         PermitDto: {
             /**
@@ -42360,6 +42526,8 @@ export interface components {
              */
             validTo: null | string;
         };
+        /** @enum {unknown} */
+        PermitListScope: "SharedRegistry" | "TypeOnly" | "SamePermitTable" | null;
         /** @description Стовпець типу дозволу, що бере значення зі списку. */
         PermitListUseDto: {
             /** @description Код стовпця. */
@@ -42668,6 +42836,11 @@ export interface components {
             /** @description `Warn` — попередження; `Block` — запис відхиляється. */
             severity: string;
         };
+        /**
+         * @description Стан типу дозволу (`cfg.PermitTypeDef.Status`): лише `Draft → Published`, назад не повертається.
+         * @enum {unknown}
+         */
+        PermitTypeStatus: "Draft" | "Published";
         /** @description Таблиця типу дозволу. */
         PermitTypeTableDto: {
             /** @description Код таблиці в межах типу; після публікації не змінюється. */
@@ -44921,6 +45094,11 @@ export interface components {
             /** @description Рівень порушення. */
             severity: string;
         };
+        /**
+         * @description Вид правила довідника (`ФВ-8.12`, директива №06 `H-10`).
+         * @enum {unknown}
+         */
+        RegistryRuleKind: "RequiredWhen" | "UniqueWithin" | "Expression" | "CrossRegistry";
         /** @description Правило, яке зберігає конструктор. */
         RegistryRuleSaveDto: {
             /** @description Код правила; у наявного не змінюється. */
@@ -49098,6 +49276,189 @@ export interface components {
              */
             templateId: number;
         };
+        /** @description Згоди на залежності: без коду в переліку залежність не чіпається. */
+        TemplateImportAcceptDto: {
+            /** @description Відсутні типи дозволів, які створити. */
+            createPermitTypes: null | string[];
+            /** @description Відсутні довідники, які створити. */
+            createRegistries: null | string[];
+            /** @description Наявні типи дозволів, у які додати відсутнє. */
+            extendPermitTypes: null | string[];
+            /** @description Наявні довідники, у які додати відсутнє. */
+            extendRegistries: null | string[];
+        };
+        /** @description Що буде додано в залежність. */
+        TemplateImportAdditionsDto: {
+            /** @description Перелік (обрізаний): `field:CODE`, `level:CODE`, `entry:CODE`; типу — `table:T`, `column:T.C`, `rule:…`, `choice:T.C=…`; групи — `member:CODE`. */
+            items: string[];
+            /**
+             * Format: int32
+             * @description Скільки всього.
+             */
+            total: number;
+        };
+        /** @description Залежність (довідник, тип чи група дозволів). */
+        TemplateImportDependencyDto: {
+            additions: null | components["schemas"]["TemplateImportAdditionsDto"];
+            /** @description Код. */
+            code: string;
+            /** @description Розбіжності наявного (не змінюються). */
+            existingDifferences: string[];
+            /**
+             * Format: int32
+             * @description Скільки розбіжностей усього.
+             */
+            existingDifferencesTotal: number;
+            /** @description Лише в довідників: власник реєстру — `permitType КОД` чи `permitGroup КОД`. Такий реєстр створює й доповнює
+             *     ручний шлях власника; згода, права й блокери — на власникові, статус тут лише довідковий. */
+            ownedBy?: null | string;
+            /** @description Причина несумісності: `код: пояснення` (кілька — через `;`). */
+            reason: null | string;
+            /** @description Причини несумісності з ключами каталогу й параметрами (string? TemplateImportDependencyDto.Reason — лише запасний текст). */
+            reasons?: components["schemas"]["TemplateImportReasonDto"][];
+            /** @description Чи без неї шаблон не працює. */
+            required: boolean;
+            /** @description Відсутнє, без чого шаблон не працює. */
+            requiredAdditions: string[];
+            /** @description Хто її потребує (обрізаний перелік). */
+            requiredBy: string[];
+            /** @description `same`, `missing`, `differs`, `incompatible`, `inaccessible`. */
+            status: string;
+        };
+        /** @description Зауваження плану. */
+        TemplateImportIssueDto: {
+            /** @description Українське пояснення — лише запасний текст для журналів і споживачів API, НЕ для показу в інтерфейсі. */
+            detail: string;
+            /** @description Вид. */
+            kind: string;
+            /** @description Де (аркуш/таблиця/…). */
+            location: string;
+            /** @description Ключ каталогу тексту для людини (en/ru/kz); параметри — у IReadOnlyDictionary&lt;string, string&gt;? TemplateImportIssueDto.Params. */
+            messageKey?: null | string;
+            /** @description Дані для тексту (коди, лічильники, назви) — без прози. */
+            params?: null | {
+                [key: string]: string;
+            };
+        };
+        /** @description Причина несумісності залежності. */
+        TemplateImportReasonDto: {
+            /** @description Код причини. */
+            code: string;
+            /** @description Запасний український текст (не для інтерфейсу). */
+            detail: string;
+            /** @description Ключ каталогу тексту. */
+            messageKey: string;
+            /** @description Дані для тексту. */
+            params: {
+                [key: string]: string;
+            };
+        };
+        /** @description Перейменування під час імпорту. */
+        TemplateImportRenameDto: {
+            /** @description Код у пакеті. */
+            from: string;
+            /** @description `version` або `relation`. */
+            kind: string;
+            /** @description Код у базі. */
+            to: string;
+        };
+        /** @description Звіт імпорту — однаковий для сухого прогону й запису. */
+        TemplateImportReportDto: {
+            /** @description Чи записано хоч щось. */
+            applied: boolean;
+            /** @description Що не дає імпортувати. */
+            blockers: components["schemas"]["TemplateImportIssueDto"][];
+            /** @description Чи сухий прогін. */
+            dryRun: boolean;
+            /** @description Права, яких бракує викликачу для залежностей, що потребують згоди (створення чи доповнення). */
+            missingPermissions?: string[];
+            /** @description `planned`, `created`, `unchanged`, `blocked`, `conflict`. */
+            outcome: string;
+            /** @description SHA-256 пакета. */
+            packageSha256: string;
+            /** @description Групи типів дозволів. */
+            permitGroups: components["schemas"]["TemplateImportDependencyDto"][];
+            /** @description Типи дозволів. */
+            permitTypes: components["schemas"]["TemplateImportDependencyDto"][];
+            /** @description Хеш плану: надіслати з записом. */
+            planHash: string;
+            /** @description Зауваження перевірок публікації по створеній чернетці (не заважають створенню). */
+            publishBlockers?: components["schemas"]["TemplateImportIssueDto"][];
+            /** @description `true` — IReadOnlyList&lt;TemplateImportIssueDto&gt; TemplateImportReportDto.PublishBlockers лише ЧАСТИНА перевірок публікації (вирази формул); остаточний вердикт дає
+             *             публікація. */
+            publishBlockersPartial?: boolean;
+            /** @description Довідники-залежності. */
+            registries: components["schemas"]["TemplateImportDependencyDto"][];
+            /** @description Перейменування під час імпорту. */
+            renames: components["schemas"]["TemplateImportRenameDto"][];
+            ssrsImpact: null | components["schemas"]["TemplateImportSsrsImpactDto"];
+            /** @description Що буде з шаблоном. */
+            template: components["schemas"]["TemplateImportTemplatePlanDto"];
+            /**
+             * Format: int32
+             * @description Створена чернетка; `null` — нічого не створено.
+             */
+            templateVersionId?: null | number;
+            /** @description Попередження. */
+            warnings: components["schemas"]["TemplateImportIssueDto"][];
+        };
+        /** @description Запит імпорту пакета шаблону. */
+        TemplateImportRequest: {
+            accept: null | components["schemas"]["TemplateImportAcceptDto"];
+            /** @description Пакет `ecr-template-package` v1. */
+            package: components["schemas"]["TemplatePackageDto"];
+            /** @description Хеш плану зі звіту сухого прогону (для запису обов'язковий). */
+            planHash: null | string;
+        };
+        /** @description Вплив на стабільні в'юхи SSRS (порівняння з опублікованими версіями за кодами). */
+        TemplateImportSsrsImpactDto: {
+            /** @description Нові колонки — в'юхи розширяться. */
+            newColumns: string[];
+            /** @description Колонки, яких немає в новій версії — лишаться порожніми. */
+            removedColumns: string[];
+            /** @description Аркуші/таблиці, чиї коди зникли. */
+            removedTables: string[];
+            /** @description Зміна родини типу — публікацію буде відхилено (D-478). */
+            typeFamilyChanges: string[];
+            /** @description Таблиці понад 1000 колонок. */
+            wideTables: string[];
+        };
+        /** @description План шаблону. */
+        TemplateImportTemplatePlanDto: {
+            /** @description Код шаблону. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Колонок.
+             */
+            columns: number;
+            /**
+             * Format: int32
+             * @description Формул.
+             */
+            formulas: number;
+            /** @description `new` або `newVersionOfExisting`. */
+            mode: string;
+            /** @description Номер із пакета, якщо він зайнятий і замінений. */
+            requestedVersion: null | string;
+            /**
+             * Format: int32
+             * @description Рядків.
+             */
+            rows: number;
+            /**
+             * Format: int32
+             * @description Аркушів.
+             */
+            sheets: number;
+            /**
+             * Format: int32
+             * @description Таблиць.
+             */
+            tables: number;
+            /** @description Номер чернетки, яку буде створено. */
+            version: string;
+        };
         /**
          * @description D-474: розкладка ВЕРСІЇ шаблону — скільки «копій» документа бачить користувач у році.
          * @enum {unknown}
@@ -49112,6 +49473,432 @@ export interface components {
              * @description Версія.
              */
             templateVersionId: number;
+        };
+        /** @description Колонка. */
+        TemplatePackageColumnDto: {
+            cascadeFrom: null | components["schemas"]["TemplatePackageColumnRefDto"];
+            code: string;
+            dataType: components["schemas"]["CellDataType"];
+            defaultValue: null | string;
+            displayFormat: null | string;
+            headerGroup: null | string;
+            headerL10n: components["schemas"]["LocalizedText"];
+            isBusinessKey: boolean;
+            isHidden: boolean;
+            isIndexed: boolean;
+            isMonthColumn: boolean;
+            isReadOnly: boolean;
+            isRequired: boolean;
+            isScopeField: boolean;
+            lookupFilter: null | string;
+            lookupRegistry: null | string;
+            /** Format: uint8 */
+            monthNumber: null | number;
+            /** Format: int32 */
+            ordinal: number;
+            /** Format: uint8 */
+            precision: null | number;
+            /** Format: uint8 */
+            scale: null | number;
+            style: null | string;
+            unit: null | string;
+            /** Format: int32 */
+            widthPx: null | number;
+        };
+        /** @description Колонка версії за кодами. */
+        TemplatePackageColumnRefDto: {
+            column: string;
+            sheet: string;
+            table: string;
+        };
+        /** @description Правило умовного форматування. */
+        TemplatePackageConditionalFormatDto: {
+            backgroundHex: null | string;
+            columnCode: string;
+            foregroundHex: null | string;
+            isBold: boolean;
+            operator: string;
+            /** Format: int32 */
+            ordinal: number;
+            pattern: null | string;
+            refColumnCode: null | string;
+            rowKeys: null | string[];
+            scope: string;
+            tableCode: null | string;
+            value: null | string;
+            valueTo: null | string;
+        };
+        /** @description Залежності версії. */
+        TemplatePackageDependenciesDto: {
+            /** @description Методології (лише посилання). */
+            methodologies: components["schemas"]["TemplatePackageMethodologyRefDto"][];
+            /** @description Групи типів дозволів. */
+            permitGroups: components["schemas"]["TemplatePackagePermitGroupDto"][];
+            /** @description Типи дозволів. */
+            permitTypes: components["schemas"]["TemplatePackagePermitTypeDto"][];
+            /** @description Довідники з описом і записами. */
+            registries: components["schemas"]["TemplatePackageRegistryDto"][];
+            /** @description Одиниці (лише посилання). */
+            units: components["schemas"]["TemplatePackageUnitRefDto"][];
+        };
+        /** @description Пакет `ecr-template-package` v1: версія шаблону з залежностями, без Id бази. */
+        TemplatePackageDto: {
+            /** @description Залежності за кодами. */
+            dependencies: components["schemas"]["TemplatePackageDependenciesDto"];
+            /**
+             * Format: date-time
+             * @description Момент експорту, UTC.
+             */
+            exportedAt: string;
+            /** @description Звідки експортовано. */
+            exportedFrom: components["schemas"]["TemplatePackageOriginDto"];
+            /** @description Завжди `ecr-template-package`. */
+            format: string;
+            /** @description Налаштування шаблону. */
+            template: components["schemas"]["TemplatePackageTemplateDto"];
+            /** @description Версія шаблону. */
+            templateVersion: components["schemas"]["TemplatePackageVersionDto"];
+            /**
+             * Format: int32
+             * @description Версія формату (1).
+             */
+            version: number;
+            /** @description Посилання, які експорт не зміг назвати кодом. */
+            warnings: string[];
+        };
+        /** @description Запис довідника за кодами. */
+        TemplatePackageEntryRefDto: {
+            entry: string;
+            registry: string;
+        };
+        /** @description Формула. */
+        TemplatePackageFormulaDto: {
+            allowManualOverride: boolean;
+            column: null | string;
+            dialect: components["schemas"]["ExpressionDialect"];
+            expression: string;
+            isCrossSheet: boolean;
+            isSnapshot: boolean;
+            rowKey: null | string;
+            scope: components["schemas"]["FormulaScope"];
+        };
+        /** @description Поле шапки документа. */
+        TemplatePackageHeaderFieldDto: {
+            code: string;
+            dataType: components["schemas"]["CellDataType"];
+            isRequired: boolean;
+            labelL10n: components["schemas"]["LocalizedText"];
+            lookupRegistry: null | string;
+            /** Format: int32 */
+            ordinal: number;
+        };
+        /** @description Група заголовків колонок. */
+        TemplatePackageHeaderGroupDto: {
+            code: string;
+            headerL10n: components["schemas"]["LocalizedText"];
+            /** Format: int32 */
+            ordinal: number;
+            parent: null | string;
+        };
+        /** @description Методологія за кодом. */
+        TemplatePackageMethodologyRefDto: {
+            code: string;
+        };
+        /** @description Псевдонім місячного входу. */
+        TemplatePackageMonthInputAliasDto: {
+            alias: string;
+            column: string;
+            /** Format: uint8 */
+            monthNumber: number;
+        };
+        /** @description Походження пакета. */
+        TemplatePackageOriginDto: {
+            /** @description Версія продукту. */
+            productVersion: null | string;
+        };
+        /** @description Надбудова дозволу над полем реєстру. */
+        TemplatePackagePermitFieldDto: {
+            field: string;
+            groupCode: null | string;
+            listRegistry: null | string;
+            listScope: null | components["schemas"]["PermitListScope"];
+            listSiblingTableCode: null | string;
+            /** Format: uint8 */
+            precision: null | number;
+            registry: string;
+            /** Format: uint8 */
+            scale: null | number;
+        };
+        /** @description Група типів дозволів. */
+        TemplatePackagePermitGroupDto: {
+            code: string;
+            descriptionL10n: components["schemas"]["LocalizedText"];
+            isActive: boolean;
+            members: components["schemas"]["TemplatePackagePermitGroupMemberDto"][];
+            nameL10n: components["schemas"]["LocalizedText"];
+            registry: string;
+        };
+        /** @description Тип дозволу в складі групи. */
+        TemplatePackagePermitGroupMemberDto: {
+            /** Format: int32 */
+            ordinal: number;
+            permitType: string;
+        };
+        /** @description Таблиця типу дозволу. */
+        TemplatePackagePermitTableDto: {
+            code: string;
+            nameL10n: components["schemas"]["LocalizedText"];
+            /** Format: int32 */
+            ordinal: number;
+            registry: string;
+        };
+        /** @description Тип дозволу. */
+        TemplatePackagePermitTypeDto: {
+            category: components["schemas"]["PermitCategory"];
+            code: string;
+            fields: components["schemas"]["TemplatePackagePermitFieldDto"][];
+            headerRegistry: string;
+            nameL10n: components["schemas"]["LocalizedText"];
+            status: components["schemas"]["PermitTypeStatus"];
+            tables: components["schemas"]["TemplatePackagePermitTableDto"][];
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description Довідник: опис і записи. */
+        TemplatePackageRegistryDto: {
+            code: string;
+            codeMode: components["schemas"]["RegistryCodeMode"];
+            entries: components["schemas"]["TemplatePackageRegistryEntryDto"][];
+            entriesOmitted: null | string;
+            fields: components["schemas"]["TemplatePackageRegistryFieldDto"][];
+            isActive: boolean;
+            isHierarchical: boolean;
+            isTemporal: boolean;
+            keys: components["schemas"]["TemplatePackageRegistryKeyDto"][];
+            levels: components["schemas"]["TemplatePackageRegistryLevelDto"][];
+            nameL10n: components["schemas"]["LocalizedText"];
+            rules?: null | components["schemas"]["TemplatePackageRegistryRuleDto"][];
+            sourceKind: components["schemas"]["RegistrySourceKind"];
+        };
+        /** @description Запис довідника. */
+        TemplatePackageRegistryEntryDto: {
+            code: string;
+            displayL10n: components["schemas"]["LocalizedText"];
+            isActive: boolean;
+            level: null | string;
+            /** Format: int32 */
+            ordinal: number;
+            parent: null | string;
+            /** Format: date */
+            validFrom: null | string;
+            /** Format: date */
+            validTo: null | string;
+            values: components["schemas"]["TemplatePackageRegistryValueDto"][];
+        };
+        /** @description Поле довідника. */
+        TemplatePackageRegistryFieldDto: {
+            code: string;
+            dataType: components["schemas"]["CellDataType"];
+            isKey: boolean;
+            isRequired: boolean;
+            level: null | string;
+            nameL10n: components["schemas"]["LocalizedText"];
+            onParentDelete: components["schemas"]["ParentDeletePolicy"];
+            /** Format: int32 */
+            ordinal: number;
+            refRegistry: null | string;
+            relationKind: components["schemas"]["RegistryRelationKind"];
+            unit: null | string;
+        };
+        /** @description Ключ довідника. */
+        TemplatePackageRegistryKeyDto: {
+            code: string;
+            fields: string[];
+            ignoreCase: boolean;
+            isActive: boolean;
+            isPrimary: boolean;
+            nameL10n: components["schemas"]["LocalizedText"];
+        };
+        /** @description Рівень ієрархічного довідника. */
+        TemplatePackageRegistryLevelDto: {
+            allowsSelfNesting: boolean;
+            code: string;
+            isOptional: boolean;
+            nameL10n: components["schemas"]["LocalizedText"];
+            /** Format: int32 */
+            ordinal: number;
+        };
+        /** @description Правило довідника. */
+        TemplatePackageRegistryRuleDto: {
+            code: string;
+            expression: string;
+            isActive: boolean;
+            messageL10n: components["schemas"]["LocalizedText"];
+            parametersJson: null | string;
+            ruleKind: components["schemas"]["RegistryRuleKind"];
+            severity: components["schemas"]["ValidationSeverity"];
+        };
+        /** @description Значення поля запису. */
+        TemplatePackageRegistryValueDto: {
+            bool: null | boolean;
+            /** Format: date-time */
+            date: null | string;
+            field: string;
+            numeric: null | string;
+            ref: null | components["schemas"]["TemplatePackageEntryRefDto"];
+            text: null | string;
+            unit: null | string;
+        };
+        /** @description Зв'язок таблиць. */
+        TemplatePackageRelationDto: {
+            code: string;
+            isActive: boolean;
+            mapJson: null | string;
+            matchJson: string;
+            /** Format: uint8 */
+            onSourceChange: number;
+            relationKind: components["schemas"]["TableRelationKind"];
+            source: components["schemas"]["TemplatePackageTableRefDto"];
+            target: components["schemas"]["TemplatePackageTableRefDto"];
+        };
+        /** @description Рядок таблиці. */
+        TemplatePackageRowDto: {
+            cellDefaults: null | {
+                [key: string]: string;
+            };
+            isReadOnly: boolean;
+            labelL10n: components["schemas"]["LocalizedText"];
+            /** Format: int32 */
+            ordinal: number;
+            parentRowKey: null | string;
+            rowKey: string;
+            rowKind: components["schemas"]["RowKind"];
+            style: null | string;
+        };
+        /** @description Правило «рядок не рахується». */
+        TemplatePackageRowExclusionDto: {
+            countedEntries: components["schemas"]["TemplatePackageEntryRefDto"][];
+            emptyIsExcluded: boolean;
+            statusColumn: string;
+            statusRequired: boolean;
+        };
+        /** @description Аркуш. */
+        TemplatePackageSheetDto: {
+            code: string;
+            isCopyable: boolean;
+            isMandatory: boolean;
+            isVisible: boolean;
+            nameL10n: components["schemas"]["LocalizedText"];
+            /** Format: int32 */
+            ordinal: number;
+            sheetGroup: null | string;
+            tables: components["schemas"]["TemplatePackageTableDto"][];
+        };
+        /** @description Правило складу групи аркушів. */
+        TemplatePackageSheetGroupRuleDto: {
+            /** Format: uint8 */
+            ruleKind: number;
+            sheetGroup: string;
+            targetGroup: null | string;
+        };
+        /** @description Стиль версії. */
+        TemplatePackageStyleDto: {
+            /** Format: int32 */
+            backgroundArgb: null | number;
+            borderJson: null | string;
+            code: string;
+            fontName: null | string;
+            fontSize: null | string;
+            /** Format: int32 */
+            foregroundArgb: null | number;
+            /** Format: uint8 */
+            horizontalAlign: null | number;
+            isBold: boolean;
+            isItalic: boolean;
+            numberFormat: null | string;
+            /** Format: uint8 */
+            verticalAlign: null | number;
+            wrapText: boolean;
+        };
+        /** @description Таблиця аркуша. */
+        TemplatePackageTableDto: {
+            code: string;
+            columns: components["schemas"]["TemplatePackageColumnDto"][];
+            formulas: components["schemas"]["TemplatePackageFormulaDto"][];
+            headerGroups: components["schemas"]["TemplatePackageHeaderGroupDto"][];
+            headerStyle: null | string;
+            layoutKind: components["schemas"]["TableLayoutKind"];
+            /** Format: int32 */
+            maxDynamicRows: null | number;
+            monthInputAliases: components["schemas"]["TemplatePackageMonthInputAliasDto"][];
+            nameL10n: components["schemas"]["LocalizedText"];
+            /** Format: int32 */
+            ordinal: number;
+            rowExclusion: null | components["schemas"]["TemplatePackageRowExclusionDto"];
+            rowMode: components["schemas"]["TableRowMode"];
+            rows: components["schemas"]["TemplatePackageRowDto"][];
+            storageMode: components["schemas"]["CellStorageMode"];
+            validationRules: components["schemas"]["TemplatePackageValidationRuleDto"][];
+        };
+        /** @description Таблиця версії за кодами. */
+        TemplatePackageTableRefDto: {
+            sheet: string;
+            table: string;
+        };
+        /** @description Налаштування шаблону. */
+        TemplatePackageTemplateDto: {
+            /** @description Код шаблону. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Ліміт документів на проєкт.
+             */
+            maxDocumentsPerProject: null | number;
+            /** @description Назва. */
+            nameL10n: components["schemas"]["LocalizedText"];
+            /** @description Один документ на проєкт. */
+            singleDocumentPerProject: boolean;
+            /** @description Теги. */
+            tags: string[];
+            /** @description Вікно правки року. */
+            yearEditWindow: boolean;
+        };
+        /** @description Одиниця за кодом каталогу. */
+        TemplatePackageUnitRefDto: {
+            code: string;
+            symbolL10n: components["schemas"]["LocalizedText"];
+        };
+        /** @description Правило валідації. */
+        TemplatePackageValidationRuleDto: {
+            code: string;
+            column: null | string;
+            expression: string;
+            isActive: boolean;
+            messageL10n: components["schemas"]["LocalizedText"];
+            /** Format: uint8 */
+            scope: number;
+            severity: components["schemas"]["ValidationSeverity"];
+        };
+        /** @description Версія шаблону пакета. */
+        TemplatePackageVersionDto: {
+            /** @description Умовне форматування. */
+            conditionalFormats: components["schemas"]["TemplatePackageConditionalFormatDto"][];
+            /** @description Поля шапки. */
+            headerFields: components["schemas"]["TemplatePackageHeaderFieldDto"][];
+            /** @description Розкладка. */
+            layout: components["schemas"]["TemplateLayout"];
+            /** @description Зв'язки таблиць. */
+            relations: components["schemas"]["TemplatePackageRelationDto"][];
+            /** @description Правила груп аркушів. */
+            sheetGroupRules: components["schemas"]["TemplatePackageSheetGroupRuleDto"][];
+            /** @description Аркуші. */
+            sheets: components["schemas"]["TemplatePackageSheetDto"][];
+            /** @description Стилі. */
+            styles: components["schemas"]["TemplatePackageStyleDto"][];
+            /** @description Номер версії. */
+            version: string;
+            /** @description Режим погодження. */
+            workflowMode: components["schemas"]["WorkflowMode"];
         };
         /** @description Рядок у СТРУКТУРІ шаблону — опис, а не дані. */
         TemplateRowDto: {
