@@ -1,4 +1,4 @@
-// src/Ecr.Infrastructure/Persistence/DocumentSourceMonthGate.cs
+﻿// src/Ecr.Infrastructure/Persistence/DocumentSourceMonthGate.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -129,7 +129,8 @@ public sealed class DocumentSourceMonthGate(
     {
         // ✎ hse400-direct-ref P1 (AC-4): «у проєкті немає HSE400» — причина «немає даних» у панелі проблем. Власники періодів —
         // тим самим запитом (стеля звернень submission-target).
-        var (found, owners) = await DirectSourceProjectCheck.ReadAsync(db, documentId, periodKeys, ct, mentions).ConfigureAwait(false);
+        var revision = (await graph.GetAsync(ct).ConfigureAwait(false)).Revision;
+        var (found, owners) = await DirectSourceProjectCheck.ReadAsync(db, documentId, periodKeys, ct, mentions, revision).ConfigureAwait(false);
         return
         [
             .. DirectSourceProjectCheck.Rows(found, periodKeys),
@@ -234,8 +235,9 @@ public sealed class DocumentSourceMonthGate(
         }
 
         var wanted = dependencies.Select(d => d.EdgeKey).ToHashSet();
+        // ⚡ b32: джерела з кешу за ревізією графа й відбитком шаблонів (читальний шлях: панель проблем, ворота подання).
         var links = (await SourceLinks
-                .LoadAsync(db, ct, [.. dependencies.Where(d => d.Direct).Select(d => d.SourceTemplateId).Distinct()])
+                .LoadCachedAsync(db, snapshot.Revision, ct, [.. dependencies.Where(d => d.Direct).Select(d => d.SourceTemplateId).Distinct()])
                 .ConfigureAwait(false))
             .Where(l => wanted.Contains(l.EdgeKey) && (includeAny || l.State == DocumentSourceState.ApprovedOnly))
             .ToList();
@@ -328,3 +330,5 @@ internal sealed record ConsumerBinding(SourceLink Link, PeriodKind PeriodKind, i
     /// <summary>Стан-ворота джерела.</summary>
     public DocumentSourceState State => Link.State;
 }
+
+

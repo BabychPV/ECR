@@ -1,4 +1,4 @@
-// src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.cs
+﻿// src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -522,7 +522,9 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, IDependencyGraphProv
             return cached;
         }
 
-        var found = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
+        // ⚡ b32: читальний шлях — джерела з кешу за ревізією графа й відбитком шаблонів (панель проблем питає їх щоразу).
+        var revision = (await graph.GetAsync(ct).ConfigureAwait(false)).Revision;
+        var found = (await SourceLinks.LoadCachedAsync(db, revision, ct).ConfigureAwait(false))
             .Select(l => l.State)
             .ToHashSet();
 
@@ -623,3 +625,4 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, IDependencyGraphProv
 /// </param>
 /// <param name="StateId">Найменший id стану оригіналу аркуша споживача за період (сутність знахідки); <c>null</c> — станів немає.</param>
 internal sealed record SourceIssueFinding(SourceIssueRow Row, string? Reason, long? StateId);
+
