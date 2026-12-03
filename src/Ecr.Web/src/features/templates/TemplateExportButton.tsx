@@ -47,7 +47,7 @@ export function TemplateExportButton({
   return (
     <Button
       variant="subtle"
-      size="compact-xs"
+      size="xs"
       loading={busy}
       onClick={() => void run()}
       aria-label={t('templatePackage.exportVersionLabel', { version })}

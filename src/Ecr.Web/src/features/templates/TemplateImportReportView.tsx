@@ -65,7 +65,7 @@ function Expandable({
     <div>
       <Button
         variant="subtle"
-        size="compact-xs"
+        size="xs"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         data-tpl-expand=""
