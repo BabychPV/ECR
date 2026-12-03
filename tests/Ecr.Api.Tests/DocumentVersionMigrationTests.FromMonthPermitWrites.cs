@@ -64,8 +64,27 @@ public sealed partial class DocumentVersionMigrationTests
         source.SetLookup(registry.Id);
         var target = new ColumnDef(w.S.TargetTableDefId, EcrCode.Create(code), Name("Permit v2"), 9, CellDataType.Lookup);
         target.SetLookup(registry.Id);
+
+        // Обидві версії світу вже опубліковані, а тригер не дає дописати колонку в заморожену версію (ECR-TMPL-0409). Колонка
+        // дозволу потрібна ДО переносу в обох версіях, тож на час вставки статуси знімаємо в чернетку й повертаємо назад.
+        var statuses = new Dictionary<int, int>();
+        foreach (var versionId in new[] { w.SourceVersionId, w.TargetVersionId })
+        {
+            statuses[versionId] = await db.Database
+                .SqlQuery<int>($"SELECT CAST(Status AS int) AS Value FROM cfg.TemplateVersion WHERE Id = {versionId}")
+                .SingleAsync().ConfigureAwait(false);
+        }
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.TemplateVersion SET Status = 0 WHERE Id IN ({w.SourceVersionId}, {w.TargetVersionId})")
+            .ConfigureAwait(false);
         db.ColumnDefs.AddRange(source, target);
         await db.SaveChangesAsync().ConfigureAwait(false);
+        foreach (var (versionId, status) in statuses)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE cfg.TemplateVersion SET Status = {status} WHERE Id = {versionId}")
+                .ConfigureAwait(false);
+        }
 
         foreach (var period in new[] { 209902, 209903 })
         {
