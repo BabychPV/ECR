@@ -1448,6 +1448,20 @@ public sealed partial class EndpointCoverageTests
         "PUT /api/v1/template-versions/{p}/tables/{p}/formulas/cell/{p}/{p}",
         "DELETE /api/v1/template-versions/{p}/tables/{p}/formulas/cell/{p}/{p}",
 
+        // RDS (звітні набори, docs/design/report-datasets/PLAN.md): етап 1 — сервер (сховище опису, перевірка, публікація,
+        // генерація вʼюх rpt.ds_*); екран редактора — етап 3 того самого плану. До нього набір заводять файлом опису через API.
+        // ⚠ Звільнення тимчасове: прибрати в тому ж коміті, що додає виклики у `features/reportDatasets`.
+        "GET /api/v1/report-datasets",
+        "POST /api/v1/report-datasets",
+        "GET /api/v1/report-datasets/{p}/draft",
+        "PUT /api/v1/report-datasets/{p}/draft",
+        "POST /api/v1/report-datasets/{p}/draft/validate",
+        "POST /api/v1/report-datasets/{p}/draft/publish",
+        "POST /api/v1/report-datasets/{p}/draft/preview",
+        "GET /api/v1/report-datasets/{p}/revisions",
+        "GET /api/v1/report-datasets/{p}/export",
+        "GET /api/v1/report-datasets/source-columns",
+
         // LP-07 (форма B константи): склад речовин версії методології заводить скрипт
         // `tools/land/Import-LandAirSubstances.ps1` / розгортання шаблону; екрана «Речовини версії» ще немає.
         // ⚠ Звільнення тимчасове: прибрати в тому ж коміті, що додає виклик у `features/methodologies`.

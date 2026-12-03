@@ -674,6 +674,9 @@ try {
             'Security.ManageUsers', 'Security.ManageRoles', 'Security.ViewAudit',
             'Security.Simulate',
             'Report.ViewRegulatory', 'Report.ViewCampaign',
+            # Звітні набори (rpt.ds_*): перегляд, чернетка, публікація. `ReportDataset.PreviewData` — НЕ тут: небезпечне,
+            # видається свідомо (виняток у E2eStandPermissionsCoverageTests).
+            'ReportDataset.View', 'ReportDataset.Edit', 'ReportDataset.Publish',
             # ✎ Q-2 (06.11): `Integration.EditSchedule` — частота синку подій PI (`piEventFrequencyLive.spec`): без нього
             # перелік розкладів `403`, а поля частоти на «Events from PI» немає.
             'Integration.View', 'Integration.Manage', 'Integration.EditSchedule', 'System.ViewHealth', 'System.ManageLocalization',

@@ -1,0 +1,342 @@
+// tests/Ecr.Api.Tests/ReportDatasetsApiTests.cs
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Security;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// <c>/api/v1/report-datasets</c> через справжній конвеєр і справжню базу (docs/design/report-datasets/PLAN.md, етап 1):
+/// кожна дія вимагає СВОГО права; повний цикл «створити → перевірити → опублікувати → вʼюха <c>rpt.ds_*</c> віддає рядки»;
+/// перегляд даних — окреме право, обовʼязковий проєкт і слід у журналі безпеки.
+/// </summary>
+/// <remarks>
+/// Джерело — підставна стабільна вʼюха <c>rpt.v_&lt;Шаблон&gt;_S_T</c> з унікальним кодом шаблону на тест (база колекції
+/// спільна). Семантику генератора (межі місяців, відбір, гонки) тримає <c>ReportDatasetViewTests</c> в Infrastructure.
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage7)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Requirement", "RDS")]
+public sealed class ReportDatasetsApiTests(SqlServerFixture sql)
+{
+    private const string Password = "Api-Report-Dataset-2026!";
+
+    private static readonly string[] Author = ["ReportDataset.View", "ReportDataset.Edit", "ReportDataset.Publish"];
+
+    private static readonly Uri Root = new("/api/v1/report-datasets", UriKind.Relative);
+
+    [Fact]
+    public async Task Кожна_дія_вимагає_свого_права()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var author = await SignedInAsync(app, Author).ConfigureAwait(true);
+        var created = await CreateAsync(author, s, app).ConfigureAwait(true);
+
+        using var stranger = await SignedInAsync(app, ["Document.View"]).ConfigureAwait(true);
+        using var reader = await SignedInAsync(app, ["ReportDataset.View"]).ConfigureAwait(true);
+        using var editor = await SignedInAsync(app, ["ReportDataset.View", "ReportDataset.Edit"]).ConfigureAwait(true);
+
+        // Без жодного права набору — ні переліку, ні опису, ні експорту.
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.GetAsync(Root).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.GetAsync(At(created.DatasetId, "draft")).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.GetAsync(At(created.DatasetId, "export")).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.GetAsync(At(created.DatasetId, "revisions")).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.GetAsync(SourceColumns(s)).ConfigureAwait(true)).StatusCode);
+
+        // Читач бачить, але не створює, не зберігає й не публікує.
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync(Root).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync(SourceColumns(s)).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await reader.PostAsJsonAsync(Root, Spec(s, s.Code + "X")).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await reader.PutAsJsonAsync(At(created.DatasetId, "draft"), new { spec = Spec(s, s.Code), rowVersion = created.RowVersion })
+                .ConfigureAwait(true)).StatusCode);
+
+        // Редактор зберігає, але не публікує; автор із трьома правами не бачить рядків.
+        var publish = new { rowVersion = created.RowVersion, reason = "first" };
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await editor.PostAsJsonAsync(At(created.DatasetId, "draft/publish"), publish).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await author.PostAsJsonAsync(At(created.DatasetId, "draft/preview"), new { projectId = 1 }).ConfigureAwait(true)).StatusCode);
+
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM cfg.ReportDatasetRevision AS r JOIN cfg.ReportDataset AS d ON d.Id = r.DatasetId WHERE d.Code = N'{s.Code}' AND r.Status <> 0").ConfigureAwait(true));
+        Assert.Equal(0, await PreviewEventsAsync(s.Code).ConfigureAwait(true));
+    }
+
+    [Fact]
+    public async Task Створити_перевірити_опублікувати_і_вʼюха_віддає_рядки()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, Author).ConfigureAwait(true);
+
+        var created = await CreateAsync(client, s, app).ConfigureAwait(true);
+
+        var editor = await JsonAsync(await client.GetAsync(At(created.DatasetId, "draft")).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.True(editor.GetProperty("isDraft").GetBoolean());
+        Assert.Equal($"ds_{s.Code}", editor.GetProperty("viewName").GetString());
+        Assert.Equal(created.RowVersion, editor.GetProperty("rowVersion").GetString());
+        Assert.Equal(2, editor.GetProperty("spec").GetProperty("columns").GetArrayLength());
+
+        var check = await JsonAsync(
+            await client.PostAsJsonAsync(At(created.DatasetId, "draft/validate"), Spec(s, s.Code)).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.True(check.GetProperty("canPublish").GetBoolean(), check.GetRawText());
+
+        // Причина обовʼязкова.
+        var noReason = await client.PostAsJsonAsync(At(created.DatasetId, "draft/publish"), new { rowVersion = created.RowVersion, reason = " " })
+            .ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, noReason.StatusCode);
+
+        var published = await JsonAsync(
+            await client.PostAsJsonAsync(At(created.DatasetId, "draft/publish"), new { rowVersion = created.RowVersion, reason = "first revision" })
+                .ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal(1, published.GetProperty("revision").GetInt32());
+        Assert.Equal("Created", published.GetProperty("viewAction").GetString());
+
+        Assert.Equal(3, await ScalarAsync($"SELECT COUNT(*) FROM rpt.[ds_{s.Code}] WHERE Volume IS NOT NULL AND Note = N'n'").ConfigureAwait(true));
+        Assert.Equal(1, await ScalarAsync(
+            $"SELECT COUNT(*) FROM aud.PublicationEvent WHERE EntityType = N'ReportDatasetRevision' AND ChangeReason = N'first revision' AND ResultDiffJson LIKE N'%\"{s.Code}\"%'")
+            .ConfigureAwait(true));
+
+        var revisions = await JsonAsync(await client.GetAsync(At(created.DatasetId, "revisions")).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal(1, revisions.GetArrayLength());
+        Assert.Equal("first revision", revisions[0].GetProperty("publishReason").GetString());
+
+        var export = await client.GetAsync(At(created.DatasetId, "export")).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+        Assert.Equal($"{s.Code}.ecr-report-dataset.json", export.Content.Headers.ContentDisposition?.FileNameStar);
+        using var file = JsonDocument.Parse(await export.Content.ReadAsByteArrayAsync().ConfigureAwait(true));
+        Assert.Equal(s.Code, file.RootElement.GetProperty("code").GetString());
+        Assert.Equal(s.Template, file.RootElement.GetProperty("sources")[0].GetProperty("templateCode").GetString());
+
+        var listed = await JsonAsync(await client.GetAsync(new Uri($"{Root}?templateCode={s.Template}", UriKind.Relative)).ConfigureAwait(true))
+            .ConfigureAwait(true);
+        var item = Assert.Single(listed.EnumerateArray());
+        Assert.Equal(1, item.GetProperty("publishedRevision").GetInt32());
+        Assert.False(item.GetProperty("hasDraft").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Зайнятий_код_застаріла_чернетка_і_хибний_опис_мають_свої_відповіді()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, Author).ConfigureAwait(true);
+        var created = await CreateAsync(client, s, app).ConfigureAwait(true);
+
+        // Той самий код удруге.
+        var again = await client.PostAsJsonAsync(Root, Spec(s, s.Code)).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Contains("ECR-RDS-0409", await again.Content.ReadAsStringAsync().ConfigureAwait(true), StringComparison.Ordinal);
+
+        // Збереження з поточною позначкою — нова позначка; зі старою — 409, опис лишається від першого збереження.
+        var saved = await JsonAsync(
+            await client.PutAsJsonAsync(At(created.DatasetId, "draft"), new { spec = Spec(s, s.Code, to: 202606), rowVersion = created.RowVersion })
+                .ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.NotEqual(created.RowVersion, saved.GetProperty("rowVersion").GetString());
+
+        var stale = await client.PutAsJsonAsync(At(created.DatasetId, "draft"), new { spec = Spec(s, s.Code, to: 202612), rowVersion = created.RowVersion })
+            .ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        var editor = await JsonAsync(await client.GetAsync(At(created.DatasetId, "draft")).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal(202606, editor.GetProperty("spec").GetProperty("sources")[0].GetProperty("toYearMonth").GetInt32());
+
+        // Опис, що посилається на колонку, якої в джерелі немає: перевірка називає проблему, публікація — 422, вʼюхи немає.
+        var broken = Spec(s, s.Code, column: "NoSuchColumn");
+        var rowVersion = saved.GetProperty("rowVersion").GetString();
+        var savedBroken = await JsonAsync(
+            await client.PutAsJsonAsync(At(created.DatasetId, "draft"), new { spec = broken, rowVersion }).ConfigureAwait(true)).ConfigureAwait(true);
+        var check = await JsonAsync(await client.PostAsJsonAsync(At(created.DatasetId, "draft/validate"), broken).ConfigureAwait(true))
+            .ConfigureAwait(true);
+        Assert.False(check.GetProperty("canPublish").GetBoolean());
+        Assert.Contains(check.GetProperty("diagnostics").EnumerateArray(),
+            d => d.GetProperty("messageKey").GetString() == "rds.check.sourceColumnMissing");
+
+        var publish = await client.PostAsJsonAsync(
+            At(created.DatasetId, "draft/publish"), new { rowVersion = savedBroken.GetProperty("rowVersion").GetString(), reason = "broken" })
+            .ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, publish.StatusCode);
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM sys.views WHERE schema_id = SCHEMA_ID(N'rpt') AND name = N'ds_{s.Code}'").ConfigureAwait(true));
+
+        // Невідомий набір.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(At(int.MaxValue, "draft")).ConfigureAwait(true)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Перегляд_даних_вимагає_проєкту_і_лишає_слід_у_журналі_безпеки()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, [.. Author, "ReportDataset.PreviewData"]).ConfigureAwait(true);
+        var created = await CreateAsync(client, s, app).ConfigureAwait(true);
+
+        var noProject = await client.PostAsJsonAsync(At(created.DatasetId, "draft/preview"), new { top = 10 }).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, noProject.StatusCode);
+        Assert.Equal(0, await PreviewEventsAsync(s.Code).ConfigureAwait(true));
+
+        var preview = await JsonAsync(
+            await client.PostAsJsonAsync(At(created.DatasetId, "draft/preview"), new { projectId = s.ProjectId, top = 2 }).ConfigureAwait(true))
+            .ConfigureAwait(true);
+        Assert.Equal(2, preview.GetProperty("rows").GetArrayLength());
+        Assert.Contains(preview.GetProperty("columns").EnumerateArray(), c => c.GetString() == "Volume");
+
+        var other = await JsonAsync(
+            await client.PostAsJsonAsync(At(created.DatasetId, "draft/preview"), new { projectId = s.ProjectId + 1 }).ConfigureAwait(true))
+            .ConfigureAwait(true);
+        Assert.Equal(0, other.GetProperty("rows").GetArrayLength());
+
+        Assert.Equal(2, await PreviewEventsAsync(s.Code).ConfigureAwait(true));
+        Assert.Equal(1, await ScalarAsync(
+            $"SELECT COUNT(*) FROM aud.SecurityEvent WHERE EventType = N'ReportDatasetPreviewed' AND DetailsJson LIKE N'%\"{s.Code}\"%' AND DetailsJson LIKE N'%\"rows\":2%'")
+            .ConfigureAwait(true));
+    }
+
+    // ─────────────────────────────── підготовка ───────────────────────────────
+
+    private sealed record Seeded(string Template, string Code, int ProjectId);
+
+    private sealed record Created(int DatasetId, string RowVersion);
+
+    private static Uri At(int id, string tail)
+        => new($"{Root}/{id.ToString(System.Globalization.CultureInfo.InvariantCulture)}/{tail}", UriKind.Relative);
+
+    private static Uri SourceColumns(Seeded s)
+        => new($"{Root}/source-columns?templateCode={s.Template}&sheetCode=S&tableCode=T&shape=0", UriKind.Relative);
+
+    /// <summary>Опис набору: дві колонки, одне широке джерело — підставна вʼюха тесту.</summary>
+    private static object Spec(Seeded s, string code, int? to = null, string column = "Vol") => new
+    {
+        schema = 1,
+        code,
+        name = new Dictionary<string, string> { ["en"] = "Water" },
+        consumer = "SSRS",
+        columns = new object[]
+        {
+            new { code = "Volume", kind = 1, name = new Dictionary<string, string> { ["en"] = "Volume" } },
+            new { code = "Note", kind = 0 },
+        },
+        sources = new object[]
+        {
+            new
+            {
+                label = "all",
+                templateCode = s.Template,
+                sheetCode = "S",
+                tableCode = "T",
+                shape = 0,
+                toYearMonth = to,
+                map = new Dictionary<string, object>
+                {
+                    ["Volume"] = new { kind = 0, column },
+                    ["Note"] = new { kind = 0, column = "Note" },
+                },
+            },
+        },
+    };
+
+    /// <summary>Підставна стабільна вʼюха таблиці: три періоди одного проєкту.</summary>
+    private async Task<Seeded> SeedAsync()
+    {
+        var tag = $"{Guid.NewGuid():N}"[..8].ToUpperInvariant();
+        var template = $"RDSA{tag}";
+        const int Project = 1;
+        await ExecuteAsync(
+            $"""
+            CREATE VIEW rpt.[v_{template}_S_T] AS
+            SELECT {Project} AS _ProjectId, CAST(N'P1' AS nvarchar(64)) AS _ProjectCode, CAST(10 AS bigint) AS _DocumentId, CAST(N'D' AS nvarchar(200)) AS _DocumentKey,
+                   v.pk AS _PeriodKey, CAST(2 AS tinyint) AS _Status, CAST(v.pk AS bigint) AS _RowId, CAST(N'r' AS nvarchar(100)) AS _RowKey, 1 AS _RowOrdinal,
+                   CAST(N'1' AS nvarchar(20)) AS _TemplateVersion,
+                   CAST(v.pk AS decimal(34,16)) AS Vol, CAST(N'n' AS nvarchar(1000)) AS Note,
+                   CAST(0 AS smallint) AS _SheetCopyOrdinal, CAST(N's' AS nvarchar(4000)) AS _SheetDisplayName, CAST(0 AS bit) AS _IsArchived,
+                   CAST(0 AS tinyint) AS _WorkflowMode, CAST(0 AS tinyint) AS _RecalculatedAfterSubmission
+              FROM (VALUES (202605), (202606), (202607)) AS v(pk);
+            """).ConfigureAwait(false);
+        return new Seeded(template, $"Api{tag}", Project);
+    }
+
+    private static async Task<Created> CreateAsync(HttpClient client, Seeded s, EcrApiFactory app)
+    {
+        var response = await client.PostAsJsonAsync(Root, Spec(s, s.Code)).ConfigureAwait(false);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {app.ErrorsText}");
+        var json = await JsonAsync(response).ConfigureAwait(false);
+        return new Created(json.GetProperty("datasetId").GetInt32(), json.GetProperty("rowVersion").GetString()!);
+    }
+
+    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {text}");
+        return JsonDocument.Parse(text).RootElement.Clone();
+    }
+
+    private Task<int> PreviewEventsAsync(string code)
+        => ScalarAsync($"SELECT COUNT(*) FROM aud.SecurityEvent WHERE EventType = N'ReportDatasetPreviewed' AND DetailsJson LIKE N'%\"{code}\"%'");
+
+    private async Task<int> ScalarAsync(string query)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = query;
+        return (int)(await command.ExecuteScalarAsync().ConfigureAwait(false))!;
+    }
+
+    private async Task ExecuteAsync(string statement)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = statement;
+        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+    }
+
+    private EcrDbContext Context()
+        => new(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+
+    private async Task<HttpClient> SignedInAsync(EcrApiFactory app, IReadOnlyList<string> permissions)
+    {
+        var name = $"rds_{Guid.NewGuid():N}"[..20];
+
+        await using (var db = Context())
+        {
+            var user = new User(name, name, AuthProvider.Local);
+            user.SetPassword(new PasswordHasher().Hash(Password));
+            db.Users.Add(user);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+
+            var role = new Role(
+                EcrCode.Create($"R{Guid.NewGuid():N}"[..12]),
+                new LocalizedText(new Dictionary<string, string> { ["en"] = "Report dataset test" }));
+            db.Roles.Add(role);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+
+            foreach (var permission in permissions)
+            {
+                db.RolePermissions.Add(new RolePermission(role.Id, permission));
+            }
+
+            db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, principalSid: null));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+
+        var client = app.CreateClient();
+        var login = await client.PostAsJsonAsync(
+            new Uri("/api/v1/login/local", UriKind.Relative),
+            new { userName = name, password = Password }).ConfigureAwait(false);
+
+        Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
+
+        return client;
+    }
+}

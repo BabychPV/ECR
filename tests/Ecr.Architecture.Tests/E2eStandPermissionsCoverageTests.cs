@@ -46,6 +46,7 @@ public sealed partial class E2eStandPermissionsCoverageTests
         ["Calculation.EditRule"] = "правила розрахунків e2e не змінює",
         ["Calculation.ManageRequiredInputs"] = "обов'язкові входи e2e не налаштовує",
         ["Uom.EditCatalog"] = "каталог одиниць e2e не редагує",
+        ["ReportDataset.PreviewData"] = "небезпечне (IsDangerous): показує рядки даних повз права на документи; екрана перегляду ще немає, e2e його не відкриває",
 
         // ✎ 24.11: System.RunJob більше не виняток — consistencyChecks.spec запускає перевірку узгодженості кнопкою «Run check now».
     };

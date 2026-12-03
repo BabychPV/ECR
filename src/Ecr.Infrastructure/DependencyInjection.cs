@@ -155,6 +155,8 @@ public static class DependencyInjection
         services.AddScoped<ITemplatePackageReader>(sp => sp.GetRequiredService<TemplatePackageReader>());
         services.AddScoped<ITemplateImportStateReader>(sp => sp.GetRequiredService<TemplatePackageReader>());
         services.AddScoped<ITemplatePackageDraftWriter, TemplatePackageDraftWriter>(); // пакет шаблону (запис чернетки)
+        services.AddScoped<IReportDatasetStore, ReportDatasetStore>(); // звітні набори: описи
+        services.AddScoped<IReportDatasetViewGenerator, Reporting.ReportDatasetViewGenerator>(); // звітні набори: вʼюхи rpt.ds_*
         services.AddSingleton<ITemplateImportFaultProbe, NoTemplateImportFault>(); // шов тесту атомарності імпорту
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 

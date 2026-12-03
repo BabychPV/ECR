@@ -1,0 +1,589 @@
+-- =============================================================================
+-- 17-rpt-datasets.sql — звітні набори: вʼюхи rpt.ds_<Код> з мапінгом таблиць шаблону
+-- =============================================================================
+-- План: docs/design/report-datasets/PLAN.md. Набір — стабільний контракт для зовнішнього звіту (SSRS), зібраний із
+-- таблиць шаблону, структура яких змінюється між версіями: стара таблиця до місяця X, нова — з місяця X.
+--
+-- Набір — ВʼЮХА, рядків не зберігає: UNION ALL гілок, по одній на джерело. Гілка читає СТАБІЛЬНУ вʼюху таблиці
+-- (rpt.v_<Шаблон>_<Аркуш>_<Таблиця> або її «місяць — рядок» …_m, обидві з 05-rpt-views.sql) у своїй межі періодів і
+-- віддає колонки набору з явним типом. Архів, статуси, копії аркушів і маршрутизація місяців — уже в стабільних вʼюхах;
+-- цей шар нічого не пише ні в doc.*, ні в arc.*.
+--
+-- Порядок: ПІСЛЯ 05-rpt-views.sql (стабільні вʼюхи й схема rpt) і після міграцій EF (таблиці cfg.ReportDataset*).
+-- Скрипт ідемпотентний (CREATE OR ALTER).
+--
+-- ⚠ SET-опції — явно й першими (як у 05-rpt-views.sql): sqlcmd має QUOTED_IDENTIFIER OFF, а опція запамʼятовується в
+-- момент створення процедури. Тут вона потрібна двічі: таблиці наборів мають фільтровані індекси, а списки збираються
+-- через FOR XML … .value() (нижня межа — SQL Server 2016, агрегату рядків там немає).
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+GO
+--
+-- Права: DDL робить процедура від імені власника (EXECUTE AS OWNER, D-66: застосунок DDL не виконує). Службі потрібен
+-- лише EXECUTE на три процедури нижче (перелік ServiceAccountGrants). SSRS читає rpt.ds_* роллю rpt_reader — вона вже
+-- має SELECT на схему rpt.
+--
+-- Номери помилок цього файла: 50431 (невідомий набір чи редакція), 50432 (опис набору не збирається у вʼюху),
+-- 50433 (опублікована редакція незмінна), 50434 (хибний параметр).
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- Імʼя стабільної вʼюхи джерела за кодами.
+-- -----------------------------------------------------------------------------
+-- ⚠ Повторює правило імен генератора стабільних вʼюх (05-rpt-views.sql, rpt.usp_GenerateStableViews і
+-- rpt.usp_GenerateMonthView): недозволені символи → «_»; довше 128 → перші 115 + «_» + 12 знаків SHA2_256. Сам генератор
+-- не чіпаємо (його текст входить у відбиток і в еталон вʼюх _vN), тому правило тут — копія; розбіжність ловить тест
+-- ReportDatasetSourceViewNameTests, що звіряє функцію з іменами РЕАЛЬНО згенерованих вʼюх.
+CREATE OR ALTER FUNCTION rpt.fn_DatasetSourceView (
+    @TemplateCode nvarchar(100),
+    @SheetCode nvarchar(100),
+    @TableCode nvarchar(100),
+    @Shape tinyint)
+RETURNS sysname
+AS
+BEGIN
+    DECLARE @raw nvarchar(400) = CONCAT(N'v_', @TemplateCode, N'_', @SheetCode, N'_', @TableCode);
+    DECLARE @pos int = PATINDEX(N'%[^A-Za-z0-9_]%', @raw COLLATE Latin1_General_BIN2);
+    WHILE @pos > 0
+    BEGIN
+        SET @raw = STUFF(@raw, @pos, 1, N'_');
+        SET @pos = PATINDEX(N'%[^A-Za-z0-9_]%', @raw COLLATE Latin1_General_BIN2);
+    END
+    IF LEN(@raw) > 128
+        SET @raw = LEFT(@raw, 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @raw), 2), 12);
+    IF @Shape = 1
+        SET @raw = CASE WHEN LEN(@raw) + 2 > 128
+                        THEN LEFT(@raw + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @raw + N'_m'), 2), 12)
+                        ELSE @raw + N'_m' END;
+    RETURN CAST(@raw AS sysname);
+END;
+GO
+
+-- -----------------------------------------------------------------------------
+-- Незмінність опублікованої редакції.
+-- -----------------------------------------------------------------------------
+-- Опублікована редакція — підстава зовнішнього контракту: її опис не редагується, нова зміна = нова редакція.
+-- Дозволено рівно одне: Published (1) → Superseded (2) без зміни решти полів. Застосунок тримає те саме правило в
+-- сутності; тригер — друга лінія (ручний UPDATE, чужий інструмент).
+CREATE OR ALTER TRIGGER cfg.TR_ReportDatasetRevision_Immutable
+ON cfg.ReportDatasetRevision
+AFTER UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF EXISTS (SELECT 1 FROM deleted AS d WHERE d.Status <> 0 AND NOT EXISTS (SELECT 1 FROM inserted AS i WHERE i.Id = d.Id))
+        THROW 50433, N'Видалити опубліковану редакцію звітного набору заборонено [ECR-RDS-0409 revisionFrozen].', 1;
+
+    IF EXISTS (
+        SELECT 1
+          FROM deleted AS d
+          JOIN inserted AS i ON i.Id = d.Id
+         WHERE (d.Status = 0 AND i.Status = 2)
+            OR (d.Status <> 0
+                AND NOT (d.Status = 1 AND i.Status = 2
+                         AND i.DatasetId = d.DatasetId AND i.Revision = d.Revision
+                         AND i.PublishedAt = d.PublishedAt AND i.PublishedByUserId = d.PublishedByUserId
+                         AND i.PublishReason = d.PublishReason)))
+        THROW 50433, N'Опублікована редакція звітного набору незмінна: дозволено лише позначити її заміненою [ECR-RDS-0409 revisionFrozen].', 1;
+END;
+GO
+
+CREATE OR ALTER TRIGGER cfg.TR_ReportDatasetColumn_Immutable
+ON cfg.ReportDatasetColumn
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1
+                 FROM (SELECT RevisionId FROM inserted UNION SELECT RevisionId FROM deleted) AS x
+                 JOIN cfg.ReportDatasetRevision AS r ON r.Id = x.RevisionId
+                WHERE r.Status <> 0)
+        THROW 50433, N'Колонки опублікованої редакції звітного набору незмінні [ECR-RDS-0409 revisionFrozen].', 1;
+END;
+GO
+
+CREATE OR ALTER TRIGGER cfg.TR_ReportDatasetSource_Immutable
+ON cfg.ReportDatasetSource
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1
+                 FROM (SELECT RevisionId FROM inserted UNION SELECT RevisionId FROM deleted) AS x
+                 JOIN cfg.ReportDatasetRevision AS r ON r.Id = x.RevisionId
+                WHERE r.Status <> 0)
+        THROW 50433, N'Джерела опублікованої редакції звітного набору незмінні [ECR-RDS-0409 revisionFrozen].', 1;
+END;
+GO
+
+CREATE OR ALTER TRIGGER cfg.TR_ReportDatasetMap_Immutable
+ON cfg.ReportDatasetMap
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1
+                 FROM (SELECT RevisionId FROM inserted UNION SELECT RevisionId FROM deleted) AS x
+                 JOIN cfg.ReportDatasetRevision AS r ON r.Id = x.RevisionId
+                WHERE r.Status <> 0)
+        THROW 50433, N'Мапінг опублікованої редакції звітного набору незмінний [ECR-RDS-0409 revisionFrozen].', 1;
+END;
+GO
+
+-- -----------------------------------------------------------------------------
+-- Тіло вʼюхи набору за редакцією (внутрішня; кличуть генератор і перегляд).
+-- -----------------------------------------------------------------------------
+-- Чиста функція опису редакції та колонок стабільних вʼюх у базі: однаковий вхід — однаковий текст.
+--
+-- Форма гілки:  SELECT <службові як у стабільній вʼюсі>, <номер гілки, шаблон, таблиця>, <колонки набору з типом>
+--               FROM rpt.<стабільна вʼюха> AS s WHERE <межа періодів літералами> [AND версії] [AND відбір рядків]
+--
+-- Продуктивність (PLAN.md, розд. 5):
+--   * межа гілки — ЛІТЕРАЛАМИ по _PeriodKey: запит звіту за періодом поза межею не читає гілку зовсім;
+--   * для «місяць — рядок» умова за _Month сама до таблиць не доходить, тому поруч — діапазон _PeriodKey року;
+--   * службові колонки без обгорток: фільтри звіту за _ProjectId / _ProjectCode / _PeriodKey / _Status / _IsArchived
+--     проштовхуються крізь UNION ALL; _SourceOrdinal — константа гілки (звіт може взяти одну гілку);
+--   * TRY_CAST лише там, де тип джерела справді інший за тип колонки набору; жодних DISTINCT, сортувань і зʼєднань.
+--
+-- ⛔ Текст збирається з даних користувача (коди, константи): імена — лише через QUOTENAME і лише ті, що Є серед колонок
+-- вʼюхи-джерела (sys.columns); значення — літералами з подвоєнням лапок; у коментарі користувацького тексту немає (D-535).
+--
+-- Типи колонок набору (cfg.ReportDatasetColumn.Kind): 0 текст nvarchar(4000), 1 число decimal(34,16), 2 дата
+-- datetime2(3), 3 так/ні bit, 4 ключ bigint. TRY_CAST, а не CAST: вʼюха не має падати в звіті на одному «кривому»
+-- значенні — сумісність типів перевіряє публікація редакції, а не читач.
+--
+-- @Error NOT NULL — тіло не зібрано (@Body = NULL): джерела чи колонки немає в базі. NULL замість даних мовчки не
+-- підставляється — викликач лишає попередню вʼюху.
+CREATE OR ALTER PROCEDURE rpt.usp_BuildDatasetSelect
+    @RevisionId int,
+    @Body nvarchar(max) OUTPUT,
+    @Error nvarchar(2000) OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT @Body = NULL, @Error = NULL;
+
+    DECLARE @svc TABLE (Ord int NOT NULL PRIMARY KEY, Name sysname NOT NULL);
+    INSERT INTO @svc (Ord, Name) VALUES
+        (1, N'_ProjectId'), (2, N'_ProjectCode'), (3, N'_DocumentId'), (4, N'_DocumentKey'), (5, N'_PeriodKey'),
+        (6, N'_Month'), (7, N'_Status'), (8, N'_RowId'), (9, N'_RowKey'), (10, N'_RowOrdinal'), (11, N'_TemplateVersion'),
+        (12, N'_SheetCopyOrdinal'), (13, N'_SheetDisplayName'), (14, N'_IsArchived'), (15, N'_WorkflowMode'),
+        (16, N'_RecalculatedAfterSubmission');
+
+    DECLARE @kind TABLE (Kind tinyint NOT NULL PRIMARY KEY, Sql nvarchar(40) NOT NULL, TypeName sysname NOT NULL,
+                         MaxLength smallint NOT NULL, [Precision] tinyint NOT NULL, Scale tinyint NOT NULL);
+    INSERT INTO @kind VALUES
+        (0, N'nvarchar(4000)', N'nvarchar', 8000, 0, 0),
+        (1, N'decimal(34, 16)', N'decimal', 17, 34, 16),
+        (2, N'datetime2(3)', N'datetime2', 7, 23, 3),
+        (3, N'bit', N'bit', 1, 1, 0),
+        (4, N'bigint', N'bigint', 8, 19, 0);
+
+    IF NOT EXISTS (SELECT 1 FROM cfg.ReportDatasetColumn WHERE RevisionId = @RevisionId)
+    BEGIN
+        SET @Error = N'the revision has no columns';
+        RETURN;
+    END
+    IF NOT EXISTS (SELECT 1 FROM cfg.ReportDatasetSource WHERE RevisionId = @RevisionId)
+    BEGIN
+        SET @Error = N'the revision has no sources';
+        RETURN;
+    END
+
+    DECLARE @sid int, @ord int, @tpl nvarchar(100), @sheet nvarchar(100), @tbl nvarchar(100), @shape tinyint,
+            @from int, @to int, @versions nvarchar(400), @filter nvarchar(max),
+            @view sysname, @oid int, @missing nvarchar(400), @svcList nvarchar(max), @colList nvarchar(max),
+            @where nvarchar(max), @part nvarchar(max), @branch nvarchar(max), @sql nvarchar(max) = N'';
+
+    DECLARE cur_src CURSOR LOCAL FAST_FORWARD FOR
+        SELECT Id, Ordinal, TemplateCode, SheetCode, TableCode, Shape, FromYearMonth, ToYearMonth, TemplateVersionsJson, RowFilterJson
+          FROM cfg.ReportDatasetSource WHERE RevisionId = @RevisionId ORDER BY Ordinal;
+    OPEN cur_src;
+    FETCH NEXT FROM cur_src INTO @sid, @ord, @tpl, @sheet, @tbl, @shape, @from, @to, @versions, @filter;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SET @view = rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape);
+        SET @oid = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
+        IF @oid IS NULL
+        BEGIN
+            SET @Error = LEFT(CONCAT(N'source ', @ord, N': view rpt.', @view, N' does not exist (template ', @tpl, N', sheet ', @sheet,
+                                     N', table ', @tbl, CASE @shape WHEN 1 THEN N', month rows' ELSE N'' END, N')'), 2000);
+            BREAK;
+        END
+
+        -- Службові: як у джерелі. Широка вʼюха не має _Month — у наборі він NULL того самого типу.
+        SELECT TOP (1) @missing = s.Name
+          FROM @svc AS s
+         WHERE NOT (s.Name = N'_Month' AND @shape = 0)
+           AND NOT EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = s.Name)
+         ORDER BY s.Ord;
+        IF @@ROWCOUNT > 0
+        BEGIN
+            SET @Error = LEFT(CONCAT(N'source ', @ord, N': view rpt.', @view, N' has no service column ', @missing), 2000);
+            BREAK;
+        END
+        SET @svcList = STUFF((SELECT N', ' + CASE WHEN s.Name = N'_Month' AND @shape = 0 THEN N'CAST(NULL AS tinyint) AS [_Month]'
+                                                  ELSE N's.' + QUOTENAME(s.Name) END
+                                FROM @svc AS s
+                               ORDER BY s.Ord
+                                 FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
+
+        -- Колонки набору: кожна — вираз за видом мапінгу; без рядка мапінгу — NULL типу колонки.
+        DECLARE @expr TABLE (Ordinal int NOT NULL PRIMARY KEY, Code sysname NOT NULL, Expr nvarchar(max) NULL, Problem nvarchar(400) NULL);
+        DELETE FROM @expr;
+        INSERT INTO @expr (Ordinal, Code, Expr, Problem)
+        SELECT c.Ordinal, c.Code,
+               CASE COALESCE(m.Kind, 2)
+                    WHEN 0 THEN CASE WHEN sc.column_id IS NULL THEN NULL
+                                     WHEN TYPE_NAME(sc.system_type_id) = k.TypeName AND sc.max_length = k.MaxLength
+                                          AND sc.[precision] = k.[Precision] AND sc.scale = k.Scale
+                                     THEN N's.' + QUOTENAME(sc.name)
+                                     ELSE N'TRY_CAST(s.' + QUOTENAME(sc.name) + N' AS ' + k.Sql + N')' END
+                    WHEN 1 THEN CASE WHEN JSON_VALUE(m.ArgsJson, N'$.value') IS NULL THEN NULL
+                                     ELSE N'TRY_CAST(N''' + REPLACE(JSON_VALUE(m.ArgsJson, N'$.value'), N'''', N'''''') + N''' AS ' + k.Sql + N')' END
+                    WHEN 2 THEN N'CAST(NULL AS ' + k.Sql + N')'
+                    -- Перша непорожня: усі названі колонки мають існувати. Кожна зводиться до типу колонки набору ОКРЕМО —
+                    -- COALESCE різнотипних колонок сам обрав би «старший» тип і впав би на тексті поруч із числом. NULL у
+                    -- кінці — щоб COALESCE мав два аргументи й тоді, коли колонка одна.
+                    WHEN 3 THEN CASE WHEN (SELECT COUNT(*) FROM OPENJSON(m.ArgsJson, N'$.columns')) > 0
+                                      AND (SELECT COUNT(*) FROM OPENJSON(m.ArgsJson, N'$.columns'))
+                                        = (SELECT COUNT(*) FROM OPENJSON(m.ArgsJson, N'$.columns') AS j
+                                             JOIN sys.columns AS fc ON fc.object_id = @oid AND fc.name = j.[value])
+                                     THEN N'COALESCE('
+                                          + (SELECT N'TRY_CAST(s.' + QUOTENAME(fc.name) + N' AS ' + k.Sql + N'), '
+                                               FROM OPENJSON(m.ArgsJson, N'$.columns') AS j
+                                               JOIN sys.columns AS fc ON fc.object_id = @oid AND fc.name = j.[value]
+                                              ORDER BY CAST(j.[key] AS int)
+                                                FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)')
+                                          + N'NULL)' END
+                    WHEN 4 THEN N'TRY_CAST(' + CASE JSON_VALUE(m.ArgsJson, N'$.service')
+                                                    WHEN N'year' THEN N's.[_PeriodKey] / 100'
+                                                    WHEN N'month' THEN CASE @shape WHEN 1 THEN N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN s.[_Month] ELSE s.[_PeriodKey] % 100 END'
+                                                                                   ELSE N's.[_PeriodKey] % 100' END
+                                                    WHEN N'periodKey' THEN N's.[_PeriodKey]'
+                                                    WHEN N'projectCode' THEN N's.[_ProjectCode]'
+                                                    WHEN N'templateVersion' THEN N's.[_TemplateVersion]'
+                                                    WHEN N'sheetDisplayName' THEN N's.[_SheetDisplayName]'
+                                                    WHEN N'rowKey' THEN N's.[_RowKey]' END + N' AS ' + k.Sql + N')'
+               END,
+               CASE COALESCE(m.Kind, 2)
+                    WHEN 0 THEN CONCAT(N'source column ', COALESCE(JSON_VALUE(m.ArgsJson, N'$.column'), N'(not set)'))
+                    WHEN 1 THEN N'constant value is not set'
+                    WHEN 3 THEN N'one of the first-non-empty columns'
+                    WHEN 4 THEN CONCAT(N'service value ', COALESCE(JSON_VALUE(m.ArgsJson, N'$.service'), N'(not set)'))
+                    ELSE N'map kind' END
+          FROM cfg.ReportDatasetColumn AS c
+          JOIN @kind AS k ON k.Kind = c.Kind
+          LEFT JOIN cfg.ReportDatasetMap AS m ON m.ColumnId = c.Id AND m.SourceId = @sid
+          LEFT JOIN sys.columns AS sc ON m.Kind = 0 AND sc.object_id = @oid AND sc.name = JSON_VALUE(m.ArgsJson, N'$.column')
+         WHERE c.RevisionId = @RevisionId;
+
+        SELECT TOP (1) @missing = CONCAT(N'column ', e.Code, N': ', e.Problem) FROM @expr AS e WHERE e.Expr IS NULL ORDER BY e.Ordinal;
+        IF @@ROWCOUNT > 0
+        BEGIN
+            SET @Error = LEFT(CONCAT(N'source ', @ord, N' (rpt.', @view, N'), ', @missing, N' is missing'), 2000);
+            BREAK;
+        END
+        SET @colList = STUFF((SELECT N', ' + e.Expr + N' AS ' + QUOTENAME(e.Code)
+                                FROM @expr AS e
+                               ORDER BY e.Ordinal
+                                 FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
+
+        -- Межа періодів. _PeriodKey = рік × 100 + місяць.
+        SET @where = N'';
+        IF @shape = 0
+        BEGIN
+            IF @from IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] >= ', @from);
+            IF @to IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] <= ', @to);
+        END
+        ELSE
+        BEGIN
+            -- Місяць рядка: _Month 1–12 — рік періоду й цей місяць; рядок немісячних колонок (_Month = 0) — сам період.
+            IF @from IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] >= ', @from / 100 * 100 + 1);
+            IF @to IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] <= ', @to / 100 * 100 + 12);
+            IF @from IS NOT NULL OR @to IS NOT NULL
+                SET @where += CONCAT(N' AND CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN s.[_PeriodKey] / 100 * 100 + s.[_Month] ELSE s.[_PeriodKey] END BETWEEN ',
+                                     COALESCE(@from, 0), N' AND ', COALESCE(@to, 999912));
+        END
+
+        IF @versions IS NOT NULL AND ISJSON(@versions) = 1 AND EXISTS (SELECT 1 FROM OPENJSON(@versions))
+        BEGIN
+            SET @part = STUFF((SELECT N', N''' + REPLACE(j.[value], N'''', N'''''') + N''''
+                                 FROM OPENJSON(@versions) AS j
+                                ORDER BY CAST(j.[key] AS int)
+                                  FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
+            SET @where += N' AND s.[_TemplateVersion] IN (' + @part + N')';
+        END
+
+        -- Відбір рядків: [{"column":"Kind","op":"eq|in|notEmpty","values":["A"]}].
+        IF @filter IS NOT NULL AND ISJSON(@filter) = 1
+        BEGIN
+            SET @missing = NULL;
+            SELECT TOP (1) @missing = COALESCE(f.col, N'(not set)')
+              FROM OPENJSON(@filter) WITH (col nvarchar(128) N'$.column', op nvarchar(16) N'$.op') AS f
+             WHERE NOT EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = f.col)
+                OR f.op IS NULL OR f.op NOT IN (N'eq', N'in', N'notEmpty');
+            IF @missing IS NOT NULL
+            BEGIN
+                SET @Error = LEFT(CONCAT(N'source ', @ord, N' (rpt.', @view, N'): row filter on ', @missing, N' cannot be applied'), 2000);
+                BREAK;
+            END
+            SET @part = (SELECT CASE WHEN f.op = N'notEmpty' THEN N' AND s.' + QUOTENAME(c.name) + N' IS NOT NULL'
+                                     ELSE N' AND s.' + QUOTENAME(c.name) + N' IN (' + COALESCE(vl.List, N'NULL') + N')' END
+                           FROM OPENJSON(@filter) WITH (col nvarchar(128) N'$.column', op nvarchar(16) N'$.op',
+                                                        vals nvarchar(max) N'$.values' AS JSON) AS f
+                           JOIN sys.columns AS c ON c.object_id = @oid AND c.name = f.col
+                          OUTER APPLY (SELECT STUFF((SELECT N', N''' + REPLACE(v.[value], N'''', N'''''') + N''''
+                                                       FROM OPENJSON(f.vals) AS v
+                                                      ORDER BY CAST(v.[key] AS int)
+                                                        FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS List) AS vl
+                            FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
+            SET @where += COALESCE(@part, N'');
+        END
+
+        SET @branch = CONCAT(
+N'SELECT ', @svcList, N',
+       CAST(', @ord, N' AS int) AS [_SourceOrdinal], CAST(N''', REPLACE(@tpl, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTemplate], CAST(N''',
+            REPLACE(@tbl, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTable],
+       ', @colList, N'
+  FROM rpt.', QUOTENAME(@view), N' AS s', CASE WHEN @where = N'' THEN N'' ELSE N'
+ WHERE ' + STUFF(@where, 1, 5, N'') END);
+
+        SET @sql += CASE WHEN @sql = N'' THEN N'' ELSE N'
+UNION ALL
+' END + @branch;
+
+        FETCH NEXT FROM cur_src INTO @sid, @ord, @tpl, @sheet, @tbl, @shape, @from, @to, @versions, @filter;
+    END
+    CLOSE cur_src;
+    DEALLOCATE cur_src;
+
+    IF @Error IS NULL
+        SET @Body = @sql;
+END;
+GO
+
+-- -----------------------------------------------------------------------------
+-- Генератор вʼюх rpt.ds_<Код> за діючими (опублікованими) редакціями.
+-- -----------------------------------------------------------------------------
+-- @DatasetId = NULL — усі діючі набори. Результат — рядок на набір: ViewName, Action, Warning.
+--   Created / Altered / Unchanged — як у генераторів стабільних вʼюх (однаковий текст не переписується);
+--   Kept     — опис не збирається (джерела чи колонки немає) або DDL упав: вʼюха лишається ПОПЕРЕДНЬОЮ, причина у Warning;
+--   Blocked  — імʼя rpt.ds_<Код> зайняте обʼєктом, якого генератор не створював;
+--   Busy     — читачі тримали вʼюху довше @DdlLockTimeoutMs (1222) або дедлок (1205): повторити пізніше.
+-- Процедура НЕ кидає помилку через один набір: решта наборів генерується, стан бачить картка reportdatasets.
+-- Замок sp_getapplock на набір: дві одночасні генерації того самого набору не перетинаються.
+CREATE OR ALTER PROCEDURE rpt.usp_GenerateDatasetViews
+    @DatasetId int = NULL,
+    @DdlLockTimeoutMs int = NULL,
+    @LockTimeoutMs int = NULL
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT OFF;   -- помилка DDL одного набору не має рвати решту: її ловить CATCH і пише рядок Kept
+
+    DECLARE @ddlWait int = COALESCE(@DdlLockTimeoutMs, 5000), @lockWait int = COALESCE(@LockTimeoutMs, 30000);
+    IF @ddlWait < 1 OR @lockWait < 0
+        THROW 50434, N'rpt.usp_GenerateDatasetViews: @DdlLockTimeoutMs має бути додатним, @LockTimeoutMs — невідʼємним.', 1;
+    DECLARE @ddlWrap nvarchar(200) = N'SET LOCK_TIMEOUT ' + CAST(@ddlWait AS nvarchar(10)) + N'; EXEC sys.sp_executesql @d;';
+
+    DECLARE @result TABLE (ViewName sysname NOT NULL, Action nvarchar(16) NOT NULL, Warning nvarchar(2000) NULL);
+    DECLARE @marker nvarchar(60) = N'-- ECR report dataset';
+    DECLARE @id int, @code nvarchar(100), @rev int, @revNo int, @view sysname, @body nvarchar(max), @err nvarchar(2000),
+            @sql nvarchar(max), @existing nvarchar(max), @objType char(2), @pos int, @lockRes nvarchar(255), @lockRc int;
+
+    DECLARE cur_ds CURSOR LOCAL STATIC FOR
+        SELECT d.Id, d.Code, r.Id, r.Revision
+          FROM cfg.ReportDataset AS d
+          JOIN cfg.ReportDatasetRevision AS r ON r.DatasetId = d.Id AND r.Status = 1
+         WHERE d.IsActive = 1 AND (@DatasetId IS NULL OR d.Id = @DatasetId)
+         ORDER BY d.Code;
+    OPEN cur_ds;
+    FETCH NEXT FROM cur_ds INTO @id, @code, @rev, @revNo;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SET @view = CAST(N'ds_' + @code AS sysname);
+        SET @lockRes = CONCAT(N'ecr.rpt.dataset.', @id);
+
+        BEGIN TRY
+            BEGIN TRANSACTION;
+            EXEC @lockRc = sys.sp_getapplock @Resource = @lockRes, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @lockWait;
+            IF @lockRc < 0
+            BEGIN
+                ROLLBACK TRANSACTION;
+                INSERT INTO @result VALUES (@view, N'Busy', N'the dataset is being regenerated by another session');
+                GOTO next_ds;
+            END
+
+            SELECT @objType = o.[type], @existing = OBJECT_DEFINITION(o.object_id)
+              FROM sys.objects AS o WHERE o.schema_id = SCHEMA_ID(N'rpt') AND o.name = @view;
+            IF @@ROWCOUNT = 0
+                SELECT @objType = NULL, @existing = NULL;
+            SET @pos = CHARINDEX(@marker, COALESCE(@existing, N''));
+            IF @objType IS NOT NULL AND (@objType <> 'V' OR @pos = 0)
+            BEGIN
+                ROLLBACK TRANSACTION;
+                INSERT INTO @result VALUES (@view, N'Blocked', N'the name is taken by an object the generator did not create');
+                GOTO next_ds;
+            END
+
+            EXEC rpt.usp_BuildDatasetSelect @RevisionId = @rev, @Body = @body OUTPUT, @Error = @err OUTPUT;
+            IF @err IS NOT NULL
+            BEGIN
+                ROLLBACK TRANSACTION;
+                INSERT INTO @result VALUES (@view, N'Kept', @err);
+                GOTO next_ds;
+            END
+
+            SET @sql = CONCAT(N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
+AS
+', @marker, N' ', @code, N', revision ', @revNo, N'. Не редагувати руками: змінюється публікацією редакції набору.
+', @body, N';');
+
+            IF @existing IS NOT NULL
+               AND SUBSTRING(@existing, @pos, LEN(@existing)) COLLATE Latin1_General_BIN2
+                   = SUBSTRING(@sql, CHARINDEX(@marker, @sql), LEN(@sql)) COLLATE Latin1_General_BIN2
+            BEGIN
+                COMMIT TRANSACTION;
+                INSERT INTO @result VALUES (@view, N'Unchanged', NULL);
+                GOTO next_ds;
+            END
+
+            EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @sql;
+            COMMIT TRANSACTION;
+            INSERT INTO @result VALUES (@view, CASE WHEN @existing IS NULL THEN N'Created' ELSE N'Altered' END, NULL);
+        END TRY
+        BEGIN CATCH
+            IF XACT_STATE() <> 0
+                ROLLBACK TRANSACTION;
+            INSERT INTO @result VALUES (@view, CASE WHEN ERROR_NUMBER() IN (1222, 1205) THEN N'Busy' ELSE N'Kept' END,
+                                        LEFT(CONCAT(N'error ', ERROR_NUMBER(), N': ', ERROR_MESSAGE()), 2000));
+        END CATCH
+
+next_ds:
+        FETCH NEXT FROM cur_ds INTO @id, @code, @rev, @revNo;
+    END
+    CLOSE cur_ds;
+    DEALLOCATE cur_ds;
+
+    SELECT ViewName, Action, Warning FROM @result ORDER BY ViewName;
+END;
+GO
+
+-- -----------------------------------------------------------------------------
+-- Колонки джерела для редактора й перевірки опису.
+-- -----------------------------------------------------------------------------
+-- Два набори рядків: (1) ViewName, ViewExists; (2) колонки стабільної вʼюхи: Name, Ordinal, TypeName, Kind (тип колонки
+-- набору, до якого значення приводиться без втрат), IsService (імʼя з «_»), IsCompanion (<Код>_Id / <Код>_Text поруч із
+-- колонкою <Код> — довідник чи одиниця). Лише метадані: даних процедура не читає.
+CREATE OR ALTER PROCEDURE rpt.usp_DescribeDatasetSource
+    @TemplateCode nvarchar(100),
+    @SheetCode nvarchar(100),
+    @TableCode nvarchar(100),
+    @Shape tinyint = 0
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @Shape NOT IN (0, 1)
+        THROW 50434, N'rpt.usp_DescribeDatasetSource: @Shape — 0 (широка) або 1 (місяць — рядок).', 1;
+
+    DECLARE @view sysname = rpt.fn_DatasetSourceView(@TemplateCode, @SheetCode, @TableCode, @Shape);
+    DECLARE @oid int = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
+
+    SELECT @view AS ViewName, CAST(CASE WHEN @oid IS NULL THEN 0 ELSE 1 END AS bit) AS ViewExists;
+
+    SELECT c.name AS Name, c.column_id AS Ordinal,
+           CAST(TYPE_NAME(c.system_type_id) AS nvarchar(128)) AS TypeName,
+           CAST(CASE WHEN TYPE_NAME(c.system_type_id) = N'bit' THEN 3
+                     WHEN TYPE_NAME(c.system_type_id) IN (N'date', N'datetime', N'datetime2', N'smalldatetime', N'datetimeoffset') THEN 2
+                     WHEN TYPE_NAME(c.system_type_id) IN (N'bigint', N'int', N'smallint', N'tinyint')
+                          THEN CASE WHEN c.name LIKE N'%[_]Id' THEN 4 ELSE 1 END
+                     WHEN TYPE_NAME(c.system_type_id) IN (N'decimal', N'numeric', N'float', N'real', N'money', N'smallmoney') THEN 1
+                     ELSE 0 END AS tinyint) AS Kind,
+           CAST(CASE WHEN c.name LIKE N'[_]%' THEN 1 ELSE 0 END AS bit) AS IsService,
+           CAST(CASE WHEN c.name NOT LIKE N'[_]%'
+                          AND ((c.name LIKE N'%[_]Id' AND EXISTS (SELECT 1 FROM sys.columns AS b WHERE b.object_id = c.object_id
+                                                                    AND b.name = LEFT(c.name, LEN(c.name) - 3)))
+                            OR (c.name LIKE N'%[_]Text' AND EXISTS (SELECT 1 FROM sys.columns AS b WHERE b.object_id = c.object_id
+                                                                      AND b.name = LEFT(c.name, LEN(c.name) - 5))))
+                     THEN 1 ELSE 0 END AS bit) AS IsCompanion
+      FROM sys.columns AS c
+     WHERE c.object_id = @oid
+     ORDER BY c.column_id;
+END;
+GO
+
+-- -----------------------------------------------------------------------------
+-- Перегляд даних редакції (чернетки теж) без створення вʼюхи.
+-- -----------------------------------------------------------------------------
+-- ⛔ Рішення людини 03.12: перегляд читає стабільні вʼюхи напряму, повз права на окремі документи, тому
+--   * у застосунку його кличе лише власник окремого права ReportDataset.PreviewData, з записом у журнал безпеки;
+--   * @ProjectId ОБОВʼЯЗКОВИЙ: «усі проєкти одразу» перегляд не віддає.
+-- @Top — 1…1000. Порядок: гілка, період, рядок.
+CREATE OR ALTER PROCEDURE rpt.usp_PreviewDataset
+    @RevisionId int,
+    @ProjectId int,
+    @PeriodFrom int = NULL,
+    @PeriodTo int = NULL,
+    @SourceOrdinal int = NULL,
+    @Top int = 200
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @ProjectId IS NULL
+        THROW 50434, N'rpt.usp_PreviewDataset: @ProjectId обовʼязковий.', 1;
+    IF @Top IS NULL OR @Top NOT BETWEEN 1 AND 1000
+        THROW 50434, N'rpt.usp_PreviewDataset: @Top — від 1 до 1000.', 1;
+    IF NOT EXISTS (SELECT 1 FROM cfg.ReportDatasetRevision WHERE Id = @RevisionId)
+        THROW 50431, N'rpt.usp_PreviewDataset: редакції звітного набору не знайдено.', 1;
+
+    DECLARE @body nvarchar(max), @err nvarchar(2000), @msg nvarchar(2048), @sql nvarchar(max);
+    EXEC rpt.usp_BuildDatasetSelect @RevisionId = @RevisionId, @Body = @body OUTPUT, @Error = @err OUTPUT;
+    IF @err IS NOT NULL
+    BEGIN
+        SET @msg = LEFT(CONCAT(N'rpt.usp_PreviewDataset: ', @err), 2048);
+        THROW 50432, @msg, 1;
+    END
+
+    SET @sql = CONCAT(N'SELECT TOP (@top) q.* FROM (
+', @body, N'
+) AS q
+ WHERE q.[_ProjectId] = @p
+   AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)
+   AND (@so IS NULL OR q.[_SourceOrdinal] = @so)
+ ORDER BY q.[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month]
+OPTION (RECOMPILE);');
+    EXEC sys.sp_executesql @sql, N'@top int, @p int, @pf int, @pt int, @so int',
+         @top = @Top, @p = @ProjectId, @pf = @PeriodFrom, @pt = @PeriodTo, @so = @SourceOrdinal;
+END;
+GO
+
+-- -----------------------------------------------------------------------------
+-- Довідкова вʼюха: колонки діючих наборів із підписами мовами.
+-- -----------------------------------------------------------------------------
+-- Звіт бере звідси підписи колонок, а не вшиває їх у RDL. Назви — JSON {"en":…,"ru":…,"kz":…} розкладено в три колонки;
+-- мови, якої в назві немає, — NULL (запасну мову обирає звіт).
+-- Правило 30.11 «кожна вʼюха rpt має поле проєкту»: набір спільний для проєктів, тож поля є і порожні (як у довідників).
+CREATE OR ALTER VIEW rpt.v_DatasetColumn
+AS
+SELECT d.Code AS DatasetCode,
+       CAST(N'ds_' + d.Code AS nvarchar(128)) AS ViewName,
+       r.Revision AS Revision,
+       c.Code AS ColumnCode,
+       c.Ordinal AS Ordinal,
+       c.Kind AS Kind,
+       CAST(CASE c.Kind WHEN 0 THEN N'text' WHEN 1 THEN N'number' WHEN 2 THEN N'date' WHEN 3 THEN N'bool' ELSE N'key' END AS nvarchar(10)) AS KindName,
+       CAST(JSON_VALUE(c.NameL10n, N'$.en') AS nvarchar(400)) AS NameEn,
+       CAST(JSON_VALUE(c.NameL10n, N'$.ru') AS nvarchar(400)) AS NameRu,
+       CAST(JSON_VALUE(c.NameL10n, N'$.kz') AS nvarchar(400)) AS NameKz,
+       CAST(NULL AS int) AS ProjectId,
+       CAST(NULL AS nvarchar(64)) AS ProjectCode
+  FROM cfg.ReportDataset AS d
+  JOIN cfg.ReportDatasetRevision AS r ON r.DatasetId = d.Id AND r.Status = 1
+  JOIN cfg.ReportDatasetColumn AS c ON c.RevisionId = r.Id
+ WHERE d.IsActive = 1;
+GO

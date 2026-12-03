@@ -25,11 +25,17 @@ namespace Ecr.Infrastructure.Jobs;
 /// повертаються в набір, тож повтор збудує їх знову. Картка «оновлюються» знімається в будь-якому разі
 /// (<see cref="IReportViewStatus.Settled"/>) — якщо за прогін не з'явилась новіша позначка (тоді чекає злитий повтор,
 /// і знімає вже він).
+/// ✎ RDS (звітні набори, docs/design/report-datasets/PLAN.md): після стабільних вʼюх — вʼюхи наборів <c>rpt.ds_*</c>
+/// (<see cref="IReportDatasetViewGenerator"/>, усі діючі набори). Набір читає стабільні вʼюхи, і нова версія шаблону
+/// може змінити тип колонки джерела (тоді гілка набору дістає <c>TRY_CAST</c>) або повернути таблицю, якої бракувало
+/// (набір зі станом «Kept» збирається). Набір без змін процедура лише порівнює текстом — DDL немає.
 /// </remarks>
 public sealed partial class ReportViewsJob(
     EcrDbContext db,
     IReportViewGenerator generator,
-    IReportViewStatus? status = null) : IReportViewsJob
+    IReportViewStatus? status = null,
+    IReportDatasetViewGenerator? datasets = null,
+    ILogger<ReportViewsJob>? logger = null) : IReportViewsJob
 {
     private static readonly System.Text.Json.JsonSerializerOptions Options = new(System.Text.Json.JsonSerializerDefaults.Web);
 
@@ -46,6 +52,12 @@ public sealed partial class ReportViewsJob(
         {
             await progress.ReportAsync(0, "all templates (only if changed)", ct).ConfigureAwait(false);
             await generator.GenerateAllAsync(onlyIfChanged: true, ct).ConfigureAwait(false);
+            await progress.ReportAsync(90, "report datasets", ct).ConfigureAwait(false);
+            if (await DatasetsAsync(ct).ConfigureAwait(false) is { } datasetsFailed)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(datasetsFailed).Throw();
+            }
+
             await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
             return;
         }
@@ -83,6 +95,10 @@ public sealed partial class ReportViewsJob(
                 var failed = await TryAsync(() => generator.GenerateStableViewsAsync(task.TemplateId, versionIds[^1], ct))
                     .ConfigureAwait(false);
                 first ??= failed;
+
+                // Набори — і тоді, коли стабільні вʼюхи впали: решта шаблонів ціла, а процедура наборів сама лишає
+                // попередню вʼюху там, де джерело не читається.
+                first ??= await DatasetsAsync(ct).ConfigureAwait(false);
             }
 
             if (first is not null)
@@ -145,6 +161,33 @@ public sealed partial class ReportViewsJob(
             .Take(1)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Вʼюхи звітних наборів. Процедура на набір не кидає: набір, що не зібрався, лишається з попередньою вʼюхою і йде в
+    /// журнал попередженням (його бачить і редактор набору — перевірка опису називає ту саму причину). Кидає лише збій
+    /// самого виклику — він і повертається.
+    /// </summary>
+    private Task<Exception?> DatasetsAsync(CancellationToken ct)
+    {
+        if (datasets is null)
+        {
+            return Task.FromResult<Exception?>(null);
+        }
+
+        return TryAsync(async () =>
+        {
+            var results = await datasets.GenerateAsync(null, ct).ConfigureAwait(false);
+            if (logger is null)
+            {
+                return;
+            }
+
+            foreach (var result in results.Where(r => !r.IsCurrent))
+            {
+                LogDatasetNotCurrent(logger, result.ViewName, result.Action, result.Warning);
+            }
+        });
     }
 
     private static async Task<Exception?> TryAsync(Func<Task> step)
@@ -244,4 +287,9 @@ public sealed partial class ReportViewsJob(
         Level = LogLevel.Warning,
         Message = "ReportViewsJob: перегенерацію вʼюх rpt.* на старті не поставлено; кореляція {CorrelationId}. Повтор — перезапуск або EXEC rpt.usp_GenerateStableViews.")]
     private static partial void LogNotQueuedAtStartup(ILogger logger, Exception exception, string correlationId);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "ReportViewsJob: вʼюха звітного набору rpt.{ViewName} не оновлена ({Action}): {Reason}. Вʼюха лишилась попередньою; повтор — EXEC rpt.usp_GenerateDatasetViews.")]
+    private static partial void LogDatasetNotCurrent(ILogger logger, string viewName, string action, string? reason);
 }

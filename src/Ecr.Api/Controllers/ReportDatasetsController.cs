@@ -1,0 +1,115 @@
+using Ecr.Api.Security;
+using Ecr.Application.Ports;
+using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.ReportDatasets;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Ecr.Api.Controllers;
+
+/// <summary>
+/// Звітні набори: стабільні вʼюхи <c>rpt.ds_&lt;Код&gt;</c> для зовнішніх звітів (SSRS), зібрані з таблиць шаблону з
+/// мапінгом колонок і межами періодів. Опис редагується чернеткою, публікація перегенеровує вʼюху.
+/// </summary>
+[ApiController]
+[Route("api/v1/report-datasets")]
+[Authorize]
+public sealed class ReportDatasetsController(
+    ReportDatasetQueries queries,
+    SaveReportDatasetHandler save,
+    PublishReportDatasetHandler publish,
+    PreviewReportDatasetHandler preview) : ControllerBase
+{
+    /// <summary>Список наборів.</summary>
+    /// <param name="templateCode">Лише набори, що читають цей шаблон.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet]
+    [ProducesResponseType<IReadOnlyList<ReportDatasetListItem>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<ReportDatasetListItem>>> List([FromQuery] string? templateCode, CancellationToken ct)
+        => Ok(await queries.ListAsync(templateCode, ct).ConfigureAwait(false));
+
+    /// <summary>Створює набір із першою чернеткою. Тіло — опис; файл обміну <c>ecr-report-dataset.json</c> має ту саму форму.</summary>
+    [HttpPost]
+    [ProducesResponseType<ReportDatasetSavedDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ReportDatasetSavedDto>> Create([FromBody] ReportDatasetSpec spec, CancellationToken ct)
+        => Ok(await save.CreateAsync(spec, ct).ConfigureAwait(false));
+
+    /// <summary>Опис для редактора: чернетка, а без неї — діюча редакція.</summary>
+    [HttpGet("{id:int}/draft")]
+    [ProducesResponseType<ReportDatasetEditorDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ReportDatasetEditorDto>> GetDraft(int id, CancellationToken ct)
+        => Ok(await queries.GetEditorAsync(id, ct).ConfigureAwait(false));
+
+    /// <summary>Зберігає чернетку цілком.</summary>
+    [HttpPut("{id:int}/draft")]
+    [ProducesResponseType<ReportDatasetSavedDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ReportDatasetSavedDto>> SaveDraft(
+        int id, [FromBody] SaveReportDatasetDraftRequest request, CancellationToken ct)
+        => Ok(await save.SaveDraftAsync(id, request, ct).ConfigureAwait(false));
+
+    /// <summary>Перевіряє надісланий опис правилами публікації, нічого не зберігаючи.</summary>
+    [HttpPost("{id:int}/draft/validate")]
+    [ProducesResponseType<ReportDatasetCheckDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ReportDatasetCheckDto>> Validate(int id, [FromBody] ReportDatasetSpec spec, CancellationToken ct)
+        => Ok(await queries.CheckAsync(id, spec, ct).ConfigureAwait(false));
+
+    /// <summary>Публікує чернетку й перегенеровує вʼюху набору.</summary>
+    [HttpPost("{id:int}/draft/publish")]
+    [ProducesResponseType<ReportDatasetPublishedDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ReportDatasetPublishedDto>> Publish(
+        int id, [FromBody] PublishReportDatasetRequest request, CancellationToken ct)
+        => Ok(await publish.HandleAsync(id, request, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Перші рядки даних набору для одного проєкту. Окреме право <c>ReportDataset.PreviewData</c>; кожен виклик — у
+    /// журналі безпеки.
+    /// </summary>
+    [HttpPost("{id:int}/draft/preview")]
+    [ProducesResponseType<DatasetPreview>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<DatasetPreview>> Preview(
+        int id, [FromBody] PreviewReportDatasetRequest request, CancellationToken ct)
+        => Ok(await preview.HandleAsync(id, request, ct).ConfigureAwait(false));
+
+    /// <summary>Історія редакцій.</summary>
+    [HttpGet("{id:int}/revisions")]
+    [ProducesResponseType<IReadOnlyList<ReportDatasetRevisionInfo>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<ReportDatasetRevisionInfo>>> Revisions(int id, CancellationToken ct)
+        => Ok(await queries.ListRevisionsAsync(id, ct).ConfigureAwait(false));
+
+    /// <summary>Файл опису набору (<c>ecr-report-dataset.json</c>): чернетка, а без неї — діюча редакція.</summary>
+    [HttpGet("{id:int}/export")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Export(int id, CancellationToken ct)
+    {
+        var file = await queries.ExportAsync(id, ct).ConfigureAwait(false);
+        Response.Headers.ContentDisposition =
+            ExportAttachment.Header(file.FileBaseName, "report-dataset", ReportDatasetQueries.FileExtension);
+        return File(file.Content, "application/json");
+    }
+
+    /// <summary>Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.</summary>
+    [HttpGet("source-columns")]
+    [ProducesResponseType<DatasetSourceSchema>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<DatasetSourceSchema>> SourceColumns(
+        [FromQuery] string templateCode,
+        [FromQuery] string sheetCode,
+        [FromQuery] string tableCode,
+        [FromQuery] ReportDatasetSourceShape shape,
+        CancellationToken ct)
+        => Ok(await queries.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct).ConfigureAwait(false));
+}
