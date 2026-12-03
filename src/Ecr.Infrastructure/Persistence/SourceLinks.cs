@@ -115,6 +115,71 @@ public static class SourceLinks
             t.SourceStateChangedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null))];
     }
 
+    /// <summary>Скільки різних наборів «ревізія × відбиток × шаблони ребер» тримати; понад — кеш скидається цілком.</summary>
+    internal const int MaxCachedLoads = 64;
+
+    private static readonly Ecr.Application.Common.BoundedCache<(string Scope, string Revision, string Fingerprint, string Known), IReadOnlyList<SourceLink>> CachedLoads
+        = new(MaxCachedLoads);
+
+    /// <summary>Скільки разів читання джерел дійшло до бази через <see cref="LoadCachedAsync"/> (для тестів).</summary>
+    internal static long CachedLoadMisses => Interlocked.Read(ref _cachedLoadMisses);
+
+    private static long _cachedLoadMisses;
+
+    /// <summary>
+    /// ⚡ b32 issues-source-batch: те саме, що <see cref="LoadAsync"/>, але без повторного читання, поки джерела не змінились —
+    /// для ЧИТАЛЬНИХ шляхів (панель проблем), які питають їх на кожне відкриття. Ключ: ревізія графа залежностей (публікація,
+    /// чернетки, документи — вона ж стереже потоки таблиць шаблону) × відбиток <c>cfg.Template</c> (стан, політика, перерахунок,
+    /// момент зміни стану, код) × шаблони ребер, відомі викликачу. Відбиток — один агрегат по ~5 рядках замість запиту з
+    /// підзапитами по версіях і таблицях.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Лише поза транзакцією: усередині неї (запис, що змінює налаштування джерела й одразу читає) кеш не чіпається.
+    /// Шляхи запису (<see cref="LoadAsync"/>) кеш не використовують.
+    /// </remarks>
+    /// <param name="db">Контекст.</param>
+    /// <param name="revision">Ревізія графа залежностей документів (<c>DependencyGraphSnapshot.Revision</c>).</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <param name="directTemplateIds">Шаблони прямих ребер графа, відомі викликачу; <c>null</c> — лише за правилом <see cref="LoadAsync"/>.</param>
+    public static async Task<List<SourceLink>> LoadCachedAsync(
+        EcrDbContext db, string revision, CancellationToken ct, IReadOnlyCollection<int>? directTemplateIds = null)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(revision);
+        if (db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
+        {
+            return await LoadAsync(db, ct, directTemplateIds).ConfigureAwait(false);
+        }
+
+        var fingerprint = await db.Templates.AsNoTracking()
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Count = g.Count(),
+                Changed = g.Max(t => t.SourceStateChangedAt),
+                Sum = g.Sum(t => (long)t.Id
+                                 * ((((int)t.SourceState + 1) * 7) + (((int)t.SourcePolicy + 1) * 3)
+                                    + (t.SourceRecalculateDependents ? 1 : 0) + (t.SingleDocumentPerProject ? 5 : 0)
+                                    + t.Code.Length)),
+            })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var connection = db.Database.GetDbConnection();
+        var key = (
+            $"{connection.DataSource}|{connection.Database}",
+            revision,
+            string.Create(CultureInfo.InvariantCulture, $"{fingerprint?.Count}:{fingerprint?.Changed?.Ticks}:{fingerprint?.Sum}"),
+            string.Join(',', (directTemplateIds ?? []).Distinct().Order()));
+        if (CachedLoads.TryGetValue(key, out var known))
+        {
+            return [.. known];
+        }
+
+        Interlocked.Increment(ref _cachedLoadMisses);
+        var loaded = await LoadAsync(db, ct, directTemplateIds).ConfigureAwait(false);
+        CachedLoads.Set(key, loaded);
+        return [.. loaded];
+    }
+
     /// <summary>
     /// Таблиці джерела: таблиці шаблону-джерела (усі версії), чий код — потік складу HSE400 (те саме відображення, що в
     /// читачі документа й завантажувачі складу).
