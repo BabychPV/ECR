@@ -80,7 +80,9 @@ public sealed class GetSubmissionTargetHandler(
     Common.ICurrentUser currentUser,
     IClock clock,
     // ✎ D-6: місяць джерела HSE400 не затверджено — подання періоду сервер відхилить; `null` — тестові фабрики.
-    ISourceIssueReader? sourceIssues = null)
+    ISourceIssueReader? sourceIssues = null,
+    // ✎ B2 L2: шкала версій — версії поданих місяців без запиту на місяць (D-6); `null` — тестові фабрики.
+    IProjectVersionTimeline? timeline = null)
 {
     /// <summary>Право — читання документа (<c>Document.View</c>).</summary>
     public const string Permission = ListDocumentsHandler.Permission;
@@ -138,7 +140,7 @@ public sealed class GetSubmissionTargetHandler(
             // ✎ D-6: що САМЕ ЦЯ людина може зробити з кожним місяцем (затвердити/відхилити, відкликати, повернути) —
             // право в річному аркуші своє на кожен місяць (крок маршруту, автор подання), тож клієнт не вгадує його.
             months = await MonthDecisionRights
-                .ApplyAsync(months, calendar, access, workflow, documents, profile, userId, documentId, sheetDefId, sheetCopyId, ct)
+                .ApplyAsync(months, calendar, access, workflow, documents, profile, userId, documentId, sheetDefId, sheetCopyId, ct, timeline)
                 .ConfigureAwait(false);
         }
 

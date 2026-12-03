@@ -254,8 +254,24 @@ public sealed class RecallSheetHandler(
 
         var templateVersionId = await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, periodKey, ct)
             .ConfigureAwait(false);
-        var route = await workflow.FindRouteAsync(project, templateVersionId, ct).ConfigureAwait(false);
 
+        return await FirstStepIdOfVersionAsync(workflow, project, templateVersionId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Перший крок маршруту проєкту для ВІДОМОЇ версії шаблону — те саме правило, що <see cref="FirstStepIdAsync(IWorkflowStore, IDocumentStore, long, int?, int, CancellationToken)"/>,
+    /// коли версію періоду викликач уже знає (✎ B2 L2: <see cref="MonthDecisionRights"/> читає маршрут раз на версію, а не на місяць).
+    /// </summary>
+    /// <param name="workflow">Сховище процесу.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="templateVersionId">Версія шаблону періоду.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async Task<int?> FirstStepIdOfVersionAsync(
+        IWorkflowStore workflow, int projectId, int templateVersionId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(workflow);
+
+        var route = await workflow.FindRouteAsync(projectId, templateVersionId, ct).ConfigureAwait(false);
         return route?.FirstStep?.Id;
     }
 }
