@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { expect, type APIRequestContext, type APIResponse, type Browser, type Page } from '@playwright/test';
 
 /**
@@ -34,10 +35,15 @@ function column(ordinal: number, header: string, dataType: string): Record<strin
 }
 
 /** ⚠ Роль стенда `E2EAdmin` не має `Calculation.EditRule` — свій тимчасовий методолог (як у `calculationIssues.spec.ts`). */
-const Stamp = Date.now().toString(36).toUpperCase().slice(-6);
-const EditorRole = `E2EMI${Stamp}`;
+/** Унікальний на ВИКЛИК суфікс: модуль імпортують кілька specs в одному worker, тож стемп на рівні модуля давав 409 «already exists». */
+function uniqueStamp(): string {
+  return `${Date.now().toString(36)}${randomBytes(3).toString('hex')}`.toUpperCase().slice(-9);
+}
+
+let EditorRole = `E2EMI${uniqueStamp()}`;
+/** ⚠ Перезаписується в `createEditor` (нове ім'я на кожен виклик); читати лише після нього. */
 export const Editor = {
-  userName: `e2e-mi-${Stamp.toLowerCase()}`,
+  userName: `e2e-mi-${uniqueStamp().toLowerCase()}`,
   issued: 'E2E-Meth0d-2026!',
   password: 'E2E-Meth0d-Work-2026!',
 };
@@ -52,6 +58,9 @@ export async function editorContext(browser: Browser, password: string): Promise
 }
 
 export async function createEditor(page: Page, browser: Browser): Promise<{ roleId: number; userId: number }> {
+  const stamp = uniqueStamp();
+  EditorRole = `E2EMI${stamp}`;
+  Editor.userName = `e2e-mi-${stamp.toLowerCase()}`;
   const role = await ok<{ roleId: number }>(
     await page.request.post('/api/v1/roles', {
       data: { code: EditorRole, nameL10n: { en: 'E2E missing inputs editor' }, permissionCodes: EditorPermissions },
@@ -106,7 +115,7 @@ export interface Arranged {
 
 /** Шаблон, документ, два рядки «Gas» (другий без A), опублікована методологія з правилом і прив'язкою. */
 export async function arrange(page: Page, editor: APIRequestContext): Promise<Arranged> {
-  const stamp = String(Date.now());
+  const stamp = `${String(Date.now())}${randomBytes(2).toString('hex')}`;
 
   // 1. Шаблон: аркуш S1 з таблицею TCALC.
   const template = await ok<{ templateId: number }>(
