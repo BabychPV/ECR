@@ -1,4 +1,4 @@
-﻿// src/Ecr.Application/Documents/CalculationRejectionReasons.cs
+// src/Ecr.Application/Documents/CalculationRejectionReasons.cs
 using System.Runtime.CompilerServices;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;

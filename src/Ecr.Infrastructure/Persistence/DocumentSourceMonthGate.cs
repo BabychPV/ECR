@@ -1,4 +1,4 @@
-﻿// src/Ecr.Infrastructure/Persistence/DocumentSourceMonthGate.cs
+// src/Ecr.Infrastructure/Persistence/DocumentSourceMonthGate.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;

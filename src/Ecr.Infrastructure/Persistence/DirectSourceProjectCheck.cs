@@ -1,4 +1,4 @@
-﻿// src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs
+// src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs
 using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;

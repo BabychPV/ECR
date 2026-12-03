@@ -1,4 +1,4 @@
-﻿// tests/Ecr.Infrastructure.Tests/Persistence/IssuesSourceMetadataCacheTests.cs
+// tests/Ecr.Infrastructure.Tests/Persistence/IssuesSourceMetadataCacheTests.cs
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
