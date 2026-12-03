@@ -236,7 +236,7 @@ export function CalculationIssuesPanel({
               role="listitem"
               key={cause.key}
               gap="sm"
-              wrap={narrow ? 'wrap' : 'nowrap'}
+              wrap="wrap"
               align="flex-start"
               data-testid="document-calc-issue"
               data-kind={cause.kind}
@@ -252,7 +252,8 @@ export function CalculationIssuesPanel({
               >
                 {badge}
               </Badge>
-              <div style={{ flex: 1, minWidth: 0 }}>
+              {/* ✎ docvalue-missing-message: у вузькій колонці інспектора текст колапсував до 1 символа — мінімальна ширина 12rem, далі кнопки переносяться. */}
+              <div style={{ flex: '1 1 12rem', minWidth: 'min(12rem, 100%)' }}>
                 <Text size="sm" fw={500} data-testid="document-calc-issue-title">
                   {title}
                 </Text>

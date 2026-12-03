@@ -134,5 +134,42 @@ describe('UnmatchedRowsBanner — StepError і трасування (D-565)', ()
     expect(inputs).toContain('Fuel');
     expect(inputs).toContain('oil');
     expect(step.textContent).not.toContain('@A + 1');
+    // Не DOCVALUE — людської причини HSE400 немає.
+    expect(screen.queryByTestId('step-trace-hse400-cause')).toBeNull();
+  });
+
+  // ✎ docvalue-missing-message (4): #N/A кроку з DOCVALUE — людська причина «немає складу HSE400» (як у картці проблем).
+  // Мутація: прибрати блок `step-trace-hse400-cause` — червоніє.
+  it('крок з DOCVALUE і #N/A показує причину HSE400, а не лише код', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            runId: 900, recordedMethodologyIds: [41], notRecordedMethodologyIds: [], truncated: false,
+            steps: [
+              {
+                id: 2, stepOrder: 2, stepCode: 'type3', expression: 'DOCVALUE("HSE400", p, i) / k2', value: null, error: '#N/A',
+                failed: true, masked: null, substanceEntryId: null, inputs: [],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+    show(
+      rows([
+        issue(1, 6, {
+          rowKey: 'R6', kind: 'StepError', stepCode: 'type3', errorCode: '#N/A', affectedCount: 1,
+          methodologyCode: 'ECW', methodologyId: 41, traceSteps: 'Recorded',
+        }),
+      ]),
+    );
+    await userEvent.click(screen.getByTestId('document-unmatched-rows-toggle'));
+    await userEvent.click(screen.getByTestId('document-step-error-show-step'));
+
+    await waitFor(() => expect(screen.getByTestId('step-trace-hse400-cause')).toBeDefined());
+    expect(screen.getByTestId('step-trace-hse400-cause').textContent).toBe('⟦inspector.issues.calc.hse400.why⟧');
   });
 });

@@ -11,6 +11,11 @@ export const RowHeight = 32;
 const Overscan = 24;
 
 /** Підказка рядка виходу: «назва — код», а коли назви немає (текст і є кодом) — код один раз (B77). */
+/** ✎ docvalue-missing-message: версія методології вже може бути «V3» — префікс «v» не дублюється («vV3»). */
+export function versionLabel(version: string): string {
+  return /^v/i.test(version) ? `V${version.slice(1)}` : `v${version}`;
+}
+
 function outputTitle(text: string, code: string): string {
   return text === '' || text === code ? code : `${text} — ${code}`;
 }
@@ -169,7 +174,7 @@ export function CalcResultsGrid({
           <span className="ecr-cr-muted">
             {row.methodology === null
               ? t('calcResults.templateFormula')
-              : `${localized(row.methodology.nameL10n) || row.methodology.code} · v${row.methodology.version}`}
+              : `${localized(row.methodology.nameL10n) || row.methodology.code} · ${versionLabel(row.methodology.version)}`}
           </span>
         </>
       );
