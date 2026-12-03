@@ -41,7 +41,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'documents.migrateFromMonthLabel', N'ru', N'Первый месяц на новой версии'),
     (N'documents.migrateFromMonthLabel', N'kz', N'Жаңа нұсқадағы бірінші ай'),
     (N'documents.migrateWarnEffectiveFromJanuary', N'ru', N'В проекте есть таблица с месяцами в колонках, поэтому весь год переходит на новую версию: перенос начнётся с января ({effective}) вместо {requested}.'),
-    (N'documents.migrateWarnEffectiveFromJanuary', N'kz', N'Жобада бағандарда айлары бар кесте бар, сондықтан бүкіл жыл жаңа нұсқаға көшеді: көшіру {requested} орнына қаңтардан ({effective}) басталады.')
+    (N'documents.migrateWarnEffectiveFromJanuary', N'kz', N'Жобада бағандарда айлары бар кесте бар, сондықтан бүкіл жыл жаңа нұсқаға көшеді: көшіру {requested} орнына қаңтардан ({effective}) басталады.'),
+    (N'documents.migrateWarnHeaderFieldsLost', N'ru', N'В новой версии нет полей шапки, которые есть в текущей. Их значения будут потеряны для ВСЕХ периодов, включая более ранние, которые остаются на старой версии. Если значения ещё нужны, сначала сохраните их в другом месте.'),
+    (N'documents.migrateWarnHeaderFieldsLost', N'kz', N'Жаңа нұсқада ағымдағы нұсқадағы тақырып өрістері жоқ. Олардың мәндері БАРЛЫҚ кезеңдер үшін, соның ішінде ескі нұсқада қалатын бұрынғы кезеңдер үшін де жоғалады. Мәндер әлі қажет болса, алдымен оларды басқа жерге сақтаңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

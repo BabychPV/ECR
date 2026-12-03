@@ -82,7 +82,9 @@ public sealed class RefreshPermitBindingHandler(
         var bounds = await periods.FindPeriodBoundsAsync(documentId, periodKey.Value, ct).ConfigureAwait(false)
             ?? throw PermitBindingErrors.PreviewPeriodUnknown(periodKey.Value);
 
-        var versionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
+        // ✎ B2 L2 (знахідка 4): версія ПЕРІОДУ, а не чинна — інакше після переносу «з місяця» прив'язка старого періоду не
+        // знаходилась (404), бо екземпляр таблиці живе на старій версії.
+        var versionId = await DocumentPeriodVersion.GetAsync(documents, documentId, periodKey.Value, ct).ConfigureAwait(false);
         var view = await bindings.GetAsync(versionId, code, ct).ConfigureAwait(false)
             ?? throw PermitBindingErrors.NotFound(code, versionId);
 

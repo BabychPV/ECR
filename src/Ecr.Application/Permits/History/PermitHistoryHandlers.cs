@@ -471,7 +471,8 @@ public sealed class GetPermitHistoryHandler(
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IPermitRegistryIndex? permitTargets = null,
-    IPeriodStore? periods = null)    // ✎ C-10: межі періоду для одиниці поділу (квартал/рік).
+    IPeriodStore? periods = null,    // ✎ C-10: межі періоду для одиниці поділу (квартал/рік).
+    IColumnPathMapper? columnMapper = null)    // ✎ B2 L2 (знахідка 6): Id сегментів (чинна версія) → колонки версії періоду.
 {
     /// <summary>The history.</summary>
     public async Task<DocumentPermitHistoryDto> HandleAsync(long documentId, int periodKey, CancellationToken ct)
@@ -493,14 +494,25 @@ public sealed class GetPermitHistoryHandler(
         var bounds = periods is null
             ? null
             : await periods.FindPeriodBoundsAsync(documentId, periodKey, ct).ConfigureAwait(false);
-        var snapshot = await metadata.GetAsync(
-            await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+
+        // ✎ B2 L2 (знахідка 6): структура й шапка — за версією ПЕРІОДУ (її бачить екземпляр і сітка), а не чинною. Сегменти ж
+        // після переносу «з місяця» лежать на Id ЧИННОЇ версії для всіх періодів (`PermitSegment` переписано), тож їхні Id
+        // перекладаються у версію періоду: колонка — за шляхом (`IColumnPathMapper`), поле шапки — за кодом.
+        var periodVersionId = await DocumentPeriodVersion.GetAsync(documents, documentId, periodKey, ct).ConfigureAwait(false);
+        var snapshot = await metadata.GetAsync(periodVersionId, ct).ConfigureAwait(false);
+        var currentVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
+        var translate = periodVersionId != currentVersionId && columnMapper is not null
+            ? await SegmentTranslation.BuildAsync(
+                segments, snapshot, await metadata.GetAsync(currentVersionId, ct).ConfigureAwait(false), columnMapper, ct).ConfigureAwait(false)
+            : SegmentTranslation.Identity;
         var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(period);
 
         // Header fields with history.
-        var headerValues = await headers.GetValuesAsync(documentId, ct).ConfigureAwait(false);
+        var headerValues = await headers.GetValuesForVersionAsync(documentId, periodVersionId, ct).ConfigureAwait(false);
         var headerItems = new List<(HeaderFieldDef Field, long BaseId, List<PermitSegmentRecord> Segments)>();
-        foreach (var group in segments.Where(s => s.Segment.HeaderFieldDefId is not null).GroupBy(s => s.Segment.HeaderFieldDefId!.Value))
+        foreach (var group in segments
+                     .Where(s => translate.HeaderField(s.Segment) is not null)
+                     .GroupBy(s => translate.HeaderField(s.Segment)!.Value))
         {
             var field = snapshot.HeaderFields.FirstOrDefault(f => f.Id == group.Key && !f.IsDeleted);
             if (field is not null && headerValues.TryGetValue(field.Id, out var value) && value.ValueRegistryEntryId is { } baseId)
@@ -512,9 +524,9 @@ public sealed class GetPermitHistoryHandler(
         // Rows with history, visible to the reader, present in the period.
         var tables = snapshot.Sheets.SelectMany(s => s.Tables).ToDictionary(t => t.Id);
         var rowGroups = segments
-            .Where(s => s.Segment.TableDefId is { } t && tables.ContainsKey(t)
-                        && readable.CanReadTable(t) && readable.CanReadColumn(s.Segment.ColumnDefId!.Value))
-            .GroupBy(s => (s.Segment.TableDefId!.Value, s.Segment.SheetCopyId, s.Segment.RowKey!, s.Segment.ColumnDefId!.Value))
+            .Where(s => translate.Table(s.Segment) is { } t && tables.ContainsKey(t)
+                        && readable.CanReadTable(t) && readable.CanReadColumn(translate.Column(s.Segment)!.Value))
+            .GroupBy(s => (translate.Table(s.Segment)!.Value, s.Segment.SheetCopyId, s.Segment.RowKey!, translate.Column(s.Segment)!.Value))
             .ToList();
 
         var instances = rowGroups.Count == 0

@@ -346,7 +346,7 @@ public sealed class SubmitSheetHandler(
         // за текстом); тепер рахується один раз тут і використовується в
         // обох місцях.
         var allInstances = await rowStore.GetTableInstancesAsync(documentId, key, ct).ConfigureAwait(false);
-        var templateVersionId = await TemplateVersionOfAsync(documentId, allInstances, ct).ConfigureAwait(false);
+        var templateVersionId = await TemplateVersionOfAsync(documentId, allInstances, key.Value, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
 
         var sheet = snapshot.Sheets.FirstOrDefault(s => s.Id == sheetDefId);
@@ -490,7 +490,8 @@ public sealed class SubmitSheetHandler(
         var requiredHeaderFields = Validation.RequiredHeaderCheck.RequiredFields(snapshot.HeaderFields);
         if (requiredHeaderFields.Count > 0)
         {
-            var rawHeader = await headers.GetValuesAsync(documentId, ct).ConfigureAwait(false);
+            // ✎ B2 L2 (знахідка 15): значення шапки — у Id полів версії ПЕРІОДУ (як `snapshot`), а не чинної версії.
+            var rawHeader = await headers.GetValuesForVersionAsync(documentId, templateVersionId, ct).ConfigureAwait(false);
             var emptyCodes = Validation.RequiredHeaderCheck.EmptyCodes(requiredHeaderFields, rawHeader);
             if (emptyCodes.Count > 0)
             {
@@ -798,7 +799,7 @@ public sealed class SubmitSheetHandler(
         // ⚠ Іммутабельний зріз створюється ДО зміни стану: якщо зріз не
         // збережеться, аркуш не має стати поданим. Поданий аркуш без зрізу —
         // звіт, який неможливо ні звірити, ні перерахувати «як тоді».
-        var payload = await SnapshotPayloadAsync(documentId, instances, key, headerFieldCodes, ct).ConfigureAwait(false);
+        var payload = await SnapshotPayloadAsync(documentId, instances, key, headerFieldCodes, templateVersionId, ct).ConfigureAwait(false);
         var now = clock.UtcNow;
 
         // ⛔ `TemplateVersionId` — СПРАВЖНІЙ (директива №09 `W8` п.5).
@@ -951,10 +952,10 @@ public sealed class SubmitSheetHandler(
     /// назвати структуру.
     /// </remarks>
     private async Task<int> TemplateVersionOfAsync(
-        long documentId, IReadOnlyList<TableInstanceRef> instances, CancellationToken ct)
+        long documentId, IReadOnlyList<TableInstanceRef> instances, int periodKey, CancellationToken ct)
         => instances.Count > 0
             ? instances[0].TemplateVersionId
-            : await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
+            : await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, periodKey, ct).ConfigureAwait(false);
 
     /// <summary>Зліпок значень аркуша (і шапки документа) у стабільному порядку.</summary>
     /// <remarks>
@@ -986,13 +987,15 @@ public sealed class SubmitSheetHandler(
         IReadOnlyList<TableInstanceRef> instances,
         PeriodKey periodKey,
         IReadOnlyDictionary<int, string> headerFieldCodes,
+        int templateVersionId,
         CancellationToken ct)
         // ⛔ P3 (перф-аудит): ОДИН пакетний запит на всі екземпляри замість
         // запиту на кожен — під винятковим блокуванням аркуша це ~90
         // послідовних походів у базу на типовому документі. Храповик —
         // `SubmitSheetQueryCountTests`. ✎ D-442: побудова спільна із зрізом
         // затвердження після правки погоджувача (`SubmissionPayloadSource`).
-        => SubmissionPayloadSource.ReadAsync(cellStore, headers, documentId, instances, periodKey, headerFieldCodes, ct);
+        => SubmissionPayloadSource.ReadAsync(
+            cellStore, headers, documentId, instances, periodKey, headerFieldCodes, templateVersionId, ct);
 
     private static string Hash(string payload) => SubmissionPayloadSource.Hash(payload);
 }
