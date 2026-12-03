@@ -163,7 +163,7 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs"] = (2, "шапка документа — без періоду (екран шапки самого документа)"),
         ["src/Ecr.Application/Documents/DocumentVersionHandlers.cs"] = (1, "живий стан шапки (рівень документа) у кодах полів; порівняння зі зрізом — за кодом"),
         ["src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs"] = (2, "перелік передач без періоду (+ знімки інших версій шкали, B2 L4); передача без періоду"),
-        ["src/Ecr.Application/Documents/DocumentSheetCopyHandler.cs"] = (2, "⚠ B2-leftover: IsCopyableAsync — склад документа на чинній версії (так і треба); EnqueueSheetNameRecalculationAsync шукає SHEETNAME лише у формулах чинної версії, тож старі періоди з SHEETNAME лише в старій версії не перераховуються"),
+        ["src/Ecr.Application/Documents/DocumentSheetCopyHandler.cs"] = (2, "IsCopyableAsync і EnqueueSheetNameRecalculationAsync — аркуш складу документа на чинній версії (звідти код аркуша); версія кожного періоду для SHEETNAME — зі шкали пари"),
         ["src/Ecr.Application/Permits/History/PermitHistoryHandlers.cs"] = (1, "сегменти дозволу лежать на Id чинної версії — джерело перекладу у версію періоду (B2 L2)"),
         ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs"] = (1, "запис історії дозволу шапки — рівень документа; сегменти шапки на Id полів чинної версії"),
         ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (1, "прогрів плану запиту (документа немає)"),
@@ -180,12 +180,9 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = (1, "записувач (інтеграція): власники введених колонок"),
         ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] = (2, "перерахунок: ворота і ProjectId; рішення про обчислювані — за версією екземпляра / переданою версією"),
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (1, "записувач: дзеркала рядків якоря в новому екземплярі; таблиці — AppliesToTable"),
-        ["src/Ecr.Application/Documents/CalculationRejectionReasons.cs"] = (1, "⚠ B2-leftover: читач із відомим періодом — ForeignColumnsAsync бере ознаку обчислюваних колонок чинної версії"),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (1, "⚠ B2-leftover: проходи читачів — таблиці й привʼязки ЧИННОЇ версії і для періодів року на старій версії"),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Forecast.cs"] = (1, "⚠ B2-leftover: те саме, що RecalculationJob (план каскаду)"),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (1, "⚠ B2-leftover: те саме, що RecalculationJob (вибірковий перерахунок)"),
-        ["src/Ecr.Infrastructure/Persistence/DocumentVersionStore.cs"] = (1, "⚠ B2-leftover: читач із періодом — ворота за чинною версією (хибні при зміні розкладки «рік → по місяцях»)"),
-        ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = (1, "⚠ B2-leftover: лічильник заповнення періоду бере знімок ЧИННОЇ версії — таблиці старої версії не знаходяться"),
     };
 
     /// <summary>Правило 4: <c>new MonthRoutingDocument(</c> — лише маршрутизатор (версія періоду, A-2).</summary>
