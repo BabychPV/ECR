@@ -52,8 +52,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'templatePackage.filePlaceholder', N'kz', N'.json файлын таңдаңыз'),
     (N'templatePackage.fileClear', N'ru', N'Убрать выбранный файл'),
     (N'templatePackage.fileClear', N'kz', N'Таңдалған файлды алып тастау'),
-    (N'templatePackage.fileTooLarge', N'ru', N'Файл больше 8 МБ.'),
-    (N'templatePackage.fileTooLarge', N'kz', N'Файл 8 МБ-тан үлкен.'),
+    (N'templatePackage.fileTooLarge', N'ru', N'Файл больше 32 МБ.'),
+    (N'templatePackage.fileTooLarge', N'kz', N'Файл 32 МБ-тан үлкен.'),
     (N'templatePackage.fileNotJson', N'ru', N'Файл не является корректным JSON.'),
     (N'templatePackage.fileNotJson', N'kz', N'Файл жарамды JSON емес.'),
     (N'templatePackage.fileNotPackage', N'ru', N'Файл не является пакетом шаблона (ecr-template-package).'),
@@ -289,7 +289,27 @@ SELECT v.[Key], v.Lang, v.Val
     (N'templatePackage.where.group', N'ru', N'группа'),
     (N'templatePackage.where.group', N'kz', N'топ'),
     (N'templatePackage.itemInactive', N'ru', N'(неактивно)'),
-    (N'templatePackage.itemInactive', N'kz', N'(белсенді емес)')
+    (N'templatePackage.itemInactive', N'kz', N'(белсенді емес)'),
+    (N'templatePackage.msg.bindingsNotInPackage', N'ru', N'Пакет не содержит привязок расчёта, хотя зависит от методологий ({count}): добавьте привязки вручную, иначе документы этой версии не получат результатов методологий.'),
+    (N'templatePackage.msg.bindingsNotInPackage', N'kz', N'Пакетте есептеу байланыстары жоқ, бірақ ол әдістемелерге ({count}) тәуелді: байланыстарды қолмен қосыңыз, әйтпесе осы нұсқаның құжаттары әдістеме нәтижелерін алмайды.'),
+    (N'templatePackage.msg.bindingDuplicate', N'ru', N'Привязка расчёта {column} ← {methodology}.{output} встречается в пакете больше одного раза.'),
+    (N'templatePackage.msg.bindingDuplicate', N'kz', N'{column} ← {methodology}.{output} есептеу байланысы пакетте бірнеше рет кездеседі.'),
+    (N'templatePackage.msg.bindingColumnMissing', N'ru', N'Привязка расчёта {methodology}.{output}: колонки {column} в пакете нет.'),
+    (N'templatePackage.msg.bindingColumnMissing', N'kz', N'{methodology}.{output} есептеу байланысы: {column} бағаны пакетте жоқ.'),
+    (N'templatePackage.msg.bindingOnManualColumn', N'ru', N'Привязка расчёта {methodology}.{output}: колонка {column} имеет тип {dataType} (ручной ввод); выход методологии можно привязать только к вычисляемой колонке.'),
+    (N'templatePackage.msg.bindingOnManualColumn', N'kz', N'{methodology}.{output} есептеу байланысы: {column} бағанының түрі {dataType} (қолмен енгізу); әдістеме нәтижесін тек есептелетін бағанға байланыстыруға болады.'),
+    (N'templatePackage.msg.bindingMatchInvalid', N'ru', N'Привязка расчёта {column} ← {methodology}.{output}: условие строк не является плоским JSON-объектом «колонка → значение».'),
+    (N'templatePackage.msg.bindingMatchInvalid', N'kz', N'{column} ← {methodology}.{output} есептеу байланысы: жол шарты «баған → мән» түріндегі жалпақ JSON-нысан емес.'),
+    (N'templatePackage.msg.bindingMatchKeyUnresolved', N'ru', N'Привязка расчёта {column} ← {methodology}.{output}: ключ условия {key} не является колонкой пакета, а убрать его нельзя (привязка распространилась бы на все строки).'),
+    (N'templatePackage.msg.bindingMatchKeyUnresolved', N'kz', N'{column} ← {methodology}.{output} есептеу байланысы: шарттың {key} кілті пакет бағаны емес, ал оны алып тастауға болмайды (байланыс барлық жолдарға таралар еді).'),
+    (N'templatePackage.msg.bindingUnknownOutput', N'ru', N'Привязка расчёта {column}: методология {methodology} не объявляет выход {output} ни в одной версии.'),
+    (N'templatePackage.msg.bindingUnknownOutput', N'kz', N'{column} есептеу байланысы: {methodology} әдістемесі ешбір нұсқада {output} нәтижесін жарияламайды.'),
+    (N'templatePackage.planBindings', N'ru', N'Будет создано привязок расчёта: {count} (отключённых: {inactive}).'),
+    (N'templatePackage.planBindings', N'kz', N'Құрылатын есептеу байланыстары: {count} (өшірілгені: {inactive}).'),
+    (N'templatePackage.planBindingsByMethodology', N'ru', N'Привязки по методологиям'),
+    (N'templatePackage.planBindingsByMethodology', N'kz', N'Әдістемелер бойынша байланыстар'),
+    (N'templatePackage.planBindingsItem', N'ru', N'{methodology}: {count} (отключённых: {inactive})'),
+    (N'templatePackage.planBindingsItem', N'kz', N'{methodology}: {count} (өшірілгені: {inactive})')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -324,7 +344,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'templatePackage.fileHint', N'en', N'A .ecr-template.json file, up to 8 MB. The file is sent only to the import check.', 1),
     (N'templatePackage.filePlaceholder', N'en', N'Choose a .json file', 1),
     (N'templatePackage.fileClear', N'en', N'Clear the selected file', 1),
-    (N'templatePackage.fileTooLarge', N'en', N'The file is larger than 8 MB.', 1),
+    (N'templatePackage.fileTooLarge', N'en', N'The file is larger than 32 MB.', 1),
     (N'templatePackage.fileNotJson', N'en', N'The file is not valid JSON.', 1),
     (N'templatePackage.fileNotPackage', N'en', N'The file is not a template package (ecr-template-package).', 1),
     (N'templatePackage.templateHeading', N'en', N'Template', 1),
@@ -442,7 +462,17 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'templatePackage.where.table', N'en', N'table {code}', 1),
     (N'templatePackage.where.list', N'en', N'list {code}', 1),
     (N'templatePackage.where.group', N'en', N'group', 1),
-    (N'templatePackage.itemInactive', N'en', N'(inactive)', 1)
+    (N'templatePackage.itemInactive', N'en', N'(inactive)', 1),
+    (N'templatePackage.msg.bindingsNotInPackage', N'en', N'The package carries no calculation bindings although it depends on methodologies ({count}): add the bindings manually, otherwise documents of this version will get no methodology results.', 1),
+    (N'templatePackage.msg.bindingDuplicate', N'en', N'The calculation binding {column} ← {methodology}.{output} appears in the package more than once.', 1),
+    (N'templatePackage.msg.bindingColumnMissing', N'en', N'Calculation binding {methodology}.{output}: the column {column} is not in the package.', 1),
+    (N'templatePackage.msg.bindingOnManualColumn', N'en', N'Calculation binding {methodology}.{output}: the column {column} has the type {dataType} (manual input); a methodology output can be bound only to a computed column.', 1),
+    (N'templatePackage.msg.bindingMatchInvalid', N'en', N'Calculation binding {column} ← {methodology}.{output}: the row condition is not a flat JSON object “column → value”.', 1),
+    (N'templatePackage.msg.bindingMatchKeyUnresolved', N'en', N'Calculation binding {column} ← {methodology}.{output}: the condition key {key} is not a column of the package, and it cannot be dropped (the binding would cover all rows).', 1),
+    (N'templatePackage.msg.bindingUnknownOutput', N'en', N'Calculation binding {column}: the methodology {methodology} declares no output {output} in any version.', 1),
+    (N'templatePackage.planBindings', N'en', N'Calculation bindings to create: {count} (inactive: {inactive}).', 1),
+    (N'templatePackage.planBindingsByMethodology', N'en', N'Bindings by methodology', 1),
+    (N'templatePackage.planBindingsItem', N'en', N'{methodology}: {count} (inactive: {inactive})', 1)
     -- ru/kz — окремою порцією `TPLPKG:template-package` вище.
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
@@ -457,6 +487,18 @@ SELECT v.[Key], v.Lang, v.OldVal
     (N'err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable', N'ru', N'Создание и дополнение справочников и типов разрешений при импорте пока недоступно ({codes}): создайте их вручную или снимите согласие. Ничего не записано.'),
     (N'err.ECR-TMPL-0422.templateImportDependencyWriteUnavailable', N'kz', N'Импорт кезінде анықтамалықтар мен рұқсат түрлерін құру және толықтыру әзірге қолжетімсіз ({codes}): оларды қолмен құрыңыз немесе келісімді алып тастаңыз. Ештеңе жазылмады.')
        ) AS v ([Key], Lang, OldVal)
+OPTION (RECOMPILE);
+GO
+-- TPLPKG:template-package ── кінець секції ──
+
+-- TPLPKG:template-package ── змінені тексти: стеля файла пакета 8 → 32 МБ (D-588) ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'templatePackage.fileTooLarge', N'en', N'The file is larger than 8 MB.', N'The file is larger than 32 MB.'),
+    (N'templatePackage.fileTooLarge', N'ru', N'Файл больше 8 МБ.', N'Файл больше 32 МБ.'),
+    (N'templatePackage.fileTooLarge', N'kz', N'Файл 8 МБ-тан үлкен.', N'Файл 32 МБ-тан үлкен.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
 -- TPLPKG:template-package ── кінець секції ──

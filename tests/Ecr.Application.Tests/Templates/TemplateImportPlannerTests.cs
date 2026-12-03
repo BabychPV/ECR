@@ -706,7 +706,7 @@ public sealed class TemplateImportPlannerTests
     /// Пакет графа мапера без видаленого запису OLD у правилі «рядки, що не рахуються»; тип PT1 і група GRP — у формі, яку дає
     /// публікація типу (реєстри <c>PRM_PT1</c>, <c>PRM_PT1_TBL</c>, список <c>PRM_PT1_TBL_KIND</c>, <c>PRMG_GRP</c>).
     /// </summary>
-    private static TemplatePackageDto Package()
+    internal static TemplatePackageDto Package()
     {
         var package = TemplatePackageMapper.Map(TemplatePackageMapperTests.Source(), Now, null);
         var sheet = package.TemplateVersion.Sheets.Single();
@@ -781,7 +781,7 @@ public sealed class TemplateImportPlannerTests
     private static TemplateImportState EmptyState()
         => new(false, [], [], [], [], [], [], []);
 
-    private static TemplateImportState SameState(TemplatePackageDto package)
+    internal static TemplateImportState SameState(TemplatePackageDto package)
         => new(
             false,
             [],

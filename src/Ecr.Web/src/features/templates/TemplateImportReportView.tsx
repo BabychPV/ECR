@@ -360,6 +360,10 @@ export function TemplateImportReportView({
   const standaloneRegistries = report.registries.filter((r) => r.ownedBy === undefined || r.ownedBy === null);
   const hasDependencies = standaloneRegistries.length + report.permitTypes.length + report.permitGroups.length > 0;
 
+  // D-588: прив'язки розрахунку пакета, які буде створено (старий сервер полів не має — нуль).
+  const bindingCount = plan.calculationBindings ?? 0;
+  const bindingsByMethodology = plan.calculationBindingsByMethodology ?? [];
+
   return (
     <Stack gap="md" data-tpl-report="">
       {/* Що буде з шаблоном. */}
@@ -387,6 +391,25 @@ export function TemplateImportReportView({
               formulas: plan.formulas,
             })}
           </Text>
+          {bindingCount > 0 && (
+            <Text size="xs" c="dimmed" data-tpl-bindings={bindingCount}>
+              {t('templatePackage.planBindings', {
+                count: bindingCount,
+                inactive: bindingsByMethodology.reduce((sum, m) => sum + m.inactive, 0),
+              })}
+            </Text>
+          )}
+          {bindingsByMethodology.length > 0 && (
+            <Expandable summary={t('templatePackage.planBindingsByMethodology')}>
+              <List size="xs" listStyleType="none" aria-label={t('templatePackage.planBindingsByMethodology')}>
+                {bindingsByMethodology.map((m) => (
+                  <List.Item key={m.methodology}>
+                    {t('templatePackage.planBindingsItem', { methodology: m.methodology, count: m.count, inactive: m.inactive })}
+                  </List.Item>
+                ))}
+              </List>
+            </Expandable>
+          )}
           {renames.length > 0 && (
             <Expandable summary={t('templatePackage.renames', { count: renames.length })}>
               <List size="xs" listStyleType="none" aria-label={t('templatePackage.renamesList')}>

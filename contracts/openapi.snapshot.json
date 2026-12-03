@@ -34905,6 +34905,31 @@
         ],
         "type": "object"
       },
+      "TemplateImportBindingCountDto": {
+        "description": "Прив'язки розрахунку однієї методології.",
+        "properties": {
+          "count": {
+            "description": "Скільки прив'язок.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "inactive": {
+            "description": "Із них вимкнених.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "methodology": {
+            "description": "Код методології.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "methodology",
+          "count",
+          "inactive"
+        ],
+        "type": "object"
+      },
       "TemplateImportDependencyDto": {
         "description": "Залежність (довідник, тип чи група дозволів).",
         "properties": {
@@ -35295,6 +35320,18 @@
       "TemplateImportTemplatePlanDto": {
         "description": "План шаблону.",
         "properties": {
+          "calculationBindings": {
+            "description": "Прив'язок розрахунку, які буде створено (D-588).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "calculationBindingsByMethodology": {
+            "description": "Прив'язки розрахунку за методологіями.",
+            "items": {
+              "$ref": "#/components/schemas/TemplateImportBindingCountDto"
+            },
+            "type": "array"
+          },
           "code": {
             "description": "Код шаблону.",
             "type": "string"
@@ -35376,6 +35413,35 @@
         "required": [
           "templateVersionId",
           "layout"
+        ],
+        "type": "object"
+      },
+      "TemplatePackageCalculationBindingDto": {
+        "additionalProperties": false,
+        "description": "Прив'язка розрахунку колонки.",
+        "properties": {
+          "column": {
+            "$ref": "#/components/schemas/TemplatePackageColumnRefDto"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "match": {
+            "type": "string"
+          },
+          "methodology": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "column",
+          "methodology",
+          "output",
+          "isActive",
+          "match"
         ],
         "type": "object"
       },
@@ -36998,6 +37064,16 @@
         "additionalProperties": false,
         "description": "Версія шаблону пакета.",
         "properties": {
+          "calculationBindings": {
+            "description": "Прив'язки розрахунку; null — пакет без них.",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePackageCalculationBindingDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "conditionalFormats": {
             "description": "Умовне форматування.",
             "items": {

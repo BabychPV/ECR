@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Security;
@@ -147,20 +148,172 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Стеля тіла 8 МБ оголошена на ендпоінті (ті самі метадані, які читає Kestrel). ⚠ TestServer стелі НЕ виконує
+    /// Стеля тіла 32 МБ (D-588; було 8 МБ) оголошена на ендпоінті (ті самі метадані, які читає Kestrel). ⚠ TestServer стелі НЕ виконує
     /// (прецедент <c>PermitTypesHttpTests</c>), тож перевіряється оголошення, а не робота обмежувача.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public void Імпорт_оголошує_стелю_тіла_8_МБ()
+    public void Імпорт_оголошує_стелю_тіла_32_МБ()
     {
         using var app = new EcrApiFactory(sql);
 
         var endpoints = app.Services.GetRequiredService<EndpointDataSource>().Endpoints;
         var endpoint = Assert.Single(endpoints, e =>
             e.Metadata.GetMetadata<ControllerActionDescriptor>() is { ControllerName: "TemplateImport", ActionName: "Import" });
-        Assert.Equal(8L * 1024 * 1024, endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize);
+        Assert.Equal(32L * 1024 * 1024, endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize);
+    }
+
+    /// <summary>
+    /// D-588: експорт → імпорт НОВОЮ версією того самого шаблону переносить прив'язки розрахунку дослівно (колонка, методологія,
+    /// вихід, <c>isActive</c>, предикат із ключами на колонки НОВОЇ чернетки); прив'язки вихідної версії не чіпаються; повторний
+    /// експорт дорівнює вихідному пакету; подія журналу несе кількість прив'язок.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Експорт_імпорт_новою_версією_переносить_привязки_дослівно()
+    {
+        // Колонку CALC додаємо в чернетку (у опубліковану версію структуру не дописати — ECR-TMPL-0409), публікуємо після.
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        var stand = await AddBindingsAsync(seeded.VersionId).ConfigureAwait(true);
+        await using (var publishDb = Context())
+        {
+            var draft = await publishDb.TemplateVersions.SingleAsync(v => v.Id == seeded.VersionId).ConfigureAwait(true);
+            draft.Publish(1, Now);
+            await publishDb.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, [.. All, "Calculation.View", "Calculation.EditRule"]).ConfigureAwait(true);
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+
+        var bindings = package["templateVersion"]!["calculationBindings"]!.AsArray();
+        Assert.Equal(2, bindings.Count);
+        var active = bindings.Single(b => b!["output"]!.GetValue<string>() == "OUT1")!;
+        Assert.True(active["isActive"]!.GetValue<bool>());
+        Assert.Equal(stand.MethodologyCode, active["methodology"]!.GetValue<string>());
+        Assert.Equal("CALC", active["column"]!["column"]!.GetValue<string>());
+        Assert.Equal("{\"" + stand.StatusPath + "\":\"ACT\",\"note\":\"x\"}", active["match"]!.GetValue<string>());
+        Assert.False(bindings.Single(b => b!["output"]!.GetValue<string>() == "OUT2")!["isActive"]!.GetValue<bool>());
+        var sourceBefore = await BindingsOfAsync(seeded.VersionId).ConfigureAwait(true);
+
+        var created = await ApplyAsync(client, package).ConfigureAwait(true);
+
+        Assert.Equal("created", created.GetProperty("outcome").GetString());
+        Assert.Equal(2, created.GetProperty("template").GetProperty("calculationBindings").GetInt32());
+        var versionId = created.GetProperty("templateVersionId").GetInt32();
+        Assert.NotEqual(seeded.VersionId, versionId);
+
+        await using (var db = Context())
+        {
+            var columns = await (from c in db.ColumnDefs
+                                 join t in db.TableDefs on c.TableDefId equals t.Id
+                                 join s in db.SheetDefs on t.SheetDefId equals s.Id
+                                 where s.TemplateVersionId == versionId
+                                 select new { c.Id, c.Code, c.TableDefId }).ToListAsync().ConfigureAwait(true);
+            var calc = columns.Single(c => c.Code == "CALC");
+            var status = columns.Single(c => c.Code == "STATUS");
+            var written = await db.CalculationBindings.AsNoTracking().Where(b => b.ColumnDefId == calc.Id)
+                .OrderBy(b => b.OutputCode).ToListAsync().ConfigureAwait(true);
+            Assert.Equal(2, written.Count);
+            Assert.All(written, b => Assert.Equal((calc.TableDefId, stand.MethodologyId), (b.TableDefId, b.MethodologyId)));
+            Assert.Equal(
+                ("OUT1", true, "{\"" + status.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\":\"ACT\",\"note\":\"x\"}"),
+                (written[0].OutputCode, written[0].IsActive, written[0].MatchJson));
+            Assert.Equal(("OUT2", false, "{}"), (written[1].OutputCode, written[1].IsActive, written[1].MatchJson));
+        }
+
+        Assert.Equal(sourceBefore, await BindingsOfAsync(seeded.VersionId).ConfigureAwait(true));
+
+        var again = await ExportAsync(client, versionId).ConfigureAwait(true);
+        var expected = package.DeepClone();
+        expected["templateVersion"]!["version"] = created.GetProperty("template").GetProperty("version").GetString();
+        Assert.Equal(Normalize(expected), Normalize(again));
+
+        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(true);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT TOP (1) DetailsJson FROM aud.SecurityEvent WHERE EventType = 'TemplatePackageImported' AND DetailsJson LIKE @v ORDER BY Id DESC;";
+        command.Parameters.AddWithValue("@v", "%\"templateVersionId\":" + versionId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",%");
+        var details = JsonDocument.Parse((string)(await command.ExecuteScalarAsync().ConfigureAwait(true))!).RootElement;
+        Assert.Equal(2, details.GetProperty("calculationBindings").GetInt32());
+        Assert.Equal(1, details.GetProperty("calculationBindingsInactive").GetInt32());
+    }
+
+    /// <summary>
+    /// D-588: версія з прив'язками розрахунку без <c>Calculation.View</c> не вивантажується — 403 із назвою права, а не
+    /// пакет без прив'язок.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Експорт_версії_з_привязками_без_Calculation_View_403()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        await AddBindingsAsync(seeded.VersionId).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, All).ConfigureAwait(true);
+
+        var response = await client.GetAsync(new Uri($"/api/v1/template-versions/{seeded.VersionId}/export", UriKind.Relative))
+            .ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{response.StatusCode}: {body}");
+        Assert.Contains("Calculation.View", body, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// D-588: без права ручного запису прив'язки (<c>Calculation.EditRule</c>) сухий прогін називає його в
+    /// <c>missingPermissions</c>, а запис — 403 і нічого не записано (жодної чернетки без прив'язок).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Пакет_з_привязками_без_права_Calculation_EditRule_відмова_без_запису()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        await AddBindingsAsync(seeded.VersionId).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, [.. All, "Calculation.View"]).ConfigureAwait(true);
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "B";
+        var before = await CountsAsync().ConfigureAwait(true);
+        var bindingsBefore = await BindingCountAsync().ConfigureAwait(true);
+
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        Assert.Contains("Calculation.EditRule", plan.GetProperty("missingPermissions").EnumerateArray().Select(p => p.GetString()));
+
+        var denied = await PostAsync(client, package, dryRun: false, planHash: plan.GetProperty("planHash").GetString())
+            .ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
+        Assert.Equal(bindingsBefore, await BindingCountAsync().ConfigureAwait(true));
+    }
+
+    /// <summary>D-588: прив'язки — частина плану: змінили прив'язку між сухим прогоном і записом — 409, нічого не записано.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Зміна_привязки_після_сухого_прогону_409()
+    {
+        var seeded = await SeedAsync().ConfigureAwait(true);
+        await AddBindingsAsync(seeded.VersionId).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, [.. All, "Calculation.View", "Calculation.EditRule"]).ConfigureAwait(true);
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+        package["template"]!["code"] = seeded.TemplateCode + "H";
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true).ConfigureAwait(true), HttpStatusCode.OK)
+            .ConfigureAwait(true);
+        var before = await CountsAsync().ConfigureAwait(true);
+
+        package["templateVersion"]!["calculationBindings"]![1]!["isActive"] = true;
+        var stale = await PostAsync(client, package, dryRun: false, planHash: plan.GetProperty("planHash").GetString())
+            .ConfigureAwait(true);
+
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal(before, await CountsAsync().ConfigureAwait(true));
     }
 
     /// <summary>
@@ -964,6 +1117,68 @@ public sealed class TemplatePackageImportApiTests(SqlServerFixture sql)
 
 
     private sealed record Seeded(int VersionId, string TemplateCode, string RegistryCode);
+
+    private sealed record BindingStand(int MethodologyId, string MethodologyCode, string StatusPath);
+
+    /// <summary>
+    /// До версії (таблиця з колонкою STATUS) — обчислювана колонка CALC і методологія з виходами OUT1/OUT2: активна прив'язка
+    /// CALC ← OUT1 з предикатом на STATUS (ключ — Id колонки) і вимкнена CALC ← OUT2.
+    /// </summary>
+    private async Task<BindingStand> AddBindingsAsync(int versionId)
+    {
+        await using var db = Context();
+        var status = await (from c in db.ColumnDefs
+                            join t in db.TableDefs on c.TableDefId equals t.Id
+                            join s in db.SheetDefs on t.SheetDefId equals s.Id
+                            where s.TemplateVersionId == versionId && c.Code == "STATUS"
+                            select new { c.Id, c.TableDefId, Table = t.Code, Sheet = s.Code }).SingleAsync().ConfigureAwait(false);
+
+        var calc = new ColumnDef(status.TableDefId, EcrCode.Create("CALC"), Name("Calc"), 50, CellDataType.Calculated);
+        db.ColumnDefs.Add(calc);
+
+        var methodology = new Methodology(EcrCode.Create($"MB{Tag()}"), Name("M"));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        var methodologyVersion = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now);
+        db.MethodologyVersions.Add(methodologyVersion);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        var unitId = await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
+        db.MethodologyOutputs.Add(new MethodologyOutput(methodologyVersion.Id, EcrCode.Create("OUT1"), unitId));
+        db.MethodologyOutputs.Add(new MethodologyOutput(methodologyVersion.Id, EcrCode.Create("OUT2"), unitId));
+
+        var statusKey = status.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        db.CalculationBindings.Add(new CalculationBinding(
+            status.TableDefId, calc.Id, methodology.Id, "OUT1", "{\"" + statusKey + "\":\"ACT\",\"note\":\"x\"}"));
+        var inactive = new CalculationBinding(status.TableDefId, calc.Id, methodology.Id, "OUT2", "{}");
+        inactive.Update("{}", isActive: false);
+        db.CalculationBindings.Add(inactive);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        return new BindingStand(methodology.Id, methodology.Code, $"{status.Sheet}/{status.Table}/STATUS");
+    }
+
+    /// <summary>Відбиток прив'язок версії (адреса, стан, предикат).</summary>
+    private async Task<string> BindingsOfAsync(int versionId)
+    {
+        await using var db = Context();
+        var rows = await (from b in db.CalculationBindings
+                          join c in db.ColumnDefs on b.ColumnDefId equals c.Id
+                          join t in db.TableDefs on c.TableDefId equals t.Id
+                          join s in db.SheetDefs on t.SheetDefId equals s.Id
+                          where s.TemplateVersionId == versionId
+                          orderby b.Id
+                          select new { b.Id, b.ColumnDefId, b.TableDefId, b.MethodologyId, b.OutputCode, b.MatchJson, b.IsActive })
+            .ToListAsync().ConfigureAwait(false);
+        return JsonSerializer.Serialize(rows);
+    }
+
+    private async Task<int> BindingCountAsync()
+    {
+        await using var db = Context();
+        return await db.CalculationBindings.CountAsync().ConfigureAwait(false);
+    }
 
     private static Uri Import(bool dryRun)
         => new($"/api/v1/templates/import?dryRun={(dryRun ? "true" : "false")}", UriKind.Relative);

@@ -29,10 +29,12 @@ public sealed class TemplateImportController(ImportTemplatePackageHandler import
     /// </remarks>
     [HttpPost("import")]
 
-    // ⛔ Право — ДО читання тіла (`RequirePermissionsBeforeBody`): без права пакет до 8 МБ не приймається й не
+    // ⛔ Право — ДО читання тіла (`RequirePermissionsBeforeBody`): без права пакет до 32 МБ не приймається й не
     // розбирається. Обробник перевіряє його повторно. Звичайним коментарем, щоб не потрапило в контракт OpenAPI.
+    // ✎ D-588: стеля 8 → 32 МБ — запит імпорту реального Land уже 7,1 МБ (пакет без відступів; з відступами 13,3 МБ), а
+    // прив'язки розрахунку його ще збільшують: 8 МБ запасу не лишали. Кількісні межі пакета — `TemplatePackageLimits`.
     [RequirePermissionsBeforeBody(ImportTemplatePackageHandler.Permission)]
-    [RequestSizeLimit(8 * 1024 * 1024)]
+    [RequestSizeLimit(32 * 1024 * 1024)]
     [EnableRateLimiting(TemplateImportRateLimitPolicy.PolicyName)]
     [ProducesResponseType<TemplateImportReportDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
