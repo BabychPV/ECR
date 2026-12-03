@@ -185,6 +185,18 @@ public sealed class ReopenDocumentHandler(
                                           .ConfigureAwait(false);
         if (!reopenDecision.IsAllowed)
         {
+            // ✎ b31 (reopen-draft-status): право на повернення вже є (перевірено вище), тож аркуш не в Submitted/Approved —
+            // це відмова СТАНУ (409 ECR-DOC-0409, як у ApprovalState.Reopen), а не прав (403). Чужому без права відмова — вище.
+            if (reopenDecision.Reason == EditDenyReason.BusinessRule && !profile.IsIntegrationWriter)
+            {
+                var current = await workflow
+                    .GetOrCreateOfAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false);
+                if (current.Status == DocumentStatus.Draft)
+                {
+                    throw WrongState(current.Status);
+                }
+            }
+
             throw ReopenDenied(sheetDefId, reopenDecision);
         }
 
@@ -227,6 +239,11 @@ public sealed class ReopenDocumentHandler(
                 .ConfigureAwait(false);
             if (!inner.IsAllowed)
             {
+                if (inner.Reason == EditDenyReason.BusinessRule && !profile.IsIntegrationWriter && state.Status == DocumentStatus.Draft)
+                {
+                    throw WrongState(state.Status);
+                }
+
                 throw ReopenDenied(sheetDefId, inner);
             }
 
@@ -301,6 +318,17 @@ public sealed class ReopenDocumentHandler(
                 .ConfigureAwait(false);
         }
     }
+
+    /// <summary>Аркуш не в Submitted/Approved: 409 — той самий код і ключ, що в <c>ApprovalState.Reopen</c>.</summary>
+    private static DomainException WrongState(DocumentStatus status)
+        => new(
+            "ECR-DOC-0409",
+            $"Відкривати можна лише поданий або затверджений аркуш; поточний стан — {status}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-DOC-0409.reopenWrongState",
+                ["status"] = status.ToString(),
+            });
 
     /// <summary>Відмова рішення про повернення — та сама до транзакції й у ній (C-8).</summary>
     private static AccessDeniedException ReopenDenied(int sheetDefId, EditDecision decision)
