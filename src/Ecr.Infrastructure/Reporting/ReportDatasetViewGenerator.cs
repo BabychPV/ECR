@@ -45,6 +45,24 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<DatasetViewState>> ViewStatesAsync(CancellationToken ct)
+    {
+        var result = new List<DatasetViewState>();
+        await using var command = await CreateAsync("rpt.usp_DatasetViewState", ct).ConfigureAwait(false);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            result.Add(new DatasetViewState(
+                reader.GetString(0),
+                reader.GetInt32(1),
+                await reader.IsDBNullAsync(2, ct).ConfigureAwait(false) ? null : reader.GetInt32(2),
+                reader.GetString(3)));
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
     public async Task<DatasetSourceSchema> DescribeSourceAsync(
         string templateCode, string sheetCode, string tableCode, ReportDatasetSourceShape shape, CancellationToken ct)
     {

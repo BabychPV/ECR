@@ -19,7 +19,8 @@
 
 **Новий скрипт `17-rpt-datasets.sql`** (виконується після `05-rpt-views.sql`; порядок у `tools/deploy-ecr.ps1` та
 інструкції встановлення оновлено): функція `rpt.fn_DatasetSourceView`, тригери незмінності опублікованої редакції,
-процедури `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`, довідкова вʼюха
+процедури `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`,
+`rpt.usp_DatasetViewState`, довідкова вʼюха
 `rpt.v_DatasetColumn`. Скрипт ідемпотентний і сумісний із SQL Server 2016.
 
 **Нові права облікового запису служби** — видати після оновлення (повний скрипт прав — в інструкції встановлення):
@@ -28,9 +29,10 @@
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateDatasetViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DescribeDatasetSource TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_PreviewDataset TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::rpt.usp_DatasetViewState TO [<SERVICE_ACCOUNT>];
 ```
 
-Усі три процедури — `WITH EXECUTE AS OWNER`: прав на DDL служба не отримує. Обліковому запису, яким звіти (SSRS)
+Усі чотири процедури — `WITH EXECUTE AS OWNER`: прав на DDL служба не отримує. Обліковому запису, яким звіти (SSRS)
 читають `rpt.v_*`, потрібне те саме право читання й на `rpt.ds_*`: якщо `SELECT` видано на схему `rpt` або через
 `db_datareader` — додаткових дій немає; якщо на окремі вʼюхи — видати `SELECT` на кожен набір, який читає звіт.
 
@@ -56,10 +58,12 @@ GRANT EXECUTE ON OBJECT::rpt.usp_PreviewDataset TO [<SERVICE_ACCOUNT>];
 - **Вʼюха зʼявляється після публікації**, а далі перебудовується фоновою задачею вʼюх (після публікації версії шаблону
   і на старті). Якщо опис не збирається (таблиці джерела ще немає, колонку прибрали) — вʼюха лишається ПОПЕРЕДНЬОЮ,
   причина — у відповіді публікації та в журналі застосунку (Warning `ReportViewsJob`).
+- **Картка `reportdatasets` на сторінці стану** (`/health/ready`) жовта, коли опублікована редакція набору не має своєї
+  вʼюхи: вʼюхи немає, вона від попередньої редакції або імʼя зайняте чужим обʼєктом. Картка називає набори.
 - **Імʼя зайняте.** Обʼєкт `rpt.ds_<Код>`, якого генератор не створював, він не чіпає (результат `Blocked`).
 - **Ручний повтор:** `EXEC rpt.usp_GenerateDatasetViews;` — результат: рядок на набір (`ViewName`, `Action`, `Warning`).
 
 ## Чого ще немає
 
-Екран редактора й переліку наборів, приєднання (шапка документа, дозвіл, реєстри), картка стану наборів на сторінці
-здоровʼя, нічна звірка покриття періодів — наступні кроки плану.
+Екран редактора й переліку наборів, приєднання (шапка документа, дозвіл, реєстри), нічна звірка покриття періодів —
+наступні кроки плану.

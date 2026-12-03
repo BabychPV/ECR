@@ -7430,12 +7430,14 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 - **Процедури** (`17-rpt-datasets.sql`, `EXECUTE AS OWNER`; застосунок DDL не виконує, D-66) —
   `rpt.usp_GenerateDatasetViews @DatasetId = NULL` (не кидає на набір: повертає рядки `ViewName, Action, Warning`, де
   `Action` ∈ `Created | Altered | Unchanged | Kept | Blocked | Busy`; вʼюху, яку створила не вона, не чіпає),
-  `rpt.usp_DescribeDatasetSource` (чи є стабільна вʼюха і які в неї колонки), `rpt.usp_PreviewDataset` (перші рядки
+  `rpt.usp_DescribeDatasetSource` (чи є стабільна вʼюха і які в неї колонки), `rpt.usp_DatasetViewState` (стан вʼюх:
+  `Current | Missing | Stale | Foreign` — картка `reportdatasets` на `/health/ready`, жовта, коли опублікована редакція
+  не має своєї вʼюхи), `rpt.usp_PreviewDataset` (перші рядки
   ЧЕРНЕТКИ або редакції, проєкт обовʼязковий, `@Top` 1…1000). Довідкова вʼюха `rpt.v_DatasetColumn` — підписи колонок
   опублікованих наборів для авторів звітів.
 - **Порти** — **`IReportDatasetStore`** (перелік, чернетка, опублікована редакція, створення, збереження чернетки цілком
   із `RowVersion`, публікація, історія редакцій) і `IReportDatasetViewGenerator` (оголошений у тому самому файлі:
-  `GenerateAsync`, `DescribeSourceAsync`, `PreviewAsync`).
+  `GenerateAsync`, `DescribeSourceAsync`, `ViewStatesAsync`, `PreviewAsync`).
 - **Ендпоінти** `/api/v1/report-datasets` — таблиця §9. Тіло опису — `ReportDatasetSpec` (`schema` = 1: `code`, `name`,
   `description`, `consumer`, `columns[]`, `sources[]` з `map[]`); той самий обʼєкт — файл експорту
   `<код>.ecr-report-dataset.json` і тіло створення (імпорт = `POST` із вмістом файлу).
@@ -7453,5 +7455,7 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 - **Права** — `ReportDataset.View`, `.Edit`, `.Publish`, `.PreviewData`; усі глобальні (опис набору спільний для проєктів).
 - **Помилки** — `ECR-RDS-0404`, `ECR-RDS-0409`, `ECR-RDS-0422` (§7). Сід текстів — `RDS-report-datasets.sql`
   (en/ru/kz; **kz — робочий переклад, на звірку**).
-- **Ще не зроблено** (наступні кроки плану): виклик генерації з нічного `ReportViewsJob`, картка здоровʼя, приєднання
+- **Фон.** `ReportViewsJob` після стабільних вʼюх шаблону оновлює й вʼюхи наборів; набір, що не зібрався, — Warning у
+  журналі застосунку.
+- **Ще не зроблено** (наступні кроки плану): приєднання
   (шапка документа, дозвіл, реєстри — розділ 14 плану), екран редактора, тексти `rds.check.*`.

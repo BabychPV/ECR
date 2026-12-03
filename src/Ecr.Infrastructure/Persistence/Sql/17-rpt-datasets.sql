@@ -587,3 +587,40 @@ SELECT d.Code AS DatasetCode,
   JOIN cfg.ReportDatasetColumn AS c ON c.RevisionId = r.Id
  WHERE d.IsActive = 1;
 GO
+
+-- -----------------------------------------------------------------------------
+-- Стан вʼюх наборів — для картки `reportdatasets` на /health/ready. Рядок на діючий набір з опублікованою редакцією:
+--   Current — вʼюха збудована з опублікованої редакції;
+--   Missing — вʼюхи немає (публікація її не створила: опис не зібрався або читачі тримали блокування);
+--   Stale   — вʼюха є, але від ІНШОЇ редакції (нова не зібралась — звіт читає попередню);
+--   Foreign — імʼя rpt.ds_<Код> зайняте обʼєктом, якого генератор не створював.
+-- Лише читає. EXECUTE AS OWNER: текст вʼюхи (позначка з номером редакції) службі без VIEW DEFINITION не видно.
+-- -----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE rpt.usp_DatasetViewState
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @marker nvarchar(60) = N'-- ECR report dataset';
+
+    SELECT x.ViewName, x.PublishedRevision, x.ViewRevision,
+           CAST(CASE WHEN x.ObjType IS NULL THEN N'Missing'
+                     WHEN x.ObjType <> 'V' OR x.Pos = 0 THEN N'Foreign'
+                     WHEN x.ViewRevision = x.PublishedRevision THEN N'Current'
+                     ELSE N'Stale' END AS nvarchar(16)) AS [State]
+      FROM (
+        SELECT CAST(N'ds_' + d.Code AS sysname) AS ViewName, r.Revision AS PublishedRevision, o.[type] AS ObjType, p.Pos,
+               -- Позначка: «-- ECR report dataset <Код>, revision <N>.» — 11 знаків «, revision ».
+               TRY_CAST(CASE WHEN p.Pos > 0 AND q.RevPos > 0 AND q.DotPos > q.RevPos
+                             THEN SUBSTRING(def.Body, q.RevPos + 11, q.DotPos - q.RevPos - 11) END AS int) AS ViewRevision
+          FROM cfg.ReportDataset AS d
+          JOIN cfg.ReportDatasetRevision AS r ON r.DatasetId = d.Id AND r.Status = 1
+          LEFT JOIN sys.objects AS o ON o.schema_id = SCHEMA_ID(N'rpt') AND o.name = N'ds_' + d.Code
+         OUTER APPLY (SELECT OBJECT_DEFINITION(o.object_id) AS Body) AS def
+         OUTER APPLY (SELECT CHARINDEX(@marker, COALESCE(def.Body, N'')) AS Pos) AS p
+         OUTER APPLY (SELECT CHARINDEX(N', revision ', COALESCE(def.Body, N''), p.Pos) AS RevPos) AS q0
+         OUTER APPLY (SELECT q0.RevPos AS RevPos, CHARINDEX(N'.', COALESCE(def.Body, N''), q0.RevPos + 11) AS DotPos) AS q
+         WHERE d.IsActive = 1) AS x
+     ORDER BY x.ViewName;
+END;
+GO

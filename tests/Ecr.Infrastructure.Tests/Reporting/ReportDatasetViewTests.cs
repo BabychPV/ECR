@@ -212,6 +212,41 @@ public sealed class ReportDatasetViewTests : IAsyncLifetime
         Assert.Contains("SELECT 1 AS Mine", await DefinitionAsync("ds_Taken"), StringComparison.Ordinal);
     }
 
+    /// <summary>Стан вʼюх для картки <c>reportdatasets</c>: чотири стани на чотирьох наборах; чернетка без публікації — не рядок.</summary>
+    [Fact]
+    public async Task Стан_вʼюх_розрізняє_поточну_відсутню_застарілу_і_чужу()
+    {
+        var current = await CreateAsync("StCurrent", OldUntil(null));
+        await PublishAsync(current);
+        await GenerateAsync(current);
+
+        var missing = await CreateAsync("StMissing", OldUntil(null));
+        await PublishAsync(missing);                                   // опубліковано, вʼюху не будували
+
+        var stale = await CreateAsync("StStale", OldUntil(null));
+        await PublishAsync(stale);
+        await GenerateAsync(stale);
+        await using (var db = _sql.CreateContext())
+        {
+            Assert.NotNull(await new ReportDatasetStore(db).SaveDraftAsync(stale, Spec("StStale", OldUntil(null) with { TableCode = "Gone" }), null, Now, default));
+        }
+
+        await PublishAsync(stale);
+        Assert.Equal("Kept", (await GenerateAsync(stale)).Action);    // редакція 2 не зібралась — вʼюха від редакції 1
+
+        await ExecuteAsync("CREATE VIEW rpt.ds_StForeign AS SELECT 1 AS Mine");
+        await PublishAsync(await CreateAsync("StForeign", OldUntil(null)));
+        await CreateAsync("StDraft", OldUntil(null));
+
+        await using var check = _sql.CreateContext();
+        var states = await new ReportDatasetViewGenerator(check).ViewStatesAsync(default);
+
+        Assert.Equal(
+            ["ds_StCurrent|1|1|Current", "ds_StForeign|1||Foreign", "ds_StMissing|1||Missing", "ds_StStale|2|1|Stale"],
+            states.Select(s => $"{s.ViewName}|{s.PublishedRevision}|{s.ViewRevision}|{s.State}").ToList());
+        Assert.Single(states, s => s.IsCurrent);
+    }
+
     [Fact]
     public async Task Набір_без_опублікованої_редакції_вʼюхи_не_має()
     {

@@ -15,7 +15,11 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-RDS-0422',                 N'en', N'The report dataset description is not valid', 1),
     (N'err.ECR-RDS-0422.invalid',         N'en', N'The report dataset description did not pass the check. See the list of problems.', 1),
     (N'err.ECR-RDS-0422.projectRequired', N'en', N'Choose a project to preview the data.', 1),
-    (N'err.ECR-RDS-0422.cannotBuild',     N'en', N'The view cannot be built from this description: {reason}', 1)
+    (N'err.ECR-RDS-0422.cannotBuild',     N'en', N'The view cannot be built from this description: {reason}', 1),
+    (N'health.check.reportdatasets',      N'en', N'Report datasets (SSRS)', 1),
+    (N'health.reportdatasets.ok',         N'en', N'Report dataset views (rpt.ds_*) match the published revisions.', 1),
+    (N'health.reportdatasets.stale',      N'en', N'Some report datasets have a published revision without its view, so reports read the previous revision or nothing: {details}. Open the dataset, check its description and publish again, or run EXEC rpt.usp_GenerateDatasetViews.', 1),
+    (N'health.reportdatasets.unknown',    N'en', N'The state of report dataset views could not be read. See the application log.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -52,7 +56,15 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-RDS-0422.projectRequired', N'ru', N'Выберите проект, чтобы просмотреть данные.'),
     (N'err.ECR-RDS-0422.projectRequired', N'kz', N'Деректерді қарау үшін жобаны таңдаңыз.'),
     (N'err.ECR-RDS-0422.cannotBuild',     N'ru', N'Представление не собирается из этого описания: {reason}'),
-    (N'err.ECR-RDS-0422.cannotBuild',     N'kz', N'Бұл сипаттамадан көрініс құрастырылмайды: {reason}')
+    (N'err.ECR-RDS-0422.cannotBuild',     N'kz', N'Бұл сипаттамадан көрініс құрастырылмайды: {reason}'),
+    (N'health.check.reportdatasets',      N'ru', N'Отчётные наборы (SSRS)'),
+    (N'health.check.reportdatasets',      N'kz', N'Есептік жиынтықтар (SSRS)'),
+    (N'health.reportdatasets.ok',         N'ru', N'Представления отчётных наборов (rpt.ds_*) соответствуют опубликованным редакциям.'),
+    (N'health.reportdatasets.ok',         N'kz', N'Есептік жиынтық көріністері (rpt.ds_*) жарияланған редакцияларға сәйкес келеді.'),
+    (N'health.reportdatasets.stale',      N'ru', N'У некоторых отчётных наборов опубликованная редакция не имеет своего представления, отчёты читают предыдущую редакцию или ничего: {details}. Откройте набор, проверьте описание и опубликуйте снова либо выполните EXEC rpt.usp_GenerateDatasetViews.'),
+    (N'health.reportdatasets.stale',      N'kz', N'Кейбір есептік жиынтықтардың жарияланған редакциясының өз көрінісі жоқ, есептер алдыңғы редакцияны оқиды немесе ештеңе оқымайды: {details}. Жиынтықты ашып, сипаттамасын тексеріп, қайта жариялаңыз немесе EXEC rpt.usp_GenerateDatasetViews орындаңыз.'),
+    (N'health.reportdatasets.unknown',    N'ru', N'Состояние представлений отчётных наборов прочитать не удалось. См. журнал приложения.'),
+    (N'health.reportdatasets.unknown',    N'kz', N'Есептік жиынтық көріністерінің күйін оқу мүмкін болмады. Қолданба журналын қараңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

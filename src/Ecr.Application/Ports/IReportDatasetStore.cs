@@ -102,6 +102,17 @@ public sealed record DatasetViewResult(string ViewName, string Action, string? W
     public bool IsBusy => Action == "Busy";
 }
 
+/// <summary>Стан вʼюхи набору з опублікованою редакцією (картка <c>reportdatasets</c>).</summary>
+/// <param name="ViewName">Імʼя вʼюхи без схеми.</param>
+/// <param name="PublishedRevision">Номер опублікованої редакції.</param>
+/// <param name="ViewRevision">Редакція, з якої збудована вʼюха; <c>null</c> — вʼюхи немає або вона чужа.</param>
+/// <param name="State"><c>Current</c>, <c>Missing</c>, <c>Stale</c> або <c>Foreign</c>.</param>
+public sealed record DatasetViewState(string ViewName, int PublishedRevision, int? ViewRevision, string State)
+{
+    /// <summary>Вʼюха відповідає опублікованій редакції.</summary>
+    public bool IsCurrent => State == "Current";
+}
+
 /// <summary>Рядки перегляду набору.</summary>
 /// <param name="Columns">Імена колонок.</param>
 /// <param name="Rows">Значення за порядком колонок.</param>
@@ -122,6 +133,10 @@ public interface IReportDatasetViewGenerator
 
     /// <summary>Перші рядки редакції (чернетки теж) для одного проєкту.</summary>
     /// <exception cref="Errors.BusinessRuleException">Опис редакції не збирається у вʼюху.</exception>
+    /// <summary>Стан вʼюх усіх діючих наборів з опублікованою редакцією.</summary>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetViewState>> ViewStatesAsync(CancellationToken ct);
+
     public Task<DatasetPreview> PreviewAsync(
         int revisionId, int projectId, int? periodFrom, int? periodTo, int? sourceOrdinal, int top, CancellationToken ct);
 }
