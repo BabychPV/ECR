@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { signIn } from './multiSheet';
-import { revealCalcPanels } from './notices';
+import { openIssuesPanel, revealCalcPanels } from './notices';
 import {
   arrange,
   createEditor,
@@ -90,7 +90,10 @@ async function runScenario(page: Page, arranged: Arranged): Promise<void> {
   expect(submit.status(), `submit: ${String(submit.status())} ${await submit.text()}`).toBe(204);
   expect(await issuesOf(page, arranged), 'у поданого місяця немає MissingInputs («Required» не показується)').toHaveLength(0);
   await page.goto(documentUrl);
-  await revealCalcPanels(page);
+  // ⛔ Панель відкрита й завантажена (порожній стан), лише потім нуль: revealCalcPanels чекає пункт і тут не годиться.
+  const aside = await openIssuesPanel(page);
+  await expect(aside.locator('[data-issues-empty]')).toBeVisible();
+  await expect(aside.locator('[data-issue-kind="calc"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="document-calc-issue"][data-kind="missingInputs"]')).toHaveCount(0);
   await expect(page.getByTestId('document-unmatched-rows-group')).toHaveCount(0);
 

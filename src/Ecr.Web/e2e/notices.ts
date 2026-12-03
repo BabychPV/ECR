@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * ✎ DOCUX L7: повідомлення екрана документа — рядок над сіткою (найважливіше + «+N more») і повний вміст у вкладці
@@ -40,4 +40,24 @@ export async function revealCalcPanels(page: Page): Promise<void> {
   const details = item.locator('[data-issue-details]');
   if ((await details.getAttribute('aria-expanded')) === 'false') await details.click();
   await expect(page.getByTestId('document-calc-issues').first()).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * Відкриває вкладку Issues і чекає, поки перелік ЗАВАНТАЖЕНО (список або порожній стан цього аркуша/документа) — без вимоги
+ * пункту. Для доказу ВІДСУТНОСТІ проблем: нуль після цього — не порожній збіг, бо панель реально відкрита й відрендерена.
+ * Повертає aside інспектора.
+ */
+export async function openIssuesPanel(page: Page): Promise<Locator> {
+  const trigger = page.locator('[data-inspector-issues]');
+  await expect(trigger, 'кнопки Issues немає').toBeVisible({ timeout: 60_000 });
+  const aside = page.locator('aside[data-inspector="issues"]');
+  if (!(await aside.isVisible())) await trigger.click();
+  await expect(aside).toBeVisible({ timeout: 15_000 });
+  const list = aside.locator('[data-inspector-issues-list]');
+  await expect(list, 'перелік Issues не завантажився').toBeVisible({ timeout: 60_000 });
+  const whole = aside.getByTestId('issues-scope').getByText(/^(Whole document|Весь документ|Бүкіл құжат)/);
+  if (await whole.isVisible()) await whole.click();
+  await expect(list.locator('[data-issues-empty], [data-issue-kind]').first(), 'у переліку Issues ні порожнього стану, ні пунктів').toBeVisible({ timeout: 30_000 });
+
+  return aside;
 }
