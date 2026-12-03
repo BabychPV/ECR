@@ -98,7 +98,11 @@ public sealed class SubmitSheetHandler(
 
     // ✎ D-577 (Q6, рішення людини 26.11): порожній обов'язковий вхід методології рівня Block блокує подання. `null`
     // (тестові фабрики) — перевірки немає, як доти.
-    Documents.RequiredInputs.RequiredInputsScanner? requiredInputs = null)
+    Documents.RequiredInputs.RequiredInputsScanner? requiredInputs = null,
+
+    // ✎ B2 (L5, дефект 3): сегменти історії дозволу (чинна версія) → версія періоду для перевірки покриття. `null`
+    // (тестові фабрики) — Id як є.
+    IColumnPathMapper? columnMapper = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -608,7 +612,7 @@ public sealed class SubmitSheetHandler(
             var sheetInstances = instances.Where(i => tables.ContainsKey(i.TableDefId)).ToList();
             var permitMessages = await Validation.PermitCoverageIssues
                 .RunAsync(permitTargets, registries, cellStore, rowStore, periods, headers, dataMonths,
-                    snapshot, documentId, sheetInstances, key, currentUser.Language, ct, permitHistory)
+                    snapshot, documentId, sheetInstances, key, currentUser.Language, ct, permitHistory, columnMapper)
                 .ConfigureAwait(false);
 
             // Only uncovered months with entered/imported data block; the partial-month note and the calculated-months

@@ -51,6 +51,10 @@ public static class PermitCoverageIssues
     /// <param name="language">Language of the fallback text.</param>
     /// <param name="ct">Cancellation.</param>
     /// <param name="history">Feature (j): permit history of rows; <c>null</c> — rows have no history.</param>
+    /// <param name="columnMapper">
+    /// ✎ B2 (L5, дефект 3): Id сегментів історії рядків (чинна версія) → колонки версії <paramref name="snapshot"/>;
+    /// <c>null</c> — Id як є (тести).
+    /// </param>
     public static async Task<IReadOnlyList<ValidationMessage>> RunAsync(
         IPermitRegistryIndex? permitTargets,
         IRegistryStore registries,
@@ -65,7 +69,8 @@ public static class PermitCoverageIssues
         PeriodKey periodKey,
         string language,
         CancellationToken ct,
-        IPermitHistoryStore? history = null)
+        IPermitHistoryStore? history = null,
+        IColumnPathMapper? columnMapper = null)
     {
         ArgumentNullException.ThrowIfNull(registries);
         ArgumentNullException.ThrowIfNull(cells);
@@ -94,7 +99,8 @@ public static class PermitCoverageIssues
 
         var messages = new List<ValidationMessage>();
         messages.AddRange(await RowFindingsAsync(
-                registries, cells, rows, periods, tables, permitColumnsOf, documentId, instances, periodKey, language, history, ct)
+                registries, cells, rows, periods, snapshot, tables, permitColumnsOf, documentId, instances, periodKey, language, history,
+                columnMapper, ct)
             .ConfigureAwait(false));
 
         if (dataMonths is not null)
@@ -119,6 +125,7 @@ public static class PermitCoverageIssues
         ICellStore cells,
         IRowStore rows,
         IPeriodStore periods,
+        TemplateVersionSnapshot snapshot,
         Dictionary<int, TableDef> tables,
         Dictionary<int, List<ColumnDef>> permitColumnsOf,
         long documentId,
@@ -126,6 +133,7 @@ public static class PermitCoverageIssues
         PeriodKey periodKey,
         string language,
         IPermitHistoryStore? history,
+        IColumnPathMapper? columnMapper,
         CancellationToken ct)
     {
         var permitInstances = instances.Where(i => permitColumnsOf.ContainsKey(i.TableDefId)).ToList();
@@ -164,13 +172,22 @@ public static class PermitCoverageIssues
         }
 
         // ✎ Feature (j) P2: rows with a permit history (logical key: table, sheet copy, row key, permit column).
-        var segmentsOf = history is null
+        // ✎ B2 (L5, дефект 3): сегменти після переносу «з місяця» лежать на Id ЧИННОЇ версії для всіх періодів, а таблиця й
+        // колонка рядка — версії періоду (`snapshot`): ключ групи — Id, перекладені у версію періоду (як у читанні історії).
+        // Без переносу (усі колонки сегментів у версії періоду) — без жодного звернення.
+        var rowSegments = history is null
             ? []
             : (await history.ListAsync(documentId, ct).ConfigureAwait(false))
                 .Select(r => r.Segment)
                 .Where(s => s.TableDefId is not null)
-                .GroupBy(s => (s.TableDefId!.Value, s.SheetCopyId, s.RowKey!, s.ColumnDefId!.Value))
-                .ToDictionary(g => g.Key, g => (IReadOnlyList<Domain.Entities.Documents.PermitSegment>)[.. g.OrderBy(s => s.ValidFrom)]);
+                .ToList();
+        var translate = rowSegments.Count == 0
+            ? Permits.History.SegmentTranslation.Identity
+            : await Permits.History.SegmentTranslation.ForRowsAsync(rowSegments, snapshot, columnMapper, ct).ConfigureAwait(false);
+        var segmentsOf = rowSegments
+            .Where(s => translate.Table(s) is not null && translate.Column(s) is not null)
+            .GroupBy(s => (translate.Table(s)!.Value, s.SheetCopyId, s.RowKey!, translate.Column(s)!.Value))
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<Domain.Entities.Documents.PermitSegment>)[.. g.OrderBy(s => s.ValidFrom)]);
 
         var entryIds = byRow
             .SelectMany(r => r.Cells.Values.Select(v => v.ValueRegistryEntryId))

@@ -28,7 +28,8 @@ internal sealed record PermitHistoryRow(
     public static async Task<PermitHistoryRow> ResolveAsync(
         long documentId, long tableInstanceId, string rowKey, string columnCode,
         IRowStore rows, ICellStore cells, IMetadataCache metadata, IAccessDecisionService access, ICurrentUser currentUser,
-        IPermitRegistryIndex? permitTargets, CancellationToken ct)
+        IPermitRegistryIndex? permitTargets, CancellationToken ct,
+        IDocumentStore? documents = null, IColumnPathMapper? columnMapper = null)
     {
         var profile = await Periods.OpenDocumentPeriodReopenHandler.ProfileAsync(access, currentUser, ct).ConfigureAwait(false);
 
@@ -83,11 +84,22 @@ internal sealed record PermitHistoryRow(
         }
 
         var projectId = await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false);
+        var segmentTarget = await RowSegmentTarget
+            .ResolveAsync(documentId, snapshot, table, column, documents, columnMapper, metadata, ct)
+            .ConfigureAwait(false);
         return new PermitHistoryRow(profile, projectId, instance, table, column, rowKey, rowId, baseId, rowCells)
         {
             Decision = decision,
+            SegmentTarget = segmentTarget,
         };
     }
+
+    /// <summary>
+    /// ✎ B2 (L5, дефект 2): Id таблиці й колонки, під якими лежать сегменти історії рядка (версія сегментів — ЧИННА). У
+    /// старому місяці після переносу «з місяця» вони відрізняються від <see cref="Table"/>/<see cref="Column"/> (версія
+    /// екземпляра). Читання, замок і запис сегментів — лише за ними; комірки й частини місяця — за версією екземпляра.
+    /// </summary>
+    public RowSegmentTarget SegmentTarget { get; init; }
 
     /// <summary>
     /// ✎ B79 (Q9): дозволене рішення про комірку дозволу, прийняте поза транзакцією. Річне рішення запис повторює під
@@ -106,6 +118,62 @@ internal sealed record PermitHistoryRow(
         => AnnualDecisionRecheck.EnsureAsync(
             gate, documentId, Table.SheetDefId, Instance.SheetCopyId, Decision, 1, ct,
             AnnualDecisionRecheck.GoverningPeriod(Decision, Instance.PeriodKey));
+}
+
+/// <summary>
+/// ✎ B2 (L5, дефект 2): ціль сегментів історії рядка у версії СЕГМЕНТІВ. Перенос «з місяця» переписує
+/// <c>doc.PermitSegment</c> на Id чинної версії для ВСІХ періодів, а екземпляр старого місяця лишається на старій версії:
+/// без перекладу запис історії в старому місяці не бачить наявних сегментів (дата й розрив без них) і кладе новий сегмент на
+/// старі Id, яких читання вже не шукає.
+/// </summary>
+/// <param name="TableDefId">Таблиця сегментів.</param>
+/// <param name="ColumnDefId">Колонка дозволу сегментів.</param>
+internal readonly record struct RowSegmentTarget(int TableDefId, int ColumnDefId)
+{
+    /// <summary>
+    /// Колонка дозволу версії екземпляра → її відповідник за шляхом у версії документа (<see cref="IColumnPathMapper"/>, як
+    /// переклад читання <see cref="SegmentTranslation"/>, лише у зворотний бік). Версії збігаються, немає відповідника або
+    /// немає залежностей (тести) — Id як є.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="period">Знімок версії екземпляра (періоду).</param>
+    /// <param name="table">Таблиця версії періоду.</param>
+    /// <param name="column">Колонка дозволу версії періоду.</param>
+    /// <param name="documents">Сховище документів; <c>null</c> — без перекладу.</param>
+    /// <param name="mapper">Відображення колонок за шляхом; <c>null</c> — без перекладу.</param>
+    /// <param name="metadata">Кеш метаданих.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async Task<RowSegmentTarget> ResolveAsync(
+        long documentId, TemplateVersionSnapshot period, TableDef table, ColumnDef column, IDocumentStore? documents,
+        IColumnPathMapper? mapper, IMetadataCache metadata, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(period);
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(column);
+        ArgumentNullException.ThrowIfNull(metadata);
+        var own = new RowSegmentTarget(table.Id, column.Id);
+        if (documents is null || mapper is null)
+        {
+            return own;
+        }
+
+        // Сегменти лежать на Id версії документа (чинної) — джерело перекладу, як у читанні історії (B2 L2).
+        var segmentsVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
+        if (segmentsVersionId == period.TemplateVersionId)
+        {
+            return own;
+        }
+
+        var map = await mapper.MapToVersionAsync([column.Id], segmentsVersionId, ct).ConfigureAwait(false);
+        if (!map.TryGetValue(column.Id, out var mapped))
+        {
+            // Колонки в чинній версії немає: перенос прибрав і її історію — пишемо, як до B2, на Id екземпляра.
+            return own;
+        }
+
+        var current = await metadata.GetAsync(segmentsVersionId, ct).ConfigureAwait(false);
+        return current.ColumnsById.TryGetValue(mapped, out var target) ? new RowSegmentTarget(target.TableDefId, mapped) : own;
+    }
 }
 
 /// <summary>A header permit field resolved for a history write.</summary>
@@ -308,8 +376,11 @@ internal static class PermitHistoryReader
         IPermitHistoryStore store, IRegistryStore registries, PermitHistoryRow row, string? language, CancellationToken ct,
         PeriodBounds? bounds = null)
     {
+        // ✎ B2 (L5, дефект 2): сегменти — за Id версії сегментів (`SegmentTarget`), частини місяця — за версією екземпляра.
         var segments = await store
-            .RowSegmentsAsync(row.Instance.DocumentId, row.Table.Id, row.Instance.SheetCopyId, row.RowKey, row.Column.Id, ct)
+            .RowSegmentsAsync(
+                row.Instance.DocumentId, row.SegmentTarget.TableDefId, row.Instance.SheetCopyId, row.RowKey,
+                row.SegmentTarget.ColumnDefId, ct)
             .ConfigureAwait(false);
         var target = new RowTarget(
             row.Table, row.Column, row.Instance.SheetCopyId, row.RowKey, new PeriodKey(row.Instance.PeriodKey), row.BaseEntryId,
@@ -511,16 +582,7 @@ internal sealed class SegmentTranslation
             ? new Dictionary<int, int>()
             : (await mapper.MapToVersionAsync(columnIds, period.TemplateVersionId, ct).ConfigureAwait(false))
                 .ToDictionary(p => p.Key, p => p.Value);
-
-        var tableMap = new Dictionary<int, int>();
-        foreach (var (source, target) in columnMap)
-        {
-            if (period.ColumnsById.TryGetValue(target, out var column))
-            {
-                // Таблиця сегмента — таблиця ВІДОБРАЖЕНОЇ колонки (одна на колонку; сегмент зберігає її поруч з колонкою).
-                tableMap[source] = column.TableDefId;
-            }
-        }
+        var tableMap = TablesOf(columnMap, period);
 
         var fieldByCode = period.HeaderFields.Where(f => !f.IsDeleted).GroupBy(f => f.Code, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
@@ -535,6 +597,48 @@ internal sealed class SegmentTranslation
 
         // Ключ tables — Id КОЛОНКИ сегмента (а не таблиці): так таблиця береться з її відображеної колонки.
         return new SegmentTranslation(columnMap, tableMap, fieldMap);
+    }
+
+    /// <summary>
+    /// ✎ B2 (L5, дефекти 2–3): переклад лише РЯДКОВИХ сегментів у версію знімка <paramref name="period"/> — без знімка чинної
+    /// версії (перевірка покриття, поділ місяця). Усі колонки сегментів уже є у версії періоду (переносу не було або період ≥ X)
+    /// чи немає відображувача (тести) — <see cref="Identity"/> без жодного звернення до бази. Поля шапки не перекладаються:
+    /// для них — <see cref="BuildAsync"/>.
+    /// </summary>
+    /// <param name="segments">Сегменти документа (рядкові; сегменти шапки пропускаються).</param>
+    /// <param name="period">Знімок версії періоду.</param>
+    /// <param name="mapper">Відображення колонок за шляхом; <c>null</c> — Id як є.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async Task<SegmentTranslation> ForRowsAsync(
+        IEnumerable<PermitSegment> segments, TemplateVersionSnapshot period, IColumnPathMapper? mapper, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(segments);
+        ArgumentNullException.ThrowIfNull(period);
+        var columnIds = segments.Select(s => s.ColumnDefId).OfType<int>().Distinct().ToList();
+        if (mapper is null || columnIds.TrueForAll(period.ColumnsById.ContainsKey))
+        {
+            return Identity;
+        }
+
+        var columnMap = (await mapper.MapToVersionAsync(columnIds, period.TemplateVersionId, ct).ConfigureAwait(false))
+            .ToDictionary(p => p.Key, p => p.Value);
+        return new SegmentTranslation(columnMap, TablesOf(columnMap, period), null);
+    }
+
+    /// <summary>Колонка сегмента (джерело) → таблиця її відповідника у версії періоду.</summary>
+    private static Dictionary<int, int> TablesOf(Dictionary<int, int> columnMap, TemplateVersionSnapshot period)
+    {
+        var tableMap = new Dictionary<int, int>();
+        foreach (var (source, target) in columnMap)
+        {
+            if (period.ColumnsById.TryGetValue(target, out var column))
+            {
+                // Таблиця сегмента — таблиця ВІДОБРАЖЕНОЇ колонки (одна на колонку; сегмент зберігає її поруч з колонкою).
+                tableMap[source] = column.TableDefId;
+            }
+        }
+
+        return tableMap;
     }
 
     /// <summary>Поле шапки сегмента у версії періоду; <c>null</c> — не поле шапки або поля у версії немає.</summary>
