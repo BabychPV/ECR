@@ -987,6 +987,54 @@ public sealed partial class CalculationResultStore(
         return run is null ? null : new CurrentRunProfile(run.Id, run.FinishedAt, run.ModulesProfileJson);
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// ⚡ b31 issues-sql: актуальні прогони документа — ОДИН запит на всі періоди (правило вибору — те саме, що й у
+    /// <see cref="ReadCurrentRunProfileAsync"/>, у пам'яті на період), далі ОДИН запит профілів. Профіль періоду — прогін
+    /// першим за тим самим порядком (документний, далі найбільший Id) серед прогонів, що належать саме цьому періоду.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, CurrentRunProfile>> ReadCurrentRunProfilesAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var result = new Dictionary<int, CurrentRunProfile>();
+        var periods = periodKeys.Distinct().ToList();
+        if (periods.Count == 0)
+        {
+            return result;
+        }
+
+        var current = await CurrentRunsOfDocumentAsync(documentId, ct).ConfigureAwait(false);
+        var idsByPeriod = periods.ToDictionary(p => p, p => EffectiveRuns(current, documentId, p).Select(r => r.Id).ToList());
+        var allIds = idsByPeriod.Values.SelectMany(x => x).Distinct().ToList();
+        if (allIds.Count == 0)
+        {
+            return result;
+        }
+
+        var runs = await db.CalculationRuns
+            .AsNoTracking()
+            .Where(r => allIds.Contains(r.Id))
+            .Select(r => new { r.Id, r.DocumentId, PeriodKey = r.PeriodKey ?? 0, r.FinishedAt, r.ModulesProfileJson })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var period in periods)
+        {
+            var ids = idsByPeriod[period];
+            var run = runs
+                .Where(r => ids.Contains(r.Id) && r.PeriodKey == period)
+                .OrderByDescending(r => r.DocumentId != null)
+                .ThenByDescending(r => r.Id)
+                .FirstOrDefault();
+            if (run is not null)
+            {
+                result[period] = new CurrentRunProfile(run.Id, run.FinishedAt, run.ModulesProfileJson);
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// Актуальні прогони, з яких читаються результати документа за період: ВЛАСНИЙ документний,
     /// а коли його для цього періоду немає — ще й прогін усього проєкту (UX-PASS R4).

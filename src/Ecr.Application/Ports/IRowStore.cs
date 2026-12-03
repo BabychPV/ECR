@@ -309,6 +309,57 @@ public interface IRowStore
         => Task.FromResult<IReadOnlyList<TableInstanceRef>>([]);
 
     /// <summary>
+    /// ⚡ b31 issues-sql: екземпляри кількох таблиць за місяці року ОДНИМ запитом — для кожної таблиці той самий перелік, що й
+    /// <see cref="GetTableInstancesOfTableInYearAsync"/>; таблиця без екземплярів — порожній перелік.
+    /// </summary>
+    /// <remarks>Реалізація за замовчуванням — по запиту на таблицю (тестові двійники).</remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<TableInstanceRef>>> GetTableInstancesOfTablesInYearAsync(
+        long documentId, IReadOnlyCollection<int> tableDefIds, int year, CancellationToken ct)
+    {
+        var result = new Dictionary<int, IReadOnlyList<TableInstanceRef>>();
+        foreach (var tableDefId in tableDefIds.Distinct())
+        {
+            result[tableDefId] = await GetTableInstancesOfTableInYearAsync(documentId, tableDefId, year, ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// ⚡ b31 issues-sql: екземпляри документа за кілька періодів ОДНИМ запитом (за кожен період — те, що дає
+    /// <see cref="GetTableInstancesAsync"/>, включно зі слідом архіву, коли гарячих екземплярів немає).
+    /// </summary>
+    /// <remarks>Реалізація за замовчуванням — по запиту на період (тестові двійники).</remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<TableInstanceRef>>> GetTableInstancesOfPeriodsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var result = new Dictionary<int, IReadOnlyList<TableInstanceRef>>();
+        foreach (var periodKey in periodKeys.Distinct())
+        {
+            result[periodKey] = await GetTableInstancesAsync(documentId, new PeriodKey(periodKey), ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// ⚡ b31 issues-sql: ключі живих рядків екземплярів кількох періодів ОДНИМ запитом: період → екземпляр → ключ → Id рядка
+    /// (за період — те, що дає <see cref="GetRowIdsBatchAsync"/> для його екземплярів, включно зі слідом архіву).
+    /// </summary>
+    /// <remarks>Реалізація за замовчуванням — по запиту на період (тестові двійники).</remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>>> GetRowIdsOfPeriodsAsync(
+        IReadOnlyDictionary<int, IReadOnlyList<long>> tableInstanceIdsByPeriod, CancellationToken ct)
+    {
+        var result = new Dictionary<int, IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>>();
+        foreach (var (period, ids) in tableInstanceIdsByPeriod)
+        {
+            result[period] = await GetRowIdsBatchAsync(ids, new PeriodKey(period), ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// HU-16 (Q-17): добирає в наявний екземпляр таблиці «місяці в колонках» НЕ-якірного періоду дзеркала живих рядків
     /// якоря року, яких там бракує (екземпляр створено до прапора або до появи якоря).
     /// </summary>

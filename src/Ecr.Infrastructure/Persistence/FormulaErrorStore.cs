@@ -151,6 +151,83 @@ public sealed class FormulaErrorStore(EcrDbContext db) : IFormulaErrorStore
             .ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// ⚡ b31 issues-sql: той самий запит і ті самі позиції (<c>ROW_NUMBER()</c> по екземплярі), але на всі періоди разом —
+    /// набір періодів іде JSON-параметром (<c>OPENJSON</c>), ключ партиції лишається в предикаті обох таблиць.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<FormulaErrorView>>> ListForPeriodsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, long? sheetCopyId, CancellationToken ct)
+    {
+        var keys = periodKeys.Distinct().ToList();
+        var result = keys.ToDictionary(k => k, _ => (IReadOnlyList<FormulaErrorView>)[]);
+        if (keys.Count == 0)
+        {
+            return result;
+        }
+
+        var positions = db.Database.SqlQueryRaw<RowPositionRow>(
+            RowPositionsOfPeriodsSql,
+            new Microsoft.Data.SqlClient.SqlParameter("@positionsDocumentId", documentId),
+            new Microsoft.Data.SqlClient.SqlParameter("@positionsPeriods", JsonSerializer.Serialize(keys)));
+
+        var rows = await (
+                from e in db.FormulaErrors.AsNoTracking()
+                where e.DocumentId == documentId && keys.Contains(e.PeriodKey) && e.SheetCopyId == sheetCopyId
+                join r in db.TableRows.AsNoTracking() on new { P = e.PeriodKey, Id = e.TableRowId } equals new { P = r.PeriodKeyValue, r.Id }
+                join p in positions on new { P = e.PeriodKey, Id = e.TableRowId } equals new { P = p.PeriodKey, Id = p.RowId }
+                where !r.IsDeleted
+                join t in db.TableDefs.AsNoTracking() on e.TableDefId equals t.Id
+                join c in db.ColumnDefs.AsNoTracking() on e.ColumnDefId equals c.Id
+                join f in db.FormulaDefs.AsNoTracking() on e.FormulaDefId equals f.Id into fs
+                from f in fs.DefaultIfEmpty()
+                join st in db.TableDefs.AsNoTracking() on e.SourceTableDefId equals (int?)st.Id into sts
+                from st in sts.DefaultIfEmpty()
+                join sc in db.ColumnDefs.AsNoTracking() on e.SourceColumnDefId equals (int?)sc.Id into scs
+                from sc in scs.DefaultIfEmpty()
+                join rd in db.RowDefs.AsNoTracking() on r.RowDefId equals (int?)rd.Id into rds
+                from rd in rds.DefaultIfEmpty()
+                orderby e.PeriodKey, t.Id, p.Position, c.Ordinal
+                select new FormulaErrorView(
+                    new FormulaErrorRow(
+                        e.DocumentId, e.PeriodKey, e.TableInstanceId, e.TableDefId, e.SheetCopyId, e.TableRowId, e.RowKey,
+                        e.ColumnDefId, e.FormulaDefId, e.Kind, e.ErrorCode, e.InputsJson, e.SourcePeriodKey,
+                        e.SourceTableDefId, e.SourceRowKey, e.SourceColumnDefId, e.Since),
+                    t.Code, c.Code, c.HeaderL10n, p.Position,
+                    f == null ? null : f.Expression,
+                    st == null ? null : st.Code,
+                    sc == null ? null : sc.Code,
+                    rd == null ? null : rd.LabelL10n))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var group in rows.GroupBy(v => v.Row.PeriodKey))
+        {
+            result[group.Key] = [.. group];
+        }
+
+        return result;
+    }
+
+    /// <summary>⚡ b31: <see cref="RowPositionsSql"/> для набору періодів (JSON-масив <c>@positionsPeriods</c>).</summary>
+    private const string RowPositionsOfPeriodsSql = """
+        SELECT r.PeriodKey AS PeriodKey, r.Id AS RowId,
+               CAST(ROW_NUMBER() OVER (PARTITION BY r.TableInstanceId
+                                       ORDER BY ISNULL(d.Ordinal, 2147483647), r.Id) AS int) AS Position
+          FROM doc.TableRow AS r
+          JOIN (SELECT DISTINCT fe.TableInstanceId, fe.TableDefId
+                  FROM calc.FormulaError AS fe
+                 WHERE fe.DocumentId = @positionsDocumentId
+                   AND fe.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@positionsPeriods) AS j)) AS i
+            ON i.TableInstanceId = r.TableInstanceId
+         OUTER APPLY (SELECT MIN(rd.Ordinal) AS Ordinal
+                        FROM cfg.RowDef AS rd
+                       WHERE rd.TableDefId = i.TableDefId AND rd.IsDeleted = 0
+                         AND rd.RowKey COLLATE Latin1_General_BIN2 = r.RowKey COLLATE Latin1_General_BIN2
+                         AND DATALENGTH(rd.RowKey) = DATALENGTH(r.RowKey)) AS d
+         WHERE r.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@positionsPeriods) AS j) AND r.IsDeleted = 0
+        """;
+
     /// <summary>
     /// ✎ F13 P3-1: позиції рядків екземплярів із помилками документа за період — один прохід <c>ROW_NUMBER()</c> у порядку
     /// зрізу сітки (Ordinal опису рядка шаблону за RowKey, немає — у кінець; далі Id). Ключ партиції — в обох таблицях.

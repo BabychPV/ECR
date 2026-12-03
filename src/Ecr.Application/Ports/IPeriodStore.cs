@@ -99,6 +99,26 @@ public interface IPeriodStore
         long documentId, int periodKey, CancellationToken ct);
 
     /// <summary>
+    /// ⚡ b31 issues-sql: межі кількох періодів документа ОДНИМ запитом; періоду немає — його немає й у відповіді (як
+    /// <c>null</c> у <see cref="FindPeriodBoundsAsync"/>).
+    /// </summary>
+    /// <remarks>Реалізація за замовчуванням — по запиту на період (тестові двійники).</remarks>
+    public async Task<IReadOnlyDictionary<int, PeriodBounds>> FindPeriodBoundsOfPeriodsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var result = new Dictionary<int, PeriodBounds>();
+        foreach (var periodKey in periodKeys.Distinct())
+        {
+            if (await FindPeriodBoundsAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } bounds)
+            {
+                result[periodKey] = bounds;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// ЕФЕКТИВНИЙ стан періоду документа на поточну мить — той самий, що бачить
     /// рішення про запис (F-08); <c>null</c> — такого періоду немає.
     /// </summary>
