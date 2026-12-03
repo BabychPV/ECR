@@ -50,7 +50,7 @@ public sealed class DependencyGraphProvider(
     private const string RevisionKey = "dependency-graph:rev";
 
     /// <summary>Скільки розборів формул тримати в пам'яті процесу; понад — кеш скидається цілком.</summary>
-    private const int MaxParsedScopes = 50_000;
+    internal const int MaxParsedScopes = 50_000;
 
     private readonly FormulaMentionCache _mentions = mentions ?? new FormulaMentionCache();
 
@@ -58,8 +58,8 @@ public sealed class DependencyGraphProvider(
     /// b25: обсяги читань за ТЕКСТОМ формули (той самий текст — той самий розбір; рушій без стану): нова ревізія графа не
     /// розбирає знову тисячі формул незмінних версій. <c>null</c> у значенні — не розібралось.
     /// </summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(ExpressionDialect Dialect, string Expression), IReadOnlyDictionary<string, PeriodScope>?>
-        ParsedScopes = new();
+    internal static readonly Ecr.Application.Common.BoundedCache<(ExpressionDialect Dialect, string Expression), IReadOnlyDictionary<string, PeriodScope>?>
+        ParsedScopes = new(MaxParsedScopes);
 
     private static readonly SingleFlight<DependencyGraphSnapshot> Flight = new();
 
@@ -107,6 +107,13 @@ public sealed class DependencyGraphProvider(
             .GroupBy(_ => 1)
             .Select(g => new { Count = g.Count(), Published = g.Max(v => v.PublishedAt), Deprecated = g.Max(v => v.DeprecatedAt) })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        // b30: версія-чернетка за незакритим періодом входить у граф (ReadAsync), але не в `versions` вище; її правка
+        // (TouchDraft → UpdatedAt) мусить міняти ключ, інакше граф лишається зі старими формулами чернетки.
+        var drafts = await db.TemplateVersions.AsNoTracking()
+            .Where(v => v.Status == TemplateVersionStatus.Draft)
+            .GroupBy(_ => 1)
+            .Select(g => new { Count = g.Count(), Updated = g.Max(v => v.UpdatedAt) })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var documents = await db.Documents.AsNoTracking()
             .GroupBy(_ => 1).Select(g => new { Count = g.Count(), Max = g.Max(d => d.Id) })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
@@ -124,6 +131,7 @@ public sealed class DependencyGraphProvider(
         var structure = string.Create(
             CultureInfo.InvariantCulture,
             $"tv{versions?.Count}:{versions?.Published?.Ticks}:{versions?.Deprecated?.Ticks}"
+            + $"|dv{drafts?.Count}:{drafts?.Updated?.Ticks}"
             + $"|r{registries?.Count}:{registries?.Definition}:{registries?.Updated?.Ticks}"
             + $"|rr{rules?.Count}:{rules?.Max}|{methodology}");
         var revision = new GraphRevision(
@@ -714,7 +722,7 @@ public sealed class DependencyGraphProvider(
         return scopes;
     }
 
-    private IReadOnlyDictionary<string, PeriodScope>? ParsedOf(string expression, ExpressionDialect dialect)
+    internal IReadOnlyDictionary<string, PeriodScope>? ParsedOf(string expression, ExpressionDialect dialect)
     {
         if (ParsedScopes.TryGetValue((dialect, expression), out var known))
         {
@@ -723,12 +731,7 @@ public sealed class DependencyGraphProvider(
 
         var parsed = formulaEngine.Parse(expression, dialect);
         var scopes = parsed.Expression is null ? null : RegistryReadScopes.Collect(parsed.Expression.Root, dialect);
-        if (ParsedScopes.Count >= MaxParsedScopes)
-        {
-            ParsedScopes.Clear();
-        }
-
-        ParsedScopes[(dialect, expression)] = scopes;
+        ParsedScopes.Set((dialect, expression), scopes);
         return scopes;
     }
 

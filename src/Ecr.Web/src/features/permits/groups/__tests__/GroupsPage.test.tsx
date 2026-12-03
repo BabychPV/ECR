@@ -188,6 +188,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   session.permissions = ['Registry.View', 'Permit.EditType'];
+  // jsdom не має CSS.escape, а фокус після видалення (focusAfterDelete) викликає його з onSuccess мутації.
+  vi.stubGlobal('CSS', { escape: (value: string) => value });
 });
 
 afterEach(() => {

@@ -95,8 +95,12 @@ async function toFile(): Promise<void> {
   await pick(text('permits.air.import.area.label'), /^Offshore/);
   fireEvent.click(button('wizard.next'));
   await screen.findByRole('heading', { name: text('permits.air.import.step.file') });
-  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
-  if (input === null) throw new Error('file input');
+  // Поле файлу з'являється, коли профілі імпорту завантажено (react-query 5.108 пізніше сповіщає підписників).
+  const input = await waitFor(() => {
+    const found = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (found === null) throw new Error('file input');
+    return found;
+  });
   await userEvent.upload(input, xlsx());
 }
 
@@ -221,7 +225,7 @@ describe('Air pass3b: no source rows and the subtitle after a save', () => {
     expect(screen.getByText(text('permits.air.import.hint.mapping'))).toBeTruthy();
     expect(screen.queryByTestId('air-no-rows-reason')).toBeNull();
 
-    fireEvent.click(button('permits.air.import.map.saveProfile'));
+    fireEvent.click(await screen.findByRole('button', { name: text('permits.air.import.map.saveProfile') }));
     await userEvent.type(screen.getByRole('textbox', { name: new RegExp(`^${text('permits.air.import.save.name')}`) }), 'test2');
     fireEvent.click(button('permits.air.import.save.changeCode'));
     const code = screen.getByRole('textbox', { name: new RegExp(`^${text('permits.air.import.save.code')}`) });

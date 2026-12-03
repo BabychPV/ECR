@@ -208,6 +208,163 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ b30 (role-scope-lows AC-2/AC-3, R3): річний документ, заступник власника звужений аркушем і СІЧНЕМ. Застарілі місяці й
+    /// час прогону рахуються по всьому року — тож заступник на січні не отримує ні застарілого вересня, ні часу прогону вересня
+    /// (лише час прогону січня); вересень — 404. Власник бачить обидва місяці, як і до зміни.
+    /// </summary>
+    /// <remarks>
+    /// Мутація (локально, «build OK»): у <c>GetDocumentCalcStatusHandler</c> прибрати річну умову <c>hidden</c> (лише місяць
+    /// запиту) — червоний (застарілий вересень у відповіді заступника).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task B30_заступник_на_місяць_не_бачить_застарілості_й_прогону_інших_місяців_року()
+    {
+        var s = await ArrangeAsync(yearLayout: true).ConfigureAwait(true);
+        var deputyName = $"calcdp_{Guid.NewGuid():N}"[..20];
+        try
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                var version = await VersionAsync(db).ConfigureAwait(true);
+                await SetStateAsync(db, s.Document, Month, PeriodState.Open).ConfigureAwait(true);
+                await MonthRunAsync(db, s.Document, version, Anchor, RunAt.AddDays(-1)).ConfigureAwait(true);
+                await MonthRunAsync(db, s.Document, version, Month, RunAt).ConfigureAwait(true);
+                await EditAsync(db, s.Document, Anchor, RunAt.AddHours(1)).ConfigureAwait(true);
+                await EditAsync(db, s.Document, Month, RunAt.AddHours(2)).ConfigureAwait(true);
+
+                // Режим власника: документ — користувача сценарію; заступник — на аркуш і січень.
+                db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(s.Document.DocumentId, s.Document.SheetDefId));
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.OwnerScoped} WHERE Id = {s.Document.ProjectId};").ConfigureAwait(true);
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE doc.Document SET CreatedByUserId = {s.UserId} WHERE Id = {s.Document.DocumentId};").ConfigureAwait(true);
+                var deputyUser = new User(deputyName, deputyName, AuthProvider.Local);
+                deputyUser.SetPassword(new PasswordHasher().Hash(Password));
+                db.Users.Add(deputyUser);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                var deputyRole = await db.Roles.Where(r => r.Code == EcrCode.Create("DocumentDeputy")).Select(r => r.Id).SingleAsync().ConfigureAwait(true);
+                var assignment = new RoleAssignment(deputyRole, deputyUser.Id, null);
+                assignment.SetScope(RoleAssignmentScope.Create(
+                    [s.Document.ProjectId], [s.Document.SheetCode], new PeriodKey(Anchor), new PeriodKey(Anchor)));
+                db.RoleAssignments.Add(assignment);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+            }
+
+            using var app = new EcrApiFactory(sql);
+            using var deputy = await SignedInAsync(app, deputyName).ConfigureAwait(true);
+            using var owner = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+            var narrowed = await StatusAsync(deputy, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.DoesNotContain(
+                Month, narrowed.GetProperty("staleMonths").EnumerateArray().Select(m => m.GetProperty("periodKey").GetInt32()));
+            Assert.Equal(JsonValueKind.Null, narrowed.GetProperty("resultsStale").ValueKind);
+            Assert.Equal(RunAt.AddDays(-1).AddMinutes(1), narrowed.GetProperty("calculatedAt").GetDateTime().ToUniversalTime());
+
+            var september = await deputy.GetAsync(new Uri(
+                $"/api/v1/documents/{Num(s.Document.DocumentId)}/calc-status?periodKey={Num(Month)}", UriKind.Relative)).ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.NotFound, september.StatusCode);
+
+            // AC-3: власник — обидва застарілі місяці й час найновішого прогону року.
+            var full = await StatusAsync(owner, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.Equal(
+                new[] { Anchor, Month }, full.GetProperty("staleMonths").EnumerateArray().Select(m => m.GetProperty("periodKey").GetInt32()).ToArray());
+            Assert.Equal(RunAt.AddMinutes(1), full.GetProperty("calculatedAt").GetDateTime().ToUniversalTime());
+        }
+        finally
+        {
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// ✎ b30 (огляд R3 MED): заступник на СІЧЕНЬ бачить у стані січня лише задачу січня — не задачу вересня (місяць, відсоток,
+    /// крок) і не провал вересня (код, кореляція); власник — обидві задачі й провал, як і до зміни.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ МУТАЦІЯ («build OK», червоно): у <c>GetDocumentCalcStatusHandler</c> прибрати відсів задач і провалу за місяцями
+    /// (блок <c>ProjectsSeenWithinScope</c>) — задача й провал вересня у відповіді заступника.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1201-LIMITS")]
+    public async Task B30_заступник_на_місяць_не_бачить_задач_і_провалу_інших_місяців()
+    {
+        var s = await ArrangeAsync(yearLayout: false).ConfigureAwait(true);
+        var deputyName = $"calcdj_{Guid.NewGuid():N}"[..20];
+        var januaryJob = $"IRecalculationJob~doc{Num(s.Document.DocumentId)}-p{Num(Anchor)}~{Guid.NewGuid():N}";
+        var septemberJob = $"IRecalculationJob~doc{Num(s.Document.DocumentId)}-p{Num(Month)}~{Guid.NewGuid():N}";
+        var septemberFailed = $"IRecalculationJob~doc{Num(s.Document.DocumentId)}-p{Num(Month)}-auto~{Guid.NewGuid():N}";
+        try
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                var now = DateTime.UtcNow;
+                var jan = new JobProgress(januaryJob, JobListKinds.RecalculationJobCode, now, s.UserId);
+                jan.Queue(now, "corr-jan", s.Document.DocumentId);
+                var sep = new JobProgress(septemberJob, JobListKinds.RecalculationJobCode, now.AddMinutes(-1), s.UserId);
+                sep.Queue(now.AddMinutes(-1), "corr-sep", s.Document.DocumentId);
+                sep.Begin(now);
+                var failed = new JobProgress(septemberFailed, JobListKinds.RecalculationJobCode, now.AddMinutes(-5), createdByUserId: null);
+                failed.Queue(now.AddMinutes(-5), "corr-sep-failed", s.Document.DocumentId);
+                failed.Begin(now.AddMinutes(-4));
+                failed.Finish("Failed", "boom", now.AddMinutes(-3), "ECR-SYS-0500");
+                db.JobProgresses.AddRange(jan, sep, failed);
+
+                // Режим власника: документ — користувача сценарію; заступник — на аркуш і січень.
+                db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(s.Document.DocumentId, s.Document.SheetDefId));
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.OwnerScoped} WHERE Id = {s.Document.ProjectId};").ConfigureAwait(true);
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE doc.Document SET CreatedByUserId = {s.UserId} WHERE Id = {s.Document.DocumentId};").ConfigureAwait(true);
+                var deputyUser = new User(deputyName, deputyName, AuthProvider.Local);
+                deputyUser.SetPassword(new PasswordHasher().Hash(Password));
+                db.Users.Add(deputyUser);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                var deputyRole = await db.Roles.Where(r => r.Code == EcrCode.Create("DocumentDeputy")).Select(r => r.Id).SingleAsync().ConfigureAwait(true);
+                var assignment = new RoleAssignment(deputyRole, deputyUser.Id, null);
+                assignment.SetScope(RoleAssignmentScope.Create(
+                    [s.Document.ProjectId], [s.Document.SheetCode], new PeriodKey(Anchor), new PeriodKey(Anchor)));
+                db.RoleAssignments.Add(assignment);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+
+                // Місяць задачі — payload черги (periodKey), як пише її планувальник.
+                foreach (var (jobId, period) in new[] { (januaryJob, Anchor), (septemberJob, Month), (septemberFailed, Month) })
+                {
+                    var payload = string.Create(CultureInfo.InvariantCulture, $"{{\"periodKey\":{period}}}");
+                    await db.JobProgresses.Where(p => p.JobId == jobId)
+                        .ExecuteUpdateAsync(u => u.SetProperty(p => p.Payload, payload)).ConfigureAwait(true);
+                }
+            }
+
+            using var app = new EcrApiFactory(sql);
+            using var deputy = await SignedInAsync(app, deputyName).ConfigureAwait(true);
+            using var owner = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+            var narrowed = await StatusAsync(deputy, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            var only = Assert.Single(narrowed.GetProperty("activeJobs").EnumerateArray());
+            Assert.Equal(januaryJob, only.GetProperty("jobId").GetString());
+            Assert.Equal(JsonValueKind.Null, narrowed.GetProperty("lastFailure").ValueKind);
+            Assert.DoesNotContain("corr-sep-failed", narrowed.GetRawText(), StringComparison.Ordinal);
+
+            // AC-3: власник — обидві задачі й провал вересня.
+            var full = await StatusAsync(owner, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.Equal(
+                new[] { januaryJob, septemberJob }.Order(StringComparer.Ordinal),
+                full.GetProperty("activeJobs").EnumerateArray().Select(j => j.GetProperty("jobId").GetString()!).Order(StringComparer.Ordinal));
+            Assert.Equal(septemberFailed, full.GetProperty("lastFailure").GetProperty("jobId").GetString());
+        }
+        finally
+        {
+            await using var db = s.Builder.CreateContext();
+            await db.JobProgresses.Where(p => p.JobId == januaryJob || p.JobId == septemberJob || p.JobId == septemberFailed)
+                .ExecuteDeleteAsync().ConfigureAwait(true);
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
     private static async Task<JsonElement> StatusAsync(HttpClient client, long documentId, int periodKey)
     {
         var response = await client.GetAsync(new Uri(
@@ -312,6 +469,12 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         await using var db = s.Builder.CreateContext();
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE ProjectId = {s.Document.ProjectId} AND Status = N'Current';")
+            .ConfigureAwait(true);
+
+        // ✎ b30: і режим власника назад — проєкт режиму власника ховає лічильники аркушів огляду кампанії всім читачам без
+        // Document.ViewAll (OwnerScopedProjectIds — по всій базі) і ламав би контроль HiddenSheetRouteMatrixTests у шарді.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.Legacy} WHERE Id = {s.Document.ProjectId};")
             .ConfigureAwait(true);
     }
 

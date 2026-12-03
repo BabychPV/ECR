@@ -1,5 +1,4 @@
 // src/Ecr.Application/Calculations/Scripting/ScriptRegistryScopeReader.cs
-using System.Collections.Concurrent;
 using Ecr.Domain.Enums;
 using Ecr.Expressions.Binding;
 using Ecr.Scripting;
@@ -27,9 +26,12 @@ public static class ScriptRegistryScopeReader
     private sealed record ScriptFacts(IReadOnlyDictionary<string, PeriodScope> Scopes, IReadOnlyList<string> SourceTemplates);
 
     /// <summary>Скільки розборів тримати; понад — кеш скидається цілком.</summary>
-    private const int MaxFacts = 1024;
+    internal const int MaxFacts = 1024;
 
-    private static readonly ConcurrentDictionary<(string Text, NumericMode Mode, bool IsLibrary, bool IsModuleLevel), ScriptFacts> Known = new();
+    private static readonly Ecr.Application.Common.BoundedCache<(string Text, NumericMode Mode, bool IsLibrary, bool IsModuleLevel), ScriptFacts> Known = new(MaxFacts);
+
+    /// <summary>Скільки розборів лежить у кеші (для тестів межі).</summary>
+    internal static int KnownCount => Known.Count;
 
     /// <summary>b25: факти — за ТЕКСТОМ і режимом (той самий текст — той самий розбір): нова ревізія графа скриптів не компілює.</summary>
     private static ScriptFacts Facts(string scriptText, NumericMode numericMode, bool isLibrary, bool isModuleLevel)
@@ -46,12 +48,7 @@ public static class ScriptRegistryScopeReader
         facts = compilation.Script is { } script
             ? new ScriptFacts(ScriptRegistryScopes.Collect(script), script.SourceTemplates)
             : new ScriptFacts(new Dictionary<string, PeriodScope>(), []);
-        if (Known.Count >= MaxFacts)
-        {
-            Known.Clear();
-        }
-
-        Known[key] = facts;
+        Known.Set(key, facts);
         return facts;
     }
 

@@ -75,12 +75,21 @@ public sealed class GetCalculationIssuesHandler(
             .RequireInAnyProjectAsync(access, currentUser, Permission, ct)
             .ConfigureAwait(false);
 
-        // ⛔ B-08: невидимий документ — 404, а не 403.
-        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
-
+        // ⛔ B-08: невидимий документ — 404, а не 403. ✎ b30 (огляд R3 HIGH-1): роль, звужена місяцями, поза своїм місяцем — 404.
         var view = new PeriodKey(periodKey);
+        if (view.IsValid)
+        {
+            await DocumentVisibility.RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, Permission, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
+        }
+
+        // ✎ b30 (огляд R3 HIGH-1): рік — лише місяці, у яких читач бачить документ (і проблеми рядків, і проблеми джерела).
         var months = year
-            ? await YearDocumentPeriods.ResolveAsync(monthRouter, documentId, view, ct).ConfigureAwait(false)
+            && await YearDocumentPeriods.ResolveAsync(monthRouter, documentId, view, ct).ConfigureAwait(false) is { } all
+            ? await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, all, ct).ConfigureAwait(false)
             : null;
         if (months is null)
         {
@@ -220,7 +229,12 @@ public sealed class GetCalculationIssuesHandler(
         }
 
         var key = new PeriodKey(periodKey);
-        var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var anyPeriod = shared?.ReadScope ?? await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        if (shared is not null)
+        {
+            shared.ReadScope = anyPeriod;
+        }
+
         var readable = key.IsValid ? anyPeriod.InPeriod(key) : anyPeriod;
 
         // Q-17 (G5): межа D-214 періоду-власника колонки — одна область на власника (їх ≤ 13), як OwnerScopeMask.

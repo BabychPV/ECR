@@ -50,7 +50,16 @@ let seedError: Error | null;
 let seedCreated: string[];
 
 const problem = (status: number, detail: string, messageKey = 'err.ECR-REG-0422.naeTreeNotEmpty'): EcrApiError =>
-  new EcrApiError({ type: 'about:blank', title: 'x', status, detail, extensions2: { messageKey } } as never);
+  // errorCode обов'язковий у проблемі сервера: showApiError читає його (без нього - необроблена відмова в onError).
+  new EcrApiError({
+    type: 'about:blank',
+    title: 'x',
+    status,
+    detail,
+    errorCode: /ECR-[A-Z]+-\d+/.exec(messageKey)?.[0] ?? 'ECR-REG-0422',
+    correlationId: 'c-1',
+    extensions2: { messageKey },
+  });
 
 const calls = (path: string) =>
   vi.mocked(apiFetch).mock.calls.filter(([p]) => p === path).map(([, init]) => init as RequestInit | undefined);

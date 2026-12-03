@@ -878,3 +878,20 @@ permission-класифікаторі середовища («Modify Shared Reso
 борг по всьому проєкту дійсно 0, а не помилка заміру. `dotnet test` на
 `Ecr.Architecture.Tests` тому дає 132/133 — єдиний червоний рядок саме
 цей, і причина названа тут, а не прихована зеленим прогоном локально.
+
+## ✎ 2026-12-02 (b30-misc): попередження публікації й тексти, яких читач не бачить
+
+Замір відмов (`MessageKeyRatchetTests`) лишається 0 — цей запис про тексти ПОЗА відмовами.
+
+- **Попередження публікації методології (`warnings` у відповіді публікації)** — рядки мовою читача з каталогу
+  (`UiStringCatalog`), без каталогу — англійський запас, не українська. Останнє зашите українське — попередження 21а
+  (`MethodologyRegistryChecks`, фільтр довідника без індексу) — тепер ключ `publish.warning.registryScanUnindexed`
+  {formula, position, message}, де `message` — речення `expr.registryScanUnindexed` {function, registry} з каталогу
+  (en/ru/kz — `Sql/seed/features/METH-registry-scan-warning.sql`). Структура відповіді (`Warnings: string[]`) не
+  змінювалась — контракт OpenAPI без змін; клієнт показує готовий рядок.
+- **`FlertMappingIssue.Detail`** (`FlertCompositionSyncJob`, `FlertCompositionMapping`) — зауваження журналу
+  `itg.MaintenanceRun.DetailsJson`, адресовані оператору сервера; у `FlertSyncRunDto.message` потрапляє перше з рівнем
+  Error. Сторінка «Склад газу» цього поля не показує: мовою читача говорить `reason` через ключі
+  `gasComposition.import.reason.*` (сторож — `GasCompositionPage.test.tsx`, «B30 AC-3»). Свідомо НЕ ключі: технічний журнал.
+- **`JobStatus.Error`** (`JobFailureText`/`SafeErrorText`) — англійський технічний текст під локалізованим реченням за
+  кодом задачі (`JobDetailBody`, `JobsPage.rawError`); лишається як є.
