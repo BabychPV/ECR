@@ -49297,6 +49297,21 @@ export interface components {
              */
             total: number;
         };
+        /** @description Прив'язки розрахунку однієї методології. */
+        TemplateImportBindingCountDto: {
+            /**
+             * Format: int32
+             * @description Скільки прив'язок.
+             */
+            count: number;
+            /**
+             * Format: int32
+             * @description Із них вимкнених.
+             */
+            inactive: number;
+            /** @description Код методології. */
+            methodology: string;
+        };
         /** @description Залежність (довідник, тип чи група дозволів). */
         TemplateImportDependencyDto: {
             additions: null | components["schemas"]["TemplateImportAdditionsDto"];
@@ -49425,6 +49440,13 @@ export interface components {
         };
         /** @description План шаблону. */
         TemplateImportTemplatePlanDto: {
+            /**
+             * Format: int32
+             * @description Прив'язок розрахунку, які буде створено (D-588).
+             */
+            calculationBindings?: number;
+            /** @description Прив'язки розрахунку за методологіями. */
+            calculationBindingsByMethodology?: components["schemas"]["TemplateImportBindingCountDto"][];
             /** @description Код шаблону. */
             code: string;
             /**
@@ -49473,6 +49495,14 @@ export interface components {
              * @description Версія.
              */
             templateVersionId: number;
+        };
+        /** @description Прив'язка розрахунку колонки. */
+        TemplatePackageCalculationBindingDto: {
+            column: components["schemas"]["TemplatePackageColumnRefDto"];
+            isActive: boolean;
+            match: string;
+            methodology: string;
+            output: string;
         };
         /** @description Колонка. */
         TemplatePackageColumnDto: {
@@ -49881,6 +49911,8 @@ export interface components {
         };
         /** @description Версія шаблону пакета. */
         TemplatePackageVersionDto: {
+            /** @description Прив'язки розрахунку; null — пакет без них. */
+            calculationBindings?: null | components["schemas"]["TemplatePackageCalculationBindingDto"][];
             /** @description Умовне форматування. */
             conditionalFormats: components["schemas"]["TemplatePackageConditionalFormatDto"][];
             /** @description Поля шапки. */
