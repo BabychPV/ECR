@@ -108,7 +108,9 @@ namespace Ecr.Application.Documents.VersionMigration;
 /// </param>
 /// <param name="Warnings">
 /// Попередження (не відмови): <c>effectiveFromShiftedToJanuary</c> (ключ <c>documents.migrateWarnEffectiveFromJanuary</c>,
-/// параметри <c>requested</c>, <c>effective</c>); <c>null</c> — немає.
+/// параметри <c>requested</c>, <c>effective</c>); ✎ B2 L2: <c>headerFieldsLostForAllPeriods</c> (ключ
+/// <c>documents.migrateWarnHeaderFieldsLost</c>) — поля шапки, яких немає в новій версії, втратять значення для ВСІХ
+/// періодів, і до X теж; <c>null</c> — немає.
 /// </param>
 /// <param name="LockedOverridesLost">
 /// ✎ V-7 (рішення PO 11.11): скільки ручних значень замість формул (D-461), яких формула цільової версії не дозволяє,
@@ -1531,8 +1533,25 @@ public sealed class MigrateDocumentVersionHandler(
             ];
         }
 
+        // ✎ B2 L2 (рішення людини 3б): поле шапки, яке було у версії-джерелі й зникло в новій, переніс видаляє для ВСІХ
+        // періодів (шапка не періодна), у тому числі для тих, що лишаються на старій версії. Відома межа — людина мусить
+        // побачити це ДО застосування. Попередження — у тому самому переліку, без зміни контракту (код — вільний рядок).
+        // Лише коли є періоди до X: при X = перший період стара версія ніде не лишається.
+        if (effective > periodKeys[0] && HasDroppedHeaderFields(from, to))
+        {
+            warnings ??= [];
+            warnings.Add(new VersionMigrationWarning("headerFieldsLostForAllPeriods", "documents.migrateWarnHeaderFieldsLost", effective));
+        }
+
         // Початок = перший період проєкту дорівнює «увесь проєкт» для сховища (нема періодів до X).
         return new RangeInfo(effective <= periodKeys[0] ? 0 : effective, effective, warnings);
+    }
+
+    /// <summary>Чи є поле шапки (за кодом), яке є у версії-джерелі й відсутнє (або видалене) у цільовій.</summary>
+    private static bool HasDroppedHeaderFields(TemplateVersionSnapshot from, TemplateVersionSnapshot to)
+    {
+        var kept = to.HeaderFields.Where(f => !f.IsDeleted).Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
+        return from.HeaderFields.Any(f => !f.IsDeleted && !kept.Contains(f.Code));
     }
 
     /// <summary>
