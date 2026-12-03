@@ -85,7 +85,7 @@ public sealed class GetCalculationIssuesHandler(
         if (months is null)
         {
             var monthNumber = view.IsValid
-                              && await YearDocumentPeriods.IsYearLayoutAsync(monthRouter, documentId, ct).ConfigureAwait(false)
+                              && await YearDocumentPeriods.IsYearLayoutAsync(monthRouter, documentId, view, ct).ConfigureAwait(false)
                 ? view.Sequence
                 : (int?)null;
             var single = await PeriodAsync(profile, documentId, periodKey, sheetCopyId, monthNumber, ct).ConfigureAwait(false);

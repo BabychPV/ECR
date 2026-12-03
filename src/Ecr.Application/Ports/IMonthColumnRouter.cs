@@ -31,7 +31,7 @@ namespace Ecr.Application.Ports;
 /// </para>
 /// <para>
 /// ⛔ Прапор за замовчуванням ВИМКНЕНО: тоді жоден метод не ходить до бази, а
-/// <see cref="GetDocumentAsync"/> і <see cref="ResolveInstancesAsync"/> повертають «не застосовується».
+/// <see cref="GetDocumentAsync(long, CancellationToken)"/> і <see cref="ResolveInstancesAsync"/> повертають «не застосовується».
 /// </para>
 /// </remarks>
 public interface IMonthColumnRouter
@@ -67,12 +67,31 @@ public interface IMonthColumnRouter
     public bool AppliesToTable(TableDef table);
 
     /// <summary>
-    /// Документ місячного проєкту, до якого маршрутизація застосовна; <c>null</c> — прапор вимкнено, проєкт не
-    /// <c>Monthly</c> або документа немає. Результат кешується на життя роутера (scope).
+    /// Документ місячного проєкту, до якого маршрутизація застосовна, з ЧИННОЮ (типовою) версією шаблону пари; <c>null</c> —
+    /// прапор вимкнено, проєкт не <c>Monthly</c> або документа немає. Результат кешується на життя роутера (scope).
     /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <remarks>
+    /// ⚠ ✎ B2 L4 (A-2): це версія «за замовчуванням», а НЕ версія періоду. Після переносу версії «з місяця X» період &lt; X
+    /// лишається на старій версії, а її колонки/таблиці мають інші Id — рішення про колонки (маска власника, журнали,
+    /// розкладка) за чинною версією для такого періоду хибні. Де відомий період — кликати
+    /// <see cref="GetDocumentAsync(long, PeriodKey, CancellationToken)"/>; цей виклик лишено лише там, де періоду немає за
+    /// змістом (і де його ще не перенесено).
+    /// </remarks>
     public Task<MonthRoutingDocument?> GetDocumentAsync(long documentId, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ B2 L4 (A-2): те саме, що <see cref="GetDocumentAsync(long, CancellationToken)"/>, але
+    /// <see cref="MonthRoutingDocument.TemplateVersionId"/> — версія ПЕРІОДУ <paramref name="period"/>
+    /// (<c>doc.fn_TemplateVersionOf</c> / <c>doc.fn_VersionOf</c> для документа без шаблону). Маршрутизація
+    /// вирішується за цією версією: старий період на версії, що не маршрутизується (чи навпаки), отримує власну відповідь.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="period">Період, за версією якого читаються колонки; невалідний — як без періоду.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>Кеш на scope — за парою (документ, період): версія залежить від періоду, а не лише від року.</remarks>
+    public Task<MonthRoutingDocument?> GetDocumentAsync(long documentId, PeriodKey period, CancellationToken ct);
 
     /// <summary>
     /// Екземпляри таблиць (ОДНИМ запитом), до яких маршрутизація застосовна, — за ідентифікатором. Екземпляр, якого
@@ -107,7 +126,7 @@ public interface IMonthColumnRouter
     /// <summary>
     /// Період-власник введеної комірки колонки <paramref name="column"/> для екземпляра перегляду.
     /// </summary>
-    /// <param name="document">Документ (див. <see cref="GetDocumentAsync"/>).</param>
+    /// <param name="document">Документ (див. <see cref="GetDocumentAsync(long, CancellationToken)"/>).</param>
     /// <param name="table">Таблиця колонки.</param>
     /// <param name="column">Колонка.</param>
     /// <param name="viewPeriod">Період екземпляра перегляду.</param>
@@ -142,7 +161,10 @@ public interface IMonthColumnRouter
 /// <summary>Документ місячного проєкту, до якого застосовна маршрутизація.</summary>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="ProjectId">Проєкт (календар періодів — за ним).</param>
-/// <param name="TemplateVersionId">Версія шаблону проєкту (знімок метаданих).</param>
+/// <param name="TemplateVersionId">
+/// Версія шаблону (знімок метаданих): для запису з <see cref="IMonthColumnRouter.GetDocumentAsync(long, PeriodKey, CancellationToken)"/>
+/// і <see cref="IMonthColumnRouter.ResolveInstancesAsync"/> — версія ПЕРІОДУ; з виклику без періоду — чинна.
+/// </param>
 public sealed record MonthRoutingDocument(long DocumentId, int ProjectId, int TemplateVersionId);
 
 /// <summary>Екземпляр таблиці, до якого застосовна маршрутизація.</summary>
