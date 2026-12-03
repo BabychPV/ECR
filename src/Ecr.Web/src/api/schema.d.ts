@@ -24289,7 +24289,6 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані. */
         get: {
             parameters: {
                 query?: {
@@ -24319,6 +24318,51 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-datasets/source-columns/automap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ReportDatasetAutoMapRequest"];
+                    "application/json": components["schemas"]["ReportDatasetAutoMapRequest"];
+                    "text/json": components["schemas"]["ReportDatasetAutoMapRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReportDatasetAutoMapDto"];
+                        "text/json": components["schemas"]["ReportDatasetAutoMapDto"];
+                        "text/plain": components["schemas"]["ReportDatasetAutoMapDto"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -37443,6 +37487,20 @@ export interface components {
          * @enum {unknown}
          */
         DatasetDiagnosticLevel: "Info" | "Warning" | "Error";
+        /**
+         * @description Наскільки впевнена пропозиція автомапінгу.
+         * @enum {unknown}
+         */
+        DatasetMapConfidence: "None" | "Similar" | "Renamed" | "Exact";
+        /** @description Пропозиція мапінгу однієї колонки набору на нове джерело. */
+        DatasetMapProposal: {
+            /** @description Код колонки набору. */
+            columnCode: string;
+            /** @description Впевненість. */
+            confidence: components["schemas"]["DatasetMapConfidence"];
+            /** @description Запропонована колонка джерела; `null` — пропозиції немає. */
+            sourceColumn: null | string;
+        };
         /** @description Відповідність колонки набору в одному джерелі. */
         DatasetMapSpec: {
             /** @description Для ReportDatasetMapKind.Column: колонка джерела. */
@@ -46753,6 +46811,28 @@ export interface components {
             validity?: null | {
                 [key: string]: components["schemas"]["RoleValidityWindow"];
             };
+        };
+        /** @description Пропозиція автомапінгу. */
+        ReportDatasetAutoMapDto: {
+            /** @description Пропозиція на кожну колонку набору, у порядку колонок. */
+            proposals: components["schemas"]["DatasetMapProposal"][];
+            /** @description Чи є ця вʼюха (немає — пропозицій немає). */
+            sourceExists: boolean;
+            /** @description Стабільна вʼюха джерела. */
+            viewName: string;
+        };
+        /** @description Файл опису набору. */
+        ReportDatasetAutoMapRequest: {
+            /** @description Колонки набору (з чернетки, збереженої чи ні). */
+            columns: null | components["schemas"]["DatasetColumnSpec"][];
+            /** @description Форма джерела. */
+            shape: components["schemas"]["ReportDatasetSourceShape"];
+            /** @description Код аркуша. */
+            sheetCode: string;
+            /** @description Код таблиці. */
+            tableCode: string;
+            /** @description Код шаблону джерела. */
+            templateCode: string;
         };
         /** @description Наслідок перевірки. */
         ReportDatasetCheckDto: {

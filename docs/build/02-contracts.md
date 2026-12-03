@@ -5173,6 +5173,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/report-datasets/{id}/revisions` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/report-datasets/{id}/export` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/report-datasets/source-columns` | `ReportDataset.View` | 7 |
+| `POST` | `/api/v1/report-datasets/source-columns/automap` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |
@@ -7452,6 +7453,10 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   - `POST …/draft/preview` — окреме право `ReportDataset.PreviewData` (небезпечне, шаблон `%` адміністратора його не
     роздає, жодній ролі сідом не видане): перегляд показує рядки повз права на окремі документи. Проєкт обовʼязковий
     (`422 ECR-RDS-0422`, `projectRequired`); кожен перегляд — запис `ReportDatasetPreviewed` у журналі безпеки.
+  - `POST …/source-columns/automap` — `{ columns[], templateCode, sheetCode, tableCode, shape }` → `{ viewName,
+    sourceExists, proposals[] }`; пропозиція на кожну колонку набору: `sourceColumn` (або `null`) і `confidence`
+    (`Exact` — той самий код, `Renamed` — за перейменуваннями колонок шаблону `cfg.ColumnRename`, `Similar` — схожа
+    назва, `None` — пропозиції немає). Лише колонки даних сумісного типу; двозначну схожість не пропонує. У чернетку нічого не пише.
 - **Права** — `ReportDataset.View`, `.Edit`, `.Publish`, `.PreviewData`; усі глобальні (опис набору спільний для проєктів).
 - **Помилки** — `ECR-RDS-0404`, `ECR-RDS-0409`, `ECR-RDS-0422` (§7). Сід текстів — `RDS-report-datasets.sql`
   (en/ru/kz; **kz — робочий переклад, на звірку**).

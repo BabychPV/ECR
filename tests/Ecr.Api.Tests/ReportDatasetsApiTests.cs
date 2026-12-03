@@ -304,6 +304,47 @@ public sealed class ReportDatasetsApiTests(SqlServerFixture sql)
         Assert.DoesNotContain("rowVersion", text, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Автомапінг через API: той самий код — Exact, без кандидата — None; без права — 403; джерела немає — порожньо.</summary>
+    [Fact]
+    public async Task Автомапінг_пропонує_колонки_джерела_з_позначкою_впевненості()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, ["ReportDataset.View"]).ConfigureAwait(true);
+        using var stranger = await SignedInAsync(app, ["Document.View"]).ConfigureAwait(true);
+        var uri = new Uri($"{Root}/source-columns/automap", UriKind.Relative);
+        object Request(string table) => new
+        {
+            columns = new object[]
+            {
+                new { code = "note", kind = 0 },          // той самий код в іншому регістрі
+                new { code = "Volume", kind = 1 },        // у джерелі Vol — надто коротка для схожості
+                new { code = "Notes", kind = 0 },         // схожа на Note, але Note вже взято точним збігом
+                new { code = "_RowKey", kind = 0 },       // службову колонку не пропонує
+            },
+            templateCode = s.Template,
+            sheetCode = "S",
+            tableCode = table,
+            shape = 0,
+        };
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.PostAsJsonAsync(uri, Request("T")).ConfigureAwait(true)).StatusCode);
+
+        var answer = await client.PostAsJsonAsync(uri, Request("T")).ConfigureAwait(true);
+        Assert.True(answer.StatusCode == HttpStatusCode.OK, $"{answer.StatusCode}: {app.ErrorsText}");
+        var found = await JsonAsync(answer).ConfigureAwait(true);
+        Assert.True(found.GetProperty("sourceExists").GetBoolean());
+        Assert.Equal(
+            ["note|Note|Exact", "Volume||None", "Notes||None", "_RowKey||None"],
+            found.GetProperty("proposals").EnumerateArray()
+                .Select(p => $"{p.GetProperty("columnCode").GetString()}|{p.GetProperty("sourceColumn").GetString()}|{p.GetProperty("confidence").GetString()}")
+                .ToList());
+
+        var missing = await JsonAsync(await client.PostAsJsonAsync(uri, Request("Gone")).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.False(missing.GetProperty("sourceExists").GetBoolean());
+        Assert.All(missing.GetProperty("proposals").EnumerateArray(), p => Assert.Equal("None", p.GetProperty("confidence").GetString()));
+    }
+
     // ─────────────────────────────── підготовка ───────────────────────────────
 
     private sealed record Seeded(string Template, string Code, int ProjectId);

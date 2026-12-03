@@ -75,6 +75,21 @@ public sealed record ReportDatasetPublishedDto(
 public sealed record PreviewReportDatasetRequest(int? ProjectId, int? PeriodFrom, int? PeriodTo, int? SourceOrdinal, int? Top);
 
 /// <summary>Файл опису набору.</summary>
+/// <summary>Запит автомапінгу нового джерела.</summary>
+/// <param name="Columns">Колонки набору (з чернетки, збереженої чи ні).</param>
+/// <param name="TemplateCode">Код шаблону джерела.</param>
+/// <param name="SheetCode">Код аркуша.</param>
+/// <param name="TableCode">Код таблиці.</param>
+/// <param name="Shape">Форма джерела.</param>
+public sealed record ReportDatasetAutoMapRequest(
+    IReadOnlyList<DatasetColumnSpec>? Columns, string TemplateCode, string SheetCode, string TableCode, ReportDatasetSourceShape Shape);
+
+/// <summary>Пропозиція автомапінгу.</summary>
+/// <param name="ViewName">Стабільна вʼюха джерела.</param>
+/// <param name="SourceExists">Чи є ця вʼюха (немає — пропозицій немає).</param>
+/// <param name="Proposals">Пропозиція на кожну колонку набору, у порядку колонок.</param>
+public sealed record ReportDatasetAutoMapDto(string ViewName, bool SourceExists, IReadOnlyList<DatasetMapProposal> Proposals);
+
 public sealed record ReportDatasetFile(byte[] Content, string FileBaseName);
 
 /// <summary>Спільне для обробників: пошук набору, перевірка опису, відмови.</summary>
@@ -214,6 +229,28 @@ public sealed class ReportDatasetQueries(
     {
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         return await views.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Автомапінг нового джерела: пропозиція на кожну колонку набору (той самий код → перейменування колонок шаблону →
+    /// схожість назв). Лише метадані; у чернетку нічого не пише — пропозицію підтверджує людина.
+    /// </summary>
+    public async Task<ReportDatasetAutoMapDto> AutoMapAsync(ReportDatasetAutoMapRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+
+        var schema = await views
+            .DescribeSourceAsync(request.TemplateCode, request.SheetCode, request.TableCode, request.Shape, ct).ConfigureAwait(false);
+        var columns = request.Columns ?? [];
+        if (!schema.Exists)
+        {
+            return new ReportDatasetAutoMapDto(
+                schema.ViewName, false, [.. columns.Select(c => new DatasetMapProposal(c.Code, null, DatasetMapConfidence.None))]);
+        }
+
+        var renames = await store.ColumnRenamesAsync(request.TemplateCode, request.SheetCode, request.TableCode, ct).ConfigureAwait(false);
+        return new ReportDatasetAutoMapDto(schema.ViewName, true, ReportDatasetAutoMapper.Propose(columns, schema, renames));
     }
 
     /// <summary>Перевіряє опис (збережений чи ні) тими самими правилами, що й публікація.</summary>

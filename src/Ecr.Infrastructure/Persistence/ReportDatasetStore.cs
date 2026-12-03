@@ -22,6 +22,9 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
     /// <summary>Межа переліку наборів: їх десятки (по одному на звіт), а не тисячі — стеля лише від необмеженого читання.</summary>
     private const int MaxListed = 500;
 
+    /// <summary>Межа пар перейменувань однієї таблиці (колонок у таблиці — до 250, версій — десятки).</summary>
+    private const int MaxRenames = 5000;
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<ReportDatasetListItem>> ListAsync(string? templateCode, CancellationToken ct)
     {
@@ -273,6 +276,25 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             .OrderByDescending(r => r.Revision)
             .Select(r => new ReportDatasetRevisionInfo(r.Id, r.Revision, r.Status, r.PublishedAt, r.PublishedByUserId, r.PublishReason))
             .ToListAsync(ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DatasetColumnRename>> ColumnRenamesAsync(
+        string templateCode, string sheetCode, string tableCode, CancellationToken ct)
+    {
+        // Колонка «після» належить таблиці з цим кодом у будь-якій версії шаблону; колонка «до» — її попередниця.
+        var pairs = await (
+            from rename in db.ColumnRenames.AsNoTracking()
+            join before in db.ColumnDefs.AsNoTracking() on rename.FromColumnDefId equals before.Id
+            join after in db.ColumnDefs.AsNoTracking() on rename.ToColumnDefId equals after.Id
+            join table in db.TableDefs.AsNoTracking() on after.TableDefId equals table.Id
+            join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+            join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
+            join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+            where template.Code == templateCode && sheet.Code == sheetCode && table.Code == tableCode && before.Code != after.Code
+            select new { From = before.Code, To = after.Code }).Distinct().OrderBy(p => p.From).ThenBy(p => p.To).Take(MaxRenames).ToListAsync(ct).ConfigureAwait(false);
+
+        return pairs.Select(p => new DatasetColumnRename(p.From, p.To)).ToList();
+    }
 
     private async Task<ReportDatasetRevisionSpec?> GetAsync(int datasetId, ReportDatasetRevisionStatus status, CancellationToken ct)
     {

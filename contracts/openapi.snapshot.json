@@ -7665,6 +7665,41 @@
           "Error"
         ]
       },
+      "DatasetMapConfidence": {
+        "description": "Наскільки впевнена пропозиція автомапінгу.",
+        "enum": [
+          "None",
+          "Similar",
+          "Renamed",
+          "Exact"
+        ]
+      },
+      "DatasetMapProposal": {
+        "description": "Пропозиція мапінгу однієї колонки набору на нове джерело.",
+        "properties": {
+          "columnCode": {
+            "description": "Код колонки набору.",
+            "type": "string"
+          },
+          "confidence": {
+            "$ref": "#/components/schemas/DatasetMapConfidence",
+            "description": "Впевненість."
+          },
+          "sourceColumn": {
+            "description": "Запропонована колонка джерела; `null` — пропозиції немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "columnCode",
+          "sourceColumn",
+          "confidence"
+        ],
+        "type": "object"
+      },
       "DatasetMapSpec": {
         "description": "Відповідність колонки набору в одному джерелі.",
         "properties": {
@@ -26665,6 +26700,71 @@
         },
         "required": [
           "roleCodes"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetAutoMapDto": {
+        "description": "Пропозиція автомапінгу.",
+        "properties": {
+          "proposals": {
+            "description": "Пропозиція на кожну колонку набору, у порядку колонок.",
+            "items": {
+              "$ref": "#/components/schemas/DatasetMapProposal"
+            },
+            "type": "array"
+          },
+          "sourceExists": {
+            "description": "Чи є ця вʼюха (немає — пропозицій немає).",
+            "type": "boolean"
+          },
+          "viewName": {
+            "description": "Стабільна вʼюха джерела.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "viewName",
+          "sourceExists",
+          "proposals"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetAutoMapRequest": {
+        "description": "Файл опису набору.",
+        "properties": {
+          "columns": {
+            "description": "Колонки набору (з чернетки, збереженої чи ні).",
+            "items": {
+              "$ref": "#/components/schemas/DatasetColumnSpec"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "shape": {
+            "$ref": "#/components/schemas/ReportDatasetSourceShape",
+            "description": "Форма джерела."
+          },
+          "sheetCode": {
+            "description": "Код аркуша.",
+            "type": "string"
+          },
+          "tableCode": {
+            "description": "Код таблиці.",
+            "type": "string"
+          },
+          "templateCode": {
+            "description": "Код шаблону джерела.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "columns",
+          "templateCode",
+          "sheetCode",
+          "tableCode",
+          "shape"
         ],
         "type": "object"
       },
@@ -74891,6 +74991,56 @@
               "text/plain": {
                 "schema": {
                   "$ref": "#/components/schemas/DatasetSourceSchema"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/source-columns/automap": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetAutoMapRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetAutoMapRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetAutoMapRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetAutoMapDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetAutoMapDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetAutoMapDto"
                 }
               }
             },

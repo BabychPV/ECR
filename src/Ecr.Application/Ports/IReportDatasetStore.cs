@@ -87,6 +87,17 @@ public interface IReportDatasetStore
 
     /// <summary>Історія редакцій, новіші першими.</summary>
     public Task<IReadOnlyList<ReportDatasetRevisionInfo>> ListRevisionsAsync(int datasetId, CancellationToken ct);
+
+    /// <summary>
+    /// Перейменування колонок таблиці шаблону (<c>cfg.ColumnRename</c>) у всіх її версіях: старий код → новий. Для
+    /// автомапінгу нового джерела.
+    /// </summary>
+    /// <param name="templateCode">Код шаблону.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    /// <param name="tableCode">Код таблиці.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetColumnRename>> ColumnRenamesAsync(
+        string templateCode, string sheetCode, string tableCode, CancellationToken ct);
 }
 
 /// <summary>Наслідок генерації вʼюхи одного набору.</summary>
