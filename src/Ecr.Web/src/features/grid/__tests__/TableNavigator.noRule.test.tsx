@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
 import { TableNavigator } from '../TableNavigator';
@@ -59,6 +59,21 @@ describe('TableNavigator - рядки без правила', () => {
 
     expect(rows()[1]!.getAttribute('aria-label')).toContain('⟦calculationIssues.badgeLabel (count=3)⟧');
     expect(rows()[0]!.getAttribute('aria-label')).not.toContain('calculationIssues');
+  });
+
+  it('фільтр ⚠: аркуш із 15 таблиць, 4 з проблемами розрахунку, помилок перевірки 0 - рівно ці 4', () => {
+    const many = buildTableTree(Array.from({ length: 15 }, (_v, i) => table(i + 1, `Table ${String(i + 1)}`)), undefined);
+    const counts = new Map([['T5', 1], ['T8', 2], ['T10', 1], ['T15', 3]]);
+    render(
+      <MantineProvider>
+        <TableNavigator id="nav" items={many} selectedTableInstanceId={101} onSelect={() => undefined} issueCounts={counts} />
+      </MantineProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /grid\.tree\.errorsOnly/ }));
+
+    expect(rows()).toHaveLength(4);
+    expect(screen.queryByText(/grid\.tree\.nothingFound/)).toBeNull();
   });
 
   it('нуль або порожня мапа - без позначки', () => {
