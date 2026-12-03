@@ -77,7 +77,9 @@ public static class TemplateImportMessages
         "expressionsNotChecked", "packageWarning", "publishWillFail", "registryRulesValidatedOnApply",
         "permitInactiveItemsSkipped", "inactiveEntriesSkipped", "entryOrderNotPreserved", "permitGroupMemberNotAccepted",
         "dependencyNotAccepted", "dependencyRequiredAdditions", "additionsSkipped", "existingDiffers", "expressionTooLong",
-        "expressionInvalid", "structureInvalid", "publishCheck",
+        "expressionInvalid", "structureInvalid", "publishCheck", "bindingsNotInPackage", "bindingDuplicate",
+        "bindingColumnMissing", "bindingOnManualColumn", "bindingMatchInvalid", "bindingMatchKeyUnresolved",
+        "bindingUnknownOutput",
     ];
 
     private static Dictionary<string, string> ToMap((string Key, string Value)[] values)

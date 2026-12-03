@@ -135,6 +135,7 @@ public sealed class ProjectPermissionCheckTests
             "Методики, їхні версії, формули, правила й редактор виразів спільні для всіх проєктів — "
             + "перегляд каталогу методик не має проєкту; роль з областю його не дає.",
             [
+                "Ecr.Application.Templates.Package.ExportTemplatePackageHandler::HandleAsync",
                 "Ecr.Api.Controllers.MethodologiesController::Categories",
                 "Ecr.Api.Controllers.MethodologiesController::CategoryRule",
                 "Ecr.Api.Controllers.MethodologiesController::Constants",

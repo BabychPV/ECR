@@ -62,6 +62,9 @@ public sealed class ImportTemplatePackageHandler(
     /// <summary>Право ручного шляху на публікацію типу дозволу.</summary>
     public const string PermitPublishPermission = Permits.PublishPermitTypeHandler.Permission;
 
+    /// <summary>Право ручного запису прив'язки розрахунку (D-588) — для пакета, що несе прив'язки.</summary>
+    public const string CalculationBindingPermission = Calculations.SaveCalculationBindingHandler.Permission;
+
     /// <summary>Будує план; для запису ще й звіряє хеш, блокери — і пише.</summary>
     /// <param name="request">Пакет, згоди, хеш плану.</param>
     /// <param name="dryRun"><c>true</c> — лише звіт.</param>
@@ -89,7 +92,8 @@ public sealed class ImportTemplatePackageHandler(
         var current = await state.ReadAsync(package, ct).ConfigureAwait(false);
         var inaccessible = await InaccessibleAsync(current, ct).ConfigureAwait(false);
         var report = TemplateImportPlanner.Plan(package, current, request.Accept, formulaEngine, inaccessible);
-        report = report with { MissingPermissions = MissingPermissions(report, profile) };
+        var bindingCount = package.TemplateVersion.CalculationBindings?.Count ?? 0;
+        report = report with { MissingPermissions = MissingPermissions(report, profile, bindingCount > 0) };
         if (dryRun)
         {
             return report;
@@ -130,6 +134,13 @@ public sealed class ImportTemplatePackageHandler(
         var (createRegistries, extendRegistries) = (writes.CreateRegistries, writes.ExtendRegistries);
         await RequireDependencyRightsAsync(writes, ct).ConfigureAwait(false);
 
+        // ⛔ D-588: прив'язки розрахунку пише імпорт — те саме право, що й ручний запис прив'язки; без нього — 403 ДО
+        // транзакції (жодної чернетки без прив'язок, які пакет несе).
+        if (bindingCount > 0)
+        {
+            await PermissionCheck.RequireAsync(access, currentUser, CalculationBindingPermission, ct).ConfigureAwait(false);
+        }
+
         var userId = currentUser.UserId ?? profile.UserId;
         var now = clock.UtcNow;
         TemplateImportWriteResult? written = null;
@@ -165,6 +176,11 @@ public sealed class ImportTemplatePackageHandler(
                             sheets = final.Template.Sheets,
                             columns = final.Template.Columns,
                             rows = final.Template.Rows,
+
+                            // D-588: прив'язки — одним лічильником тут, а не записом журналу структури на кожну (так само
+                            // мовчить і клонування версії, що їх копіює); склад видно з пакета за SHA-256.
+                            calculationBindings = final.Template.CalculationBindings,
+                            calculationBindingsInactive = final.Template.CalculationBindingsByMethodology.Sum(m => m.Inactive),
                         }),
                         userId,
                         currentUser.CorrelationId),
@@ -252,11 +268,16 @@ public sealed class ImportTemplatePackageHandler(
     /// <summary>
     /// Права, яких бракує для залежностей, що потребують згоди: опис довідника — <c>Registry.EditDefinition</c> і
     /// <c>Registry.Publish</c>, записи — <c>Registry.EditData</c>; типи й групи дозволів — <c>Permit.EditType</c> і
-    /// <c>Permit.PublishType</c>. Лише глобальні права: ресурсні гранти й заборони на довідник перевіряє запис.
+    /// <c>Permit.PublishType</c>; прив'язки розрахунку (D-588) — <c>Calculation.EditRule</c>. Лише глобальні права: ресурсні гранти й заборони на довідник перевіряє запис.
     /// </summary>
-    private static List<string> MissingPermissions(TemplateImportReportDto report, AccessProfile profile)
+    private static List<string> MissingPermissions(TemplateImportReportDto report, AccessProfile profile, bool hasBindings)
     {
         var needed = new SortedSet<string>(StringComparer.Ordinal);
+        if (hasBindings)
+        {
+            needed.Add(CalculationBindingPermission);
+        }
+
         foreach (var registry in report.Registries.Where(r => r.OwnedBy is null).Where(NeedsWrite))
         {
             var items = registry.Additions?.Items ?? [];

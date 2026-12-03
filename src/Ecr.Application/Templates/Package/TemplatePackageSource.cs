@@ -25,6 +25,9 @@ namespace Ecr.Application.Templates.Package;
 /// </param>
 /// <param name="PermitTypes">Типи дозволів, на які посилається шаблон.</param>
 /// <param name="PermitGroups">Групи типів дозволів, на які посилається шаблон.</param>
+/// <param name="CalculationBindings">
+/// Прив'язки розрахунку таблиць версії з кодами методологій (D-588); <c>null</c> — не читались.
+/// </param>
 public sealed record TemplatePackageSource(
     Template Template,
     TemplateVersion Version,
@@ -38,7 +41,13 @@ public sealed record TemplatePackageSource(
     IReadOnlyList<TemplatePackageRegistrySource> Registries,
     IReadOnlyDictionary<long, TemplatePackageEntryKey> EntryKeys,
     IReadOnlyList<TemplatePackagePermitTypeSource> PermitTypes,
-    IReadOnlyList<PermitGroup> PermitGroups);
+    IReadOnlyList<PermitGroup> PermitGroups,
+    IReadOnlyList<TemplatePackageBindingSource>? CalculationBindings = null);
+
+/// <summary>Прив'язка розрахунку з кодом методології.</summary>
+/// <param name="Binding">Прив'язка (Id бази).</param>
+/// <param name="MethodologyCode">Код методології.</param>
+public sealed record TemplatePackageBindingSource(CalculationBinding Binding, string MethodologyCode);
 
 /// <summary>Одиниця каталогу.</summary>
 /// <param name="Code">Код одиниці.</param>

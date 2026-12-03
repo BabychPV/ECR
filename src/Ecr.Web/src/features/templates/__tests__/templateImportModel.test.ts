@@ -93,7 +93,7 @@ describe('templateImportModel', () => {
     expect(owned.get('permitType:PT1')?.map((r) => r.code)).toEqual(['PRM_PT1']);
   });
 
-  it('файл: більше 8 МБ, не JSON, не пакет — окремі причини; пакет приймається', () => {
+  it('файл: більше 32 МБ, не JSON, не пакет — окремі причини; пакет приймається', () => {
     expect(parsePackageText('{}', MaxPackageBytes + 1)).toEqual({ ok: false, reason: 'tooLarge' });
     expect(parsePackageText('{ це не JSON', 10)).toEqual({ ok: false, reason: 'notJson' });
     expect(parsePackageText('[]', 2)).toEqual({ ok: false, reason: 'notPackage' });

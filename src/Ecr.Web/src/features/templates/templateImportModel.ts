@@ -14,8 +14,8 @@ export type ImportAccept = components['schemas']['TemplateImportAcceptDto'];
 /** Пакет в тілі запиту. */
 export type ImportPackage = TemplateImportRequest['package'];
 
-/** Межа розміру файлу на клієнті — та сама, що стеля тіла на сервері (8 МБ). */
-export const MaxPackageBytes = 8 * 1024 * 1024;
+/** Межа розміру файлу на клієнті — та сама, що стеля тіла на сервері (32 МБ; D-588, було 8 МБ). */
+export const MaxPackageBytes = 32 * 1024 * 1024;
 
 /** Назва формату пакета (поле `format`). */
 export const PackageFormat = 'ecr-template-package';

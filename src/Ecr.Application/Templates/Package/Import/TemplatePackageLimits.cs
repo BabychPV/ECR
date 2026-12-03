@@ -9,7 +9,7 @@ namespace Ecr.Application.Templates.Package.Import;
 /// Жорсткі межі пакета шаблону на вході імпорту — ДО будь-якого читання бази й планування.
 /// </summary>
 /// <remarks>
-/// ⛔ Тіло вже обмежене (8 МБ, <c>RequestSizeLimit</c>), але 8 МБ JSON — це сотні тисяч дрібних вузлів: межі за
+/// ⛔ Тіло вже обмежене (32 МБ, <c>RequestSizeLimit</c>; ✎ D-588: було 8 МБ, запит реального Land — 7,1 МБ), але 32 МБ JSON — це сотні тисяч дрібних вузлів: межі за
 /// КІЛЬКІСТЮ й довжиною рядків відсікають пакет, що поклав би планувальник (кожен запис довідника порівнюється з
 /// наявним), раніше, ніж він почне працювати. Порушення — <c>422 ECR-REQ-0422</c>
 /// <c>err.ECR-REQ-0422.templatePackageLimit</c> з назвою межі, значенням і стелею.
@@ -45,6 +45,9 @@ public static class TemplatePackageLimits
 
     /// <summary>Типів і груп дозволів разом.</summary>
     public const int MaxPermitTypes = 300;
+
+    /// <summary>Прив'язок розрахунку у версії (D-588; реальний Land — 775).</summary>
+    public const int MaxCalculationBindings = 20_000;
 
     /// <summary>Довжина будь-якого рядка пакета (вирази мають власну, меншу межу колонки).</summary>
     public const int MaxStringLength = 8_000;
@@ -86,6 +89,18 @@ public static class TemplatePackageLimits
             Require("columnsPerTable", table.Columns?.Count ?? 0, MaxColumnsPerTable);
             Require("rowsPerTable", table.Rows?.Count ?? 0, MaxRowsPerTable);
             Require("expressionsPerTable", (table.Formulas?.Count ?? 0) + (table.ValidationRules?.Count ?? 0), MaxExpressionsPerTable);
+        }
+
+        // ✎ D-588: прив'язки розрахунку — кількість і повнота адреси (без колонки, коду чи предиката план не має що звіряти).
+        var bindings = version.CalculationBindings ?? [];
+        Require("calculationBindings", bindings.Count, MaxCalculationBindings);
+        if (bindings.Any(b => b?.Column?.Sheet is null || b.Column.Table is null || b.Column.Column is null
+                              || b.Methodology is null || b.Output is null || b.Match is null))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                "Прив'язка розрахунку пакета без колонки, методології, виходу чи предиката.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.templatePackageFormat" });
         }
 
         var dependencies = package.Dependencies;
@@ -153,6 +168,11 @@ public static class TemplatePackageLimits
         {
             yield return relation.MatchJson;
             yield return relation.MapJson;
+        }
+
+        foreach (var binding in package.TemplateVersion.CalculationBindings ?? [])
+        {
+            yield return binding.Match;
         }
 
         foreach (var entry in (package.Dependencies.Registries ?? []).SelectMany(r => r.Entries ?? []))

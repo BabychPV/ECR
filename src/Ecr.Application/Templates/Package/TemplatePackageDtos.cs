@@ -64,6 +64,7 @@ public sealed record TemplatePackageTemplateDto(
 /// <param name="ConditionalFormats">Умовне форматування.</param>
 /// <param name="Sheets">Аркуші.</param>
 /// <param name="Relations">Зв'язки таблиць.</param>
+/// <param name="CalculationBindings">Прив'язки розрахунку; null — пакет без них.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageVersionDto(
     string Version,
@@ -74,7 +75,24 @@ public sealed record TemplatePackageVersionDto(
     IReadOnlyList<TemplatePackageSheetGroupRuleDto> SheetGroupRules,
     IReadOnlyList<TemplatePackageConditionalFormatDto> ConditionalFormats,
     IReadOnlyList<TemplatePackageSheetDto> Sheets,
-    IReadOnlyList<TemplatePackageRelationDto> Relations);
+    IReadOnlyList<TemplatePackageRelationDto> Relations,
+    IReadOnlyList<TemplatePackageCalculationBindingDto>? CalculationBindings = null);
+
+// CalculationBindings (D-588): прив'язки розрахунку колонок версії (`cfg.CalculationBinding`) — на рівні версії, бо
+// колонка адресується тією самою трійкою аркуш/таблиця/колонка, що й каскад. `null` — пакет до появи поля (прив'язок не
+// несе: імпорт попереджає, а не вигадує); `[]` — у версії прив'язок немає.
+// Column: колонка-приймач; TableDefId виводиться з неї (як у ручному записі).
+// Methodology: код методології. Output: код виходу (чи видимої формули) методології.
+// Match: предикат — плаский JSON-об'єкт; ключі-колонки (у базі — ColumnDefId рядком) — шляхом «АРКУШ/ТАБЛИЦЯ/КОЛОНКА»
+// (`TemplatePackageBindingMatch`), решта ключів — як є.
+/// <summary>Прив'язка розрахунку колонки.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TemplatePackageCalculationBindingDto(
+    TemplatePackageColumnRefDto Column,
+    string Methodology,
+    string Output,
+    bool IsActive,
+    string Match);
 
 /// <summary>Стиль версії.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

@@ -79,6 +79,14 @@ public sealed class ExportTemplatePackageHandler(
 
         await RequireRegistriesReadableAsync(source, ct).ConfigureAwait(false);
 
+        // ⛔ D-588: пакет несе прив'язки розрахунку (вихід методології, предикат) — те, що окремий API читання прив'язок
+        // віддає лише з `Calculation.View`. Версія з прив'язками без цього права — відмова всього експорту, а не пакет без
+        // прив'язок: частковий пакет мовчки дав би версію без розрахунку.
+        if (source.CalculationBindings is { Count: > 0 })
+        {
+            await PermissionCheck.RequireAsync(access, currentUser, BindingsReadPermission, ct).ConfigureAwait(false);
+        }
+
         var now = clock.UtcNow;
         var package = TemplatePackageMapper.Map(source, now, ProductVersion);
         var content = JsonSerializer.SerializeToUtf8Bytes(package, SerializerOptions);
@@ -140,6 +148,9 @@ public sealed class ExportTemplatePackageHandler(
 
     /// <summary>Право на читання довідників (як у <c>GetRegistryEntriesHandler</c>).</summary>
     public const string RegistryReadPermission = "Registry.View";
+
+    /// <summary>Право на читання прив'язок розрахунку (як у читанні прив'язок методології).</summary>
+    public const string BindingsReadPermission = "Calculation.View";
 
     /// <summary>Ключ відмови: шаблон посилається на довідник, якого не можна читати.</summary>
     public const string RegistriesDeniedMessageKey = "err.ECR-AUTH-0403.templateExportRegistries";

@@ -63,7 +63,7 @@ public static class TemplateImportPlanner
             v.Status == TemplateVersionStatus.Draft
             && string.Equals(v.Version, version.Version, StringComparison.Ordinal)
             && v.Content is not null
-            && SameJson(v.Content, version));
+            && SameJson(version.CalculationBindings is null ? v.Content with { CalculationBindings = null } : v.Content, version));
 
         var targetVersion = version.Version;
         string? requestedVersion = null;
@@ -86,13 +86,19 @@ public static class TemplateImportPlanner
                 "missingUnit", "missingUnit", unit.Code, $"Одиниці «{unit.Code}» немає в каталозі.", ("code", unit.Code)));
         }
 
+        // ⚠ Методології прив'язок (D-588) — теж, навіть якщо пакет «забув» їх у залежностях.
         var methodologies = new HashSet<string>(state.MethodologyCodes, StringComparer.Ordinal);
-        foreach (var methodology in package.Dependencies.Methodologies.Where(m => !methodologies.Contains(m.Code)))
+        foreach (var methodology in package.Dependencies.Methodologies.Select(m => m.Code)
+                     .Concat((version.CalculationBindings ?? []).Select(b => b.Methodology))
+                     .Distinct(StringComparer.Ordinal)
+                     .Where(code => !methodologies.Contains(code)))
         {
             blockers.Add(TemplateImportMessages.Issue(
-                "missingMethodology", "missingMethodology", methodology.Code,
-                $"Методології «{methodology.Code}» немає: спершу імпортуйте пакет методологій.", ("code", methodology.Code)));
+                "missingMethodology", "missingMethodology", methodology,
+                $"Методології «{methodology}» немає: спершу імпортуйте пакет методологій.", ("code", methodology)));
         }
+
+        var (bindingCount, bindingsByMethodology) = TemplateImportBindingPlan.Check(package, state, blockers, warnings);
 
         // ── Залежності ──────────────────────────────────────────────────────────
         var needs = Needs.Of(package);
@@ -202,7 +208,11 @@ public static class TemplateImportPlanner
             tables.Count,
             tables.Sum(t => t.Columns.Count),
             tables.Sum(t => t.Rows.Count),
-            tables.Sum(t => t.Formulas.Count));
+            tables.Sum(t => t.Formulas.Count))
+        {
+            CalculationBindings = bindingCount,
+            CalculationBindingsByMethodology = bindingsByMethodology,
+        };
 
         var packageSha = PackageSha256(package);
         var outcome = identicalDraft ? "unchanged" : blockers.Count > 0 ? "blocked" : "planned";

@@ -94,7 +94,20 @@ public sealed record TemplateImportTemplatePlanDto(
     int Tables,
     int Columns,
     int Rows,
-    int Formulas);
+    int Formulas)
+{
+    /// <summary>Прив'язок розрахунку, які буде створено (D-588).</summary>
+    public int CalculationBindings { get; init; }
+
+    /// <summary>Прив'язки розрахунку за методологіями.</summary>
+    public IReadOnlyList<TemplateImportBindingCountDto> CalculationBindingsByMethodology { get; init; } = [];
+}
+
+/// <summary>Прив'язки розрахунку однієї методології.</summary>
+/// <param name="Methodology">Код методології.</param>
+/// <param name="Count">Скільки прив'язок.</param>
+/// <param name="Inactive">Із них вимкнених.</param>
+public sealed record TemplateImportBindingCountDto(string Methodology, int Count, int Inactive);
 
 /// <summary>Залежність (довідник, тип чи група дозволів).</summary>
 /// <param name="Code">Код.</param>
@@ -189,6 +202,10 @@ public sealed record TemplateImportExistingVersion(
 /// <param name="MethodologyCodes">Які коди методологій із пакета є.</param>
 /// <param name="TakenRelationCodes">Які коди зв'язків із пакета вже зайняті.</param>
 /// <param name="OpenDraftPermitTypes">Наявні типи з пакета, що мають відкриту чернетку нової версії.</param>
+/// <param name="MethodologyOutputs">
+/// Наявні методології прив'язок пакета з кодами, до яких можна прив'язати колонку (D-588); <c>null</c> — прив'язок у пакеті
+/// немає. Частина стану, тож і хеша плану: зміна виходів методології між сухим прогоном і записом — <c>409</c>.
+/// </param>
 public sealed record TemplateImportState(
     bool TemplateExists,
     IReadOnlyList<TemplateImportExistingVersion> Versions,
@@ -198,7 +215,13 @@ public sealed record TemplateImportState(
     IReadOnlyList<string> UnitCodes,
     IReadOnlyList<string> MethodologyCodes,
     IReadOnlyList<string> TakenRelationCodes,
-    IReadOnlyList<string>? OpenDraftPermitTypes = null);
+    IReadOnlyList<string>? OpenDraftPermitTypes = null,
+    IReadOnlyList<TemplateImportMethodologyOutputs>? MethodologyOutputs = null);
+
+/// <summary>Коди, до яких можна прив'язати колонку: виходи й видимі формули всіх версій методології.</summary>
+/// <param name="Methodology">Код методології.</param>
+/// <param name="Outputs">Коди (упорядковані).</param>
+public sealed record TemplateImportMethodologyOutputs(string Methodology, IReadOnlyList<string> Outputs);
 
 /// <summary>Результат запису чернетки.</summary>
 /// <param name="TemplateId">Шаблон.</param>
