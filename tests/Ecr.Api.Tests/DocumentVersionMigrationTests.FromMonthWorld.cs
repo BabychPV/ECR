@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/DocumentVersionMigrationTests.FromMonthWorld.cs
 using System.Net;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -8,6 +9,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -184,6 +186,14 @@ public sealed partial class DocumentVersionMigrationTests
             if (options.BeforeMigrateAsync is not null)
             {
                 await options.BeforeMigrateAsync(world).ConfigureAwait(false);
+
+                // Старт застосунку прогріває знімок чинної версії (MetadataWarmup), а підготовка ланки могла додати до v1/v2
+                // структуру прямо в базу (поля шапки, прив'язки) без зміни ревізії — без скидання план переносу, «Перевірити»
+                // й подання читали б знімок v1 без неї.
+                await using var scope = app.Services.CreateAsyncScope();
+                var metadata = scope.ServiceProvider.GetRequiredService<IMetadataCache>();
+                await metadata.InvalidateAsync(s.Doc.TemplateVersionId, CancellationToken.None).ConfigureAwait(false);
+                await metadata.InvalidateAsync(s.TargetVersionId, CancellationToken.None).ConfigureAwait(false);
             }
 
             if (options.Migrate)
