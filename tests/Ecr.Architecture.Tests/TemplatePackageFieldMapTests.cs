@@ -26,7 +26,7 @@ public sealed class TemplatePackageFieldMapTests
         typeof(Template), typeof(TemplateVersion), typeof(SheetDef), typeof(TableDef), typeof(ColumnDef),
         typeof(RowDef), typeof(ColumnHeaderGroupDef), typeof(FormulaDef), typeof(ValidationRule), typeof(StyleDef),
         typeof(ConditionalFormatRule), typeof(HeaderFieldDef), typeof(TableRelationDef), typeof(MonthInputAlias),
-        typeof(SheetGroupRule), typeof(RegistryRuleDef),
+        typeof(SheetGroupRule), typeof(RegistryRuleDef), typeof(CalculationBinding),
     ];
 
     [Fact]

@@ -185,6 +185,15 @@ public static class TemplatePackageFieldMap
                 ["TableDefId"] = Parent,
             }),
 
+        // D-588: колонка — шляхом, методологія — кодом, ключі предиката — шляхами (TemplatePackageBindingMatch).
+        [typeof(CalculationBinding)] = Make(
+            ["ColumnDefId", "MethodologyId", "OutputCode", "MatchJson", "IsActive"],
+            new()
+            {
+                ["Id"] = DbId,
+                ["TableDefId"] = "виводиться з колонки-приймача (як у ручному записі прив'язки)",
+            }),
+
         [typeof(RegistryRuleDef)] = Make(
             ["Code", "RuleKind", "Expression", "Severity", "MessageL10n", "ParametersJson", "IsActive"],
             new()

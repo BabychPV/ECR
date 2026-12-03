@@ -1478,7 +1478,7 @@ public sealed class SaveCalculationBindingHandler(
     /// </remarks>
     private static void RequireValidBindingPredicate(string outputCode, string matchJson)
     {
-        if (string.IsNullOrWhiteSpace(matchJson) || IsFlatObject(matchJson))
+        if (CalculationBindingRules.IsAcceptedPredicate(matchJson))
         {
             return;
         }
@@ -1492,23 +1492,6 @@ public sealed class SaveCalculationBindingHandler(
                 ["messageKey"] = "err.ECR-CALC-0422.bindingMatchInvalid",
                 ["outputCode"] = outputCode,
             });
-    }
-
-    /// <summary>Чи є рядок пласким JSON-об'єктом зі скалярними значеннями.</summary>
-    private static bool IsFlatObject(string json)
-    {
-        try
-        {
-            using var document = System.Text.Json.JsonDocument.Parse(json);
-            return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
-                   && document.RootElement.EnumerateObject().All(p =>
-                       p.Value.ValueKind is not (System.Text.Json.JsonValueKind.Object
-                           or System.Text.Json.JsonValueKind.Array));
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            return false;
-        }
     }
 
     /// <summary>
@@ -1531,14 +1514,16 @@ public sealed class SaveCalculationBindingHandler(
 
         foreach (var version in versions)
         {
+            // ⚠ Правило — `CalculationBindingRules` (спільне з планом імпорту пакета шаблону, D-588); формули читаються
+            // лише тоді, коли виходу з таким кодом немає.
             var outputs = await methodologies.GetOutputsAsync(version.Id, ct).ConfigureAwait(false);
-            if (outputs.Any(o => string.Equals(o.Code, outputCode, StringComparison.OrdinalIgnoreCase)))
+            if (CalculationBindingRules.Declares(CalculationBindingRules.DeclaredOutputCodes(outputs, []), outputCode))
             {
                 return;
             }
 
             var formulas = await methodologies.GetFormulasAsync(version.Id, ct).ConfigureAwait(false);
-            if (formulas.Any(f => f.IsVisible && string.Equals(f.Code, outputCode, StringComparison.OrdinalIgnoreCase)))
+            if (CalculationBindingRules.Declares(CalculationBindingRules.DeclaredOutputCodes([], formulas), outputCode))
             {
                 return;
             }
@@ -1578,7 +1563,7 @@ public sealed class SaveCalculationBindingHandler(
     /// <exception cref="BusinessRuleException">Колонка не обчислювана.</exception>
     private static void RequireComputedColumn(BoundColumnRef column)
     {
-        if (column.DataType is CellDataType.Formula or CellDataType.Calculated)
+        if (CalculationBindingRules.IsComputed(column.DataType))
         {
             return;
         }

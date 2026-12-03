@@ -77,7 +77,8 @@ public static class TemplatePackageMapper
                     r.ColumnCode, r.Ordinal, r.Operator, r.Value, r.ValueTo, r.BackgroundHex, r.ForegroundHex, r.IsBold,
                     r.Scope, r.TableCode, r.RowKeys is null ? null : [.. r.RowKeys], r.RefColumnCode, r.Pattern))],
             sheets,
-            context.Relations());
+            context.Relations(),
+            context.CalculationBindings());
 
         var template = source.Template;
         var templateDto = new TemplatePackageTemplateDto(
@@ -96,7 +97,9 @@ public static class TemplatePackageMapper
 
         var dependencies = new TemplatePackageDependenciesDto(
             context.UsedUnits(),
+            // ⚠ Методології прив'язок — у переліку завжди (D-588): імпорт блокує відсутню ще до прив'язок.
             [.. source.MethodologyCodes
+                .Concat((source.CalculationBindings ?? []).Select(b => b.MethodologyCode))
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal)
                 .Select(code => new TemplatePackageMethodologyRefDto(code))],
@@ -535,6 +538,57 @@ public static class TemplatePackageMapper
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Прив'язки розрахунку колонок версії (D-588) — усі, активні й вимкнені, за адресою колонки, методології й виходу.
+        /// </summary>
+        /// <remarks>
+        /// ⛔ Fail-closed: прив'язка, чия колонка не жива колонка версії, чий предикат не плаский JSON-об'єкт чи чий ключ
+        /// предиката не розв'язується у шлях колонки ЦІЄЇ версії, не вивантажується — попередження називає місце. Ні
+        /// прибрати ключ (розширило б прив'язку на всі рядки), ні вивантажити Id бази не можна.
+        /// </remarks>
+        public List<TemplatePackageCalculationBindingDto> CalculationBindings()
+        {
+            var result = new List<TemplatePackageCalculationBindingDto>();
+            foreach (var source in _source.CalculationBindings ?? [])
+            {
+                var binding = source.Binding;
+                var what = $"{source.MethodologyCode}.{binding.OutputCode}";
+                if (!_columns.TryGetValue(binding.ColumnDefId, out var column))
+                {
+                    _warnings.Add($"Прив'язка розрахунку {what}: колонки {binding.ColumnDefId.ToString(CultureInfo.InvariantCulture)} немає серед живих колонок версії — не вивантажена.");
+                    continue;
+                }
+
+                var owner = $"Прив'язка розрахунку {TemplatePackageBindingMatch.Path(column)} ← {what}";
+                if (!Calculations.CalculationBindingRules.IsFlatObject(binding.MatchJson))
+                {
+                    _warnings.Add($"{owner}: предикат не є пласким JSON-об'єктом (не збігається з жодним рядком) — не вивантажена.");
+                    continue;
+                }
+
+                var match = TemplatePackageBindingMatch.ToPackage(
+                    binding.MatchJson,
+                    id => _columns.TryGetValue(id, out var keyColumn) ? TemplatePackageBindingMatch.Path(keyColumn) : null,
+                    out var unresolved);
+                if (match is null)
+                {
+                    _warnings.Add($"{owner}: ключ предиката «{unresolved}» не є колонкою цієї версії — не вивантажена.");
+                    continue;
+                }
+
+                result.Add(new TemplatePackageCalculationBindingDto(
+                    column, source.MethodologyCode, binding.OutputCode, binding.IsActive, match));
+            }
+
+            return [.. result
+                .OrderBy(b => b.Column.Sheet, StringComparer.Ordinal)
+                .ThenBy(b => b.Column.Table, StringComparer.Ordinal)
+                .ThenBy(b => b.Column.Column, StringComparer.Ordinal)
+                .ThenBy(b => b.Methodology, StringComparer.Ordinal)
+                .ThenBy(b => b.Output, StringComparer.Ordinal)
+                .ThenBy(b => b.Match, StringComparer.Ordinal)];
         }
 
         public TemplatePackageRegistryDto RegistryDto(TemplatePackageRegistrySource registry)

@@ -132,8 +132,16 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
         var (dependencies, _) = TemplatePackageMapper.MapDependencies(registries, permitTypes, groups, units, entryKeys);
 
         var unitCodes = package.Dependencies.Units.Select(u => u.Code).ToList();
-        var methodologyCodes = package.Dependencies.Methodologies.Select(m => m.Code).ToList();
+        var packageBindings = package.TemplateVersion.CalculationBindings ?? [];
+        var methodologyCodes = package.Dependencies.Methodologies.Select(m => m.Code)
+            .Concat(packageBindings.Select(b => b.Methodology))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
         var relationCodes = package.TemplateVersion.Relations.Select(r => r.Code).ToList();
+        var methodologyOutputs = packageBindings.Count == 0
+            ? null
+            : await MethodologyOutputsAsync([.. packageBindings.Select(b => b.Methodology).Distinct(StringComparer.Ordinal)], ct)
+                .ConfigureAwait(false);
 
         return new Application.Templates.Package.Import.TemplateImportState(
             template is not null,
@@ -148,7 +156,47 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
             [.. (await db.TableRelations.AsNoTracking().Where(r => relationCodes.Contains(r.Code)).Select(r => r.Code)
                 .ToListAsync(ct).ConfigureAwait(false)).Order(StringComparer.Ordinal)],
             [.. permitDefs.Where(p => p.DraftJson != null && p.Status == Domain.Enums.PermitTypeStatus.Published)
-                .Select(p => p.Code).Order(StringComparer.Ordinal)]);
+                .Select(p => p.Code).Order(StringComparer.Ordinal)],
+            methodologyOutputs);
+    }
+
+    /// <summary>
+    /// Коди, до яких можна прив'язати колонку, по кожній наявній методології (D-588): виходи й видимі формули УСІХ її версій —
+    /// те саме правило, що в ручному записі прив'язки (<see cref="Application.Calculations.CalculationBindingRules"/>).
+    /// </summary>
+    private async Task<List<Application.Templates.Package.Import.TemplateImportMethodologyOutputs>> MethodologyOutputsAsync(
+        List<string> codes, CancellationToken ct)
+    {
+        var methodologies = await db.Methodologies.AsNoTracking()
+            .Where(m => codes.Contains(m.Code))
+            .Select(m => new { m.Id, m.Code })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var ids = methodologies.Select(m => m.Id).ToList();
+        var versions = await db.MethodologyVersions.AsNoTracking()
+            .Where(v => ids.Contains(v.MethodologyId))
+            .Select(v => new { v.Id, v.MethodologyId })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var versionIds = versions.Select(v => v.Id).ToList();
+        var outputs = (await db.MethodologyOutputs.AsNoTracking()
+                .Where(o => versionIds.Contains(o.MethodologyVersionId))
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(o => o.MethodologyVersionId);
+        var formulas = (await db.MethodologyFormulas.AsNoTracking()
+                .Where(f => versionIds.Contains(f.MethodologyVersionId) && f.IsVisible)
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(f => f.MethodologyVersionId);
+        var versionsOf = versions.ToLookup(v => v.MethodologyId, v => v.Id);
+
+        return [.. methodologies
+            .OrderBy(m => m.Code, StringComparer.Ordinal)
+            .Select(m => new Application.Templates.Package.Import.TemplateImportMethodologyOutputs(
+                m.Code,
+                [.. Application.Calculations.CalculationBindingRules
+                    .DeclaredOutputCodes(
+                        versionsOf[m.Id].SelectMany(v => outputs[v]),
+                        versionsOf[m.Id].SelectMany(v => formulas[v]))
+                    .Order(StringComparer.Ordinal)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)]))];
     }
 
     /// <inheritdoc />
@@ -193,14 +241,18 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
             .Where(a => tableIds.Contains(a.TableDefId))
             .ToListAsync(ct).ConfigureAwait(false);
 
-        // ⚠ Лише КОДИ методологій (рішення: прив'язки розрахунку не переносяться, методології — окремим пакетом).
-        var methodologyCodes = await (
-                from binding in db.CalculationBindings.AsNoTracking()
-                join methodology in db.Methodologies.AsNoTracking() on binding.MethodologyId equals methodology.Id
-                where tableIds.Contains(binding.TableDefId)
-                select methodology.Code)
-            .Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
+        // ✎ D-588: прив'язки розрахунку таблиць версії переносяться (з кодом методології); самі методології — лише кодами,
+        // окремим пакетом. Порядок у пакеті задає мапер, тут — лише стабільний для однакового графа.
+        var bindings = (await (
+                    from binding in db.CalculationBindings.AsNoTracking()
+                    join methodology in db.Methodologies.AsNoTracking() on binding.MethodologyId equals methodology.Id
+                    where tableIds.Contains(binding.TableDefId)
+                    orderby binding.Id
+                    select new { Binding = binding, methodology.Code })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .Select(b => new TemplatePackageBindingSource(b.Binding, b.Code))
+            .ToList();
+        var methodologyCodes = bindings.Select(b => b.MethodologyCode).Distinct(StringComparer.Ordinal).ToList();
 
         var lookupRegistryIds = version.Sheets.Where(s => !s.IsDeleted)
             .SelectMany(s => s.Tables.Where(t => !t.IsDeleted))
@@ -252,7 +304,8 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
             registries,
             entryKeys,
             permitTypes,
-            permitGroups);
+            permitGroups,
+            bindings);
     }
 
     private async Task<(List<TemplatePackagePermitTypeSource> Types, List<PermitGroup> Groups)> ReadPermitsAsync(

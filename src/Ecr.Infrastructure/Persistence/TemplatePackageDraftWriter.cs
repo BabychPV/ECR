@@ -361,9 +361,58 @@ public sealed class TemplatePackageDraftWriter(
             db.TableRelations.Add(relation);
         }
 
+        await AddCalculationBindingsAsync(package, tables, columnIds, ct).ConfigureAwait(false);
+
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         return new TemplateImportWriteResult(template.Id, version.Id, renames);
+    }
+
+    /// <summary>
+    /// Прив'язки розрахунку пакета (D-588) — на колонки НОВОЇ чернетки, як їх копіює клон версії
+    /// (<c>TemplateVersionStore.CloneCalculationBindingsAsync</c>): <c>TableDefId</c> — з колонки, ключі предиката — шляхи → Id
+    /// колонок чернетки, вимкнена лишається вимкненою.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Лише додавання на колонки щойно створеної чернетки: прив'язки інших версій (і опублікованих) не чіпаються — адреса
+    /// прив'язки містить <c>ColumnDefId</c>, а колонки чернетки нові. Усе вже перевірив план (ті самі правила, що ручний запис);
+    /// посилання, що тут не розв'язалось, — відмова всього імпорту, а не пропуск.
+    /// </remarks>
+    private async Task AddCalculationBindingsAsync(
+        TemplatePackageDto package,
+        Dictionary<(string Sheet, string Table), (TableDef Table, TemplatePackageTableDto Dto)> tables,
+        Dictionary<(string, string, string), int> columnIds,
+        CancellationToken ct)
+    {
+        var bindings = package.TemplateVersion.CalculationBindings ?? [];
+        if (bindings.Count == 0)
+        {
+            return;
+        }
+
+        var codes = bindings.Select(b => b.Methodology).Distinct(StringComparer.Ordinal).ToList();
+        var methodologies = await db.Methodologies.AsNoTracking()
+            .Where(m => codes.Contains(m.Code))
+            .Select(m => new { m.Id, m.Code })
+            .ToDictionaryAsync(m => m.Code, m => m.Id, StringComparer.OrdinalIgnoreCase, ct).ConfigureAwait(false);
+
+        int? ColumnId(TemplatePackageColumnRefDto c) => columnIds.TryGetValue((c.Sheet, c.Table, c.Column), out var id) ? id : null;
+
+        foreach (var b in bindings)
+        {
+            var path = TemplatePackageBindingMatch.Path(b.Column);
+            var columnId = ColumnId(b.Column) ?? throw Reference("column", path);
+            var tableId = tables[(b.Column.Sheet, b.Column.Table)].Table.Id;
+            var methodologyId = methodologies.TryGetValue(b.Methodology, out var id) ? id : throw Reference("methodology", b.Methodology);
+            var match = TemplatePackageBindingMatch.FromPackage(b.Match, ColumnId, out var unresolved)
+                ?? throw Reference("column", unresolved ?? path);
+
+            var binding = new CalculationBinding(tableId, columnId, methodologyId, b.Output, match);
+
+            // ⚠ Через метод домену й для активної: він відхиляє порожній предикат (ECR-CFG-0422), а конструктор — ні.
+            binding.Update(match, b.IsActive);
+            db.CalculationBindings.Add(binding);
+        }
     }
 
     private async Task LockTemplateCodeAsync(string code, CancellationToken ct)
