@@ -202,6 +202,108 @@ public sealed class ReportDatasetsApiTests(SqlServerFixture sql)
             .ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// Файл обміну: експорт набору, створення з цього файла під іншим кодом, експорт удруге — описи збігаються поле в
+    /// поле (усі види мапінгу, межі, перелік версій, відбір рядків, підписи, примітки). Імпорт — той самий POST.
+    /// </summary>
+    [Fact]
+    public async Task Експорт_і_створення_з_файла_не_гублять_жодного_поля()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, Author).ConfigureAwait(true);
+
+        var rich = new
+        {
+            schema = 1,
+            code = s.Code,
+            name = new Dictionary<string, string> { ["en"] = "Water", ["ru"] = "Вода", ["kz"] = "Су" },
+            description = new Dictionary<string, string> { ["en"] = "Intake by month" },
+            consumer = "SSRS: Water intake",
+            columns = new object[]
+            {
+                new { code = "Volume", kind = 1, name = new Dictionary<string, string> { ["en"] = "Volume", ["ru"] = "Объём" }, note = "m3" },
+                new { code = "Note", kind = 0 },
+                new { code = "Origin", kind = 0 },
+                new { code = "Period", kind = 4 },
+                new { code = "Spare", kind = 2 },
+            },
+            sources = new object[]
+            {
+                new
+                {
+                    label = "old",
+                    templateCode = s.Template,
+                    sheetCode = "S",
+                    tableCode = "T",
+                    shape = 0,
+                    toYearMonth = 202606,
+                    templateVersions = new[] { "1", "2" },
+                    rowFilter = new object[] { new { column = "Note", op = "notEmpty" }, new { column = "_RowKey", op = "in", values = new[] { "r", "q" } } },
+                    map = new Dictionary<string, object>
+                    {
+                        ["Volume"] = new { kind = 0, column = "Vol" },
+                        ["Note"] = new { kind = 3, columns = new[] { "Note", "_RowKey" } },
+                        ["Origin"] = new { kind = 1, value = "o'ld \"quoted\"" },
+                        ["Period"] = new { kind = 4, service = "periodKey" },
+                        ["Spare"] = new { kind = 2 },
+                    },
+                },
+                new
+                {
+                    label = "new",
+                    templateCode = s.Template,
+                    sheetCode = "S",
+                    tableCode = "T",
+                    shape = 0,
+                    fromYearMonth = 202607,
+                    succeeds = 1,
+                    map = new Dictionary<string, object>
+                    {
+                        ["Volume"] = new { kind = 0, column = "Vol" },
+                        ["Note"] = new { kind = 0, column = "Note" },
+                        ["Origin"] = new { kind = 1, value = "new" },
+                        ["Period"] = new { kind = 4, service = "periodKey" },
+                    },
+                },
+            },
+        };
+
+        var created = await JsonAsync(await client.PostAsJsonAsync(Root, rich).ConfigureAwait(true)).ConfigureAwait(true);
+        var first = await client.GetByteArrayAsync(At(created.GetProperty("datasetId").GetInt32(), "export")).ConfigureAwait(true);
+
+        // Файл як є, лише код інший (набір із цим кодом уже є).
+        var text = System.Text.Encoding.UTF8.GetString(first);
+        Assert.Contains($"\"{s.Code}\"", text, StringComparison.Ordinal);
+        var copyCode = s.Code + "Copy";
+        using var body = new StringContent(
+            text.Replace($"\"{s.Code}\"", $"\"{copyCode}\"", StringComparison.Ordinal), System.Text.Encoding.UTF8, "application/json");
+        var copy = await JsonAsync(await client.PostAsync(Root, body).ConfigureAwait(true)).ConfigureAwait(true);
+        var second = await client.GetByteArrayAsync(At(copy.GetProperty("datasetId").GetInt32(), "export")).ConfigureAwait(true);
+
+        Assert.Equal(
+            text.Replace($"\"{s.Code}\"", "\"X\"", StringComparison.Ordinal),
+            System.Text.Encoding.UTF8.GetString(second).Replace($"\"{copyCode}\"", "\"X\"", StringComparison.Ordinal));
+
+        // І саме те, що просили: поля першого файла — з опису вище.
+        using var file = JsonDocument.Parse(first);
+        var root = file.RootElement;
+        Assert.Equal("Су", root.GetProperty("name").GetProperty("kz").GetString());
+        Assert.Equal("Intake by month", root.GetProperty("description").GetProperty("en").GetString());
+        Assert.Equal("m3", root.GetProperty("columns")[0].GetProperty("note").GetString());
+        var old = root.GetProperty("sources")[0];
+        Assert.Equal(202606, old.GetProperty("toYearMonth").GetInt32());
+        Assert.Equal(2, old.GetProperty("templateVersions").GetArrayLength());
+        Assert.Equal("in", old.GetProperty("rowFilter")[1].GetProperty("op").GetString());
+        Assert.Equal("o'ld \"quoted\"", old.GetProperty("map").GetProperty("Origin").GetProperty("value").GetString());
+        Assert.Equal(2, old.GetProperty("map").GetProperty("Note").GetProperty("columns").GetArrayLength());
+        Assert.Equal(1, root.GetProperty("sources")[1].GetProperty("succeeds").GetInt32());
+
+        // У файлі немає ідентифікаторів бази.
+        Assert.DoesNotContain("\"id\"", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("rowVersion", text, StringComparison.OrdinalIgnoreCase);
+    }
+
     // ─────────────────────────────── підготовка ───────────────────────────────
 
     private sealed record Seeded(string Template, string Code, int ProjectId);
