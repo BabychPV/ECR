@@ -59,7 +59,7 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs"] = (3, Kind.Current),       // + ознака MultiVersion у тому ж запиті
         ["src/Ecr.Infrastructure/Security/ResourceNameResolver.cs"] = (1, Kind.Current),
         ["src/Ecr.Infrastructure/Security/EffectiveAccessStore.cs"] = (1, Kind.Current),
-        ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = (2, Kind.Current),        // сімейство року іде однією версією (правило січня)
+        ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = (1, Kind.Current),        // сімейство року іде однією версією (правило січня)
 
         // ✎ RPT-STABLE B2: колишній борг переведено на шкалу; лишились лише читання, що за визначенням про чинну версію.
         // Черга «До погодження» / «Повернуті»: чинна версія - лише запасна гілка для проєкту з однією версією
