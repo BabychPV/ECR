@@ -43,6 +43,14 @@ internal sealed class PeriodSheet
 /// змінюється). Унікальність (версія, код) тримає <c>UQ_SheetDef</c>, тож збіг — щонайбільше один.
 /// </para>
 /// <para>
+/// ✎ B2 (виправлення L1): правило «за кодом» діє лише для документа, що ЖИВЕ на версії періоду, — хоч один рядок його складу
+/// має у ній аркуш із тим самим кодом (перенос переписує склад на чинну версію для всіх рядків, тож перенесений документ
+/// завжди має такий збіг; винятки — лише прибраний аркуш і доданий, яких правило й мусить не рахувати). Документ, жоден
+/// рядок якого у версії періоду не знаходиться (версії періоду немає — <c>doc.fn_TemplateVersionOf</c> дав <c>NULL</c> для
+/// шаблону без пари в проєкті; версія періоду — іншого шаблону; версія на шкалі без переносу складу), лишається на
+/// <c>s.SheetDefId</c>, як до B2: інакше такий документ втрачав би в періоді ВЕСЬ склад і ставав «чернеткою без аркушів».
+/// </para>
+/// <para>
 /// Два вигляди одного правила: LINQ (<see cref="StateSheetDefIdExpression"/>, <see cref="InPeriod"/>,
 /// <see cref="InPeriods"/>) для запитів EF і текст SQL (<see cref="SqlStateSheetDefId"/>) для сирих запитів переліків.
 /// Паритет доводить <c>PeriodSheetScopeTests</c>. З'єднання зі станом лишається рівністю
@@ -76,7 +84,19 @@ internal static partial class PeriodSheetScope
                       && sp.Code == own.Code
                       && !sp.IsDeleted
                 select (int?)sp.Id)
-            .FirstOrDefault();
+            .FirstOrDefault()
+            // ✎ B2 (виправлення L1): документ, жоден рядок складу якого у версії періоду не знаходиться за кодом, на цій
+            // версії не живе (немає версії, інший шаблон, шкала без переносу) — рядок лишається на своєму аркуші, як до B2.
+            ?? (db.DocumentSheets.Any(x => x.DocumentId == s.DocumentId
+                    && db.SheetDefs.Any(xo => xo.Id == x.SheetDefId
+                        && db.Documents.Any(xd => xd.Id == x.DocumentId
+                            && db.SheetDefs.Any(xp => xp.TemplateVersionId == (xd.TemplateId == null
+                                    ? EcrDbContext.VersionOf(xd.ProjectId, periodKey)
+                                    : EcrDbContext.TemplateVersionOf(xd.ProjectId, xd.TemplateId.Value, periodKey))
+                                && xp.Code == xo.Code
+                                && !xp.IsDeleted))))
+                ? (int?)null
+                : s.SheetDefId);
     }
 
     /// <summary>Рядки складу з аркушем стану за ОДИН період (параметр запиту).</summary>
@@ -143,11 +163,21 @@ internal static partial class PeriodSheetScope
         var s = sheetAlias;
         var d = documentAlias;
         var p = periodKeyExpression;
-        return "(SELECT TOP (1) pss_sp.Id FROM cfg.SheetDef pss_own "
+        var version = $"CASE WHEN {d}.TemplateId IS NULL THEN doc.fn_VersionOf({d}.ProjectId, {p}) "
+                      + $"ELSE doc.fn_TemplateVersionOf({d}.ProjectId, {d}.TemplateId, {p}) END";
+
+        // ✎ B2 (виправлення L1): друга гілка ISNULL — документ, жоден рядок складу якого у версії періоду не знаходиться за
+        // кодом, на цій версії не живе: рядок лишається на своєму аркуші (як LINQ-вигляд). ISNULL, а не COALESCE: той
+        // розгортається в CASE і рахує підзапит першої гілки двічі.
+        return "(ISNULL((SELECT TOP (1) pss_sp.Id FROM cfg.SheetDef pss_own "
                + "JOIN cfg.SheetDef pss_sp ON pss_sp.Code = pss_own.Code AND pss_sp.IsDeleted = 0 "
-               + $"AND pss_sp.TemplateVersionId = CASE WHEN {d}.TemplateId IS NULL THEN doc.fn_VersionOf({d}.ProjectId, {p}) "
-               + $"ELSE doc.fn_TemplateVersionOf({d}.ProjectId, {d}.TemplateId, {p}) END "
-               + $"WHERE pss_own.Id = {s}.SheetDefId)";
+               + $"AND pss_sp.TemplateVersionId = {version} "
+               + $"WHERE pss_own.Id = {s}.SheetDefId), "
+               + "CASE WHEN NOT EXISTS (SELECT 1 FROM doc.DocumentSheet pss_xs "
+               + "JOIN cfg.SheetDef pss_xo ON pss_xo.Id = pss_xs.SheetDefId "
+               + "JOIN cfg.SheetDef pss_xp ON pss_xp.Code = pss_xo.Code AND pss_xp.IsDeleted = 0 "
+               + $"AND pss_xp.TemplateVersionId = {version} "
+               + $"WHERE pss_xs.DocumentId = {s}.DocumentId) THEN {s}.SheetDefId END))";
     }
 
     private static void RequireIdentifier(string alias, string name)
