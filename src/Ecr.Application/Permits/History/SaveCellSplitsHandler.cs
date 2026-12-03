@@ -54,7 +54,8 @@ public sealed class SaveCellSplitsHandler(
     ValidateDocumentHandler? revalidate = null,
     IValidationResultStore? validationResults = null,
     IPeriodStore? periods = null,    // ✎ C-10: межі періоду комірки для одиниці поділу (квартал/рік). `null` (тести) — як для місячного.
-    ISheetEditGate? sheetGate = null)    // ✎ B79 (Q9): повторна перевірка річного рішення під замками аркушів року.
+    ISheetEditGate? sheetGate = null,    // ✎ B79 (Q9): повторна перевірка річного рішення під замками аркушів року.
+    IColumnPathMapper? columnMapper = null)    // ✎ B2 (L5): Id сегментів (чинна версія) → колонки версії періоду. `null` (тести) — як є.
 {
     /// <summary>Entity type of the split audit records (<c>aud.StructureChange</c>).</summary>
     public const string AuditEntityType = "CellPermitPart";
@@ -80,10 +81,12 @@ public sealed class SaveCellSplitsHandler(
             : await PermitTargets.LoadAsync(permitTargets, ct).ConfigureAwait(false);
 
         // 1. Resolve and check every item before anything is written.
+        // ✎ B2 (L5): переклад сегментів у версію періоду — один на версію знімка, а не на комірку (до 500 у пакеті).
+        var translations = new Dictionary<int, SegmentTranslation>();
         var plans = new List<Plan>(items.Count);
         foreach (var item in items)
         {
-            plans.Add(await PlanAsync(documentId, profile, item, segments, isPermitTarget, ct).ConfigureAwait(false));
+            plans.Add(await PlanAsync(documentId, profile, item, segments, translations, isPermitTarget, ct).ConfigureAwait(false));
         }
 
         // 2 + 3. ONE transaction (coordinator 09.11, no debt): the totals — the ordinary cell write, whose own
@@ -147,9 +150,10 @@ public sealed class SaveCellSplitsHandler(
                          .OrderBy(p => p.Table.Id).ThenBy(p => p.Instance.SheetCopyId ?? 0)
                          .ThenBy(p => p.RowKey, StringComparer.Ordinal).ThenBy(p => p.PermitColumnId ?? p.HeaderFieldId))
             {
-                var locked = plan.PermitColumnId is { } permitColumn
+                // ✎ B2 (L5): замок — за Id, під якими сегменти лежать (версія сегментів), а не версії періоду.
+                var locked = plan.SegmentTarget is { } target
                     ? await store.LockRowSegmentsAsync(
-                        documentId, plan.Table.Id, plan.Instance.SheetCopyId, plan.RowKey, permitColumn, innerCt).ConfigureAwait(false)
+                        documentId, target.TableDefId, plan.Instance.SheetCopyId, plan.RowKey, target.ColumnDefId, innerCt).ConfigureAwait(false)
                     : await store.LockHeaderSegmentsAsync(documentId, plan.HeaderFieldId!.Value, innerCt).ConfigureAwait(false);
                 PermitHistoryRules.EnsureUnchanged(plan.SegmentIds, locked);
             }
@@ -220,7 +224,7 @@ public sealed class SaveCellSplitsHandler(
 
     private async Task<Plan> PlanAsync(
         long documentId, AccessProfile profile, CellSplitItem item, IReadOnlyList<PermitSegment> segments,
-        Func<int, bool> isPermitTarget, CancellationToken ct)
+        Dictionary<int, SegmentTranslation> translations, Func<int, bool> isPermitTarget, CancellationToken ct)
     {
         var instance = await DocumentVisibility.ResolveInDocumentAsync(rows, documentId, item.TableInstanceId, ct).ConfigureAwait(false);
         await DocumentVisibility.RequireTableVisibleAsync(
@@ -255,21 +259,35 @@ public sealed class SaveCellSplitsHandler(
         }
 
         // The row's permit column WITH history (the one whose permits share the month).
+        // ✎ B2 (L5): сегменти після переносу «з місяця» лежать на Id ЧИННОЇ версії для всіх періодів, а таблиця й колонка —
+        // версії періоду: зіставлення — за Id, перекладеними у версію періоду (як у читанні історії й перевірці покриття).
+        if (!translations.TryGetValue(snapshot.TemplateVersionId, out var translate))
+        {
+            translate = await SegmentTranslation
+                .ForRowsAsync(segments.Where(s => s.TableDefId is not null), snapshot, columnMapper, ct)
+                .ConfigureAwait(false);
+            translations[snapshot.TemplateVersionId] = translate;
+        }
+
         var rowSegments = segments
-            .Where(s => s.TableDefId == table.Id && s.SheetCopyId == instance.SheetCopyId
+            .Where(s => s.TableDefId is not null && translate.Table(s) == table.Id && translate.Column(s) is not null
+                        && s.SheetCopyId == instance.SheetCopyId
                         && string.Equals(s.RowKey, item.RowKey, StringComparison.Ordinal))
-            .GroupBy(s => s.ColumnDefId!.Value)
+            .GroupBy(s => translate.Column(s)!.Value)
             .Where(g => table.Columns.Any(c => c.Id == g.Key && c.LookupRegistryDefId is { } t && isPermitTarget(t)))
             .ToList();
         IReadOnlyList<PermitSpan> spans;
         IReadOnlyList<int> segmentIds;
         int? permitColumnId = null;
         int? headerFieldId = null;
+        RowSegmentTarget? segmentTarget = null;
         if (rowSegments.Count == 1)
         {
             var used = rowSegments[0];
             segmentIds = [.. used.OrderBy(s => s.ValidFrom).Select(s => s.Id)];
             permitColumnId = used.Key;
+            var stored = used.First();
+            segmentTarget = new RowSegmentTarget(stored.TableDefId!.Value, stored.ColumnDefId!.Value);
             var slice = await cells.ReadSliceAsync(instance.TableInstanceId, period, ct).ConfigureAwait(false);
             var baseId = slice.FirstOrDefault(c => c.Address.TableRowId == rowId && c.Address.ColumnDefId == rowSegments[0].Key)
                 ?.Value.ValueRegistryEntryId ?? throw PartsInvalid("У рядку ще не обрано дозвіл.");
@@ -331,6 +349,7 @@ public sealed class SaveCellSplitsHandler(
             segmentIds, permitColumnId, headerFieldId)
         {
             Decision = decision,
+            SegmentTarget = segmentTarget,
         };
     }
 
@@ -349,5 +368,11 @@ public sealed class SaveCellSplitsHandler(
     {
         /// <summary>✎ B79 (Q9): дозволене рішення про комірку — річне повторюється під замками аркушів року.</summary>
         public EditDecision Decision { get; init; }
+
+        /// <summary>
+        /// ✎ B2 (L5): Id таблиці й колонки дозволу, під якими лежать сегменти рядка (версія сегментів); <c>null</c> — поділ
+        /// за історією шапки.
+        /// </summary>
+        public RowSegmentTarget? SegmentTarget { get; init; }
     }
 }

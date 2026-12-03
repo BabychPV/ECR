@@ -2830,6 +2830,36 @@ public sealed partial class DocumentVersionMigrationStore(
         LEFT JOIN @monthColumnMap smm ON smm.o = e.SourceColumnDefId AND smm.m = e.SourcePeriodKey % 100
         LEFT JOIN @columnMap scm      ON scm.o = e.SourceColumnDefId
         WHERE  COALESCE(mm.n, cm.n) IS NOT NULL;
+
+        -- ✎ The inputs of an error (InputsJson: table/column ids and codes of the version that recorded it) follow too.
+        -- Left on the source version the Issues reader takes every input for a closed column (fail-closed) and hides the
+        -- formula and the inputs until the next run rewrites the error. An input whose column has no pair in the target
+        -- stays as recorded — the reader keeps hiding it. ⚠ FOR JSON escapes «/», so the text may grow: a text over the
+        -- column length (calc.FormulaError.InputsJson, 2000) is left as it was rather than failing the migration.
+        UPDATE e
+        SET    e.InputsJson = x.Json
+        FROM   calc.FormulaError e
+        JOIN   @instances i ON i.PeriodKey = e.PeriodKey AND i.Id = e.TableInstanceId
+        CROSS APPLY (SELECT (
+                   SELECT CASE WHEN COALESCE(mm.n, cm.n) IS NULL THEN j.tableDefId ELSE COALESCE(mm.t, cm.t) END AS tableDefId,
+                          COALESCE(nt.Code, j.tableCode) AS tableCode,
+                          j.rowKey AS rowKey,
+                          COALESCE(mm.n, cm.n, j.columnDefId) AS columnDefId,
+                          COALESCE(nc.Code, j.columnCode) AS columnCode,
+                          j.periodOffset AS periodOffset,
+                          j.[value] AS [value]
+                   FROM   OPENJSON(e.InputsJson) a
+                   CROSS APPLY OPENJSON(a.[value])
+                          WITH (tableDefId int, tableCode nvarchar(200), rowKey nvarchar(400), columnDefId int,
+                                columnCode nvarchar(200), periodOffset int, [value] nvarchar(max)) j
+                   LEFT JOIN @monthColumnMap mm ON mm.o = j.columnDefId AND mm.m = e.PeriodKey % 100 AND j.periodOffset = 0
+                   LEFT JOIN @columnMap cm      ON cm.o = j.columnDefId
+                   LEFT JOIN cfg.TableDef nt    ON nt.Id = COALESCE(mm.t, cm.t)
+                   LEFT JOIN cfg.ColumnDef nc   ON nc.Id = COALESCE(mm.n, cm.n)
+                   ORDER BY CAST(a.[key] AS int)
+                   FOR JSON PATH, INCLUDE_NULL_VALUES) AS Json) x
+        WHERE  e.InputsJson IS NOT NULL AND ISJSON(e.InputsJson) = 1
+          AND  x.Json IS NOT NULL AND LEN(x.Json) <= 2000 AND x.Json <> e.InputsJson;
         """;
 
     /// <summary>

@@ -442,6 +442,18 @@ internal sealed partial class SourceImpactAssessor(
             {
                 rows = [.. versionSheets[version.VersionId].Select(sd => new ApprovalSheetRow(0, documentId, sd.Id, sd.Code, null))];
             }
+            else
+            {
+                // ✎ B2 L5 (D-590): склад ПЕРІОДУ — те саме правило, що PeriodSheetScope / WorkflowStore.AllSheetsApprovedAsync:
+                // рядок складу рахується, лише коли версія періоду має аркуш із його кодом (прибраний новою версією аркуш не
+                // рахується в періодах ≥ X, доданий — у періодах < X). Документ, жоден рядок якого у версії періоду не
+                // знаходиться, — як до B2 (весь склад). Без нових звернень: аркуші версій періодів уже прочитано вище.
+                var periodCodes = versionSheets[version.VersionId].Select(sd => sd.Code).ToHashSet(StringComparer.Ordinal);
+                if (rows.Exists(r => periodCodes.Contains(r.SheetCode)))
+                {
+                    rows = rows.FindAll(r => periodCodes.Contains(r.SheetCode));
+                }
+            }
 
             var sheets = rows
                 .Where(r => r.CopyOfId == null)

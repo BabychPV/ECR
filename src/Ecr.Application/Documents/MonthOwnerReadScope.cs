@@ -39,7 +39,7 @@ internal static class MonthOwnerReadScope
             return blocked;
         }
 
-        var document = await router.GetDocumentAsync(documentId, ct).ConfigureAwait(false);
+        var document = await router.GetDocumentAsync(documentId, new PeriodKey(viewPeriod), ct).ConfigureAwait(false);
         if (document is null)
         {
             return blocked;

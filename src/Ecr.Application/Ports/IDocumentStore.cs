@@ -714,6 +714,14 @@ public interface IDocumentStore
     /// </remarks>
     public Task<int?> FindProjectIdAsync(long documentId, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ B2 L0 (A-1): шаблон документа (<c>Document.TemplateId</c>) — для шкали версій пари (проєкт, шаблон);
+    /// <c>null</c> — документ основного шаблону проєкту або документа немає.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<int?> FindTemplateIdAsync(long documentId, CancellationToken ct);
+
     /// <summary>Версія шаблону, за якою живе документ.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>

@@ -12,7 +12,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'documents.migrateRangeWhole', N'en', N'Whole project, any time', 1),
     (N'documents.migrateRangeFromMonth', N'en', N'From month', 1),
     (N'documents.migrateFromMonthLabel', N'en', N'First month on the new version', 1),
-    (N'documents.migrateWarnEffectiveFromJanuary', N'en', N'The project has a table with months in columns, so the whole year moves to the new version: the migration starts from January ({effective}) instead of {requested}.', 1)
+    (N'documents.migrateWarnEffectiveFromJanuary', N'en', N'The project has a table with months in columns, so the whole year moves to the new version: the migration starts from January ({effective}) instead of {requested}.', 1),
+    (N'documents.migrateWarnHeaderFieldsLost', N'en', N'The new version has no header fields that the current version has. Their values will be lost for ALL periods, including the earlier ones that stay on the old version. Copy them elsewhere first if you still need them.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

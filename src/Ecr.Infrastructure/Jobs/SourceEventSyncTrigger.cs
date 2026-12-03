@@ -38,11 +38,17 @@ internal static class SourceEventSyncTrigger
     public static async Task EnqueueForSheetAsync(
         EcrDbContext db, IBackgroundJobScheduler jobs, long documentId, int sheetDefId, CancellationToken ct)
     {
+        // ⛔ B2 (знахідка 16): повернуто аркуш періоду «до X» — аркуш СТАРОЇ версії, а мапінг після переносу «з місяця» вже
+        // на таблиці нової: та сама таблиця іншої версії на цьому аркуші теж рахується (тим самим запитом).
+        var correspondences = MappingTargetResolver.Correspondences(db);
         var entities = await (
                 from m in db.SourceEventMaps.AsNoTracking()
                 join t in db.TableDefs.AsNoTracking() on m.TableDefId equals t.Id
                 join e in db.SourceEntities.AsNoTracking() on m.SourceEntityId equals e.Id
-                where m.IsActive && e.IsActive && m.DocumentId == documentId && t.SheetDefId == sheetDefId
+                where m.IsActive && e.IsActive && m.DocumentId == documentId
+                      && (t.SheetDefId == sheetDefId
+                          || correspondences.Any(k => k.MapTableDefId == m.TableDefId
+                                                      && db.TableDefs.Any(o => o.Id == k.TableDefId && o.SheetDefId == sheetDefId)))
                 select m.SourceEntityId)
             .Distinct()
             .ToListAsync(ct)

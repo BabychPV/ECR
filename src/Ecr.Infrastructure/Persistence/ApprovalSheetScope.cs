@@ -28,6 +28,24 @@ internal static class ApprovalSheetScope
     public static IQueryable<DocumentSheet> InScope(EcrDbContext db)
         => db.DocumentSheets.Where(s => s.IsIncluded && !db.SheetDefs.Any(sd => sd.Id == s.SheetDefId && sd.IsDeleted));
 
+    /// <summary>
+    /// ✎ B2 L1 (знахідка 14): <see cref="InScope(EcrDbContext)"/> У ПЕРІОДІ <paramref name="periodKey"/> — лише рядки складу,
+    /// аркуш яких є у версії документа за цей період (<see cref="PeriodSheetScope"/>): аркуш, прибраний новою версією, не
+    /// рахується в періодах ≥ X, доданий — у періодах &lt; X. Без переносу версії результат дорівнює
+    /// <see cref="InScope(EcrDbContext)"/>.
+    /// </summary>
+    /// <remarks>
+    /// Стан рядка шукають за <c>a.SheetDefId == PeriodSheetRule.StateOf(s, periodKey)</c> (не за <c>s.SheetDefId</c>: у старому
+    /// періоді стан лежить на аркуші СТАРОЇ версії); запит із <see cref="PeriodSheetRule.StateOf"/> мусить пройти
+    /// <c>PeriodSheetRule.Expand(db)</c> перед виконанням.
+    /// </remarks>
+    /// <param name="db">Контекст.</param>
+    /// <param name="periodKey">Період (<c>Рік*100+№</c>); у запиті — параметр.</param>
+    public static IQueryable<DocumentSheet> InScope(EcrDbContext db, int periodKey)
+        => InScope(db)
+            .Where(s => PeriodSheetRule.StateOf(s, periodKey) != null)
+            .Expand(db);
+
     /// <summary>Склад документів за правилом затвердження; за зростанням документа, порядку аркуша, ідентифікатора.</summary>
     /// <param name="db">Контекст.</param>
     /// <param name="documentIds">Документи.</param>

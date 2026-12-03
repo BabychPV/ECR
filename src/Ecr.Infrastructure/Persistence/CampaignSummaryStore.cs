@@ -35,7 +35,7 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     /// <c>SheetEditGate</c>: без шаблону — <c>doc.fn_VersionOf</c>, із шаблоном — <c>doc.fn_TemplateVersionOf</c>.
     /// Приєднання <c>nv</c> — у тому самому запиті (щонайбільше один рядок на документ: <c>Id</c> — ключ).
     /// </remarks>
-    private const string ProjectStagesSql = """
+    private const string ProjectStagesTemplate = """
         SELECT x.ProjectId,
                COUNT(*) AS Documents,
                COALESCE(SUM(CASE WHEN x.Rejected = 0 AND (x.Draft > 0 OR x.Sheets = 0) THEN 1 ELSE 0 END), 0) AS Draft,
@@ -58,14 +58,23 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
                               ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, @periodKey) END
             LEFT JOIN doc.DocumentSheet s
               ON s.DocumentId = d.Id AND s.IsIncluded = 1
+             AND /*pss*/ IS NOT NULL   -- B2 L1: аркуш є у версії періоду (інакше рядок у періоді не рахується)
             LEFT JOIN wf.ApprovalState a
-              ON a.DocumentId = s.DocumentId AND a.SheetDefId = s.SheetDefId AND a.PeriodKey = @periodKey
+              ON a.DocumentId = s.DocumentId AND a.SheetDefId = /*pss*/ AND a.PeriodKey = @periodKey
              AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))   -- RS: стан СВОГО рядка складу (копія — окремий аркуш)
             WHERE d.ProjectId IN (/*projects*/)
             GROUP BY d.Id, d.ProjectId
         ) x
         GROUP BY x.ProjectId
         """;
+
+    /// <summary>
+    /// <see cref="ProjectStagesTemplate"/> з правилом <see cref="PeriodSheetScope"/> (✎ B2 L1, знахідка 14): склад — у періоді
+    /// <c>@periodKey</c> (аркуш, якого немає у версії періоду, не рахується), стан рядка — під аркушем версії ПЕРІОДУ: після
+    /// переносу «з місяця» стани старих періодів лежать на аркушах старої версії, а рядок складу вже на чинній.
+    /// </summary>
+    private static readonly string ProjectStagesSql = ProjectStagesTemplate.Replace(
+        "/*pss*/", PeriodSheetScope.SqlStateSheetDefId("s", "d", "@periodKey"), StringComparison.Ordinal);
 
     /// <summary>
     /// Підсумки по ВСІХ проєктах періоду, згруповані за строком, поясом і готовністю.
@@ -209,7 +218,7 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     /// ✎ B144 (B75): аркуш версії без подання й затвердження (None, версія — ЗА ЦЕЙ період) не подається взагалі,
     /// тож «не поданим» не є — те саме правило й те саме приєднання <c>nv</c>, що в <see cref="ProjectStagesSql"/>.
     /// </remarks>
-    private const string NotSubmittedByPeriodSql = """
+    private const string NotSubmittedByPeriodTemplate = """
         SELECT p.PeriodKey AS PeriodKey,
                CAST(COUNT(s.SheetDefId) - COUNT(CASE WHEN nv.Id IS NOT NULL OR a.Status IN (1, 2) THEN 1 END) AS int) AS NotSubmitted
         FROM doc.Period p
@@ -219,12 +228,20 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
          AND nv.Id = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, p.PeriodKey)
                           ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, p.PeriodKey) END
         JOIN doc.DocumentSheet s ON s.DocumentId = d.Id AND s.IsIncluded = 1
+         AND /*pss*/ IS NOT NULL   -- B2 L1: аркуш є у версії ЦЬОГО періоду
         LEFT JOIN wf.ApprovalState a
-          ON a.DocumentId = s.DocumentId AND a.SheetDefId = s.SheetDefId AND a.PeriodKey = p.PeriodKey
+          ON a.DocumentId = s.DocumentId AND a.SheetDefId = /*pss*/ AND a.PeriodKey = p.PeriodKey
          AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))   -- RS: стан СВОГО рядка складу
         WHERE p.ProjectId = @projectId
         GROUP BY p.PeriodKey
         """;
+
+    /// <summary>
+    /// <see cref="NotSubmittedByPeriodTemplate"/> з правилом <see cref="PeriodSheetScope"/> (✎ B2 L1, знахідка 14) на кожен
+    /// період <c>p.PeriodKey</c>: склад періоду й стан під аркушем версії цього періоду.
+    /// </summary>
+    private static readonly string NotSubmittedByPeriodSql = NotSubmittedByPeriodTemplate.Replace(
+        "/*pss*/", PeriodSheetScope.SqlStateSheetDefId("s", "d", "p.PeriodKey"), StringComparison.Ordinal);
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, int>> NotSubmittedSheetsByPeriodAsync(int projectId, CancellationToken ct)

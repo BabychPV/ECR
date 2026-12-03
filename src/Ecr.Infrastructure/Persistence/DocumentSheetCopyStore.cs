@@ -19,9 +19,12 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
     /// <inheritdoc />
     public async Task<IReadOnlyList<SheetCopyGroupInfo>> ListGroupsAsync(long documentId, CancellationToken ct)
     {
-        var rows = await db.DocumentSheets.AsNoTracking()
-            .Where(s => s.DocumentId == documentId)
-            .Select(s => new { s.Id, s.SheetDefId, s.CopyOfId, s.CopyOrdinal, s.NameOverrideL10n })
+        // ✎ B2 L4 (знахідка 8): код аркуша — щоб читач періоду на СТАРІЙ версії знаходив групу за кодом, а не за Id чинної.
+        var rows = await (
+                from s in db.DocumentSheets.AsNoTracking()
+                where s.DocumentId == documentId
+                join def in db.SheetDefs.AsNoTracking() on s.SheetDefId equals def.Id
+                select new { s.Id, s.SheetDefId, s.CopyOfId, s.CopyOrdinal, s.NameOverrideL10n, def.Code })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -33,7 +36,7 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
         [
             .. rows.Where(r => r.CopyOfId == null)
                 .Select(r => new SheetCopyGroupInfo(
-                    r.SheetDefId, r.NameOverrideL10n, copiesOf.GetValueOrDefault(r.Id) ?? []))
+                    r.SheetDefId, r.NameOverrideL10n, copiesOf.GetValueOrDefault(r.Id) ?? [], r.Code))
                 .Where(g => g.NameOverride is not null || g.Copies.Count > 0),
         ];
     }
@@ -94,7 +97,22 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
     {
         var original = await db.DocumentSheets.AsNoTracking()
             .Where(s => s.DocumentId == documentId && s.SheetDefId == sheetDefId && s.CopyOfId == null)
-            .Select(s => new { s.Id, s.NameOverrideL10n })
+            .Select(s => new { s.Id, s.SheetDefId, s.NameOverrideL10n })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+        // ✎ B2 L4 (знахідка 8): Id із версії періоду ДО переносу «з місяця» (клієнт бере його з переліку таблиць цього
+        // періоду) не збігається з Id у складі (перенос переписав склад на чинну версію). Аркуш той самий, якщо код той
+        // самий і версії одного шаблону — як `HasSheetAsync`.
+        original ??= await (
+                from s in db.DocumentSheets.AsNoTracking()
+                where s.DocumentId == documentId && s.CopyOfId == null
+                join own in db.SheetDefs.AsNoTracking() on s.SheetDefId equals own.Id
+                join given in db.SheetDefs.AsNoTracking() on own.Code equals given.Code
+                where given.Id == sheetDefId
+                      && db.TemplateVersions.Any(a => a.Id == own.TemplateVersionId
+                          && db.TemplateVersions.Any(b => b.Id == given.TemplateVersionId && b.TemplateId == a.TemplateId))
+                select new { s.Id, s.SheetDefId, s.NameOverrideL10n })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
@@ -107,7 +125,7 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
             .CountAsync(s => s.CopyOfId == original.Id, ct)
             .ConfigureAwait(false);
 
-        return new SheetCopyGroup(original.Id, sheetDefId, original.NameOverrideL10n, count);
+        return new SheetCopyGroup(original.Id, original.SheetDefId, original.NameOverrideL10n, count);
     }
 
     /// <inheritdoc />

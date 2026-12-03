@@ -55,7 +55,7 @@ public sealed class DocumentCardStaleYearRuleTests
         layouts.HasAny.Returns(true);
         layouts.IsYearVersion(41).Returns(periodVersionIsYear);
         var timeline = Substitute.For<IProjectVersionTimeline>();
-        timeline.VersionOfAsync(AccessBuilder.ProjectId, Period, Arg.Any<CancellationToken>()).Returns(41);
+        timeline.VersionOfAsync(AccessBuilder.ProjectId, null, Period, Arg.Any<CancellationToken>()).Returns(41);
 
         var card = await new GetDocumentHandler(documents, access, user, staleMonths: stale, layouts: layouts, timeline: timeline)
             .HandleAsync(DocumentId, Period, CancellationToken.None);

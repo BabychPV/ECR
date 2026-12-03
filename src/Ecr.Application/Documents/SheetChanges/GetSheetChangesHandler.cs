@@ -178,7 +178,7 @@ public sealed class GetSheetChangesHandler(
             return null;
         }
 
-        var document = await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false);
+        var document = await monthRouter.GetDocumentAsync(documentId, viewPeriod, ct).ConfigureAwait(false);
         if (document is null)
         {
             return null;

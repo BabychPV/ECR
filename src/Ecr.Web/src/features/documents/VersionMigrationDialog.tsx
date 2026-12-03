@@ -524,6 +524,13 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
         </Alert>
       )}
 
+      {(report.warnings ?? []).some((w) => w.code === 'headerFieldsLostForAllPeriods') && (
+        // B2 L2 (3б): поле шапки, прибране в новій версії, втрачає значення для ВСІХ періодів - видно ДО застосування.
+        <Alert color="statusWarning" data-migrate-warn-header-lost="">
+          {t('documents.migrateWarnHeaderFieldsLost')}
+        </Alert>
+      )}
+
       {report.otherProjectsOnSourceVersion > 0 && (
         <Alert color="statusWarning" data-migrate-other-projects="">
           {t('documents.migrateOtherProjectsWarning', {

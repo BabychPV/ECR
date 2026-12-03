@@ -403,12 +403,11 @@ public sealed partial class RecalculationJob
         // (5) Читач результатів місяця-власника (скрипт, колонка Calculated з чужим власником) з новішим прогоном власника —
         // прохід читача загубився. Порядок прогонів — за Id (без годинників).
         Func<int, Task<IReadOnlyList<int>>>? readersOf = OwnerReadersProbe;
-        if (readersOf is null
-            && monthRouter is { Enabled: true }
-            && await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is { } routing
-            && monthRouter.RoutesComputedVersion(routing.TemplateVersionId))
+        // ✎ B2 L4: маршрут — версії РОКУ власника (не чинна версія документа); лише коли власник справді перевіряється,
+        // один запит маршрутизатора на рік, спільний з проходом читачів після кроків.
+        if (readersOf is null && monthRouter is { Enabled: true })
         {
-            readersOf = owner => ReaderPeriodsOfOwnersAsync(routing, [owner], ct);
+            readersOf = owner => ReaderPeriodsByYearAsync(documentId, [owner], ct);
         }
 
         if (readersOf is not null)

@@ -24,6 +24,33 @@ public sealed class DocumentHeaderStore(EcrDbContext db) : IDocumentHeaderStore
 
     /// <inheritdoc />
     /// <remarks>
+    /// Один запит: значення → поле значення (код) → поле версії <paramref name="templateVersionId"/> з тим самим кодом.
+    /// ⚠ Два значення документа під одним кодом (рядки різних версій — перенос мав би їх звести) — перемагає значення поля
+    /// САМОЇ версії, далі новіше поле (більший Id): результат детермінований.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, DocumentHeaderValueData>> GetValuesForVersionAsync(
+        long documentId, int templateVersionId, CancellationToken ct)
+    {
+        var rows = await (
+                from value in db.DocumentHeaderValues.AsNoTracking()
+                join own in db.HeaderFieldDefs.AsNoTracking() on value.HeaderFieldDefId equals own.Id
+                join target in db.HeaderFieldDefs.AsNoTracking() on own.Code equals target.Code
+                where value.DocumentId == documentId
+                      && target.TemplateVersionId == templateVersionId
+                      && !target.IsDeleted
+                select new { TargetId = target.Id, SameVersion = own.TemplateVersionId == templateVersionId, OwnId = own.Id, Value = value })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows
+            .GroupBy(r => r.TargetId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(r => r.SameVersion).ThenByDescending(r => r.OwnId).First().Value.ToData());
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// ⚠ Приєднання до <c>HeaderFieldDef</c> тут потрібне, щоб віддати
     /// значення, ключовані КОДОМ поля: рушій виразів (<c>HDR.Code</c>) знає
     /// код, а не внутрішній <c>HeaderFieldDefId</c>.

@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// <para>
 /// ⛔ Прапор <c>Collection:MonthColumnRouting</c> (за замовчуванням <c>false</c>) читається ОДИН раз на життя
-/// роутера (scope = запит/задача). Вимкнено — жоден метод не ходить до бази: <see cref="GetDocumentAsync"/> і
+/// роутера (scope = запит/задача). Вимкнено — жоден метод не ходить до бази: <see cref="GetDocumentAsync(long, CancellationToken)"/> і
 /// <see cref="ResolveInstancesAsync"/> повертають «не застосовується», а <see cref="ForeignColumnsAsync"/> — порожнє.
 /// Це головна гарантія безпеки: до ввімкнення прапора поведінка сховища не відрізняється від попередньої.
 /// </para>
@@ -22,6 +22,11 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⚠ Кеші (документ, екземпляр, календар року) живуть у scope і НЕ інвалідуються: ідентичність екземпляра
 /// незмінна, а календар року (рядки <c>doc.Period</c>) у межах одного запиту не змінюється. Значення комірок тут не
 /// кешуються — кеш значень власників має інвалідуватися записом (комміт запису Q-17).
+/// </para>
+/// <para>
+/// ✎ B2 L4 (A-2): версія маршрутизованого документа й екземпляра — версія ПЕРІОДУ (після переносу «з місяця X» періоди
+/// &lt; X на старій версії з іншими Id колонок); виклик без періоду віддає чинну версію пари і лишений для читань, де періоду
+/// немає за змістом.
 /// </para>
 /// </remarks>
 public sealed class MonthColumnRouter : IMonthColumnRouter
@@ -33,6 +38,8 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
     private readonly ITemplateLayoutRegistry? _registry;
     private readonly bool _allVersions;
     private readonly Dictionary<long, MonthRoutingDocument?> _documents = [];
+    // ✎ B2 L4 (A-2): версія документа залежить від ПЕРІОДУ (перенос «з місяця X»), тож кеш — за парою (документ, період).
+    private readonly Dictionary<(long DocumentId, int PeriodKey), MonthRoutingDocument?> _periodDocuments = [];
     private readonly Dictionary<long, MonthRoutingInstance?> _instances = [];
     private readonly Dictionary<(int ProjectId, int Year), YearCalendar> _calendars = [];
 
@@ -66,7 +73,7 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
     /// <remarks>
     /// D-474: прапор маршрутизує ВСІ версії (спадковий режим); без прапора — лише версії з річною розкладкою, і
     /// «увімкнено» означає «така версія є». Чи стосується це конкретного документа чи таблиці — відповідають
-    /// <see cref="GetDocumentAsync"/>, <see cref="ResolveInstancesAsync"/> і <see cref="AppliesToTable"/>.
+    /// <see cref="GetDocumentAsync(long, CancellationToken)"/>, <see cref="ResolveInstancesAsync"/> і <see cref="AppliesToTable"/>.
     /// </remarks>
     public bool Enabled => _allVersions || _registry is { HasAny: true };
 
@@ -101,6 +108,10 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
     public bool RoutesComputedVersion(int templateVersionId) => _registry?.IsYearVersion(templateVersionId) == true;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ⚠ Версія — ЧИННА версія пари (без періоду). Для рішень про колонки періоду — перевантаження з періодом
+    /// (<see cref="GetDocumentAsync(long, PeriodKey, CancellationToken)"/>).
+    /// </remarks>
     public async Task<MonthRoutingDocument?> GetDocumentAsync(long documentId, CancellationToken ct)
     {
         if (!Enabled)
@@ -138,6 +149,55 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ B2 L4 (A-2): версія періоду — <c>doc.fn_TemplateVersionOf</c> (документ приєднаного шаблону) або
+    /// <c>doc.fn_VersionOf</c> (основний шаблон) у тому самому запиті, що й проєкт. Невалідний період — як виклик без періоду.
+    /// </remarks>
+    public async Task<MonthRoutingDocument?> GetDocumentAsync(long documentId, PeriodKey period, CancellationToken ct)
+    {
+        if (!Enabled)
+        {
+            return null;
+        }
+
+        if (!period.IsValid)
+        {
+            return await GetDocumentAsync(documentId, ct).ConfigureAwait(false);
+        }
+
+        var periodValue = period.Value;
+        if (_periodDocuments.TryGetValue((documentId, periodValue), out var cached))
+        {
+            return cached;
+        }
+
+        var row = await (
+                from d in _db.Documents.AsNoTracking()
+                where d.Id == documentId
+                join p in _db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                where p.PeriodKind == PeriodKind.Monthly
+                select new
+                {
+                    d.Id,
+                    ProjectId = p.Id,
+                    TemplateVersionId = d.TemplateId == null
+                        ? EcrDbContext.VersionOf(d.ProjectId, periodValue)
+                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, periodValue),
+                })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+        var found = row is null ? null : new MonthRoutingDocument(row.Id, row.ProjectId, row.TemplateVersionId);
+        if (found is not null && !RoutesVersion(found.TemplateVersionId))
+        {
+            found = null;
+        }
+
+        _periodDocuments[(documentId, periodValue)] = found;
+        return found;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<long, MonthRoutingInstance>> ResolveInstancesAsync(
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey? periodKey, CancellationToken ct)
     {
@@ -163,11 +223,11 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
                     Id = instance.Id,
                     DocumentId = document.Id,
                     ProjectId = project.Id,
-                    // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа; без пари — версія проєкту, як доти.
-                    TemplateVersionId = _db.ProjectTemplates
-                        .Where(pt => pt.ProjectId == document.ProjectId && pt.TemplateId == document.TemplateId)
-                        .Select(pt => (int?)pt.CurrentTemplateVersionId)
-                        .FirstOrDefault() ?? project.TemplateVersionId,
+                    // ✎ B2 L4 (A-2): версія ПЕРІОДУ екземпляра (шкала пари проєкт × шаблон документа; без шаблону — основна),
+                    // а не чинна: екземпляр старого періоду лежить на таблиці СТАРОЇ версії.
+                    TemplateVersionId = document.TemplateId == null
+                        ? EcrDbContext.VersionOf(document.ProjectId, instance.PeriodKeyValue)
+                        : EcrDbContext.TemplateVersionOf(document.ProjectId, document.TemplateId.Value, instance.PeriodKeyValue),
                     TableDefId = instance.TableDefId,
                     PeriodKeyValue = instance.PeriodKeyValue,
                 };
@@ -199,7 +259,7 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
             foreach (var row in rows.Where(r => RoutesVersion(r.TemplateVersionId)))
             {
                 var document = new MonthRoutingDocument(row.DocumentId, row.ProjectId, row.TemplateVersionId);
-                _documents.TryAdd(row.DocumentId, document);
+                _periodDocuments.TryAdd((row.DocumentId, row.PeriodKeyValue), document);
                 _instances[row.Id] = new MonthRoutingInstance(row.Id, document, row.TableDefId, new PeriodKey(row.PeriodKeyValue));
             }
         }
