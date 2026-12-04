@@ -110,6 +110,21 @@ public sealed class CalculationFreshnessTableFilterTests(SqlServerFixture sql)
         // Порожній перелік — жодна зміна не рахується.
         var none = await store.GetCalculationFreshnessAsync(document.DocumentId, periodKey, [], CancellationToken.None);
         Assert.False(none.IsStale);
+
+        // ✎ P-1204-ISSUES-ONE-SOURCE: пакетне читання набору місяців — той самий вердикт, що поштучне; місяць без прогону — NoRun.
+        // Мутація (локально): у GetCalculationFreshnessManyAsync прибрати умову `c.ChangedAt > r.StartedAt` — червоний onlyA.
+        const int noRunMonth = 209912;
+        foreach (var tables in new IReadOnlyCollection<int>?[] { null, [tableA], [tableB], [] })
+        {
+            var many = await store.GetCalculationFreshnessManyAsync(
+                document.DocumentId, [periodKey, noRunMonth], tables, CancellationToken.None);
+            var one = await store.GetCalculationFreshnessAsync(document.DocumentId, periodKey, tables, CancellationToken.None);
+            Assert.Equal(one.IsStale, many[periodKey].IsStale);
+            Assert.Equal(one.CalculatedAt, many[periodKey].CalculatedAt);
+            Assert.Equal(one.InputsChangedAt, many[periodKey].InputsChangedAt);
+            Assert.Null(many[noRunMonth].CalculatedAt);
+            Assert.False(many[noRunMonth].IsStale);
+        }
     }
 
     private static LocalizedText Name(string value)

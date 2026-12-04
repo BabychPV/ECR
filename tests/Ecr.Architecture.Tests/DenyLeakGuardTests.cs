@@ -59,6 +59,8 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Validation/ValidationMessage.cs"] = "визначення запису",
         ["src/Ecr.Application/Validation/ValidationEngine.cs"] = "виробник: правила таблиці",
         ["src/Ecr.Application/Validation/TableValidation.cs"] = "виробник: структура й обов'язковість",
+        ["src/Ecr.Application/Documents/Issues/SheetMonthState.cs"] =
+            "виробник і кеш (P-1204-ISSUES-ONE-SOURCE): «застаріло» аркуша (FromSheetRefusal) і «перевірка застаріла»; назовні — через ForViewer у ValidateDocumentHandler/GetValidationResultHandler",
         ["src/Ecr.Application/Documents/RequiredInputs/MethodologyRequiredInputs.cs"] =
             "виробник: обов'язкові входи методологій (D-577, винесено з PatchCellsHandler); назовні — через PATCH (фільтр там), перелік/подання/«Перевірити» нижче",
         ["src/Ecr.Application/Documents/RequiredInputs/RequiredInputsScanner.cs"] =

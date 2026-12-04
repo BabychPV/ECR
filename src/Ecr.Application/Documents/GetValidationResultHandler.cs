@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Configuration;

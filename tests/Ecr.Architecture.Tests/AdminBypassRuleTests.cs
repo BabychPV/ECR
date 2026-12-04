@@ -39,6 +39,7 @@ public sealed class AdminBypassRuleTests
         ["Ecr.Application.Documents.EditAssignments.EditAssignmentAccess::HasReadInAnyProject"] = "Склад набору (право).",
         ["Ecr.Application.Documents.EditAssignments.EditAssignmentAccess::CanIssue"] = "Видача передач (AC-44).",
         ["Ecr.Application.Documents.EditAssignments.ListMyEditAssignmentsHandler::HandleAsync"] = "Показ: «Мої задачі» адміністратора містять усі проєкти режиму власника (слід — дія).",
+        ["Ecr.Application.Documents.CalcStatus.GetDocumentCalcStatusHandler::HandleAsync"] = "Показ: закритий місяць адміністратор перераховує — «перерахується» в чипі (P-1204-ISSUES-ONE-SOURCE), слід — дія.",
         ["Ecr.Application.Documents.GetDocumentHandler::HandleAsync"] = "Показ: ознака адміністратора на картці документа (AC-38), слід — дія.",
         ["Ecr.Application.Workflow.MonthDecisionRights::ApplyAsync"] = "Показ: чи можна повернути закритий місяць (слід — дія).",
         ["Ecr.Application.Workflow.GetSubmissionTargetHandler::HandleAsync"] = "Показ: закриті періоди в переліку подання (слід — дія).",

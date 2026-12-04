@@ -2448,6 +2448,19 @@ public interface ICalculationTrigger
 }
 ```
 
+✎ P-1204-ISSUES-ONE-SOURCE (AC-3): `RequestAfterEditInPeriodAsync(documentId, periodKey, editedSheetDefIds, approverSheetDefIds, ct)` — автоперерахунок після правки в період, у який людина ЗАПИСАЛА: правку дозволено ⇒ перерахунок аркушів правки дозволено (`RecalculationWritePolicy.PermitsAfterEdit`). Відкритий період — звичайна ціль `doc{id}-p{period}-auto`; закритий — по задачі на аркуш правки (`doc{id}-p{period}-auto-s{sheet}`, payload `SheetDefId` + `AdminClosedPeriods`); інші закриті місяці не ставляться.
+
+#### `IRecalculationRevalidation`
+
+✎ P-1204-ISSUES-ONE-SOURCE (C2): після УСПІШНОГО `IRecalculationJob` документа — тиха повторна перевірка перерахованих місяців, що вже мають збережену перевірку (`wf.ValidationResult`), під системним актором; даних не змінює.
+
+```csharp
+public interface IRecalculationRevalidation
+{
+    public Task<int> RevalidateAsync(IReadOnlyDictionary<long, int[]> periodsByDocument, CancellationToken ct);
+}
+```
+
 #### `ICellPatcher`
 
 Запис комірок від імені інтеграції (D-118).
