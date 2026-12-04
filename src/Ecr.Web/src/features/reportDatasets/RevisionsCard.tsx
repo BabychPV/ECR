@@ -17,7 +17,7 @@ function statusLabel(status: ReportDatasetRevision['status']): string | null {
   }
 }
 
-function statusColor(status: ReportDatasetRevision['status']): string {
+function statusColor(status: ReportDatasetRevision['status']): string | null {
   return status === 'Published' ? 'statusSuccess' : status === 'Draft' ? 'statusWarning' : null;
 }
 
