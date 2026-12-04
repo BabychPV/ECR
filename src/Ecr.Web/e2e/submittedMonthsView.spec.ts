@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext } from '@playwright/test';
-import { submitAndConfirm } from './submitPeriod';
+import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
 
 /**
  * ✎ submitted-months AC-2/AC-3 (card `integ-submitted-months-view`) на РЕАЛЬНОМУ стенді (`tools/e2e-stand.ps1 -Grep
@@ -155,8 +155,9 @@ test.describe('submittedMonthsView: місяці за станами й пода
       await expect(line, 'рядок місяців за станами').toHaveText(/Submitted: January.{1,3}March · Draft: April.{1,3}December/, { timeout: 90_000 });
 
       // AC-3: поки вікно B показує «квітень — чернетка», вікно А подає квітень.
-      const submit = page.getByTestId('document-submit');
-      await expect(submit).toHaveAttribute('data-period-key', String(Math.trunc(arranged.anchor / 100) * 100 + 4), { timeout: 60_000 });
+      // ✎ P-1204-ACTION-BAR-A: дії — лише над ВИБРАНИМ місяцем (за замовчуванням — найстаріший, що чекає: квітень уже
+      // найранішій чернетка, але вибір робимо явно через меню місяців, як оператор).
+      const submit = await chooseSubmitPeriod(page, Math.trunc(arranged.anchor / 100) * 100 + 4);
       await submitMonth(4);
 
       await submitAndConfirm(page, submit);
