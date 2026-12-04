@@ -75,6 +75,8 @@ function countText(item: IssueItem): string {
   const params = count === undefined ? undefined : { count };
   switch (item.unit) {
     case 'rows':
+      // ✎ validation-after-recalc AC-3: один рядок у кількох місяцях рахується по місяцях — це «рядко-місяці», не «N рядків».
+      if (item.kind === 'calc' && item.calcMonths.length > 1) return formatCount(item.count, 'inspector.issues.rowMonths', params);
       return formatCount(item.count, 'inspector.issues.rows', params);
     case 'cells':
       return formatCount(item.count, 'inspector.issues.cells', params);

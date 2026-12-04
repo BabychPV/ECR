@@ -378,7 +378,8 @@ public sealed class ValidateDocumentHandler(
                 tableIds, bound, documentId, periodKey.Value, ct).ConfigureAwait(false);
             if (stale is not null)
             {
-                messages.Add(HiddenValidationIssues.FromSubmitRefusal(stale, tableIds[0]));
+                // ✎ integ-issues-stale-consistency AC-3: знахідка рівня аркуша — читач, що бачить БУДЬ-ЯКУ таблицю аркуша, її бачить.
+                messages.Add(HiddenValidationIssues.FromSheetRefusal(stale, tableIds));
             }
         }
     }

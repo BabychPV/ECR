@@ -50,8 +50,68 @@ public sealed class GetValidationResultHandler(
     Common.ICurrentUser currentUser,
     ITemplateVersionStore templateVersions,
     IUiStringCatalog uiStrings,
-    IMonthColumnRouter? monthRouter = null)
+    IMonthColumnRouter? monthRouter = null,
+
+    // ✎ validation-after-recalc: збережене «результати застаріли» знімається, коли ТА САМА перевірка свіжості, що й у поданні
+    // (`SubmitBlockChecks.FindStaleMethodologyResultsAsync`), каже «свіжо». `null` (тестові фабрики) — зауваження лишається як є.
+    IMethodologyStore? methodologies = null,
+    IScriptRuntimeStore? scriptRuntime = null,
+    IRowStore? rowStore = null)
 {
+    /// <summary>
+    /// ✎ validation-after-recalc: збережений результат «Перевірити» писався ДО перерахунку й після нього не переписується, тож
+    /// зауваження «результати методологій застаріли» (<c>ECR-SUB-4221</c>) жило, поки людина не натисне «Перевірити» знову.
+    /// Тут воно знімається, коли свіжість — за тією ж функцією, що й у поданні, — «свіжо»; справжня застарілість лишається.
+    /// </summary>
+    private async Task DropResolvedStaleAsync(
+        List<ValidationMessage> stored, Security.AccessProfile profile, long documentId, PeriodKey periodKey, CancellationToken ct)
+    {
+        if (methodologies is null || rowStore is null
+            || !stored.Exists(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey))
+        {
+            return;
+        }
+
+        var instances = (await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
+            .Where(i => i.SheetCopyId is null)
+            .ToList();
+        if (instances.Count == 0)
+        {
+            return;
+        }
+
+        var versionId = instances[0].TemplateVersionId;
+        var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+        var present = instances.Select(i => i.TableDefId).ToHashSet();
+        var stillStale = new HashSet<int>();
+        foreach (var sheet in snapshot.Sheets)
+        {
+            var tableIds = sheet.Tables.Where(t => !t.IsDeleted && present.Contains(t.Id)).Select(t => t.Id).ToList();
+            if (tableIds.Count == 0 || !stored.Exists(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey
+                                                          && m.TableDefId == tableIds[0]))
+            {
+                continue;
+            }
+
+            var bound = await methodologies.GetMethodologyIdsBoundToTablesAsync(tableIds, ct).ConfigureAwait(false) ?? [];
+            var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
+                methodologies, templateVersions, scriptRuntime, access, profile, snapshot, versionId,
+                tableIds, bound, documentId, periodKey.Value, ct).ConfigureAwait(false);
+            if (stale is not null)
+            {
+                stillStale.Add(tableIds[0]);
+            }
+        }
+
+        // Повідомлення з таблицею, якої вже немає в аркушах знімка, лишається (невідомо — не ховаємо).
+        var checkedTables = snapshot.Sheets
+            .Select(s => s.Tables.Where(t => !t.IsDeleted && present.Contains(t.Id)).Select(t => t.Id).FirstOrDefault())
+            .Where(id => id != 0)
+            .ToHashSet();
+        stored.RemoveAll(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey
+                              && checkedTables.Contains(m.TableDefId) && !stillStale.Contains(m.TableDefId));
+    }
+
     private static bool IsLegacyCheck(ValidationMessage m)
         => m.SourceTableDefId is null && m.RuleCode.StartsWith("REL-", StringComparison.Ordinal);
 
@@ -158,6 +218,7 @@ public sealed class GetValidationResultHandler(
         // напис «зауважень немає» під документом, який ніхто не перевіряв, —
         // це та сама неправда, що й порожній дашборд замість збою (`A7-04`).
         var stored = JsonSerializer.Deserialize<List<ValidationMessage>>(summary.MessagesJson) ?? [];
+        await DropResolvedStaleAsync(stored, profile, documentId, periodKey, ct).ConfigureAwait(false);
 
         // ⛔ S6 (ФВ-6.6): підсумок збережено цілком (його читає подання), а
         // читачеві віддаються лише повідомлення про таблиці й колонки, які він
