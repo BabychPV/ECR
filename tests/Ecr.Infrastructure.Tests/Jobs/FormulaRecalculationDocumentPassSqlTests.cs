@@ -561,7 +561,8 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
             world,
             new FormulaRecalculationRequest(
                 world.Instance(4).InstanceId, Period(4),
-                [Seed(world, 4), approverSeed, new DirtyCell(0, 0, PeriodKey: Period(6), AdminClosed: true)], world.Doc.DocumentId),
+                [Seed(world, 4), approverSeed, new DirtyCell(0, 0, PeriodKey: Period(5), HumanEdit: true),
+                 new DirtyCell(0, 0, PeriodKey: Period(6), AdminClosed: true)], world.Doc.DocumentId),
             new RecordingAuditWriter(),
             hook,
             db => new EditAutoRecalculation(db, trigger));
@@ -569,14 +570,59 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         await trigger.DidNotReceive().RequestAfterEditAsync(world.Doc.DocumentId, new PeriodKey(Period(4)), Arg.Any<CancellationToken>());
         await trigger.DidNotReceive().RequestAfterEditAsync(
             world.Doc.DocumentId, new PeriodKey(Period(4)), Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>());
-        await trigger.Received(1).RequestAfterEditAsync(
-            world.Doc.DocumentId, new PeriodKey(Period(5)),
+        // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3): періоди НАСІННЯ (5 — правка погоджувача, 6 — закритий, правка адміністратора) —
+        // постановка «після правки в цей період»: тригер сам вирішує за станом (закритий — лише аркуші правки).
+        await trigger.Received(1).RequestAfterEditInPeriodAsync(
+            world.Doc.DocumentId, new PeriodKey(Period(5)), Arg.Any<IReadOnlyCollection<int>?>(),
             Arg.Is<IReadOnlyCollection<int>?>(s => s != null && s.Single() == world.Doc.SheetDefId), Arg.Any<CancellationToken>());
         await trigger.DidNotReceive().RequestAfterEditAsync(world.Doc.DocumentId, new PeriodKey(Period(6)), Arg.Any<CancellationToken>());
-        await trigger.ReceivedWithAnyArgs(1).RequestAfterClosedEditAsync(default, default, default, default);
-        await trigger.Received(1).RequestAfterClosedEditAsync(
-            world.Doc.DocumentId, new PeriodKey(Period(6)), null, Arg.Any<CancellationToken>());
+        await trigger.DidNotReceiveWithAnyArgs().RequestAfterClosedEditAsync(default, default, default, default);
+        await trigger.Received(1).RequestAfterEditInPeriodAsync(
+            world.Doc.DocumentId, new PeriodKey(Period(6)), Arg.Any<IReadOnlyCollection<int>?>(),
+            Arg.Is<IReadOnlyCollection<int>?>(s => s == null), Arg.Any<CancellationToken>());
         await trigger.Received(1).RequestAfterEditAsync(world.Doc.DocumentId, new PeriodKey(Period(7)), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (огляд HIGH-1): насіння БЕЗ позначки правки людини (системний запис при читанні — матеріалізація
+    /// рядків дозволів, SHEETNAME нового рядка при відкритті/експорті закритого місяця) не дає постановки «правку закомічено» — лише
+    /// звичайну, яку тригер для закритого місяця відкидає. З позначкою — «після правки в період».
+    /// </summary>
+    /// <remarks>Мутація (локально): у <c>FormulaRecalculationJob</c> рахувати насіннєвими всі періоди (без <c>humanEditPeriods</c>) — червоний рядок false.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
+    public async Task HIGH1_системне_насіння_без_позначки_людини_не_ставить_перерахунок_правки(bool humanEdit)
+    {
+        var world = await ArrangeAsync(Chain);
+        await SetInputAsync(world, 5, 57m);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var methodology = new Ecr.Domain.Entities.Calculations.Methodology(
+                EcrCode.Create($"FH_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync();
+            db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(
+                world.Doc.TableDefId, world.Doc.ColumnDefIds[^1], methodology.Id, "E_CO2", "{}"));
+            await db.SaveChangesAsync();
+        }
+
+        var trigger = Substitute.For<ICalculationTrigger>();
+        DirtyCell[] cells = humanEdit
+            ? [Seed(world, 5), new DirtyCell(0, 0, PeriodKey: Period(5), HumanEdit: true)]
+            : [Seed(world, 5)];
+        await RunJobAsync(
+            world,
+            new FormulaRecalculationRequest(world.Instance(5).InstanceId, Period(5), cells, world.Doc.DocumentId),
+            new RecordingAuditWriter(),
+            Substitute.For<IRecalculationCompletionHook>(),
+            db => new EditAutoRecalculation(db, trigger));
+
+        await trigger.Received(humanEdit ? 1 : 0).RequestAfterEditInPeriodAsync(
+            world.Doc.DocumentId, new PeriodKey(Period(5)), Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<IReadOnlyCollection<int>?>(),
+            Arg.Any<CancellationToken>());
+        await trigger.Received(humanEdit ? 0 : 1).RequestAfterEditAsync(world.Doc.DocumentId, new PeriodKey(Period(5)), Arg.Any<CancellationToken>());
     }
 
     private async Task<CapturingJobProgress> RunJobAsync(

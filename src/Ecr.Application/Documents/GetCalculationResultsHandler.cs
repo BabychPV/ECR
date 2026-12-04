@@ -128,8 +128,8 @@ public sealed class GetCalculationResultsHandler(
         // схована колонка у видимій таблиці лишила б той самий витік. Обмеження: вузький читач не бачить застарілості.
         var freshness = narrowed
             ? new CalculationFreshness(null, null)
-            : await methodologies
-                .GetCalculationFreshnessAsync(documentId, periodKey, tableDefIds: null, ct)
+            : await Issues.SheetMonthState
+                .FreshnessAsync(methodologies, documentId, periodKey, tableDefIds: null, ct)
                 .ConfigureAwait(false);
 
         // ⚠ F-21: номер версії й код методології замість голого ідентифікатора.

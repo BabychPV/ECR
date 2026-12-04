@@ -77,6 +77,66 @@ public sealed class ValidateDocumentHandler(
         // ФВ-6.14: і право — у проєкті документа.
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, "Document.View", ct).ConfigureAwait(false);
 
+        var (messages, instances) = await ComputeAndSaveAsync(documentId, periodKey, profile, ct).ConfigureAwait(false);
+
+        // ⛔ S6 (ФВ-6.6): ЗБЕРІГАЄТЬСЯ підсумок цілком — подання питає його про
+        // помилки на весь документ, а не на те, що бачить запускач. ВІДДАЮТЬСЯ ж
+        // лише повідомлення про таблиці й колонки, які запускач бачить: адреса
+        // (`RowKey`, `ColumnCode`) і текст правила — теж зміст прихованого.
+        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        Security.DocumentReadScope? readable = null;
+
+        // ⛔ Приховані помилки не зникають мовчки (`HiddenValidationIssues`):
+        // інакше запускач, чиї зауваження всі під забороною, бачить «зауважень
+        // немає», а «Подати» відмовляє.
+        // ✎ integ-issues-stale-consistency AC-3: знахідка рівня аркуша (`sheetTableIds`) — на першу видиму таблицю аркуша.
+        var shown = HiddenValidationIssues.ForViewer(messages, m => HiddenValidationIssues.CanSee(readable ??= scope.InPeriod(periodKey), m));
+
+        // ✎ D-584: заголовок колонки мовою читача (лише у відповіді; збережений підсумок — без нього).
+        if (instances.Count == 0 || shown.Count == 0)
+        {
+            return shown;
+        }
+
+        var shownSnapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
+        return ValidationColumnHeaders.With(shown, shownSnapshot, currentUser.Language);
+    }
+
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (C2): тиха повторна перевірка місяця після перерахунку — під системним актором, без права
+    /// читача (задача, не запит людини), лише ЗБЕРІГАЄ новий підсумок (<c>wf.ValidationResult</c>); даних не змінює.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Видимість — адміністратора всього: збережений підсумок і так цілий (його читає подання), а читачеві його фільтрує
+    /// читання. Право й видимість тут не перевіряються свідомо: викликає лише <c>RecalculationRevalidation</c> після успішного
+    /// прогону, і лише для місяця, що ВЖЕ має збережену перевірку (кеш, нічого не вигадується).
+    /// </remarks>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Місяць.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task RevalidateAsSystemAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var system = new Security.AccessProfile
+        {
+            CacheKey = "system:revalidation",
+            UserId = 0,
+            SecurityStamp = string.Empty,
+            Permissions = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "Document.View", Security.AccessProfile.AdministerAllPermission,
+            },
+            Grants = new Dictionary<string, GrantLevel>(),
+            Denies = new HashSet<string>(StringComparer.Ordinal),
+            RoleIds = new HashSet<int>(),
+            OwnerScopedProjectIds = new HashSet<int>(),
+        };
+        _ = await ComputeAndSaveAsync(documentId, periodKey, system, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Повна перевірка документа за місяць і збереження підсумку; без фільтра читача.</summary>
+    private async Task<(List<ValidationMessage> Messages, List<TableInstanceRef> Instances)> ComputeAndSaveAsync(
+        long documentId, PeriodKey periodKey, Security.AccessProfile profile, CancellationToken ct)
+    {
         // ⚠ Екземпляри таблиць беруться ОДНИМ запитом, а не по аркушах:
         // бюджет — 3 с p95 на весь документ, і похід у базу на кожну з
         // сотні таблиць у нього не вкладається.
@@ -298,27 +358,7 @@ public sealed class ValidateDocumentHandler(
         // документі це були б ті самі три секунди в найгірший момент.
         await results.SaveAsync(summary, ct).ConfigureAwait(false);
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-
-        // ⛔ S6 (ФВ-6.6): ЗБЕРІГАЄТЬСЯ підсумок цілком — подання питає його про
-        // помилки на весь документ, а не на те, що бачить запускач. ВІДДАЮТЬСЯ ж
-        // лише повідомлення про таблиці й колонки, які запускач бачить: адреса
-        // (`RowKey`, `ColumnCode`) і текст правила — теж зміст прихованого.
-        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        Security.DocumentReadScope? readable = null;
-
-        // ⛔ Приховані помилки не зникають мовчки (`HiddenValidationIssues`):
-        // інакше запускач, чиї зауваження всі під забороною, бачить «зауважень
-        // немає», а «Подати» відмовляє.
-        var shown = HiddenValidationIssues.ForViewer(messages, m => HiddenValidationIssues.CanSee(readable ??= scope.InPeriod(periodKey), m));
-
-        // ✎ D-584: заголовок колонки мовою читача (лише у відповіді; збережений підсумок — без нього).
-        if (instances.Count == 0 || shown.Count == 0)
-        {
-            return shown;
-        }
-
-        var shownSnapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
-        return ValidationColumnHeaders.With(shown, shownSnapshot, currentUser.Language);
+        return (messages, instances);
     }
 
     /// <summary>
@@ -333,19 +373,9 @@ public sealed class ValidateDocumentHandler(
         List<TableInstanceRef> instances,
         CancellationToken ct)
     {
-        var sourceMonth = await Workflow.SourceMonthApprovalCheck
-            .FindAsync(sourceMonthGate, documentId, periodKey.Value, "Подання", ct).ConfigureAwait(false);
-        if (sourceMonth is not null)
-        {
-            messages.Add(HiddenValidationIssues.FromSubmitRefusal(sourceMonth));
-        }
-
-        var cascade = await Workflow.SourceCascadePendingCheck
-            .FindAsync(cascadeGate, documentId, periodKey.Value, "Подання", ct).ConfigureAwait(false);
-        if (cascade is not null)
-        {
-            messages.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));
-        }
+        // ✎ P-1204-ISSUES-ONE-SOURCE (live b39 A): тимчасові ворота — та сама функція, що перераховує їх при читанні Issues.
+        messages.AddRange(await Issues.SheetMonthState
+            .LiveGatesAsync(sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct).ConfigureAwait(false) ?? []);
 
         var orphans = await Workflow.SubmitBlockChecks
             .FindOrphanedRowsAsync(rowStore, access, profile, documentId, periodKey, ct).ConfigureAwait(false);
@@ -362,25 +392,13 @@ public sealed class ValidateDocumentHandler(
             return;
         }
 
+        // ✎ P-1204-ISSUES-ONE-SOURCE: «застаріло» по аркушах — та сама функція, що читає збережену перевірку (SheetMonthState).
+        // Збережений підсумок — не для читача: зауваження на першій таблиці аркуша; читачеві його перекріплює читання.
         var snapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
-        var present = instances.Select(i => i.TableDefId).ToHashSet();
-        foreach (var sheet in snapshot.Sheets)
-        {
-            var tableIds = sheet.Tables.Where(t => !t.IsDeleted && present.Contains(t.Id)).Select(t => t.Id).ToList();
-            if (tableIds.Count == 0)
-            {
-                continue;
-            }
-
-            var bound = await methodologies.GetMethodologyIdsBoundToTablesAsync(tableIds, ct).ConfigureAwait(false) ?? [];
-            var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
-                methodologies, templateVersions, scriptRuntime, access, profile, snapshot, instances[0].TemplateVersionId,
-                tableIds, bound, documentId, periodKey.Value, ct).ConfigureAwait(false);
-            if (stale is not null)
-            {
-                // ✎ integ-issues-stale-consistency AC-3: знахідка рівня аркуша — читач, що бачить БУДЬ-ЯКУ таблицю аркуша, її бачить.
-                messages.Add(HiddenValidationIssues.FromSheetRefusal(stale, tableIds));
-            }
-        }
+        messages.AddRange(await Issues.SheetMonthState.LiveStaleMessagesAsync(
+                new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile),
+                snapshot, instances[0].TemplateVersionId, instances.Select(i => i.TableDefId).ToHashSet(),
+                documentId, periodKey.Value, ct)
+            .ConfigureAwait(false));
     }
 }

@@ -247,8 +247,8 @@ public sealed class CalculationYearViewBuilder(
                 // (як у панелі одного місяця: CalculatedAt = null).
                 var narrowed = visibleRunMonths is not null;
                 calculatedAt = narrowed ? null : run.FinishedAt;
-                var stale = !narrowed && (await methodologies
-                    .GetCalculationFreshnessAsync(documentId, key, tableDefIds: null, ct)
+                var stale = !narrowed && (await Issues.SheetMonthState
+                    .FreshnessAsync(methodologies, documentId, key, tableDefIds: null, ct)
                     .ConfigureAwait(false)).IsStale;
                 runState = stale ? "outOfDate" : "current";
             }

@@ -94,6 +94,24 @@ public interface ICalculationTrigger
         => Task.FromResult<string?>(null);
 
     /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, інваріант): автоперерахунок після правки в період, у який людина справді ЗАПИСАЛА.
+    /// Правка закомічена ⇒ її дозволено ⇒ перерахунок аркушів правки за цей період дозволено
+    /// (<c>RecalculationWritePolicy.PermitsAfterEdit</c>): відкритий — як <see cref="RequestAfterEditAsync(long, PeriodKey, IReadOnlyCollection{int}?, CancellationToken)"/>;
+    /// закритий — лише аркуші <paramref name="editedSheetDefIds"/> (по задачі на аркуш), інші закриті місяці не чіпаються.
+    /// </summary>
+    /// <param name="documentId">Документ правки.</param>
+    /// <param name="periodKey">Період правки (насіння).</param>
+    /// <param name="editedSheetDefIds">Аркуші правки; <c>null</c> — невідомо (закритий — увесь документ за період).</param>
+    /// <param name="approverSheetDefIds">Аркуші правки погоджувача; <c>null</c> — звичайна правка.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Ідентифікатор (останньої) задачі; <c>null</c> — не поставлено.</returns>
+    /// <remarks>Типова реалізація (тестові заглушки) — як звичайна правка.</remarks>
+    public Task<string?> RequestAfterEditInPeriodAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? editedSheetDefIds,
+        IReadOnlyCollection<int>? approverSheetDefIds, CancellationToken ct)
+        => RequestAfterEditAsync(documentId, periodKey, approverSheetDefIds, ct);
+
+    /// <summary>
     /// ✎ PERF-06b (<c>D-572</c>): те саме, що <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/>, для власного
     /// перерахунку РІЧНОГО/КВАРТАЛЬНОГО документа-джерела після правки — з місяцями правки, які прогін донесе до каскаду
     /// споживачів (злиття постановок — об'єднанням; постановка без місяців — увесь рік).

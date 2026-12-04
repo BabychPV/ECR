@@ -14,34 +14,36 @@ namespace Ecr.Application.Documents.CalcStatus;
 /// Після успішного «Перерахувати» банер лишався назавжди. Тепер «застаріло» — лише місяці, які перерахунок перерахує;
 /// решта — довідка з причиною.
 /// <para>
+/// ✎ P-1204-ISSUES-ONE-SOURCE: ЩО застаріло, вирішує не цей клас, а <see cref="Issues.SheetMonthState"/> (одна функція свіжості
+/// для подання, «Перевірити», Issues і чипа); тут — лише «перерахується чи ні» і причина. Викликає його лише
+/// <see cref="Issues.SheetMonthState"/> (сторож <c>SheetMonthStateSingleSourceTests</c>).
+/// </para>
+/// <para>
 /// Правило — те саме, що в автоперерахунку (<c>CalculationTrigger.WritableAsync</c>) і в задачі: ефективний стан періоду з
 /// винятком «місяць відкрито для документа» (<see cref="IPeriodStore.FindPeriodStatesAsync"/>), <c>Scheduled</c> (D-575),
 /// архів (B69), затверджено КОЖЕН аркуш складу — оригінал і кожна копія (F13 p218). Поданий аркуш перераховується
-/// (рішення 07.11), тож «подано» причиною не є.
-/// </para>
-/// <para>
-/// ⚠ Межа: закритий ЯКІР річної розкладки у відкритому році задача рахує лише не-місячними цілями (B24) — тут він «закритий»
-/// (місячних чисел якоря перерахунок не оновить).
+/// (рішення 07.11), тож «подано» причиною не є. Закритий місяць перераховує адміністратор усього (AC-45, обхід закриття).
 /// </para>
 /// </remarks>
 public sealed class DocumentStaleMonths(
-    IDocumentCalcStatusStore store,
     IPeriodStore periods,
     IWorkflowStore workflow,
     IDocumentStore documents,
-    IDocumentSheetCopyStore sheetCopies)
+    IDocumentSheetCopyStore sheetCopies,
+    // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, live b39 B): закритий якір відкритого року річної розкладки — правку дозволено (B24), тож і
+    // перерахунок (кнопка ставить його цілим, RecalculateDocumentHandler). Без правила (тести) — закритий не перераховується, як доти.
+    ClosedYearAnchorRule? anchors = null)
 {
     /// <summary>Застарілі місяці документа з ознакою «перерахується».</summary>
     /// <param name="documentId">Документ.</param>
-    /// <param name="projectId">Проєкт документа.</param>
-    /// <param name="periodKey">Період запиту.</param>
-    /// <param name="year">Рік річної розкладки; <c>null</c> — лише <paramref name="periodKey"/>.</param>
+    /// <param name="stale">Застарілі місяці (вирішує <see cref="Issues.SheetMonthState"/>).</param>
+    /// <param name="bypassClosed">Читач обходить закритий період (адміністратор усього, AC-45): закритий — перерахується.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Місяці за зростанням; порожньо — застарілих немає (жодного звернення понад запит застарілості).</returns>
+    /// <returns>Місяці за зростанням; порожньо — застарілих немає (жодного звернення до бази).</returns>
     public async Task<IReadOnlyList<CalcStaleMonthDto>> ClassifyAsync(
-        long documentId, int projectId, int periodKey, int? year, CancellationToken ct)
+        long documentId, IReadOnlyList<StaleMonthFact> stale, bool bypassClosed, CancellationToken ct)
     {
-        var stale = await store.StaleMonthsAsync(documentId, projectId, periodKey, year, ct).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(stale);
         if (stale.Count == 0)
         {
             return [];
@@ -51,11 +53,21 @@ public sealed class DocumentStaleMonths(
         var states = await periods.FindPeriodStatesAsync(documentId, keys, ct).ConfigureAwait(false);
         var archived = await periods.IsDocumentProjectArchivedOrArchivingAsync(documentId, ct).ConfigureAwait(false);
 
+        // Закриті місяці, правку (а отже й перерахунок) яких дозволено: адміністратор усього (AC-45) або якір відкритого року (B24).
+        var permitted = new HashSet<int>();
+        foreach (var key in keys.Where(k => states.GetValueOrDefault(k) == PeriodState.Closed))
+        {
+            if (bypassClosed || (anchors is not null && await anchors.WritesAsync(documentId, new Domain.ValueObjects.PeriodKey(key), ct).ConfigureAwait(false)))
+            {
+                permitted.Add(key);
+            }
+        }
+
         // Склад і стани аркушів — лише коли є місяць, відкритий для запису (інакше причина вже відома).
         IReadOnlyDictionary<int, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>? sheets = null;
         IReadOnlyList<int> included = [];
         Dictionary<int, IReadOnlyList<SheetCopyOrdinal>> copies = [];
-        if (!archived && keys.Exists(k => Writable(states.GetValueOrDefault(k))))
+        if (!archived && keys.Exists(k => Writable(Effective(states.GetValueOrDefault(k), permitted.Contains(k)))))
         {
             sheets = await workflow.GetSheetsForPeriodsAsync(documentId, keys, ct).ConfigureAwait(false);
             included = await documents.GetIncludedSheetIdsAsync(documentId, ct).ConfigureAwait(false);
@@ -68,7 +80,7 @@ public sealed class DocumentStaleMonths(
             .. stale.OrderBy(m => m.PeriodKey).Select(m =>
             {
                 var reason = LockedReason(
-                    states.GetValueOrDefault(m.PeriodKey),
+                    Effective(states.GetValueOrDefault(m.PeriodKey), permitted.Contains(m.PeriodKey)),
                     archived,
                     sheets is not null && AllApproved(sheets.GetValueOrDefault(m.PeriodKey) ?? [], included, copies));
                 return new CalcStaleMonthDto(m.PeriodKey, m.Since, reason is null, reason);
@@ -99,6 +111,12 @@ public sealed class DocumentStaleMonths(
 
         return allApproved ? CalcLockedReasons.Approved : null;
     }
+
+    /// <summary>Закритий місяць для адміністратора всього — як відкритий для документа (AC-45, той самий виняток, що в задачі).</summary>
+    private static PeriodState? Effective(PeriodState? state, bool closedPermitted)
+        => state == PeriodState.Closed && closedPermitted
+            ? Domain.Services.DocumentPeriodReopenRule.Apply(PeriodState.Closed, documentReopened: true)
+            : state;
 
     private static bool Writable(PeriodState? state)
         => state is { } known && known != PeriodState.Scheduled

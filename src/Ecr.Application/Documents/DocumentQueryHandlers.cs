@@ -857,7 +857,8 @@ public sealed class GetDocumentHandler(
     StepApproversResolver? stepApprovers = null,
     RowLocks.RowLockCapability? rowLocks = null,
     // ✎ D-577 (Q3): без нього (тести, що збирають обробник вручну) — застарілість картки як доти (будь-який місяць).
-    CalcStatus.DocumentStaleMonths? staleMonths = null,
+    // ✎ P-1204-ISSUES-ONE-SOURCE: застарілі місяці — та сама функція, що в чипі й поданні (SheetMonthState).
+    Issues.SheetMonthState? staleMonths = null,
     // ✎ D-577 (огляд L3): розкладка — ВЕРСІЇ ПЕРІОДУ (шкала версій проєкту), а не чинної версії документа; без них — як доти.
     ITemplateLayoutRegistry? layouts = null,
     IProjectVersionTimeline? timeline = null)
@@ -1000,7 +1001,9 @@ public sealed class GetDocumentHandler(
                 ? stalePeriod / 100
                 : (int?)null;
             var recalculable = (await staleMonths
-                    .ClassifyAsync(document.Id, document.ProjectId, stalePeriod, year, ct)
+                    .CalcStaleMonthsAsync(
+                        document.Id, stalePeriod, year,
+                        profile.AdministersAll, ct)
                     .ConfigureAwait(false))
                 .Where(m => m.Recalculable)
                 .ToList();

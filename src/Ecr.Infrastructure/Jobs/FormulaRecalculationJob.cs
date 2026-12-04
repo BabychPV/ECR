@@ -61,12 +61,20 @@ public sealed partial class FormulaRecalculationJob(
 
         // ✎ P-1201-LIMITS: закриті періоди, які правив адміністратор (`ClosedPeriodEditSeeds`) — елемент без адреси комірки.
         var adminClosedPeriods = new HashSet<int>();
+        var humanEditPeriods = new HashSet<int>();
         foreach (var cell in request.Cells)
         {
             var cellPeriod = cell.PeriodKey ?? request.PeriodKey;
             if (cell.AdminClosed == true)
             {
                 adminClosedPeriods.Add(cellPeriod);
+                continue;
+            }
+
+            // ✎ P-1204-ISSUES-ONE-SOURCE (огляд HIGH-1): позначка правки людини — не комірка.
+            if (cell.HumanEdit == true)
+            {
+                humanEditPeriods.Add(cellPeriod);
                 continue;
             }
 
@@ -110,6 +118,11 @@ public sealed partial class FormulaRecalculationJob(
         // ✎ M5 (D-442): аркуші правки погоджувача за періодом — знімок до проходу (цикл проходу вибирає `work`).
         var approverSheetsByPeriod = work.Where(p => p.Value.ApproverSheets.Count > 0)
             .ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value.ApproverSheets.ToHashSet());
+
+        // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3): колонки НАСІННЯ (те, що людина справді записала) за періодом — з них автоперерахунок
+        // виводить аркуші правки; правка закомічена ⇒ її дозволено ⇒ перерахунок цих аркушів за цей період теж (і в закритому).
+        var seedColumnsByPeriod = work.Where(p => !p.Value.Dirty.IsEmpty && humanEditPeriods.Contains(p.Key))
+            .ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value.Dirty.Seeds.Select(s => s.ColumnDefId).ToHashSet());
         if (work.Count == 0)
         {
             await progress.ReportKeyAsync(100, FormulaRecalcOutcome.NoneKey, ct).ConfigureAwait(false);
@@ -413,6 +426,7 @@ public sealed partial class FormulaRecalculationJob(
                         ChangedColumns = changedColumnsByPeriod.ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value),
                         ApproverSheets = approverSheetsByPeriod,
                         AdminClosedPeriods = adminClosedPeriods,
+                        SeedColumns = seedColumnsByPeriod,
                         Claimed = (completionHook as IOwnRecalculationClaims)?.OwnRecalculationQueued(documentId),
                     },
                     ct)
@@ -612,7 +626,13 @@ public sealed record FormulaRecalculationRequest(
 /// <param name="AdminClosed">
 /// ✎ P-1201-LIMITS: елемент — не комірка, а позначка «цей закритий період правив адміністратор» (<c>ClosedPeriodEditSeeds</c>).
 /// </param>
+/// <param name="HumanEdit">
+/// ✎ P-1204-ISSUES-ONE-SOURCE (огляд HIGH-1): елемент — позначка «у цей період закомітила правку ЛЮДИНА» (PATCH, імпорт,
+/// видалення рядка — <c>ClosedPeriodEditSeeds</c>). Системний запис при ЧИТАННІ (матеріалізація рядків дозволів, SHEETNAME нового
+/// рядка) насіння дає, а цієї позначки — ні: закритий місяць, який лише відкрили, автоперерахунку не отримує.
+/// </param>
 public sealed record DirtyCell(
     long RowId, int ColumnDefId, int? TableDefId = null, int? SourcePeriod = null, int? Hops = null,
     int? ApproverSheetDefId = null, bool? OwnerInput = null, int? PeriodKey = null, long? TableInstanceId = null,
-    bool? AdminClosed = null);
+    bool? AdminClosed = null,
+    bool? HumanEdit = null);

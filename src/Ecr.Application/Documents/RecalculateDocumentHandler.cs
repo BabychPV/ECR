@@ -313,9 +313,14 @@ public sealed class RecalculateDocumentHandler(
             {
                 adminClosed = [periodKey.Value];
             }
-            else if (denial != Calculations.RecalculationWriteDenial.None
-                && !(denial == Calculations.RecalculationWriteDenial.PeriodClosed
-                     && await ClosedYearAnchorWritesAsync(documentId, periodKey, ct).ConfigureAwait(false)))
+            else if (denial == Calculations.RecalculationWriteDenial.PeriodClosed
+                     && await ClosedYearAnchorWritesAsync(documentId, periodKey, ct).ConfigureAwait(false))
+            {
+                // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, live b39 B): правку якоря відкритого року дозволено ⇒ перерахунок цього місяця
+                // дозволено цілком (методології теж) — інакше чип показував би «перерахується», а прогін лишав методології старими.
+                adminClosed = [periodKey.Value];
+            }
+            else if (denial != Calculations.RecalculationWriteDenial.None)
             {
                 throw Calculations.RecalculationWritePolicy.Reject(denial, periodKey.Value, documentId);
             }
@@ -466,37 +471,8 @@ public sealed class RecalculateDocumentHandler(
     /// (<see cref="IProjectVersionTimeline"/>), не «чинна» проєкту. Запити — лише на шляху відмови закритим періодом:
     /// проєкт документа (кеш доступу), версія періоду (кеш шкали), стани періодів проєкту.
     /// </remarks>
-    private async Task<bool> ClosedYearAnchorWritesAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
-    {
-        if (layouts is not { HasAny: true }
-            || timeline is null
-            || await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false) is not { } projectId
-            || !layouts.IsYearVersion(await timeline.VersionOfAsync(
-                projectId, await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false), periodKey.Value, ct)
-                .ConfigureAwait(false)))
-        {
-            return false;
-        }
-
-        var year = (await periods.GetPeriodStatesAsync(projectId, periodKey: null, ct).ConfigureAwait(false))
-            .Where(p => p.PeriodKey / 100 == periodKey.Year)
-            .ToList();
-
-        if (year.Count == 0 || year.Min(p => p.PeriodKey) != periodKey.Value)
-        {
-            return false;
-        }
-
-        if (yearWindow is not null
-            && await yearWindow.StateAsync(documentId, periodKey.Year, ct).ConfigureAwait(false) is { } windowState)
-        {
-            // ✎ b14 (огляд H-2): шаблон із вікном року — якір пишеться, доки вікно Open/Grace, як і правка.
-            return windowState is Domain.Enums.PeriodState.Open or Domain.Enums.PeriodState.Grace;
-        }
-
-        return Security.AnnualPeriodRule.AnchorWritesAnnualTargets(
-                   Domain.Enums.PeriodState.Closed, year.Select(p => p.State));
-    }
+    private Task<bool> ClosedYearAnchorWritesAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
+        => new ClosedYearAnchorRule(documents, periods, access, layouts, timeline, yearWindow).WritesAsync(documentId, periodKey, ct);
 
     /// <summary>
     /// ✎ LAND-YEAR B59: рік <paramref name="periodKey"/>, якщо версія ПЕРІОДУ (<see cref="IProjectVersionTimeline"/>) має

@@ -93,6 +93,16 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         var admin = await SignInAsync(app, ["Document.View", "Calculation.View", AccessProfile.AdministerAllPermission], s, grant: null)
             .ConfigureAwait(true);
+
+        // ✎ P-1204-ISSUES-ONE-SOURCE (C2): збережена перевірка місяця ДО правки — після автоперерахунку її має замінити тиха.
+        using (var validated = await u.Worker.PostAsJsonAsync(
+                   new Uri($"/api/v1/documents/{s.Document.DocumentId}/validate", UriKind.Relative), new { periodKey = s.PeriodKey })
+               .ConfigureAwait(true))
+        {
+            Assert.Equal(HttpStatusCode.OK, validated.StatusCode);
+        }
+
+        var editedAt = DateTime.UtcNow;
         await PatchCellAsync(app, admin, s, rowIndex: 0, 30m).ConfigureAwait(true);
 
         // Жодного ручного перерахунку: число методології оновлюється саме (вікно злиття правок — 20 с).
@@ -123,6 +133,24 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.Equal(("Succeeded", (int?)null), Assert.Single(jobs));
         await using (var db = s.Builder.CreateContext())
         {
+            // ✎ P-1204-ISSUES-ONE-SOURCE (C2): тиха перевірка саме перерахованого місяця — новий підсумок після правки, без кнопки
+            // (огляд MED-4b: окремою задачею після прогону, тож чекаємо її в межах того самого дедлайну).
+            DateTime? latest = null;
+            while (DateTime.UtcNow < until)
+            {
+                latest = await db.ValidationResults.AsNoTracking()
+                    .Where(v => v.DocumentId == s.Document.DocumentId && v.PeriodKey == s.PeriodKey)
+                    .MaxAsync(v => (DateTime?)v.RunAt).ConfigureAwait(true);
+                if (latest > editedAt)
+                {
+                    break;
+                }
+
+                await Task.Delay(200).ConfigureAwait(true);
+            }
+
+            Assert.True(latest > editedAt, $"Остання перевірка {latest:O} не новіша за правку {editedAt:O}.");
+
             var details = await db.Database
                 .SqlQuery<string>($"SELECT DetailsJson AS Value FROM aud.SecurityEvent WHERE EventType = {AdminBypassRecorder.EventType} AND DetailsJson LIKE {"%\"projectId\":" + s.Document.ProjectId.ToString(CultureInfo.InvariantCulture) + ",%"}")
                 .ToListAsync().ConfigureAwait(true);
@@ -149,10 +177,12 @@ public sealed partial class MethodologyScriptEndToEndTests
 
     private static async Task<List<(string State, int? CreatedBy)>> AutoJobsAsync(Stand s, int periodKey)
     {
+        // ✎ P-1204-ISSUES-ONE-SOURCE: закритий місяць правки — задача аркуша правки (ціль `-auto-s{аркуш}`).
         var target = $"IRecalculationJob~{CalculationTrigger.AutoTargetOf(s.Document.DocumentId, new PeriodKey(periodKey))}";
         await using var db = s.Builder.CreateContext();
         var rows = await db.JobProgresses.AsNoTracking()
-            .Where(p => p.JobId.StartsWith(target + "~") || p.TargetKey == target)
+            .Where(p => p.JobId.StartsWith(target + "~") || p.JobId.StartsWith(target + "-s") || p.TargetKey == target
+                        || p.TargetKey!.StartsWith(target + "-s"))
             .Select(p => new { p.State, p.CreatedByUserId })
             .ToListAsync().ConfigureAwait(false);
         return [.. rows.Select(r => (r.State, r.CreatedByUserId))];

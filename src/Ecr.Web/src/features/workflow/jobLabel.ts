@@ -29,6 +29,7 @@ const KindKeys: Record<string, string> = {
   ICollectionJob: 'jobs.kind.collection',
   ISourceEventSyncJob: 'jobs.kind.sourceEventSync',
   IRowWindowFetchJob: 'jobs.kind.rowWindowFetch',
+  IRevalidateDocumentJob: 'jobs.kind.revalidateDocument',
   IConsistencyCheckJob: 'jobs.kind.consistencyCheck',
   IOrphanScanJob: 'jobs.kind.orphanScan',
   IRegistryImpactRecalculationJob: 'jobs.kind.registryImpactRecalculation',
