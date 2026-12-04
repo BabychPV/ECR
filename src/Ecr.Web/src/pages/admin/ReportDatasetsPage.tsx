@@ -11,14 +11,16 @@ import { can, useSession } from '@/shared/session/useSession';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { useReportDatasets, type ReportDatasetListItem } from '@/features/reportDatasets/api';
 import { CreateDatasetModal } from '@/features/reportDatasets/CreateDatasetModal';
+import { stateBadgeProps } from '@/features/reportDatasets/neutralBadge';
 import { datasetEditorPath } from '@/features/reportDatasets/datasetPaths';
 import { datasetState, datasetViewName, filterDatasets, type DatasetListState } from '@/features/reportDatasets/listModel';
 
-const StateColor: Record<DatasetListState, string> = {
-  published: 'green',
-  publishedWithDraft: 'yellow',
-  draftOnly: 'gray',
-  inactive: 'gray',
+/** Колір стану; `null` — нейтральний бейдж (сірий `light` Mantine не проходить контраст AA). */
+const StateColor: Record<DatasetListState, string | null> = {
+  published: 'statusSuccess',
+  publishedWithDraft: 'statusWarning',
+  draftOnly: null,
+  inactive: null,
 };
 
 /** Підпис стану. ⛔ Ключі — літералами: сторож каталогу рядків бачить лише літерали. */
@@ -84,7 +86,7 @@ function columns(): DataTableColumn<ReportDatasetListItem>[] {
       render: (row) => {
         const state = datasetState(row);
         return (
-          <Badge variant="light" color={StateColor[state]}>
+          <Badge {...stateBadgeProps(StateColor[state])}>
             {stateLabel(state)}
           </Badge>
         );

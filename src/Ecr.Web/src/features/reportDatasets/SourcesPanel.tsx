@@ -23,6 +23,7 @@ import {
   type TimelineIssue,
 } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
+import { neutralBadgeProps } from './neutralBadge';
 import { EmptySourcePick, SourceTablePicker, type SourcePick } from './SourceTablePicker';
 import { YearMonthInput } from './YearMonthInput';
 
@@ -248,7 +249,7 @@ export function SourcesPanel({
                           {`${String(ordinal)}. ${source.templateCode} / ${source.sheetCode} / ${source.tableCode}`}
                         </Text>
                         <Group gap="xs">
-                          <Badge variant="light" color="gray" size="sm">
+                          <Badge size="sm" {...neutralBadgeProps}>
                             {source.shape === 'MonthRows' ? t('reportDatasets.shape.monthRows') : t('reportDatasets.shape.wide')}
                           </Badge>
                           {(joins > 0 || !readOnly) && (

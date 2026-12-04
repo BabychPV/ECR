@@ -3,9 +3,10 @@ import { Badge, Card, Stack, Table, Text, Title } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { Timestamp } from '@/shared/ui/Timestamp';
+import { stateBadgeProps } from './neutralBadge';
 import { useDatasetRevisions, type ReportDatasetRevision } from './api';
 
-function statusLabel(status: ReportDatasetRevision['status']): string {
+function statusLabel(status: ReportDatasetRevision['status']): string | null {
   switch (status) {
     case 'Draft':
       return t('reportDatasets.revisions.status.draft');
@@ -17,7 +18,7 @@ function statusLabel(status: ReportDatasetRevision['status']): string {
 }
 
 function statusColor(status: ReportDatasetRevision['status']): string {
-  return status === 'Published' ? 'statusSuccess' : status === 'Draft' ? 'statusWarning' : 'gray';
+  return status === 'Published' ? 'statusSuccess' : status === 'Draft' ? 'statusWarning' : null;
 }
 
 /** Історія редакцій набору: номер, стан, коли опубліковано і з якою причиною. Найновіша — вгорі. */
@@ -53,7 +54,7 @@ export function RevisionsCard({ datasetId }: { readonly datasetId: number }): JS
                   <Table.Tr key={row.revisionId}>
                     <Table.Th scope="row">{row.revision}</Table.Th>
                     <Table.Td>
-                      <Badge variant="light" color={statusColor(row.status)}>
+                      <Badge {...stateBadgeProps(statusColor(row.status))}>
                         {statusLabel(row.status)}
                       </Badge>
                     </Table.Td>

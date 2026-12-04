@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type JSX } from 'react';
 import { Alert, Badge, Box, Button, Card, Group, List, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
+import { stateBadgeProps } from '@/features/reportDatasets/neutralBadge';
 import { NotFoundPage } from '@/app/NotFoundPage';
 import { queryKeys } from '@/api/queryKeys';
 import { t } from '@/shared/i18n';
@@ -164,7 +165,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         back={{ label: t('reportDatasets.title'), href: ReportDatasetsPath }}
         badge={
           <Group gap="xs">
-            <Badge variant="light" color={initial.publishedRevision === null ? 'gray' : 'statusSuccess'}>
+            <Badge {...stateBadgeProps(initial.publishedRevision === null ? null : 'statusSuccess')}>
               {initial.publishedRevision === null
                 ? t('reportDatasets.editor.notPublished')
                 : t('reportDatasets.editor.publishedRevision', { revision: initial.publishedRevision })}
