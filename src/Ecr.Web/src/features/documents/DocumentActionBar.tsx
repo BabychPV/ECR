@@ -13,6 +13,8 @@ import { DocumentToolbar } from './DocumentToolbar';
 // відкривалось (e2e-stand 39994116932, 40023308269 — «Edit access» не з'являвся 45 с). Модуль — кілька
 // сотень байтів із `Menu`/`Button`/`Text`, що вже в чанку маршруту (`D-132`).
 import { DecisionPeriodPicker } from './DecisionPeriodPicker';
+import { ActionMonthPicker } from './ActionMonthPicker';
+import { useActionMonth } from './useActionMonth';
 import { SubmitPeriodPicker } from './SubmitPeriodPicker';
 import { useStaleResultsReminder, type StaleReminderState } from './useStaleResultsReminder';
 import { t } from '@/shared/i18n';
@@ -142,6 +144,18 @@ export function DocumentActionBar({
   const actionsPending = actions.submitPending || actions.decisionPending;
   // ✎ LIVE-STATUS: чужий перехід, новий стан у дорозі — кнопки процесу на місці, але недоступні (фокус лишається).
   const staleProps = actions.stale ? { 'data-disabled': true, 'aria-disabled': true } : {};
+  const month = useActionMonth(documentId, sheetDefId, actions, decideMonth);
+  // ✎ P-1204-ACTION-BAR-A: річний документ — дії лише ВИБРАНОГО місяця й без його назви; решта — як було.
+  const eff = month.active
+    ? {
+        submit: actions.submit !== null && actions.submit.periodKey === month.selected ? actions.submit : null,
+        approve: actions.approve !== null && actions.approve.periodKey === month.selected ? actions.approve : null,
+        reject: actions.reject !== null && actions.reject.periodKey === month.selected ? actions.reject : null,
+        reopen: actions.reopen !== null && actions.reopen.periodKey === month.selected ? actions.reopen : null,
+        recall: actions.recall.filter((recall) => recall.periodKey === month.selected),
+      }
+    : { submit: actions.submit, approve: actions.approve, reject: actions.reject, reopen: actions.reopen, recall: actions.recall };
+  const labelPeriod = (key: number | null): number | null => (month.active ? null : key);
   const openImport = useRef<((returnTo?: HTMLElement | null) => void) | null>(null);
   const startExport = useExportStarter();
 
@@ -153,7 +167,7 @@ export function DocumentActionBar({
   // «Return for edits · More»); на чернетці й там, де дій процесу немає
   // (перегляд, закритий період), перевірка лишається видимою.
   const validateVisible =
-    actions.submit !== null || (actions.approve === null && actions.reject === null && actions.reopen === null);
+    eff.submit !== null || (eff.approve === null && eff.reject === null && eff.reopen === null);
 
   const validateButton = (
     <Button variant="default" loading={validate.loading} onClick={validate.run}>
@@ -190,7 +204,7 @@ export function DocumentActionBar({
           )),
         ]
       : []),
-    actions.recalculate !== null || actions.recall.length > 0 ? <Menu.Divider key="workflow-divider" /> : null,
+    actions.recalculate !== null || eff.recall.length > 0 ? <Menu.Divider key="workflow-divider" /> : null,
     actions.recalculate !== null ? (
       <Menu.Item
         key="recalculate"
@@ -245,7 +259,7 @@ export function DocumentActionBar({
     ) : null,
     // ✎ D-6 (п. 4): відкликання — по пункту на кожен місяць, який людина може відкликати («Recall: <місяць>»), окремо
     // від цілі «Approve»: автор не погоджує, і ціль рішення йому нічого не каже.
-    ...actions.recall.map((recall) => (
+    ...eff.recall.map((recall) => (
       <Menu.Item
         key={`recall-${String(recall.periodKey ?? 'sheet')}`}
         disabled={actions.stale}
@@ -253,7 +267,7 @@ export function DocumentActionBar({
         data-testid="document-recall"
         data-period-key={recall.periodKey ?? undefined}
       >
-        {decisionLabel('recall', recall.periodKey)}
+        {decisionLabel('recall', labelPeriod(recall.periodKey))}
       </Menu.Item>
     )),
   ];
@@ -265,34 +279,35 @@ export function DocumentActionBar({
   // ✎ D-441: подання йде в НАЙРАНІШИЙ неподаний період, а не у відкритий, тож на поданому аркуші
   // погоджувач-автор може мати обидві дії: тоді головна — затвердження (воно про те, що на екрані),
   // а подання — другорядною кнопкою поруч.
-  const submitPrimary = actions.submit !== null && actions.approve === null;
+  const submitPrimary = eff.submit !== null && eff.approve === null;
   const primary =
-    actions.submit !== null && submitPrimary ? (
+    eff.submit !== null && submitPrimary ? (
       // ⚠ `variant="filled"` явно: за ним екранний тест рахує головні дії (`L1`).
-      <SubmitAction submit={actions.submit} variant="filled" />
-    ) : actions.approve !== null ? (
+      <SubmitAction submit={eff.submit} variant="filled" monthFirst={month.active} />
+    ) : eff.approve !== null ? (
       <>
         {/* ⛔ `X-05`: `statusSuccess` підібрано до AA 4.5:1 (`theme.ts`, `contrast.test.ts`).
             ✎ D-6: сервер відхилить затвердження цілі (місяць джерела HSE400 не затверджено) — кнопка на місці, але
             недоступна, підказка й опис для читача кажуть чому; ▾ лишається (інший місяць), «Reject» — доступна.
             ⚠ `Hint` завжди (лише `disabled`): умовна обгортка перемонтовувала б кнопку й губила фокус. */}
-        <Hint label={actions.approve.blockedReason ?? ''} disabled={actions.approve.blockedReason === null}>
+        <Hint label={eff.approve.blockedReason ?? ''} disabled={eff.approve.blockedReason === null}>
           <Button
             variant="filled"
             color="statusSuccess"
-            loading={actions.approve.loading}
-            onClick={actions.approve.ask}
+            loading={eff.approve.loading}
+            onClick={eff.approve.ask}
             data-testid="document-approve"
-            data-period-key={actions.approve.periodKey ?? undefined}
-            data-blocked={actions.approve.blockedReason !== null || undefined}
+            data-period-key={eff.approve.periodKey ?? undefined}
+            data-blocked={eff.approve.blockedReason !== null || undefined}
             {...staleProps}
-            {...(actions.approve.blockedReason !== null ? { 'data-disabled': true, 'aria-disabled': true } : {})}
+            {...(eff.approve.blockedReason !== null ? { 'data-disabled': true, 'aria-disabled': true } : {})}
           >
-            {decisionLabel('approve', actions.approve.periodKey)}
+            {decisionLabel('approve', labelPeriod(eff.approve.periodKey))}
           </Button>
         </Hint>
-        {/* ✎ D-6: річна розкладка — вибір іншого місяця, що чекає затвердження (як ▾ біля «Submit»). */}
-        <DecisionPeriodPicker decision={actions.approve} action="approve" />
+        {/* ✎ D-6: річна розкладка — вибір іншого місяця, що чекає затвердження (як ▾ біля «Submit»). У режимі «спершу
+            місяць» вибір — один, зверху (`ActionMonthPicker`). */}
+        {!month.active && <DecisionPeriodPicker decision={eff.approve} action="approve" />}
       </>
     ) : null;
 
@@ -359,32 +374,44 @@ export function DocumentActionBar({
         primary={primary}
         pending={actionsPending}
       >
+        {/* ✎ P-1204-ACTION-BAR-A: спершу місяць (із станом текстом), далі — лише його дії. */}
+        {month.active && month.selected !== null && (
+          <ActionMonthPicker months={actions.monthStates} selected={month.selected} onSelect={month.choose} />
+        )}
+
         {validateVisible && validateButton}
 
-        {actions.submit !== null && !submitPrimary && <SubmitAction submit={actions.submit} variant="default" />}
+        {eff.submit !== null && !submitPrimary && <SubmitAction submit={eff.submit} variant="default" monthFirst={month.active} />}
 
         {/* ⛔ Затвердження і відхилення — пара: «Reject» поруч з «Approve». */}
-        {actions.reject !== null && (
-          <Button color="statusError" variant="outline" onClick={actions.reject.ask} data-testid="document-reject" {...staleProps}>
-            {decisionLabel('reject', actions.reject.periodKey)}
+        {eff.reject !== null && (
+          <Button
+            color="statusError"
+            variant="outline"
+            onClick={eff.reject.ask}
+            data-testid="document-reject"
+            data-period-key={eff.reject.periodKey ?? undefined}
+            {...staleProps}
+          >
+            {decisionLabel('reject', labelPeriod(eff.reject.periodKey))}
           </Button>
         )}
 
         {/* ⚠ На затвердженому аркуші головної дії немає — повернення в роботу
             (окреме небезпечне право, причина обов'язкова) лишається видимим. */}
-        {actions.reopen !== null && (
+        {eff.reopen !== null && (
           <>
             <Button
               variant="default"
-              onClick={actions.reopen.ask}
+              onClick={eff.reopen.ask}
               data-testid="document-reopen"
-              data-period-key={actions.reopen.periodKey ?? undefined}
+              data-period-key={eff.reopen.periodKey ?? undefined}
               {...staleProps}
             >
-              {decisionLabel('reopen', actions.reopen.periodKey)}
+              {decisionLabel('reopen', labelPeriod(eff.reopen.periodKey))}
             </Button>
             {/* ✎ D-6: річна розкладка — вибір іншого затвердженого місяця. */}
-            <DecisionPeriodPicker decision={actions.reopen} action="reopen" />
+            {!month.active && <DecisionPeriodPicker decision={eff.reopen} action="reopen" />}
           </>
         )}
       </DocumentToolbar>
@@ -482,9 +509,12 @@ function useExportStarter(): {
 function SubmitAction({
   submit,
   variant,
+  monthFirst = false,
 }: {
   readonly submit: NonNullable<SheetActionsModel['submit']>;
   readonly variant: 'filled' | 'default';
+  /** ✎ P-1204-ACTION-BAR-A: месяць уже вибрано зверху — кнопка без його назви, без ▾ і «Next to submit». */
+  readonly monthFirst?: boolean;
 }): JSX.Element {
   // ✎ D-441 «миготіння скелета»: аркуш/період щойно змінився, ціль ще від попереднього (`submit.checking`) —
   // кнопка лишається ТІЄЮ САМОЮ (той самий текст і ширина: «More» не рухається), але недоступна: `aria-disabled`
@@ -512,12 +542,12 @@ function SubmitAction({
           data-checking={checking || undefined}
           data-blocked={blocked || undefined}
         >
-          {submitLabel(submit.periodKey)}
+          {monthFirst ? t('document.submit') : submitLabel(submit.periodKey)}
         </Button>
       </Hint>
       {/* ⚠ «Наступний — …» буває лише тоді, коли неподаних кілька, — тобто разом із вибором ▾. */}
       {/* ⛔ В одному коміті з кнопкою: рядок дій з'являється одразу в остаточній формі (див. імпорт). */}
-      {submit.options.length > 1 && <SubmitPeriodPicker submit={submit} />}
+      {!monthFirst && submit.options.length > 1 && <SubmitPeriodPicker submit={submit} />}
     </>
   );
 }
