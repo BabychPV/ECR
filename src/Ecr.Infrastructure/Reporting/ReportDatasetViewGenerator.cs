@@ -25,24 +25,8 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     public const int GenerateTimeoutSeconds = 300;
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DatasetViewResult>> GenerateAsync(int? datasetId, CancellationToken ct)
-    {
-        var result = new List<DatasetViewResult>();
-        await using var command = await CreateAsync("rpt.usp_GenerateDatasetViews", ct).ConfigureAwait(false);
-        command.CommandTimeout = GenerateTimeoutSeconds;
-        command.Parameters.Add(new SqlParameter("@DatasetId", SqlDbType.Int) { Value = (object?)datasetId ?? DBNull.Value });
-
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            result.Add(new DatasetViewResult(
-                reader.GetString(0),
-                reader.GetString(1),
-                await reader.IsDBNullAsync(2, ct).ConfigureAwait(false) ? null : reader.GetString(2)));
-        }
-
-        return result;
-    }
+    public Task<IReadOnlyList<DatasetViewResult>> GenerateAsync(int? datasetId, CancellationToken ct)
+        => GenerateViewsAsync("rpt.usp_GenerateDatasetViews", new SqlParameter("@DatasetId", SqlDbType.Int) { Value = (object?)datasetId ?? DBNull.Value }, ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<DatasetViewState>> ViewStatesAsync(CancellationToken ct)
@@ -109,23 +93,8 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewAsync(string registryCode, CancellationToken ct)
-    {
-        var result = new List<DatasetViewResult>();
-        await using var command = await CreateAsync("rpt.usp_GenerateRegistryViews", ct).ConfigureAwait(false);
-        command.CommandTimeout = GenerateTimeoutSeconds;
-        command.Parameters.Add(new SqlParameter("@RegistryCode", SqlDbType.NVarChar, 100) { Value = registryCode });
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            result.Add(new DatasetViewResult(
-                reader.GetString(0),
-                reader.GetString(1),
-                await reader.IsDBNullAsync(2, ct).ConfigureAwait(false) ? null : reader.GetString(2)));
-        }
-
-        return result;
-    }
+    public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewAsync(string registryCode, CancellationToken ct)
+        => GenerateViewsAsync("rpt.usp_GenerateRegistryViews", new SqlParameter("@RegistryCode", SqlDbType.NVarChar, 100) { Value = registryCode }, ct);
 
     /// <summary>Читає два набори рядків опису вʼюхи: імʼя з ознакою наявності, потім колонки.</summary>
     private static async Task<DatasetSourceSchema> ReadSchemaAsync(DbCommand command, CancellationToken ct)
@@ -209,30 +178,78 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
 
     /// <inheritdoc />
     public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewsAsync(int? registryDefId, CancellationToken ct)
-        => GenerateViewsAsync("rpt.usp_GenerateRegistryViews", "@RegistryDefId", registryDefId, ct);
+        => GenerateViewsAsync("rpt.usp_GenerateRegistryViews", new SqlParameter("@RegistryDefId", SqlDbType.Int) { Value = (object?)registryDefId ?? DBNull.Value }, ct);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<DatasetViewResult>> GenerateHeaderViewsAsync(int? templateId, CancellationToken ct)
-        => GenerateViewsAsync("rpt.usp_GenerateHeaderViews", "@TemplateId", templateId, ct);
+        => GenerateViewsAsync("rpt.usp_GenerateHeaderViews", new SqlParameter("@TemplateId", SqlDbType.Int) { Value = (object?)templateId ?? DBNull.Value }, ct);
 
-    /// <summary>Спільний виклик генераторів допоміжних вʼюх: один необовʼязковий ключ, результат — рядок на вʼюху.</summary>
-    private async Task<IReadOnlyList<DatasetViewResult>> GenerateViewsAsync(string procedure, string parameter, int? id, CancellationToken ct)
+    /// <summary>
+    /// Спільний виклик генераторів вʼюх: один параметр, результат — рядок на вʼюху.
+    ///
+    /// ⚠ Процедури генерації працюють із <c>XACT_ABORT OFF</c> (помилка DDL однієї вʼюхи не рве решту), тому скасування чи
+    /// тайм-аут клієнта посеред їхнього <c>BEGIN TRANSACTION</c> транзакцію НЕ відкочує: вона лишається відкритою на зʼєднанні
+    /// контексту, і наступний запис того самого контексту (стан задачі) тримав би блокування, доки пул не перевикористає
+    /// зʼєднання. Тож після БУДЬ-ЯКОЇ відмови виклику «осиротілу» транзакцію відкочує сам генератор.
+    /// </summary>
+    private async Task<IReadOnlyList<DatasetViewResult>> GenerateViewsAsync(string procedure, SqlParameter parameter, CancellationToken ct)
     {
-        var result = new List<DatasetViewResult>();
-        await using var command = await CreateAsync(procedure, ct).ConfigureAwait(false);
-        command.CommandTimeout = GenerateTimeoutSeconds;
-        command.Parameters.Add(new SqlParameter(parameter, SqlDbType.Int) { Value = (object?)id ?? DBNull.Value });
-
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        try
         {
-            result.Add(new DatasetViewResult(
-                reader.GetString(0),
-                reader.GetString(1),
-                await reader.IsDBNullAsync(2, ct).ConfigureAwait(false) ? null : reader.GetString(2)));
+            var result = new List<DatasetViewResult>();
+            await using var command = await CreateAsync(procedure, ct).ConfigureAwait(false);
+            command.CommandTimeout = GenerateTimeoutSeconds;
+            command.Parameters.Add(parameter);
+
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                result.Add(new DatasetViewResult(
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    await reader.IsDBNullAsync(2, ct).ConfigureAwait(false) ? null : reader.GetString(2)));
+            }
+
+            return result;
+        }
+        catch
+        {
+            await RollbackOrphanTransactionAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Відкочує транзакцію, яку обірвана процедура лишила на зʼєднанні. Транзакцію самого контексту (її відкрив викликач) не
+    /// чіпає. Без токена скасування: прибирання має відбутись і тоді, коли виклик скасовано. Власна відмова прибирання не
+    /// затуляє початкової — зʼєднання в такому разі скине пул.
+    /// </summary>
+    private async Task RollbackOrphanTransactionAsync()
+    {
+        if (db.Database.CurrentTransaction is not null)
+        {
+            return;
         }
 
-        return result;
+        try
+        {
+            var connection = db.Database.GetDbConnection();
+            if (connection.State != ConnectionState.Open)
+            {
+                return;
+            }
+
+            await using var command = connection.CreateCommand();
+            command.CommandText = "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;";
+            command.CommandTimeout = 15;
+            await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // прибирання після відмови: початковий виняток важливіший за відмову відкату
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Зʼєднання розірване чи зайняте: транзакцію зніме скидання зʼєднання в пулі.
+        }
     }
 
     /// <inheritdoc />

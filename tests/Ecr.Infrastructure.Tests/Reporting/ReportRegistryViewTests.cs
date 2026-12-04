@@ -205,6 +205,47 @@ public sealed class ReportRegistryViewTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// Обірваний виклик генератора не лишає відкритої транзакції на зʼєднанні контексту.
+    ///
+    /// ⚠ Процедури генерації працюють із <c>XACT_ABORT OFF</c> (помилка однієї вʼюхи не рве решту), тож скасування чи тайм-аут
+    /// клієнта посеред <c>BEGIN TRANSACTION</c> транзакцію НЕ відкочує. Наступний запис того самого контексту (стан задачі в
+    /// <c>ops.JobProgress</c>) потрапляв у цю «осиротілу» транзакцію і тримав блокування, доки зʼєднання не перевикористає
+    /// пул, — старт наступного екземпляра застосунку чекав на ньому до тайм-ауту (повний CI, api-3, 04.12).
+    /// </summary>
+    [Fact]
+    public async Task Скасований_виклик_генератора_не_лишає_відкритої_транзакції()
+    {
+        var doc = await new TestDocumentBuilder(_sql.ConnectionString).BuildAsync(202601, columnCount: 1, rowCount: 1);
+        await using (var db = _sql.CreateContext())
+        {
+            var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
+            version.Publish(publishedByUserId: 1, new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc));
+            await db.SaveChangesAsync();
+        }
+
+        // Чужий сеанс тримає замок вʼюхи шапки цього шаблону: процедура чекає на ньому ВСЕРЕДИНІ своєї транзакції.
+        await using var holder = new SqlConnection(_sql.ConnectionString);
+        await holder.OpenAsync();
+        await using var holderTransaction = (SqlTransaction)await holder.BeginTransactionAsync();
+        await using (var take = holder.CreateCommand())
+        {
+            take.Transaction = holderTransaction;
+            take.CommandText =
+                $"EXEC sys.sp_getapplock @Resource = N'ecr.rpt.hdrview.{doc.TemplateId}', @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 0;";
+            await take.ExecuteNonQueryAsync();
+        }
+
+        await using (var db = _sql.CreateContext())
+        {
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await Assert.ThrowsAnyAsync<Exception>(
+                () => new ReportDatasetViewGenerator(db).GenerateHeaderViewsAsync(doc.TemplateId, cancel.Token));
+
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT @@TRANCOUNT AS Value").SingleAsync());
+        }
+    }
+
     // ─────────────────────────────── підготовка ───────────────────────────────
 
     private const string L10n = """{"en":"x"}""";
