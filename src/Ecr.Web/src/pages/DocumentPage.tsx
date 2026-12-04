@@ -3,6 +3,7 @@ import { isPeriodOutsideProject, nearestPeriod } from '@/features/documents/peri
 import { formatPeriodKey } from '@/shared/format';
 import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
+import { validateMonths } from '@/features/documents/issues/validateMonths';
 import type { IssuesOutsideRules } from '@/features/documents/validationToast';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
@@ -530,15 +531,26 @@ function DocumentPageBody(): JSX.Element {
    */
   const lastValidationRef = useRef(lastValidation);
   lastValidationRef.current = lastValidation;
-  const revalidateSilently = useCallback(async (): Promise<void> => {
-    const result = await apiFetch<ValidationResultResponse>(`/api/v1/documents/${documentId}/validate`, {
-      method: 'POST',
-      body: JSON.stringify({ periodKey } satisfies DocumentPeriodRequest),
-    });
-    setFresh({ scope, result, at: new Date() });
-    refreshTableStatus(queryClient, documentId);
-    if (yearDocument) await lastValidationRef.current.refetch();
-  }, [documentId, periodKey, scope, yearDocument, queryClient]);
+  // ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-0): перевіряються МІСЯЦІ збережених комірок (річний вигляд: грудневу
+  // правку перевіряє грудень, а не лише якір екрана) — сервер пише результат по місяцях, і ревалідація лише якоря
+  // лишала виправлену знахідку грудня у збереженому результаті грудня.
+  const revalidateSilently = useCallback(
+    async (months: readonly number[]): Promise<void> => {
+      try {
+        await validateMonths(months.length > 0 ? months : [periodKey], async (month) => {
+          const result = await apiFetch<ValidationResultResponse>(`/api/v1/documents/${documentId}/validate`, {
+            method: 'POST',
+            body: JSON.stringify({ periodKey: month } satisfies DocumentPeriodRequest),
+          });
+          if (month === periodKey) setFresh({ scope, result, at: new Date() });
+        });
+      } finally {
+        refreshTableStatus(queryClient, documentId);
+        if (yearDocument) await lastValidationRef.current.refetch();
+      }
+    },
+    [documentId, periodKey, scope, yearDocument, queryClient],
+  );
 
   // AN-28 P2-2: зайнятість і single-flight і на час збереження набраного.
   const validateAction = useSettledAction(validate.isPending);

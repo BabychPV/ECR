@@ -39,6 +39,22 @@ describe('useSilentRevalidation', () => {
     expect(savedCellsOf(1).cells).toHaveLength(0);
   });
 
+  it('AC-0 (рік): перевіряються МІСЯЦІ збережених комірок — грудневу правку перевіряє грудень, а не лише якір екрана', async () => {
+    const run = vi.fn(async (_months: readonly number[]) => undefined);
+    renderHook(() => useSilentRevalidation(1, run));
+
+    act(() => noteSavedCells(1, 10, 202612, [{ rowKey: 'R1', cells: [{ columnCode: 'FUEL' }] }]));
+    act(() => noteSavedCells(1, 10, 202603, [{ rowKey: 'R2', cells: [{ columnCode: 'FUEL' }] }]));
+    act(() => noteSavedCells(1, 11, 202612, [{ rowKey: 'R3', cells: [{ columnCode: 'GAS' }] }]));
+    await act(async () => {
+      vi.advanceTimersByTime(RevalidateDelayMs);
+      await Promise.resolve();
+    });
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith([202603, 202612]);
+  });
+
   it('відмова перевірки теж знімає позначки (показано попередній результат), без винятку назовні', async () => {
     const run = vi.fn(async () => {
       throw new Error('429');

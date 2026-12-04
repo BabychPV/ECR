@@ -13,7 +13,7 @@ import { groupBySheet } from '../sheetCopies/sheetGroups';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
-import { isLockedMissingInput } from '@/features/calculationIssues/lockedMonths';
+import { isLockedMissingInput, lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
 
@@ -210,6 +210,12 @@ export { isPersonFacingIssue };
 export const calcSavedCellKey = (tableInstanceId: number, rowKey: string, columnCode: string): string =>
   `${String(tableInstanceId)}|${rowKey}|${columnCode}`;
 
+const NoLockedMonths: ReadonlySet<string> = new Set<string>();
+
+function lockedMonthsOf(sources: Pick<IssueSources, 'lockedMonths'>): ReadonlySet<string> {
+  return sources.lockedMonths ?? NoLockedMonths;
+}
+
 interface SheetInfo {
   readonly key: string;
   readonly name: string;
@@ -351,6 +357,10 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     if (table === undefined) continue;
     // Жива модель обов'язкових комірок цієї таблиці вже показує те саме — без застарілої копії.
     if (RequiredRules.has(finding.ruleCode) && finding.rowKey !== null && liveRequired.has(finding.tableDefId)) continue;
+    // ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-3): річний вигляд — знахідка місяця, заблокованого робочим процесом
+    // (подано / погоджено), не показується й не рахується, як і «Missing input» (`lockedMonths`); збережена знахідка не
+    // видаляється — повернення місяця в чернетку повертає її.
+    if (sources.yearLayout && finding.periodKey != null && lockedMonthsOf(sources).has(lockedMonthKey(finding.tableDefId, finding.periodKey))) continue;
     const id = `${String(finding.tableDefId)}|${finding.ruleCode}|${finding.columnCode ?? ''}|${finding.severity}`;
     const group = findingGroups.get(id) ?? { table, findings: [] };
     group.findings.push(finding);
