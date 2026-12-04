@@ -1,6 +1,8 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/ReportRegistryViewTests.cs
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -249,6 +251,61 @@ public sealed class ReportRegistryViewTests : IAsyncLifetime
     // ─────────────────────────────── підготовка ───────────────────────────────
 
     private const string L10n = """{"en":"x"}""";
+
+    /// <summary>
+    /// Кандидати ключа дозволу в описі джерела (PLAN.md, 14.8) — тим самим правилом, що у застосунку: поки таблиця не має
+    /// колонки-довідника дозволу, ключ — поле шапки; щойно така колонка є — вона, а шапка вже не пропонується.
+    /// </summary>
+    [Fact]
+    public async Task Опис_джерела_називає_ключ_дозволу_рядок_раніше_за_шапку()
+    {
+        var s = await SeedPermitTypeAsync("PKEY");
+
+        var fromHeader = await DescribeWithPermitAsync(s, rowLookup: false);
+        var fromRow = await DescribeWithPermitAsync(s, rowLookup: true);
+        DatasetSourceSchema join;
+        await using (var db = _sql.CreateContext())
+        {
+            join = await new ReportDatasetViewGenerator(db).DescribeJoinAsync(ReportDatasetJoinKind.PermitHeader, "PKEY", null, default);
+        }
+
+        Assert.Equal([new DatasetPermitKeyCandidate(DatasetPermitKeySource.Header, "Permit")], fromHeader.Schema.PermitKeys);
+        Assert.Equal([new DatasetPermitKeyCandidate(DatasetPermitKeySource.Row, fromRow.Column)], fromRow.Schema.PermitKeys);
+        Assert.Null(join.PermitKeys);   // опис вʼюхи приєднання ключа дозволу не визначає
+    }
+
+    /// <summary>Новий шаблон із полем дозволу в шапці (і, за бажанням, колонкою дозволу в рядку), опублікований; опис його таблиці.</summary>
+    private async Task<(DatasetSourceSchema Schema, string Column)> DescribeWithPermitAsync(Seeded s, bool rowLookup)
+    {
+        var doc = await new TestDocumentBuilder(_sql.ConnectionString).BuildAsync(202601, columnCount: 2, rowCount: 1);
+        var codes = (await QueryAsync($"""
+            SELECT TOP (1) t.Code, sd.Code, td.Code, td.Id,
+                   (SELECT TOP (1) c.Code FROM cfg.ColumnDef AS c WHERE c.TableDefId = td.Id AND c.IsDeleted = 0 ORDER BY c.Ordinal DESC)
+              FROM cfg.TableDef AS td
+              JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+              JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+              JOIN cfg.Template AS t ON t.Id = tv.TemplateId
+             WHERE tv.Id = {doc.TemplateVersionId} ORDER BY td.Id
+            """))[0];
+        var (template, sheet, table, tableId, column) = ((string)codes[0]!, (string)codes[1]!, (string)codes[2]!, (int)codes[3]!, (string)codes[4]!);
+
+        // Версія ще чернетка: структуру міняти можна лише зараз.
+        await ExecuteAsync($"""
+            INSERT INTO cfg.HeaderFieldDef (TemplateVersionId, Code, LabelL10n, Ordinal, DataType, LookupRegistryDefId) VALUES
+                ({doc.TemplateVersionId}, N'Site_Name', N'{L10n}', 1, 0, NULL), ({doc.TemplateVersionId}, N'Permit', N'{L10n}', 2, 5, {s.HeaderRegistry}),
+                ({doc.TemplateVersionId}, N'Site', N'{L10n}', 3, 5, {s.SiteRegistry});
+            """);
+        if (rowLookup)
+        {
+            await ExecuteAsync($"UPDATE cfg.ColumnDef SET DataType = 5, LookupRegistryDefId = {s.HeaderRegistry} WHERE TableDefId = {tableId} AND Code = N'{column}';");
+        }
+
+        await using var db = _sql.CreateContext();
+        var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
+        version.Publish(publishedByUserId: 1, new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc));
+        await db.SaveChangesAsync();
+        return (await new ReportDatasetViewGenerator(db).DescribeSourceAsync(template, sheet, table, ReportDatasetSourceShape.Wide, default), column);
+    }
 
     private sealed record Seeded(int HeaderRegistry, int LimitsRegistry, int SiteRegistry, int PermitA, int PermitB, int Site, int Unit);
 

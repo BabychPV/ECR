@@ -37873,6 +37873,18 @@ export interface components {
             /** @description Стабільна вʼюха джерела. */
             viewName: string;
         };
+        /** @description Кандидат ключа приєднання дозволу (правило застосунку «де дозвіл»). */
+        DatasetPermitKeyCandidate: {
+            /** @description Код колонки таблиці або поля шапки; ключ приєднання — `&lt;Code&gt;_Id`. */
+            code: string;
+            /** @description Рядок чи шапка. */
+            source: components["schemas"]["DatasetPermitKeySource"];
+        };
+        /**
+         * @description Звідки береться дозвіл рядка джерела: колонка-довідник рядка або поле шапки документа.
+         * @enum {unknown}
+         */
+        DatasetPermitKeySource: "Row" | "Header";
         /** @description Рядки перегляду набору. */
         DatasetPreview: {
             /** @description Імена колонок. */
@@ -37904,8 +37916,16 @@ export interface components {
         };
         /** @description Що база знає про джерело: імʼя стабільної вʼюхи, чи вона є, її колонки. */
         DatasetSourceSchema: {
+            /** @description Колонки вʼюхи. */
             columns: components["schemas"]["DatasetSourceColumn"][];
+            /** @description Чи вʼюха є. */
             exists: boolean;
+            /**
+             * @description Кандидати ключа дозволу для таблиці шаблону, перший — той, що бере застосунок; `null` — не визначалось
+             *     (опис вʼюхи приєднання, а не таблиці).
+             */
+            permitKeys?: null | components["schemas"]["DatasetPermitKeyCandidate"][];
+            /** @description Імʼя вʼюхи. */
             viewName: string;
         };
         /** @description Джерело набору. */

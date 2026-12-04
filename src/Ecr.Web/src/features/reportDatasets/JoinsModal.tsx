@@ -20,7 +20,14 @@ import {
   type DatasetSourceColumn,
   type DatasetSpec,
 } from './draftModel';
-import { permitTableOptions, targetCodeOptions, useJoinTargetLists, type JoinTargetOption } from './joinTargets';
+import {
+  permitJoinKeys,
+  permitTableOptions,
+  targetCodeOptions,
+  useJoinTargetLists,
+  type JoinTargetOption,
+  type PermitKeyCandidate,
+} from './joinTargets';
 import { sourceTitle } from './MappingMatrix';
 
 const JoinKinds: readonly DatasetJoinKind[] = ['PermitHeader', 'PermitTable', 'Registry', 'TemplateTable'];
@@ -96,6 +103,7 @@ function JoinCard({
   usage,
   templateCode,
   sourceColumns,
+  permitKeys,
   canCheck,
   readOnly,
   onUpdate,
@@ -109,6 +117,8 @@ function JoinCard({
   readonly usage: number;
   readonly templateCode: string;
   readonly sourceColumns: readonly DatasetSourceColumn[] | undefined;
+  /** Кандидати ключа дозволу з опису джерела; перший — той, що бере застосунок. */
+  readonly permitKeys?: readonly PermitKeyCandidate[] | null | undefined;
   readonly canCheck: boolean;
   readonly readOnly: boolean;
   readonly onUpdate: (patch: Partial<DatasetJoinSpec>) => void;
@@ -167,7 +177,8 @@ function JoinCard({
             onChange={(value) => {
               const kind = JoinKinds.find((item) => item === value) ?? 'PermitHeader';
               // Інша вʼюха — інші колонки: стара ціль і ключі до неї вже ні до чого.
-              onUpdate({ kind, target: {}, keys: [] });
+              // Дозвіл одразу отримує ключ за правилом застосунку (рядок, інакше шапка); його можна змінити.
+              onUpdate({ kind, target: {}, keys: permitJoinKeys(kind, permitKeys, HEADER_JOIN_ALIAS) });
             }}
           />
           <Autocomplete
@@ -341,6 +352,7 @@ export function JoinsModal({
   spec,
   ordinal,
   sourceColumns,
+  permitKeys,
   canCheck,
   readOnly,
   opened,
@@ -351,6 +363,8 @@ export function JoinsModal({
   readonly spec: DatasetSpec;
   readonly ordinal: number;
   readonly sourceColumns: readonly DatasetSourceColumn[] | undefined;
+  /** Кандидати ключа дозволу з опису джерела; перший — той, що бере застосунок. */
+  readonly permitKeys?: readonly PermitKeyCandidate[] | null | undefined;
   /** Є збережена чернетка без незбережених правок — кратність лічиться саме на ній. */
   readonly canCheck: boolean;
   readonly readOnly: boolean;
@@ -379,6 +393,7 @@ export function JoinsModal({
             usage={joinUsage(spec, ordinal, join.alias)}
             templateCode={templateCode}
             sourceColumns={sourceColumns}
+            permitKeys={permitKeys}
             canCheck={canCheck}
             readOnly={readOnly}
             onUpdate={(patch) => onChange(updateJoin(spec, ordinal, index, patch))}
@@ -391,7 +406,16 @@ export function JoinsModal({
               size="xs"
               variant="default"
               disabled={joins.length >= MAX_JOINS_PER_SOURCE}
-              onClick={() => onChange(addJoin(spec, ordinal, { alias: nextJoinAlias(joins), kind: 'PermitHeader', target: {}, keys: [] }))}
+              onClick={() =>
+                onChange(
+                  addJoin(spec, ordinal, {
+                    alias: nextJoinAlias(joins),
+                    kind: 'PermitHeader',
+                    target: {},
+                    keys: permitJoinKeys('PermitHeader', permitKeys, HEADER_JOIN_ALIAS),
+                  }),
+                )
+              }
             >
               {t('reportDatasets.joins.add')}
             </Button>

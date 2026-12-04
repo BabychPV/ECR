@@ -717,6 +717,35 @@ BEGIN
     SELECT c.Name, c.Ordinal, c.TypeName, c.Kind, c.IsService, c.IsCompanion
       FROM rpt.fn_DatasetViewColumns(@oid, 0) AS c
      ORDER BY c.Ordinal;
+
+    -- Третій набір — кандидати ключа дозволу (PLAN.md 14.8), тим самим правилом, що rpt.v_DocumentCellsByPermit:
+    -- колонка-довідник рядка на опублікований тип дозволу чи групу дозволів; якщо таких у таблиці немає — поле шапки
+    -- шаблону з таким самим довідником. Source: 'row' | 'header'; Code — код колонки чи поля (ключ приєднання —
+    -- <Code>_Id). Лише метадані діючих і опублікованих версій шаблону; редактор підставляє перший рядок.
+    DECLARE @permitKey TABLE (Source nvarchar(6) NOT NULL, Code nvarchar(100) NOT NULL, Ord int NOT NULL);
+    INSERT INTO @permitKey (Source, Code, Ord)
+    SELECT N'row', cd.Code, MIN(cd.Ordinal)
+      FROM cfg.Template AS t
+      JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Status IN (1, 2)
+      JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
+      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
+      JOIN cfg.ColumnDef AS cd ON cd.TableDefId = td.Id AND cd.IsDeleted = 0 AND cd.DataType = 5
+     WHERE t.Code = @TemplateCode
+       AND (cd.LookupRegistryDefId IN (SELECT p.HeaderRegistryDefId FROM cfg.PermitTypeDef AS p WHERE p.Status = 1)
+            OR cd.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
+     GROUP BY cd.Code;
+    IF NOT EXISTS (SELECT 1 FROM @permitKey)
+        INSERT INTO @permitKey (Source, Code, Ord)
+        SELECT N'header', hf.Code, MIN(hf.Ordinal)
+          FROM cfg.Template AS t
+          JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Status IN (1, 2)
+          JOIN cfg.HeaderFieldDef AS hf ON hf.TemplateVersionId = tv.Id AND hf.IsDeleted = 0
+         WHERE t.Code = @TemplateCode
+           AND (hf.LookupRegistryDefId IN (SELECT p.HeaderRegistryDefId FROM cfg.PermitTypeDef AS p WHERE p.Status = 1)
+                OR hf.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
+         GROUP BY hf.Code;
+
+    SELECT k.Source, k.Code FROM @permitKey AS k ORDER BY k.Ord, k.Code;
 END;
 GO
 

@@ -57,6 +57,35 @@ export function useJoinTargetLists(enabled: boolean): JoinTargetLists {
   };
 }
 
+/** Кандидат ключа дозволу з опису джерела (`source-columns`): звідки дозвіл і код колонки чи поля. */
+export interface PermitKeyCandidate {
+  readonly source: 'Row' | 'Header';
+  readonly code: string;
+}
+
+/**
+ * Ключ приєднання дозволу за правилом застосунку (`PLAN.md` 14.8): колонка-довідник рядка, інакше поле шапки.
+ *
+ * Сервер віддає кандидатів уже в цьому порядку, тож береться перший. Ключ — супутник `<Код>_Id` (Id запису
+ * реєстру): для шапки дозволу він дорівнює `_EntryId` вʼюхи `rpt.pt_<Тип>`, для таблиці дозволу — її `_PermitId`.
+ * Для інших видів приєднання і без кандидатів — порожньо: ключ задає людина.
+ */
+export function permitJoinKeys(
+  kind: string,
+  candidates: readonly PermitKeyCandidate[] | null | undefined,
+  headerAlias: string,
+): { source: string; target: string; from: string | null }[] {
+  const first = candidates?.[0];
+  if (first === undefined || (kind !== 'PermitHeader' && kind !== 'PermitTable')) return [];
+  return [
+    {
+      source: `${first.code}_Id`,
+      target: kind === 'PermitHeader' ? '_EntryId' : '_PermitId',
+      from: first.source === 'Header' ? headerAlias : null,
+    },
+  ];
+}
+
 /** Коди для підказки поля «код цілі» за видом приєднання. */
 export function targetCodeOptions(lists: JoinTargetLists, kind: string): readonly JoinTargetOption[] {
   if (kind === 'PermitHeader' || kind === 'PermitTable') return lists.permitTypes;

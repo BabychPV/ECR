@@ -122,7 +122,20 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
             }
         }
 
-        return new DatasetSourceSchema(viewName, exists, columns);
+        // Третій набір віддає лише опис таблиці шаблону (кандидати ключа дозволу); у приєднань його немає.
+        List<DatasetPermitKeyCandidate>? permitKeys = null;
+        if (await reader.NextResultAsync(ct).ConfigureAwait(false))
+        {
+            permitKeys = [];
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                permitKeys.Add(new DatasetPermitKeyCandidate(
+                    string.Equals(reader.GetString(0), "header", StringComparison.Ordinal) ? DatasetPermitKeySource.Header : DatasetPermitKeySource.Row,
+                    reader.GetString(1)));
+            }
+        }
+
+        return new DatasetSourceSchema(viewName, exists, columns, permitKeys);
     }
 
     /// <inheritdoc />

@@ -7917,6 +7917,31 @@
         ],
         "type": "object"
       },
+      "DatasetPermitKeyCandidate": {
+        "description": "Кандидат ключа приєднання дозволу (правило застосунку «де дозвіл»).",
+        "properties": {
+          "code": {
+            "description": "Код колонки таблиці або поля шапки; ключ приєднання — `&lt;Code&gt;_Id`.",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DatasetPermitKeySource",
+            "description": "Рядок чи шапка."
+          }
+        },
+        "required": [
+          "source",
+          "code"
+        ],
+        "type": "object"
+      },
+      "DatasetPermitKeySource": {
+        "description": "Звідки береться дозвіл рядка джерела: колонка-довідник рядка або поле шапки документа.",
+        "enum": [
+          "Row",
+          "Header"
+        ]
+      },
       "DatasetPreview": {
         "description": "Рядки перегляду набору.",
         "properties": {
@@ -8006,15 +8031,28 @@
         "description": "Що база знає про джерело: імʼя стабільної вʼюхи, чи вона є, її колонки.",
         "properties": {
           "columns": {
+            "description": "Колонки вʼюхи.",
             "items": {
               "$ref": "#/components/schemas/DatasetSourceColumn"
             },
             "type": "array"
           },
           "exists": {
+            "description": "Чи вʼюха є.",
             "type": "boolean"
           },
+          "permitKeys": {
+            "description": "Кандидати ключа дозволу для таблиці шаблону, перший — той, що бере застосунок; `null` — не визначалось\n(опис вʼюхи приєднання, а не таблиці).",
+            "items": {
+              "$ref": "#/components/schemas/DatasetPermitKeyCandidate"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "viewName": {
+            "description": "Імʼя вʼюхи.",
             "type": "string"
           }
         },

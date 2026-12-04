@@ -187,8 +187,32 @@ public sealed record DatasetRowFilterSpec(string Column, string Op, IReadOnlyLis
 /// <param name="IsCompanion">Супутник довідника чи одиниці (<c>_Id</c> / <c>_Text</c>).</param>
 public sealed record DatasetSourceColumn(string Name, string TypeName, ReportDatasetColumnKind Kind, bool IsService, bool IsCompanion);
 
+/// <summary>Звідки береться дозвіл рядка джерела: колонка-довідник рядка або поле шапки документа.</summary>
+public enum DatasetPermitKeySource
+{
+    /// <summary>Колонка-довідник у рядку таблиці.</summary>
+    Row = 0,
+
+    /// <summary>Поле дозволу в шапці документа (таблиця своєї колонки дозволу не має).</summary>
+    Header = 1,
+}
+
+/// <summary>Кандидат ключа приєднання дозволу (правило застосунку «де дозвіл»).</summary>
+/// <param name="Source">Рядок чи шапка.</param>
+/// <param name="Code">Код колонки таблиці або поля шапки; ключ приєднання — <c>&lt;Code&gt;_Id</c>.</param>
+public sealed record DatasetPermitKeyCandidate(DatasetPermitKeySource Source, string Code);
+
 /// <summary>Що база знає про джерело: імʼя стабільної вʼюхи, чи вона є, її колонки.</summary>
-public sealed record DatasetSourceSchema(string ViewName, bool Exists, IReadOnlyList<DatasetSourceColumn> Columns);
+/// <param name="ViewName">Імʼя вʼюхи.</param>
+/// <param name="Exists">Чи вʼюха є.</param>
+/// <param name="Columns">Колонки вʼюхи.</param>
+/// <param name="PermitKeys">
+/// Кандидати ключа дозволу для таблиці шаблону, перший — той, що бере застосунок; <c>null</c> — не визначалось
+/// (опис вʼюхи приєднання, а не таблиці).
+/// </param>
+public sealed record DatasetSourceSchema(
+    string ViewName, bool Exists, IReadOnlyList<DatasetSourceColumn> Columns,
+    IReadOnlyList<DatasetPermitKeyCandidate>? PermitKeys = null);
 
 /// <summary>Стелі опису набору.</summary>
 public sealed record ReportDatasetLimits(int WarnSources = 6, int MaxSources = 12, int MaxColumns = 250);

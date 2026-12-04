@@ -369,6 +369,7 @@ export function SourcesPanel({
           spec={spec}
           ordinal={joinsOf}
           sourceColumns={joinsSchema?.exists === true ? joinsSchema.columns : undefined}
+          permitKeys={joinsSchema?.permitKeys}
           canCheck={canCheckJoins}
           readOnly={readOnly}
           onClose={() => setJoinsOf(null)}
