@@ -204,3 +204,35 @@ describe('IssuesPanel', () => {
     expect(triggerLabel(issueTotals({ checked: false, items: [] }, 'A'), false, false)).toBe('⟦inspector.tabIssues⟧');
   });
 });
+
+describe('IssuesPanel: підпис групи «рядки не в розрахунку» (validation-after-recalc AC-3)', () => {
+  const countOf = (calcMonths: number[]): string => {
+    const issues: DocumentIssues = {
+      checked: true,
+      items: [item({ id: 'u1', kind: 'calc', unit: 'rows', count: 7, calcMonths, causeKind: 'unmatched' })],
+    };
+    render(
+      <MantineProvider theme={testTheme}>
+        <IssuesPanel
+          issues={issues}
+          totals={issueTotals(issues, 'A')}
+          activeSheet="A"
+          activeSheetName="Sheet A"
+          onGo={() => undefined}
+          onSplit={() => undefined}
+          checkedPeriod="June 2026"
+          checkedAt={null}
+        />
+      </MantineProvider>,
+    );
+    const text = document.querySelector('[data-issue-count]')?.textContent ?? '';
+    cleanup();
+    return text;
+  };
+
+  it('рядок у кількох місяцях — «рядко-місяці», один місяць — «рядки»', () => {
+    expect(countOf([202601, 202602, 202603])).toContain('inspector.issues.rowMonths');
+    expect(countOf([202601])).toContain('inspector.issues.rows');
+    expect(countOf([202601])).not.toContain('rowMonths');
+  });
+});

@@ -292,4 +292,63 @@ public sealed class GetValidationResultHandlerTests
 
         Assert.Null(result);
     }
-}
+
+    // ── ✎ validation-after-recalc (AC-0/1/2) ─────────────────────────────────────────────────────────────
+
+    private readonly IMethodologyStore _methodologies = Substitute.For<IMethodologyStore>();
+    private readonly IRowStore _rows = Substitute.For<IRowStore>();
+
+    private GetValidationResultHandler HandlerWithFreshness(CalculationFreshness freshness)
+    {
+        var sheet = SheetWithRule("REQ", Text("x"));
+        SetSnapshot(sheet);
+        var snapshot = new TemplateVersionSnapshot(TemplateVersionId, 0, [sheet],
+            new Dictionary<int, ColumnDef>(), new Dictionary<(int, string), RowDef>());
+        _rows.GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new List<TableInstanceRef> { new(500, DocumentId, TableDefId, TemplateVersionId, Period) });
+        _methodologies.GetMethodologyIdsBoundToTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([5]));
+        _methodologies.GetCalculationFreshnessAsync(DocumentId, Period, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
+            .Returns(freshness);
+        _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(DocumentReadScope.For(
+                new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build(),
+                AccessBuilder.ProjectId, snapshot));
+        _user.Language.Returns("en");
+        var stored = new List<ValidationMessage>
+        {
+            new(ValidationSeverity.Error, "ECR-SUB-4221", "stale", TableDefId, null, null, BlocksSave: false,
+                MessageKey: Ecr.Application.Workflow.SubmitBlockChecks.StaleMethodologyMessageKey, Params: new Dictionary<string, string>()),
+            new(ValidationSeverity.Error, "OTHER", "other finding", TableDefId, null, null, BlocksSave: false),
+        };
+        _results.GetLatestAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(new ValidationSummary(DocumentId, Period, DateTime.UtcNow, 2, 0, 0, JsonSerializer.Serialize(stored)));
+
+        return new GetValidationResultHandler(_results, _documents, _metadata, _access, _user, _versions, _catalog,
+            methodologies: _methodologies, rowStore: _rows);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Після_перерахунку_свіжість_not_stale_збережене_застаріло_знімається_а_решта_лишається()
+    {
+        var handler = HandlerWithFreshness(new CalculationFreshness(new DateTime(2026, 1, 5, 11, 0, 0, DateTimeKind.Utc), null));
+
+        var result = await handler.ReadAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
+
+        // AC-0 + AC-2: застаріле знято, чуже лишилось
+        Assert.Equal(["OTHER"], result!.Messages.Select(m => m.RuleCode).ToArray());
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Дані_знову_змінили_після_перерахунку_застаріло_лишається()
+    {
+        var handler = HandlerWithFreshness(new CalculationFreshness(
+            new DateTime(2026, 1, 5, 10, 0, 0, DateTimeKind.Utc), new DateTime(2026, 1, 5, 11, 0, 0, DateTimeKind.Utc)));
+
+        var result = await handler.ReadAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
+
+        Assert.Equal(2, result!.Messages.Count);                 // AC-1
+        Assert.Contains(result.Messages, m => m.MessageKey == Ecr.Application.Workflow.SubmitBlockChecks.StaleMethodologyMessageKey);
+    }}
