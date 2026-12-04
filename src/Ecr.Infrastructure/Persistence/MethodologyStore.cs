@@ -1320,6 +1320,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                          AND cr.DocumentId = {documentId})
                         ORDER BY r.Id DESC) AS x
                 """)
+            .OrderBy(r => r.PeriodKey)
+            .Take(keys.Count)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1348,6 +1350,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                       AND cr.PeriodKey = rr.PeriodKey
                                       AND cr.DocumentId = {documentId})
                     """)
+                .OrderBy(c => c.PeriodKey).ThenBy(c => c.Code)
+                .Take(50 * runs.Count)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
             foreach (var change in changes)

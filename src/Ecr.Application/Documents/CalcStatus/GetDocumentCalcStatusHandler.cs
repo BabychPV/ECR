@@ -1,4 +1,4 @@
-﻿// src/Ecr.Application/Documents/CalcStatus/GetDocumentCalcStatusHandler.cs
+// src/Ecr.Application/Documents/CalcStatus/GetDocumentCalcStatusHandler.cs
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -91,7 +91,7 @@ public sealed class GetDocumentCalcStatusHandler(
             .ThenBy(j => j.QueuedAt)
             .ToList();
         // ✎ P-1204-ISSUES-ONE-SOURCE: адміністратор усього перераховує й закритий місяць (AC-45) — для нього він «перерахується».
-        var bypassClosed = !hidden && profile.Bypasses(AdminBypassKind.ClosedPeriod, projectId);
+        var bypassClosed = !hidden && profile.AdministersAll; // показ: слід лишає сама дія (RecalculateDocumentHandler)
         var (months, calculatedAt, failure) = await FactsAsync(documentId, projectId, key, year, hidden, bypassClosed, jobs, ct).ConfigureAwait(false);
         var recalculable = months.Where(m => m.Recalculable).ToList();
 

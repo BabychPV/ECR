@@ -316,7 +316,7 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
             $"UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE ProjectId = {s.Document.ProjectId} AND Status = N'Current';")
             .ConfigureAwait(true);
         await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE calc.CalculationBinding SET IsActive = 0 WHERE TableDefId = {s.Document.TableDefId};")
+            $"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE TableDefId = {s.Document.TableDefId};")
             .ConfigureAwait(true);
     }
 

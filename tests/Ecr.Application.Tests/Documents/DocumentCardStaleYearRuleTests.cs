@@ -1,4 +1,4 @@
-// tests/Ecr.Application.Tests/Documents/DocumentCardStaleYearRuleTests.cs
+﻿// tests/Ecr.Application.Tests/Documents/DocumentCardStaleYearRuleTests.cs
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.CalcStatus;
@@ -47,9 +47,9 @@ public sealed class DocumentCardStaleYearRuleTests
                 ResultsStale: true, PeriodKind: nameof(PeriodKind.Monthly), TemplateLayout: currentLayout));
 
         var methodologies = Substitute.For<IMethodologyStore>();
-        methodologies.GetCalculationFreshnessAsync(DocumentId, Arg.Any<int>(), null, Arg.Any<CancellationToken>())
+        methodologies.GetCalculationFreshnessAsync(DocumentId, Arg.Any<int>(), Arg.Is<IReadOnlyCollection<int>?>(x => x == null), Arg.Any<CancellationToken>())
             .Returns(new CalculationFreshness(null, null));
-        methodologies.GetCalculationFreshnessManyAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), null, Arg.Any<CancellationToken>())
+        methodologies.GetCalculationFreshnessManyAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Is<IReadOnlyCollection<int>?>(x => x == null), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, CalculationFreshness>());
         var stale = new SheetMonthState(methodologies, new DocumentStaleMonths(
             Substitute.For<IPeriodStore>(), Substitute.For<IWorkflowStore>(), documents, Substitute.For<IDocumentSheetCopyStore>()));
@@ -68,13 +68,13 @@ public sealed class DocumentCardStaleYearRuleTests
         if (expectedMonths == 12)
         {
             await methodologies.Received(1).GetCalculationFreshnessManyAsync(
-                DocumentId, Arg.Is<IReadOnlyCollection<int>>(k => k.Count == 12 && k.Contains(202601) && k.Contains(202612)), null,
+                DocumentId, Arg.Is<IReadOnlyCollection<int>>(k => k.Count == 12 && k.Contains(202601) && k.Contains(202612)), Arg.Is<IReadOnlyCollection<int>?>(x => x == null),
                 Arg.Any<CancellationToken>());
         }
         else
         {
             await methodologies.Received(1).GetCalculationFreshnessAsync(DocumentId, Period, null, Arg.Any<CancellationToken>());
-            await methodologies.DidNotReceiveWithAnyArgs().GetCalculationFreshnessManyAsync(default, default!, default, default);
+            await methodologies.DidNotReceive().GetCalculationFreshnessManyAsync(Arg.Any<long>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>());
         }
     }
 }

@@ -569,13 +569,16 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         await trigger.DidNotReceive().RequestAfterEditAsync(world.Doc.DocumentId, new PeriodKey(Period(4)), Arg.Any<CancellationToken>());
         await trigger.DidNotReceive().RequestAfterEditAsync(
             world.Doc.DocumentId, new PeriodKey(Period(4)), Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>());
-        await trigger.Received(1).RequestAfterEditAsync(
-            world.Doc.DocumentId, new PeriodKey(Period(5)),
+        // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3): періоди НАСІННЯ (5 — правка погоджувача, 6 — закритий, правка адміністратора) —
+        // постановка «після правки в цей період»: тригер сам вирішує за станом (закритий — лише аркуші правки).
+        await trigger.Received(1).RequestAfterEditInPeriodAsync(
+            world.Doc.DocumentId, new PeriodKey(Period(5)), Arg.Any<IReadOnlyCollection<int>?>(),
             Arg.Is<IReadOnlyCollection<int>?>(s => s != null && s.Single() == world.Doc.SheetDefId), Arg.Any<CancellationToken>());
         await trigger.DidNotReceive().RequestAfterEditAsync(world.Doc.DocumentId, new PeriodKey(Period(6)), Arg.Any<CancellationToken>());
-        await trigger.ReceivedWithAnyArgs(1).RequestAfterClosedEditAsync(default, default, default, default);
-        await trigger.Received(1).RequestAfterClosedEditAsync(
-            world.Doc.DocumentId, new PeriodKey(Period(6)), null, Arg.Any<CancellationToken>());
+        await trigger.DidNotReceiveWithAnyArgs().RequestAfterClosedEditAsync(default, default, default, default);
+        await trigger.Received(1).RequestAfterEditInPeriodAsync(
+            world.Doc.DocumentId, new PeriodKey(Period(6)), Arg.Any<IReadOnlyCollection<int>?>(),
+            Arg.Is<IReadOnlyCollection<int>?>(s => s == null), Arg.Any<CancellationToken>());
         await trigger.Received(1).RequestAfterEditAsync(world.Doc.DocumentId, new PeriodKey(Period(7)), Arg.Any<CancellationToken>());
     }
 
