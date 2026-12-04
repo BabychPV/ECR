@@ -97,6 +97,13 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>✎ B127: проєкти, переноси яких застосували перейменування колонок.</summary>
     public DbSet<ColumnRenameProject> ColumnRenameProjects => Set<ColumnRenameProject>();
 
+    /// <summary>Звітні набори (вʼюхи <c>rpt.ds_*</c> з мапінгом таблиць шаблону).</summary>
+    public DbSet<Ecr.Domain.Entities.ReportDatasets.ReportDataset> ReportDatasets => Set<Ecr.Domain.Entities.ReportDatasets.ReportDataset>();
+    public DbSet<Ecr.Domain.Entities.ReportDatasets.ReportDatasetRevision> ReportDatasetRevisions => Set<Ecr.Domain.Entities.ReportDatasets.ReportDatasetRevision>();
+    public DbSet<Ecr.Domain.Entities.ReportDatasets.ReportDatasetColumn> ReportDatasetColumns => Set<Ecr.Domain.Entities.ReportDatasets.ReportDatasetColumn>();
+    public DbSet<Ecr.Domain.Entities.ReportDatasets.ReportDatasetSource> ReportDatasetSources => Set<Ecr.Domain.Entities.ReportDatasets.ReportDatasetSource>();
+    public DbSet<Ecr.Domain.Entities.ReportDatasets.ReportDatasetMap> ReportDatasetMaps => Set<Ecr.Domain.Entities.ReportDatasets.ReportDatasetMap>();
+
     /// <summary>
     /// Версія шаблону проєкту за період (SQL: <c>doc.fn_VersionOf</c>) — для запитів-приєднань. Поза запитом кидає.
     /// </summary>

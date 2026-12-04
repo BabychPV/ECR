@@ -44,6 +44,12 @@ public static class DependencyInjection
         services.AddScoped<GetTemplateStructureHandler>();
         services.AddScoped<Templates.Package.ExportTemplatePackageHandler>(); // пакет шаблону (експорт)
         services.AddScoped<Templates.Package.Import.ImportTemplatePackageHandler>(); // пакет шаблону (план імпорту)
+        services.AddScoped<ReportDatasets.ReportDatasetChecker>(); // звітні набори (вʼюхи rpt.ds_*)
+        services.AddScoped<ReportDatasets.ReportDatasetCoverage>();
+        services.AddScoped<ReportDatasets.ReportDatasetQueries>();
+        services.AddScoped<ReportDatasets.SaveReportDatasetHandler>();
+        services.AddScoped<ReportDatasets.PublishReportDatasetHandler>();
+        services.AddScoped<ReportDatasets.PreviewReportDatasetHandler>();
         services.AddScoped<Templates.Package.Import.TemplateImportRegistryWriter>(); // пакет шаблону (довідники-залежності)
         services.AddScoped<Templates.Package.Import.TemplateImportPermitWriter>(); // пакет шаблону (типи й групи дозволів)
         services.AddScoped<Templates.SearchColumnDefsHandler>();

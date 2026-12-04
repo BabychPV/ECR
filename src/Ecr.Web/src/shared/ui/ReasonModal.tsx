@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import { Button, Group, Modal, Textarea } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { useRestoreFocus } from './useRestoreFocus';
@@ -32,6 +32,7 @@ export function ReasonModal({
   minLength,
   maxLength,
   returnFocusTo,
+  children,
   onConfirm,
   onClose,
 }: {
@@ -66,6 +67,9 @@ export function ReasonModal({
    * зазвичай кнопка самого меню. Без нього - кнопка меню за `aria-labelledby`, далі заголовок сторінки.
    */
   returnFocusTo?: (() => HTMLElement | null) | undefined;
+
+  /** Відомості над полем причини, які варто побачити до підтвердження (напр. наслідки дії). Підтвердження не блокують. */
+  children?: ReactNode;
   onConfirm: (reason: string) => void;
   onClose: () => void;
 }): JSX.Element {
@@ -91,6 +95,7 @@ export function ReasonModal({
     // ⛔ `returnFocus={false}`: фокус повертає `useRestoreFocus`. Власний `returnFocus` Mantine пізніше фокусував би
     // запам'ятований пункт меню, що за мить розмонтується, і крав би фокус у кнопки меню (гонка P3-F2).
     <Modal opened={opened} onClose={onClose} title={title} returnFocus={false}>
+      {children}
       <Textarea
         label={label}
         description={description}

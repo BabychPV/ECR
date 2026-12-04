@@ -245,6 +245,9 @@ const ReasonModal = lazy(async () => ({ default: (await loadReasonModal()).Reaso
 
 const ConfirmModal = lazy(async () => ({ default: (await loadConfirmModal()).ConfirmModal }));
 
+const TemplateVersionImpactNote = lazy(async () => ({
+  default: (await import('@/features/reportDatasets/TemplateVersionImpactNote')).TemplateVersionImpactNote,
+}));
 const PublishProblemsAlert = lazy(async () => ({
   default: (await import('@/features/templates/PublishProblems')).PublishProblemsAlert,
 }));
@@ -1393,7 +1396,12 @@ function TemplateVersionEditor(): JSX.Element {
             isPending={publish.isPending}
             onConfirm={(reason) => publish.mutate(reason)}
             onClose={() => setPublishing(false)}
-          />
+          >
+            {/* Наслідки для звітних наборів: лише показ, публікації не блокує (PLAN.md звітних наборів, 6.2). */}
+            <Suspense fallback={null}>
+              <TemplateVersionImpactNote templateVersionId={id} enabled={publishing} />
+            </Suspense>
+          </ReasonModal>
         </Suspense>
       )}
 

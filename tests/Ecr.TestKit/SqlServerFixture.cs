@@ -636,6 +636,9 @@ public sealed class SqlServerFixture : IAsyncLifetime
         // не доїде до проду.
         await RunScriptAsync("05-rpt-views.sql").ConfigureAwait(false);
 
+        // Звітні набори (вʼюхи rpt.ds_*): читають стабільні вʼюхи з `05`, тому одразу після нього — як у розгортанні.
+        await RunScriptAsync("17-rpt-datasets.sql").ConfigureAwait(false);
+
         // ⛔ `WR-02`. Табличні типи `doc.CellValueTvp` і `aud.CellChangeTvp`,
         // якими шлють батч `NormalizedCellStore` і `AuditWriter`. Без них
         // гарячий шлях запису не працює ВЗАГАЛІ — «Cannot find data type

@@ -79,6 +79,11 @@ USING (VALUES
   -- грантів (`BE-22`), і роздати його правкою одного рядка каталогу було б
   -- зміною повноважень людей.
   (N'Report.ViewCampaign',      N'Report',      1),
+  -- Звітні набори (вʼюхи rpt.ds_* для SSRS, docs/design/report-datasets/PLAN.md). PreviewData — НЕБЕЗПЕЧНЕ (1), рішення
+  -- людини 03.12: перегляд показує рядки даних повз права на окремі документи, тож шаблон `%` адміністратора його не
+  -- роздає — видається свідомо, зі слідом у журналі безпеки.
+  (N'ReportDataset.View',       N'ReportDataset', 0), (N'ReportDataset.Edit', N'ReportDataset', 0),
+  (N'ReportDataset.Publish',    N'ReportDataset', 0), (N'ReportDataset.PreviewData', N'ReportDataset', 1),
   (N'Integration.View',         N'Integration', 0), (N'Integration.Manage',   N'Integration', 1),
   (N'Integration.EditSchedule', N'Integration', 0),
   -- ⛔ UI-аудит, lane 4: жоден обліковий запис, включно з повноправним

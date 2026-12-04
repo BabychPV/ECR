@@ -124,6 +124,19 @@ public sealed partial class ReportDefinitionTests
         // Генератор стабільних вʼюх (динамічний SQL) також віддає пару — інакше 2722 вʼюхи втратили б поле.
         Assert.Contains("AS _ProjectId", sql, StringComparison.Ordinal);
         Assert.Contains("AS _ProjectCode", sql, StringComparison.Ordinal);
+
+        // ✎ RDS (звітні набори): те саме правило для 17-rpt-datasets.sql. Статична вʼюха-довідник колонок має пару полів, а
+        // вʼюхи наборів rpt.ds_* (динамічний SQL) копіюють службові колонки джерела — серед них обидва поля проєкту.
+        var datasets = File.ReadAllText(Path.Combine(
+            SolutionRoot(), "src", "Ecr.Infrastructure", "Persistence", "Sql", "17-rpt-datasets.sql"));
+        var datasetViews = ViewRegex.Matches(datasets).ToList();
+        Assert.NotEmpty(datasetViews);
+        Assert.Empty(datasetViews
+            .Where(v => !Regex.IsMatch(v.Groups["body"].Value, @"\bAS\s+ProjectId\b")
+                        || !Regex.IsMatch(v.Groups["body"].Value, @"\bAS\s+ProjectCode\b"))
+            .Select(v => v.Groups[1].Value));
+        Assert.Contains("N'_ProjectId'", datasets, StringComparison.Ordinal);
+        Assert.Contains("N'_ProjectCode'", datasets, StringComparison.Ordinal);
     }
 
     private static bool IsReferenceView(Match view) => ReferenceViews.Contains(view.Groups[1].Value);

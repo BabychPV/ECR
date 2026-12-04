@@ -4902,6 +4902,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-PRJ-4091` | 409 | P-1129-ACCESS: `PUT /projects/{id}/document-access-mode` у `OwnerScoped`, поки в проєкті є подані аркуші, надіслані власникові й не погоджені передачі або діючі передачі від не-власника; деталі `submittedCount`, `filledCount`, `foreignCount` і `items` (лише видимі викликачу документи). Константа — `ErrorCodes.ProjectAccessModeBusy`; `messageKey` `accessModeBusy` |
 | `ECR-SRC-0409` | 409 | B80 N5 (D-554): дія над джерелом чекає підтвердження наслідків для залежних документів — `Warn` без `confirmedImpact.hash` (`impactConfirmationRequired`) або відбиток застарів, вплив змінився (`impactChanged`); тіло несе `impactHash`, `policy`, `approvedDependents`, `dependents` |
 | `ECR-SRC-0422` | 422 | B80 N5 (D-554): політика зв'язки забороняє дію, доки залежні періоди затверджені (`sourceImpactBlocked`, `Block`), або підтвердженню бракує причини (`impactReasonRequired`, `ConfirmWithReason`; `recalculateApprovedReasonRequired` — для «перерахувати також затверджені») |
+| `ECR-RDS-0404` | 404 | звітного набору (`/report-datasets/{id}`) чи його редакції немає; суфікси ключа — `dataset`, `draft` |
+| `ECR-RDS-0409` | 409 | конфлікт стану звітного набору: код зайнятий (`codeTaken`), чернетку змінив інший користувач (`draftChanged`), опублікована редакція незмінна (`revisionFrozen`, його ж несе тригер бази, помилка 50433) |
+| `ECR-RDS-0422` | 422 | опис звітного набору не проходить перевірку або не збирається у вʼюху `rpt.ds_<Код>`; `details.diagnostics[]` — `{level, messageKey, message, sourceOrdinal, columnCode, messageParams}` з ключами `rds.check.*`; перегляд даних без проєкту — суфікс `projectRequired` |
 
 ### 7.1 Суфікси `messageKey` (`err.<код>.<суфікс>`) нових випадків
 
@@ -5160,6 +5163,22 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/template-versions/{id}/structure` | `Template.View` | 1 |
 | `GET` | `/api/v1/template-versions/{id}/export` | `Template.View` | 7 |
 | `POST` | `/api/v1/templates/import` | `Template.Import` | 7 |
+| `GET` | `/api/v1/report-datasets` | `ReportDataset.View` | 7 |
+| `POST` | `/api/v1/report-datasets` | `ReportDataset.Edit` | 7 |
+| `GET` | `/api/v1/report-datasets/{id}/draft` | `ReportDataset.View` | 7 |
+| `PUT` | `/api/v1/report-datasets/{id}/draft` | `ReportDataset.Edit` | 7 |
+| `POST` | `/api/v1/report-datasets/{id}/draft/validate` | `ReportDataset.View` | 7 |
+| `POST` | `/api/v1/report-datasets/{id}/draft/publish` | `ReportDataset.Publish` | 7 |
+| `POST` | `/api/v1/report-datasets/{id}/draft/preview` | `ReportDataset.PreviewData` | 7 |
+| `GET` | `/api/v1/report-datasets/{id}/revisions` | `ReportDataset.View` | 7 |
+| `GET` | `/api/v1/report-datasets/{id}/export` | `ReportDataset.View` | 7 |
+| `GET` | `/api/v1/report-datasets/source-columns` | `ReportDataset.View` | 7 |
+| `POST` | `/api/v1/report-datasets/source-columns/automap` | `ReportDataset.View` | 7 |
+| `GET` | `/api/v1/report-datasets/coverage` | `ReportDataset.View` | 7 |
+| `GET` | `/api/v1/report-datasets/{id}/out-of-range-rows` | `ReportDataset.View` | 7 |
+| `GET` | `/api/v1/report-datasets/template-version-impact/{templateVersionId}` | `Template.Publish` | 7 |
+| `GET` | `/api/v1/report-datasets/join-columns` | `ReportDataset.View` | 7 |
+| `POST` | `/api/v1/report-datasets/{id}/draft/check-join` | `ReportDataset.Edit` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |
@@ -7395,3 +7414,96 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 - Елементи `additions`, `existingDifferences`, `requiredBy`, `ssrsImpact` — токени-дані (`field:Код`, `S/T/Колонка`), не проза.
 - Сторож `TemplateImportMessagesSeedTests` (Architecture): кожне ім'я зауваження й код причини, які створює код плану, є в
   `TemplateImportMessages` і має текст en/ru/kz у `TPLPKG-template-package.sql`.
+
+## ✎ 2026-12-03 Звітні набори: вʼюхи `rpt.ds_<Код>` з мапінгом таблиць шаблону (етап 1, сервер)
+
+План і макети — `docs/design/report-datasets/PLAN.md`. Набір — стабільний контракт для зовнішнього звіту (SSRS): вʼюха
+`rpt.ds_<Код>`, зібрана з таблиць шаблону, структура яких змінюється між версіями (стара таблиця до місяця X, нова — з
+місяця X). Рядків набір не зберігає; нічого не пише ні в `doc.*`, ні в `arc.*`.
+
+- **Сховище опису** — `cfg.ReportDataset` (код = імʼя вʼюхи без `ds_`, незмінний), `cfg.ReportDatasetRevision`
+  (`Status`: 0 чернетка, 1 опублікована, 2 замінена; одна чернетка й одна опублікована на набір — унікальні
+  фільтровані індекси), `cfg.ReportDatasetColumn` (`Kind`: 0 текст `nvarchar(4000)`, 1 число `decimal(34,16)`, 2 дата
+  `datetime2(3)`, 3 так/ні `bit`, 4 ключ `bigint`), `cfg.ReportDatasetSource` (шаблон, аркуш, таблиця, форма 0 широка /
+  1 «місяць — рядок», межі `FromYearMonth`/`ToYearMonth` у форматі `yyyymm`, перелік версій, відбір рядків),
+  `cfg.ReportDatasetMap` (вид: 0 колонка, 1 стала, 2 порожньо, 3 перша непорожня, 4 службове значення). Опублікована й
+  замінена редакції незмінні: тригери `TR_ReportDataset{Revision,Column,Source,Map}_Immutable`, помилка 50433.
+- **Вʼюха** — `UNION ALL` гілок, по одній на джерело; гілка читає стабільну вʼюху таблиці (`rpt.v_<Шаблон>_<Аркуш>_<Таблиця>`
+  або `…_m`) у своїй межі періодів. Службові колонки джерела — як є; широке джерело віддає `_Month` як `NULL`. Додано
+  `_SourceOrdinal`, `_SourceTemplate`, `_SourceTable`. Колонка набору зводиться до свого типу через `TRY_CAST` лише тоді,
+  коли тип джерела інший. Межа для форми «місяць — рядок» рахується за місяцем РЯДКА (`_Month` 1–12 — рік періоду й цей
+  місяць; рядок немісячних колонок — сам період), тож один рядок не потрапляє у дві гілки.
+- **Процедури** (`17-rpt-datasets.sql`, `EXECUTE AS OWNER`; застосунок DDL не виконує, D-66) —
+  `rpt.usp_GenerateDatasetViews @DatasetId = NULL` (не кидає на набір: повертає рядки `ViewName, Action, Warning`, де
+  `Action` ∈ `Created | Altered | Unchanged | Kept | Blocked | Busy`; вʼюху, яку створила не вона, не чіпає),
+  `rpt.usp_DescribeDatasetSource` (чи є стабільна вʼюха і які в неї колонки), `rpt.usp_DatasetViewState` (стан вʼюх:
+  `Current | Missing | Stale | Foreign` — картка `reportdatasets` на `/health/ready`, жовта, коли опублікована редакція
+  не має своєї вʼюхи), `rpt.usp_PreviewDataset` (перші рядки
+  ЧЕРНЕТКИ або редакції, проєкт обовʼязковий, `@Top` 1…1000). Довідкова вʼюха `rpt.v_DatasetColumn` — підписи колонок
+  опублікованих наборів для авторів звітів.
+- **Порти** — **`IReportDatasetStore`** (перелік, чернетка, опублікована редакція, створення, збереження чернетки цілком
+  із `RowVersion`, публікація, історія редакцій) і `IReportDatasetViewGenerator` (оголошений у тому самому файлі:
+  `GenerateAsync`, `DescribeSourceAsync`, `ViewStatesAsync`, `PreviewAsync`, `DescribeJoinAsync`, `CheckJoinAsync`,
+  `GenerateRegistryViewAsync`).
+- **Ендпоінти** `/api/v1/report-datasets` — таблиця §9. Тіло опису — `ReportDatasetSpec` (`schema` = 1: `code`, `name`,
+  `description`, `consumer`, `columns[]`, `sources[]` з `map[]`); той самий обʼєкт — файл експорту
+  `<код>.ecr-report-dataset.json` і тіло створення (імпорт = `POST` із вмістом файлу).
+  - `PUT …/draft` — `{ rowVersion, spec }`; чужа зміна → `409 ECR-RDS-0409` (`draftChanged`); відповідь — нова
+    позначка `rowVersion`. Зберігається й чернетка із зауваженнями: перевірка — окремим запитом.
+  - `POST …/draft/validate` — `diagnostics[]` (`level`: `error | warning | info`, `messageKey` `rds.check.*`,
+    `sourceOrdinal`, `columnCode`, `messageParams`). Помилки блокують публікацію; попередження (діра чи накладка меж,
+    понад 6 джерел) — ні.
+  - `POST …/draft/publish` — `{ rowVersion, reason }`, причина обовʼязкова; сумісність із попередньою редакцією
+    перевіряється (прибрати колонку чи звузити її тип не можна — звіт зламається); подія публікації в журналі; далі
+    генерується вʼюха, результат генерації — у відповіді.
+  - `POST …/draft/preview` — окреме право `ReportDataset.PreviewData` (небезпечне, шаблон `%` адміністратора його не
+    роздає, жодній ролі сідом не видане): перегляд показує рядки повз права на окремі документи. Проєкт обовʼязковий
+    (`422 ECR-RDS-0422`, `projectRequired`); кожен перегляд — запис `ReportDatasetPreviewed` у журналі безпеки.
+  - `POST …/source-columns/automap` — `{ columns[], templateCode, sheetCode, tableCode, shape }` → `{ viewName,
+    sourceExists, proposals[] }`; пропозиція на кожну колонку набору: `sourceColumn` (або `null`) і `confidence`
+    (`Exact` — той самий код, `Renamed` — за перейменуваннями колонок шаблону `cfg.ColumnRename`, `Similar` — схожа
+    назва, `None` — пропозиції немає). Лише колонки даних сумісного типу; двозначну схожість не пропонує. У чернетку нічого не пише.
+  - `GET …/coverage?datasetId=&templateVersionId=` — покриття діючих редакцій при зміні шаблону, лише структура
+    (`cfg.*`), даних не читає. Відповідь — перелік `{ datasetId, datasetCode, level, messageKey, message,
+    sourceOrdinal, columnCode, messageParams }`. Правила (`rds.coverage.*`): `tableUnknown` — таблиці джерела немає в
+    жодній опублікованій версії (попередження); `tableGone` — таблиці немає в останній версії, межа джерела відкрита й
+    наступниці не задано (попередження); `columnGone` — замапленої колонки немає в останній версії, з урахуванням
+    перейменувань (попередження); `typeConflict` — колонка має різні родини типу в різних версіях (помилка);
+    `newColumns` — у таблиці зʼявились колонки, яких набір не читає (довідка). З `templateVersionId` ця версія (хоч і
+    чернетка) рахується останньою у своєму шаблоні, а відповідь містить лише набори, що читають цей шаблон.
+  - `GET …/{id}/out-of-range-rows` — рядки з даними поза межею джерел діючої редакції: `[{ sourceOrdinal, viewName,
+    periodKey, rows }]` — місяці стабільної вʼюхи джерела, яких не читає жодна гілка набору (процедура
+    `rpt.usp_DatasetOutOfRangeRows`). ⚠ Читає дані повним проходом вʼюхи поза межею, віддає лише кількості; кличеться
+    на вимогу, не при відкритті сторінки. Вʼюху, яку хоч одна гілка читає без межі, не перевіряє; рядок рахується,
+    якщо непорожня хоч одна колонка джерела, яку набір мапить. `404` — набору немає.
+  - `GET …/template-version-impact/{templateVersionId}` — те саме покриття з версією-кандидатом, але під правом
+    `Template.Publish`: діалог публікації версії шаблону показує, які набори вона зачепить, до підтвердження.
+    Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` (204) не змінює — попередження читається
+    окремим запитом, а не каналом у відповіді публікації.
+  - **Приєднання джерела** (`sources[].joins[]`, PLAN.md розд. 14) — довідкові вʼюхи, з яких гілка бере додаткові
+    колонки: `{ alias, kind, target: { permitType, table, registry }, keys: [{ source, target, from }] }`. `kind`:
+    `PermitHeader` (0) — шапка дозволу `rpt.pt_<Тип>`; `PermitTable` (1) — таблиця типу `rpt.pt_<Тип>_<Таблиця>`;
+    `Registry` (2) — реєстр `rpt.reg_<Код>`. Ключ — «колонка рядка джерела = колонка приєднаної вʼюхи»; `from: "header"`
+    — ключ береться з шапки документа (дозвіл стоїть у шапці). Вбудоване приєднання `header` (шапка документа
+    `rpt.hdr_<Шаблон>` за `_DocumentId`) є в кожному джерелі без опису. Відповідність бере колонку приєднання полем
+    `join` (псевдонім): `{ kind: 0, column: "Permit_Number", join: "permit" }`; без `join` — колонка самого джерела. У вʼюсі
+    це `LEFT JOIN`; приєднання, з якого не взято жодної колонки, у текст вʼюхи не потрапляє. До 6 приєднань на джерело;
+    ключі одного роду (ціле з цілим, текст із текстом, інакше той самий тип) — неявного приведення генератор не пише.
+    Правила перевірки (`rds.check.*`): `tooManyJoins`, `joinAlias`, `joinAliasDuplicate`, `joinTarget`, `joinKeys`,
+    `joinKey`, `joinKeySourceMissing`, `joinKeyTargetMissing`, `joinKeyType`, `joinViewMissing`, `joinUnknown` (помилки),
+    `joinUnused` (довідка). Вʼюху звичайного реєстру перевірка будує сама, якщо її ще немає (далі вона йде слідом за
+    полями реєстру фоновою задачею вʼюх). Зберігання: `cfg.ReportDatasetSource.JoinsJson`, псевдонім — у `ArgsJson`.
+  - `GET …/join-columns?kind=&code=&table=` — колонки вʼюхи приєднання у формі `source-columns` (`viewName`, `exists`,
+    `columns[]`): `kind` `PermitHeader | PermitTable | Registry`, `code` — код типу дозволу чи реєстру, `table` — код
+    таблиці типу; без `kind` — шапка документа шаблону `code`. Лише метадані. Неповна ціль → `422 ECR-RDS-0422`.
+  - `POST …/{id}/draft/check-join` — `{ sourceOrdinal, alias }` → `{ sourceRows, unmatched, duplicated }` для збереженої
+    чернетки (без неї — діючої редакції): рядків джерела в його межі, рядків без пари (зокрема з порожнім ключем) і
+    рядків із кількома парами — такі в наборі розмножаться, суми по них подвояться. ⚠ Читає дані джерела (лише
+    лічить), тому під `ReportDataset.Edit` і на вимогу. Приєднання в редакції немає або опис не збирається → `422`.
+- **Права** — `ReportDataset.View`, `.Edit`, `.Publish`, `.PreviewData`; усі глобальні (опис набору спільний для проєктів).
+- **Помилки** — `ECR-RDS-0404`, `ECR-RDS-0409`, `ECR-RDS-0422` (§7). Сід текстів — `RDS-report-datasets.sql`, тексти зауважень перевірки й покриття (`rds.check.*`, `rds.coverage.*`) — `RDS-report-dataset-checks.sql`
+  (en/ru/kz; **kz — робочий переклад, на звірку**).
+- **Фон.** `ReportViewsJob` після стабільних вʼюх шаблону оновлює й вʼюхи наборів; набір, що не зібрався, — Warning у
+  журналі застосунку.
+- **Ще не зроблено** (наступні кроки плану): приєднання
+  (шапка документа, дозвіл, реєстри — розділ 14 плану), екран редактора, тексти `rds.check.*`.

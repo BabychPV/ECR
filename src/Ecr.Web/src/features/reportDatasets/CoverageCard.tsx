@@ -1,0 +1,122 @@
+import type { JSX } from 'react';
+import { Badge, Button, Card, Group, List, Stack, Table, Text, Title } from '@mantine/core';
+import { useMutation } from '@tanstack/react-query';
+import { t } from '@/shared/i18n';
+import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { fetchOutOfRangeRows, useDatasetCoverage, type DatasetCoverageItem } from './api';
+import { diagnosticPlace, diagnosticText } from './diagnosticText';
+import type { DatasetSpec } from './draftModel';
+import { sourceTitle } from './MappingMatrix';
+
+function levelColor(level: DatasetCoverageItem['level']): string {
+  return level === 'Error' ? 'statusError' : level === 'Warning' ? 'statusWarning' : 'statusInfo';
+}
+
+function levelLabel(level: DatasetCoverageItem['level']): string {
+  switch (level) {
+    case 'Error':
+      return t('reportDatasets.check.level.error');
+    case 'Warning':
+      return t('reportDatasets.check.level.warning');
+    case 'Info':
+      return t('reportDatasets.check.level.info');
+  }
+}
+
+/**
+ * Покриття (PLAN.md 6.2): чи встигає ДІЮЧА редакція набору за шаблонами — нова версія шаблону без джерела, нові чи
+ * зниклі колонки таблиці. Друга частина, на вимогу, бо читає дані: місяці, де рядки є, а межі джерел їх у набір не
+ * беруть («дані поза межею»).
+ *
+ * ⚠ Обидві частини — про опубліковану редакцію, не про чернетку на екрані: чернетку перевіряє «Check».
+ */
+export function CoverageCard({
+  datasetId,
+  spec,
+}: {
+  readonly datasetId: number;
+  /** Опис ДІЮЧОЇ редакції: номери джерел у відповіді сервера — її, а не чернетки. */
+  readonly spec: DatasetSpec;
+}): JSX.Element {
+  const coverage = useDatasetCoverage(datasetId, true);
+  const outOfRange = useMutation({ mutationFn: () => fetchOutOfRangeRows(datasetId), meta: { handled: true } });
+  const outOfRangeLoading = usePendingLoading(outOfRange.isPending);
+  const items = coverage.data ?? [];
+
+  return (
+    <Card withBorder data-dataset-coverage="">
+      <Stack gap="sm">
+        <Title order={2} size="h4">
+          {t('reportDatasets.coverage.title')}
+        </Title>
+        <Text size="sm" c="dimmed">
+          {t('reportDatasets.coverage.lead')}
+        </Text>
+        <ErrorAlert error={coverage.error} onRetry={() => void coverage.refetch()} />
+        {coverage.data !== undefined && items.length === 0 && <Text size="sm">{t('reportDatasets.coverage.clean')}</Text>}
+        {items.length > 0 && (
+          <List spacing="xs" size="sm" listStyleType="none">
+            {items.map((item, index) => {
+              const place = diagnosticPlace(item);
+              return (
+                <List.Item key={index}>
+                  <Group gap="xs" wrap="nowrap" align="flex-start">
+                    <Badge variant="light" size="sm" color={levelColor(item.level)} style={{ flexShrink: 0 }}>
+                      {levelLabel(item.level)}
+                    </Badge>
+                    <Text size="sm">
+                      {place.length > 0 && <strong>{`${place}: `}</strong>}
+                      {diagnosticText(item)}
+                    </Text>
+                  </Group>
+                </List.Item>
+              );
+            })}
+          </List>
+        )}
+
+        <Group>
+          <Button
+            size="xs"
+            variant="default"
+            loading={outOfRangeLoading}
+            onClick={() => {
+              if (!outOfRange.isPending) {
+                outOfRange.mutate();
+              }
+            }}
+          >
+            {t('reportDatasets.coverage.outOfRange')}
+          </Button>
+        </Group>
+        <ErrorAlert error={outOfRange.error} />
+        {outOfRange.data !== undefined && !outOfRange.isPending && outOfRange.data.length === 0 && (
+          <Text size="sm">{t('reportDatasets.coverage.outOfRangeNone')}</Text>
+        )}
+        {outOfRange.data !== undefined && !outOfRange.isPending && outOfRange.data.length > 0 && (
+          <Table.ScrollContainer minWidth={480}>
+            <Table withTableBorder verticalSpacing="xs">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th scope="col">{t('reportDatasets.sources.col.source')}</Table.Th>
+                  <Table.Th scope="col">{t('reportDatasets.coverage.month')}</Table.Th>
+                  <Table.Th scope="col">{t('reportDatasets.coverage.rows')}</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {outOfRange.data.map((row) => (
+                  <Table.Tr key={`${String(row.sourceOrdinal)}:${String(row.periodKey)}`}>
+                    <Table.Th scope="row">{sourceTitle(spec, row.sourceOrdinal)}</Table.Th>
+                    <Table.Td>{row.periodKey}</Table.Td>
+                    <Table.Td>{row.rows}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+      </Stack>
+    </Card>
+  );
+}

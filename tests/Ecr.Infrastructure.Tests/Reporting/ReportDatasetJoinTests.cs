@@ -1,0 +1,336 @@
+// tests/Ecr.Infrastructure.Tests/Reporting/ReportDatasetJoinTests.cs
+using System.Text.RegularExpressions;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.ReportDatasets;
+using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Reporting;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Reporting;
+
+/// <summary>
+/// Приєднання джерела звітного набору (docs/design/report-datasets/PLAN.md, розд. 14): шапка дозволу, таблиця дозволу,
+/// реєстр і вбудована шапка документа — <c>LEFT JOIN</c> у вʼюсі <c>rpt.ds_&lt;Код&gt;</c>, перевірка кратності, опис колонок.
+/// Власна база.
+/// </summary>
+/// <remarks>
+/// Вʼюхи джерела й приєднань — ПІДСТАВНІ, з наперед відомими рядками й іменами, які дає <c>rpt.fn_DatasetJoinView</c>:
+/// тут важить кожен рядок (пара є, пари немає, пар дві). Справжні вʼюхи реєстрів і шапки будує й перевіряє
+/// <see cref="ReportRegistryViewTests"/>.
+/// </remarks>
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Requirement", "RDS")]
+public sealed class ReportDatasetJoinTests : IAsyncLifetime
+{
+    private const int UserId = 1;
+
+    private static readonly DateTime Now = new(2026, 12, 4, 10, 0, 0, DateTimeKind.Utc);
+
+    private static readonly IReadOnlyList<DatasetColumnSpec> Columns =
+    [
+        new("Vol", ReportDatasetColumnKind.Number),
+        new("PermitNo", ReportDatasetColumnKind.Text),
+        new("Lim", ReportDatasetColumnKind.Number),
+        new("SiteTitle", ReportDatasetColumnKind.Text),
+        new("Operator", ReportDatasetColumnKind.Text),
+        new("HdrPermitNo", ReportDatasetColumnKind.Text),
+    ];
+
+    private static readonly DatasetJoinSpec Permit = new(
+        "permit", ReportDatasetJoinKind.PermitHeader, new DatasetJoinTarget(PermitType: "AIR"), [new("Permit_Id", "_EntryId")]);
+
+    private static readonly DatasetJoinSpec Limits = new(
+        "limits", ReportDatasetJoinKind.PermitTable, new DatasetJoinTarget(PermitType: "AIR", Table: "LIMITS"),
+        [new("Permit_Id", "_PermitId"), new("Substance", "Substance")]);
+
+    private static readonly DatasetJoinSpec Site = new(
+        "site", ReportDatasetJoinKind.Registry, new DatasetJoinTarget(Registry: "SITES"), [new("Site_Id", "_EntryId")]);
+
+    /// <summary>Дозвіл стоїть у шапці документа: ключ береться з неї, а не з рядка.</summary>
+    private static readonly DatasetJoinSpec HeaderPermit = new(
+        "hpermit", ReportDatasetJoinKind.PermitHeader, new DatasetJoinTarget(PermitType: "AIR"),
+        [new("Permit", "_EntryId", DatasetJoinSpec.HeaderAlias)]);
+
+    private static readonly DatasetJoinSpec Unused = new(
+        "spare", ReportDatasetJoinKind.Registry, new DatasetJoinTarget(Registry: "SITES"), [new("Site_Id", "_EntryId")]);
+
+    private readonly SqlServerFixture _sql = SqlServerFixture.WithOwnDatabase("_rdsjoin");
+
+    public async Task InitializeAsync()
+    {
+        await _sql.InitializeAsync();
+        await ExecuteAsync(FakeViews);
+    }
+
+    public Task DisposeAsync() => _sql.DisposeAsync();
+
+    [Fact]
+    public async Task Приєднання_додають_колонки_дозволу_таблиці_реєстру_і_шапки_а_невжите_у_вʼюху_не_йде()
+    {
+        var id = await CreateAsync("Joined", Source(Permit, Limits, Site, HeaderPermit, Unused));
+
+        // Опис із приєднаннями переживає збереження: і самі приєднання, і псевдонім у відповідності.
+        await using (var db = _sql.CreateContext())
+        {
+            var draft = await new ReportDatasetStore(db).GetDraftAsync(id, default);
+            var source = Assert.Single(draft!.Spec.Sources);
+            Assert.Equal(["permit", "limits", "site", "hpermit", "spare"], source.Joins!.Select(j => j.Alias).ToList());
+            Assert.Equal(ReportDatasetJoinKind.PermitTable, source.Joins![1].Kind);
+            Assert.Equal(new DatasetJoinKey("Permit", "_EntryId", "header"), Assert.Single(source.Joins![3].Keys));
+            Assert.Equal("limits", source.Map["Lim"].Join);
+            Assert.Null(source.Map["Vol"].Join);
+        }
+
+        await PublishAsync(id);
+        var result = await GenerateAsync(id);
+        Assert.Equal(("ds_Joined", "Created", null), (result.ViewName, result.Action, result.Warning));
+
+        var rows = await QueryAsync("SELECT Vol, PermitNo, Lim, SiteTitle, Operator, HdrPermitNo FROM rpt.ds_Joined ORDER BY Vol, Lim");
+        Assert.Equal(
+            ["1|A-1|5|North|Op10|B-2",
+             "2|A-1|6||Op10|B-2",       // сайту в рядку немає — колонка реєстру порожня, рядок лишається
+             "3|B-2|7|North|Op11|A-1",  // два ліміти на ту саму пару «дозвіл + речовина» — рядок розмножено
+             "3|B-2|8|North|Op11|A-1",
+             "4|||North|Op11|A-1"],     // дозволу в рядку немає — колонки дозволу й ліміту порожні
+            rows.Select(Line).ToList());
+
+        var definition = await DefinitionAsync("ds_Joined");
+        Assert.Contains("LEFT JOIN rpt.[hdr_T] AS h ON h.[_DocumentId] = s.[_DocumentId]", definition, StringComparison.Ordinal);
+        Assert.Contains("LEFT JOIN rpt.[pt_AIR] AS j1 ON j1.[_EntryId] = s.[Permit_Id]", definition, StringComparison.Ordinal);
+        Assert.Contains(
+            "LEFT JOIN rpt.[pt_AIR_LIMITS] AS j2 ON j2.[_PermitId] = s.[Permit_Id] AND j2.[Substance] = s.[Substance]", definition, StringComparison.Ordinal);
+        Assert.Contains("LEFT JOIN rpt.[pt_AIR] AS j4 ON j4.[_EntryId] = h.[Permit]", definition, StringComparison.Ordinal);
+        Assert.DoesNotContain(" AS j5 ", definition, StringComparison.Ordinal);   // з приєднання «spare» нічого не взято
+
+        Assert.Equal("Unchanged", (await GenerateAsync(id)).Action);
+    }
+
+    [Fact]
+    public async Task Джерело_без_вжитих_приєднань_лишається_без_зʼєднань()
+    {
+        var plain = Source(Unused) with { Map = new Dictionary<string, DatasetMapSpec> { ["Vol"] = new(ReportDatasetMapKind.Column, Column: "Vol") } };
+        var id = await CreateAsync("Plain", plain);
+        await PublishAsync(id);
+
+        Assert.Equal("Created", (await GenerateAsync(id)).Action);
+        Assert.DoesNotContain("JOIN", await DefinitionAsync("ds_Plain"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Кратність_рахує_рядки_без_пари_і_розмножені()
+    {
+        var id = await CreateAsync("Card", Source(Permit, Limits, Site, HeaderPermit));
+        int revisionId;
+        await using (var db = _sql.CreateContext())
+        {
+            revisionId = (await new ReportDatasetStore(db).GetDraftAsync(id, default))!.RevisionId;
+        }
+
+        // Працює на чернетці: перевірка — до публікації.
+        Assert.Equal(new DatasetJoinCardinality(4, 1, 0), await CheckAsync(revisionId, "permit"));
+        Assert.Equal(new DatasetJoinCardinality(4, 1, 1), await CheckAsync(revisionId, "limits"));
+        Assert.Equal(new DatasetJoinCardinality(4, 0, 0), await CheckAsync(revisionId, "hpermit"));   // ключ із шапки документа
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => CheckAsync(revisionId, "nope"));
+        Assert.Equal("err.ECR-RDS-0422.cannotBuild", ex.Details!["messageKey"]);
+    }
+
+    [Fact]
+    public async Task Межа_джерела_діє_і_на_лічильник_кратності()
+    {
+        var bounded = Source(Permit, Limits, Site, HeaderPermit) with { FromYearMonth = 202602 };
+        var id = await CreateAsync("Bounded", bounded);
+        await using var db = _sql.CreateContext();
+        var revisionId = (await new ReportDatasetStore(db).GetDraftAsync(id, default))!.RevisionId;
+
+        // Документ 10 — період 202601 (поза межею), документ 11 — 202602: лишаються рядки 3 і 4.
+        Assert.Equal(
+            new DatasetJoinCardinality(2, 1, 1), await new ReportDatasetViewGenerator(db).CheckJoinAsync(revisionId, 1, "limits", default));
+    }
+
+    [Theory]
+    [InlineData("types")]
+    [InlineData("column")]
+    [InlineData("view")]
+    [InlineData("alias")]
+    public async Task Приєднання_що_не_збирається_лишає_набір_без_вʼюхи_і_називає_причину(string problem)
+    {
+        var (join, map, reason) = problem switch
+        {
+            // Текст проти цілого: неявного приведення генератор не пише.
+            "types" => (Permit with { Keys = [new("Substance", "_EntryId")] }, "permit", "the types differ"),
+            "column" => (Permit with { Keys = [new("Permit_Id", "Nope")] }, "permit", "a column is missing"),
+            "view" => (Permit with { Target = new DatasetJoinTarget(PermitType: "WATER") }, "permit", "view rpt.pt_WATER does not exist"),
+            _ => (Permit, "ghost", "of join ghost"),
+        };
+        var source = Source(join) with
+        {
+            Map = new Dictionary<string, DatasetMapSpec>
+            {
+                ["Vol"] = new(ReportDatasetMapKind.Column, Column: "Vol"),
+                ["PermitNo"] = new(ReportDatasetMapKind.Column, Column: "Permit_Number", Join: map),
+            },
+        };
+        var id = await CreateAsync("Bad_" + problem, source);
+        await PublishAsync(id);
+
+        var result = await GenerateAsync(id);
+
+        Assert.Equal("Kept", result.Action);
+        Assert.Contains(reason, result.Warning, StringComparison.Ordinal);
+        Assert.Null(await DefinitionAsync("ds_Bad_" + problem));
+    }
+
+    [Fact]
+    public async Task Опис_приєднання_називає_вʼюху_і_колонки_з_супутниками()
+    {
+        await using var db = _sql.CreateContext();
+        var generator = new ReportDatasetViewGenerator(db);
+
+        var limits = await generator.DescribeJoinAsync(ReportDatasetJoinKind.PermitTable, "AIR", "LIMITS", default);
+        Assert.Equal(("pt_AIR_LIMITS", true), (limits.ViewName, limits.Exists));
+        Assert.Equal(
+            ["_EntryId:Number:True:False", "_PermitId:Number:True:False", "Substance:Text:False:False", "Limit_Value:Number:False:False",
+             "Site:Number:False:False", "Site_Code:Text:False:True"],
+            limits.Columns.Select(c => $"{c.Name}:{c.Kind}:{c.IsService}:{c.IsCompanion}").ToList());
+
+        var header = await generator.DescribeJoinAsync(null, "T", null, default);
+        Assert.Equal(("hdr_T", true), (header.ViewName, header.Exists));
+        Assert.Contains(header.Columns, c => c.Name == "Operator");
+
+        var missing = await generator.DescribeJoinAsync(ReportDatasetJoinKind.Registry, "NOPE", null, default);
+        Assert.Equal(("reg_NOPE", false), (missing.ViewName, missing.Exists));
+        Assert.Empty(missing.Columns);
+    }
+
+    // ─────────────────────────────── підготовка ───────────────────────────────
+
+    /// <summary>
+    /// Підставні вʼюхи. Джерело <c>v_T_S_Fact</c>: документ 10 (202601) — рядки 1 і 2, документ 11 (202602) — рядки 3 і 4.
+    /// Дозволи 1 «A-1» і 2 «B-2»; ліміти: дозвіл 1 — NOx 5 і SO2 6, дозвіл 2 — NOx ДВІЧІ (7 і 8); сайт 100 «North»; у шапці
+    /// документа 10 стоїть дозвіл 2, документа 11 — дозвіл 1.
+    /// </summary>
+    private const string FakeViews =
+        """
+        CREATE VIEW rpt.v_T_S_Fact AS
+        SELECT 1 AS _ProjectId, CAST(N'P1' AS nvarchar(64)) AS _ProjectCode, CAST(v.doc AS bigint) AS _DocumentId, CAST(N'D' AS nvarchar(200)) AS _DocumentKey,
+               v.pk AS _PeriodKey, CAST(2 AS tinyint) AS _Status, CAST(v.n AS bigint) AS _RowId, CAST(N'r' AS nvarchar(100)) AS _RowKey, v.n AS _RowOrdinal,
+               CAST(N'1' AS nvarchar(20)) AS _TemplateVersion,
+               CAST(v.n AS decimal(34,16)) AS Vol, CAST(v.permit AS int) AS Permit_Id, CAST(v.substance AS nvarchar(1000)) AS Substance,
+               CAST(v.site AS int) AS Site_Id,
+               CAST(0 AS smallint) AS _SheetCopyOrdinal, CAST(N's' AS nvarchar(4000)) AS _SheetDisplayName, CAST(0 AS bit) AS _IsArchived,
+               CAST(0 AS tinyint) AS _WorkflowMode, CAST(0 AS tinyint) AS _RecalculatedAfterSubmission
+          FROM (VALUES (1, 10, 202601, 1, N'NOx', 100), (2, 10, 202601, 1, N'SO2', NULL), (3, 11, 202602, 2, N'NOx', 100), (4, 11, 202602, NULL, N'CO', 100))
+               AS v(n, doc, pk, permit, substance, site);
+        GO
+        CREATE VIEW rpt.pt_AIR AS
+        SELECT CAST(v.id AS int) AS _EntryId, CAST(v.code AS nvarchar(100)) AS _EntryCode, CAST(v.number AS nvarchar(1000)) AS Permit_Number
+          FROM (VALUES (1, N'PA', N'A-1'), (2, N'PB', N'B-2')) AS v(id, code, number);
+        GO
+        CREATE VIEW rpt.pt_AIR_LIMITS AS
+        SELECT CAST(v.id AS int) AS _EntryId, CAST(v.permit AS int) AS _PermitId, CAST(v.substance AS nvarchar(1000)) AS Substance,
+               CAST(v.limit AS decimal(34,16)) AS Limit_Value, CAST(100 AS int) AS Site, CAST(N'S1' AS nvarchar(100)) AS Site_Code
+          FROM (VALUES (1, 1, N'NOx', 5), (2, 1, N'SO2', 6), (3, 2, N'NOx', 7), (4, 2, N'NOx', 8)) AS v(id, permit, substance, limit);
+        GO
+        CREATE VIEW rpt.reg_SITES AS
+        SELECT CAST(100 AS int) AS _EntryId, CAST(N'S1' AS nvarchar(100)) AS _EntryCode, CAST(N'North' AS nvarchar(1000)) AS Title;
+        GO
+        CREATE VIEW rpt.hdr_T AS
+        SELECT CAST(v.doc AS bigint) AS _DocumentId, CAST(v.permit AS int) AS Permit, CAST(v.operator AS nvarchar(1000)) AS Operator
+          FROM (VALUES (10, 2, N'Op10'), (11, 1, N'Op11')) AS v(doc, permit, operator);
+        """;
+
+    private static DatasetSourceSpec Source(params DatasetJoinSpec[] joins) => new(
+        "fact", "T", "S", "Fact", ReportDatasetSourceShape.Wide, null, null, null, null, null,
+        new Dictionary<string, DatasetMapSpec>
+        {
+            ["Vol"] = new(ReportDatasetMapKind.Column, Column: "Vol"),
+            ["PermitNo"] = new(ReportDatasetMapKind.Column, Column: "Permit_Number", Join: "permit"),
+            ["Lim"] = new(ReportDatasetMapKind.Column, Column: "Limit_Value", Join: "limits"),
+            ["SiteTitle"] = new(ReportDatasetMapKind.FirstNonEmpty, Columns: ["Title"], Join: "site"),
+            ["Operator"] = new(ReportDatasetMapKind.Column, Column: "Operator", Join: DatasetJoinSpec.HeaderAlias),
+            ["HdrPermitNo"] = new(ReportDatasetMapKind.Column, Column: "Permit_Number", Join: "hpermit"),
+        },
+        joins);
+
+    private async Task<int> CreateAsync(string code, DatasetSourceSpec source)
+    {
+        await using var db = _sql.CreateContext();
+        var spec = new ReportDatasetSpec(
+            ReportDatasetSpec.CurrentSchema, code, new Dictionary<string, string> { ["en"] = code }, null, "SSRS", Columns, [source]);
+        var id = await new ReportDatasetStore(db).CreateAsync(spec, Now, default);
+        Assert.NotNull(id);
+        return id.Value;
+    }
+
+    private async Task PublishAsync(int datasetId)
+    {
+        await using var db = _sql.CreateContext();
+        var store = new ReportDatasetStore(db);
+        var draft = await store.GetDraftAsync(datasetId, default);
+        Assert.NotNull(draft);
+        Assert.NotNull(await store.PublishDraftAsync(datasetId, draft.RowVersion, UserId, "test", Now, default));
+    }
+
+    private async Task<DatasetViewResult> GenerateAsync(int datasetId)
+    {
+        await using var db = _sql.CreateContext();
+        return Assert.Single(await new ReportDatasetViewGenerator(db).GenerateAsync(datasetId, default));
+    }
+
+    private async Task<DatasetJoinCardinality> CheckAsync(int revisionId, string alias)
+    {
+        await using var db = _sql.CreateContext();
+        return await new ReportDatasetViewGenerator(db).CheckJoinAsync(revisionId, 1, alias, default);
+    }
+
+    private async Task<string?> DefinitionAsync(string view)
+        => (await QueryAsync($"SELECT OBJECT_DEFINITION(OBJECT_ID(N'rpt.{view}', N'V'))"))[0][0] as string;
+
+    /// <summary>Рядок результату для звірки: числа без хвостових нулів, NULL — порожньо.</summary>
+    private static string Line(object?[] row) => string.Join("|", row.Select(v => v switch
+    {
+        null => string.Empty,
+        decimal d => (d / 1.0000000000000000000000000000m).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        IFormattable f => f.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+        _ => v.ToString(),
+    }));
+
+    private async Task ExecuteAsync(string script)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        foreach (var batch in Regex.Split(script, @"^\s*GO\s*$", RegexOptions.Multiline).Where(b => !string.IsNullOrWhiteSpace(b)))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = batch;
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+
+    private async Task<List<object?[]>> QueryAsync(string sql)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await using var reader = await command.ExecuteReaderAsync();
+        var rows = new List<object?[]>();
+        while (await reader.ReadAsync())
+        {
+            var row = new object?[reader.FieldCount];
+            for (var i = 0; i < row.Length; i++)
+            {
+                row[i] = await reader.IsDBNullAsync(i) ? null : reader.GetValue(i);
+            }
+
+            rows.Add(row);
+        }
+
+        return rows;
+    }
+}

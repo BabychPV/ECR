@@ -1,0 +1,484 @@
+using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.ReportDatasets;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>Сховище описів звітних наборів (<c>cfg.ReportDataset*</c>).</summary>
+/// <remarks>
+/// Чернетка зберігається ЦІЛКОМ: дочірні рядки редакції видаляються й пишуться заново в одній транзакції. Опис малий
+/// (до 250 колонок × 12 джерел), а порівняння «що змінилось» дало б більше коду й помилок, ніж заощадило б запису.
+/// Гонки (дві чернетки, дві публікації) закриває база: унікальні фільтровані індекси й відмітка <c>RowVersion</c>.
+/// </remarks>
+public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
+{
+    private const int UniqueIndexViolation = 2601;
+    private const int UniqueConstraintViolation = 2627;
+
+    /// <summary>Межа переліку наборів: їх десятки (по одному на звіт), а не тисячі — стеля лише від необмеженого читання.</summary>
+    private const int MaxListed = 500;
+
+    /// <summary>Межа пар перейменувань однієї таблиці (колонок у таблиці — до 250, версій — десятки).</summary>
+    private const int MaxRenames = 5000;
+
+    /// <summary>Межі читання історії таблиць для покриття: версій шаблонів, таблиць і колонок у них.</summary>
+    private const int MaxHistoryVersions = 2000;
+
+    private const int MaxHistoryTables = 10000;
+
+    private const int MaxHistoryColumns = 200000;
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ReportDatasetListItem>> ListAsync(string? templateCode, CancellationToken ct)
+    {
+        var datasets = await db.ReportDatasets.AsNoTracking().OrderBy(d => d.Code).Take(MaxListed).ToListAsync(ct).ConfigureAwait(false);
+        var revisions = await db.ReportDatasetRevisions.AsNoTracking()
+            .Where(r => r.Status != ReportDatasetRevisionStatus.Superseded)
+            .ToListAsync(ct).ConfigureAwait(false);
+        var revisionIds = revisions.Select(r => r.Id).ToList();
+        var templates = await db.ReportDatasetSources.AsNoTracking()
+            .Where(s => revisionIds.Contains(s.RevisionId))
+            .Select(s => new { s.RevisionId, s.TemplateCode })
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var result = new List<ReportDatasetListItem>(datasets.Count);
+        foreach (var d in datasets)
+        {
+            var published = revisions.FirstOrDefault(r => r.DatasetId == d.Id && r.Status == ReportDatasetRevisionStatus.Published);
+            var draft = revisions.FirstOrDefault(r => r.DatasetId == d.Id && r.Status == ReportDatasetRevisionStatus.Draft);
+            var shown = published ?? draft;
+            var codes = shown is null
+                ? []
+                : templates.Where(t => t.RevisionId == shown.Id).Select(t => t.TemplateCode)
+                    .OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            if (templateCode is not null && !codes.Contains(templateCode, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            result.Add(new ReportDatasetListItem(
+                d.Id, d.Code, d.NameL10n.Values, d.Consumer, d.IsActive, published?.Revision, published?.PublishedAt, draft is not null, codes));
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<int?> FindIdByCodeAsync(string code, CancellationToken ct)
+        => await db.ReportDatasets.AsNoTracking().Where(d => d.Code == code).Select(d => (int?)d.Id)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public Task<ReportDatasetRevisionSpec?> GetDraftAsync(int datasetId, CancellationToken ct)
+        => GetAsync(datasetId, ReportDatasetRevisionStatus.Draft, ct);
+
+    /// <inheritdoc />
+    public Task<ReportDatasetRevisionSpec?> GetPublishedAsync(int datasetId, CancellationToken ct)
+        => GetAsync(datasetId, ReportDatasetRevisionStatus.Published, ct);
+
+    /// <inheritdoc />
+    public Task<bool> ExistsAsync(int datasetId, CancellationToken ct)
+        => db.ReportDatasets.AsNoTracking().AnyAsync(d => d.Id == datasetId, ct);
+
+    /// <inheritdoc />
+    public Task<int?> CreateAsync(ReportDatasetSpec spec, DateTime utcNow, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        return RetriableAsync(() => CreateCoreAsync(spec, utcNow, ct));
+    }
+
+    /// <summary>
+    /// Транзакція запису — лише всередині стратегії виконання: стратегія повторів API (тимчасові збої SQL) не дозволяє
+    /// транзакцію, відкриту поза нею (знайдено API-тестом: створення набору давало 500). Повтор починається з чистого
+    /// відстеження — сутності невдалої спроби не мають піти в базу вдруге.
+    /// </summary>
+    private Task<T> RetriableAsync<T>(Func<Task<T>> body)
+    {
+        if (db.Database.CurrentTransaction is not null)
+        {
+            return body();
+        }
+
+        var attempt = 0;
+        return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            if (attempt++ > 0)
+            {
+                db.ChangeTracker.Clear();
+            }
+
+            return await body().ConfigureAwait(false);
+        });
+    }
+
+    private async Task<int?> CreateCoreAsync(ReportDatasetSpec spec, DateTime utcNow, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var dataset = new ReportDataset(spec.Code, new LocalizedText(spec.Name));
+            dataset.Describe(new LocalizedText(spec.Name), spec.Description is null ? null : new LocalizedText(spec.Description), spec.Consumer);
+            db.ReportDatasets.Add(dataset);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+            var revision = new ReportDatasetRevision(dataset.Id, 1);
+            revision.TouchDraft(utcNow);
+            db.ReportDatasetRevisions.Add(revision);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+            AddChildren(revision.Id, spec);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return dataset.Id;
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            await tx.RollbackAsync(ct).ConfigureAwait(false);
+            db.ChangeTracker.Clear();
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<byte[]?> SaveDraftAsync(
+        int datasetId, ReportDatasetSpec spec, byte[]? rowVersion, DateTime utcNow, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        return RetriableAsync(() => SaveDraftCoreAsync(datasetId, spec, rowVersion, utcNow, ct));
+    }
+
+    private async Task<byte[]?> SaveDraftCoreAsync(
+        int datasetId, ReportDatasetSpec spec, byte[]? rowVersion, DateTime utcNow, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var dataset = await db.ReportDatasets.FirstOrDefaultAsync(d => d.Id == datasetId, ct).ConfigureAwait(false);
+            if (dataset is null)
+            {
+                return null;
+            }
+
+            var draft = await db.ReportDatasetRevisions
+                .FirstOrDefaultAsync(r => r.DatasetId == datasetId && r.Status == ReportDatasetRevisionStatus.Draft, ct).ConfigureAwait(false);
+
+            if (rowVersion is null)
+            {
+                if (draft is not null)
+                {
+                    return null; // чернетку тим часом створив хтось інший
+                }
+
+                var last = await db.ReportDatasetRevisions.Where(r => r.DatasetId == datasetId)
+                    .MaxAsync(r => (int?)r.Revision, ct).ConfigureAwait(false) ?? 0;
+                draft = new ReportDatasetRevision(datasetId, last + 1);
+                draft.TouchDraft(utcNow);
+                db.ReportDatasetRevisions.Add(draft);
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+            else
+            {
+                if (draft is null)
+                {
+                    return null;
+                }
+
+                // ⛔ Позначка версії звіряється В БАЗІ й ПЕРШОЮ дією транзакції. Звірка прочитаного рядка в памʼяті гонки не
+                // ловить: двоє читають ту саму версію, і другий перезаписує опис першого. Не ловить її й оновлення самого
+                // рядка редакції наприкінці — якщо час збереження збігся, EF змін не бачить і UPDATE не шле (знайдено
+                // тестом гонки). Тут оновлення безумовне: переможець бере блокування рядка, другий чекає й отримує 0 рядків.
+                var draftId = draft.Id;
+                var touched = await db.ReportDatasetRevisions
+                    .Where(r => r.Id == draftId && r.Status == ReportDatasetRevisionStatus.Draft && r.RowVersion == rowVersion)
+                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.DraftSavedAt, utcNow), ct).ConfigureAwait(false);
+                if (touched == 0)
+                {
+                    return null;
+                }
+
+                await db.Entry(draft).ReloadAsync(ct).ConfigureAwait(false);
+
+                // Порядок видалення — за зовнішніми ключами: мапінг посилається на колонки й джерела.
+                await db.ReportDatasetMaps.Where(m => m.RevisionId == draft.Id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                await db.ReportDatasetColumns.Where(c => c.RevisionId == draft.Id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                await db.ReportDatasetSources.Where(s => s.RevisionId == draft.Id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            }
+
+            dataset.Describe(new LocalizedText(spec.Name), spec.Description is null ? null : new LocalizedText(spec.Description), spec.Consumer);
+            AddChildren(draft.Id, spec);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return draft.RowVersion;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await tx.RollbackAsync(ct).ConfigureAwait(false);
+            db.ChangeTracker.Clear();
+            return null;
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            await tx.RollbackAsync(ct).ConfigureAwait(false);
+            db.ChangeTracker.Clear();
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<ReportDatasetRevisionInfo?> PublishDraftAsync(
+        int datasetId, byte[] rowVersion, int userId, string reason, DateTime utcNow, CancellationToken ct)
+        => RetriableAsync(() => PublishDraftCoreAsync(datasetId, rowVersion, userId, reason, utcNow, ct));
+
+    private async Task<ReportDatasetRevisionInfo?> PublishDraftCoreAsync(
+        int datasetId, byte[] rowVersion, int userId, string reason, DateTime utcNow, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var draft = await db.ReportDatasetRevisions
+                .FirstOrDefaultAsync(r => r.DatasetId == datasetId && r.Status == ReportDatasetRevisionStatus.Draft, ct).ConfigureAwait(false);
+            if (draft is null || !draft.RowVersion.AsSpan().SequenceEqual(rowVersion))
+            {
+                return null;
+            }
+
+            // ⛔ Спершу попередню — заміненою, окремим записом: діюча редакція одна (унікальний фільтрований індекс), і
+            // два оновлення в одному SaveChanges могли б піти в порядку «нова діюча раніше, ніж стара замінена».
+            var previous = await db.ReportDatasetRevisions
+                .FirstOrDefaultAsync(r => r.DatasetId == datasetId && r.Status == ReportDatasetRevisionStatus.Published, ct).ConfigureAwait(false);
+            if (previous is not null)
+            {
+                previous.Supersede();
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+
+            draft.Publish(userId, reason, utcNow);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return new ReportDatasetRevisionInfo(draft.Id, draft.Revision, draft.Status, draft.PublishedAt, draft.PublishedByUserId, draft.PublishReason);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await tx.RollbackAsync(ct).ConfigureAwait(false);
+            db.ChangeTracker.Clear();
+            return null;
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            await tx.RollbackAsync(ct).ConfigureAwait(false);
+            db.ChangeTracker.Clear();
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ReportDatasetRevisionInfo>> ListRevisionsAsync(int datasetId, CancellationToken ct)
+        => await db.ReportDatasetRevisions.AsNoTracking()
+            .Where(r => r.DatasetId == datasetId)
+            .OrderByDescending(r => r.Revision)
+            .Select(r => new ReportDatasetRevisionInfo(r.Id, r.Revision, r.Status, r.PublishedAt, r.PublishedByUserId, r.PublishReason))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DatasetColumnRename>> ColumnRenamesAsync(
+        string templateCode, string sheetCode, string tableCode, CancellationToken ct)
+    {
+        // Колонка «після» належить таблиці з цим кодом у будь-якій версії шаблону; колонка «до» — її попередниця.
+        var pairs = await (
+            from rename in db.ColumnRenames.AsNoTracking()
+            join before in db.ColumnDefs.AsNoTracking() on rename.FromColumnDefId equals before.Id
+            join after in db.ColumnDefs.AsNoTracking() on rename.ToColumnDefId equals after.Id
+            join table in db.TableDefs.AsNoTracking() on after.TableDefId equals table.Id
+            join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+            join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
+            join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+            where template.Code == templateCode && sheet.Code == sheetCode && table.Code == tableCode && before.Code != after.Code
+            select new { From = before.Code, To = after.Code }).Distinct().OrderBy(p => p.From).ThenBy(p => p.To).Take(MaxRenames).ToListAsync(ct).ConfigureAwait(false);
+
+        return pairs.Select(p => new DatasetColumnRename(p.From, p.To)).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ReportDatasetRevisionSpec>> PublishedSpecsAsync(int? datasetId, CancellationToken ct)
+    {
+        var ids = await (
+            from dataset in db.ReportDatasets.AsNoTracking()
+            join revision in db.ReportDatasetRevisions.AsNoTracking() on dataset.Id equals revision.DatasetId
+            where dataset.IsActive && revision.Status == ReportDatasetRevisionStatus.Published && (datasetId == null || dataset.Id == datasetId)
+            orderby dataset.Id
+            select dataset.Id).Take(MaxListed).ToListAsync(ct).ConfigureAwait(false);
+
+        var result = new List<ReportDatasetRevisionSpec>(ids.Count);
+        foreach (var id in ids)
+        {
+            if (await GetAsync(id, ReportDatasetRevisionStatus.Published, ct).ConfigureAwait(false) is { } spec)
+            {
+                result.Add(spec);
+            }
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TemplateTableHistory>> TableHistoriesAsync(
+        IReadOnlyList<DatasetTableKey> tables, int? candidateVersionId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        if (tables.Count == 0)
+        {
+            return [];
+        }
+
+        var templateCodes = tables.Select(t => t.TemplateCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var sheetCodes = tables.Select(t => t.SheetCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var tableCodes = tables.Select(t => t.TableCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        var versions = await (
+            from version in db.TemplateVersions.AsNoTracking()
+            join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+            where templateCodes.Contains(template.Code) && (version.Status != TemplateVersionStatus.Draft || version.Id == candidateVersionId)
+            orderby version.Id
+            select new { version.Id, TemplateCode = template.Code, version.Version, version.PublishedAt })
+            .Take(MaxHistoryVersions).ToListAsync(ct).ConfigureAwait(false);
+        var versionIds = versions.Select(v => v.Id).ToList();
+
+        var tableRows = await (
+            from table in db.TableDefs.AsNoTracking()
+            join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+            where versionIds.Contains(sheet.TemplateVersionId) && sheetCodes.Contains(sheet.Code) && tableCodes.Contains(table.Code)
+                && !sheet.IsDeleted && !table.IsDeleted
+            orderby table.Id
+            select new { TableId = table.Id, sheet.TemplateVersionId, SheetCode = sheet.Code, TableCode = table.Code })
+            .Take(MaxHistoryTables).ToListAsync(ct).ConfigureAwait(false);
+        var tableIds = tableRows.Select(t => t.TableId).ToList();
+
+        var columnRows = await db.ColumnDefs.AsNoTracking()
+            .Where(c => tableIds.Contains(c.TableDefId) && !c.IsDeleted)
+            .OrderBy(c => c.TableDefId).ThenBy(c => c.Ordinal)
+            .Select(c => new { c.TableDefId, c.Code, c.DataType })
+            .Take(MaxHistoryColumns).ToListAsync(ct).ConfigureAwait(false);
+        var columnsByTable = columnRows.ToLookup(c => c.TableDefId, c => new TemplateTableColumn(c.Code, c.DataType));
+
+        var result = new List<TemplateTableHistory>(tables.Count);
+        foreach (var key in tables)
+        {
+            // Кандидат — останній у своєму шаблоні; решта — за часом публікації.
+            var history = versions
+                .Where(v => string.Equals(v.TemplateCode, key.TemplateCode, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(v => v.Id == candidateVersionId ? 1 : 0).ThenBy(v => v.PublishedAt ?? DateTime.MaxValue).ThenBy(v => v.Id)
+                .Select(v =>
+                {
+                    var table = tableRows.FirstOrDefault(t => t.TemplateVersionId == v.Id
+                        && string.Equals(t.SheetCode, key.SheetCode, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(t.TableCode, key.TableCode, StringComparison.OrdinalIgnoreCase));
+                    return new TemplateTableVersion(
+                        v.Id, v.Version, v.Id == candidateVersionId, table is not null, table is null ? [] : [.. columnsByTable[table.TableId]]);
+                })
+                .ToList();
+            var renames = await ColumnRenamesAsync(key.TemplateCode, key.SheetCode, key.TableCode, ct).ConfigureAwait(false);
+            result.Add(new TemplateTableHistory(key, history, renames));
+        }
+
+        return result;
+    }
+
+    private async Task<ReportDatasetRevisionSpec?> GetAsync(int datasetId, ReportDatasetRevisionStatus status, CancellationToken ct)
+    {
+        var dataset = await db.ReportDatasets.AsNoTracking().FirstOrDefaultAsync(d => d.Id == datasetId, ct).ConfigureAwait(false);
+        if (dataset is null)
+        {
+            return null;
+        }
+
+        var revision = await db.ReportDatasetRevisions.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.DatasetId == datasetId && r.Status == status, ct).ConfigureAwait(false);
+        if (revision is null)
+        {
+            return null;
+        }
+
+        var columns = await db.ReportDatasetColumns.AsNoTracking().Where(c => c.RevisionId == revision.Id)
+            .OrderBy(c => c.Ordinal).ToListAsync(ct).ConfigureAwait(false);
+        var sources = await db.ReportDatasetSources.AsNoTracking().Where(s => s.RevisionId == revision.Id)
+            .OrderBy(s => s.Ordinal).ToListAsync(ct).ConfigureAwait(false);
+        var maps = await db.ReportDatasetMaps.AsNoTracking().Where(m => m.RevisionId == revision.Id)
+            .Select(m => new { m.SourceId, m.ColumnId, m.Kind, m.ArgsJson }).ToListAsync(ct).ConfigureAwait(false);
+
+        var columnCode = columns.ToDictionary(c => c.Id, c => c.Code);
+        var spec = new ReportDatasetSpec(
+            ReportDatasetSpec.CurrentSchema,
+            dataset.Code,
+            dataset.NameL10n.Values,
+            dataset.DescriptionL10n?.Values,
+            dataset.Consumer,
+            [.. columns.Select(c => new DatasetColumnSpec(c.Code, c.Kind, c.NameL10n?.Values, c.Note))],
+            [.. sources.Select(s => new DatasetSourceSpec(
+                s.Label,
+                s.TemplateCode,
+                s.SheetCode,
+                s.TableCode,
+                s.Shape,
+                s.FromYearMonth,
+                s.ToYearMonth,
+                s.TemplateVersionsJson is null ? null : JsonSerializer.Deserialize<List<string>>(s.TemplateVersionsJson),
+                s.SucceedsSourceOrdinal,
+                s.RowFilterJson is null ? null : JsonSerializer.Deserialize<List<DatasetRowFilterSpec>>(s.RowFilterJson, FilterJson),
+                maps.Where(m => m.SourceId == s.Id)
+                    .ToDictionary(m => columnCode[m.ColumnId], m => DatasetMapSpec.FromArgsJson(m.Kind, m.ArgsJson), StringComparer.OrdinalIgnoreCase),
+                s.JoinsJson is null ? null : JsonSerializer.Deserialize<List<DatasetJoinSpec>>(s.JoinsJson, FilterJson)))]);
+
+        return new ReportDatasetRevisionSpec(datasetId, revision.Id, revision.Revision, revision.Status, spec, revision.RowVersion);
+    }
+
+    /// <summary>
+    /// Форма відбору рядків і приєднань у базі — та, яку читає генератор: <c>[{"column":…,"op":…,"values":[…]}]</c> і
+    /// <c>[{"alias":…,"kind":0,"target":{…},"keys":[{"source":…,"target":…,"from":…}]}]</c> (вид — числом).
+    /// </summary>
+    private static readonly JsonSerializerOptions FilterJson = new(JsonSerializerDefaults.Web);
+
+    private void AddChildren(int revisionId, ReportDatasetSpec spec)
+    {
+        var columns = new Dictionary<string, ReportDatasetColumn>(StringComparer.OrdinalIgnoreCase);
+        var ordinal = 0;
+        foreach (var c in spec.Columns ?? [])
+        {
+            var column = new ReportDatasetColumn(
+                revisionId, ++ordinal, c.Code, c.Kind, c.Name is { Count: > 0 } ? new LocalizedText(c.Name) : null, c.Note);
+            columns[c.Code] = column;
+            db.ReportDatasetColumns.Add(column);
+        }
+
+        ordinal = 0;
+        foreach (var s in spec.Sources ?? [])
+        {
+            var source = new ReportDatasetSource(
+                revisionId, ++ordinal, s.TemplateCode.Trim(), s.SheetCode.Trim(), s.TableCode.Trim(), s.Shape, s.FromYearMonth, s.ToYearMonth);
+            source.SetOptions(
+                s.Label,
+                s.TemplateVersions is { Count: > 0 } ? JsonSerializer.Serialize(s.TemplateVersions) : null,
+                s.RowFilter is { Count: > 0 } ? JsonSerializer.Serialize(s.RowFilter, FilterJson) : null,
+                s.Succeeds);
+            source.SetJoins(s.Joins is { Count: > 0 } ? JsonSerializer.Serialize(s.Joins, FilterJson) : null);
+            db.ReportDatasetSources.Add(source);
+
+            foreach (var (code, map) in s.Map ?? new Dictionary<string, DatasetMapSpec>())
+            {
+                // Відповідність на колонку, якої в описі немає, не зберігається: про неї скаже перевірка.
+                if (columns.TryGetValue(code, out var column))
+                {
+                    db.ReportDatasetMaps.Add(new ReportDatasetMap(revisionId, source, column, map.Kind, map.ToArgsJson()));
+                }
+            }
+        }
+    }
+
+    private static bool IsUniqueViolation(DbUpdateException ex)
+        => ex.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation };
+}

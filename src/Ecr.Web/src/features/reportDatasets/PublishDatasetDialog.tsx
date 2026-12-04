@@ -1,0 +1,174 @@
+import { useState, type JSX } from 'react';
+import { Alert, Button, Group, List, Modal, Stack, Text, Textarea, Title } from '@mantine/core';
+import { useMutation } from '@tanstack/react-query';
+import { EcrApiError } from '@/api/client';
+import { t } from '@/shared/i18n';
+import { showApiError } from '@/shared/ui/notify';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { DatasetConflictCode, DatasetInvalidCode, publishDatasetDraft, type DatasetDiagnostic, type ReportDatasetPublished } from './api';
+import { diagnosticPlace, diagnosticText } from './diagnosticText';
+import { contractDiff, type ContractDiff, type DatasetSpec } from './draftModel';
+
+/** Чи змінює чернетка те, що бачить автор звіту (склад, типи чи порядок колонок). */
+export function contractChanged(diff: ContractDiff): boolean {
+  return diff.added.length > 0 || diff.removed.length > 0 || diff.retyped.length > 0 || diff.reordered;
+}
+
+function diagnosticsOf(error: unknown): DatasetDiagnostic[] {
+  if (!(error instanceof EcrApiError) || error.problem.errorCode !== DatasetInvalidCode) {
+    return [];
+  }
+
+  const list = error.problem.extensions2?.['diagnostics'];
+  return Array.isArray(list) ? (list as DatasetDiagnostic[]) : [];
+}
+
+/**
+ * Публікація чернетки (PLAN.md 7.6): що зміниться у вʼюсі для автора звіту — додані, прибрані й перетиповані колонки,
+ * порядок, кількість джерел, — і обовʼязкова причина. Публікація перегенеровує вʼюху `rpt.ds_<Код>` одразу.
+ *
+ * ⛔ Відмову перевірки (422) діалог показує зауваженнями на місці, а не загальним повідомленням: людина має бачити, яку
+ * клітинку виправити. 409 — чернетку змінив хтось інший: публікувати не можна, лише закрити й перечитати.
+ */
+export function PublishDatasetDialog({
+  datasetId,
+  viewName,
+  draft,
+  published,
+  rowVersion,
+  opened,
+  onClose,
+  onPublished,
+}: {
+  readonly datasetId: number;
+  readonly viewName: string;
+  readonly draft: DatasetSpec;
+  /** Діюча редакція; `null` — перша публікація. */
+  readonly published: DatasetSpec | null;
+  readonly rowVersion: string;
+  readonly opened: boolean;
+  readonly onClose: () => void;
+  readonly onPublished: (result: ReportDatasetPublished) => void;
+}): JSX.Element {
+  const [reason, setReason] = useState('');
+  const [rejected, setRejected] = useState<DatasetDiagnostic[]>([]);
+  const [conflict, setConflict] = useState(false);
+  const diff = contractDiff(published, draft);
+
+  const publish = useMutation({
+    mutationFn: () => publishDatasetDraft(datasetId, rowVersion, reason.trim()),
+    onSuccess: (result) => {
+      onClose();
+      onPublished(result);
+    },
+    onError: (error) => {
+      if (error instanceof EcrApiError && error.problem.errorCode === DatasetConflictCode) {
+        setConflict(true);
+        return;
+      }
+
+      const diagnostics = diagnosticsOf(error);
+      if (diagnostics.length > 0) {
+        setRejected(diagnostics);
+        return;
+      }
+
+      showApiError(error);
+    },
+  });
+  const publishLoading = usePendingLoading(publish.isPending);
+
+  return (
+    <Modal opened={opened} onClose={onClose} title={t('reportDatasets.publish.title')} size="lg">
+      <Stack gap="sm">
+        <Text size="sm">{t('reportDatasets.publish.lead', { view: `rpt.${viewName}` })}</Text>
+
+        <Stack gap="xs" data-dataset-contract-diff="">
+          <Title order={3} size="h5">
+            {t('reportDatasets.publish.diffTitle')}
+          </Title>
+          {published === null ? (
+            <Text size="sm">{t('reportDatasets.publish.first', { columns: draft.columns.length, sources: draft.sources.length })}</Text>
+          ) : !contractChanged(diff) && diff.sourcesBefore === diff.sourcesAfter ? (
+            <Text size="sm">{t('reportDatasets.publish.sameContract')}</Text>
+          ) : (
+            <List size="sm" spacing="xs">
+              {diff.added.length > 0 && <List.Item>{t('reportDatasets.publish.added', { columns: diff.added.join(', ') })}</List.Item>}
+              {diff.removed.length > 0 && (
+                <List.Item>
+                  <Text size="sm" c="statusError" span>
+                    {t('reportDatasets.publish.removed', { columns: diff.removed.join(', ') })}
+                  </Text>
+                </List.Item>
+              )}
+              {diff.retyped.map((change) => (
+                <List.Item key={change.code}>
+                  {t('reportDatasets.publish.retyped', { column: change.code, from: change.from, to: change.to })}
+                </List.Item>
+              ))}
+              {diff.reordered && <List.Item>{t('reportDatasets.publish.reordered')}</List.Item>}
+              {diff.sourcesBefore !== diff.sourcesAfter && (
+                <List.Item>{t('reportDatasets.publish.sources', { before: diff.sourcesBefore, after: diff.sourcesAfter })}</List.Item>
+              )}
+            </List>
+          )}
+          {diff.removed.length > 0 && <Alert color="statusWarning">{t('reportDatasets.publish.removedWarning')}</Alert>}
+        </Stack>
+
+        <Textarea
+          required
+          data-autofocus
+          autosize
+          minRows={2}
+          maxLength={500}
+          label={t('reportDatasets.publish.reason')}
+          description={t('reportDatasets.publish.reasonHint')}
+          value={reason}
+          onChange={(event) => setReason(event.currentTarget.value)}
+        />
+
+        {rejected.length > 0 && (
+          <Alert color="statusError" title={t('reportDatasets.publish.rejected')} role="alert">
+            <List size="sm" spacing="xs">
+              {rejected.map((diagnostic, index) => {
+                const place = diagnosticPlace(diagnostic);
+                return (
+                  <List.Item key={index}>
+                    {place.length > 0 && <strong>{`${place}: `}</strong>}
+                    {diagnosticText(diagnostic)}
+                  </List.Item>
+                );
+              })}
+            </List>
+          </Alert>
+        )}
+
+        {conflict && (
+          <Alert color="statusError" title={t('reportDatasets.editor.conflictTitle')} role="alert">
+            {t('reportDatasets.publish.conflict')}
+          </Alert>
+        )}
+
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            disabled={reason.trim().length === 0 || conflict}
+            loading={publishLoading}
+            onClick={() => {
+              if (!opened || publish.isPending) {
+                return;
+              }
+
+              setRejected([]);
+              publish.mutate();
+            }}
+          >
+            {t('reportDatasets.publish.submit')}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
