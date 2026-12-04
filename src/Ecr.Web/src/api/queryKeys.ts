@@ -353,6 +353,35 @@ const gasComposition = {
  * лишаються на попередньому взірці — цей зріз навмисно обмежений маршрутами,
  * що отримають breadcrumbs першими (шаблони/версії, довідники, методології).
  */
+/**
+ * Домен `reportDatasets`: звітні набори (`/api/v1/report-datasets`, RDS). `['reportDatasets']` — префікс: перелік і
+ * все про окремий набір — під ним, тож збереження чернетки чи публікація інвалідовують одним префіксом.
+ */
+const reportDatasets = {
+  /** `GET /api/v1/report-datasets` — перелік наборів. */
+  all: () => ['reportDatasets'] as const,
+
+  /** `GET /api/v1/report-datasets/{id}/draft` — опис для редактора. */
+  editor: (datasetId: number) => ['reportDatasets', datasetId, 'editor'] as const,
+
+  /** `GET /api/v1/report-datasets/{id}/revisions` — історія редакцій. */
+  revisions: (datasetId: number) => ['reportDatasets', datasetId, 'revisions'] as const,
+
+  /** `GET /api/v1/report-datasets/coverage?datasetId=` — покриття діючої редакції чинними версіями шаблонів. */
+  coverage: (datasetId: number) => ['reportDatasets', datasetId, 'coverage'] as const,
+
+  /** `GET /api/v1/report-datasets/template-version-impact/{id}` — що публікація версії шаблону зробить із наборами. */
+  templateVersionImpact: (templateVersionId: number) => ['reportDatasets', 'templateVersionImpact', templateVersionId] as const,
+
+  /** `GET /api/v1/report-datasets/join-columns` — колонки вʼюхи приєднання (метадані; `kind` `null` — шапка документа). */
+  joinColumns: (kind: string | null, code: string, table: string | null) =>
+    ['reportDatasets', 'joinColumns', kind, code, table] as const,
+
+  /** `GET /api/v1/report-datasets/source-columns` — колонки вʼюхи таблиці шаблону (метадані, від набору не залежать). */
+  sourceColumns: (templateCode: string, sheetCode: string, tableCode: string, shape: string) =>
+    ['reportDatasets', 'sourceColumns', templateCode, sheetCode, tableCode, shape] as const,
+};
+
 export const queryKeys = {
   templates,
   registries,
@@ -363,5 +392,6 @@ export const queryKeys = {
   projects,
   tableChat,
   units,
+  reportDatasets,
   gasComposition,
 };

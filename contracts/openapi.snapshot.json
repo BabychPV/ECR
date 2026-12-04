@@ -4823,6 +4823,25 @@
         ],
         "type": "object"
       },
+      "CheckReportDatasetJoinRequest": {
+        "description": "Запит кратності приєднання.",
+        "properties": {
+          "alias": {
+            "description": "Псевдонім приєднання.",
+            "type": "string"
+          },
+          "sourceOrdinal": {
+            "description": "Номер джерела з 1.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sourceOrdinal",
+          "alias"
+        ],
+        "type": "object"
+      },
       "CloneProjectRequest": {
         "description": "Запит на клонування проєкту.",
         "properties": {
@@ -7575,6 +7594,530 @@
           "hasPassword",
           "credentialsState",
           "credentialsRejectedAt"
+        ],
+        "type": "object"
+      },
+      "DatasetColumnSpec": {
+        "description": "Колонка набору.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReportDatasetColumnKind"
+          },
+          "name": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "DatasetDiagnostic": {
+        "description": "Зауваження перевірки опису набору.",
+        "properties": {
+          "columnCode": {
+            "description": "Колонка набору, якої стосується.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "level": {
+            "$ref": "#/components/schemas/DatasetDiagnosticLevel",
+            "description": "Рівень."
+          },
+          "message": {
+            "description": "Запасний текст англійською.",
+            "type": "string"
+          },
+          "messageKey": {
+            "description": "Ключ каталогу рядків (`rds.check.*`).",
+            "type": "string"
+          },
+          "messageParams": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Підстановки для ключа.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "sourceOrdinal": {
+            "description": "Номер джерела, якого стосується.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "level",
+          "messageKey",
+          "message"
+        ],
+        "type": "object"
+      },
+      "DatasetDiagnosticLevel": {
+        "description": "Рівень зауваження перевірки.",
+        "enum": [
+          "Info",
+          "Warning",
+          "Error"
+        ]
+      },
+      "DatasetJoinCardinality": {
+        "description": "Скільки записів приєднання відповідає рядкам джерела.",
+        "properties": {
+          "duplicated": {
+            "description": "Рядків із кількома парами: у наборі вони розмножаться.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sourceRows": {
+            "description": "Рядків джерела в його межі.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unmatched": {
+            "description": "Рядків без пари (зокрема з порожнім ключем).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sourceRows",
+          "unmatched",
+          "duplicated"
+        ],
+        "type": "object"
+      },
+      "DatasetJoinKey": {
+        "description": "Ключ приєднання.",
+        "properties": {
+          "from": {
+            "description": "`null` — рядок джерела; `header` — шапка документа (дозвіл стоїть у шапці).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "description": "Колонка рядка джерела; з From = `header` — колонка шапки документа.",
+            "type": "string"
+          },
+          "target": {
+            "description": "Колонка приєднаної вʼюхи.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "type": "object"
+      },
+      "DatasetJoinSpec": {
+        "description": "Приєднання джерела: звідки ще, крім самої таблиці, гілка бере колонки. У вʼюсі — `LEFT JOIN`; у текст потрапляє\nлише приєднання, з якого взято хоч одну колонку.",
+        "properties": {
+          "alias": {
+            "description": "Псевдонім, унікальний у джерелі; на нього посилається string? DatasetMapSpec.Join.",
+            "type": "string"
+          },
+          "keys": {
+            "description": "Ключі: «колонка рядка (чи шапки документа) = колонка приєднаної вʼюхи».",
+            "items": {
+              "$ref": "#/components/schemas/DatasetJoinKey"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReportDatasetJoinKind",
+            "description": "Вид."
+          },
+          "target": {
+            "$ref": "#/components/schemas/DatasetJoinTarget",
+            "description": "Що приєднується."
+          }
+        },
+        "required": [
+          "alias",
+          "kind",
+          "target",
+          "keys"
+        ],
+        "type": "object"
+      },
+      "DatasetJoinTarget": {
+        "description": "Ціль приєднання — кодами, як і джерело.",
+        "properties": {
+          "permitType": {
+            "description": "Код типу дозволу (шапка й таблиця дозволу).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "registry": {
+            "description": "Код реєстру.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "table": {
+            "description": "Код таблиці типу дозволу.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "DatasetMapConfidence": {
+        "description": "Наскільки впевнена пропозиція автомапінгу.",
+        "enum": [
+          "None",
+          "Similar",
+          "Renamed",
+          "Exact"
+        ]
+      },
+      "DatasetMapProposal": {
+        "description": "Пропозиція мапінгу однієї колонки набору на нове джерело.",
+        "properties": {
+          "columnCode": {
+            "description": "Код колонки набору.",
+            "type": "string"
+          },
+          "confidence": {
+            "$ref": "#/components/schemas/DatasetMapConfidence",
+            "description": "Впевненість."
+          },
+          "sourceColumn": {
+            "description": "Запропонована колонка джерела; `null` — пропозиції немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "columnCode",
+          "sourceColumn",
+          "confidence"
+        ],
+        "type": "object"
+      },
+      "DatasetMapSpec": {
+        "description": "Відповідність колонки набору в одному джерелі.",
+        "properties": {
+          "column": {
+            "description": "Для ReportDatasetMapKind.Column: колонка джерела.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "columns": {
+            "description": "Для ReportDatasetMapKind.FirstNonEmpty: колонки джерела за порядком.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "join": {
+            "description": "Для колонок (ReportDatasetMapKind.Column, ReportDatasetMapKind.FirstNonEmpty): псевдонім\nприєднання, з якого вони беруться; `null` — саме джерело.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReportDatasetMapKind",
+            "description": "Вид."
+          },
+          "service": {
+            "description": "Для ReportDatasetMapKind.Service: одне з IReadOnlyList&lt;string&gt; DatasetMapSpec.ServiceValues.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "Для ReportDatasetMapKind.Constant: значення текстом.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "DatasetOutOfRangeRows": {
+        "description": "Рядки з даними поза межею джерел діючої редакції: місяць вʼюхи-джерела, якого не читає жодна гілка набору.",
+        "properties": {
+          "periodKey": {
+            "description": "Місяць `yyyymm`.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "description": "Кількість рядків із даними.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sourceOrdinal": {
+            "description": "Перша гілка над цією вʼюхою.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "viewName": {
+            "description": "Стабільна вʼюха джерела.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceOrdinal",
+          "viewName",
+          "periodKey",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "DatasetPreview": {
+        "description": "Рядки перегляду набору.",
+        "properties": {
+          "columns": {
+            "description": "Імена колонок.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "description": "Значення за порядком колонок.",
+            "items": {
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "DatasetRowFilterSpec": {
+        "description": "Умова відбору рядків джерела.",
+        "properties": {
+          "column": {
+            "description": "Колонка джерела.",
+            "type": "string"
+          },
+          "op": {
+            "description": "`eq`, `in` або `notEmpty`.",
+            "type": "string"
+          },
+          "values": {
+            "description": "Значення для `eq` / `in`.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "column",
+          "op"
+        ],
+        "type": "object"
+      },
+      "DatasetSourceColumn": {
+        "description": "Колонка стабільної вʼюхи-джерела.",
+        "properties": {
+          "isCompanion": {
+            "description": "Супутник довідника чи одиниці (`_Id` / `_Text`).",
+            "type": "boolean"
+          },
+          "isService": {
+            "description": "Службова (імʼя з «_»).",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReportDatasetColumnKind",
+            "description": "Тип колонки набору, до якого значення приводиться без втрат."
+          },
+          "name": {
+            "description": "Імʼя колонки вʼюхи.",
+            "type": "string"
+          },
+          "typeName": {
+            "description": "Тип SQL.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "typeName",
+          "kind",
+          "isService",
+          "isCompanion"
+        ],
+        "type": "object"
+      },
+      "DatasetSourceSchema": {
+        "description": "Що база знає про джерело: імʼя стабільної вʼюхи, чи вона є, її колонки.",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetSourceColumn"
+            },
+            "type": "array"
+          },
+          "exists": {
+            "type": "boolean"
+          },
+          "viewName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "viewName",
+          "exists",
+          "columns"
+        ],
+        "type": "object"
+      },
+      "DatasetSourceSpec": {
+        "description": "Джерело набору.",
+        "properties": {
+          "fromYearMonth": {
+            "description": "Перший місяць межі `yyyymm`, включно.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "joins": {
+            "description": "Приєднання: довідкові вʼюхи, з яких джерело бере додаткові колонки. Рядків не додають.",
+            "items": {
+              "$ref": "#/components/schemas/DatasetJoinSpec"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "label": {
+            "description": "Підпис для автора.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "map": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DatasetMapSpec"
+            },
+            "description": "Код колонки набору → звідки брати. Колонка без запису — порожня в цьому джерелі.",
+            "type": "object"
+          },
+          "rowFilter": {
+            "description": "Відбір рядків.",
+            "items": {
+              "$ref": "#/components/schemas/DatasetRowFilterSpec"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "shape": {
+            "$ref": "#/components/schemas/ReportDatasetSourceShape",
+            "description": "Широка вʼюха чи «місяць — рядок»."
+          },
+          "sheetCode": {
+            "description": "Код аркуша.",
+            "type": "string"
+          },
+          "succeeds": {
+            "description": "Номер джерела, яке це продовжує: межі не мають перетинатись і лишати дірок.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tableCode": {
+            "description": "Код таблиці.",
+            "type": "string"
+          },
+          "templateCode": {
+            "description": "Код шаблону.",
+            "type": "string"
+          },
+          "templateVersions": {
+            "description": "Необовʼязковий перелік версій шаблону.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "toYearMonth": {
+            "description": "Останній місяць межі `yyyymm`, включно.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "templateCode",
+          "sheetCode",
+          "tableCode",
+          "shape",
+          "fromYearMonth",
+          "toYearMonth",
+          "templateVersions",
+          "succeeds",
+          "rowFilter",
+          "map"
         ],
         "type": "object"
       },
@@ -21692,6 +22235,54 @@
         ],
         "type": "object"
       },
+      "PreviewReportDatasetRequest": {
+        "description": "Запит перегляду даних.",
+        "properties": {
+          "periodFrom": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "periodTo": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "projectId": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sourceOrdinal": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "top": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "periodFrom",
+          "periodTo",
+          "sourceOrdinal",
+          "top"
+        ],
+        "type": "object"
+      },
       "ProbeDataSourceRequest": {
         "description": "Тіло проби конфігурації мапінгу (ФВ-13.17).",
         "properties": {
@@ -22496,6 +23087,22 @@
         },
         "required": [
           "rowVersion"
+        ],
+        "type": "object"
+      },
+      "PublishReportDatasetRequest": {
+        "description": "Запит публікації.",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "rowVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rowVersion",
+          "reason"
         ],
         "type": "object"
       },
@@ -26272,6 +26879,496 @@
         ],
         "type": "object"
       },
+      "ReportDatasetAutoMapDto": {
+        "description": "Пропозиція автомапінгу.",
+        "properties": {
+          "proposals": {
+            "description": "Пропозиція на кожну колонку набору, у порядку колонок.",
+            "items": {
+              "$ref": "#/components/schemas/DatasetMapProposal"
+            },
+            "type": "array"
+          },
+          "sourceExists": {
+            "description": "Чи є ця вʼюха (немає — пропозицій немає).",
+            "type": "boolean"
+          },
+          "viewName": {
+            "description": "Стабільна вʼюха джерела.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "viewName",
+          "sourceExists",
+          "proposals"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetAutoMapRequest": {
+        "description": "Запит автомапінгу нового джерела.",
+        "properties": {
+          "columns": {
+            "description": "Колонки набору (з чернетки, збереженої чи ні).",
+            "items": {
+              "$ref": "#/components/schemas/DatasetColumnSpec"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "shape": {
+            "$ref": "#/components/schemas/ReportDatasetSourceShape",
+            "description": "Форма джерела."
+          },
+          "sheetCode": {
+            "description": "Код аркуша.",
+            "type": "string"
+          },
+          "tableCode": {
+            "description": "Код таблиці.",
+            "type": "string"
+          },
+          "templateCode": {
+            "description": "Код шаблону джерела.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "columns",
+          "templateCode",
+          "sheetCode",
+          "tableCode",
+          "shape"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetCheckDto": {
+        "description": "Наслідок перевірки.",
+        "properties": {
+          "canPublish": {
+            "description": "Помилок немає.",
+            "type": "boolean"
+          },
+          "diagnostics": {
+            "description": "Зауваження.",
+            "items": {
+              "$ref": "#/components/schemas/DatasetDiagnostic"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "canPublish",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetColumnKind": {
+        "description": "Тип колонки набору — тип, до якого вʼюха явно приводить значення кожного джерела.",
+        "enum": [
+          "Text",
+          "Number",
+          "Date",
+          "Bool",
+          "Key"
+        ]
+      },
+      "ReportDatasetCoverageItemDto": {
+        "description": "Файл опису набору.",
+        "properties": {
+          "columnCode": {
+            "description": "Колонка набору.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "datasetCode": {
+            "description": "Його код.",
+            "type": "string"
+          },
+          "datasetId": {
+            "description": "Набір.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "level": {
+            "$ref": "#/components/schemas/DatasetDiagnosticLevel",
+            "description": "Рівень."
+          },
+          "message": {
+            "description": "Текст англійською — запасний.",
+            "type": "string"
+          },
+          "messageKey": {
+            "description": "Ключ каталогу рядків (`rds.coverage.*`).",
+            "type": "string"
+          },
+          "messageParams": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Підстановки для ключа.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "sourceOrdinal": {
+            "description": "Джерело (гілка).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "datasetId",
+          "datasetCode",
+          "level",
+          "messageKey",
+          "message",
+          "sourceOrdinal",
+          "columnCode",
+          "messageParams"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetEditorDto": {
+        "description": "Опис набору для редактора: чернетка, а якщо її немає — діюча редакція як основа нової чернетки.",
+        "properties": {
+          "datasetId": {
+            "description": "Набір.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "isDraft": {
+            "description": "`true` — це збережена чернетка; `false` — діюча редакція (чернетки немає).",
+            "type": "boolean"
+          },
+          "publishedRevision": {
+            "description": "Номер діючої редакції.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "publishedSpec": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportDatasetSpec",
+                "description": "Опис діючої редакції — з ним редактор порівнює чернетку перед публікацією (що зміниться для автора звіту);\n`null`, поки набір не публікували."
+              }
+            ]
+          },
+          "revision": {
+            "description": "Номер показаної редакції.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowVersion": {
+            "description": "Відмітка чернетки (Base64) для збереження й публікації; `null` без чернетки.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ReportDatasetSpec",
+            "description": "Опис."
+          },
+          "viewName": {
+            "description": "Імʼя вʼюхи набору.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "datasetId",
+          "isDraft",
+          "revision",
+          "publishedRevision",
+          "viewName",
+          "spec",
+          "rowVersion",
+          "publishedSpec"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetJoinKind": {
+        "description": "Вид приєднання джерела набору: довідкова вʼюха, з якої гілка бере додаткові колонки (PLAN.md, розд. 14). Числа —\nчастина збереженого опису (`cfg.ReportDatasetSource.JoinsJson`) і контракту `rpt.fn_DatasetJoinView`.",
+        "enum": [
+          "PermitHeader",
+          "PermitTable",
+          "Registry"
+        ]
+      },
+      "ReportDatasetListItem": {
+        "description": "Рядок списку звітних наборів.",
+        "properties": {
+          "code": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "consumer": {
+            "description": "Споживач.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasDraft": {
+            "description": "Чи є чернетка.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Ідентифікатор.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "isActive": {
+            "description": "Чи діє.",
+            "type": "boolean"
+          },
+          "name": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Назва мовами.",
+            "type": "object"
+          },
+          "publishedAt": {
+            "description": "Коли її опубліковано.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "publishedRevision": {
+            "description": "Номер діючої редакції.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "templates": {
+            "description": "Коди шаблонів, які читає діюча редакція (без неї — чернетка).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "consumer",
+          "isActive",
+          "publishedRevision",
+          "publishedAt",
+          "hasDraft",
+          "templates"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetMapKind": {
+        "description": "Вид відповідності «джерело × колонка набору». Закритий перелік, не мова виразів.",
+        "enum": [
+          "Column",
+          "Constant",
+          "Empty",
+          "FirstNonEmpty",
+          "Service"
+        ]
+      },
+      "ReportDatasetPublishedDto": {
+        "description": "Наслідок публікації.",
+        "properties": {
+          "diagnostics": {
+            "description": "Попередження й довідки перевірки.",
+            "items": {
+              "$ref": "#/components/schemas/DatasetDiagnostic"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "Номер опублікованої редакції.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "viewAction": {
+            "description": "Що зробив генератор (string DatasetViewResult.Action).",
+            "type": "string"
+          },
+          "viewName": {
+            "description": "Вʼюха набору.",
+            "type": "string"
+          },
+          "viewWarning": {
+            "description": "Чому вʼюха не оновилась, якщо так.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "revision",
+          "viewName",
+          "viewAction",
+          "viewWarning",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetRevisionInfo": {
+        "description": "Рядок історії редакцій.",
+        "properties": {
+          "publishReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "publishedByUserId": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "revisionId": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReportDatasetRevisionStatus"
+          }
+        },
+        "required": [
+          "revisionId",
+          "revision",
+          "status",
+          "publishedAt",
+          "publishedByUserId",
+          "publishReason"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetRevisionStatus": {
+        "description": "Стан редакції звітного набору.",
+        "enum": [
+          "Draft",
+          "Published",
+          "Superseded"
+        ]
+      },
+      "ReportDatasetSavedDto": {
+        "description": "Наслідок збереження чернетки.",
+        "properties": {
+          "datasetId": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "datasetId",
+          "rowVersion"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetSourceShape": {
+        "description": "Форма джерела: яку зі стабільних вʼюх таблиці читає гілка.",
+        "enum": [
+          "Wide",
+          "MonthRows"
+        ]
+      },
+      "ReportDatasetSpec": {
+        "description": "Опис звітного набору як значення: одна форма для API, файла обміну й перевірки. Посилання на шаблон — кодами, тож\nопис переноситься між базами.",
+        "properties": {
+          "code": {
+            "description": "Код набору — частина імені вʼюхи `rpt.ds_&lt;Код&gt;`.",
+            "type": "string"
+          },
+          "columns": {
+            "description": "Колонки набору в порядку вʼюхи.",
+            "items": {
+              "$ref": "#/components/schemas/DatasetColumnSpec"
+            },
+            "type": "array"
+          },
+          "consumer": {
+            "description": "Хто читає набір (назва звіту).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Опис: мова → текст.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "name": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Назва: мова → текст.",
+            "type": "object"
+          },
+          "schema": {
+            "description": "Версія форми опису; зараз int ReportDatasetSpec.CurrentSchema.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sources": {
+            "description": "Джерела в порядку гілок вʼюхи; номер гілки — позиція з 1.",
+            "items": {
+              "$ref": "#/components/schemas/DatasetSourceSpec"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema",
+          "code",
+          "name",
+          "description",
+          "consumer",
+          "columns",
+          "sources"
+        ],
+        "type": "object"
+      },
       "RequiredInputCellDto": {
         "description": "Порожній обов'язковий вхід.",
         "properties": {
@@ -28821,6 +29918,27 @@
         "required": [
           "isHierarchical",
           "levels"
+        ],
+        "type": "object"
+      },
+      "SaveReportDatasetDraftRequest": {
+        "description": "Запит збереження чернетки.",
+        "properties": {
+          "rowVersion": {
+            "description": "Відмітка з попереднього читання; `null` — чернетки ще не було.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ReportDatasetSpec",
+            "description": "Опис цілком."
+          }
+        },
+        "required": [
+          "spec",
+          "rowVersion"
         ],
         "type": "object"
       },
@@ -73946,6 +75064,1218 @@
         ]
       }
     },
+    "/api/v1/report-datasets": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Лише набори, що читають цей шаблон.",
+            "in": "query",
+            "name": "templateCode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetListItem"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetListItem"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetListItem"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Список наборів.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetSpec"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetSpec"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetSpec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetSavedDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetSavedDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Створює набір із першою чернеткою. Тіло — опис; файл обміну `ecr-report-dataset.json` має ту саму форму.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/coverage": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Один набір; без нього — усі чинні.",
+            "in": "query",
+            "name": "datasetId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія шаблону-кандидат.",
+            "in": "query",
+            "name": "templateVersionId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Покриття діючих редакцій при зміні шаблону; з templateVersionId — наперед для версії.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/join-columns": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Вид приєднання.",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "$ref": "#/components/schemas/ReportDatasetJoinKind"
+            }
+          },
+          {
+            "description": "Код типу дозволу, реєстру або шаблону.",
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Код таблиці типу дозволу.",
+            "in": "query",
+            "name": "table",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSourceSchema"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSourceSchema"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSourceSchema"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Колонки вʼюхи приєднання: шапка чи таблиця дозволу, реєстр; без kind — шапка документа шаблону\ncode. Лише метадані.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/source-columns": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "templateCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sheetCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tableCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "shape",
+            "schema": {
+              "$ref": "#/components/schemas/ReportDatasetSourceShape"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSourceSchema"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSourceSchema"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSourceSchema"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/source-columns/automap": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetAutoMapRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetAutoMapRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetAutoMapRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetAutoMapDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetAutoMapDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetAutoMapDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Автомапінг нового джерела: пропозиція колонки джерела на кожну колонку набору.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/template-version-impact/{templateVersionId}": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Версія шаблону.",
+            "in": "path",
+            "name": "templateVersionId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetCoverageItemDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Наслідки публікації версії шаблону для звітних наборів — для діалогу публікації версії. Право\n`Template.Publish`.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/draft": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetEditorDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetEditorDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetEditorDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Опис для редактора: чернетка, а без неї — діюча редакція.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReportDatasetDraftRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReportDatasetDraftRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReportDatasetDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetSavedDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetSavedDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Зберігає чернетку цілком.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/draft/check-join": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Набір.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckReportDatasetJoinRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckReportDatasetJoinRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckReportDatasetJoinRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetJoinCardinality"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetJoinCardinality"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetJoinCardinality"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Кратність приєднання збереженої чернетки: рядків джерела, без пари, розмножених. Читає дані — на вимогу. Право\n`ReportDataset.Edit`.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/draft/preview": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewReportDatasetRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewReportDatasetRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewReportDatasetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetPreview"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetPreview"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Перші рядки даних набору для одного проєкту. Окреме право `ReportDataset.PreviewData`; кожен виклик — у\nжурналі безпеки.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/draft/publish": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishReportDatasetRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishReportDatasetRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishReportDatasetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetPublishedDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetPublishedDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetPublishedDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Публікує чернетку й перегенеровує вʼюху набору.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/draft/validate": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetSpec"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetSpec"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDatasetSpec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetCheckDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetCheckDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetCheckDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Перевіряє надісланий опис правилами публікації, нічого не зберігаючи.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/export": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Файл опису набору (`ecr-report-dataset.json`): чернетка, а без неї — діюча редакція.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/out-of-range-rows": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Набір.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetOutOfRangeRows"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetOutOfRangeRows"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetOutOfRangeRows"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Рядки з даними поза межею джерел діючої редакції: кількості за місяцями. Читає дані — на вимогу.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/revisions": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetRevisionInfo"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetRevisionInfo"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDatasetRevisionInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Історія редакцій.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
     "/api/v1/roles": {
       "get": {
         "responses": {
@@ -86886,6 +89216,9 @@
     },
     {
       "name": "RegistryRows"
+    },
+    {
+      "name": "ReportDatasets"
     },
     {
       "name": "RequiredInputs"

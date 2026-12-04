@@ -723,6 +723,8 @@ public sealed partial class EndpointCoverageTests
 
         // Ключі із сервера.
         new("features/expressions/markers.ts", "diagnostic.messageKey", 1, null, [], "messageKey діагностики виразу."),
+        new("features/reportDatasets/diagnosticText.ts", "diagnostic.messageKey", 1, null, [],
+            "messageKey зауваження перевірки звітного набору (rds.check.*, rds.coverage.*; сід RDS-report-dataset-checks.sql)."),
         new("features/registries/rc812/RegistryDataGrid.tsx", "problem.messageKey", 1, null, [],
             "messageKey рядка звіту пакета записів довідника (ФВ-8.12, RegistryBatchRowError) — "
             + "ключі валідації RegistryBatchHandler/UpsertRegistryEntryHandler, клієнт їх не перелічує."),
@@ -781,7 +783,7 @@ public sealed partial class EndpointCoverageTests
     [
         "nav.documents", "password.title", "nav.templates", "version.title", "tables.relationsTitle",
         "nav.registries", "registries.constructor", "nav.methodologies", "methodologies.versionsTitle",
-        "nav.expressions", "nav.units", "nav.security", "nav.projects", "nav.sources", "nav.mapping", "nav.pipeline",
+        "nav.expressions", "nav.units", "nav.reportDatasets", "reportDatasets.editor.title", "nav.security", "nav.projects", "nav.sources", "nav.mapping", "nav.pipeline",
         "nav.jobs", "nav.campaign", "nav.audit", "nav.consistency", "nav.uiStrings",
         "nav.notifications", "nav.health", "nav.myGroups", "documents.title", "nav.dependencyGraph",
         "registries.data.title",
@@ -799,7 +801,7 @@ public sealed partial class EndpointCoverageTests
     private static string[] RouteDescriptionKeys =>
     [
         "nav.documents.description", "nav.myGroups.description", "nav.templates.description",
-        "nav.registries.description", "nav.methodologies.description", "nav.units.description",
+        "nav.registries.description", "nav.methodologies.description", "nav.units.description", "nav.reportDatasets.description",
         "nav.sources.description", "nav.mapping.description", "nav.projects.description",
         "nav.jobs.description", "nav.audit.description",
         "nav.consistency.description", "nav.uiStrings.description", "nav.health.description", "nav.dependencyGraph.description",

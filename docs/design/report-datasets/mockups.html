@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Звітні набори — мокапи</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<style>
+:root{
+  --surface-0:#f4f4f1;--surface-2:#ffffff;--bg-neutral:#ecebe6;
+  --text-primary:#1a1a19;--text-secondary:#62615c;--text-muted:#8a8983;
+  --border:#e1e0da;--border-strong:#c9c8c1;--border-stronger:#8f8e88;
+  --bg-accent:#e6f1fb;--text-accent:#185fa5;--border-accent:#378add;
+  --bg-success:#eaf3de;--text-success:#3b6d11;
+  --bg-warning:#faeeda;--text-warning:#854f0b;
+  --bg-danger:#fcebeb;--text-danger:#a32d2d;
+  --fill-primary:#191919;--on-primary:#ffffff;--fill-ghost-hover:#f0efea;
+  --radius:8px;--font-mono:ui-monospace,Consolas,monospace;
+  --old-bg:#e1f5ee;--old-fg:#085041;--old-bd:#0f6e56;--old-fill:#5dcaa5;
+  --new-bg:#eeedfe;--new-fg:#3c3489;--new-bd:#534ab7;--new-fill:#afa9ec;--out-fill:#ef9f27;
+}
+@media (prefers-color-scheme:dark){:root{
+  --surface-0:#141414;--surface-2:#1f1f1f;--bg-neutral:#2a2a29;
+  --text-primary:#ededea;--text-secondary:#a3a29c;--text-muted:#7c7b76;
+  --border:#333331;--border-strong:#4a4a47;--border-stronger:#77766f;
+  --bg-accent:#0c2f52;--text-accent:#85b7eb;--border-accent:#378add;
+  --bg-success:#1c3307;--text-success:#97c459;
+  --bg-warning:#3d2603;--text-warning:#efb155;
+  --bg-danger:#421414;--text-danger:#f09595;
+  --fill-primary:#efefef;--on-primary:#191919;--fill-ghost-hover:#2a2a29;
+  --old-bg:#04342c;--old-fg:#9fe1cb;--old-bd:#1d9e75;--new-bg:#26215c;--new-fg:#cecbf6;--new-bd:#7f77dd;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface-0);color:var(--text-primary);font:13px/1.5 system-ui,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;font-weight:500;margin:0 0 4px}
+h2{font-size:18px;font-weight:500;margin:40px 0 4px}
+p.lead{color:var(--text-secondary);margin:0 0 14px;max-width:65ch}
+nav a{color:var(--text-accent);margin-right:14px;text-decoration:none}
+button,select,input,textarea{font:inherit;color:inherit;background:transparent;border:0.5px solid var(--border-strong);border-radius:var(--radius);height:32px;padding:0 10px}
+textarea{height:auto;padding:8px 10px}
+button{cursor:pointer}button:hover{background:var(--fill-ghost-hover)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--border-accent);outline-offset:1px}
+button.primary{background:var(--fill-primary);color:var(--on-primary);border-color:transparent}
+button.sm{height:28px;font-size:12px}
+input[type=checkbox]{height:auto;padding:0}
+.m{color:var(--text-secondary)}.mono{font-family:var(--font-mono);font-size:12px}
+.card{background:var(--surface-2);border:0.5px solid var(--border);border-radius:12px}
+.pad{padding:14px 16px}.stage{background:var(--bg-neutral);border-radius:12px;padding:16px}
+.pill{display:inline-block;font-size:12px;padding:2px 8px;border-radius:var(--radius);white-space:nowrap}
+.p-old{background:var(--old-bg);color:var(--old-fg)}.p-new{background:var(--new-bg);color:var(--new-fg)}
+.p-n{background:var(--bg-neutral);color:var(--text-secondary)}.p-a{background:var(--bg-accent);color:var(--text-accent)}
+.p-ok{background:var(--bg-success);color:var(--text-success)}.p-w{background:var(--bg-warning);color:var(--text-warning)}.p-d{background:var(--bg-danger);color:var(--text-danger)}
+.ok{color:var(--text-success)}.wr{color:var(--text-warning)}.dg{color:var(--text-danger)}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sp{flex:1}
+.cell{padding:6px 8px;border-top:0.5px solid var(--border);border-left:0.5px solid var(--border);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell:hover{background:var(--fill-ghost-hover)}.cell.sel{box-shadow:inset 0 0 0 2px var(--border-accent);background:var(--bg-accent)}
+.hd{padding:6px 8px;font-size:12px;color:var(--text-secondary);border-left:0.5px solid var(--border)}
+.mx{display:grid;grid-template-columns:150px 64px minmax(0,1fr) minmax(0,1fr)}
+.seg{position:absolute;top:0;height:28px;border-radius:var(--radius);display:flex;align-items:center;padding:0 8px;font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden}
+.st{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:var(--radius);cursor:pointer;font-size:12px;border:0.5px solid var(--border)}
+.st.on{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}
+.row{display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px;align-items:center;margin-bottom:8px}
+.li{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:0.5px solid var(--border)}.li:first-child{border-top:0}
+.jc{border:0.5px solid var(--border);border-radius:var(--radius);padding:10px 12px;margin-bottom:8px}
+.sw{display:inline-flex;border:0.5px solid var(--border-strong);border-radius:var(--radius);overflow:hidden}
+.sw span{padding:4px 10px;font-size:12px;cursor:pointer}.sw span.on{background:var(--bg-accent);color:var(--text-accent)}
+.lr{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.2fr) 100px 150px 92px;gap:8px;align-items:center;padding:9px 14px;border-top:0.5px solid var(--border)}
+.lr.b{cursor:pointer}.lr.b:hover{background:var(--fill-ghost-hover)}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px}
+th{font-weight:400;color:var(--text-secondary);text-align:left;padding:6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+td{padding:6px 8px;border-top:0.5px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc{height:16px;cursor:pointer;border-radius:2px}
+.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+</head>
+<body>
+<main>
+<h1>Звітні набори — мокапи</h1>
+<p class="lead">Ілюстрація розкладки екранів до плану <a href="PLAN.md" style="color:var(--text-accent)">PLAN.md</a>. Усі дані вигадані: набір WaterIntake, таблиці WaterOld / WaterNew / WaterTotals, колонки й числа не відповідають реальним шаблонам. Це не код застосунку: у реалізації — компоненти <span class="mono">shared/ui</span>, тексти en / ru / kz із сіду.</p>
+<nav><a href="#list">1. Список</a><a href="#editor">2. Редактор</a><a href="#wizard">3. Майстер джерела</a><a href="#join">4. Приєднання</a><a href="#preview">5. Перегляд даних</a><a href="#publish">6. Публікація</a></nav>
+
+<h2 id="list">1. Список наборів</h2>
+<p class="lead">Маршрут <span class="mono">/admin/report-datasets</span>. Рядок відкриває редактор. Порожнє «хто читає» підсвічене навмисно.</p>
+<div class="bar" style="margin-bottom:10px">
+ <span class="sp"></span>
+ <input id="ls_q" placeholder="Пошук за кодом або звітом" style="width:200px" oninput="ls_draw()">
+ <select id="ls_tp" onchange="ls_draw()"><option value="">Усі шаблони</option><option>Land</option><option>HSE400</option></select>
+ <button><i class="ti ti-upload" aria-hidden="true"></i> Імпорт</button>
+ <button class="primary"><i class="ti ti-plus" aria-hidden="true"></i> Набір із таблиці</button>
+</div>
+<div class="card" style="overflow:hidden">
+ <div class="lr m" style="border-top:0;font-size:12px"><span>Набір</span><span>Хто читає</span><span>Редакція</span><span>Покриття</span><span>В'юха</span></div>
+ <div id="ls_rows"></div>
+</div>
+<div class="m" id="ls_cnt" style="font-size:12px;margin-top:6px"></div>
+
+<h2 id="editor">2. Редактор редакції</h2>
+<p class="lead">Три зони: смуга часу, матриця «колонка набору × джерело», бічна панель виділеної клітинки. Клітинки клікабельні.</p>
+<div class="bar" style="margin-bottom:12px">
+ <i class="ti ti-table-export" style="font-size:20px" aria-hidden="true"></i>
+ <span style="font-size:16px;font-weight:500">WaterIntake</span><span class="m mono">rpt.ds_WaterIntake</span>
+ <span class="pill p-w">чернетка 4</span><span class="pill p-n">діє редакція 3</span><span class="sp"></span>
+ <button><i class="ti ti-eye" aria-hidden="true"></i> Перегляд даних</button><button>Перевірити</button><button class="primary">Опублікувати</button>
+</div>
+<div class="card pad" style="margin-bottom:12px">
+ <div class="bar" style="margin-bottom:8px"><span style="font-weight:500">Джерела в часі</span><span class="m">2026</span><span class="sp"></span><button class="sm"><i class="ti ti-plus" aria-hidden="true"></i> Додати джерело</button></div>
+ <div style="display:grid;grid-template-columns:repeat(12,1fr);font-size:11px;color:var(--text-muted);margin-bottom:4px"><span>січ</span><span>лют</span><span>бер</span><span>кві</span><span>тра</span><span>чер</span><span>лип</span><span>сер</span><span>вер</span><span>жов</span><span>лис</span><span>гру</span></div>
+ <div style="position:relative;height:28px;margin-bottom:6px">
+  <div class="seg" style="left:0;width:50%;background:var(--old-bg);color:var(--old-fg);border:0.5px solid var(--old-bd)" onclick="ed_src(0)">1 · Land / Water / WaterOld · місяць-рядок</div>
+  <div class="seg" style="left:50%;width:50%;background:var(--new-bg);color:var(--new-fg);border:0.5px solid var(--new-bd)" onclick="ed_src(1)">2 · Land / Water / WaterNew · широка</div>
+  <div style="position:absolute;left:50%;top:-4px;bottom:-4px;border-left:2px solid var(--border-stronger)" title="Межа: 2026-07"></div>
+ </div>
+ <div style="display:grid;grid-template-columns:repeat(12,1fr);gap:2px" id="ed_heat"></div>
+ <div class="bar" style="gap:16px;margin-top:8px;font-size:12px"><span class="m">Смуга: рядки з даними за місяць</span><span class="wr"><i class="ti ti-alert-triangle" aria-hidden="true"></i> 14 рядків у WaterOld після межі (серпень)</span></div>
+</div>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:12px">
+ <div class="card" style="overflow:hidden">
+  <div class="bar" style="padding:8px 10px"><span style="font-weight:500">Відповідність колонок</span><span class="sp"></span><span class="m" style="font-size:12px">незаповнених: 1</span><button class="sm"><i class="ti ti-wand" aria-hidden="true"></i> Автомапінг</button></div>
+  <div class="mx"><div class="hd" style="border-left:0">Колонка набору</div><div class="hd">Тип</div><div class="hd">1 · WaterOld</div><div class="hd">2 · WaterNew</div></div>
+  <div class="mx" id="ed_mx"></div>
+  <div style="padding:8px 10px;border-top:0.5px solid var(--border)"><button class="sm"><i class="ti ti-plus" aria-hidden="true"></i> Колонка</button><span class="m" style="font-size:12px;margin-left:8px">Вставка з буфера заповнює стовпець вниз</span></div>
+ </div>
+ <div class="card" style="padding:12px">
+  <div style="font-weight:500;margin-bottom:8px" id="ed_t"></div>
+  <div class="m" style="font-size:12px;margin-bottom:4px">Звідки брати</div>
+  <select id="ed_k" style="width:100%;margin-bottom:8px" onchange="ed_chg()"><option value="c">Колонка</option><option value="k">Константа</option><option value="e">Порожньо</option></select>
+  <div class="m" style="font-size:12px;margin-bottom:4px">Група колонок</div>
+  <select style="width:100%;margin-bottom:8px"><option>Таблиця джерела</option><option>Шапка документа</option><option>Дозвіл (permit)</option><option>Таблиця дозволу (limits)</option><option>Реєстр</option><option>Інша таблиця документа</option></select>
+  <input id="ed_v" style="width:100%;margin-bottom:10px" placeholder="Пошук колонки" oninput="ed_chg()">
+  <div class="m" style="font-size:12px;margin-bottom:4px">Типи</div><div style="font-size:12px;margin-bottom:10px" id="ed_ty"></div>
+  <div class="m" style="font-size:12px;margin-bottom:4px">Зразки значень</div><div class="mono" id="ed_s"></div>
+  <div id="ed_w" class="wr" style="margin-top:10px;font-size:12px"></div>
+ </div>
+</div>
+
+<h2 id="wizard">3. Майстер додавання джерела</h2>
+<p class="lead">Чотири кроки; назви кроків клікабельні. Крок «Приєднання» докладно — у наступному розділі.</p>
+<div class="stage"><div class="card pad">
+ <div class="bar" style="margin-bottom:12px"><i class="ti ti-database-plus" style="font-size:18px" aria-hidden="true"></i><span style="font-size:16px;font-weight:500">Додати джерело</span><span class="m">набір WaterIntake</span></div>
+ <div class="bar" style="gap:6px;margin-bottom:14px" id="wz_steps"></div>
+ <div id="wz_body" style="min-height:230px"></div>
+ <div class="bar" style="justify-content:flex-end;border-top:0.5px solid var(--border);padding-top:12px;margin-top:8px"><button onclick="wz_go(wz_cur-1)" id="wz_bk">Назад</button><button class="primary" onclick="wz_go(wz_cur+1)" id="wz_nx">Далі</button></div>
+</div></div>
+
+<h2 id="join">4. Крок «Приєднання» з автоматичним ключем дозволу</h2>
+<p class="lead">Шапка документа підключена завжди. Ключ дозволу система визначає за правилом застосунку: колонка рядка, якщо вона є в таблиці, інакше поле шапки. Перемикач показує обидва випадки.</p>
+<div class="stage"><div class="card pad">
+ <div class="bar" style="margin-bottom:12px"><span style="font-weight:500">Land / Water /</span>
+  <div class="sw" role="group" aria-label="Приклад таблиці"><span id="jn_A" class="on" onclick="jn_tbl('A')">WaterNew</span><span id="jn_B" onclick="jn_tbl('B')">WaterTotals</span></div></div>
+ <div class="jc" style="background:var(--bg-neutral);border-color:transparent">
+  <div class="bar" style="margin-bottom:6px"><i class="ti ti-file-text" aria-hidden="true"></i><span style="font-weight:500">Шапка документа</span><span class="pill" style="background:var(--surface-2);color:var(--text-secondary)">header</span><span class="pill" style="background:var(--surface-2);color:var(--text-secondary)"><i class="ti ti-lock" aria-hidden="true"></i> завжди підключена</span><span class="sp"></span><span class="ok" style="font-size:12px"><i class="ti ti-check" aria-hidden="true"></i> 1 запис на документ</span></div>
+  <div class="m" style="font-size:12px">Ключ: документ · 9 полів: Facility, Operator, Permit, ReportYear…</div>
+ </div>
+ <div class="jc">
+  <div class="bar" style="margin-bottom:6px"><i class="ti ti-license" aria-hidden="true"></i><span style="font-weight:500">Дозвіл AIR — шапка дозволу</span><span class="pill p-old">permit</span><span class="sp"></span><span class="ok" style="font-size:12px"><i class="ti ti-check" aria-hidden="true"></i> 1 запис на рядок</span></div>
+  <div style="display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 8px;align-items:center">
+   <span class="m">Де дозвіл</span><span><span class="pill p-a" id="jn_kp"></span> <span id="jn_kt"></span></span>
+   <span class="m">Чому</span><span class="m" id="jn_kw"></span>
+   <span class="m">Змінити</span><span><select id="jn_ks" class="sm" style="max-width:100%" onchange="jn_ovr()"></select></span>
+   <span class="m">Який дозвіл</span><span><select class="sm"><option>Як записано</option><option>Чинний на кінець місяця (етап 2)</option></select></span>
+  </div>
+  <div id="jn_kn" style="font-size:12px;margin-top:8px"></div>
+  <div class="m" style="font-size:12px;margin-top:6px">14 полів дозволу, включно з параметрами типу. У наборі з'явиться службова колонка <span class="mono">_PermitSource</span>.</div>
+ </div>
+ <div class="jc">
+  <div class="bar" style="margin-bottom:6px"><i class="ti ti-table" aria-hidden="true"></i><span style="font-weight:500">Таблиця дозволу — ліміти речовин</span><span class="pill p-new">limits</span><span class="sp"></span><span id="jn_cs" style="font-size:12px"></span></div>
+  <div style="font-size:12px;margin-bottom:6px"><span class="m">Ключі:</span> <span class="pill p-n"><i class="ti ti-lock" aria-hidden="true"></i> дозвіл — з приєднання permit</span> <span class="pill p-n"><span class="mono">Substance_Id</span> = речовина</span> <span class="pill p-ok" id="jn_k3" style="display:none"><span class="mono">Source_Id</span> = джерело</span></div>
+  <div id="jn_cw" class="dg" style="font-size:12px;margin-bottom:6px"></div>
+  <div class="bar" id="jn_cb"><button class="sm" onclick="jn_add()"><i class="ti ti-plus" aria-hidden="true"></i> Ключ: Source_Id = джерело</button><button class="sm">Дозволити розмноження рядків</button></div>
+ </div>
+ <div class="bar" style="margin-top:10px"><span class="m">Додати:</span><button class="sm"><i class="ti ti-table" aria-hidden="true"></i> Таблиця дозволу</button><button class="sm"><i class="ti ti-book-2" aria-hidden="true"></i> Реєстр</button><button class="sm"><i class="ti ti-table-plus" aria-hidden="true"></i> Інша таблиця документа</button></div>
+</div></div>
+
+<h2 id="preview">5. Перегляд даних</h2>
+<p class="lead">Теплова смуга рядків за місяцями по кожному джерелу; клік по місяцю фільтрує таблицю. Помаранчеве — дані поза межею джерела, у набір не потрапляють.</p>
+<div class="card pad">
+ <div class="bar" style="margin-bottom:10px"><i class="ti ti-eye" style="font-size:18px" aria-hidden="true"></i><span style="font-size:16px;font-weight:500">Перегляд даних</span><span class="m">WaterIntake · чернетка 4</span><span class="sp"></span>
+  <select><option>Проєкт: LAND-2026</option><option>Усі проєкти</option></select>
+  <div class="sw" role="group" aria-label="Джерело"><span id="pv_s0" class="on" onclick="pv_src(0)">Усі</span><span id="pv_s1" onclick="pv_src(1)">1 · WaterOld</span><span id="pv_s2" onclick="pv_src(2)">2 · WaterNew</span></div></div>
+ <div style="display:grid;grid-template-columns:96px repeat(12,minmax(0,1fr));gap:2px;align-items:center;font-size:11px" id="pv_heat"></div>
+ <div class="bar" style="gap:14px;font-size:12px;margin:8px 0 12px">
+  <span><span style="display:inline-block;width:10px;height:10px;background:var(--old-fill);border-radius:2px"></span> WaterOld</span>
+  <span><span style="display:inline-block;width:10px;height:10px;background:var(--new-fill);border-radius:2px"></span> WaterNew</span>
+  <span><span style="display:inline-block;width:10px;height:10px;background:var(--out-fill);border-radius:2px"></span> поза межею</span></div>
+ <div class="bar" style="margin-bottom:6px"><span style="font-weight:500" id="pv_ttl"></span><span class="m" id="pv_sub" style="font-size:12px"></span><span class="sp"></span><button class="sm" onclick="pv_mon=0;pv_draw()">Усі місяці</button><button class="sm"><i class="ti ti-copy" aria-hidden="true"></i> SELECT</button></div>
+ <div style="border:0.5px solid var(--border);border-radius:var(--radius);overflow:hidden"><table>
+  <colgroup><col style="width:74px"><col style="width:46px"><col style="width:84px"><col><col style="width:72px"><col style="width:48px"><col style="width:90px"><col style="width:96px"><col style="width:74px"></colgroup>
+  <thead><tr><th>_PeriodKey</th><th>_Src</th><th>_Status</th><th>Source</th><th style="text-align:right">Volume</th><th>Unit</th><th>Purpose</th><th>PermitNumber</th><th style="text-align:right">Limit t/y</th></tr></thead>
+  <tbody id="pv_tb"></tbody></table></div>
+ <div id="pv_warn" class="wr" style="font-size:12px;margin-top:8px"></div>
+</div>
+
+<h2 id="publish">6. Діалог публікації</h2>
+<p class="lead">Різниця з діючою редакцією, зміна контракту для SSRS, результат перевірки. Причина обов'язкова.</p>
+<div class="stage"><div class="card pad" style="max-width:560px;margin:0 auto">
+ <div class="bar" style="margin-bottom:4px"><span style="font-size:16px;font-weight:500">Опублікувати редакцію 4</span><span class="pill p-n">WaterIntake</span></div>
+ <div class="m" style="margin-bottom:12px">Після публікації в'юха rpt.ds_WaterIntake оновиться, а редакція стане незмінною.</div>
+ <div style="font-weight:500;margin-bottom:4px">Зміни проти редакції 3</div>
+ <div style="margin-bottom:12px">
+  <div class="li"><i class="ti ti-plus ok" aria-hidden="true"></i><span>Нове джерело: Land / Water / WaterNew, з 2026-07</span></div>
+  <div class="li"><i class="ti ti-arrows-horizontal" aria-hidden="true"></i><span>Межа WaterOld: без кінця → до 2026-06</span></div>
+  <div class="li"><i class="ti ti-plus ok" aria-hidden="true"></i><span>Нові колонки: Purpose, PermitNumber, LimitTonsPerYear</span></div>
+  <div class="li"><i class="ti ti-link" aria-hidden="true"></i><span>Приєднання: дозвіл AIR (шапка), таблиця лімітів речовин</span></div>
+ </div>
+ <div style="font-weight:500;margin-bottom:4px">Контракт для SSRS</div>
+ <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px">
+  <div style="background:var(--bg-neutral);border-radius:var(--radius);padding:8px 10px"><div class="m" style="font-size:12px">Колонок було</div><div style="font-size:18px;font-weight:500">5</div></div>
+  <div style="background:var(--bg-neutral);border-radius:var(--radius);padding:8px 10px"><div class="m" style="font-size:12px">Стане</div><div style="font-size:18px;font-weight:500">8</div></div>
+  <div style="background:var(--bg-success);border-radius:var(--radius);padding:8px 10px"><div class="ok" style="font-size:12px">Видалено чи звужено</div><div class="ok" style="font-size:18px;font-weight:500">0</div></div>
+ </div>
+ <div style="font-weight:500;margin-bottom:4px">Перевірка</div>
+ <div style="margin-bottom:12px">
+  <div class="li"><i class="ti ti-check ok" aria-hidden="true"></i><span>Межі джерел без дірок і перетинів</span></div>
+  <div class="li"><i class="ti ti-check ok" aria-hidden="true"></i><span>Приєднання дають не більше одного запису на рядок</span></div>
+  <div class="li wr"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span>Purpose порожня для січня–червня (у WaterOld такої колонки немає)</span></div>
+  <div class="li wr"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span>14 рядків у WaterOld після межі не потраплять у набір</span></div>
+ </div>
+ <label for="pb_r" style="font-weight:500;display:block;margin-bottom:4px">Причина публікації</label>
+ <textarea id="pb_r" rows="2" style="width:100%" placeholder="Нова таблиця водозабору з липня 2026" oninput="document.getElementById('pb_e').textContent=''"></textarea>
+ <div id="pb_e" class="dg" style="min-height:18px"></div>
+ <div class="bar" style="justify-content:flex-end;margin-top:6px"><button>Скасувати</button><button>Текст в'юхи</button><button class="primary" id="pb_b" onclick="pb_go()">Опублікувати</button></div>
+</div></div>
+</main>
+
+<script>
+function $(i){return document.getElementById(i);}
+var MN=['січ','лют','бер','кві','тра','чер','лип','сер','вер','жов','лис','гру'];
+var H1=[38,38,40,40,41,41,0,14,0,0,0,0],H2=[0,0,0,0,0,0,44,45,45,0,0,0];
+function heatBg(s,i){var v=s===1?H1[i]:H2[i];if(!v)return 'var(--bg-neutral)';if(s===1&&i>5)return 'var(--out-fill)';return s===1?'var(--old-fill)':'var(--new-fill)';}
+
+/* 1. список */
+var LS=[
+ {c:'WaterIntake',n:'Водозабір за джерелами',t:'Land',u:'Звіт 2-ТП водгосп',rev:'3',dr:true,cv:1,ct:'джерело закінчується',v:'ok'},
+ {c:'AirEmissions',n:'Викиди за джерелами й речовинами',t:'HSE400',u:'Форма 2-ТП повітря; дашборд лімітів',rev:'7',dr:false,cv:0,ct:'повне',v:'ok'},
+ {c:'WasteMovement',n:'Рух відходів',t:'Land',u:'Звіт про відходи',rev:'2',dr:false,cv:2,ct:'змінився тип колонки',v:'kept'},
+ {c:'LandUse',n:'Використання земель',t:'Land',u:'',rev:'1',dr:false,cv:3,ct:'2 нові колонки',v:'ok'},
+ {c:'FuelBalance',n:'Баланс палива',t:'HSE400',u:'Квартальний звіт',rev:'',dr:true,cv:-1,ct:'ще не опубліковано',v:'none'}];
+var CV={0:['p-ok','ti-check'],1:['p-w','ti-alert-triangle'],2:['p-d','ti-alert-circle'],3:['p-a','ti-info-circle']};
+function ls_draw(){var q=$('ls_q').value.trim().toLowerCase(),tp=$('ls_tp').value,h='',k=0;
+ LS.forEach(function(d){if(tp&&d.t!==tp)return;if(q&&(d.c+' '+d.n+' '+d.u).toLowerCase().indexOf(q)<0)return;k++;
+  var cv=d.cv<0?'<span class="m" style="font-size:12px">'+d.ct+'</span>':'<span class="pill '+CV[d.cv][0]+'"><i class="ti '+CV[d.cv][1]+'" aria-hidden="true"></i> '+d.ct+'</span>';
+  var vw=d.v==='ok'?'<span class="ok"><i class="ti ti-check" aria-hidden="true"></i> актуальна</span>':d.v==='kept'?'<span class="dg"><i class="ti ti-player-pause" aria-hidden="true"></i> стара</span>':'<span class="m">немає</span>';
+  h+='<div class="lr b"><div style="min-width:0"><div style="font-weight:500">'+d.c+' <span class="pill p-n">'+d.t+'</span></div><div class="m ell" style="font-size:12px">'+d.n+'</div></div>'+
+   '<div class="ell" style="font-size:12px">'+(d.u||'<span class="wr">не вказано</span>')+'</div>'+
+   '<div style="font-size:12px">'+(d.rev?'ред. '+d.rev:'—')+(d.dr?' <span class="pill p-w">чернетка</span>':'')+'</div><div>'+cv+'</div><div style="font-size:12px">'+vw+'</div></div>';});
+ $('ls_rows').innerHTML=h||'<div class="lr"><span class="m">Нічого не знайдено</span></div>';
+ $('ls_cnt').textContent='Показано '+k+' з '+LS.length+'.';}
+
+/* 2. редактор */
+var ED=[
+ {c:'Source',t:'текст',m:[{k:'c',v:'Source_Text',ty:'текст',s:'Свердловина 3; р. Ілі'},{k:'c',v:'Src',ty:'текст',s:'Свердловина 3; Канал'}]},
+ {c:'Volume',t:'число',m:[{k:'c',v:'Volume',ty:'число',s:'1250.5; 980'},{k:'c',v:'Vol',ty:'число',s:'1310; 1004.2'}]},
+ {c:'Unit',t:'текст',m:[{k:'k',v:'m3',ty:'константа',s:'m3'},{k:'c',v:'Unit_Text',ty:'текст',s:'m3; тис. m3'}]},
+ {c:'Purpose',t:'текст',m:[{k:'e',v:'',ty:'немає',s:'—'},{k:'c',v:'Purpose_Text',ty:'текст',s:'Технічні; Питні'}]},
+ {c:'PermitNumber',t:'текст',m:[{k:'c',v:'permit · Permit_Number',ty:'текст',s:'KZ-12/44'},null]}];
+var ED_N=['WaterOld','WaterNew'],ed_sel={r:3,s:0};
+function ed_lab(m){if(!m)return '<span class="dg"><i class="ti ti-alert-circle" aria-hidden="true"></i> не задано</span>';
+ if(m.k==='c')return m.v||'<span class="m">оберіть колонку</span>';if(m.k==='k')return '<span class="m">=</span> «'+(m.v||'')+'»';return '<span class="m">порожньо</span>';}
+function ed_draw(){var h='';ED.forEach(function(c,r){
+ h+='<div class="cell" style="border-left:0;cursor:default;font-weight:500">'+c.c+'</div><div class="cell" style="cursor:default"><span class="m">'+c.t+'</span></div>';
+ for(var s=0;s<2;s++)h+='<div class="cell'+(ed_sel.r===r&&ed_sel.s===s?' sel':'')+'" onclick="ed_pick('+r+','+s+')">'+ed_lab(c.m[s])+'</div>';});
+ $('ed_mx').innerHTML=h;var c=ED[ed_sel.r],m=c.m[ed_sel.s];
+ $('ed_t').textContent=c.c+' ← '+ED_N[ed_sel.s];$('ed_k').value=m?m.k:'c';
+ var v=$('ed_v');v.value=m?m.v:'';v.disabled=!!m&&m.k==='e';v.placeholder=(m&&m.k==='k')?'Значення':'Пошук колонки';
+ $('ed_ty').textContent=c.t+' ← '+(m?m.ty:'не задано');$('ed_s').textContent=m?m.s:'—';
+ $('ed_w').textContent=!m?'Клітинка не заповнена: публікація не пройде.':(m.k==='e'?'Для місяців цього джерела колонка буде порожня.':'');}
+function ed_pick(r,s){ed_sel={r:r,s:s};ed_draw();}
+function ed_src(s){ed_sel={r:ed_sel.r,s:s};ed_draw();}
+function ed_chg(){var k=$('ed_k').value,v=$('ed_v').value,c=ED[ed_sel.r];
+ c.m[ed_sel.s]={k:k,v:k==='e'?'':v,ty:k==='c'?c.t:(k==='k'?'константа':'немає'),s:k==='k'?v:'—'};
+ var keep=document.activeElement&&document.activeElement.id==='ed_v';ed_draw();if(keep){var e=$('ed_v');e.focus();e.setSelectionRange(e.value.length,e.value.length);}}
+(function(){var h='';for(var i=0;i<12;i++)h+='<span style="height:10px;background:'+(i<6?'var(--old-fill)':(i<9?'var(--new-fill)':'var(--bg-neutral)'))+'"></span>';$('ed_heat').innerHTML=h;})();
+
+/* 3. майстер */
+var wz_cur=0,WZ_N=['Таблиця','Форма й межа','Приєднання','Колонки'];
+var WZ=[
+'<div class="row"><span class="m">Шаблон</span><select><option>Land</option><option>HSE400</option></select></div>'+
+'<div class="row"><span class="m">Аркуш</span><select><option>Water</option></select></div>'+
+'<div class="row"><span class="m">Таблиця</span><select><option>WaterNew — Водозабір (з версії 5)</option><option>WaterOld — Водозабір (версії 1–4)</option></select></div>'+
+'<div class="row"><span class="m">Версії шаблону</span><span>5, 6 <span class="m">· усі, де є таблиця</span></span></div>'+
+'<div class="p-a" style="border-radius:var(--radius);padding:8px 10px;margin-top:8px"><i class="ti ti-info-circle" aria-hidden="true"></i> Схоже на наступницю WaterOld: та сама позиція на аркуші, 4 з 5 колонок збігаються за кодом.</div>',
+'<div class="row"><span class="m">Форма</span><select><option>Широка: рядок таблиці = рядок набору</option><option>Місяць-рядок: місячні колонки розгорнуті</option></select></div>'+
+'<div class="row"><span class="m">Наступниця джерела</span><select><option>1 · WaterOld</option><option>немає</option></select></div>'+
+'<div class="row"><span class="m">Діє з</span><input value="2026-07" style="width:120px"></div>'+
+'<div class="row"><span class="m">Діє до</span><input placeholder="без кінця" style="width:120px"></div>'+
+'<div class="m" style="margin-top:8px">Межу WaterOld буде встановлено «до 2026-06».</div>',
+'<div class="m">Шапка документа підключена завжди; дозвіл, таблиці дозволу, реєстри й інші таблиці документа додаються тут. Докладний вигляд кроку — <a href="#join" style="color:var(--text-accent)">розділ 4</a>.</div>',
+'<div class="m" style="margin-bottom:6px">Пропозиція автомапінгу. Зніміть позначку, щоб заповнити вручну.</div>'+
+'<div style="display:grid;grid-template-columns:22px 130px minmax(0,1fr) 110px;gap:6px 8px;align-items:center">'+
+'<input type="checkbox" checked aria-label="Source"><span style="font-weight:500">Source</span><span><span class="m">таблиця ·</span> Src</span><span class="pill p-w">за назвою</span>'+
+'<input type="checkbox" checked aria-label="Volume"><span style="font-weight:500">Volume</span><span><span class="m">таблиця ·</span> Vol</span><span class="pill p-ok">псевдонім</span>'+
+'<input type="checkbox" checked aria-label="Unit"><span style="font-weight:500">Unit</span><span><span class="m">таблиця ·</span> Unit_Text</span><span class="pill p-ok">за кодом</span>'+
+'<input type="checkbox" checked aria-label="Purpose"><span style="font-weight:500">Purpose</span><span><span class="m">таблиця ·</span> Purpose_Text</span><span class="pill p-ok">за кодом</span>'+
+'</div><div style="font-weight:500;margin:12px 0 6px">Нові колонки набору з приєднань</div>'+
+'<div style="display:grid;grid-template-columns:22px 150px minmax(0,1fr);gap:6px 8px;align-items:center">'+
+'<input type="checkbox" checked aria-label="PermitNumber"><span style="font-weight:500">PermitNumber</span><span><span class="pill p-old">permit</span> Permit_Number</span>'+
+'<input type="checkbox" checked aria-label="LimitTonsPerYear"><span style="font-weight:500">LimitTonsPerYear</span><span><span class="pill p-new">limits</span> TONS_PER_YEAR</span>'+
+'<input type="checkbox" aria-label="Facility"><span style="font-weight:500">Facility</span><span><span class="pill p-n">header</span> Facility_Text</span>'+
+'</div><div class="m" style="margin-top:8px">Для джерела WaterOld нові колонки будуть «порожньо», доки не додати приєднання й там.</div>'];
+function wz_go(n){if(n<0||n>3)return;wz_cur=n;var s='';
+ WZ_N.forEach(function(t,i){s+='<span class="st'+(i===n?' on':'')+'" onclick="wz_go('+i+')">'+(i<n?'<i class="ti ti-check" aria-hidden="true"></i>':(i+1)+'.')+' '+t+'</span>';});
+ $('wz_steps').innerHTML=s;$('wz_body').innerHTML=WZ[n];$('wz_bk').disabled=n===0;$('wz_nx').textContent=n===3?'Додати джерело':'Далі';}
+
+/* 4. приєднання */
+var JN={A:{pill:'з рядка · авто',txt:'колонка Permit таблиці WaterNew',why:'У таблиці є колонка-довідник дозволу — як у застосунку, вона має перевагу над шапкою.',
+  opts:['Авто: колонка рядка Permit','Колонка рядка PermitAlt','Поле шапки Permit'],note:'У таблиці дві колонки дозволу: Permit і PermitAlt. Узято першу за порядком.',warn:true},
+ B:{pill:'з шапки · авто',txt:'поле Permit шапки документа',why:'У таблиці WaterTotals немає колонки дозволу — береться поле дозволу з шапки документа.',
+  opts:['Авто: поле шапки Permit'],note:'Один дозвіл на весь документ: усі рядки таблиці отримають ті самі поля дозволу.',warn:false}};
+var jn_cur='A',jn_key=false;
+function jn_tbl(k){jn_cur=k;$('jn_A').className=k==='A'?'on':'';$('jn_B').className=k==='B'?'on':'';jn_draw();}
+function jn_draw(){var t=JN[jn_cur];$('jn_kp').textContent=t.pill;$('jn_kt').textContent=t.txt;$('jn_kw').textContent=t.why;
+ var s=$('jn_ks');s.innerHTML='';t.opts.forEach(function(o){var e=document.createElement('option');e.textContent=o;s.appendChild(e);});
+ var n=$('jn_kn');n.textContent=t.note;n.className=t.warn?'wr':'m';jn_card();}
+function jn_ovr(){var s=$('jn_ks'),a=s.selectedIndex===0;$('jn_kp').textContent=a?JN[jn_cur].pill:'вручну';
+ $('jn_kt').textContent=a?JN[jn_cur].txt:s.value.replace('Колонка рядка','колонка').replace('Поле шапки','поле шапки');}
+function jn_card(){var ok=jn_key;$('jn_k3').style.display=ok?'inline-block':'none';var c=$('jn_cs');
+ c.innerHTML=ok?'<i class="ti ti-check" aria-hidden="true"></i> 1 запис на рядок':'<i class="ti ti-alert-circle" aria-hidden="true"></i> 212 рядків мають 2+ записи';
+ c.className=ok?'ok':'dg';$('jn_cw').textContent=ok?'':'Бракує ключа: додайте джерело викиду, інакше рядки подвояться.';$('jn_cb').style.display=ok?'none':'flex';}
+function jn_add(){jn_key=true;jn_card();}
+
+/* 5. перегляд */
+var PS=['Свердловина 3','р. Ілі','Свердловина 7','Канал К-2'],PP=['Технічні','Питні','Зрошення'],pv_sr=0,pv_mon=0;
+function pv_src(n){pv_sr=n;[0,1,2].forEach(function(i){$('pv_s'+i).className=i===n?'on':'';});pv_draw();}
+function pv_pm(m){pv_mon=m;pv_draw();}
+function pv_draw(){var h='<span></span>';MN.forEach(function(x,i){h+='<span class="m" style="text-align:center'+(pv_mon===i+1?';color:var(--text-accent);font-weight:500':'')+'">'+x+'</span>';});
+ [1,2].forEach(function(s){if(pv_sr&&pv_sr!==s)return;h+='<span class="m" style="font-size:12px">'+(s===1?'WaterOld':'WaterNew')+'</span>';
+  for(var i=0;i<12;i++){var v=s===1?H1[i]:H2[i];h+='<span class="hc" title="'+MN[i]+': '+v+' рядків" onclick="pv_pm('+(i+1)+')" style="background:'+heatBg(s,i)+(pv_mon===i+1?';box-shadow:0 0 0 2px var(--border-accent)':'')+'"></span>';}});
+ $('pv_heat').innerHTML=h;var rows=[],ms=pv_mon?[pv_mon]:[5,6,7,8];
+ ms.forEach(function(m){[1,2].forEach(function(s){if(pv_sr&&pv_sr!==s)return;var inR=(s===1&&m<=6)||(s===2&&m>=7),cnt=s===1?H1[m-1]:H2[m-1];if(!inR||!cnt)return;
+  for(var k=0;k<(pv_mon?4:2);k++){var vol=Math.round((900+((m*37+k*211+s*53)%700))*10)/10;
+   rows.push('<tr><td class="mono">2026'+(m<10?'0':'')+m+'</td><td>'+s+'</td><td>'+(m<8?'<span class="ok">2 затв.</span>':'<span class="m">1 подано</span>')+'</td><td>'+PS[(m+k+s)%4]+'</td><td style="text-align:right" class="mono">'+vol.toFixed(1)+'</td><td>m3</td><td>'+(s===1?'<span class="m">—</span>':PP[(m+k)%3])+'</td><td class="mono">KZ-12/44</td><td style="text-align:right" class="mono">'+(s===1?'<span class="m">—</span>':'18.5')+'</td></tr>');}});});
+ $('pv_tb').innerHTML=rows.join('')||'<tr><td colspan="9" class="m">У цьому місяці набір не має рядків.</td></tr>';
+ $('pv_ttl').textContent=pv_mon?('Місяць: '+MN[pv_mon-1]+' 2026'):'Перші рядки';var tot=0;
+ for(var i=0;i<12;i++){if(pv_mon&&pv_mon!==i+1)continue;if(pv_sr!==2&&i<=5)tot+=H1[i];if(pv_sr!==1&&i>5)tot+=H2[i];}
+ $('pv_sub').textContent='у наборі '+tot+' рядків · показано '+rows.length;var w='';
+ if((!pv_mon||pv_mon===8)&&pv_sr!==2)w='Серпень: 14 рядків у WaterOld лежать після межі джерела й у набір не потрапляють.';
+ if(pv_mon&&pv_mon>=10)w='За цей місяць даних ще немає в жодному джерелі.';$('pv_warn').textContent=w;}
+
+/* 6. публікація */
+function pb_go(){if(!$('pb_r').value.trim()){$('pb_e').textContent='Вкажіть причину публікації.';return;}$('pb_b').textContent='Опубліковано';}
+
+ls_draw();ed_draw();wz_go(0);jn_draw();pv_draw();
+</script>
+</body>
+</html>

@@ -1,0 +1,214 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { apiFetch, EcrApiError } from '@/api/client';
+import { TestProviders } from '@/test/render';
+import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { addColumn, removeColumn, specFromTable, updateColumn, type DatasetSourceSchema, type DatasetSpec } from '../draftModel';
+import { contractChanged, PublishDatasetDialog } from '../PublishDatasetDialog';
+
+/**
+ * Діалог публікації: різниця контракту, обовʼязкова причина, відмова перевірки на місці, конфлікт. Тексти — справжні, із
+ * сідів `RDS-report-datasets-ui.sql` і `RDS-report-dataset-checks.sql`.
+ */
+vi.mock('@/shared/i18n', async (importOriginal) => {
+  const text = (key: string, params?: Record<string, string | number>): string =>
+    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
+      params !== undefined && name in params ? String(params[name]) : match,
+    );
+  return {
+    ...(await importOriginal<typeof import('@/shared/i18n')>()),
+    t: text,
+    hasText: (key: string) => key in Catalog,
+  };
+});
+vi.mock('@/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/client')>()),
+  apiFetch: vi.fn(),
+}));
+
+const fetchMock = vi.mocked(apiFetch);
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+const schema: DatasetSourceSchema = {
+  viewName: 'tbl_Land_Water_Intake',
+  exists: true,
+  columns: [
+    {
+      name: 'Source',
+      kind: 'Text',
+      typeName: 'nvarchar',
+      isService: false,
+      isCompanion: false,
+    },
+    {
+      name: 'Volume',
+      kind: 'Number',
+      typeName: 'decimal',
+      isService: false,
+      isCompanion: false,
+    },
+  ],
+};
+
+const published = specFromTable(
+  'WaterIntake',
+  { en: 'Water intake' },
+  null,
+  {
+    templateCode: 'Land',
+    sheetCode: 'Water',
+    tableCode: 'Intake',
+    shape: 'Wide',
+  },
+  schema,
+);
+
+function problem(status: number, errorCode: string, extensions: Record<string, unknown>): EcrApiError {
+  return new EcrApiError({
+    status,
+    title: errorCode,
+    errorCode,
+    extensions2: extensions,
+  } as never);
+}
+
+function open(draft: DatasetSpec, base: DatasetSpec | null, onPublished = vi.fn(), onClose = vi.fn()): void {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <TestProviders>
+      <QueryClientProvider client={client}>
+        <PublishDatasetDialog
+          opened
+          datasetId={7}
+          viewName="ds_WaterIntake"
+          draft={draft}
+          published={base}
+          rowVersion="AAAA"
+          onClose={onClose}
+          onPublished={onPublished}
+        />
+      </QueryClientProvider>
+    </TestProviders>,
+  );
+}
+
+describe('PublishDatasetDialog', () => {
+  it('перша публікація називає кількість колонок і джерел', () => {
+    open(published, null);
+
+    expect(screen.getByText('First publication: the view is created with 2 columns from 1 sources.')).toBeTruthy();
+  });
+
+  it('називає додані, прибрані й перетиповані колонки і застерігає про прибрані', () => {
+    let draft = removeColumn(published, 'Source');
+    draft = addColumn(draft, { code: 'Permit', kind: 'Text' });
+    draft = updateColumn(draft, 'Volume', { kind: 'Text' });
+    open(draft, published);
+
+    expect(screen.getByText('New columns: Permit')).toBeTruthy();
+    expect(screen.getByText('Removed columns: Source')).toBeTruthy();
+    expect(screen.getByText('Column Volume changes type from Number to Text')).toBeTruthy();
+    expect(screen.getByText(/A report that reads a removed column will fail/)).toBeTruthy();
+  });
+
+  it('без змін у колонках каже, що контракт той самий', () => {
+    open(published, published);
+
+    expect(screen.getByText(/The columns of the view stay the same/)).toBeTruthy();
+    expect(
+      contractChanged({
+        added: [],
+        removed: [],
+        retyped: [],
+        reordered: false,
+        sourcesBefore: 1,
+        sourcesAfter: 1,
+      }),
+    ).toBe(false);
+  });
+
+  it('без причини не публікує; з причиною шле відмітку чернетки й обрізану причину', async () => {
+    const user = userEvent.setup();
+    const onPublished = vi.fn();
+    const onClose = vi.fn();
+    const result = {
+      revision: 2,
+      viewName: 'ds_WaterIntake',
+      viewAction: 'Altered',
+      viewWarning: null,
+      diagnostics: [],
+    };
+    fetchMock.mockResolvedValue(result as never);
+    open(published, published, onPublished, onClose);
+
+    const submit = screen.getByRole('button', { name: 'Publish' });
+    expect(submit.hasAttribute('disabled')).toBe(true);
+
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), '  new permit column  ');
+    await user.click(submit);
+
+    await waitFor(() => expect(onPublished).toHaveBeenCalledWith(result));
+    expect(onClose).toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/report-datasets/7/draft/publish', {
+      method: 'POST',
+      body: JSON.stringify({
+        rowVersion: 'AAAA',
+        reason: 'new permit column',
+      }),
+    });
+  });
+
+  it('відмову перевірки показує зауваженнями з місцем і лишає діалог відкритим', async () => {
+    const user = userEvent.setup();
+    const onPublished = vi.fn();
+    fetchMock.mockRejectedValue(
+      problem(422, 'ECR-RDS-0422', {
+        messageKey: 'err.ECR-RDS-0422.invalid',
+        diagnostics: [
+          {
+            level: 'Error',
+            messageKey: 'rds.check.noSources',
+            message: 'The dataset has no sources.',
+            messageParams: null,
+            sourceOrdinal: 2,
+            columnCode: 'Volume',
+          },
+        ],
+      }),
+    );
+    open(published, published, onPublished);
+
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'why');
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+
+    expect(await screen.findByText('The draft does not pass the check')).toBeTruthy();
+    expect(screen.getByText('Source 2 · Volume:')).toBeTruthy();
+    expect(screen.getByText(Catalog['rds.check.noSources'] ?? 'missing')).toBeTruthy();
+    expect(onPublished).not.toHaveBeenCalled();
+  });
+
+  it('конфлікт забороняє публікувати повторно', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockRejectedValue(
+      problem(409, 'ECR-RDS-0409', {
+        messageKey: 'err.ECR-RDS-0409.draftChanged',
+      }),
+    );
+    open(published, published);
+
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'why');
+    const submit = screen.getByRole('button', { name: 'Publish' });
+    await user.click(submit);
+
+    expect(await screen.findByText(/The draft was changed after you opened it/)).toBeTruthy();
+    expect(submit.hasAttribute('disabled')).toBe(true);
+  });
+});

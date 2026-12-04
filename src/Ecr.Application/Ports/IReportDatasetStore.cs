@@ -1,0 +1,225 @@
+using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.ReportDatasets;
+
+namespace Ecr.Application.Ports;
+
+/// <summary>Рядок списку звітних наборів.</summary>
+/// <param name="Id">Ідентифікатор.</param>
+/// <param name="Code">Код.</param>
+/// <param name="Name">Назва мовами.</param>
+/// <param name="Consumer">Споживач.</param>
+/// <param name="IsActive">Чи діє.</param>
+/// <param name="PublishedRevision">Номер діючої редакції.</param>
+/// <param name="PublishedAt">Коли її опубліковано.</param>
+/// <param name="HasDraft">Чи є чернетка.</param>
+/// <param name="Templates">Коди шаблонів, які читає діюча редакція (без неї — чернетка).</param>
+public sealed record ReportDatasetListItem(
+    int Id,
+    string Code,
+    IReadOnlyDictionary<string, string> Name,
+    string? Consumer,
+    bool IsActive,
+    int? PublishedRevision,
+    DateTime? PublishedAt,
+    bool HasDraft,
+    IReadOnlyList<string> Templates);
+
+/// <summary>Редакція набору разом з описом.</summary>
+/// <param name="DatasetId">Набір.</param>
+/// <param name="RevisionId">Редакція.</param>
+/// <param name="Revision">Номер редакції.</param>
+/// <param name="Status">Стан.</param>
+/// <param name="Spec">Опис.</param>
+/// <param name="RowVersion">Відмітка конкурентності.</param>
+public sealed record ReportDatasetRevisionSpec(
+    int DatasetId,
+    int RevisionId,
+    int Revision,
+    ReportDatasetRevisionStatus Status,
+    ReportDatasetSpec Spec,
+    byte[] RowVersion);
+
+/// <summary>Рядок історії редакцій.</summary>
+public sealed record ReportDatasetRevisionInfo(
+    int RevisionId,
+    int Revision,
+    ReportDatasetRevisionStatus Status,
+    DateTime? PublishedAt,
+    int? PublishedByUserId,
+    string? PublishReason);
+
+/// <summary>Сховище описів звітних наборів (<c>cfg.ReportDataset*</c>).</summary>
+public interface IReportDatasetStore
+{
+    /// <summary>Список наборів.</summary>
+    /// <param name="templateCode">Лише набори, що читають цей шаблон; <c>null</c> — усі.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<ReportDatasetListItem>> ListAsync(string? templateCode, CancellationToken ct);
+
+    /// <summary>Ідентифікатор набору за кодом; <c>null</c> — такого немає.</summary>
+    public Task<int?> FindIdByCodeAsync(string code, CancellationToken ct);
+
+    /// <summary>Чернетка набору; <c>null</c> — чернетки немає (або набору немає).</summary>
+    public Task<ReportDatasetRevisionSpec?> GetDraftAsync(int datasetId, CancellationToken ct);
+
+    /// <summary>Діюча (опублікована) редакція; <c>null</c> — ще не публікувався (або набору немає).</summary>
+    public Task<ReportDatasetRevisionSpec?> GetPublishedAsync(int datasetId, CancellationToken ct);
+
+    /// <summary>Чи існує набір.</summary>
+    public Task<bool> ExistsAsync(int datasetId, CancellationToken ct);
+
+    /// <summary>Створює набір і його першу чернетку.</summary>
+    /// <returns>Ідентифікатор набору; <c>null</c> — код уже зайнятий.</returns>
+    public Task<int?> CreateAsync(ReportDatasetSpec spec, DateTime utcNow, CancellationToken ct);
+
+    /// <summary>
+    /// Зберігає чернетку цілком. <paramref name="rowVersion"/> = <c>null</c> — чернетки ще немає, її треба створити
+    /// (наступний номер після діючої редакції).
+    /// </summary>
+    /// <returns>Нова відмітка; <c>null</c> — чернетку тим часом змінив або створив хтось інший.</returns>
+    public Task<byte[]?> SaveDraftAsync(
+        int datasetId, ReportDatasetSpec spec, byte[]? rowVersion, DateTime utcNow, CancellationToken ct);
+
+    /// <summary>Публікує чернетку: вона стає діючою, попередня діюча — заміненою. Одна транзакція.</summary>
+    /// <returns>Опублікована редакція; <c>null</c> — чернетку тим часом змінено чи опубліковано.</returns>
+    public Task<ReportDatasetRevisionInfo?> PublishDraftAsync(
+        int datasetId, byte[] rowVersion, int userId, string reason, DateTime utcNow, CancellationToken ct);
+
+    /// <summary>Історія редакцій, новіші першими.</summary>
+    public Task<IReadOnlyList<ReportDatasetRevisionInfo>> ListRevisionsAsync(int datasetId, CancellationToken ct);
+
+    /// <summary>
+    /// Перейменування колонок таблиці шаблону (<c>cfg.ColumnRename</c>) у всіх її версіях: старий код → новий. Для
+    /// автомапінгу нового джерела.
+    /// </summary>
+    /// <param name="templateCode">Код шаблону.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    /// <param name="tableCode">Код таблиці.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetColumnRename>> ColumnRenamesAsync(
+        string templateCode, string sheetCode, string tableCode, CancellationToken ct);
+
+    /// <summary>Діючі (опубліковані) редакції чинних наборів — для покриття.</summary>
+    /// <param name="datasetId">Один набір; <c>null</c> — усі.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<ReportDatasetRevisionSpec>> PublishedSpecsAsync(int? datasetId, CancellationToken ct);
+
+    /// <summary>
+    /// Історія таблиць шаблону за версіями (опубліковані й застарілі, від найстарішої) — структура <c>cfg.*</c>, без даних.
+    /// </summary>
+    /// <param name="tables">Таблиці.</param>
+    /// <param name="candidateVersionId">Версія-кандидат (може бути чернеткою): стає останньою у своєму шаблоні.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<TemplateTableHistory>> TableHistoriesAsync(
+        IReadOnlyList<DatasetTableKey> tables, int? candidateVersionId, CancellationToken ct);
+}
+
+/// <summary>Наслідок генерації вʼюхи одного набору.</summary>
+/// <param name="ViewName">Імʼя вʼюхи без схеми.</param>
+/// <param name="Action"><c>Created</c>, <c>Altered</c>, <c>Unchanged</c>, <c>Kept</c>, <c>Blocked</c> або <c>Busy</c>.</param>
+/// <param name="Warning">Причина для <c>Kept</c> / <c>Blocked</c> / <c>Busy</c>.</param>
+public sealed record DatasetViewResult(string ViewName, string Action, string? Warning)
+{
+    /// <summary>Вʼюха відповідає діючій редакції.</summary>
+    public bool IsCurrent => Action is "Created" or "Altered" or "Unchanged";
+
+    /// <summary>Варто повторити пізніше: вʼюху тримали читачі.</summary>
+    public bool IsBusy => Action == "Busy";
+}
+
+/// <summary>Стан вʼюхи набору з опублікованою редакцією (картка <c>reportdatasets</c>).</summary>
+/// <param name="ViewName">Імʼя вʼюхи без схеми.</param>
+/// <param name="PublishedRevision">Номер опублікованої редакції.</param>
+/// <param name="ViewRevision">Редакція, з якої збудована вʼюха; <c>null</c> — вʼюхи немає або вона чужа.</param>
+/// <param name="State"><c>Current</c>, <c>Missing</c>, <c>Stale</c> або <c>Foreign</c>.</param>
+public sealed record DatasetViewState(string ViewName, int PublishedRevision, int? ViewRevision, string State)
+{
+    /// <summary>Вʼюха відповідає опублікованій редакції.</summary>
+    public bool IsCurrent => State == "Current";
+}
+
+/// <summary>Рядки з даними поза межею джерел діючої редакції: місяць вʼюхи-джерела, якого не читає жодна гілка набору.</summary>
+/// <param name="SourceOrdinal">Перша гілка над цією вʼюхою.</param>
+/// <param name="ViewName">Стабільна вʼюха джерела.</param>
+/// <param name="PeriodKey">Місяць <c>yyyymm</c>.</param>
+/// <param name="Rows">Кількість рядків із даними.</param>
+public sealed record DatasetOutOfRangeRows(int SourceOrdinal, string ViewName, int PeriodKey, long Rows);
+
+/// <summary>Рядки перегляду набору.</summary>
+/// <param name="Columns">Імена колонок.</param>
+/// <param name="Rows">Значення за порядком колонок.</param>
+public sealed record DatasetPreview(IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<object?>> Rows);
+
+/// <summary>
+/// Вʼюхи звітних наборів у базі. Реалізація лише ВИКЛИКАЄ процедури <c>rpt.usp_*Dataset*</c> (<c>EXECUTE AS OWNER</c>):
+/// застосунок DDL не виконує (D-66).
+/// </summary>
+public interface IReportDatasetViewGenerator
+{
+    /// <summary>Генерує вʼюхи діючих редакцій: одного набору або всіх (<paramref name="datasetId"/> = <c>null</c>).</summary>
+    public Task<IReadOnlyList<DatasetViewResult>> GenerateAsync(int? datasetId, CancellationToken ct);
+
+    /// <summary>Колонки стабільної вʼюхи джерела.</summary>
+    public Task<DatasetSourceSchema> DescribeSourceAsync(
+        string templateCode, string sheetCode, string tableCode, ReportDatasetSourceShape shape, CancellationToken ct);
+
+    /// <summary>
+    /// Колонки вʼюхи приєднання (<c>rpt.usp_DescribeDatasetJoin</c>): шапка чи таблиця дозволу, реєстр, шапка документа.
+    /// </summary>
+    /// <param name="kind">Вид приєднання; <c>null</c> — шапка документа шаблону <paramref name="code"/>.</param>
+    /// <param name="code">Код типу дозволу, реєстру або шаблону.</param>
+    /// <param name="table">Код таблиці типу дозволу.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<DatasetSourceSchema> DescribeJoinAsync(ReportDatasetJoinKind? kind, string code, string? table, CancellationToken ct);
+
+    /// <summary>
+    /// Кратність приєднання одного джерела редакції (<c>rpt.usp_CheckDatasetJoin</c>). ⚠ Читає дані джерела: на вимогу.
+    /// </summary>
+    /// <param name="revisionId">Редакція (чернетка теж).</param>
+    /// <param name="sourceOrdinal">Номер джерела з 1.</param>
+    /// <param name="alias">Псевдонім приєднання.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="Errors.BusinessRuleException">Опис редакції не збирається або приєднання в ній немає.</exception>
+    public Task<DatasetJoinCardinality> CheckJoinAsync(int revisionId, int sourceOrdinal, string alias, CancellationToken ct);
+
+    /// <summary>
+    /// Будує вʼюху одного звичайного реєстру <c>rpt.reg_&lt;Код&gt;</c> за його кодом: набір приєднує реєстр, вʼюхи якого
+    /// ще немає. Невідомий код — порожній результат.
+    /// </summary>
+    /// <param name="registryCode">Код реєстру.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewAsync(string registryCode, CancellationToken ct);
+
+    /// <summary>Стан вʼюх усіх діючих наборів з опублікованою редакцією.</summary>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetViewState>> ViewStatesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Будує широкі вʼюхи реєстрів і типів дозволів (<c>rpt.pt_*</c>, <c>rpt.reg_*</c>; <c>rpt.usp_GenerateRegistryViews</c>):
+    /// рядок на запис, колонка на поле. Основа приєднань у наборах.
+    /// </summary>
+    /// <param name="registryDefId">Один реєстр (для звичайного — створює <c>rpt.reg_&lt;Код&gt;</c>); <c>null</c> — усі типи дозволів і вже наявні.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewsAsync(int? registryDefId, CancellationToken ct);
+
+    /// <summary>
+    /// Будує вʼюхи шапки документа <c>rpt.hdr_&lt;Шаблон&gt;</c> (<c>rpt.usp_GenerateHeaderViews</c>): рядок на документ,
+    /// колонка на поле шапки за кодом через усі опубліковані версії шаблону.
+    /// </summary>
+    /// <param name="templateId">Один шаблон; <c>null</c> — усі з опублікованою версією.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetViewResult>> GenerateHeaderViewsAsync(int? templateId, CancellationToken ct);
+
+    /// <summary>
+    /// Рядки з даними поза межею джерел діючої редакції (<c>rpt.usp_DatasetOutOfRangeRows</c>). ⚠ Читає дані: на вимогу й
+    /// нічною перевіркою, не в запитах сторінок.
+    /// </summary>
+    /// <param name="datasetId">Набір.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetOutOfRangeRows>> OutOfRangeRowsAsync(int datasetId, CancellationToken ct);
+
+    /// <summary>Перші рядки редакції (чернетки теж) для одного проєкту.</summary>
+    /// <exception cref="Errors.BusinessRuleException">Опис редакції не збирається у вʼюху.</exception>
+    public Task<DatasetPreview> PreviewAsync(
+        int revisionId, int projectId, int? periodFrom, int? periodTo, int? sourceOrdinal, int top, CancellationToken ct);
+}

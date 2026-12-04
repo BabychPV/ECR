@@ -1016,4 +1016,24 @@ public static class ErrorCodes
     /// <c>items</c>. 409 — явним армом в <c>ExceptionHandlingMiddleware</c>.
     /// </summary>
     public const string ProjectAccessModeBusy = "ECR-PRJ-4091";
+
+    /// <summary>Звітного набору чи його редакції немає (<c>ECR-RDS-0404</c>).</summary>
+    /// <remarks>
+    /// ⚠ Окрема родина <c>RDS</c>, а не колишня <c>RPT</c>: ту прибрано разом зі зрізами (P-1124), її тексти сід видаляє
+    /// з баз — повторно використаний код отримав би там «прибраний» ключ.
+    /// </remarks>
+    public const string ReportDatasetNotFound = "ECR-RDS-0404";
+
+    /// <summary>
+    /// Конфлікт стану звітного набору (<c>ECR-RDS-0409</c>): код зайнятий (<c>codeTaken</c>), чернетку змінив інший
+    /// користувач (<c>draftChanged</c>), опублікована редакція незмінна (<c>revisionFrozen</c> — так само каже тригер бази).
+    /// 409 — через <c>ConcurrencyConflictException</c>.
+    /// </summary>
+    public const string ReportDatasetConflict = "ECR-RDS-0409";
+
+    /// <summary>
+    /// Опис звітного набору не проходить перевірку або не збирається у вʼюху (<c>ECR-RDS-0422</c>); у деталях —
+    /// <c>diagnostics</c> з ключами <c>rds.check.*</c>.
+    /// </summary>
+    public const string ReportDatasetInvalid = "ECR-RDS-0422";
 }

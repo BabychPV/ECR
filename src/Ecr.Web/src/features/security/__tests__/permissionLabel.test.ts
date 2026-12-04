@@ -123,8 +123,10 @@ describe('Сід покриває ВЕСЬ каталог прав (U-11)', () =
   // ✎ 2026-12-01: 55-те — `Document.ActAsDeputy` (P-1201-DEPUTY; seed/features/SEC-document-deputy.sql).
   // ✎ 2026-12-03: 56-те — `Template.Import` (імпорт пакета шаблону, D-587; назви ru/kz/en —
   // seed/features/TPLPKG-template-package.sql).
-  it('у каталозі 56 прав — рівно стільки колонок і має матриця', () => {
-    expect(codes.size).toBe(56);
+  // ✎ 2026-12-04: +4 — `ReportDataset.View`, `ReportDataset.Edit`, `ReportDataset.Publish`, `ReportDataset.PreviewData`
+  // (звітні набори, D-595; назви ru/kz/en — seed/features/RDS-report-datasets.sql). Разом 60.
+  it('у каталозі 60 прав — рівно стільки колонок і має матриця', () => {
+    expect(codes.size).toBe(60);
   });
 
   it('кожне право має назву в каталозі рядків', () => {

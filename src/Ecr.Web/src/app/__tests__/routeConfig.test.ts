@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { can } from '@/shared/session/useSession';
 import { childPath, navGroups, navRoutes, routeList, routes } from '@/app/routes';
+import { datasetEditorPath, ReportDatasetsPath } from '@/features/reportDatasets/datasetPaths';
 
 /**
  * Реєстр маршрутів (`PR nav-arch #1`).
@@ -97,6 +98,7 @@ describe('app/routes — реєстр маршрутів', () => {
           '/admin/sources',
           '/admin/dependency-graph',
           '/admin/mapping',
+          '/admin/report-datasets',
           '/admin/pipeline',
           '/admin/pi-data',
         ],
@@ -143,6 +145,7 @@ describe('app/routes — реєстр маршрутів', () => {
         '/admin/dependency-graph',
         '/admin/mapping',
         '/admin/pi-data',
+        '/admin/report-datasets',
         '/projects',
         '/admin/jobs',
         '/admin/audit',
@@ -175,5 +178,13 @@ describe('app/routes — реєстр маршрутів', () => {
       // Профіль без жодного права не бачить пункт, що вимагає права.
       expect(can(anonymous, route.handle.permission as string)).toBe(false);
     }
+  });
+});
+
+describe('адреси звітних наборів', () => {
+  // `features/reportDatasets` не імпортує реєстр маршрутів, тож тримає власні адреси — вони мусять збігатися з ним.
+  it('адреси фічі збігаються з реєстром маршрутів', () => {
+    expect(ReportDatasetsPath).toBe(routes.adminReportDatasets.path);
+    expect(datasetEditorPath(42)).toBe(routes.adminReportDataset.path.replace(':id', '42'));
   });
 });

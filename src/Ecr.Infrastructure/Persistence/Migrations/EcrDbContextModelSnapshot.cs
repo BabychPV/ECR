@@ -6391,6 +6391,276 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.ReportDatasets.ReportDataset", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Consumer")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("DescriptionL10n")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("NameL10n")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_ReportDataset");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ReportDataset_Code");
+
+                    b.ToTable("ReportDataset", "cfg", t =>
+                        {
+                            t.HasCheckConstraint("CK_ReportDataset_Code", "[Code] NOT LIKE '%[^A-Za-z0-9_]%' AND LEN([Code]) > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.ReportDatasets.ReportDatasetColumn", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<byte>("Kind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("NameL10n")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RevisionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id")
+                        .HasName("PK_ReportDatasetColumn");
+
+                    b.HasIndex("RevisionId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ReportDatasetColumn_Code");
+
+                    b.HasIndex("RevisionId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ReportDatasetColumn_Ordinal");
+
+                    b.ToTable("ReportDatasetColumn", "cfg", t =>
+                        {
+                            t.HasTrigger("TR_ReportDatasetColumn_Immutable");
+
+                            t.HasCheckConstraint("CK_ReportDatasetColumn_Code", "[Code] NOT LIKE '%[^A-Za-z0-9_]%' AND LEN([Code]) > 0");
+
+                            t.HasCheckConstraint("CK_ReportDatasetColumn_Kind", "[Kind] BETWEEN 0 AND 4");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.ReportDatasets.ReportDatasetMap", b =>
+                {
+                    b.Property<int>("SourceId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ColumnId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ArgsJson")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<byte>("Kind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("RevisionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("SourceId", "ColumnId")
+                        .HasName("PK_ReportDatasetMap");
+
+                    b.HasIndex("ColumnId")
+                        .HasDatabaseName("IX_ReportDatasetMap_Column");
+
+                    b.HasIndex("RevisionId")
+                        .HasDatabaseName("IX_ReportDatasetMap_Revision");
+
+                    b.ToTable("ReportDatasetMap", "cfg", t =>
+                        {
+                            t.HasTrigger("TR_ReportDatasetMap_Immutable");
+
+                            t.HasCheckConstraint("CK_ReportDatasetMap_Kind", "[Kind] BETWEEN 0 AND 4");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.ReportDatasets.ReportDatasetRevision", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("DatasetId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("DraftSavedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("PublishReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("PublishedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("tinyint");
+
+                    b.HasKey("Id")
+                        .HasName("PK_ReportDatasetRevision");
+
+                    b.HasIndex("DatasetId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ReportDatasetRevision_Published")
+                        .HasFilter("[Status] = 1");
+
+                    b.HasIndex("DatasetId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ReportDatasetRevision_Number");
+
+                    b.ToTable("ReportDatasetRevision", "cfg", t =>
+                        {
+                            t.HasTrigger("TR_ReportDatasetRevision_Immutable");
+
+                            t.HasCheckConstraint("CK_ReportDatasetRevision_Published", "[Status] = 0 OR ([PublishedAt] IS NOT NULL AND [PublishedByUserId] IS NOT NULL AND [PublishReason] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ReportDatasetRevision_Status", "[Status] BETWEEN 0 AND 2");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.ReportDatasets.ReportDatasetSource", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("FromYearMonth")
+                        .HasColumnType("int");
+
+                    b.Property<string>("JoinsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RevisionId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RowFilterJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte>("Shape")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("SheetCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("SucceedsSourceOrdinal")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TableCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("TemplateCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("TemplateVersionsJson")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<int?>("ToYearMonth")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id")
+                        .HasName("PK_ReportDatasetSource");
+
+                    b.HasIndex("RevisionId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ReportDatasetSource_Ordinal");
+
+                    b.HasIndex("TemplateCode", "SheetCode", "TableCode")
+                        .HasDatabaseName("IX_ReportDatasetSource_Table");
+
+                    b.ToTable("ReportDatasetSource", "cfg", t =>
+                        {
+                            t.HasTrigger("TR_ReportDatasetSource_Immutable");
+
+                            t.HasCheckConstraint("CK_ReportDatasetSource_Bounds", "([FromYearMonth] IS NULL OR ([FromYearMonth] BETWEEN 190001 AND 999912 AND [FromYearMonth] % 100 BETWEEN 1 AND 12)) AND ([ToYearMonth] IS NULL OR ([ToYearMonth] BETWEEN 190001 AND 999912 AND [ToYearMonth] % 100 BETWEEN 1 AND 12)) AND ([FromYearMonth] IS NULL OR [ToYearMonth] IS NULL OR [FromYearMonth] <= [ToYearMonth])");
+
+                            t.HasCheckConstraint("CK_ReportDatasetSource_Ordinal", "[Ordinal] >= 1");
+
+                            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1)");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Security.LoginAttempt", b =>
                 {
                     b.Property<long>("Id")
@@ -9015,6 +9285,70 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_NotificationRule_Channel");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.ReportDatasets.ReportDatasetColumn", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.ReportDatasets.ReportDatasetRevision", null)
+                        .WithMany()
+                        .HasForeignKey("RevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ReportDatasetColumn_Revision");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.ReportDatasets.ReportDatasetMap", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.ReportDatasets.ReportDatasetColumn", "Column")
+                        .WithMany("Maps")
+                        .HasForeignKey("ColumnId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ReportDatasetMap_Column");
+
+                    b.HasOne("Ecr.Domain.Entities.ReportDatasets.ReportDatasetRevision", null)
+                        .WithMany()
+                        .HasForeignKey("RevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ReportDatasetMap_Revision");
+
+                    b.HasOne("Ecr.Domain.Entities.ReportDatasets.ReportDatasetSource", "Source")
+                        .WithMany("Maps")
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ReportDatasetMap_Source");
+
+                    b.Navigation("Column");
+
+                    b.Navigation("Source");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.ReportDatasets.ReportDatasetRevision", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.ReportDatasets.ReportDataset", null)
+                        .WithMany()
+                        .HasForeignKey("DatasetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ReportDatasetRevision_Dataset");
+
+                    b.HasOne("Ecr.Domain.Entities.Security.User", null)
+                        .WithMany()
+                        .HasForeignKey("PublishedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ReportDatasetRevision_User");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.ReportDatasets.ReportDatasetSource", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.ReportDatasets.ReportDatasetRevision", null)
+                        .WithMany()
+                        .HasForeignKey("RevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ReportDatasetSource_Revision");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Security.ResourceGrant", b =>
                 {
                     b.HasOne("Ecr.Domain.Entities.Security.Role", null)
@@ -9314,6 +9648,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Ecr.Domain.Entities.External.SourceEventMap", b =>
                 {
                     b.Navigation("Fields");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.ReportDatasets.ReportDatasetColumn", b =>
+                {
+                    b.Navigation("Maps");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.ReportDatasets.ReportDatasetSource", b =>
+                {
+                    b.Navigation("Maps");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Workflow.ApprovalRoute", b =>

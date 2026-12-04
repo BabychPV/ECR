@@ -56,6 +56,10 @@ public static class PermissionScopes
         "Project.DeleteWithData", // ✎ 25.11: видалення проєкту з усіма даними — роль з областю не стирає проєкт цілком
         "Document.AdministerAll", // ✎ P-1130-ADMIN-ALL (AC-44): адміністратор документів — усі проєкти; роль з областю його не дає
         "Report.ViewCampaign",
+        "ReportDataset.View", // звітні набори — опис вʼюх для SSRS, спільний для проєктів
+        "ReportDataset.Edit",
+        "ReportDataset.Publish",
+        "ReportDataset.PreviewData",
         "GasComposition.View", // D-NEW: склад газу — довідкові дані розрахунків усієї системи
         "GasComposition.Edit",
     };

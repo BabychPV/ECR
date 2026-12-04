@@ -17,9 +17,9 @@ public sealed class SeedTests(SqlServerFixture sql)
     /// сюди, тест впаде — і це правильно. Право, якого немає в цьому списку,
     /// ніхто не перевіряв.
     /// </remarks>
-    private const int ExpectedPermissions = 56; // ✎ 02.12: + Template.Import (імпорт пакета шаблону, глобальне, безпечне; TPLPKG). ✎ 01.12: + Document.ActAsDeputy (P-1201-DEPUTY); ✎ 30.11: + Document.AdministerAll (небезпечне, глобальне, P-1130-ADMIN-ALL). ✎ 30.11: + Document.ViewAll, Document.ApproveAny (режим власника, проєктні, безпечні; P-1129-ACCESS). ✎ 29.11: + Registry.Delete (архів і видалення довідника, глобальне, P-1129-REGDEL). ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
+    private const int ExpectedPermissions = 60; // ✎ 04.12: + ReportDataset.View/.Edit/.Publish/.PreviewData (звітні набори, RDS; PreviewData небезпечне й нікому не видане). ✎ 02.12: + Template.Import (імпорт пакета шаблону, глобальне, безпечне; TPLPKG). ✎ 01.12: + Document.ActAsDeputy (P-1201-DEPUTY); ✎ 30.11: + Document.AdministerAll (небезпечне, глобальне, P-1130-ADMIN-ALL). ✎ 30.11: + Document.ViewAll, Document.ApproveAny (режим власника, проєктні, безпечні; P-1129-ACCESS). ✎ 29.11: + Registry.Delete (архів і видалення довідника, глобальне, P-1129-REGDEL). ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
 
-    private const int ExpectedDangerous = 11; // P-1124-3: − Report.EditDefinition
+    private const int ExpectedDangerous = 12; // ✎ 04.12: + ReportDataset.PreviewData (рішення людини 03.12). P-1124-3: − Report.EditDefinition
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
@@ -530,7 +530,12 @@ public sealed class SeedTests(SqlServerFixture sql)
 
     /// <summary>Небезпечні права, які SystemAdministrator НЕ має (на рішення людини, див. секцію сіду).</summary>
     /// <remarks>✎ P-1124-3: єдине утримане (`Report.EditDefinition`) прибрано з каталогу разом із конструктором звітів.</remarks>
-    private static readonly string[] SysAdminWithheld = [];
+    private static readonly string[] SysAdminWithheld =
+    [
+        // Рішення людини 03.12 (звітні набори): перегляд рядків набору йде повз права на документи — право небезпечне,
+        // сід не видає його жодній ролі, і адміністраторові теж: його призначають свідомо.
+        "ReportDataset.PreviewData",
+    ];
 
     /// <summary>SQL-перелік утримуваних; порожній — <c>N''</c> (жодне право не має порожнього коду), а НЕ <c>NULL</c>: <c>NOT IN (NULL)</c> відкинув би всі рядки й зробив би перевірку порожньою.</summary>
     private static string SysAdminWithheldSql
