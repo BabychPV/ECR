@@ -80,7 +80,7 @@ test.describe('reportDatasets: перелік і редактор набору �
 
       // ── 1. Перелік: діалог створення з клавіатури ───────────────────────────────────
       await page.goto('/admin/report-datasets');
-      await expect(page.getByRole('heading', { name: 'Report datasets' })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole('heading', { name: 'Report datasets', exact: true }).first()).toBeVisible({ timeout: 60_000 });
 
       const createButton = page.getByRole('button', { name: 'Create dataset' });
       await createButton.focus();
@@ -106,13 +106,13 @@ test.describe('reportDatasets: перелік і редактор набору �
       const editorUrl = page.url();
 
       // ── 3. Редактор: стан, зміна назви, збереження ──────────────────────────────────
-      await expect(page.getByText('Not published', { exact: true })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText('Not published', { exact: true }).first()).toBeVisible({ timeout: 60_000 });
       const name = page.getByRole('textbox', { name: /^Name · / }).first();
       await expect(name).toHaveValue(FirstName);
       expect(await axe(page, 'body'), 'axe: редактор, світла тема').toEqual([]);
 
       await name.fill(SecondName);
-      await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
+      await expect(page.getByText('Unsaved changes', { exact: true }).first()).toBeVisible();
 
       const saved = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && /\/api\/v1\/report-datasets\/\d+\/draft$/.test(new URL(response.url()).pathname),
@@ -120,7 +120,7 @@ test.describe('reportDatasets: перелік і редактор набору �
       );
       await page.getByRole('button', { name: 'Save draft' }).click();
       expect((await saved).status(), 'збереження чернетки').toBe(200);
-      await expect(page.getByText('Unsaved changes', { exact: true })).toBeHidden();
+      await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0);
 
       await page.reload();
       await expect(page.getByRole('textbox', { name: /^Name · / }).first()).toHaveValue(SecondName, { timeout: 60_000 });
@@ -150,7 +150,7 @@ test.describe('reportDatasets: перелік і редактор набору �
         await page.goto(editorUrl);
         await expect(page.getByRole('button', { name: save }), `кнопка збереження, ${language}`).toBeVisible({ timeout: 60_000 });
         await expect(page.getByRole('button', { name: checkLabel, exact: true }), `кнопка перевірки, ${language}`).toBeVisible();
-        await expect(page.getByText(notPublished, { exact: true }), `позначка стану, ${language}`).toBeVisible();
+        await expect(page.getByText(notPublished, { exact: true }).first(), `позначка стану, ${language}`).toBeVisible();
       }
       await preference(page, 'language', 'en');
 
