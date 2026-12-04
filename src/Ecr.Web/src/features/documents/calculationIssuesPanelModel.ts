@@ -86,6 +86,11 @@ export interface IssueCause {
    * різні місяці споживача з проблемою джерела).
    */
   readonly count: number;
+  /**
+   * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-3): скільки з `count` — НЕ оновлені ЗАЛЕЖНІ комірки (не власні помилки):
+   * `count − dependent` — власні комірки причини, їх і показує «Show N places». Немає — залежних немає.
+   */
+  readonly dependent?: number;
   readonly unit: 'cells' | 'rows' | 'months';
   /** Код помилки (`formula`) — для людської причини (`calcErrorCause`). */
   readonly errorCode: string | null;
@@ -158,6 +163,7 @@ interface Building {
   key: string;
   kind: IssueCauseKind;
   count: number;
+  dependent: number;
   unit: 'cells' | 'rows';
   errorCode: string | null;
   subjects: Set<string>;
@@ -177,6 +183,7 @@ function freeze(cause: Building): IssueCause {
     key: cause.key,
     kind: cause.kind,
     count: cause.count,
+    dependent: cause.dependent,
     unit: cause.unit,
     errorCode: cause.errorCode,
     subjects: [...cause.subjects],
@@ -204,6 +211,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
         key,
         kind,
         count: 0,
+        dependent: 0,
         unit,
         errorCode,
         subjects: new Set(),
@@ -224,13 +232,16 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     if (error.kind !== 'Error') {
       cause = causeOf('blocked', 'blocked', 'cells', null);
       cause.count += Math.max(1, error.dependentCount);
+      cause.dependent += Math.max(1, error.dependentCount) - 1;
     } else if (readsHse400(error.formula)) {
       cause = causeOf('hse400', 'hse400', 'cells', error.errorCode);
       cause.count += 1 + error.dependentCount;
+      cause.dependent += error.dependentCount;
     } else {
       const scope = registryOf(error.formula) ?? error.columnCode;
       cause = causeOf(`formula:${error.errorCode}:${scope}`, 'formula', 'cells', error.errorCode);
       cause.count += 1 + error.dependentCount;
+      cause.dependent += error.dependentCount;
     }
 
     if (error.kind === 'Error') {

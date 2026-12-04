@@ -62,6 +62,8 @@ function kindTitle(kind: IssueKind): string {
   switch (kind) {
     case 'header':
       return t('inspector.issues.kind.header');
+    case 'gate':
+      return t('inspector.issues.kind.gate');
     case 'source':
       return t('inspector.issues.kind.source');
     case 'required':
@@ -387,6 +389,11 @@ function IssueRow({
             <Badge size="sm" variant="light" color={item.severity === 'error' ? 'statusError' : 'statusWarning'} tt="none" data-issue-count={item.count}>
               {countText(item)}
             </Badge>
+          )}
+          {(item.dependent ?? 0) > 0 && (
+            <Text size="xs" c="dimmed" data-issue-dependent={item.dependent}>
+              {t('inspector.issues.dependent', { count: item.dependent ?? 0 })}
+            </Text>
           )}
           {item.targetLabel === 'recalculate' && recalc !== null && (
             <DisabledReason reason={recalc.blockedReason}>

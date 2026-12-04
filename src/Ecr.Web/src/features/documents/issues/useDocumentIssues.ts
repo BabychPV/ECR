@@ -101,8 +101,8 @@ export function useDocumentIssues({
   }, [saved, tables]);
 
   return useMemo(
-    () => ({
-      ...buildDocumentIssues({
+    () =>
+      buildDocumentIssues({
         tables,
         periodKey,
         yearLayout,
@@ -114,9 +114,10 @@ export function useDocumentIssues({
         names: namesFrom(queryClient, periodKey, rowLabelsOf(attention), tables),
         calcSaved,
         lockedMonths,
+        // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): свіжість іде в модель — поки йде перерахунок, «застаріло» з ручним
+        // «Перерахувати» не показується.
+        calcState,
       }),
-      calcState,
-    }),
     // `needsInput` змінюється й тоді, коли сітка прочитала зріз, — назви рядків із кешу зрізів тоді вже є.
     [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths],
   );
