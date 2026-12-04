@@ -6,6 +6,7 @@ import { t } from '@/shared/i18n';
 import { hasAnyText, LocalizedInput, type LocalizedValue } from '@/shared/ui/LocalizedInput';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { StillNeeded } from '@/shared/ui/StillNeeded';
+import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { createReportDataset, fetchSourceColumns } from './api';
 import { emptySpec, isValidCode, parseSpecText, specFromTable, type DatasetSpec, type SourceRef } from './draftModel';
@@ -41,6 +42,8 @@ export function CreateDatasetModal({
   const [code, setCode] = useState('');
   const [name, setName] = useState<LocalizedValue>({});
   const [consumer, setConsumer] = useState('');
+  // Діалог монтується вже відкритим і зникає з дерева при закритті: фокус повертає цей хук, не `returnFocus` Mantine.
+  useRestoreFocus(opened);
   const [pick, setPick] = useState<SourcePick>(EmptySourcePick);
   const [fileSpec, setFileSpec] = useState<DatasetSpec | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -134,7 +137,7 @@ export function CreateDatasetModal({
   const viewHint = code.trim().length > 0 ? code.trim() : '…';
 
   return (
-    <Modal opened={opened} onClose={onClose} title={t('reportDatasets.create.title')} size="lg">
+    <Modal opened={opened} onClose={onClose} returnFocus={false} title={t('reportDatasets.create.title')} size="lg">
       <Stack gap="sm">
         <SegmentedControl
           aria-label={t('reportDatasets.create.mode')}

@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
 import { StillNeeded } from '@/shared/ui/StillNeeded';
+import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { automapSource, fetchSourceColumns } from './api';
 import {
@@ -66,6 +67,8 @@ function AddSourceModal({
   readonly onClose: () => void;
   readonly onAdd: (next: DatasetSpec) => void;
 }): JSX.Element {
+  // Діалог монтується вже відкритим і зникає з дерева при закритті: фокус повертає цей хук, не `returnFocus` Mantine.
+  useRestoreFocus(opened);
   const [pick, setPick] = useState<SourcePick>(EmptySourcePick);
   const [previous, setPrevious] = useState<number | null>(null);
   const [from, setFrom] = useState<number | null>(null);
@@ -111,7 +114,7 @@ function AddSourceModal({
   }
 
   return (
-    <Modal opened={opened} onClose={onClose} title={t('reportDatasets.sources.addTitle')} size="lg">
+    <Modal opened={opened} onClose={onClose} returnFocus={false} title={t('reportDatasets.sources.addTitle')} size="lg">
       <Stack gap="sm">
         <SourceTablePicker
           value={pick}
