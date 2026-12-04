@@ -19,6 +19,8 @@ import {
   type DatasetDiagnostic,
   type ReportDatasetEditor,
 } from '@/features/reportDatasets/api';
+import { CoverageCard } from '@/features/reportDatasets/CoverageCard';
+import { DatasetPreviewPanel } from '@/features/reportDatasets/DatasetPreviewPanel';
 import { ReportDatasetsPath } from '@/features/reportDatasets/datasetPaths';
 import { diagnosticPlace, diagnosticText } from '@/features/reportDatasets/diagnosticText';
 import {
@@ -107,6 +109,8 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const session = useSession();
   const mayEdit = can(session.data, 'ReportDataset.Edit') && session.data?.isSimulation !== true;
   const mayPublish = can(session.data, 'ReportDataset.Publish') && session.data?.isSimulation !== true;
+  // ⛔ Окреме право: перегляд читає рядки повз права на документи. Без нього картки перегляду на сторінці немає взагалі.
+  const mayPreview = can(session.data, 'ReportDataset.PreviewData') && session.data?.isSimulation !== true;
   const readOnly = !mayEdit;
   const editor = useDatasetEditor(initial);
   const queryClient = useQueryClient();
@@ -319,6 +323,12 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
 
       {editor.checked !== null && <CheckResult checked={editor.checked} onGoTo={setSelected} />}
 
+      {mayPreview && <DatasetPreviewPanel datasetId={initial.datasetId} spec={spec} dirty={editor.dirty} />}
+
+      {initial.publishedSpec !== null && initial.publishedSpec !== undefined && (
+        <CoverageCard datasetId={initial.datasetId} spec={initial.publishedSpec} />
+      )}
+
       <RevisionsCard datasetId={initial.datasetId} />
 
       {publishing && editor.rowVersion !== null && (
@@ -373,7 +383,9 @@ function EditorById({ datasetId }: { readonly datasetId: number }): JSX.Element 
  * Публікація збереженої чернетки — діалогом із різницею контракту й причиною (`ReportDataset.Publish`); унизу — історія
  * редакцій.
  *
- * ⚠ Перегляду даних, покриття й редагування приєднань тут ще немає — вони йдуть наступними зрізами.
+ * Перегляд даних — лише з правом `ReportDataset.PreviewData`; покриття діючої редакції — для опублікованого набору.
+ *
+ * ⚠ Редагування приєднань, відбору рядків і версій шаблону джерела тут ще немає — наступними зрізами.
  */
 export function ReportDatasetEditorPage(): JSX.Element {
   const { id } = useParams();

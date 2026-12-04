@@ -1,4 +1,4 @@
--- RDS:report-datasets-ui ── en: екран звітних наборів (перелік /admin/report-datasets, створення, редактор, публікація); ru/kz — порцією нижче ──
+-- RDS:report-datasets-ui ── en: екран звітних наборів (перелік /admin/report-datasets, створення, редактор, публікація, перегляд даних, покриття); ru/kz — порцією нижче ──
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
@@ -168,7 +168,24 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'reportDatasets.revisions.publishedAt',          N'en', N'Published', 1),
     (N'reportDatasets.revisions.status.draft',         N'en', N'Draft', 1),
     (N'reportDatasets.revisions.status.published',     N'en', N'In effect', 1),
-    (N'reportDatasets.revisions.status.superseded',    N'en', N'Replaced', 1)
+    (N'reportDatasets.revisions.status.superseded',    N'en', N'Replaced', 1),
+    (N'reportDatasets.preview.title',                  N'en', N'Data preview', 1),
+    (N'reportDatasets.preview.notice',                 N'en', N'Shows rows of the saved draft for one project, regardless of your access to individual documents. Every preview is recorded in the security log.', 1),
+    (N'reportDatasets.preview.project',                N'en', N'Project', 1),
+    (N'reportDatasets.preview.source',                 N'en', N'Source', 1),
+    (N'reportDatasets.preview.allSources',             N'en', N'All sources', 1),
+    (N'reportDatasets.preview.saveFirst',              N'en', N'The preview reads the saved draft. Save your changes to see them here.', 1),
+    (N'reportDatasets.preview.show',                   N'en', N'Show rows', 1),
+    (N'reportDatasets.preview.noRows',                 N'en', N'No rows for this project and period.', 1),
+    (N'reportDatasets.preview.firstRows',              N'en', N'First {count} rows. There may be more.', 1),
+    (N'reportDatasets.preview.allRows',                N'en', N'Rows: {count}', 1),
+    (N'reportDatasets.coverage.title',                 N'en', N'Coverage of the published revision', 1),
+    (N'reportDatasets.coverage.lead',                  N'en', N'Whether the published revision keeps up with the templates: new template versions, new and removed table columns. The draft on this screen is checked with Check.', 1),
+    (N'reportDatasets.coverage.clean',                 N'en', N'No remarks: the published revision matches the current templates.', 1),
+    (N'reportDatasets.coverage.outOfRange',            N'en', N'Find rows outside source bounds', 1),
+    (N'reportDatasets.coverage.outOfRangeNone',        N'en', N'No rows outside the bounds: every month with data is taken by a source.', 1),
+    (N'reportDatasets.coverage.month',                 N'en', N'Month', 1),
+    (N'reportDatasets.coverage.rows',                  N'en', N'Rows not in the dataset', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -511,7 +528,41 @@ SELECT v.[Key], v.Lang, v.Val
     (N'reportDatasets.revisions.status.published',     N'ru', N'Действует'),
     (N'reportDatasets.revisions.status.published',     N'kz', N'Қолданыста'),
     (N'reportDatasets.revisions.status.superseded',    N'ru', N'Заменена'),
-    (N'reportDatasets.revisions.status.superseded',    N'kz', N'Ауыстырылған')
+    (N'reportDatasets.revisions.status.superseded',    N'kz', N'Ауыстырылған'),
+    (N'reportDatasets.preview.title',                  N'ru', N'Просмотр данных'),
+    (N'reportDatasets.preview.title',                  N'kz', N'Деректерді алдын ала қарау'),
+    (N'reportDatasets.preview.notice',                 N'ru', N'Показывает строки сохранённого черновика для одного проекта независимо от вашего доступа к отдельным документам. Каждый просмотр записывается в журнал безопасности.'),
+    (N'reportDatasets.preview.notice',                 N'kz', N'Жеке құжаттарға қатынасыңызға қарамастан, бір жоба үшін сақталған жобаның жолдарын көрсетеді. Әр қарау қауіпсіздік журналына жазылады.'),
+    (N'reportDatasets.preview.project',                N'ru', N'Проект'),
+    (N'reportDatasets.preview.project',                N'kz', N'Жоба'),
+    (N'reportDatasets.preview.source',                 N'ru', N'Источник'),
+    (N'reportDatasets.preview.source',                 N'kz', N'Дереккөз'),
+    (N'reportDatasets.preview.allSources',             N'ru', N'Все источники'),
+    (N'reportDatasets.preview.allSources',             N'kz', N'Барлық дереккөздер'),
+    (N'reportDatasets.preview.saveFirst',              N'ru', N'Просмотр читает сохранённый черновик. Сохраните изменения, чтобы увидеть их здесь.'),
+    (N'reportDatasets.preview.saveFirst',              N'kz', N'Алдын ала қарау сақталған жобаны оқиды. Өзгерістерді осы жерден көру үшін оларды сақтаңыз.'),
+    (N'reportDatasets.preview.show',                   N'ru', N'Показать строки'),
+    (N'reportDatasets.preview.show',                   N'kz', N'Жолдарды көрсету'),
+    (N'reportDatasets.preview.noRows',                 N'ru', N'Для этого проекта и периода строк нет.'),
+    (N'reportDatasets.preview.noRows',                 N'kz', N'Бұл жоба мен кезең үшін жолдар жоқ.'),
+    (N'reportDatasets.preview.firstRows',              N'ru', N'Первые строки: {count}. Их может быть больше.'),
+    (N'reportDatasets.preview.firstRows',              N'kz', N'Алғашқы жолдар: {count}. Одан көп болуы мүмкін.'),
+    (N'reportDatasets.preview.allRows',                N'ru', N'Строк: {count}'),
+    (N'reportDatasets.preview.allRows',                N'kz', N'Жолдар: {count}'),
+    (N'reportDatasets.coverage.title',                 N'ru', N'Покрытие опубликованной редакции'),
+    (N'reportDatasets.coverage.title',                 N'kz', N'Жарияланған редакцияның қамтуы'),
+    (N'reportDatasets.coverage.lead',                  N'ru', N'Успевает ли опубликованная редакция за шаблонами: новые версии шаблона, новые и удалённые колонки таблиц. Черновик на этом экране проверяет кнопка «Проверить».'),
+    (N'reportDatasets.coverage.lead',                  N'kz', N'Жарияланған редакция үлгілерге ілесіп отыр ма: үлгінің жаңа нұсқалары, кестелердің жаңа және жойылған бағандары. Осы экрандағы жобаны «Тексеру» батырмасы тексереді.'),
+    (N'reportDatasets.coverage.clean',                 N'ru', N'Замечаний нет: опубликованная редакция соответствует текущим шаблонам.'),
+    (N'reportDatasets.coverage.clean',                 N'kz', N'Ескертулер жоқ: жарияланған редакция ағымдағы үлгілерге сәйкес келеді.'),
+    (N'reportDatasets.coverage.outOfRange',            N'ru', N'Найти строки вне границ источников'),
+    (N'reportDatasets.coverage.outOfRange',            N'kz', N'Дереккөз шекараларынан тыс жолдарды табу'),
+    (N'reportDatasets.coverage.outOfRangeNone',        N'ru', N'Строк вне границ нет: каждый месяц с данными берёт какой-то источник.'),
+    (N'reportDatasets.coverage.outOfRangeNone',        N'kz', N'Шекарадан тыс жолдар жоқ: деректері бар әр айды қандай да бір дереккөз алады.'),
+    (N'reportDatasets.coverage.month',                 N'ru', N'Месяц'),
+    (N'reportDatasets.coverage.month',                 N'kz', N'Ай'),
+    (N'reportDatasets.coverage.rows',                  N'ru', N'Строк вне набора'),
+    (N'reportDatasets.coverage.rows',                  N'kz', N'Жиынтыққа кірмеген жолдар')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

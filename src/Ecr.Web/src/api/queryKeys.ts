@@ -367,6 +367,9 @@ const reportDatasets = {
   /** `GET /api/v1/report-datasets/{id}/revisions` — історія редакцій. */
   revisions: (datasetId: number) => ['reportDatasets', datasetId, 'revisions'] as const,
 
+  /** `GET /api/v1/report-datasets/coverage?datasetId=` — покриття діючої редакції чинними версіями шаблонів. */
+  coverage: (datasetId: number) => ['reportDatasets', datasetId, 'coverage'] as const,
+
   /** `GET /api/v1/report-datasets/source-columns` — колонки вʼюхи таблиці шаблону (метадані, від набору не залежать). */
   sourceColumns: (templateCode: string, sheetCode: string, tableCode: string, shape: string) =>
     ['reportDatasets', 'sourceColumns', templateCode, sheetCode, tableCode, shape] as const,

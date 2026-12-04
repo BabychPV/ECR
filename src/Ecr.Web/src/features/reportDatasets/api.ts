@@ -128,3 +128,33 @@ export function useDatasetRevisions(datasetId: number): UseQueryResult<ReportDat
     queryFn: () => apiFetch<ReportDatasetRevision[]>(`/api/v1/report-datasets/${String(datasetId)}/revisions`),
   });
 }
+
+export type DatasetPreview = components['schemas']['DatasetPreview'];
+export type DatasetPreviewRequest = components['schemas']['PreviewReportDatasetRequest'];
+export type DatasetCoverageItem = components['schemas']['ReportDatasetCoverageItemDto'];
+export type DatasetOutOfRangeRows = components['schemas']['DatasetOutOfRangeRows'];
+
+/**
+ * Перші рядки даних збереженої чернетки (без неї — діючої редакції) для одного проєкту. Окреме право
+ * `ReportDataset.PreviewData`; кожен виклик сервер пише в журнал безпеки.
+ */
+export function previewDatasetDraft(datasetId: number, request: DatasetPreviewRequest): Promise<DatasetPreview> {
+  return apiFetch<DatasetPreview>(`/api/v1/report-datasets/${String(datasetId)}/draft/preview`, {
+    method: 'POST',
+    body: JSON.stringify(request),
+  });
+}
+
+/** Покриття діючої редакції набору чинними версіями шаблонів: що в шаблоні змінилось повз набір. */
+export function useDatasetCoverage(datasetId: number, enabled: boolean): UseQueryResult<DatasetCoverageItem[]> {
+  return useQuery({
+    queryKey: queryKeys.reportDatasets.coverage(datasetId),
+    queryFn: () => apiFetch<DatasetCoverageItem[]>(`/api/v1/report-datasets/coverage?datasetId=${String(datasetId)}`),
+    enabled,
+  });
+}
+
+/** Рядки з даними поза межами джерел діючої редакції, кількості за місяцями. Читає дані — лише на вимогу. */
+export function fetchOutOfRangeRows(datasetId: number): Promise<DatasetOutOfRangeRows[]> {
+  return apiFetch<DatasetOutOfRangeRows[]>(`/api/v1/report-datasets/${String(datasetId)}/out-of-range-rows`);
+}
