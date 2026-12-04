@@ -386,6 +386,70 @@ public sealed class GetValidationResultHandlerTests
         Assert.Contains(result.Messages, m => m.RuleCode == "OTHER");
     }
 
+    // ── ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-0/AC-1): річне читання — період частина ключа знахідки ──────────
+
+    private const int January = 202601;
+    private const int December = 202612;
+
+    private GetValidationResultHandler YearHandler()
+    {
+        SetSnapshot(SheetWithRule("REQ", Text("x")));
+        _user.Language.Returns("en");
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(true);
+        router.GetDocumentAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new MonthRoutingDocument(DocumentId, 1, TemplateVersionId));
+        router.RoutesComputedVersion(TemplateVersionId).Returns(true);
+        router.YearPeriodKeysAsync(1, 2026, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([January, 202602, December]));
+
+        return new GetValidationResultHandler(_results, _documents, _metadata, _access, _user, _versions, _catalog, monthRouter: router);
+    }
+
+    private void StoreRun(int period, DateTime runAt, params ValidationMessage[] messages)
+        => _results.GetLatestAsync(DocumentId, period, Arg.Any<CancellationToken>())
+            .Returns(new ValidationSummary(DocumentId, period, runAt, messages.Length, 0, 0, JsonSerializer.Serialize(messages.ToList())));
+
+    /// <summary>
+    /// AC-1: ОДНА й та сама комірка (правило, таблиця, рядок, колонка, текст) у січні і грудні — дві знахідки з двома
+    /// періодами. Мутація (локально): прибрати <c>period</c> з ключа <c>seen</c> — червоний: лишалася лише знахідка січня.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Рік_однакова_комірка_в_різних_місяцях_це_різні_знахідки()
+    {
+        var finding = StoredMessage("REQ", "Required");
+        StoreRun(January, new DateTime(2026, 12, 4, 10, 0, 0, DateTimeKind.Utc), finding);
+        StoreRun(December, new DateTime(2026, 12, 4, 9, 0, 0, DateTimeKind.Utc), finding);
+
+        var year = await YearHandler().ReadYearAsync(DocumentId, new PeriodKey(January), CancellationToken.None);
+
+        Assert.NotNull(year);
+        Assert.Equal([January, December], year!.Messages.Select(m => m.PeriodKey).ToArray());
+    }
+
+    /// <summary>
+    /// AC-0 (сторона обробника): знахідка грудня, яку ТІЄЇ Ж комірки січня перекривав новіший прогін, лишається грудневою, а
+    /// після ревалідації грудня (новий прогін без неї) зникає з грудня, не чіпаючи січня.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Рік_після_ревалідації_грудня_знахідка_грудня_зникає_а_січня_лишається()
+    {
+        var finding = StoredMessage("REQ", "Required");
+        StoreRun(January, new DateTime(2026, 12, 4, 10, 0, 0, DateTimeKind.Utc), finding);
+        StoreRun(December, new DateTime(2026, 12, 4, 9, 0, 0, DateTimeKind.Utc), finding);
+        var handler = YearHandler();
+
+        var before = await handler.ReadYearAsync(DocumentId, new PeriodKey(January), CancellationToken.None);
+        Assert.Contains(before!.Messages, m => m.PeriodKey == December);
+
+        StoreRun(December, new DateTime(2026, 12, 4, 11, 0, 0, DateTimeKind.Utc));
+        var after = await handler.ReadYearAsync(DocumentId, new PeriodKey(January), CancellationToken.None);
+
+        Assert.Equal([January], after!.Messages.Select(m => m.PeriodKey).ToArray());
+    }
+
     /// <summary>
     /// ✎ P-1204-ISSUES-ONE-SOURCE (огляд MED-4a): свіжий документ — жодної поаркушевої перевірки при читанні Issues (лише свіжість
     /// документа). Мутація (локально): прибрати умову <c>freshness.IsStale</c> у <c>ReconcileAsync</c> — червоний.
