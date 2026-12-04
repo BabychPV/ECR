@@ -147,15 +147,37 @@ public abstract class RowExclusionRule
     {
         ArgumentNullException.ThrowIfNull(valueOf);
         ArgumentNullException.ThrowIfNull(isStored);
+        return ClassifyRow(WithRowDefaults(valueOf, rowKey, isStored), rowKey ?? string.Empty);
+    }
+
+    /// <summary>
+    /// ✎ selector-required: рядок, якого правило не вибрало (<see cref="RowExclusionOutcome.NotMatched"/>), виключено ЯВНО умовою
+    /// на <c>row.key</c> («за задумом», а не «немає правила») — тим самим обчисленням, що прогін (<c>ScriptRowSelector</c>).
+    /// Дефолти незаписаних комірок — як у <c>Classify(valueOf, rowKey, isStored)</c>.
+    /// </summary>
+    /// <param name="valueOf">Текст збереженого значення колонки; <c>null</c> — порожньо або запису немає.</param>
+    /// <param name="rowKey">Ключ рядка.</param>
+    /// <param name="isStored">Чи є запис комірки; <c>null</c> — без дефолтів.</param>
+    public bool ExcludedByKey(Func<int, string?> valueOf, string rowKey, Func<int, bool>? isStored)
+    {
+        ArgumentNullException.ThrowIfNull(valueOf);
+        return ExcludedByKeyCore(isStored is null ? valueOf : WithRowDefaults(valueOf, rowKey, isStored), rowKey ?? string.Empty);
+    }
+
+    /// <summary>Чи рядок виключено умовою на ключ (лише версія-скрипт); типово — ні.</summary>
+    /// <param name="valueOf">Текст значення колонки за <c>ColumnDefId</c>.</param>
+    /// <param name="rowKey">Ключ рядка.</param>
+    protected virtual bool ExcludedByKeyCore(Func<int, string?> valueOf, string rowKey) => false;
+
+    private Func<int, string?> WithRowDefaults(Func<int, string?> valueOf, string? rowKey, Func<int, bool> isStored)
+    {
         if (_defaults is null || _defaults.IsEmpty)
         {
-            return ClassifyRow(valueOf, rowKey ?? string.Empty);
+            return valueOf;
         }
 
         var rowDefaults = _defaults.OfRow(_tableDefId, rowKey ?? string.Empty);
-        return ClassifyRow(
-            column => valueOf(column) ?? (isStored(column) ? null : DefaultText(rowDefaults, column)),
-            rowKey ?? string.Empty);
+        return column => valueOf(column) ?? (isStored(column) ? null : DefaultText(rowDefaults, column));
     }
 
     private Recalculation.ColumnDefaultSet? _defaults;
