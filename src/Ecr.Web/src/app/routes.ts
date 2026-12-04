@@ -512,6 +512,18 @@ export const routes = {
     handle: { labelKey: 'nav.units', permission: 'Calculation.View', icon: 'units', descriptionKey: 'nav.units.description' },
     showInNav: true,
   },
+  /** Звітні набори (RDS): стабільні вʼюхи `rpt.ds_<Код>` для зовнішніх звітів — перелік; редактор — наступним зрізом. */
+  adminReportDatasets: {
+    id: 'admin-report-datasets',
+    path: '/admin/report-datasets',
+    handle: {
+      labelKey: 'nav.reportDatasets',
+      permission: 'ReportDataset.View',
+      icon: 'mapping',
+      descriptionKey: 'nav.reportDatasets.description',
+    },
+    showInNav: true,
+  },
   /** Склад газу (D-NEW, людина 24.11: «Додай в бічній панелі пункт»): потоки, кейси, версії складу — власник ECR. */
   adminGasComposition: {
     id: 'admin-gas-composition',
@@ -833,6 +845,7 @@ export const navGroups: readonly NavGroup[] = [
       routes.adminSources,
       routes.adminDependencyGraph,
       routes.adminMapping,
+      routes.adminReportDatasets,
       routes.adminPipeline,
       routes.adminPiData,
     ],

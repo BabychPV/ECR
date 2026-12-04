@@ -353,6 +353,18 @@ const gasComposition = {
  * лишаються на попередньому взірці — цей зріз навмисно обмежений маршрутами,
  * що отримають breadcrumbs першими (шаблони/версії, довідники, методології).
  */
+/**
+ * Домен `reportDatasets`: звітні набори (`/api/v1/report-datasets`, RDS). `['reportDatasets']` — префікс: перелік і
+ * все про окремий набір — під ним, тож збереження чернетки чи публікація інвалідовують одним префіксом.
+ */
+const reportDatasets = {
+  /** `GET /api/v1/report-datasets` — перелік наборів. */
+  all: () => ['reportDatasets'] as const,
+
+  /** `GET /api/v1/report-datasets/{id}/draft` — опис для редактора. */
+  editor: (datasetId: number) => ['reportDatasets', datasetId, 'editor'] as const,
+};
+
 export const queryKeys = {
   templates,
   registries,
@@ -363,5 +375,6 @@ export const queryKeys = {
   projects,
   tableChat,
   units,
+  reportDatasets,
   gasComposition,
 };

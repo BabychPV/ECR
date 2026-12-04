@@ -781,7 +781,7 @@ public sealed partial class EndpointCoverageTests
     [
         "nav.documents", "password.title", "nav.templates", "version.title", "tables.relationsTitle",
         "nav.registries", "registries.constructor", "nav.methodologies", "methodologies.versionsTitle",
-        "nav.expressions", "nav.units", "nav.security", "nav.projects", "nav.sources", "nav.mapping", "nav.pipeline",
+        "nav.expressions", "nav.units", "nav.reportDatasets", "nav.security", "nav.projects", "nav.sources", "nav.mapping", "nav.pipeline",
         "nav.jobs", "nav.campaign", "nav.audit", "nav.consistency", "nav.uiStrings",
         "nav.notifications", "nav.health", "nav.myGroups", "documents.title", "nav.dependencyGraph",
         "registries.data.title",
@@ -799,7 +799,7 @@ public sealed partial class EndpointCoverageTests
     private static string[] RouteDescriptionKeys =>
     [
         "nav.documents.description", "nav.myGroups.description", "nav.templates.description",
-        "nav.registries.description", "nav.methodologies.description", "nav.units.description",
+        "nav.registries.description", "nav.methodologies.description", "nav.units.description", "nav.reportDatasets.description",
         "nav.sources.description", "nav.mapping.description", "nav.projects.description",
         "nav.jobs.description", "nav.audit.description",
         "nav.consistency.description", "nav.uiStrings.description", "nav.health.description", "nav.dependencyGraph.description",
@@ -1451,7 +1451,6 @@ public sealed partial class EndpointCoverageTests
         // RDS (звітні набори, docs/design/report-datasets/PLAN.md): етап 1 — сервер (сховище опису, перевірка, публікація,
         // генерація вʼюх rpt.ds_*); екран редактора — етап 3 того самого плану. До нього набір заводять файлом опису через API.
         // ⚠ Звільнення тимчасове: прибрати в тому ж коміті, що додає виклики у `features/reportDatasets`.
-        "GET /api/v1/report-datasets",
         "POST /api/v1/report-datasets",
         "GET /api/v1/report-datasets/{p}/draft",
         "PUT /api/v1/report-datasets/{p}/draft",
