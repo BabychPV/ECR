@@ -247,6 +247,10 @@ public sealed class MethodologyCloneTests(SqlServerFixture sql)
             var output = new MethodologyOutput(sourceId, EcrCode.Create("M_t"), unitId, 1);
             output.SetPerSubstance(false);
 
+            // Порядок, який у проді ставить публікація (PublishMethodologyHandler), — тут вручну.
+            row.SetEvaluationOrder(1);
+            perSubstance.SetEvaluationOrder(2);
+
             seed.MethodologyFormulas.AddRange(row, perSubstance);
             seed.MethodologyOutputs.AddRange(output, new MethodologyOutput(sourceId, EcrCode.Create("tons"), unitId, 2));
             await seed.SaveChangesAsync();
@@ -294,6 +298,17 @@ public sealed class MethodologyCloneTests(SqlServerFixture sql)
         // Типові значення переносяться як типові — клон не «підвищує» формулу речовини.
         Assert.Equal(MethodologyFormulaScope.Substance, formulas.Single(f => f.Code == "tons").Scope);
         Assert.False(formulas.Single(f => f.Code == "tons").IsVisible);
+
+        // version-copy-eval-order: порядок обчислення джерела (його поставила публікація) переноситься
+        // в клон, а не скидається в 0. Мутація: прибрати SetEvaluationOrder у CopyChildrenAsync — червоний.
+        var sourceFormulas = await read.MethodologyFormulas.AsNoTracking()
+            .Where(f => f.MethodologyVersionId == sourceId).ToListAsync();
+
+        Assert.All(sourceFormulas, f => Assert.True(f.EvaluationOrder > 0));
+        foreach (var src in sourceFormulas)
+        {
+            Assert.Equal(src.EvaluationOrder, formulas.Single(f => f.Code == src.Code).EvaluationOrder);
+        }
 
         var outputs = await read.MethodologyOutputs.AsNoTracking()
             .Where(o => o.MethodologyVersionId == draftId).ToListAsync();
