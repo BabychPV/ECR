@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState, type JSX, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type JSX, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Button, Menu, Text } from '@mantine/core';
 import { exportFormatOptions, type ExportFormat } from '@/features/export/exportFormat';
 import { decisionLabel, RecalculateKbd, submitLabel, useSheetActions, type SheetActionsModel } from '@/features/workflow/SheetActions';
@@ -17,6 +17,7 @@ import { ActionMonthPicker } from './ActionMonthPicker';
 import { useActionMonth } from './useActionMonth';
 import { SubmitPeriodPicker } from './SubmitPeriodPicker';
 import { useStaleResultsReminder, type StaleReminderState } from './useStaleResultsReminder';
+import { publishIssueRecalcAction } from './issues/issueRecalcAction';
 import { t } from '@/shared/i18n';
 
 // ⚠ `import()` — той самий чанк, що й раніше в `DocumentPage` (`D-132`): імпорт
@@ -132,6 +133,17 @@ export function DocumentActionBar({
     onDecideConsumed,
   });
   useStaleResultsReminder(documentId, resultsStale === true, actions.recalculate !== null, staleReminderHost);
+  // ✎ issue-recalc-action: та сама дія перерахунку — для пункту Issues «результати застаріли» (інспектор — сусід, не нащадок).
+  // Без списку залежностей: `run` свіжий кожен рендер, а знімок для підписників змінюється лише коли змінилося видиме.
+  useEffect(() => {
+    const recalculate = actions.recalculate;
+    publishIssueRecalcAction(
+      recalculate === null
+        ? null
+        : { loading: recalculate.loading, running: recalculate.running, blockedReason: recalculate.blockedReason, run: recalculate.run },
+    );
+  });
+  useEffect(() => () => publishIssueRecalcAction(null), []);
   // ✎ D-441 CLS: доки сервер не відповів, ЧИ і ЯКИЙ період подавати, остаточна форма рядка дій невідома
   // (кнопка «Подати: <період>», ▾, «Next to submit: …» або нічого) — скелет замість дій (`DocumentToolbar`,
   // `ActionsPlaceholder`). Рішення — у моделі (`useSheetActions().submitPending`):
