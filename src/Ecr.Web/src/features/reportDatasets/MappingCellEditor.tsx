@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { Alert, Button, MultiSelect, Select, Stack, Text, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { useJoinColumns } from './api';
 import type { DatasetColumnSpec, DatasetMapSpec, DatasetSourceColumn, DatasetSourceSpec } from './draftModel';
 
 /** Службові значення рядка джерела — той самий перелік, що приймає сервер (`DatasetMapSpec.ServiceValues`). */
@@ -49,8 +50,8 @@ function blankOf(kind: DatasetMapSpec['kind'], join: string | null): DatasetMapS
  * Редактор однієї клітинки матриці: як колонка набору береться з цього джерела — колонка джерела, перша непорожня з
  * кількох, стала, службове значення рядка, свідомо порожньо або «не задано». Зміна застосовується одразу.
  *
- * ⚠ Колонки приєднання (дозвіл, реєстр, шапка документа) цей зріз екрана не підказує: псевдонім вибирається з наявних у
- * джерелі, а імʼя колонки вводиться текстом — перевірка назве помилку. Самі приєднання редагуються файлом опису.
+ * Колонки приєднання (дозвіл, реєстр, шапка документа) вибираються з вʼюхи приєднання; поки її колонки не приїхали або
+ * вʼюхи ще немає, імʼя вводиться текстом — перевірка назве помилку. Самі приєднання описує діалог панелі джерел.
  */
 export function MappingCellEditor({
   column,
@@ -72,7 +73,28 @@ export function MappingCellEditor({
   const join = map?.join ?? null;
   const aliases = [...(source.joins ?? []).map((item) => item.alias), HeaderAlias];
   const fromJoin = join !== null && join.length > 0;
-  const options = (sourceColumns ?? []).map((item) => ({ value: item.name, label: `${item.name} · ${item.kind}` }));
+  const options = (sourceColumns ?? []).map((item) => ({
+    value: item.name,
+    label: `${item.name} · ${item.kind}`,
+  }));
+  // Вʼюха, з якої бере клітинка: шапка документа шаблону джерела або описане приєднання; без приєднання запит не йде.
+  const joinSpec = fromJoin && join !== HeaderAlias ? (source.joins ?? []).find((item) => item.alias === join) : undefined;
+  const joinSchema = useJoinColumns(
+    joinSpec?.kind ?? null,
+    !fromJoin
+      ? ''
+      : join === HeaderAlias
+        ? source.templateCode
+        : ((joinSpec?.kind === 'Registry' ? joinSpec.target.registry : joinSpec?.target.permitType) ?? ''),
+    joinSpec?.kind === 'PermitTable' ? (joinSpec.target.table ?? '') : null,
+  );
+  const joinOptions =
+    fromJoin && (join === HeaderAlias || joinSpec !== undefined) && joinSchema.data?.exists === true
+      ? joinSchema.data.columns.map((item) => ({
+          value: item.name,
+          label: `${item.name} · ${item.kind}`,
+        }))
+      : null;
   const picked = map?.kind === 'Column' && !fromJoin ? (sourceColumns ?? []).find((item) => item.name === map.column) : undefined;
   const kindMismatch = picked !== undefined && picked.kind !== column.kind;
 
@@ -114,7 +136,17 @@ export function MappingCellEditor({
       )}
 
       {map?.kind === 'Column' &&
-        (fromJoin ? (
+        (fromJoin && joinOptions !== null ? (
+          <Select
+            label={t('reportDatasets.map.joinColumn')}
+            searchable
+            readOnly={readOnly}
+            nothingFoundMessage={t('reportDatasets.pick.nothingFound')}
+            data={joinOptions}
+            value={map.column ?? null}
+            onChange={(value) => onChange({ ...map, column: value })}
+          />
+        ) : fromJoin ? (
           <TextInput
             label={t('reportDatasets.map.joinColumn')}
             readOnly={readOnly}
@@ -134,7 +166,18 @@ export function MappingCellEditor({
         ))}
 
       {map?.kind === 'FirstNonEmpty' &&
-        (fromJoin ? (
+        (fromJoin && joinOptions !== null ? (
+          <MultiSelect
+            label={t('reportDatasets.map.joinColumns')}
+            description={t('reportDatasets.map.columnsHint')}
+            searchable
+            readOnly={readOnly}
+            nothingFoundMessage={t('reportDatasets.pick.nothingFound')}
+            data={joinOptions}
+            value={map.columns ?? []}
+            onChange={(value) => onChange({ ...map, columns: value })}
+          />
+        ) : fromJoin ? (
           <TextInput
             label={t('reportDatasets.map.joinColumns')}
             description={t('reportDatasets.map.joinColumnsHint')}
@@ -192,7 +235,10 @@ export function MappingCellEditor({
 
       {kindMismatch && (
         <Alert color="statusWarning">
-          {t('reportDatasets.map.kindMismatch', { source: picked.kind, column: column.kind })}
+          {t('reportDatasets.map.kindMismatch', {
+            source: picked.kind,
+            column: column.kind,
+          })}
         </Alert>
       )}
 

@@ -10,6 +10,8 @@ export type DatasetSourceShape = components['schemas']['ReportDatasetSourceShape
 export type DatasetSourceSchema = components['schemas']['DatasetSourceSchema'];
 export type DatasetSourceColumn = components['schemas']['DatasetSourceColumn'];
 export type DatasetMapProposal = components['schemas']['DatasetMapProposal'];
+export type DatasetJoinSpec = components['schemas']['DatasetJoinSpec'];
+export type DatasetJoinKind = components['schemas']['ReportDatasetJoinKind'];
 
 /** Версія формату опису, яку пише редактор. */
 export const DATASET_SPEC_SCHEMA = 1;
@@ -393,4 +395,87 @@ export function parseSpecText(text: string): DatasetSpec | null {
   } catch {
     return null;
   }
+}
+
+/** Псевдонім вбудованого приєднання шапки документа: є в кожному джерелі без опису, власним приєднанням не займається. */
+export const HEADER_JOIN_ALIAS = 'header';
+
+/** Найбільше приєднань на джерело (та сама стеля, що на сервері). */
+export const MAX_JOINS_PER_SOURCE = 6;
+
+const ALIAS_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/** Псевдонім приєднання: латинська літера, далі літери, цифри й «_», до 64; `header` зарезервовано. */
+export function isValidJoinAlias(alias: string): boolean {
+  return ALIAS_PATTERN.test(alias) && alias.toLowerCase() !== HEADER_JOIN_ALIAS;
+}
+
+/** Приєднання джерела (порожній перелік, якщо їх немає). */
+export function joinsOf(spec: DatasetSpec, ordinal: number): DatasetJoinSpec[] {
+  return spec.sources[ordinal - 1]?.joins ?? [];
+}
+
+/** Вільний псевдонім для нового приєднання: `join1`, `join2`… */
+export function nextJoinAlias(joins: readonly DatasetJoinSpec[]): string {
+  const taken = new Set(joins.map((join) => join.alias.toLowerCase()));
+  let n = joins.length + 1;
+  while (taken.has(`join${String(n)}`)) {
+    n += 1;
+  }
+
+  return `join${String(n)}`;
+}
+
+/** Додає приєднання в кінець; понад стелю — без змін. */
+export function addJoin(spec: DatasetSpec, ordinal: number, join: DatasetJoinSpec): DatasetSpec {
+  const joins = joinsOf(spec, ordinal);
+  return joins.length >= MAX_JOINS_PER_SOURCE ? spec : updateSource(spec, ordinal, { joins: [...joins, join] });
+}
+
+function retargetMaps(source: DatasetSourceSpec, alias: string, next: string | null): DatasetSourceSpec['map'] {
+  const map: DatasetSourceSpec['map'] = {};
+  for (const [code, item] of Object.entries(source.map)) {
+    if (item.join !== alias) {
+      map[code] = item;
+    } else if (next !== null) {
+      map[code] = { ...item, join: next };
+    }
+  }
+
+  return map;
+}
+
+/**
+ * Змінює приєднання за місцем у переліку. Зміна псевдоніма переносить на нього відповідності, що брали колонки з цього
+ * приєднання; зміна виду чи цілі скидає ключі — колонки іншої вʼюхи інші.
+ */
+export function updateJoin(spec: DatasetSpec, ordinal: number, index: number, patch: Partial<DatasetJoinSpec>): DatasetSpec {
+  const source = spec.sources[ordinal - 1];
+  const current = source?.joins?.[index];
+  if (!source || !current) {
+    return spec;
+  }
+
+  const next = { ...current, ...patch };
+  const joins = (source.joins ?? []).map((join, at) => (at === index ? next : join));
+  const map = next.alias === current.alias ? source.map : retargetMaps(source, current.alias, next.alias);
+  return updateSource(spec, ordinal, { joins, map });
+}
+
+/** Прибирає приєднання разом із відповідностями, що брали з нього колонки (ті клітинки стають незаповненими). */
+export function removeJoin(spec: DatasetSpec, ordinal: number, index: number): DatasetSpec {
+  const source = spec.sources[ordinal - 1];
+  const current = source?.joins?.[index];
+  if (!source || !current) {
+    return spec;
+  }
+
+  const joins = (source.joins ?? []).filter((_, at) => at !== index);
+  return updateSource(spec, ordinal, { joins: joins.length === 0 ? null : joins, map: retargetMaps(source, current.alias, null) });
+}
+
+/** Скільки клітинок джерела беруть колонки з цього приєднання. */
+export function joinUsage(spec: DatasetSpec, ordinal: number, alias: string): number {
+  const source = spec.sources[ordinal - 1];
+  return source ? Object.values(source.map).filter((item) => item.join === alias).length : 0;
 }

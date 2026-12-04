@@ -2,7 +2,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, apiFetchResponse } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
-import type { DatasetSourceSchema, DatasetSpec, SourceRef } from './draftModel';
+import type { DatasetJoinKind, DatasetSourceSchema, DatasetSpec, SourceRef } from './draftModel';
 
 /** Рядок переліку звітних наборів. */
 export type ReportDatasetListItem = components['schemas']['ReportDatasetListItem'];
@@ -157,4 +157,41 @@ export function useDatasetCoverage(datasetId: number, enabled: boolean): UseQuer
 /** Рядки з даними поза межами джерел діючої редакції, кількості за місяцями. Читає дані — лише на вимогу. */
 export function fetchOutOfRangeRows(datasetId: number): Promise<DatasetOutOfRangeRows[]> {
   return apiFetch<DatasetOutOfRangeRows[]>(`/api/v1/report-datasets/${String(datasetId)}/out-of-range-rows`);
+}
+
+export type DatasetJoinCardinality = components['schemas']['DatasetJoinCardinality'];
+type CheckJoinRequest = components['schemas']['CheckReportDatasetJoinRequest'];
+
+/**
+ * Колонки вʼюхи приєднання: шапка чи таблиця дозволу, реєстр; `kind` `null` — шапка документа шаблону `code`. Лише
+ * метадані. Без коду (і без таблиці для таблиці дозволу) запит не йде.
+ */
+export function useJoinColumns(kind: DatasetJoinKind | null, code: string, table: string | null): UseQueryResult<DatasetSourceSchema> {
+  const codeText = code.trim();
+  const tableText = table === null ? null : table.trim();
+  return useQuery({
+    queryKey: queryKeys.reportDatasets.joinColumns(kind, codeText, tableText),
+    queryFn: () => {
+      const query = new URLSearchParams({ code: codeText });
+      if (kind !== null) {
+        query.set('kind', kind);
+      }
+
+      if (tableText !== null && tableText.length > 0) {
+        query.set('table', tableText);
+      }
+
+      return apiFetch<DatasetSourceSchema>(`/api/v1/report-datasets/join-columns?${query.toString()}`);
+    },
+    enabled: codeText.length > 0 && (kind !== 'PermitTable' || (tableText !== null && tableText.length > 0)),
+    retry: false,
+  });
+}
+
+/** Кратність приєднання ЗБЕРЕЖЕНОЇ чернетки: рядків джерела, без пари, розмножених. Читає дані — лише на вимогу. */
+export function checkDatasetJoin(datasetId: number, sourceOrdinal: number, alias: string): Promise<DatasetJoinCardinality> {
+  return apiFetch<DatasetJoinCardinality>(`/api/v1/report-datasets/${String(datasetId)}/draft/check-join`, {
+    method: 'POST',
+    body: JSON.stringify({ sourceOrdinal, alias } satisfies CheckJoinRequest),
+  });
 }

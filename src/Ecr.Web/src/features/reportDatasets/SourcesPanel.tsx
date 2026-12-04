@@ -13,10 +13,12 @@ import {
   removeSource,
   timelineIssues,
   updateSource,
+  type DatasetSourceSchema,
   type DatasetSpec,
   type SourceRef,
   type TimelineIssue,
 } from './draftModel';
+import { JoinsModal } from './JoinsModal';
 import { sourceTitle } from './MappingMatrix';
 import { EmptySourcePick, SourceTablePicker, type SourcePick } from './SourceTablePicker';
 
@@ -175,19 +177,31 @@ function AddSourceModal({
  * (`yyyymm`, порожньо — межа відкрита), «продовжує джерело N». Перетин, дірка й незакрита межа наступника позначені
  * одразу — тим самим правилом, що перевіряє сервер.
  *
- * ⚠ Графічної смуги часу з перетягуванням меж цей зріз не має; відбір рядків, версії шаблону й приєднання джерела
- * редагуються файлом опису і тут зберігаються без змін.
+ * Кнопка «Joins» відкриває приєднання джерела (дозвіл, таблиця дозволу, реєстр).
+ *
+ * ⚠ Графічної смуги часу з перетягуванням меж цей зріз не має; відбір рядків і версії шаблону джерела редагуються файлом
+ * опису і тут зберігаються без змін.
  */
 export function SourcesPanel({
+  datasetId,
   spec,
+  schemas,
+  canCheckJoins,
   readOnly,
   onChange,
 }: {
+  readonly datasetId: number;
   readonly spec: DatasetSpec;
+  /** Колонки вʼюх джерел за місцем у переліку; `undefined` — ще не приїхали. */
+  readonly schemas: readonly (DatasetSourceSchema | undefined)[];
+  /** Є збережена чернетка без незбережених правок: кратність приєднання лічиться на ній. */
+  readonly canCheckJoins: boolean;
   readonly readOnly: boolean;
   readonly onChange: (next: DatasetSpec) => void;
 }): JSX.Element {
   const [adding, setAdding] = useState(false);
+  const [joinsOf, setJoinsOf] = useState<number | null>(null);
+  const joinsSchema = joinsOf === null ? undefined : schemas[joinsOf - 1];
   const issues = timelineIssues(spec);
 
   return (
@@ -226,10 +240,10 @@ export function SourcesPanel({
                           <Badge variant="light" color="gray" size="sm">
                             {source.shape === 'MonthRows' ? t('reportDatasets.shape.monthRows') : t('reportDatasets.shape.wide')}
                           </Badge>
-                          {joins > 0 && (
-                            <Badge variant="light" color="gray" size="sm">
+                          {(joins > 0 || !readOnly) && (
+                            <Button size="compact-xs" variant="default" onClick={() => setJoinsOf(ordinal)}>
                               {t('reportDatasets.sources.joins', { count: joins })}
-                            </Badge>
+                            </Button>
                           )}
                           {filters > 0 && (
                             <Badge variant="light" color="gray" size="sm">
@@ -330,6 +344,20 @@ export function SourcesPanel({
       )}
 
       {adding && <AddSourceModal spec={spec} opened onClose={() => setAdding(false)} onAdd={onChange} />}
+
+      {joinsOf !== null && joinsOf <= spec.sources.length && (
+        <JoinsModal
+          opened
+          datasetId={datasetId}
+          spec={spec}
+          ordinal={joinsOf}
+          sourceColumns={joinsSchema?.exists === true ? joinsSchema.columns : undefined}
+          canCheck={canCheckJoins}
+          readOnly={readOnly}
+          onClose={() => setJoinsOf(null)}
+          onChange={onChange}
+        />
+      )}
     </Stack>
   );
 }

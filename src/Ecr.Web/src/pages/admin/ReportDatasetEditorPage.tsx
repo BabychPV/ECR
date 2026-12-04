@@ -246,7 +246,10 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
             {t('reportDatasets.editor.sources')}
           </Title>
           <SourcesPanel
+            datasetId={initial.datasetId}
             spec={spec}
+            schemas={schemas.map((schema) => schema.data)}
+            canCheckJoins={editor.hasDraft && !editor.dirty}
             readOnly={readOnly}
             onChange={(next) => {
               // Номери джерел могли зсунутись — виділення клітинки більше не про те саме джерело.
@@ -385,7 +388,9 @@ function EditorById({ datasetId }: { readonly datasetId: number }): JSX.Element 
  *
  * Перегляд даних — лише з правом `ReportDataset.PreviewData`; покриття діючої редакції — для опублікованого набору.
  *
- * ⚠ Редагування приєднань, відбору рядків і версій шаблону джерела тут ще немає — наступними зрізами.
+ * Приєднання джерела (дозвіл, таблиця дозволу, реєстр) — діалогом із панелі джерел.
+ *
+ * ⚠ Редагування відбору рядків і версій шаблону джерела тут ще немає — наступними зрізами.
  */
 export function ReportDatasetEditorPage(): JSX.Element {
   const { id } = useParams();

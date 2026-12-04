@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   addColumn,
+  addJoin,
+  isValidJoinAlias,
+  joinsOf,
+  joinUsage,
+  nextJoinAlias,
+  removeJoin,
+  updateJoin,
+  type DatasetJoinSpec,
   addSource,
   addSuccessor,
   contractDiff,
@@ -28,16 +36,45 @@ import {
   type SourceRef,
 } from '../draftModel';
 
-const ref: SourceRef = { templateCode: 'Land', sheetCode: 'Water', tableCode: 'Intake', shape: 'Wide' };
+const ref: SourceRef = {
+  templateCode: 'Land',
+  sheetCode: 'Water',
+  tableCode: 'Intake',
+  shape: 'Wide',
+};
 
 const schema: DatasetSourceSchema = {
   viewName: 'tbl_Land_Water_Intake',
   exists: true,
   columns: [
-    { name: '_ProjectId', kind: 'Key', typeName: 'int', isService: true, isCompanion: false },
-    { name: 'Source', kind: 'Text', typeName: 'nvarchar', isService: false, isCompanion: false },
-    { name: 'Volume', kind: 'Number', typeName: 'decimal', isService: false, isCompanion: false },
-    { name: 'Volume_Unit', kind: 'Text', typeName: 'nvarchar', isService: false, isCompanion: true },
+    {
+      name: '_ProjectId',
+      kind: 'Key',
+      typeName: 'int',
+      isService: true,
+      isCompanion: false,
+    },
+    {
+      name: 'Source',
+      kind: 'Text',
+      typeName: 'nvarchar',
+      isService: false,
+      isCompanion: false,
+    },
+    {
+      name: 'Volume',
+      kind: 'Number',
+      typeName: 'decimal',
+      isService: false,
+      isCompanion: false,
+    },
+    {
+      name: 'Volume_Unit',
+      kind: 'Text',
+      typeName: 'nvarchar',
+      isService: false,
+      isCompanion: true,
+    },
   ],
 };
 
@@ -107,12 +144,18 @@ describe('відповідності', () => {
   it('пропозиції автомапінгу стають відповідностями лише там, де сервер знайшов пару', () => {
     const base = specFromTable('WaterIntake', { en: 'Water intake' }, null, ref, schema);
     const spec = addSource(base, newSource({ ...ref, tableCode: 'Intake2' }), [
-      { columnCode: 'Source', sourceColumn: 'SourceName', confidence: 'Renamed' },
+      {
+        columnCode: 'Source',
+        sourceColumn: 'SourceName',
+        confidence: 'Renamed',
+      },
       { columnCode: 'Volume', sourceColumn: null, confidence: 'None' },
       { columnCode: 'Unknown', sourceColumn: 'X', confidence: 'Exact' },
     ]);
 
-    expect(src(spec, 2).map).toEqual({ Source: { kind: 'Column', column: 'SourceName' } });
+    expect(src(spec, 2).map).toEqual({
+      Source: { kind: 'Column', column: 'SourceName' },
+    });
   });
 
   it('ставить одну відповідність у кілька клітинок і очищує їх', () => {
@@ -121,7 +164,10 @@ describe('відповідності', () => {
     const filled = setMap(twoSources(), [first, second], { kind: 'Empty' });
     expect(unmappedCells(filled)).toEqual([]);
     expect(mapOf(filled, first)).toEqual({ kind: 'Empty' });
-    expect(mapOf(filled, { column: 'Source', source: 1 })).toEqual({ kind: 'Column', column: 'Source' });
+    expect(mapOf(filled, { column: 'Source', source: 1 })).toEqual({
+      kind: 'Column',
+      column: 'Source',
+    });
 
     expect(unmappedCells(setMap(filled, [second], null))).toEqual([second]);
   });
@@ -130,9 +176,16 @@ describe('відповідності', () => {
     const spec = twoSources();
     src(spec, 2).map = { source: { kind: 'Empty' } };
 
-    expect(mapOf(spec, { column: 'Source', source: 2 })).toEqual({ kind: 'Empty' });
-    const next = setMap(spec, [{ column: 'Source', source: 2 }], { kind: 'Constant', value: 'x' });
-    expect(src(next, 2).map).toEqual({ Source: { kind: 'Constant', value: 'x' } });
+    expect(mapOf(spec, { column: 'Source', source: 2 })).toEqual({
+      kind: 'Empty',
+    });
+    const next = setMap(spec, [{ column: 'Source', source: 2 }], {
+      kind: 'Constant',
+      value: 'x',
+    });
+    expect(src(next, 2).map).toEqual({
+      Source: { kind: 'Constant', value: 'x' },
+    });
   });
 
   it('не змінює вхідний опис', () => {
@@ -173,7 +226,10 @@ describe('колонки', () => {
     });
 
     expect(updateColumn(spec, 'Volume', { code: 'source' })).toBe(spec);
-    expect(updateColumn(spec, 'Volume', { kind: 'Text' }).columns[1]).toEqual({ code: 'Volume', kind: 'Text' });
+    expect(updateColumn(spec, 'Volume', { kind: 'Text' }).columns[1]).toEqual({
+      code: 'Volume',
+      kind: 'Text',
+    });
   });
 
   it('видалення забирає й відповідності', () => {
@@ -220,8 +276,14 @@ describe('джерела і смуга часу', () => {
 
   it('видалення джерела зсуває або знімає наступництво', () => {
     let spec = twoSources();
-    spec = addSource(spec, { ...newSource({ ...ref, tableCode: 'Intake3' }), succeeds: 2 });
-    spec = addSource(spec, { ...newSource({ ...ref, tableCode: 'Intake4' }), succeeds: 3 });
+    spec = addSource(spec, {
+      ...newSource({ ...ref, tableCode: 'Intake3' }),
+      succeeds: 2,
+    });
+    spec = addSource(spec, {
+      ...newSource({ ...ref, tableCode: 'Intake4' }),
+      succeeds: 3,
+    });
 
     const withoutFirst = removeSource(spec, 1);
     expect(withoutFirst.sources.map((source) => source.succeeds)).toEqual([null, 1, 2]);
@@ -274,5 +336,73 @@ describe('файл опису', () => {
     expect(parseSpecText('"text"')).toBeNull();
     expect(parseSpecText('null')).toBeNull();
     expect(parseSpecText('{ not json')).toBeNull();
+  });
+});
+
+describe('приєднання', () => {
+  const permit: DatasetJoinSpec = {
+    alias: 'permit',
+    kind: 'PermitHeader',
+    target: { permitType: 'Water' },
+    keys: [{ source: 'PermitId', target: '_PermitId', from: 'header' }],
+  };
+
+  function withJoin(): DatasetSpec {
+    const spec = addJoin(twoSources(), 1, permit);
+    return setMap(spec, [{ column: 'Source', source: 1 }], {
+      kind: 'Column',
+      column: 'Number',
+      join: 'permit',
+    });
+  }
+
+  it('псевдонім: латиниця, цифри, підкреслення; header зарезервовано', () => {
+    expect(isValidJoinAlias('permit_1')).toBe(true);
+    expect(isValidJoinAlias('Header')).toBe(false);
+    expect(isValidJoinAlias('1permit')).toBe(false);
+    expect(isValidJoinAlias('')).toBe(false);
+  });
+
+  it('додає приєднання до стелі й пропонує вільний псевдонім', () => {
+    let spec = twoSources();
+    for (let n = 0; n < 8; n += 1) {
+      spec = addJoin(spec, 1, {
+        ...permit,
+        alias: nextJoinAlias(joinsOf(spec, 1)),
+      });
+    }
+
+    expect(joinsOf(spec, 1).map((join) => join.alias)).toEqual(['join1', 'join2', 'join3', 'join4', 'join5', 'join6']);
+    expect(joinsOf(spec, 2)).toEqual([]);
+  });
+
+  it('зміна псевдоніма переносить відповідності', () => {
+    const spec = updateJoin(withJoin(), 1, 0, { alias: 'license' });
+
+    expect(joinsOf(spec, 1)[0]?.alias).toBe('license');
+    expect(mapOf(spec, { column: 'Source', source: 1 })).toEqual({
+      kind: 'Column',
+      column: 'Number',
+      join: 'license',
+    });
+    expect(joinUsage(spec, 1, 'license')).toBe(1);
+    expect(joinUsage(spec, 1, 'permit')).toBe(0);
+  });
+
+  it('видалення приєднання очищує клітинки, що з нього брали, і лишає решту', () => {
+    const spec = removeJoin(withJoin(), 1, 0);
+
+    expect(src(spec, 1).joins).toBeNull();
+    expect(mapOf(spec, { column: 'Source', source: 1 })).toBeUndefined();
+    expect(mapOf(spec, { column: 'Volume', source: 1 })).toEqual({
+      kind: 'Column',
+      column: 'Volume',
+    });
+  });
+
+  it('чужий індекс чи джерело нічого не міняє', () => {
+    const spec = withJoin();
+    expect(updateJoin(spec, 1, 5, { alias: 'x' })).toBe(spec);
+    expect(removeJoin(spec, 9, 0)).toBe(spec);
   });
 });
