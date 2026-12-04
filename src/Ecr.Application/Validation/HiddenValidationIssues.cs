@@ -136,6 +136,46 @@ public static class HiddenValidationIssues
                && (message.SourceTableDefId is not { } source || scope.CanReadAt(source, message.SourceColumnCode));
     }
 
+    /// <summary>
+    /// ✎ integ-issues-stale-consistency AC-3: параметр знахідки рівня аркуша — усі живі таблиці аркуша через кому (першою — та,
+    /// на яку знахідку «прикріплено»). Лише в збереженому підсумку: <see cref="ForViewer"/> знімає його й лишає читачеві
+    /// знахідку на ПЕРШІЙ ВИДИМІЙ йому таблиці аркуша — ідентифікаторів прихованих таблиць клієнт не отримує.
+    /// </summary>
+    public const string SheetTablesParam = "sheetTableIds";
+
+    /// <summary>Знахідка рівня аркуша (<see cref="FromSubmitRefusal"/> з переліком таблиць аркуша).</summary>
+    /// <param name="refusal">Відмова подання.</param>
+    /// <param name="sheetTableIds">Живі таблиці аркуша; перша — «основна».</param>
+    public static ValidationMessage FromSheetRefusal(Errors.BusinessRuleException refusal, IReadOnlyList<int> sheetTableIds)
+    {
+        ArgumentNullException.ThrowIfNull(sheetTableIds);
+
+        var message = FromSubmitRefusal(refusal, sheetTableIds[0]);
+        var parameters = new Dictionary<string, string>(message.Params ?? new Dictionary<string, string>(), StringComparer.Ordinal)
+        {
+            [SheetTablesParam] = string.Join(',', sheetTableIds.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))),
+        };
+
+        return message with { Params = parameters };
+    }
+
+    private static List<int>? SheetTables(ValidationMessage message)
+    {
+        if (message.Params is null || !message.Params.TryGetValue(SheetTablesParam, out var raw))
+        {
+            return null;
+        }
+
+        var ids = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(part => int.TryParse(part, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) ? id : (int?)null)
+            .OfType<int>()
+            .ToList();
+        return ids.Count == 0 ? null : ids;
+    }
+
+    private static Dictionary<string, string> WithoutSheetTables(ValidationMessage message)
+        => message.Params!.Where(p => p.Key != SheetTablesParam).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+
     /// <summary>Чи це знеособлене зауваження, а не повідомлення правила.</summary>
     /// <param name="message">Повідомлення.</param>
     public static bool IsPlaceholder(ValidationMessage message)
@@ -160,6 +200,23 @@ public static class HiddenValidationIssues
 
         foreach (var message in messages)
         {
+            // ✎ integ-issues-stale-consistency AC-3: знахідка рівня аркуша — на першу ВИДИМУ читачеві таблицю аркуша.
+            if (SheetTables(message) is { } sheetTables)
+            {
+                var bare = message with { Params = WithoutSheetTables(message) };
+                var seen = sheetTables.Select(id => bare with { TableDefId = id }).FirstOrDefault(candidate => canSee(candidate));
+                if (seen is not null)
+                {
+                    visible.Add(seen);
+                }
+                else if (message.Severity == ValidationSeverity.Error)
+                {
+                    hiddenError = true;
+                }
+
+                continue;
+            }
+
             if (canSee(message))
             {
                 visible.Add(message);
