@@ -1,4 +1,4 @@
--- RDS:report-datasets-ui ── en: екран звітних наборів (перелік /admin/report-datasets, створення, редактор, публікація, перегляд даних, покриття, приєднання, наслідки публікації версії шаблону); ru/kz — порцією нижче ──
+-- RDS:report-datasets-ui ── en: екран звітних наборів (перелік /admin/report-datasets, створення, редактор, публікація, перегляд даних, покриття, приєднання, наслідки публікації версії шаблону, контракт); ru/kz — порцією нижче ──
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
@@ -225,7 +225,22 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'reportDatasets.joins.checkDuplicated',          N'en', N'Rows with several matches will appear in the dataset several times. Add a key that makes the match unique.', 1),
     (N'reportDatasets.impact.title',                   N'en', N'Report datasets are affected', 1),
     (N'reportDatasets.impact.lead',                    N'en', N'Publishing is not blocked. After publishing, these datasets need a new revision to keep up with the template:', 1),
-    (N'reportDatasets.impact.failed',                  N'en', N'Could not check how publishing affects report datasets. Publishing is still possible.', 1)
+    (N'reportDatasets.impact.failed',                  N'en', N'Could not check how publishing affects report datasets. Publishing is still possible.', 1),
+    (N'reportDatasets.contract.open',                  N'en', N'Contract', 1),
+    (N'reportDatasets.contract.openHint',              N'en', N'Available after the first publication.', 1),
+    (N'reportDatasets.contract.title',                 N'en', N'Contract of revision {revision}', 1),
+    (N'reportDatasets.contract.lead',                  N'en', N'What a report can rely on: the view, its columns and a starter query. This is the published revision, not the draft on the screen.', 1),
+    (N'reportDatasets.contract.view',                  N'en', N'View', 1),
+    (N'reportDatasets.contract.copyView',              N'en', N'Copy name', 1),
+    (N'reportDatasets.contract.columns',               N'en', N'Columns: {count}', 1),
+    (N'reportDatasets.contract.copyColumns',           N'en', N'Copy columns', 1),
+    (N'reportDatasets.contract.col.code',              N'en', N'Column', 1),
+    (N'reportDatasets.contract.col.kind',              N'en', N'Type', 1),
+    (N'reportDatasets.contract.serviceHint',           N'en', N'The view also has service columns that start with an underscore: project, period, document, status, source number.', 1),
+    (N'reportDatasets.contract.select',                N'en', N'Starter query', 1),
+    (N'reportDatasets.contract.copySelect',            N'en', N'Copy query', 1),
+    (N'reportDatasets.contract.copied',                N'en', N'Copied', 1),
+    (N'reportDatasets.contract.close',                 N'en', N'Close', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -682,7 +697,37 @@ SELECT v.[Key], v.Lang, v.Val
     (N'reportDatasets.impact.lead',                    N'ru', N'Публикация не блокируется. После публикации этим наборам нужна новая редакция, чтобы успевать за шаблоном:'),
     (N'reportDatasets.impact.lead',                    N'kz', N'Жариялауға тыйым салынбайды. Жариялағаннан кейін үлгіге ілесу үшін бұл жиынтықтарға жаңа редакция қажет:'),
     (N'reportDatasets.impact.failed',                  N'ru', N'Не удалось проверить, как публикация затронет отчётные наборы. Публиковать всё равно можно.'),
-    (N'reportDatasets.impact.failed',                  N'kz', N'Жариялаудың есептік жиынтықтарға әсерін тексеру мүмкін болмады. Жариялауға бәрібір болады.')
+    (N'reportDatasets.impact.failed',                  N'kz', N'Жариялаудың есептік жиынтықтарға әсерін тексеру мүмкін болмады. Жариялауға бәрібір болады.'),
+    (N'reportDatasets.contract.open',                  N'ru', N'Контракт'),
+    (N'reportDatasets.contract.open',                  N'kz', N'Келісімшарт'),
+    (N'reportDatasets.contract.openHint',              N'ru', N'Доступно после первой публикации.'),
+    (N'reportDatasets.contract.openHint',              N'kz', N'Алғашқы жариялаудан кейін қолжетімді.'),
+    (N'reportDatasets.contract.title',                 N'ru', N'Контракт редакции {revision}'),
+    (N'reportDatasets.contract.title',                 N'kz', N'{revision}-редакцияның келісімшарты'),
+    (N'reportDatasets.contract.lead',                  N'ru', N'На что может опираться отчёт: представление, его колонки и заготовка запроса. Это опубликованная редакция, а не черновик на экране.'),
+    (N'reportDatasets.contract.lead',                  N'kz', N'Есеп неге сүйене алады: көрініс, оның бағандары және сұраныс дайындамасы. Бұл экрандағы жоба емес, жарияланған редакция.'),
+    (N'reportDatasets.contract.view',                  N'ru', N'Представление'),
+    (N'reportDatasets.contract.view',                  N'kz', N'Көрініс'),
+    (N'reportDatasets.contract.copyView',              N'ru', N'Скопировать имя'),
+    (N'reportDatasets.contract.copyView',              N'kz', N'Атауын көшіру'),
+    (N'reportDatasets.contract.columns',               N'ru', N'Колонок: {count}'),
+    (N'reportDatasets.contract.columns',               N'kz', N'Бағандар: {count}'),
+    (N'reportDatasets.contract.copyColumns',           N'ru', N'Скопировать колонки'),
+    (N'reportDatasets.contract.copyColumns',           N'kz', N'Бағандарды көшіру'),
+    (N'reportDatasets.contract.col.code',              N'ru', N'Колонка'),
+    (N'reportDatasets.contract.col.code',              N'kz', N'Баған'),
+    (N'reportDatasets.contract.col.kind',              N'ru', N'Тип'),
+    (N'reportDatasets.contract.col.kind',              N'kz', N'Түрі'),
+    (N'reportDatasets.contract.serviceHint',           N'ru', N'В представлении есть и служебные колонки, начинающиеся с подчёркивания: проект, период, документ, статус, номер источника.'),
+    (N'reportDatasets.contract.serviceHint',           N'kz', N'Көріністе астын сызу белгісінен басталатын қызметтік бағандар да бар: жоба, кезең, құжат, күй, дереккөз нөмірі.'),
+    (N'reportDatasets.contract.select',                N'ru', N'Заготовка запроса'),
+    (N'reportDatasets.contract.select',                N'kz', N'Сұраныс дайындамасы'),
+    (N'reportDatasets.contract.copySelect',            N'ru', N'Скопировать запрос'),
+    (N'reportDatasets.contract.copySelect',            N'kz', N'Сұранысты көшіру'),
+    (N'reportDatasets.contract.copied',                N'ru', N'Скопировано'),
+    (N'reportDatasets.contract.copied',                N'kz', N'Көшірілді'),
+    (N'reportDatasets.contract.close',                 N'ru', N'Закрыть'),
+    (N'reportDatasets.contract.close',                 N'kz', N'Жабу')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

@@ -20,6 +20,7 @@ import {
   type ReportDatasetEditor,
 } from '@/features/reportDatasets/api';
 import { CoverageCard } from '@/features/reportDatasets/CoverageCard';
+import { DatasetContractDialog } from '@/features/reportDatasets/DatasetContractDialog';
 import { DatasetPreviewPanel } from '@/features/reportDatasets/DatasetPreviewPanel';
 import { ReportDatasetsPath } from '@/features/reportDatasets/datasetPaths';
 import { diagnosticPlace, diagnosticText } from '@/features/reportDatasets/diagnosticText';
@@ -115,6 +116,9 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const editor = useDatasetEditor(initial);
   const queryClient = useQueryClient();
   const [publishing, setPublishing] = useState(false);
+  const [contractOpen, setContractOpen] = useState(false);
+  const publishedSpec = initial.publishedSpec ?? null;
+  const publishedRevision = initial.publishedRevision ?? null;
   const { spec, change } = editor;
   const [selected, setSelected] = useState<CellRef | null>(null);
 
@@ -172,6 +176,14 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
           <Group gap="xs">
             <Button variant="default" disabled={editor.dirty} onClick={() => void exportFile()}>
               {t('reportDatasets.editor.export')}
+            </Button>
+            <Button
+              variant="default"
+              disabled={publishedSpec === null}
+              title={publishedSpec === null ? t('reportDatasets.contract.openHint') : undefined}
+              onClick={() => setContractOpen(true)}
+            >
+              {t('reportDatasets.contract.open')}
             </Button>
             <Button variant="default" loading={editor.checking} onClick={editor.check}>
               {t('reportDatasets.editor.check')}
@@ -333,6 +345,16 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
       )}
 
       <RevisionsCard datasetId={initial.datasetId} />
+
+      {publishedSpec !== null && publishedRevision !== null && (
+        <DatasetContractDialog
+          opened={contractOpen}
+          viewName={initial.viewName}
+          revision={publishedRevision}
+          spec={publishedSpec}
+          onClose={() => setContractOpen(false)}
+        />
+      )}
 
       {publishing && editor.rowVersion !== null && (
         <PublishDatasetDialog
