@@ -1003,7 +1003,7 @@ public sealed class GetDocumentHandler(
             var recalculable = (await staleMonths
                     .CalcStaleMonthsAsync(
                         document.Id, stalePeriod, year,
-                        profile.AdministersAll, ct)
+                        profile.AdministersAll, ct, profile)
                     .ConfigureAwait(false))
                 .Where(m => m.Recalculable)
                 .ToList();

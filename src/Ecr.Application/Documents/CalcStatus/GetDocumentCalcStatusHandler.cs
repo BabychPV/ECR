@@ -92,7 +92,7 @@ public sealed class GetDocumentCalcStatusHandler(
             .ToList();
         // ✎ P-1204-ISSUES-ONE-SOURCE: адміністратор усього перераховує й закритий місяць (AC-45) — для нього він «перерахується».
         var bypassClosed = !hidden && profile.AdministersAll; // показ: слід лишає сама дія (RecalculateDocumentHandler)
-        var (months, calculatedAt, failure) = await FactsAsync(documentId, projectId, key, year, hidden, bypassClosed, jobs, ct).ConfigureAwait(false);
+        var (months, calculatedAt, failure) = await FactsAsync(documentId, projectId, key, year, hidden, bypassClosed, jobs, ct, profile).ConfigureAwait(false);
         var recalculable = months.Where(m => m.Recalculable).ToList();
 
         // ✎ b30 (огляд R3 MED): роль, звужена місяцями, — лише задачі й провал СВОЇХ місяців (без місяця — лише власні). Кеш
@@ -144,7 +144,7 @@ public sealed class GetDocumentCalcStatusHandler(
     /// </summary>
     private async Task<(IReadOnlyList<CalcStaleMonthDto> Months, DateTime? CalculatedAt, RecalculationFailureFact? Failure)> FactsAsync(
         long documentId, int projectId, PeriodKey key, int? year, bool hidden, bool bypassClosed, IReadOnlyList<ActiveRecalculationFact> jobs,
-        CancellationToken ct)
+        CancellationToken ct, AccessProfile? viewer = null)
     {
         // ✎ b30: звуженому читачу час прогону — лише за період запиту (інші місяці року можуть бути схованими).
         int[] runPeriods = year is { } y && !hidden
@@ -156,7 +156,7 @@ public sealed class GetDocumentCalcStatusHandler(
             ? null
             : string.Create(
                 System.Globalization.CultureInfo.InvariantCulture,
-                $"calc-status:{documentId}:{key.Value}:{hidden}:{bypassClosed}:{calculatedAt?.Ticks}:{string.Join(',', jobs.Select(j => j.JobId + "/" + j.State))}");
+                $"calc-status:{documentId}:{key.Value}:{hidden}:{bypassClosed}:{viewer?.UserId}:{calculatedAt?.Ticks}:{string.Join(',', jobs.Select(j => j.JobId + "/" + j.State))}");
         if (cacheKey is not null
             && cache!.TryGetValue(cacheKey, out (IReadOnlyList<CalcStaleMonthDto>, DateTime?, RecalculationFailureFact?) known))
         {
@@ -165,7 +165,7 @@ public sealed class GetDocumentCalcStatusHandler(
 
         IReadOnlyList<CalcStaleMonthDto> months = hidden
             ? []
-            : await state.CalcStaleMonthsAsync(documentId, key.Value, year, bypassClosed, ct).ConfigureAwait(false);
+            : await state.CalcStaleMonthsAsync(documentId, key.Value, year, bypassClosed, ct, viewer).ConfigureAwait(false);
 
         var floor = clock.UtcNow - FailureWindow;
         var failure = await store

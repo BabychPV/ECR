@@ -61,7 +61,9 @@ public sealed partial class FormulaRecalculationJob(
 
         // ✎ P-1201-LIMITS: закриті періоди, які правив адміністратор (`ClosedPeriodEditSeeds`) — елемент без адреси комірки.
         var adminClosedPeriods = new HashSet<int>();
-        var humanEditPeriods = new HashSet<int>();
+        // ✎ огляд 7b: правка людини — на (період, екземпляр таблиці); колонки насіння — лише з таких екземплярів.
+        var humanEdits = new HashSet<(int Period, long Instance)>();
+        var seedCells = new List<(int Period, long Instance, int Column)>();
         foreach (var cell in request.Cells)
         {
             var cellPeriod = cell.PeriodKey ?? request.PeriodKey;
@@ -74,7 +76,7 @@ public sealed partial class FormulaRecalculationJob(
             // ✎ P-1204-ISSUES-ONE-SOURCE (огляд HIGH-1): позначка правки людини — не комірка.
             if (cell.HumanEdit == true)
             {
-                humanEditPeriods.Add(cellPeriod);
+                humanEdits.Add((cellPeriod, cell.TableInstanceId ?? (cellPeriod == request.PeriodKey ? request.TableInstanceId : 0)));
                 continue;
             }
 
@@ -96,6 +98,7 @@ public sealed partial class FormulaRecalculationJob(
             var seed = new CellAddress(new PeriodKey(cellPeriod), cell.RowId, cell.ColumnDefId);
             item.Dirty.Add(seed);
             item.AddDirty(seedInstance, seed);
+            seedCells.Add((cellPeriod, seedInstance, cell.ColumnDefId));
             item.InstanceId = item.InstanceId != 0 ? item.InstanceId : seedInstance;
 
             // ✎ D-442: подані аркуші, правлені погоджувачем поточного кроку (позначка з насіння PATCH): каскад пише їх
@@ -121,8 +124,10 @@ public sealed partial class FormulaRecalculationJob(
 
         // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3): колонки НАСІННЯ (те, що людина справді записала) за періодом — з них автоперерахунок
         // виводить аркуші правки; правка закомічена ⇒ її дозволено ⇒ перерахунок цих аркушів за цей період теж (і в закритому).
-        var seedColumnsByPeriod = work.Where(p => !p.Value.Dirty.IsEmpty && humanEditPeriods.Contains(p.Key))
-            .ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value.Dirty.Seeds.Select(s => s.ColumnDefId).ToHashSet());
+        var seedColumnsByPeriod = seedCells
+            .Where(c => humanEdits.Contains((c.Period, c.Instance)))
+            .GroupBy(c => c.Period)
+            .ToDictionary(g => g.Key, g => (IReadOnlySet<int>)g.Select(c => c.Column).ToHashSet());
         if (work.Count == 0)
         {
             await progress.ReportKeyAsync(100, FormulaRecalcOutcome.NoneKey, ct).ConfigureAwait(false);

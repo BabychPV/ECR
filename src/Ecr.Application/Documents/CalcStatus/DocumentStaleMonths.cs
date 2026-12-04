@@ -39,9 +39,11 @@ public sealed class DocumentStaleMonths(
     /// <param name="stale">Застарілі місяці (вирішує <see cref="Issues.SheetMonthState"/>).</param>
     /// <param name="bypassClosed">Читач обходить закритий період (адміністратор усього, AC-45): закритий — перерахується.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="viewer">Читач (закритий якір відкритого року «перерахується» лише для того, хто може правити); <c>null</c> — ні.</param>
     /// <returns>Місяці за зростанням; порожньо — застарілих немає (жодного звернення до бази).</returns>
     public async Task<IReadOnlyList<CalcStaleMonthDto>> ClassifyAsync(
-        long documentId, IReadOnlyList<StaleMonthFact> stale, bool bypassClosed, CancellationToken ct)
+        long documentId, IReadOnlyList<StaleMonthFact> stale, bool bypassClosed, CancellationToken ct,
+        Security.AccessProfile? viewer = null)
     {
         ArgumentNullException.ThrowIfNull(stale);
         if (stale.Count == 0)
@@ -57,7 +59,12 @@ public sealed class DocumentStaleMonths(
         var permitted = new HashSet<int>();
         foreach (var key in keys.Where(k => states.GetValueOrDefault(k) == PeriodState.Closed))
         {
-            if (bypassClosed || (anchors is not null && await anchors.WritesAsync(documentId, new Domain.ValueObjects.PeriodKey(key), ct).ConfigureAwait(false)))
+            // ✎ квіз 04.12: якір — лише для того, хто може правити аркуш у цьому місяці (читач — «закрито»).
+            var anchorKey = new Domain.ValueObjects.PeriodKey(key);
+            if (bypassClosed
+                || (anchors is not null && viewer is not null
+                    && await anchors.WritesAsync(documentId, anchorKey, ct).ConfigureAwait(false)
+                    && await anchors.EditorMayRecalculateAsync(viewer, documentId, anchorKey, sheetDefId: null, ct).ConfigureAwait(false)))
             {
                 permitted.Add(key);
             }

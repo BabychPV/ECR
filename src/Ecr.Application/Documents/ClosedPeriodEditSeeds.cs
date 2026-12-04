@@ -37,7 +37,11 @@ public static class ClosedPeriodEditSeeds
         return new List<object>(
         [
             .. stamped,
-            .. periods.Select(p => new HumanEditMarker(p)),
+            // ✎ огляд 7b: позначка — на (період, ЕКЗЕМПЛЯР таблиці), а не на весь період: системне насіння іншого аркуша, злите в ту саму
+            // задачу формул, «правкою людини» не стає.
+            .. stamped.Select(s => (Period: s.PeriodKey ?? periodKey, s.TableInstanceId)).Distinct()
+                .OrderBy(x => x.Period).ThenBy(x => x.TableInstanceId)
+                .Select(x => new HumanEditMarker(x.Period, x.TableInstanceId)),
             .. closed.Select(p => new Marker(p)),
         ]);
     }
@@ -48,6 +52,11 @@ public static class ClosedPeriodEditSeeds
     /// <c>HumanEditSeedSitesTests</c>); системний запис при читанні (матеріалізація рядків дозволів, SHEETNAME) — без неї.
     /// </summary>
     /// <param name="PeriodKey">Період правки.</param>
+    /// <param name="TableInstanceId">Екземпляр таблиці правки (огляд 7b); <c>null</c> — екземпляр тіла задачі.</param>
     /// <param name="HumanEdit">Завжди <c>true</c>.</param>
-    public sealed record HumanEditMarker(int PeriodKey, bool HumanEdit = true);
+    public sealed record HumanEditMarker(
+        int PeriodKey,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        long? TableInstanceId = null,
+        bool HumanEdit = true);
 }

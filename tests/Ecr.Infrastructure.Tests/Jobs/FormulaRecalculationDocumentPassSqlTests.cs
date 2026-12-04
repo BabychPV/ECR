@@ -561,7 +561,7 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
             world,
             new FormulaRecalculationRequest(
                 world.Instance(4).InstanceId, Period(4),
-                [Seed(world, 4), approverSeed, new DirtyCell(0, 0, PeriodKey: Period(5), HumanEdit: true),
+                [Seed(world, 4), approverSeed, new DirtyCell(0, 0, PeriodKey: Period(5), TableInstanceId: world.Instance(5).InstanceId, HumanEdit: true),
                  new DirtyCell(0, 0, PeriodKey: Period(6), AdminClosed: true)], world.Doc.DocumentId),
             new RecordingAuditWriter(),
             hook,
@@ -610,7 +610,7 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
 
         var trigger = Substitute.For<ICalculationTrigger>();
         DirtyCell[] cells = humanEdit
-            ? [Seed(world, 5), new DirtyCell(0, 0, PeriodKey: Period(5), HumanEdit: true)]
+            ? [Seed(world, 5), new DirtyCell(0, 0, PeriodKey: Period(5), TableInstanceId: world.Instance(5).InstanceId, HumanEdit: true)]
             : [Seed(world, 5)];
         await RunJobAsync(
             world,
@@ -623,6 +623,78 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
             world.Doc.DocumentId, new PeriodKey(Period(5)), Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<IReadOnlyCollection<int>?>(),
             Arg.Any<CancellationToken>());
         await trigger.Received(humanEdit ? 0 : 1).RequestAfterEditAsync(world.Doc.DocumentId, new PeriodKey(Period(5)), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (огляд 7b): позначка правки людини — на ЕКЗЕМПЛЯР таблиці. Правка адміністратора в одному
+    /// екземплярі місяця, злита в ту саму задачу формул із системним насінням (SHEETNAME/дозвіл при читанні) іншого екземпляра, —
+    /// колонки іншого екземпляра «правкою» не стають.
+    /// </summary>
+    /// <remarks>Мутація (локально): у <c>FormulaRecalculationJob</c> рахувати позначку на весь період (без екземпляра) — червоний.</remarks>
+    [Fact]
+    [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
+    public async Task Review7b_позначка_людини_не_поширюється_на_системне_насіння_іншого_екземпляра()
+    {
+        var world = await ArrangeAsync(Chain);
+        await SetInputAsync(world, 5, 57m);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var methodology = new Ecr.Domain.Entities.Calculations.Methodology(
+                EcrCode.Create($"F7_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync();
+            db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(
+                world.Doc.TableDefId, world.Doc.ColumnDefIds[^1], methodology.Id, "E_CO2", "{}"));
+            await db.SaveChangesAsync();
+        }
+
+        var human = Seed(world, 5);
+        const long otherInstance = 0; // «інший» екземпляр (0 — оригінал за замовчуванням), не екземпляр правки людини
+        var system = new DirtyCell(world.Instance(5).RowId, world.Doc.ColumnDefIds[0], PeriodKey: Period(5), TableInstanceId: otherInstance);
+        // Колонка насіння людини — на аркуші документа; колонка системного насіння — на «іншому» аркуші знімка.
+        const int otherSheet = 977_301;
+        var metadata = Substitute.For<IMetadataCache>();
+        metadata.GetAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Snapshot7b(
+            (world.Doc.SheetDefId, world.Doc.TableDefId, world.Doc.ColumnDefIds[1]), (otherSheet, 977_302, world.Doc.ColumnDefIds[0])));
+        var trigger = Substitute.For<ICalculationTrigger>();
+        await RunJobAsync(
+            world,
+            new FormulaRecalculationRequest(
+                world.Instance(5).InstanceId, Period(5),
+                [human, new DirtyCell(0, 0, PeriodKey: Period(5), TableInstanceId: world.Instance(5).InstanceId, HumanEdit: true), system],
+                world.Doc.DocumentId),
+            new RecordingAuditWriter(),
+            Substitute.For<IRecalculationCompletionHook>(),
+            db => new EditAutoRecalculation(db, trigger, metadata: metadata));
+
+        await trigger.Received(1).RequestAfterEditInPeriodAsync(
+            world.Doc.DocumentId, new PeriodKey(Period(5)),
+            Arg.Is<IReadOnlyCollection<int>?>(s => s != null && s.Count == 1 && s.Single() == world.Doc.SheetDefId),
+            Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>());
+    }
+
+    private static Ecr.Domain.Entities.Configuration.TemplateVersionSnapshot Snapshot7b(params (int Sheet, int Table, int Column)[] sheets)
+    {
+        var defs = new List<Ecr.Domain.Entities.Configuration.SheetDef>();
+        var columns = new Dictionary<int, Ecr.Domain.Entities.Configuration.ColumnDef>();
+        foreach (var (sheetId, tableId, columnId) in sheets)
+        {
+            var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "x" });
+            var sheet = new Ecr.Domain.Entities.Configuration.SheetDef(1, EcrCode.Create($"S7B{sheetId}"), name, 1);
+            typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(sheet, sheetId);
+            var table = new Ecr.Domain.Entities.Configuration.TableDef(sheetId, EcrCode.Create($"T7B{tableId}"), name, 1,
+                Ecr.Domain.Enums.TableLayoutKind.PerPeriodInstance, Ecr.Domain.Enums.TableRowMode.Fixed);
+            typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(table, tableId);
+            var column = new Ecr.Domain.Entities.Configuration.ColumnDef(tableId, EcrCode.Create($"C7B{columnId}"), name, 1, Ecr.Domain.Enums.CellDataType.Decimal);
+            typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(column, columnId);
+            table.AddColumn(column);
+            sheet.AddTable(table);
+            defs.Add(sheet);
+            columns[columnId] = column;
+        }
+
+        return new Ecr.Domain.Entities.Configuration.TemplateVersionSnapshot(
+            1, 0, defs, columns, new Dictionary<(int, string), Ecr.Domain.Entities.Configuration.RowDef>());
     }
 
     private async Task<CapturingJobProgress> RunJobAsync(

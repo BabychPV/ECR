@@ -140,10 +140,11 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="tableDefIds">Таблиці (замикання аркуша); <c>null</c> — увесь документ.</param>
     /// <param name="bypassClosed">Читач обходить закриття (адміністратор усього, AC-45).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="viewer">Читач: закритий якір відкритого року «перерахується» лише тому, хто може правити аркуш (квіз 04.12).</param>
     /// <returns>Вердикти за зростанням місяця.</returns>
     public async Task<IReadOnlyList<SheetMonthVerdict>> GetAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int>? tableDefIds, bool bypassClosed,
-        CancellationToken ct)
+        CancellationToken ct, Security.AccessProfile? viewer = null)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
         var keys = periodKeys.Distinct().Order().ToList();
@@ -158,7 +159,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
             .Where(k => freshness.TryGetValue(k, out var f) && f.IsStale)
             .Select(k => new StaleMonthFact(k, freshness[k].InputsChangedAt))
             .ToList();
-        var reasons = (await classifier.ClassifyAsync(documentId, stale, bypassClosed, ct).ConfigureAwait(false))
+        var reasons = (await classifier.ClassifyAsync(documentId, stale, bypassClosed, ct, viewer).ConfigureAwait(false))
             .ToDictionary(m => m.PeriodKey);
 
         return
@@ -182,13 +183,14 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="year">Рік річної розкладки; <c>null</c> — лише місяць запиту.</param>
     /// <param name="bypassClosed">Читач обходить закриття (AC-45).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="viewer">Читач (як у <see cref="GetAsync"/>).</param>
     public async Task<IReadOnlyList<CalcStaleMonthDto>> CalcStaleMonthsAsync(
-        long documentId, int periodKey, int? year, bool bypassClosed, CancellationToken ct)
+        long documentId, int periodKey, int? year, bool bypassClosed, CancellationToken ct, Security.AccessProfile? viewer = null)
     {
         int[] keys = year is { } y ? [.. Enumerable.Range(1, 12).Select(m => (y * 100) + m)] : [periodKey];
         return
         [
-            .. (await GetAsync(documentId, keys, tableDefIds: null, bypassClosed, ct).ConfigureAwait(false))
+            .. (await GetAsync(documentId, keys, tableDefIds: null, bypassClosed, ct, viewer).ConfigureAwait(false))
                 .Where(v => v.IsStale)
                 .Select(v => new CalcStaleMonthDto(v.PeriodKey, v.InputsChangedAt, v.Recalculable, v.LockedReason)),
         ];

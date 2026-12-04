@@ -365,7 +365,7 @@ public sealed class RecalculateDocumentSheetScopeTests
         bool approved = false, long? copyOfSheet3 = null, bool copyApproved = false,
         ITemplateLayoutRegistry? layouts = null, Action<IPeriodStore>? configurePeriods = null,
         IProjectVersionTimeline? timeline = null, bool projectArchived = false, bool mayRecalculate = false,
-        bool administrator = false, IAuditWriter? audit = null)
+        bool administrator = false, IAuditWriter? audit = null, bool anchorEditor = false)
     {
         var builder = new AccessBuilder { UserId = 9 }
             .Permission(RecalculateDocumentHandler.Permission)
@@ -460,11 +460,27 @@ public sealed class RecalculateDocumentSheetScopeTests
                 Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
             .Returns("job-1");
 
+        // ✎ P-1204-ISSUES-ONE-SOURCE (квіз 04.12): чи може користувач правити аркуш закритого якоря (рішення EditRules, як PATCH).
+        var rows = Substitute.For<IRowStore>();
+        rows.GetTableInstancesAsync(Document, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new List<TableInstanceRef> { new(500, Document, 70, 7, Period) });
+        var cell = new CellAddress(new PeriodKey(Period), 1, 1);
+        access.CanEditSlicesAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>
+            {
+                [500] = new Dictionary<CellAddress, EditDecision>
+                {
+                    [cell] = anchorEditor ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant),
+                },
+            });
+        var anchors = new ClosedYearAnchorRule(documents, periods, access, layouts, timeline, rows: rows, metadata: Substitute.For<IMetadataCache>());
+
         return new Fixture(
             new RecalculateDocumentHandler(jobs, access, user, documents, periods, workflow, copies, layouts, timeline,
                 bypass: audit is null
                     ? null
-                    : new AdminBypassRecorder(journal, audit, new TestClock(DateTime.UnixEpoch), user)), jobs, workflow);
+                    : new AdminBypassRecorder(journal, audit, new TestClock(DateTime.UnixEpoch), user),
+                anchorRule: anchors), jobs, workflow);
     }
 
     /// <summary>
@@ -482,6 +498,30 @@ public sealed class RecalculateDocumentSheetScopeTests
         var jobId = await fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None);
 
         Assert.Equal("job-1", jobId);
+
+        // ✎ P-1204-ISSUES-ONE-SOURCE: редактор аркуша — місяць рахується ЦІЛИМ (методології теж).
+        await fixture.Jobs.Received(1).EnqueueCoalescedAsync<IRecalculationJob>(
+            Arg.Any<string>(), Arg.Is<object?>(p => System.Text.Json.JsonSerializer.Serialize(p, (System.Text.Json.JsonSerializerOptions?)null).Contains($"\"AdminClosedPeriods\":[{Period}]", StringComparison.Ordinal)),
+            Arg.Any<CancellationToken>(), Arg.Any<int?>());
+    }
+
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (квіз людини 04.12): закритий якір відкритого року — читач БЕЗ права правки аркуша: відмова закритим
+    /// періодом, нічого не ставиться.
+    /// </summary>
+    /// <remarks>Мутація (локально): прибрати перевірку <c>EditorMayRecalculateAsync</c> у обробнику — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
+    public async Task Quiz1204_читач_без_права_правки_закритий_якір_не_перераховує()
+    {
+        var fixture = ArrangeYear(yearLayout: true, PeriodState.Closed, PeriodState.Open, PeriodState.Open, anchorEditor: false);
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None));
+
+        Assert.Equal("err.ECR-CALC-4221.periodClosed", error.Details?["messageKey"]);
+        await fixture.Jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<IRecalculationJob>(default!, default, default, default);
     }
 
     /// <summary>Контроль: версія <c>PerMonthCopies</c> — закритий місяць відмовляє, як доти.</summary>
@@ -701,7 +741,7 @@ public sealed class RecalculateDocumentSheetScopeTests
     /// </summary>
     private static Fixture ArrangeYear(
         bool yearLayout, PeriodState anchor, PeriodState november, PeriodState december, bool earlier = false,
-        bool mayRecalculate = false, int? closedMonth = null)
+        bool mayRecalculate = false, int? closedMonth = null, bool anchorEditor = true)
     {
         var layouts = Substitute.For<ITemplateLayoutRegistry>();
         layouts.HasAny.Returns(true);
@@ -712,7 +752,7 @@ public sealed class RecalculateDocumentSheetScopeTests
 
         return Arrange(
             submittedSheet: null, hiddenSheet: null, periodState: anchor, layouts: layouts, timeline: timeline,
-            mayRecalculate: mayRecalculate,
+            mayRecalculate: mayRecalculate, anchorEditor: anchorEditor,
             configurePeriods: periods =>
             {
                 var calendar = new List<PeriodStateRef>();

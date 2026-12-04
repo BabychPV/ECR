@@ -17,7 +17,7 @@ public sealed class ClosedPeriodEditSeedsTests
     // ✎ P-1204-ISSUES-ONE-SOURCE (огляд HIGH-1): кожен період правки людини — позначка humanEdit (і без обходу).
     // Мутація (локально): не додавати HumanEditMarker — червоний.
     private static readonly string[] SeedOnly =
-        ["""{"rowId":5,"columnDefId":7,"periodKey":202601,"tableInstanceId":9}""", """{"periodKey":202601,"humanEdit":true}"""];
+        ["""{"rowId":5,"columnDefId":7,"periodKey":202601,"tableInstanceId":9}""", """{"periodKey":202601,"tableInstanceId":9,"humanEdit":true}"""];
     private static readonly string[] SeedAndMarker =
         [.. SeedOnly, """{"periodKey":202601,"adminClosed":true}"""];
 
