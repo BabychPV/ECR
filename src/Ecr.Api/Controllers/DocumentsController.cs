@@ -329,10 +329,7 @@ public sealed class DocumentsController(
         return Ok(new ValidationResultResponse(
             id,
             periodKey,
-            [.. messages.Select(m => new ValidationFindingDto(
-                m.Severity.ToString(), m.RuleCode, m.Message,
-                m.TableDefId, m.RowKey, m.ColumnCode, m.BlocksSave,
-                ValidationFindingDto.DisplayCodeOf(m.RuleCode), ColumnHeader: m.ColumnHeader, Methodologies: m.Methodologies))],
+            [.. messages.Select(m => ValidationFindingDto.From(m))],
             Validated: true,
             // ✎ UAT 08.11 (d4): момент цього прогону; збережений підсумок має той самий з точністю до мілісекунд.
             ValidatedAt: DateTime.SpecifyKind(clock.UtcNow, DateTimeKind.Utc)));
@@ -388,10 +385,7 @@ public sealed class DocumentsController(
             return Ok(new ValidationResultResponse(
                 id,
                 periodKey,
-                [.. yearResult.Messages.Select(p => new ValidationFindingDto(
-                    p.Message.Severity.ToString(), p.Message.RuleCode, p.Message.Message,
-                    p.Message.TableDefId, p.Message.RowKey, p.Message.ColumnCode, p.Message.BlocksSave,
-                    ValidationFindingDto.DisplayCodeOf(p.Message.RuleCode), p.PeriodKey, p.Message.ColumnHeader, p.Message.Methodologies))],
+                [.. yearResult.Messages.Select(p => ValidationFindingDto.From(p.Message, p.PeriodKey))],
                 Validated: true,
                 ValidatedAt: DateTime.SpecifyKind(yearResult.RunAt, DateTimeKind.Utc),
                 ValidatedPeriods: yearResult.ValidatedPeriods));
@@ -418,10 +412,7 @@ public sealed class DocumentsController(
                 // це серіалізований `List<ValidationMessage>` цілком
                 // (`ValidateDocumentHandler.cs:106`), тож таблиця в ньому
                 // вже є і міграція для цього поля не потрібна.
-                [.. messages.Select(m => new ValidationFindingDto(
-                    m.Severity.ToString(), m.RuleCode, m.Message,
-                    m.TableDefId, m.RowKey, m.ColumnCode, m.BlocksSave,
-                    ValidationFindingDto.DisplayCodeOf(m.RuleCode), ColumnHeader: m.ColumnHeader, Methodologies: m.Methodologies))],
+                [.. messages.Select(m => ValidationFindingDto.From(m))],
                 Validated: true,
                 ValidatedAt: DateTime.SpecifyKind(stored.RunAt, DateTimeKind.Utc)));
     }
@@ -1312,10 +1303,32 @@ public sealed record ValidationResultResponse(
 /// ✎ LAND-YEAR L6: лише <c>GET …/validation?year=true</c> — період прогону перевірки, що дав зауваження (місяць року);
 /// <c>null</c> — відповідь одного періоду.
 /// </param>
+/// <param name="MessageKey">
+/// ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0): ключ каталогу повідомлення двигуна/воріт подання (<c>err.ECR-SUB-4221.…</c>) —
+/// ВИД знахідки без розбору тексту й без <c>tableDefId</c>; <c>null</c> — знахідка правила таблиці. Параметри ключа назовні
+/// не віддаються (значення джерела Check — лише в збереженому результаті). Знеособлене «приховане» віддається ключем
+/// <c>err.ECR-SUB-4221.hiddenIssues</c>.
+/// </param>
 public sealed record ValidationFindingDto(
     string Severity, string RuleCode, string Message, int TableDefId, string? RowKey, string? ColumnCode, bool BlocksSave,
-    string? DisplayCode = null, int? PeriodKey = null, string? ColumnHeader = null, IReadOnlyList<string>? Methodologies = null)
+    string? DisplayCode = null, int? PeriodKey = null, string? ColumnHeader = null, IReadOnlyList<string>? Methodologies = null,
+    string? MessageKey = null)
 {
+    /// <summary>
+    /// Знахідка відповіді з повідомлення перевірки — ОДНЕ відображення для «Перевірити», збереженого результату й року.
+    /// </summary>
+    /// <param name="message">Повідомлення перевірки (уже локалізоване читачеві).</param>
+    /// <param name="periodKey">Період прогону — лише річне читання.</param>
+    public static ValidationFindingDto From(Ecr.Application.Validation.ValidationMessage message, int? periodKey = null)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        return new ValidationFindingDto(
+            message.Severity.ToString(), message.RuleCode, message.Message,
+            message.TableDefId, message.RowKey, message.ColumnCode, message.BlocksSave,
+            DisplayCodeOf(message.RuleCode), periodKey, message.ColumnHeader, message.Methodologies,
+            Ecr.Application.Validation.HiddenValidationIssues.PublicKeyOf(message));
+    }
 
     private const string RelationPrefix = "REL-";
 

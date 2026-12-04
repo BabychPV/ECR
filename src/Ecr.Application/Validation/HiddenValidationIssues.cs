@@ -45,6 +45,19 @@ public static class HiddenValidationIssues
         BlocksSave: false);
 
     /// <summary>
+    /// ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0): ключ каталогу, яким знахідка називає свій ВИД клієнту (<c>messageKey</c> у
+    /// відповіді): власний ключ повідомлення двигуна/воріт; знеособлене «приховане» (<see cref="IsPlaceholder"/>) не має
+    /// власного ключа — віддається <see cref="MessageKey"/>; знахідка правила таблиці — <c>null</c>.
+    /// </summary>
+    /// <param name="message">Повідомлення перевірки.</param>
+    public static string? PublicKeyOf(ValidationMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        return message.MessageKey ?? (IsPlaceholder(message) ? MessageKey : null);
+    }
+
+    /// <summary>
     /// ✎ validate-submit-parity: відмова подання (<c>SubmitBlockChecks</c>, <c>SourceMonthApprovalCheck.FindAsync</c>,
     /// <c>SourceCascadePendingCheck.FindAsync</c>) як знахідка «Перевірити»: код і текст відмови, <c>messageKey</c> і скалярні
     /// подробиці — параметри ключа (списки, як <c>rowIds</c>, не переносяться). Рівень — <c>Error</c>: саме ця відмова
