@@ -170,7 +170,11 @@ public sealed class CalculationTrigger(
             TriggeredByUserId = (int?)null,
             SheetDefId = sheetDefId,
             RecalculateSubmitted = true,
-            SkipIfFresh = true,
+
+            // ✎ P-1204-ISSUES-ONE-SOURCE (огляд HIGH-2): задача АРКУША закритого місяця — без «пропустити, якщо свіжо». Свіжість
+            // міряється від старту актуального прогону документа, а прогін аркуша A (переносить решту) стає актуальним ПІСЛЯ
+            // правки аркуша B — задача B вийшла б «свіжо» й B не перерахувала. Повторні правки аркуша зливає вікно EditDebounce.
+            SkipIfFresh = sheetDefId is null,
             ApproverSheets = approver,
             AdminClosedPeriods = adminClosed ? new[] { periodKey.Value } : null,
         };

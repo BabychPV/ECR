@@ -416,6 +416,9 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
             {
                 Assert.Contains("\"adminClosedPeriods\":[202601]", row.Payload!, StringComparison.OrdinalIgnoreCase);
                 Assert.Matches("\"sheetDefId\":\\d+", row.Payload!);
+
+                // ✎ огляд HIGH-2: задача аркуша — без «пропустити, якщо свіжо» (свіжість документа сховала б інший аркуш).
+                Assert.Contains("\"skipIfFresh\":false", row.Payload!, StringComparison.OrdinalIgnoreCase);
             }
 
             Assert.DoesNotContain(rows, r => r.TargetKey!.Contains("p202602", StringComparison.Ordinal));

@@ -1325,7 +1325,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // RT-25: довідники — лише для вікна «увесь документ», як у одноперіодному читанні; одним запитом на всі прогони.
+        // RT-25: довідники — лише для вікна «увесь документ», як у одноперіодному читанні; одним запитом на всі прогони,
+        // ✎ огляд LOW-5: стеля 50 — на КОЖЕН період (ROW_NUMBER), а не на весь набір (інакше місяць міг би випасти).
         var runs = rows.Where(r => r.RunId is not null).ToList();
         var registryByPeriod = new Dictionary<int, List<RegistryChangeRow>>();
         if (!filterTables && runs.Count > 0)
@@ -1338,17 +1339,20 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             }));
             var changes = await db.Database
                 .SqlQuery<PeriodRegistryChangeRow>($"""
-                    SELECT rr.PeriodKey AS PeriodKey, rd.Code AS Code, rd.DataChangedAt AS ChangedAt
-                      FROM OPENJSON({runsJson}) WITH (RunId bigint '$.run', PeriodKey int '$.period', AsOf datetime2 '$.asOf') AS rr
-                      JOIN cfg.RegistryDef AS rd ON rd.DataChangedAt > rr.AsOf
-                     WHERE EXISTS (SELECT 1
-                                     FROM cfg.RegistryUse AS u
-                                     JOIN calc.CalculationResult AS cr ON cr.MethodologyVersionId = u.SourceId
-                                    WHERE u.RegistryDefId = rd.Id
-                                      AND u.SourceKind = 1
-                                      AND cr.CalculationRunId = rr.RunId
-                                      AND cr.PeriodKey = rr.PeriodKey
-                                      AND cr.DocumentId = {documentId})
+                    SELECT z.PeriodKey AS PeriodKey, z.Code AS Code, z.ChangedAt AS ChangedAt
+                      FROM (SELECT rr.PeriodKey AS PeriodKey, rd.Code AS Code, rd.DataChangedAt AS ChangedAt,
+                                   ROW_NUMBER() OVER (PARTITION BY rr.PeriodKey ORDER BY rd.Code) AS Rn
+                              FROM OPENJSON({runsJson}) WITH (RunId bigint '$.run', PeriodKey int '$.period', AsOf datetime2 '$.asOf') AS rr
+                              JOIN cfg.RegistryDef AS rd ON rd.DataChangedAt > rr.AsOf
+                             WHERE EXISTS (SELECT 1
+                                             FROM cfg.RegistryUse AS u
+                                             JOIN calc.CalculationResult AS cr ON cr.MethodologyVersionId = u.SourceId
+                                            WHERE u.RegistryDefId = rd.Id
+                                              AND u.SourceKind = 1
+                                              AND cr.CalculationRunId = rr.RunId
+                                              AND cr.PeriodKey = rr.PeriodKey
+                                              AND cr.DocumentId = {documentId})) AS z
+                     WHERE z.Rn <= 50
                     """)
                 .OrderBy(c => c.PeriodKey).ThenBy(c => c.Code)
                 .Take(50 * runs.Count)

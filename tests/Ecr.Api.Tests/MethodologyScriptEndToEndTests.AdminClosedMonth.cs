@@ -133,11 +133,23 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.Equal(("Succeeded", (int?)null), Assert.Single(jobs));
         await using (var db = s.Builder.CreateContext())
         {
-            // ✎ P-1204-ISSUES-ONE-SOURCE (C2): тиха перевірка саме перерахованого місяця — новий підсумок після правки, без кнопки.
-            var latest = await db.ValidationResults.AsNoTracking()
-                .Where(v => v.DocumentId == s.Document.DocumentId && v.PeriodKey == s.PeriodKey)
-                .MaxAsync(v => (DateTime?)v.RunAt).ConfigureAwait(true);
-            Assert.True(latest > editedAt,$"Остання перевірка {latest:O} не новіша за правку {editedAt:O}.");
+            // ✎ P-1204-ISSUES-ONE-SOURCE (C2): тиха перевірка саме перерахованого місяця — новий підсумок після правки, без кнопки
+            // (огляд MED-4b: окремою задачею після прогону, тож чекаємо її в межах того самого дедлайну).
+            DateTime? latest = null;
+            while (DateTime.UtcNow < until)
+            {
+                latest = await db.ValidationResults.AsNoTracking()
+                    .Where(v => v.DocumentId == s.Document.DocumentId && v.PeriodKey == s.PeriodKey)
+                    .MaxAsync(v => (DateTime?)v.RunAt).ConfigureAwait(true);
+                if (latest > editedAt)
+                {
+                    break;
+                }
+
+                await Task.Delay(200).ConfigureAwait(true);
+            }
+
+            Assert.True(latest > editedAt, $"Остання перевірка {latest:O} не новіша за правку {editedAt:O}.");
 
             var details = await db.Database
                 .SqlQuery<string>($"SELECT DetailsJson AS Value FROM aud.SecurityEvent WHERE EventType = {AdminBypassRecorder.EventType} AND DetailsJson LIKE {"%\"projectId\":" + s.Document.ProjectId.ToString(CultureInfo.InvariantCulture) + ",%"}")

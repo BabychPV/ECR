@@ -108,6 +108,24 @@ public sealed class SheetMonthStateTests
         Assert.Equal(SheetMonthState.OutdatedMessageKey, note.MessageKey);
     }
 
+    /// <summary>
+    /// ✎ огляд MED-3 (b30): момент зміни входів рахується по ВСЬОМУ документу — звуженому читачеві «перевірка застаріла» без
+    /// нього. Мутація (локально): у <c>OutdatedNote</c> ігнорувати <c>revealChangedAt</c> — червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
+    public void MED3_звуженому_читачеві_без_моменту_зміни_входів()
+    {
+        var cache = new ValidationCacheState(RunEnd, Edit);
+        var narrowed = Assert.Single(SheetMonthState.Reconcile([], [], cache, revealChangedAt: false));
+        Assert.True(SheetMonthState.IsOutdatedNote(narrowed));
+        Assert.Equal(string.Empty, narrowed.Params!["changedAt"]);
+
+        var full = Assert.Single(SheetMonthState.Reconcile([], [], cache, revealChangedAt: true));
+        Assert.StartsWith("2026-12-04T13:18:35", full.Params!["changedAt"], StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(PeriodState.Open, false, RecalculationWriteDenial.None)]
     [InlineData(PeriodState.Grace, false, RecalculationWriteDenial.None)]

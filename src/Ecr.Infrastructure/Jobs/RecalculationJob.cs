@@ -4147,7 +4147,12 @@ public sealed partial class RecalculationJob(
             return false;
         }
 
-        return !await StaleResultsByIdsQuery.Documents(db, periodKey, [documentId]).AnyAsync(ct).ConfigureAwait(false);
+        // ✎ P-1204-ISSUES-ONE-SOURCE (огляд HIGH-2/LOW-6): «свіжо» — та сама функція, що в поданні, Issues і чипі (SheetMonthState).
+        var freshness = await Ecr.Application.Documents.Issues.SheetMonthState
+            .FreshnessAsync(new Persistence.MethodologyStore(db), documentId, periodKey, tableDefIds: null, ct)
+            .ConfigureAwait(false);
+        return Ecr.Application.Documents.Issues.SheetMonthState.Classify(freshness)
+               == Ecr.Application.Documents.Issues.SheetMonthFreshness.Fresh;
     }
 
     /// <summary>

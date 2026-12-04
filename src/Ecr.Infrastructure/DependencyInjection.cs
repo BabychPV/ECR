@@ -528,6 +528,7 @@ public static class DependencyInjection
         services.AddScoped<IRecalculationJob, Jobs.RecalculationJob>();
         services.AddScoped<Jobs.IRecalculationCompletionHook, Jobs.SourceDocumentChangeHook>(); // B179 L2: зміна джерела за Any (обидві задачі перерахунку)
         services.AddScoped<IRecalculationRevalidation, Jobs.RecalculationRevalidation>(); // P-1204-ISSUES-ONE-SOURCE (C2): тиха перевірка після перерахунку
+        services.AddScoped<IRevalidateDocumentJob, Jobs.RevalidateDocumentJob>(); // P-1204-ISSUES-ONE-SOURCE (огляд MED-4b): одна перевірка на (документ, місяць)
         services.AddSingleton<Jobs.SourceBindingGateCache>(); // B179 L2 perf: ворота хука джерела без бази (TTL + явне скидання)
         services.AddSingleton<ISourceBindingGateInvalidation>(sp => sp.GetRequiredService<Jobs.SourceBindingGateCache>());
         services.AddScoped<ISourceApprovalChangeTrigger, Jobs.SourceApprovalChangeTrigger>(); // B80 N2a → B179 L2: Approve/Reopen/видалення джерела за ApprovedOnly

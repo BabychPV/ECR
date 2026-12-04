@@ -2452,7 +2452,7 @@ public interface ICalculationTrigger
 
 #### `IRecalculationRevalidation`
 
-✎ P-1204-ISSUES-ONE-SOURCE (C2): після УСПІШНОГО `IRecalculationJob` документа — тиха повторна перевірка перерахованих місяців, що вже мають збережену перевірку (`wf.ValidationResult`), під системним актором; даних не змінює.
+✎ P-1204-ISSUES-ONE-SOURCE (C2): після УСПІШНОГО `IRecalculationJob` документа — постановка тихої повторної перевірки перерахованих місяців, що вже мають збережену перевірку (`wf.ValidationResult`): задача `IRevalidateDocumentJob` (payload `RevalidateDocumentRequest`), ціль `doc{id}-p{місяць}-revalidate` зі злиттям — одна на документ і місяць, поза орендою перерахунку; під системним актором, даних не змінює.
 
 ```csharp
 public interface IRecalculationRevalidation

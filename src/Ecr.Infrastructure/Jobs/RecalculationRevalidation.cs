@@ -1,9 +1,9 @@
 // src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs
+using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -11,41 +11,35 @@ namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
 /// ✎ P-1204-ISSUES-ONE-SOURCE (C2, квіз людини 04.12: «усе автоматично»): після УСПІШНОГО прогону <see cref="RecalculationJob"/>
-/// — тиха повторна перевірка саме перерахованих місяців документа (не місяця на екрані клієнта): новий
-/// <c>wf.ValidationResult</c>, тож Issues/«Перевірити» без ручних кнопок показують стан після перерахунку.
+/// документа — тиха повторна перевірка саме перерахованих місяців (не місяця на екрані клієнта): новий <c>wf.ValidationResult</c>.
 /// </summary>
 /// <remarks>
 /// <para>
-/// ⚠ Лише місяці, що ВЖЕ мають збережену перевірку (кеш, як <c>PermitHistoryRevalidation</c>): місяць, якого ніхто не
-/// перевіряв, неперевіреним і лишається — нічого не вигадується, а нічний перерахунок проєкту не перетворюється на перевірку
-/// кожного документа. Задача не змінює даних — лише пише підсумок перевірки.
+/// ✎ Огляд MED-4b: сама перевірка — НЕ в задачі перерахунку (і не під її орендою/локом документа): тут лише постановка
+/// <see cref="IRevalidateDocumentJob"/> зі злиттям за (документ, місяць) — задачі аркушів того самого місяця й нічні прогони дають
+/// одну перевірку, а не N.
 /// </para>
 /// <para>
-/// ⚠ Окрема область DI: свій контекст бази, щоб трекер прогону й збереження підсумку не перетинались. Збій — у журнал: прогін
-/// уже закомічено, а застарілу перевірку чесно позначає читання (<see cref="SheetMonthState.Reconcile"/>).
+/// ⚠ Лише місяці, що ВЖЕ мають збережену перевірку (кеш, як <c>PermitHistoryRevalidation</c>): місяць, якого ніхто не перевіряв,
+/// неперевіреним і лишається. Збій постановки — у журнал: прогін уже закомічено, а застарілу перевірку чесно позначає читання.
 /// </para>
 /// </remarks>
 public sealed partial class RecalculationRevalidation(
-    IServiceScopeFactory scopes, ILogger<RecalculationRevalidation>? logger = null) : IRecalculationRevalidation
+    IValidationResultStore results,
+    IBackgroundJobScheduler jobs,
+    ILogger<RecalculationRevalidation>? logger = null) : IRecalculationRevalidation
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
-    /// <summary>Стеля місяців однієї повторної перевірки (рік документа — 12; запобіжник для перерахунку проєкту).</summary>
+    /// <summary>Стеля місяців однієї постановки (рік документа — 12; запобіжник).</summary>
     public const int MaxMonths = 24;
 
     /// <inheritdoc />
     public async Task<int> RevalidateAsync(IReadOnlyDictionary<long, int[]> periodsByDocument, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodsByDocument);
-        if (periodsByDocument.Count == 0)
-        {
-            return 0;
-        }
 
-        var done = 0;
-        await using var scope = scopes.CreateAsyncScope();
-        var results = scope.ServiceProvider.GetRequiredService<IValidationResultStore>();
-        var validate = scope.ServiceProvider.GetRequiredService<ValidateDocumentHandler>();
+        var queued = 0;
         foreach (var (documentId, periods) in periodsByDocument.OrderBy(p => p.Key))
         {
             foreach (var period in periods.Distinct().Order().Take(MaxMonths))
@@ -57,21 +51,47 @@ public sealed partial class RecalculationRevalidation(
                         continue;
                     }
 
-                    await validate.RevalidateAsSystemAsync(documentId, new PeriodKey(period), ct).ConfigureAwait(false);
-                    done++;
+                    await jobs.EnqueueCoalescedAsync<IRevalidateDocumentJob>(
+                            RevalidateDocumentTarget.Of(documentId, period),
+                            new RevalidateDocumentRequest(documentId, period),
+                            ct,
+                            createdByUserId: null)
+                        .ConfigureAwait(false);
+                    queued++;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    LogRevalidationFailed(_logger, documentId, period, ex);
+                    LogEnqueueFailed(_logger, documentId, period, ex);
                 }
             }
         }
 
-        return done;
+        return queued;
     }
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "Тиха повторна перевірка документа {DocumentId} за {Period} після перерахунку не вдалася; Issues позначать її застарілою.")]
-    private static partial void LogRevalidationFailed(ILogger logger, long documentId, int period, Exception exception);
+        Message = "Тиху перевірку документа {DocumentId} за {Period} після перерахунку не поставлено; Issues позначать її застарілою.")]
+    private static partial void LogEnqueueFailed(ILogger logger, long documentId, int period, Exception exception);
+}
+
+/// <summary>✎ P-1204-ISSUES-ONE-SOURCE (огляд MED-4b): задача тихої повторної перевірки документа за місяць.</summary>
+/// <remarks>Даних не змінює — лише пише новий підсумок перевірки (<see cref="ValidateDocumentHandler.RevalidateAsSystemAsync"/>).</remarks>
+/// <param name="validate">Перевірка документа.</param>
+public sealed class RevalidateDocumentJob(ValidateDocumentHandler validate) : IRevalidateDocumentJob
+{
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+
+    /// <inheritdoc />
+    public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
+        var request = payload as RevalidateDocumentRequest
+                      ?? JsonSerializer.Deserialize<RevalidateDocumentRequest>(
+                          payload as string ?? JsonSerializer.Serialize(payload), Options)
+                      ?? throw new InvalidOperationException("Задача повторної перевірки не розбирається: невідома форма payload.");
+
+        await validate.RevalidateAsSystemAsync(request.DocumentId, new PeriodKey(request.PeriodKey), ct).ConfigureAwait(false);
+        await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
+    }
 }

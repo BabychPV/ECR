@@ -1001,7 +1001,7 @@ public sealed class GetDocumentHandler(
                 ? stalePeriod / 100
                 : (int?)null;
             var recalculable = (await staleMonths
-                    .StaleMonthsAsync(
+                    .CalcStaleMonthsAsync(
                         document.Id, stalePeriod, year,
                         profile.AdministersAll, ct)
                     .ConfigureAwait(false))

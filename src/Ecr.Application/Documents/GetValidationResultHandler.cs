@@ -73,24 +73,33 @@ public sealed class GetValidationResultHandler(
             return stored;
         }
 
-        var instances = (await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
-            .Where(i => i.SheetCopyId is null)
-            .ToList();
-        if (instances.Count == 0)
-        {
-            return stored;
-        }
-
-        var versionId = instances[0].TemplateVersionId;
-        var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
-        var live = await Issues.SheetMonthState.LiveStaleMessagesAsync(
-                new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile),
-                snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct)
-            .ConfigureAwait(false);
+        // ✎ огляд MED-4a: спершу свіжість УСЬОГО документа (≤ 2 SQL). Свіжий документ — жоден аркуш не застарілий (замикання
+        // аркуша — підмножина документа), тож поаркушева перевірка йде лише коли документ застарів.
         var freshness = await Issues.SheetMonthState
             .FreshnessAsync(methodologies, documentId, periodKey.Value, tableDefIds: null, ct)
             .ConfigureAwait(false);
-        return Issues.SheetMonthState.Reconcile(stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness));
+        IReadOnlyList<ValidationMessage> live = [];
+        if (freshness.IsStale)
+        {
+            var instances = (await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
+                .Where(i => i.SheetCopyId is null)
+                .ToList();
+            if (instances.Count > 0)
+            {
+                var versionId = instances[0].TemplateVersionId;
+                var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+                live = await Issues.SheetMonthState.LiveStaleMessagesAsync(
+                        new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile),
+                        snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        // ✎ огляд MED-3 (b30): момент зміни входів рахується по всьому документу — звуженому читачеві без нього.
+        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var narrowed = scope is not null && DocumentSheetVisibility.IsProjectNarrowed(scope.InPeriod(periodKey));
+        return Issues.SheetMonthState.Reconcile(
+            stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness), revealChangedAt: !narrowed);
     }
 
     private static bool IsLegacyCheck(ValidationMessage m)

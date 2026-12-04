@@ -182,7 +182,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="year">Рік річної розкладки; <c>null</c> — лише місяць запиту.</param>
     /// <param name="bypassClosed">Читач обходить закриття (AC-45).</param>
     /// <param name="ct">Токен скасування.</param>
-    public async Task<IReadOnlyList<CalcStaleMonthDto>> StaleMonthsAsync(
+    public async Task<IReadOnlyList<CalcStaleMonthDto>> CalcStaleMonthsAsync(
         long documentId, int periodKey, int? year, bool bypassClosed, CancellationToken ct)
     {
         int[] keys = year is { } y ? [.. Enumerable.Range(1, 12).Select(m => (y * 100) + m)] : [periodKey];
@@ -212,13 +212,17 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 
     /// <summary>Зауваження «перевірка застаріла» (Info, рівня документа).</summary>
     /// <param name="cache">Стан кешу (<see cref="ValidationCacheState.Outdated"/>).</param>
-    public static ValidationMessage OutdatedNote(ValidationCacheState cache)
+    /// <param name="revealChangedAt">
+    /// ✎ огляд MED-3 (b30): момент зміни входів — лише читачеві без схованого (він рахується по ВСЬОМУ документу); звуженому —
+    /// без моменту.
+    /// </param>
+    public static ValidationMessage OutdatedNote(ValidationCacheState cache, bool revealChangedAt = true)
     {
         ArgumentNullException.ThrowIfNull(cache);
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["validatedAt"] = Utc(cache.ValidatedAt).ToString("O", CultureInfo.InvariantCulture),
-            ["changedAt"] = cache.ChangedAt is { } changed ? Utc(changed).ToString("O", CultureInfo.InvariantCulture) : string.Empty,
+            ["changedAt"] = revealChangedAt && cache.ChangedAt is { } changed ? Utc(changed).ToString("O", CultureInfo.InvariantCulture) : string.Empty,
         };
         return new ValidationMessage(
             ValidationSeverity.Info,
@@ -248,8 +252,10 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="stored">Збережені знахідки.</param>
     /// <param name="liveStale">Живі «результати застаріли» (<see cref="LiveStaleMessagesAsync"/>).</param>
     /// <param name="cache">Стан кешу.</param>
+    /// <param name="revealChangedAt">Чи показувати момент зміни входів (див. <see cref="OutdatedNote"/>).</param>
     public static List<ValidationMessage> Reconcile(
-        IEnumerable<ValidationMessage> stored, IEnumerable<ValidationMessage> liveStale, ValidationCacheState cache)
+        IEnumerable<ValidationMessage> stored, IEnumerable<ValidationMessage> liveStale, ValidationCacheState cache,
+        bool revealChangedAt = true)
     {
         ArgumentNullException.ThrowIfNull(stored);
         ArgumentNullException.ThrowIfNull(liveStale);
@@ -261,7 +267,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         result.AddRange(liveStale);
         if (cache.Outdated)
         {
-            result.Add(OutdatedNote(cache));
+            result.Add(OutdatedNote(cache, revealChangedAt));
         }
 
         return result;

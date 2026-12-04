@@ -351,4 +351,23 @@ public sealed class GetValidationResultHandlerTests
 
         Assert.Equal(2, result!.Messages.Count);                 // AC-1
         Assert.Contains(result.Messages, m => m.MessageKey == Ecr.Application.Workflow.SubmitBlockChecks.StaleMethodologyMessageKey);
-    }}
+    }
+
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (огляд MED-4a): свіжий документ — жодної поаркушевої перевірки при читанні Issues (лише свіжість
+    /// документа). Мутація (локально): прибрати умову <c>freshness.IsStale</c> у <c>ReconcileAsync</c> — червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task MED4a_свіжий_документ_без_поаркушевої_перевірки()
+    {
+        var handler = HandlerWithFreshness(new CalculationFreshness(new DateTime(2026, 1, 5, 11, 0, 0, DateTimeKind.Utc), null));
+
+        await handler.ReadAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
+
+        await _methodologies.DidNotReceiveWithAnyArgs().GetMethodologyIdsBoundToTablesAsync(default!, default);
+        await _rows.DidNotReceiveWithAnyArgs().GetTableInstancesAsync(default, default, default);
+        await _methodologies.Received(1).GetCalculationFreshnessAsync(
+            DocumentId, Period, Arg.Is<IReadOnlyCollection<int>?>(t => t == null), Arg.Any<CancellationToken>());
+    }
+}

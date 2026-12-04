@@ -29,15 +29,25 @@ public static class ClosedPeriodEditSeeds
         ArgumentNullException.ThrowIfNull(uow);
 
         var stamped = RecalculationSeed.Stamp(seeds, periodKey, tableInstanceId);
-        var closed = stamped
-            .Select(s => s.PeriodKey ?? periodKey)
-            .Distinct()
-            .Where(uow.BypassedClosedPeriod)
-            .Order()
-            .ToList();
+        var periods = stamped.Select(s => s.PeriodKey ?? periodKey).Distinct().Order().ToList();
+        var closed = periods.Where(uow.BypassedClosedPeriod).ToList();
 
-        return closed.Count == 0
-            ? stamped
-            : new List<object>([.. stamped, .. closed.Select(p => new Marker(p))]);
+        // ✎ P-1204-ISSUES-ONE-SOURCE (огляд HIGH-1): кожен період правки людини — позначка HumanEditMarker; лише за нею
+        // автоперерахунок після правки вважає період «правку закомічено, отже дозволено» (і в закритому місяці).
+        return new List<object>(
+        [
+            .. stamped,
+            .. periods.Select(p => new HumanEditMarker(p)),
+            .. closed.Select(p => new Marker(p)),
+        ]);
     }
+
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (огляд HIGH-1): позначка «у цей період закомітила правку ЛЮДИНА»; читає <c>DirtyCell.HumanEdit</c>.
+    /// Ставлять її лише шляхи правки людини через <see cref="Cells"/> (PATCH, імпорт, видалення рядка; сторож
+    /// <c>HumanEditSeedSitesTests</c>); системний запис при читанні (матеріалізація рядків дозволів, SHEETNAME) — без неї.
+    /// </summary>
+    /// <param name="PeriodKey">Період правки.</param>
+    /// <param name="HumanEdit">Завжди <c>true</c>.</param>
+    public sealed record HumanEditMarker(int PeriodKey, bool HumanEdit = true);
 }

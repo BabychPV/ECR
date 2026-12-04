@@ -2,13 +2,35 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// ✎ P-1204-ISSUES-ONE-SOURCE (C2): тиха повторна перевірка перерахованих місяців після успішного перерахунку методологій.
+/// ✎ P-1204-ISSUES-ONE-SOURCE (C2): після успішного перерахунку методологій — постановка тихої повторної перевірки перерахованих
+/// місяців (окремою задачею <see cref="IRevalidateDocumentJob"/>, по одній на документ і місяць, поза орендою перерахунку).
 /// </summary>
 public interface IRecalculationRevalidation
 {
-    /// <summary>Перевіряє знову місяці, що мають збережену перевірку.</summary>
+    /// <summary>Ставить перевірку місяців, що вже мають збережену перевірку.</summary>
     /// <param name="periodsByDocument">Документи й місяці, які перерахував прогін.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Скільки місяців перевірено.</returns>
+    /// <returns>Скільки місяців поставлено.</returns>
     public Task<int> RevalidateAsync(IReadOnlyDictionary<long, int[]> periodsByDocument, CancellationToken ct);
+}
+
+/// <summary>
+/// ✎ P-1204-ISSUES-ONE-SOURCE (огляд MED-4b): маркер задачі тихої повторної перевірки одного документа за місяць; ціль черги —
+/// <see cref="RevalidateDocumentTarget.Of"/> (злиття: скільки б прогонів не завершилось, задача одна).
+/// </summary>
+public interface IRevalidateDocumentJob : IBackgroundJob;
+
+/// <summary>Payload <see cref="IRevalidateDocumentJob"/>.</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="PeriodKey">Місяць.</param>
+public sealed record RevalidateDocumentRequest(long DocumentId, int PeriodKey);
+
+/// <summary>Ціль черги тихої повторної перевірки.</summary>
+public static class RevalidateDocumentTarget
+{
+    /// <summary><c>doc{id}-p{місяць}-revalidate</c>.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Місяць.</param>
+    public static string Of(long documentId, int periodKey)
+        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"doc{documentId}-p{periodKey}-revalidate");
 }
