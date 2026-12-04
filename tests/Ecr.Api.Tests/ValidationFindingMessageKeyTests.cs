@@ -66,6 +66,23 @@ public sealed class ValidationFindingMessageKeyTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void Ключ_двигуна_перевірки_правила_таблиці_назовні_не_йде_T2_07()
+    {
+        var engine = new ValidationMessage(ValidationSeverity.Error, "REQ", "Column is required", 3, "R1", "C1", BlocksSave: true)
+        {
+            MessageKey = "validation.column.required",
+            Params = new Dictionary<string, string> { ["column"] = "C1" },
+        };
+
+        var dto = ValidationFindingDto.From(engine);
+        var json = JsonSerializer.Serialize(dto, Web);
+
+        Assert.Null(dto.MessageKey);
+        Assert.DoesNotContain("validation.column.required", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
     public void Ключ_іде_у_відповідь_як_messageKey_а_параметри_ключа_назовні_не_йдуть()
     {
         var gate = Gate(SourceMonthApprovalCheck.MessageKey) with

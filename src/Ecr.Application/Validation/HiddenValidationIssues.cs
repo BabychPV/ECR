@@ -54,8 +54,18 @@ public static class HiddenValidationIssues
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        return message.MessageKey ?? (IsPlaceholder(message) ? MessageKey : null);
+        // ⛔ T2-07: ключ двигуна перевірки (`validation.*`, правило таблиці) назовні не йде — лише текст; клієнту
+        // потрібен лише ВИД воріт подання, а їхні ключі — каталогу помилок (`err.…`).
+        if (message.MessageKey is { } key)
+        {
+            return key.StartsWith(GateKeyPrefix, StringComparison.Ordinal) ? key : null;
+        }
+
+        return IsPlaceholder(message) ? MessageKey : null;
     }
+
+    /// <summary>Префікс ключів каталогу помилок — ключі воріт подання, які віддаються клієнту як вид знахідки.</summary>
+    private const string GateKeyPrefix = "err.";
 
     /// <summary>
     /// ✎ validate-submit-parity: відмова подання (<c>SubmitBlockChecks</c>, <c>SourceMonthApprovalCheck.FindAsync</c>,
