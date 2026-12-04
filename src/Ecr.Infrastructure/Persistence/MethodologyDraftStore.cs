@@ -436,9 +436,12 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
             clone.SetScope(source.Scope);
             clone.SetVisible(source.IsVisible);
 
-            // ⚠ `EvaluationOrder` НЕ переноситься: він топологічний і
-            // рахується при публікації (ФВ-9.4). Скопійований, він виглядав би
-            // як уже порахований для складу формул, якого ще ніхто не перевіряв.
+            // ✎ version-copy-eval-order (рішення людини 04.12): `EvaluationOrder` ПЕРЕНОСИТЬСЯ. Раніше
+            // клон скидав його в 0 (live: ECW_C05_04 V2 → V3), а чернетка з нулями вважається
+            // «без порядку» (`MethodologyFormulaOrder.IsUnordered`). Публікація все одно перераховує
+            // порядок заново (ФВ-9.4, `ApplyEvaluationOrderAsync`); формула, додана після копії,
+            // дістає 0 і тягне за собою топологічний прохід чернетки.
+            clone.SetEvaluationOrder(source.EvaluationOrder);
             db.MethodologyFormulas.Add(clone);
         }
 
