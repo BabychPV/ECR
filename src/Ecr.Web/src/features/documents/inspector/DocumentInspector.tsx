@@ -45,6 +45,7 @@ import { issueOnSheet, issueTotals, type IssueTarget, type IssueTotals } from '.
 import { IssuesPanel, PermitSplitRule, triggerLabel } from '../issues/IssuesPanel';
 import { useIssueRecalcAction } from '../issues/issueRecalcAction';
 import { useDocumentIssues } from '../issues/useDocumentIssues';
+import type { SavedCell } from '../issues/savedEdits';
 import { useSilentRevalidation } from '../issues/useSilentRevalidation';
 
 export type { InspectorSheet, SheetLogTarget } from './SheetLog';
@@ -158,7 +159,7 @@ export interface DocumentInspectorProps {
   /** «Check document» у Issues (та сама дія, що «Validate»). */
   readonly onValidate?: (() => void) | undefined;
   /** ✎ D-584: тиха перевірка після збереження (без тосту); не задано — вимкнено. */
-  readonly onRevalidate?: ((months: readonly number[]) => Promise<void>) | undefined;
+  readonly onRevalidate?: ((cells: readonly SavedCell[]) => Promise<void>) | undefined;
   /**
    * ✎ b26: лічильник пунктів Issues, яких немає у відповіді перевірки (розрахунок, обов'язкові, джерело), — для тосту
    * «Validate», щоб він не суперечив бейджу.

@@ -1,7 +1,53 @@
 /*
- * ⚠ Окремим модулем без React (`D-132`): `DocumentPage` потребує лише цієї функції, а статичний імпорт хука тягнув би в чанк
+ * ⚠ Окремим модулем без React (`D-132`): `DocumentPage` потребує лише цих функцій, а статичний імпорт хука тягнув би в чанк
  * маршруту й сховище збережень.
  */
+
+/** Збережена комірка (підмножина `SavedCell`): що потрібно, щоб назвати її МІСЯЦЬ. */
+export interface SavedCellRef {
+  readonly tableInstanceId: number;
+  readonly columnCode: string;
+  /** Період збереження (PATCH): у документі «рік» — якір екрана, а не місяць колонки. */
+  readonly periodKey: number;
+}
+
+/** Таблиця сторінки (підмножина `DocumentTableDto`). */
+export interface TableRef {
+  readonly tableInstanceId: number;
+  readonly tableDefId: number;
+  readonly sheetDefId: number;
+  readonly sheetCopyId?: number | null | undefined;
+}
+
+/** Місячна колонка аркуша (підмножина `MonthColumnStatusDto`). */
+export interface MonthColumnRef {
+  readonly tableDefId: number;
+  readonly columnCode: string;
+  readonly periodKey: number;
+}
+
+/**
+ * ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-0): МІСЯЦЬ збереженої комірки документа «рік» — період її місячної колонки
+ * (`monthColumns` відповіді `submission-target` аркуша, вже в кеші сітки). PATCH іде в період ЯКОРЯ екрана, а результат
+ * перевірки сервер пише по місяцях, тож правка грудня перевіряється груднем. `null` — колонка не місячна або відповіді ще
+ * немає (тоді лишається період збереження).
+ */
+export function ownerMonthOf(
+  cell: Pick<SavedCellRef, 'tableInstanceId' | 'columnCode'>,
+  tables: readonly TableRef[],
+  monthColumnsOf: (sheetDefId: number, sheetCopyId: number | null) => readonly MonthColumnRef[] | undefined,
+): number | null {
+  const table = tables.find((candidate) => candidate.tableInstanceId === cell.tableInstanceId);
+  if (table === undefined) return null;
+  const months = monthColumnsOf(table.sheetDefId, table.sheetCopyId ?? null) ?? [];
+
+  return months.find((month) => month.tableDefId === table.tableDefId && month.columnCode === cell.columnCode)?.periodKey ?? null;
+}
+
+/** Місяці збережених комірок без повторів, за зростанням: власний місяць колонки, інакше період збереження. */
+export function monthsOfSaved(cells: readonly SavedCellRef[], monthOf: (cell: SavedCellRef) => number | null): number[] {
+  return [...new Set(cells.map((cell) => monthOf(cell) ?? cell.periodKey))].sort((a, b) => a - b);
+}
 
 /**
  * ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-0): тиха перевірка — ТИХ місяців, у яких збережено комірки.
