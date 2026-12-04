@@ -57,6 +57,29 @@ public sealed partial class PatchCellsTests
         }
     }
 
+    private const string ScriptWithKeyExclusion =
+        "rows from Main where row.key != \"R1\" && row.Category == \"Gas\" active when row.Status == entry(\"EQUIPSTATUS\", \"running\");\noutput Y: kg = 1;\n";
+
+    /// <summary>
+    /// AC-2b: активний рядок, який методологія виключає ЯВНО умовою на <c>row.key</c>, з порожнім Block-фільтром — без «Required»
+    /// (його не рахує ніхто); той самий рядок під іншим ключем — «Required» (контроль, що гілку досягнуто).
+    /// </summary>
+    /// <remarks>Мутація: у EvaluateRow прибрати умову <c>ExcludedByKey</c> — червоніє «R1».</remarks>
+    [Theory] [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "selector-required")]
+    [InlineData("R1", false)]
+    [InlineData("R2", true)]
+    public async Task Selector_AC2b_рядок_виключений_умовою_на_row_key_без_Required(string rowKey, bool required)
+    {
+        var (scanner, table, snapshot) = ArrangeScriptExclusion(ScriptWithKeyExclusion, containerFilter: false);
+        var plan = await scanner.PlanAsync(700, Period, 2, table, CancellationToken.None);
+        var rows = new Dictionary<string, long>(StringComparer.Ordinal) { [rowKey] = 1 };
+
+        var messages = RequiredInputsScanner.Scan(plan!, table, snapshot.ColumnsById, SelectorRowCells("running", null), rows, "en");
+
+        Assert.Equal(required, messages.Any(m => m.ColumnCode == "Category" && m.Severity == ValidationSeverity.Error));
+    }
+
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "selector-required")]
     public async Task Selector_AC4_подання_блокується_тим_самим_шляхом_що_й_звичайний_Block()

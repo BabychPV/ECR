@@ -185,7 +185,9 @@ public sealed class MethodologyRequiredInputs(
                 // ✎ selector-required (P-1204-TYPE-EQUIPMENT-BLOCK): активний рядок, який скрипт не вибрав, бо ПОРОЖНЯ колонка
                 // його `where`, заведена методологом як Block, — «Required» (перелік і подання; ворота PATCH — ні, проти дедлоку
                 // поклітинного введення). Заповнене, але чуже значення — і далі NoMatchingRule (лише порожні).
-                if (outcome == RowExclusionOutcome.NotMatched && ruleKeyInput is not null)
+                // Рядок, який методологія виключає ЯВНО умовою на row.key (ExcludedByKey), «Required» не дає — його не рахує ніхто.
+                if (outcome == RowExclusionOutcome.NotMatched && ruleKeyInput is not null
+                    && !(rowKey is not null && exclusion.ExcludedByKey(StatusOf, rowKey, isStored)))
                 {
                     foreach (var required in SelectorBlockInputs(applied, exclusion, id => ruleKeyInput(id) && !isFilled(id)))
                     {
