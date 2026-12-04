@@ -47,6 +47,7 @@ const KindKeys: Record<string, string> = {
   ConsistencyCheckJob: 'jobs.kind.consistencyCheck',
   FlertCompositionSyncJob: 'jobs.kind.flertCompositionSync',
   // `RecurringScheduleService` планує КОНКРЕТНИЙ `OrphanScanJob` (а не `IOrphanScanJob`).
+  DatasetRangeCheckJob: 'jobs.kind.datasetRangeCheck',
   OrphanScanJob: 'jobs.kind.orphanScan',
   NotificationJob: 'jobs.kind.notification',
   PartitionCheckJob: 'jobs.kind.partitionCheck',

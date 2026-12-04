@@ -4,10 +4,48 @@ import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { fetchOutOfRangeRows, useDatasetCoverage, type DatasetCoverageItem } from './api';
+import { formatDateTime } from '@/shared/format/datetime';
+import {
+  fetchOutOfRangeRows,
+  useDatasetCoverage,
+  useDatasetRangeCheck,
+  type DatasetCoverageItem,
+  type DatasetOutOfRangeRows,
+} from './api';
 import { diagnosticPlace, diagnosticText } from './diagnosticText';
 import type { DatasetSpec } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
+
+function OutOfRangeTable({
+  rows,
+  spec,
+}: {
+  readonly rows: readonly DatasetOutOfRangeRows[];
+  readonly spec: DatasetSpec;
+}): JSX.Element {
+  return (
+    <Table.ScrollContainer minWidth={480}>
+      <Table withTableBorder verticalSpacing="xs">
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th scope="col">{t('reportDatasets.sources.col.source')}</Table.Th>
+            <Table.Th scope="col">{t('reportDatasets.coverage.month')}</Table.Th>
+            <Table.Th scope="col">{t('reportDatasets.coverage.rows')}</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {rows.map((row) => (
+            <Table.Tr key={`${String(row.sourceOrdinal)}:${String(row.periodKey)}`}>
+              <Table.Th scope="row">{sourceTitle(spec, row.sourceOrdinal)}</Table.Th>
+              <Table.Td>{row.periodKey}</Table.Td>
+              <Table.Td>{row.rows}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
+  );
+}
 
 function levelColor(level: DatasetCoverageItem['level']): string {
   return level === 'Error' ? 'statusError' : level === 'Warning' ? 'statusWarning' : 'statusInfo';
@@ -42,6 +80,9 @@ export function CoverageCard({
   const coverage = useDatasetCoverage(datasetId, true);
   const outOfRange = useMutation({ mutationFn: () => fetchOutOfRangeRows(datasetId), meta: { handled: true } });
   const outOfRangeLoading = usePendingLoading(outOfRange.isPending);
+  const nightly = useDatasetRangeCheck(datasetId);
+  // Ручна перевірка свіжіша за нічну: поки її результат є, нічний підсумок не показуємо.
+  const manual = outOfRange.isPending ? undefined : outOfRange.data;
   const items = coverage.data ?? [];
 
   return (
@@ -91,30 +132,22 @@ export function CoverageCard({
           </Button>
         </Group>
         <ErrorAlert error={outOfRange.error} />
-        {outOfRange.data !== undefined && !outOfRange.isPending && outOfRange.data.length === 0 && (
+        {manual !== undefined && manual.length === 0 && (
           <Text size="sm">{t('reportDatasets.coverage.outOfRangeNone')}</Text>
         )}
-        {outOfRange.data !== undefined && !outOfRange.isPending && outOfRange.data.length > 0 && (
-          <Table.ScrollContainer minWidth={480}>
-            <Table withTableBorder verticalSpacing="xs">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th scope="col">{t('reportDatasets.sources.col.source')}</Table.Th>
-                  <Table.Th scope="col">{t('reportDatasets.coverage.month')}</Table.Th>
-                  <Table.Th scope="col">{t('reportDatasets.coverage.rows')}</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {outOfRange.data.map((row) => (
-                  <Table.Tr key={`${String(row.sourceOrdinal)}:${String(row.periodKey)}`}>
-                    <Table.Th scope="row">{sourceTitle(spec, row.sourceOrdinal)}</Table.Th>
-                    <Table.Td>{row.periodKey}</Table.Td>
-                    <Table.Td>{row.rows}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+        {manual !== undefined && manual.length > 0 && <OutOfRangeTable rows={manual} spec={spec} />}
+        {manual === undefined && nightly.data !== undefined && (
+          <Stack gap="xs" data-dataset-range-check="">
+            <Text size="sm">
+              {nightly.data.checkedAt == null
+                ? t('reportDatasets.coverage.nightlyNever')
+                : nightly.data.rows.length === 0
+                  ? t('reportDatasets.coverage.nightlyClean', { at: formatDateTime(nightly.data.checkedAt) })
+                  : t('reportDatasets.coverage.nightlyFound', { at: formatDateTime(nightly.data.checkedAt) })}
+            </Text>
+            {nightly.data.rows.length > 0 && <OutOfRangeTable rows={nightly.data.rows} spec={spec} />}
+            {nightly.data.truncated && <Text size="sm">{t('reportDatasets.coverage.nightlyTruncated')}</Text>}
+          </Stack>
         )}
       </Stack>
     </Card>

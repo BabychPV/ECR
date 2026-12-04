@@ -48,6 +48,7 @@ public static class NightlyCatchUp
         Infrastructure.Jobs.PartitionCheckJob.Code,
         Infrastructure.Jobs.ReportRetentionJob.Code,
         Infrastructure.Jobs.SubmissionSnapshotRetentionJob.Code,
+        Infrastructure.Jobs.DatasetRangeCheckJob.Code,
         Infrastructure.Jobs.ConsistencyCheckJob.Code,
     ];
 
@@ -152,6 +153,8 @@ public static class NightlyCatchUp
                 => scheduler.EnqueueCoalescedAsync<Infrastructure.Jobs.ReportRetentionJob>(key, null, ct),
             _ when code == Infrastructure.Jobs.SubmissionSnapshotRetentionJob.Code
                 => scheduler.EnqueueCoalescedAsync<Infrastructure.Jobs.SubmissionSnapshotRetentionJob>(key, null, ct),
+            _ when code == Infrastructure.Jobs.DatasetRangeCheckJob.Code
+                => scheduler.EnqueueCoalescedAsync<Infrastructure.Jobs.DatasetRangeCheckJob>(key, null, ct),
             _ when code == Infrastructure.Jobs.ConsistencyCheckJob.Code
                 => scheduler.EnqueueCoalescedAsync<Infrastructure.Jobs.ConsistencyCheckJob>(key, null, ct),
             _ => throw new InvalidOperationException($"Нічна задача без постановки наздоганяння: {code}."),

@@ -121,6 +121,15 @@ public sealed class ReportDatasetsController(
     public async Task<ActionResult<IReadOnlyList<DatasetOutOfRangeRows>>> OutOfRangeRows(int id, CancellationToken ct)
         => Ok(await queries.OutOfRangeRowsAsync(id, ct).ConfigureAwait(false));
 
+    /// <summary>Підсумок останньої нічної перевірки «рядки поза межею». Даних не читає.</summary>
+    /// <param name="id">Набір.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("{id:int}/range-check")]
+    [ProducesResponseType<DatasetRangeCheck>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<DatasetRangeCheck>> RangeCheck(int id, CancellationToken ct)
+        => Ok(await queries.LastRangeCheckAsync(id, ct).ConfigureAwait(false));
+
     /// <summary>
     /// Наслідки публікації версії шаблону для звітних наборів — для діалогу публікації версії. Право
     /// <c>Template.Publish</c>.

@@ -379,6 +379,11 @@ public sealed partial class RecurringScheduleService(
             .ScheduleAsync<Infrastructure.Jobs.ReportRetentionJob>(NightlyCron, null, CancellationToken.None)
             .ConfigureAwait(false);
 
+        // RDS: нічна перевірка звітних наборів «рядки поза межею джерел» — лише читає, підсумок у журналі обслуговування.
+        await scheduler
+            .ScheduleAsync<Infrastructure.Jobs.DatasetRangeCheckJob>(NightlyCron, null, CancellationToken.None)
+            .ConfigureAwait(false);
+
         // AN-134: прибирання старих зрізів подання. Нічне вікно; за замовчуванням лише рахує (dry-run) —
         // видалення вмикає окремий ключ `Retention:SubmissionSnapshots:DeleteEnabled`.
         await scheduler

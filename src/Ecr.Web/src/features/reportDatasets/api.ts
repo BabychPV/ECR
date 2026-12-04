@@ -133,6 +133,7 @@ export type DatasetPreview = components['schemas']['DatasetPreview'];
 export type DatasetPreviewRequest = components['schemas']['PreviewReportDatasetRequest'];
 export type DatasetCoverageItem = components['schemas']['ReportDatasetCoverageItemDto'];
 export type DatasetOutOfRangeRows = components['schemas']['DatasetOutOfRangeRows'];
+export type DatasetRangeCheck = components['schemas']['DatasetRangeCheck'];
 
 /**
  * Перші рядки даних збереженої чернетки (без неї — діючої редакції) для одного проєкту. Окреме право
@@ -171,6 +172,14 @@ export function useTemplateVersionImpact(templateVersionId: number, enabled: boo
 }
 
 /** Рядки з даними поза межами джерел діючої редакції, кількості за місяцями. Читає дані — лише на вимогу. */
+/** Підсумок останньої нічної перевірки «рядки поза межею»: читає журнал, а не дані — можна питати при відкритті. */
+export function useDatasetRangeCheck(datasetId: number): UseQueryResult<DatasetRangeCheck> {
+  return useQuery({
+    queryKey: queryKeys.reportDatasets.rangeCheck(datasetId),
+    queryFn: () => apiFetch<DatasetRangeCheck>(`/api/v1/report-datasets/${String(datasetId)}/range-check`),
+  });
+}
+
 export function fetchOutOfRangeRows(datasetId: number): Promise<DatasetOutOfRangeRows[]> {
   return apiFetch<DatasetOutOfRangeRows[]>(`/api/v1/report-datasets/${String(datasetId)}/out-of-range-rows`);
 }
