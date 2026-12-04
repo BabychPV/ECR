@@ -3,6 +3,7 @@ import { ActionIcon, Alert, Button, Card, Group, Modal, Select, SimpleGrid, Stac
 import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { checkDatasetJoin, useJoinColumns } from './api';
 import {
   addJoin,
@@ -80,7 +81,8 @@ function JoinCard({
   const target = useJoinColumns(join.kind, code, table);
   const usesHeader = join.keys.some((key) => key.from === HEADER_JOIN_ALIAS);
   const header = useJoinColumns(null, usesHeader ? templateCode : '', null);
-  const cardinality = useMutation({ mutationFn: () => checkDatasetJoin(datasetId, ordinal, join.alias) });
+  const cardinality = useMutation({ mutationFn: () => checkDatasetJoin(datasetId, ordinal, join.alias), meta: { handled: true } });
+  const cardinalityLoading = usePendingLoading(cardinality.isPending);
   const n = index + 1;
 
   const aliasError = !isValidJoinAlias(join.alias)
@@ -239,7 +241,7 @@ function JoinCard({
             size="xs"
             variant="default"
             disabled={!canCheck}
-            loading={cardinality.isPending}
+            loading={cardinalityLoading}
             onClick={() => {
               if (!cardinality.isPending) {
                 cardinality.mutate();

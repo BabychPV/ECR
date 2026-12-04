@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { DatasetConflictCode, DatasetInvalidCode, publishDatasetDraft, type DatasetDiagnostic, type ReportDatasetPublished } from './api';
 import { diagnosticPlace, diagnosticText } from './diagnosticText';
 import { contractDiff, type ContractDiff, type DatasetSpec } from './draftModel';
@@ -75,6 +76,7 @@ export function PublishDatasetDialog({
       showApiError(error);
     },
   });
+  const publishLoading = usePendingLoading(publish.isPending);
 
   return (
     <Modal opened={opened} onClose={onClose} title={t('reportDatasets.publish.title')} size="lg">
@@ -152,7 +154,7 @@ export function PublishDatasetDialog({
           </Button>
           <Button
             disabled={reason.trim().length === 0 || conflict}
-            loading={publish.isPending}
+            loading={publishLoading}
             onClick={() => {
               if (!opened || publish.isPending) {
                 return;

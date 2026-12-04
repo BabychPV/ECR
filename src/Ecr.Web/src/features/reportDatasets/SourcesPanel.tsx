@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
 import { StillNeeded } from '@/shared/ui/StillNeeded';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { automapSource, fetchSourceColumns } from './api';
 import {
   addSource,
@@ -99,6 +100,7 @@ function AddSourceModal({
     },
     onError: showApiError,
   });
+  const addLoading = usePendingLoading(add.isPending);
 
   const needed: string[] = [];
   if (ref === null) {
@@ -158,7 +160,7 @@ function AddSourceModal({
           </Button>
           <Button
             disabled={needed.length > 0}
-            loading={add.isPending}
+            loading={addLoading}
             onClick={() => {
               if (!opened || add.isPending) {
                 return;
@@ -251,18 +253,18 @@ export function SourcesPanel({
                             {source.shape === 'MonthRows' ? t('reportDatasets.shape.monthRows') : t('reportDatasets.shape.wide')}
                           </Badge>
                           {(joins > 0 || !readOnly) && (
-                            <Button size="compact-xs" variant="default" onClick={() => setJoinsOf(ordinal)}>
+                            <Button size="xs" variant="default" onClick={() => setJoinsOf(ordinal)}>
                               {t('reportDatasets.sources.joins', { count: joins })}
                             </Button>
                           )}
                           {(filters > 0 || !readOnly) && (
-                            <Button size="compact-xs" variant="default" onClick={() => setFilterOf(ordinal)}>
+                            <Button size="xs" variant="default" onClick={() => setFilterOf(ordinal)}>
                               {t('reportDatasets.sources.filters', { count: filters })}
                             </Button>
                           )}
                           {!readOnly && unread > 0 && schema !== undefined && (
                             <Button
-                              size="compact-xs"
+                              size="xs"
                               variant="light"
                               title={t('reportDatasets.sources.addUnreadHint')}
                               onClick={() => onChange(addUnreadColumns(spec, ordinal, schema))}

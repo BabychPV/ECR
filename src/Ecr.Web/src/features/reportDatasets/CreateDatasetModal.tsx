@@ -6,6 +6,7 @@ import { t } from '@/shared/i18n';
 import { hasAnyText, LocalizedInput, type LocalizedValue } from '@/shared/ui/LocalizedInput';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { StillNeeded } from '@/shared/ui/StillNeeded';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { createReportDataset, fetchSourceColumns } from './api';
 import { emptySpec, isValidCode, parseSpecText, specFromTable, type DatasetSpec, type SourceRef } from './draftModel';
 import { EmptySourcePick, SourceTablePicker, type SourcePick } from './SourceTablePicker';
@@ -88,6 +89,7 @@ export function CreateDatasetModal({
     },
     onError: showApiError,
   });
+  const createLoading = usePendingLoading(create.isPending);
 
   const pickFile = async (file: File | null): Promise<void> => {
     setFileError(null);
@@ -201,7 +203,7 @@ export function CreateDatasetModal({
           </Button>
           <Button
             disabled={needed.length > 0}
-            loading={create.isPending}
+            loading={createLoading}
             onClick={() => {
               if (!opened || create.isPending) {
                 return;

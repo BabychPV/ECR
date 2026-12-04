@@ -5,6 +5,7 @@ import { projectsQuery } from '@/features/projects/allProjects';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { truncatedOption } from '@/shared/ui/truncatedOption';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { previewDatasetDraft, type DatasetPreview } from './api';
 import { isYearMonth, type DatasetSpec } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
@@ -97,7 +98,9 @@ export function DatasetPreviewPanel({
   const preview = useMutation({
     mutationFn: () =>
       previewDatasetDraft(datasetId, { projectId, periodFrom: from, periodTo: to, sourceOrdinal: source, top: PreviewTop }),
+    meta: { handled: true },
   });
+  const previewLoading = usePendingLoading(preview.isPending);
 
   const monthsOk = monthError(from) === undefined && monthError(to) === undefined;
 
@@ -160,7 +163,7 @@ export function DatasetPreviewPanel({
           <Button
             variant="default"
             disabled={projectId === null || dirty || !monthsOk}
-            loading={preview.isPending}
+            loading={previewLoading}
             onClick={() => {
               if (!preview.isPending) {
                 preview.mutate();

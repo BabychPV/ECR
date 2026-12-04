@@ -3,6 +3,7 @@ import { Badge, Button, Card, Group, List, Stack, Table, Text, Title } from '@ma
 import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { fetchOutOfRangeRows, useDatasetCoverage, type DatasetCoverageItem } from './api';
 import { diagnosticPlace, diagnosticText } from './diagnosticText';
 import type { DatasetSpec } from './draftModel';
@@ -39,7 +40,8 @@ export function CoverageCard({
   readonly spec: DatasetSpec;
 }): JSX.Element {
   const coverage = useDatasetCoverage(datasetId, true);
-  const outOfRange = useMutation({ mutationFn: () => fetchOutOfRangeRows(datasetId) });
+  const outOfRange = useMutation({ mutationFn: () => fetchOutOfRangeRows(datasetId), meta: { handled: true } });
+  const outOfRangeLoading = usePendingLoading(outOfRange.isPending);
   const items = coverage.data ?? [];
 
   return (
@@ -78,7 +80,7 @@ export function CoverageCard({
           <Button
             size="xs"
             variant="default"
-            loading={outOfRange.isPending}
+            loading={outOfRangeLoading}
             onClick={() => {
               if (!outOfRange.isPending) {
                 outOfRange.mutate();

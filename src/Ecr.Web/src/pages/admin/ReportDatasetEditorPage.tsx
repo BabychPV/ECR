@@ -91,7 +91,7 @@ function CheckResult({ checked, onGoTo }: { readonly checked: DatasetCheckState;
                       {diagnosticText(diagnostic)}
                     </Text>
                     {cell !== null && (
-                      <Button size="compact-xs" variant="subtle" style={{ flexShrink: 0 }} onClick={() => onGoTo(cell)}>
+                      <Button size="xs" variant="subtle" style={{ flexShrink: 0 }} onClick={() => onGoTo(cell)}>
                         {t('reportDatasets.check.goTo')}
                       </Button>
                     )}
