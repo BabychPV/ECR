@@ -371,6 +371,13 @@ public sealed class RowExclusionProvider(
             return ClassifyCore(valueOf, rowKey);
         }
 
+        protected override bool ExcludedByKeyCore(Func<int, string?> valueOf, string rowKey)
+            => ScriptRowActivity.ExcludedByKey(
+                _clauses,
+                code => _columns.TryGetValue(code, out var id) ? valueOf(id) : null,
+                (registry, entry) => _entries.GetValueOrDefault(EntryKey(registry, entry)),
+                rowKey);
+
         private RowExclusionOutcome ClassifyCore(Func<int, string?> valueOf, string? rowKey)
             => ScriptRowActivity.Classify(
                 _clauses,
