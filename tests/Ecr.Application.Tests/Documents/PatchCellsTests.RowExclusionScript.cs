@@ -146,9 +146,10 @@ public sealed partial class PatchCellsTests
 
     /// <summary>Версія-скрипт без правил відбору з обов'язковою <c>Category</c>, таблиця «Main» з колонкою статусу 14.</summary>
     private (RequiredInputsScanner Scanner, TableDef Table, TemplateVersionSnapshot Snapshot) ArrangeScriptExclusion(
-        string scriptText, bool containerFilter, string? defaultRowKey = null)
+        string scriptText, bool containerFilter, string? defaultRowKey = null,
+        RequiredInputSeverity severity = RequiredInputSeverity.Block)
     {
-        WithMethodology(RequiredInputSeverity.Block, engine: MethodologyEngine.Script, withRule: false);
+        WithMethodology(severity, engine: MethodologyEngine.Script, withRule: false);
         var versionId = _lastMethodology.Version.Id;
 
         var snapshot = _metadata.GetAsync(2, CancellationToken.None).GetAwaiter().GetResult();

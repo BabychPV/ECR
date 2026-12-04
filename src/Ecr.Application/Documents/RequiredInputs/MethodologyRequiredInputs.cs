@@ -182,6 +182,17 @@ public sealed class MethodologyRequiredInputs(
                     : rowKey is not null ? exclusion.ClassifyRow(StatusOf, rowKey) : exclusion.Classify(StatusOf)) is var outcome
                 && (RowExclusionRule.IsExcluded(outcome) || outcome == RowExclusionOutcome.NotMatched))
             {
+                // ✎ selector-required (P-1204-TYPE-EQUIPMENT-BLOCK): активний рядок, який скрипт не вибрав, бо ПОРОЖНЯ колонка
+                // його `where`, заведена методологом як Block, — «Required» (перелік і подання; ворота PATCH — ні, проти дедлоку
+                // поклітинного введення). Заповнене, але чуже значення — і далі NoMatchingRule (лише порожні).
+                if (outcome == RowExclusionOutcome.NotMatched && ruleKeyInput is not null)
+                {
+                    foreach (var required in SelectorBlockInputs(applied, exclusion, id => ruleKeyInput(id) && !isFilled(id)))
+                    {
+                        (ruleKeys ??= []).Add((applied, required));
+                    }
+                }
+
                 continue;
             }
 
@@ -269,6 +280,17 @@ public sealed class MethodologyRequiredInputs(
 
         return missing;
     }
+
+    /// <summary>
+    /// ✎ selector-required: заведені методологом Block-входи, що є колонками правила відбору рядків (<c>where</c>/<c>active when</c>
+    /// скрипта) і порожні в рядку. Рівень — Block (блокує подання), збереження комірки не блокує (<c>Derived</c>).
+    /// </summary>
+    internal static IEnumerable<LocalizedRequiredInput> SelectorBlockInputs(
+        ApplicableMethodology applied, RowExclusionRule exclusion, Func<int, bool> emptyInput)
+        => applied.RequiredInputs
+            .Where(r => r.IsMapped && !r.Derived && r.Severity == RequiredInputSeverity.Block
+                        && exclusion.ColumnIds.Contains(r.ColumnDefId) && emptyInput(r.ColumnDefId))
+            .Select(r => r with { Derived = true });
 
     /// <summary>
     /// ✎ DOCUX (живий прохід 27.11, «Type of fuel» спорожнили — рядок мовчки випав із розрахунку): порожні ключі правил
