@@ -64,6 +64,9 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
 
         /// <summary>Закритий, адміністратор усього (обхід закриття).</summary>
         ClosedAdmin,
+
+        /// <summary>✎ квіз 04.12: закритий, читач БЕЗ права правки (лише Read) — закритий якір відкритого року йому не «перераховується».</summary>
+        ClosedViewer,
     }
 
     /// <summary>Усі клітинки матриці.</summary>
@@ -110,15 +113,17 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
             var truth = editAfterRun;
             // ✎ live b39 B (AC-3): у річній розкладці закритий місяць — ЯКІР відкритого року (стенд додає відкритий лютий): правку
             // якоря дозволено (B24), тож і перерахунок — «перерахується» й для звичайного читача.
-            var recalculable = state != Lock.Closed || year;
+            var recalculable = state is Lock.Open or Lock.ClosedAdmin || (state == Lock.Closed && year);
             var because = $"{state}, правка {(editAfterRun ? "після" : "до")} прогону, {(partial ? "частковий" : "повний")} доступ, "
                           + (year ? "рік" : "місяць");
 
             // (1) SheetMonthState — джерело.
             await using (var scope = app.Services.CreateAsyncScope())
             {
+                var viewer = await scope.ServiceProvider.GetRequiredService<IAccessDecisionService>()
+                    .BuildProfileAsync(s.UserId, CancellationToken.None).ConfigureAwait(true);
                 var verdict = Assert.Single(await scope.ServiceProvider.GetRequiredService<SheetMonthState>()
-                    .GetAsync(s.Document.DocumentId, [Anchor], tableDefIds: null, bypassClosed: state == Lock.ClosedAdmin, CancellationToken.None)
+                    .GetAsync(s.Document.DocumentId, [Anchor], tableDefIds: null, bypassClosed: state == Lock.ClosedAdmin, CancellationToken.None, viewer)
                     .ConfigureAwait(true));
                 Assert.True(truth == verdict.IsStale, because);
                 if (truth)
@@ -299,7 +304,8 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
         }
 
         db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
-        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, document.ProjectId, GrantLevel.Write));
+        db.ResourceGrants.Add(new ResourceGrant(
+            role.Id, ResourceKind.Project, document.ProjectId, state == Lock.ClosedViewer ? GrantLevel.Read : GrantLevel.Write));
         if (partial)
         {
             db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Table, document.TableDefId, GrantLevel.Read, isDeny: true));

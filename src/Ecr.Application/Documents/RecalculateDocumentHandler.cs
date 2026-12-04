@@ -32,7 +32,10 @@ public sealed class RecalculateDocumentHandler(
     // ✎ b14 (D-579, огляд H-2): «вікно року» шаблону — те саме рішення, що правка й RecalculationJob.
     IYearEditWindowFacts? yearWindow = null,
     // ✎ AC-45: слід перерахунку закритого періоду адміністратором; без нього (тести) закритий період відмовляє й адміністратору.
-    Security.AdminBypassRecorder? bypass = null)
+    Security.AdminBypassRecorder? bypass = null,
+    // ✎ P-1204-ISSUES-ONE-SOURCE (квіз 04.12): закритий якір відкритого року — лише тому, хто може правити аркуш; без правила —
+    // правило без сховищ рядків (закрито за замовчуванням: перерахувати цілим не можна).
+    ClosedYearAnchorRule? anchorRule = null)
 {
     /// <summary>Право на перерахунок СВОГО документа: лише читання (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -316,8 +319,14 @@ public sealed class RecalculateDocumentHandler(
             else if (denial == Calculations.RecalculationWriteDenial.PeriodClosed
                      && await ClosedYearAnchorWritesAsync(documentId, periodKey, ct).ConfigureAwait(false))
             {
-                // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, live b39 B): правку якоря відкритого року дозволено ⇒ перерахунок цього місяця
-                // дозволено цілком (методології теж) — інакше чип показував би «перерахується», а прогін лишав методології старими.
+                // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, live b39 B; квіз людини 04.12): перерахунок закритого якоря відкритого року
+                // ЦІЛИМ (методології й місячне) — лише тому, хто може правити цей аркуш у цьому місяці (те саме рішення EditRules,
+                // що й PATCH). Читач без права правки — відмова закритим періодом (як доти для закритого місяця).
+                if (!await Anchors().EditorMayRecalculateAsync(profile, documentId, periodKey, sheetDefId, ct).ConfigureAwait(false))
+                {
+                    throw Calculations.RecalculationWritePolicy.Reject(denial, periodKey.Value, documentId);
+                }
+
                 adminClosed = [periodKey.Value];
             }
             else if (denial != Calculations.RecalculationWriteDenial.None)
@@ -472,7 +481,10 @@ public sealed class RecalculateDocumentHandler(
     /// проєкт документа (кеш доступу), версія періоду (кеш шкали), стани періодів проєкту.
     /// </remarks>
     private Task<bool> ClosedYearAnchorWritesAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
-        => new ClosedYearAnchorRule(documents, periods, access, layouts, timeline, yearWindow).WritesAsync(documentId, periodKey, ct);
+        => Anchors().WritesAsync(documentId, periodKey, ct);
+
+    private ClosedYearAnchorRule Anchors()
+        => anchorRule ?? new ClosedYearAnchorRule(documents, periods, access, layouts, timeline, yearWindow);
 
     /// <summary>
     /// ✎ LAND-YEAR B59: рік <paramref name="periodKey"/>, якщо версія ПЕРІОДУ (<see cref="IProjectVersionTimeline"/>) має
