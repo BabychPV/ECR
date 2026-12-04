@@ -90,7 +90,7 @@ export function SourceFilterModal({
                   {sourceColumns === undefined ? (
                     <TextInput
                       size="xs"
-                      miw={200}
+                      miw={170}
                       label={t('reportDatasets.filter.columnOf', { n })}
                       readOnly={readOnly}
                       value={filter.column}
@@ -99,7 +99,7 @@ export function SourceFilterModal({
                   ) : (
                     <Select
                       size="xs"
-                      miw={200}
+                      miw={170}
                       label={t('reportDatasets.filter.columnOf', { n })}
                       searchable
                       allowDeselect={false}
@@ -117,7 +117,7 @@ export function SourceFilterModal({
                   )}
                   <Select
                     size="xs"
-                    miw={160}
+                    miw={140}
                     label={t('reportDatasets.filter.opOf', { n })}
                     allowDeselect={false}
                     readOnly={readOnly}
@@ -128,7 +128,7 @@ export function SourceFilterModal({
                   {op === 'eq' && (
                     <TextInput
                       size="xs"
-                      miw={200}
+                      miw={170}
                       label={t('reportDatasets.filter.valueOf', { n })}
                       readOnly={readOnly}
                       value={filter.values?.[0] ?? ''}
