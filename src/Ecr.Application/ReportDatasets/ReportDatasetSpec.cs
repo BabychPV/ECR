@@ -93,7 +93,8 @@ public sealed record DatasetJoinSpec(string Alias, ReportDatasetJoinKind Kind, D
 /// <param name="PermitType">Код типу дозволу (шапка й таблиця дозволу).</param>
 /// <param name="Table">Код таблиці типу дозволу.</param>
 /// <param name="Registry">Код реєстру.</param>
-public sealed record DatasetJoinTarget(string? PermitType = null, string? Table = null, string? Registry = null);
+/// <param name="Sheet">Код аркуша — для «іншої таблиці документа» (разом із <paramref name="Table"/>).</param>
+public sealed record DatasetJoinTarget(string? PermitType = null, string? Table = null, string? Registry = null, string? Sheet = null);
 
 /// <summary>Ключ приєднання.</summary>
 /// <param name="Source">Колонка рядка джерела; з <paramref name="From"/> = <c>header</c> — колонка шапки документа.</param>

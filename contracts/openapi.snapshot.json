@@ -7783,6 +7783,13 @@
               "string"
             ]
           },
+          "sheet": {
+            "description": "Код аркуша — для «іншої таблиці документа» (разом із Table).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "table": {
             "description": "Код таблиці типу дозволу.",
             "type": [
@@ -27106,7 +27113,8 @@
         "enum": [
           "PermitHeader",
           "PermitTable",
-          "Registry"
+          "Registry",
+          "TemplateTable"
         ]
       },
       "ReportDatasetListItem": {

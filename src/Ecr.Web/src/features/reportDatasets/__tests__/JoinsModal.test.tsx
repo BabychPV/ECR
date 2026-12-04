@@ -109,6 +109,24 @@ describe('JoinsModal', () => {
     expect(screen.getByText('Cells that take a column from this join: 1')).toBeTruthy();
   });
 
+  it('інша таблиця документа: аркуш і таблиця, колонки — запитом колонок таблиці того самого шаблону', async () => {
+    const sibling = addJoin(base(), 1, {
+      alias: 'aux',
+      kind: 'TemplateTable',
+      target: { sheet: 'Water', table: 'Limits' },
+      keys: [{ source: 'Source', target: '_RowKey', from: null }],
+    });
+    render(<Harness initial={sibling} canCheck={false} />);
+
+    expect(await screen.findByText('View rpt.pt_Water, columns: 1')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/report-datasets/source-columns?templateCode=Land&sheetCode=Water&tableCode=Limits&shape=Wide',
+    );
+    expect((screen.getByRole('textbox', { name: 'Sheet code' }) as HTMLInputElement).value).toBe('Water');
+    expect((screen.getByRole('textbox', { name: 'Table code' }) as HTMLInputElement).value).toBe('Limits');
+    expect(screen.getByText(/^A table of the same template\./)).toBeTruthy();
+  });
+
   it('кратність лічиться лише на збереженій чернетці', async () => {
     const user = userEvent.setup();
     const { unmount } = render(<Harness initial={withPermit()} canCheck={false} />);

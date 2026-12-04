@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { checkDatasetJoin, useJoinColumns } from './api';
+import { checkDatasetJoin, useJoinColumns, useJoinTargetColumns } from './api';
 import {
   addJoin,
   HEADER_JOIN_ALIAS,
@@ -22,7 +22,7 @@ import {
 } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
 
-const JoinKinds: readonly DatasetJoinKind[] = ['PermitHeader', 'PermitTable', 'Registry'];
+const JoinKinds: readonly DatasetJoinKind[] = ['PermitHeader', 'PermitTable', 'Registry', 'TemplateTable'];
 
 function kindLabel(kind: DatasetJoinKind): string {
   switch (kind) {
@@ -32,12 +32,43 @@ function kindLabel(kind: DatasetJoinKind): string {
       return t('reportDatasets.joins.kind.permitTable');
     case 'Registry':
       return t('reportDatasets.joins.kind.registry');
+    case 'TemplateTable':
+      return t('reportDatasets.joins.kind.templateTable');
   }
 }
 
-/** Код цілі приєднання: тип дозволу або реєстр — залежно від виду. */
+/** Код цілі приєднання: тип дозволу, реєстр або аркуш іншої таблиці документа — залежно від виду. */
 export function joinTargetCode(join: DatasetJoinSpec): string {
-  return (join.kind === 'Registry' ? join.target.registry : join.target.permitType) ?? '';
+  switch (join.kind) {
+    case 'Registry':
+      return join.target.registry ?? '';
+    case 'TemplateTable':
+      return join.target.sheet ?? '';
+    default:
+      return join.target.permitType ?? '';
+  }
+}
+
+function targetCodeLabel(kind: DatasetJoinKind): string {
+  switch (kind) {
+    case 'Registry':
+      return t('reportDatasets.joins.registry');
+    case 'TemplateTable':
+      return t('reportDatasets.joins.sheet');
+    default:
+      return t('reportDatasets.joins.permitType');
+  }
+}
+
+function withTargetCode(join: DatasetJoinSpec, text: string): DatasetJoinSpec['target'] {
+  switch (join.kind) {
+    case 'Registry':
+      return { registry: text };
+    case 'TemplateTable':
+      return { ...join.target, sheet: text };
+    default:
+      return { ...join.target, permitType: text };
+  }
 }
 
 function columnOptions(columns: readonly DatasetSourceColumn[] | undefined): { value: string; label: string }[] {
@@ -77,8 +108,8 @@ function JoinCard({
   readonly onRemove: () => void;
 }): JSX.Element {
   const code = joinTargetCode(join);
-  const table = join.kind === 'PermitTable' ? (join.target.table ?? '') : null;
-  const target = useJoinColumns(join.kind, code, table);
+  const withTable = join.kind === 'PermitTable' || join.kind === 'TemplateTable';
+  const target = useJoinTargetColumns(join, templateCode);
   const usesHeader = join.keys.some((key) => key.from === HEADER_JOIN_ALIAS);
   const header = useJoinColumns(null, usesHeader ? templateCode : '', null);
   const cardinality = useMutation({ mutationFn: () => checkDatasetJoin(datasetId, ordinal, join.alias), meta: { handled: true } });
@@ -129,15 +160,12 @@ function JoinCard({
             }}
           />
           <TextInput
-            label={join.kind === 'Registry' ? t('reportDatasets.joins.registry') : t('reportDatasets.joins.permitType')}
+            label={targetCodeLabel(join.kind)}
             readOnly={readOnly}
             value={code}
-            onChange={(event) => {
-              const text = event.currentTarget.value;
-              onUpdate({ target: join.kind === 'Registry' ? { registry: text } : { ...join.target, permitType: text } });
-            }}
+            onChange={(event) => onUpdate({ target: withTargetCode(join, event.currentTarget.value) })}
           />
-          {join.kind === 'PermitTable' && (
+          {withTable && (
             <TextInput
               label={t('reportDatasets.joins.table')}
               readOnly={readOnly}
@@ -147,6 +175,11 @@ function JoinCard({
           )}
         </SimpleGrid>
 
+        {join.kind === 'TemplateTable' && (
+          <Text size="sm" c="dimmed">
+            {t('reportDatasets.joins.templateTableHint')}
+          </Text>
+        )}
         {target.data !== undefined && (
           <Text size="sm" c={target.data.exists ? 'dimmed' : 'statusWarning'}>
             {target.data.exists
@@ -278,7 +311,8 @@ function JoinCard({
 
 /**
  * Приєднання джерела (PLAN.md 14.2, 14.8): довідкові вʼюхи, з яких гілка бере додаткові колонки — шапка дозволу
- * (`rpt.pt_<Тип>`), таблиця типу дозволу (`rpt.pt_<Тип>_<Таблиця>`), реєстр (`rpt.reg_<Код>`). Ключ — «колонка рядка
+ * (`rpt.pt_<Тип>`), таблиця типу дозволу (`rpt.pt_<Тип>_<Таблиця>`), реєстр (`rpt.reg_<Код>`), інша таблиця того самого
+ * шаблону (її стабільна вʼюха; рядки зіставляються в межах документа й періоду). Ключ — «колонка рядка
  * або шапки документа = колонка приєднаної вʼюхи». Шапка документа приєднана завжди, її описувати не треба.
  *
  * Кратність («скільки рядків без пари і скільки розмножиться») сервер лічить на ЗБЕРЕЖЕНІЙ чернетці, тому з

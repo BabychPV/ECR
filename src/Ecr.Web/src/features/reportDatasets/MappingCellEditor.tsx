@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { Alert, Button, MultiSelect, Select, Stack, Text, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
-import { useJoinColumns } from './api';
+import { useJoinColumns, useJoinTargetColumns } from './api';
 import type { DatasetColumnSpec, DatasetMapSpec, DatasetSourceColumn, DatasetSourceSpec } from './draftModel';
 
 /** Службові значення рядка джерела — той самий перелік, що приймає сервер (`DatasetMapSpec.ServiceValues`). */
@@ -79,15 +79,9 @@ export function MappingCellEditor({
   }));
   // Вʼюха, з якої бере клітинка: шапка документа шаблону джерела або описане приєднання; без приєднання запит не йде.
   const joinSpec = fromJoin && join !== HeaderAlias ? (source.joins ?? []).find((item) => item.alias === join) : undefined;
-  const joinSchema = useJoinColumns(
-    joinSpec?.kind ?? null,
-    !fromJoin
-      ? ''
-      : join === HeaderAlias
-        ? source.templateCode
-        : ((joinSpec?.kind === 'Registry' ? joinSpec.target.registry : joinSpec?.target.permitType) ?? ''),
-    joinSpec?.kind === 'PermitTable' ? (joinSpec.target.table ?? '') : null,
-  );
+  const headerSchema = useJoinColumns(null, fromJoin && join === HeaderAlias ? source.templateCode : '', null);
+  const describedSchema = useJoinTargetColumns(joinSpec, source.templateCode);
+  const joinSchema = join === HeaderAlias ? headerSchema : describedSchema;
   const joinOptions =
     fromJoin && (join === HeaderAlias || joinSpec !== undefined) && joinSchema.data?.exists === true
       ? joinSchema.data.columns.map((item) => ({

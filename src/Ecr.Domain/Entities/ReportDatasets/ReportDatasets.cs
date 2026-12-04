@@ -58,6 +58,11 @@ public enum ReportDatasetJoinKind : byte
 
     /// <summary>Реєстр: <c>rpt.reg_&lt;Код&gt;</c>.</summary>
     Registry = 2,
+
+    /// <summary>
+    /// Інша таблиця того самого шаблону: її стабільна вʼюха за тим самим документом і періодом; ключі — у межах документа.
+    /// </summary>
+    TemplateTable = 3,
 }
 
 /// <summary>Вид відповідності «джерело × колонка набору». Закритий перелік, не мова виразів.</summary>
