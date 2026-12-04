@@ -177,7 +177,9 @@ public sealed partial class ReportViewsJob(
 
         return TryAsync(async () =>
         {
-            var results = await datasets.GenerateAsync(null, ct).ConfigureAwait(false);
+            // Вʼюхи реєстрів і типів дозволів — перед наборами: набір із приєднанням читає їх.
+            var registryViews = await datasets.GenerateRegistryViewsAsync(null, ct).ConfigureAwait(false);
+            var results = registryViews.Concat(await datasets.GenerateAsync(null, ct).ConfigureAwait(false)).ToList();
             if (logger is null)
             {
                 return;

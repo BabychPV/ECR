@@ -148,6 +148,26 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewsAsync(int? registryDefId, CancellationToken ct)
+    {
+        var result = new List<DatasetViewResult>();
+        await using var command = await CreateAsync("rpt.usp_GenerateRegistryViews", ct).ConfigureAwait(false);
+        command.CommandTimeout = GenerateTimeoutSeconds;
+        command.Parameters.Add(new SqlParameter("@RegistryDefId", SqlDbType.Int) { Value = (object?)registryDefId ?? DBNull.Value });
+
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            result.Add(new DatasetViewResult(
+                reader.GetString(0),
+                reader.GetString(1),
+                await reader.IsDBNullAsync(2, ct).ConfigureAwait(false) ? null : reader.GetString(2)));
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<DatasetOutOfRangeRows>> OutOfRangeRowsAsync(int datasetId, CancellationToken ct)
     {
         var result = new List<DatasetOutOfRangeRows>();

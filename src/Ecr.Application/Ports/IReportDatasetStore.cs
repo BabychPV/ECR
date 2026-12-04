@@ -168,6 +168,14 @@ public interface IReportDatasetViewGenerator
     public Task<IReadOnlyList<DatasetViewState>> ViewStatesAsync(CancellationToken ct);
 
     /// <summary>
+    /// Будує широкі вʼюхи реєстрів і типів дозволів (<c>rpt.pt_*</c>, <c>rpt.reg_*</c>; <c>rpt.usp_GenerateRegistryViews</c>):
+    /// рядок на запис, колонка на поле. Основа приєднань у наборах.
+    /// </summary>
+    /// <param name="registryDefId">Один реєстр (для звичайного — створює <c>rpt.reg_&lt;Код&gt;</c>); <c>null</c> — усі типи дозволів і вже наявні.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewsAsync(int? registryDefId, CancellationToken ct);
+
+    /// <summary>
     /// Рядки з даними поза межею джерел діючої редакції (<c>rpt.usp_DatasetOutOfRangeRows</c>). ⚠ Читає дані: на вимогу й
     /// нічною перевіркою, не в запитах сторінок.
     /// </summary>

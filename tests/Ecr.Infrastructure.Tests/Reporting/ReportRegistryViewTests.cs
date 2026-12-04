@@ -1,0 +1,246 @@
+// tests/Ecr.Infrastructure.Tests/Reporting/ReportRegistryViewTests.cs
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Ecr.Infrastructure.Reporting;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Reporting;
+
+/// <summary>
+/// Широкі вʼюхи реєстрів і типів дозволів (docs/design/report-datasets/PLAN.md, 14.3): <c>rpt.usp_GenerateRegistryViews</c>
+/// на справжній базі — рядок на запис, колонка на поле за його типом, супутники довідника й одиниці, контракт «колонки
+/// лише додаються», чужі обʼєкти не чіпає.
+/// </summary>
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Requirement", "RDS")]
+public sealed class ReportRegistryViewTests : IAsyncLifetime
+{
+    private readonly SqlServerFixture _sql = SqlServerFixture.WithOwnDatabase("_rdsreg");
+
+    public Task InitializeAsync() => _sql.InitializeAsync();
+
+    public Task DisposeAsync() => _sql.DisposeAsync();
+
+    [Fact]
+    public async Task Тип_дозволу_дає_вʼюху_шапки_й_вʼюхи_таблиць_з_колонкою_на_поле()
+    {
+        var s = await SeedPermitTypeAsync("WAT");
+
+        var results = await GenerateAsync(null);
+
+        Assert.Contains(results, r => r is { ViewName: "pt_WAT", Action: "Created" });
+        Assert.Contains(results, r => r is { ViewName: "pt_WAT_LIMITS", Action: "Created" });
+
+        // Шапка: поле кожного типу в колонці свого типу; довідник — Id запису й код запису поруч.
+        var header = await QueryAsync(
+            "SELECT _EntryId, _EntryCode, _IsActive, _PermitId, Permit_Number, Volume, Issued, Is_Main, Site, Site_Code, Flow, Flow_UnitId, " +
+            "_ProjectId, _ProjectCode FROM rpt.pt_WAT ORDER BY _EntryCode");
+        Assert.Equal(
+            [$"{s.PermitA}|PA|True||W-1|12.5|2026-03-01|True|{s.Site}|SITE1|3|{s.Unit}||", $"{s.PermitB}|PB|True|||||||||||"],
+            header.Select(Line).ToList());
+        Assert.Equal(
+            ["Permit_Number:nvarchar", "Volume:decimal", "Issued:datetime2", "Is_Main:bit", "Site:int", "Site_Code:nvarchar", "Flow:decimal", "Flow_UnitId:int"],
+            await ColumnsAsync("pt_WAT", "Permit_Number", "Volume", "Issued", "Is_Main", "Site", "Site_Code", "Flow", "Flow_UnitId"));
+
+        // Таблиця типу: _PermitId — дозвіл рядка; логічно видалений рядок не віддається.
+        var limits = await QueryAsync("SELECT _EntryCode, _PermitId, PERMIT, Limit_Value FROM rpt.pt_WAT_LIMITS ORDER BY _EntryCode");
+        Assert.Equal([$"L1|{s.PermitA}|{s.PermitA}|7", $"L2|{s.PermitB}|{s.PermitB}|"], limits.Select(Line).ToList());
+
+        // Повтор без змін нічого не переписує.
+        Assert.All(await GenerateAsync(null), r => Assert.Equal("Unchanged", r.Action));
+    }
+
+    [Fact]
+    public async Task Звичайний_реєстр_лише_на_вимогу_і_далі_йде_слідом_за_полями()
+    {
+        var s = await SeedPermitTypeAsync("REGA");
+
+        // Без вимоги вʼюхи реєстру об'єктів немає.
+        await GenerateAsync(null);
+        Assert.Null(await ScalarAsync("SELECT OBJECT_ID(N'rpt.reg_SITES_REGA', N'V')"));
+
+        var asked = await GenerateAsync(s.SiteRegistry);
+        Assert.Equal(["reg_SITES_REGA|Created"], asked.Select(r => $"{r.ViewName}|{r.Action}").ToList());
+        Assert.Equal(
+            ["SITE1|North"],
+            (await QueryAsync("SELECT _EntryCode, Title FROM rpt.reg_SITES_REGA ORDER BY _EntryCode")).Select(Line).ToList());
+
+        // Нове поле — нова колонка вже загальним прогоном: вʼюха є, тож іде слідом.
+        await ExecuteAsync($"""
+            INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal) VALUES ({s.SiteRegistry}, N'Area', N'{L10n}', 2, 2);
+            """);
+        Assert.Contains(await GenerateAsync(null), r => r is { ViewName: "reg_SITES_REGA", Action: "Altered" });
+        Assert.Equal(["Title:nvarchar", "Area:decimal"], await ColumnsAsync("reg_SITES_REGA", "Title", "Area"));
+    }
+
+    [Fact]
+    public async Task Колонка_зниклого_поля_лишається_порожньою_свого_типу()
+    {
+        var s = await SeedPermitTypeAsync("KEEP");
+        await GenerateAsync(null);
+
+        // Поле зникає з реєстру (значення — разом із ним).
+        await ExecuteAsync($"""
+            DELETE v FROM dic.RegistryValue AS v JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId
+             WHERE f.RegistryDefId = {s.HeaderRegistry} AND f.Code IN (N'Volume', N'Site');
+            DELETE FROM cfg.RegistryFieldDef WHERE RegistryDefId = {s.HeaderRegistry} AND Code IN (N'Volume', N'Site');
+            """);
+
+        Assert.Contains(await GenerateAsync(null), r => r is { ViewName: "pt_KEEP", Action: "Altered" });
+        Assert.Equal(
+            ["Volume:decimal", "Site:int", "Site_Code:nvarchar"],
+            await ColumnsAsync("pt_KEEP", "Volume", "Site", "Site_Code"));
+        Assert.Equal(
+            ["PA|||", "PB|||"],
+            (await QueryAsync("SELECT _EntryCode, Volume, Site, Site_Code FROM rpt.pt_KEEP ORDER BY _EntryCode")).Select(Line).ToList());
+
+        // І вдруге текст той самий: збережені колонки не «пливуть».
+        Assert.Contains(await GenerateAsync(null), r => r is { ViewName: "pt_KEEP", Action: "Unchanged" });
+    }
+
+    [Fact]
+    public async Task Чуже_імʼя_не_чіпає_а_поле_з_іменем_службової_колонки_пропускає()
+    {
+        var s = await SeedPermitTypeAsync("TAKEN");
+        await ExecuteAsync("CREATE VIEW rpt.pt_TAKEN AS SELECT 1 AS Mine");
+        await ExecuteAsync($"""
+            INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal) VALUES ({s.LimitsRegistry}, N'_EntryId', N'{L10n}', 0, 9);
+            """);
+
+        var results = await GenerateAsync(null);
+
+        var taken = Assert.Single(results, r => r.ViewName == "pt_TAKEN");
+        Assert.Equal("Blocked", taken.Action);
+        Assert.Contains("SELECT 1 AS Mine", (string)(await ScalarAsync("SELECT OBJECT_DEFINITION(OBJECT_ID(N'rpt.pt_TAKEN', N'V'))"))!, StringComparison.Ordinal);
+
+        var limits = Assert.Single(results, r => r.ViewName == "pt_TAKEN_LIMITS");
+        Assert.Equal("Created", limits.Action);
+        Assert.Contains("_EntryId", limits.Warning, StringComparison.Ordinal);
+    }
+
+    // ─────────────────────────────── підготовка ───────────────────────────────
+
+    private const string L10n = """{"en":"x"}""";
+
+    private sealed record Seeded(int HeaderRegistry, int LimitsRegistry, int SiteRegistry, int PermitA, int PermitB, int Site, int Unit);
+
+    /// <summary>Тип дозволу <paramref name="code"/>: шапка з полями всіх типів, таблиця LIMITS, реєстр обʼєктів.</summary>
+    private async Task<Seeded> SeedPermitTypeAsync(string code)
+    {
+        await ExecuteAsync($"""
+            INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'PRM_{code}', N'{L10n}'), (N'LIM_{code}', N'{L10n}'), (N'SITES_{code}', N'{L10n}');
+            DECLARE @h int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'PRM_{code}'),
+                    @l int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'LIM_{code}'),
+                    @s int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'SITES_{code}'),
+                    @u int = (SELECT TOP (1) Id FROM uom.Unit ORDER BY Id);
+
+            INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal, RefRegistryDefId, RelationKind) VALUES
+                (@h, N'Permit_Number', N'{L10n}', 0, 1, NULL, 0), (@h, N'Volume', N'{L10n}', 2, 2, NULL, 0), (@h, N'Issued', N'{L10n}', 4, 3, NULL, 0),
+                (@h, N'Is_Main', N'{L10n}', 3, 4, NULL, 0), (@h, N'Site', N'{L10n}', 5, 5, @s, 0), (@h, N'Flow', N'{L10n}', 7, 6, NULL, 0),
+                (@l, N'PERMIT', N'{L10n}', 5, 1, @h, 1), (@l, N'Limit_Value', N'{L10n}', 1, 2, NULL, 0),
+                (@s, N'Title', N'{L10n}', 0, 1, NULL, 0);
+
+            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, IsActive, IsDeleted, Ordinal, CreatedAt, CreatedByUserId) VALUES
+                (@h, N'PA', N'{L10n}', 1, 0, 0, SYSUTCDATETIME(), 0), (@h, N'PB', N'{L10n}', 1, 0, 1, SYSUTCDATETIME(), 0),
+                (@l, N'L1', N'{L10n}', 1, 0, 0, SYSUTCDATETIME(), 0), (@l, N'L2', N'{L10n}', 1, 0, 1, SYSUTCDATETIME(), 0),
+                (@l, N'L3', N'{L10n}', 1, 1, 2, SYSUTCDATETIME(), 0),
+                (@s, N'SITE1', N'{L10n}', 1, 0, 0, SYSUTCDATETIME(), 0);
+            DECLARE @pa int = (SELECT Id FROM dic.RegistryEntry WHERE RegistryDefId = @h AND Code = N'PA'),
+                    @pb int = (SELECT Id FROM dic.RegistryEntry WHERE RegistryDefId = @h AND Code = N'PB'),
+                    @site int = (SELECT Id FROM dic.RegistryEntry WHERE RegistryDefId = @s AND Code = N'SITE1');
+
+            INSERT INTO dic.RegistryValue (RegistryEntryId, RegistryFieldDefId, ValueString, ValueNumeric, ValueDate, ValueBool, ValueRefEntryId, ValueUnitId)
+            SELECT x.EntryId, f.Id, x.S, x.N, x.D, x.B, x.R, x.U
+              FROM (VALUES
+                    (@pa, @h, N'Permit_Number', N'W-1', NULL, NULL, NULL, NULL, NULL),
+                    (@pa, @h, N'Volume', NULL, 12.5, NULL, NULL, NULL, NULL),
+                    (@pa, @h, N'Issued', NULL, NULL, CAST('2026-03-01' AS datetime2(3)), NULL, NULL, NULL),
+                    (@pa, @h, N'Is_Main', NULL, NULL, NULL, CAST(1 AS bit), NULL, NULL),
+                    (@pa, @h, N'Site', NULL, NULL, NULL, NULL, @site, NULL),
+                    (@pa, @h, N'Flow', NULL, 3, NULL, NULL, NULL, @u),
+                    ((SELECT Id FROM dic.RegistryEntry WHERE RegistryDefId = @l AND Code = N'L1'), @l, N'PERMIT', NULL, NULL, NULL, NULL, @pa, NULL),
+                    ((SELECT Id FROM dic.RegistryEntry WHERE RegistryDefId = @l AND Code = N'L1'), @l, N'Limit_Value', NULL, 7, NULL, NULL, NULL, NULL),
+                    ((SELECT Id FROM dic.RegistryEntry WHERE RegistryDefId = @l AND Code = N'L2'), @l, N'PERMIT', NULL, NULL, NULL, NULL, @pb, NULL),
+                    ((SELECT Id FROM dic.RegistryEntry WHERE RegistryDefId = @l AND Code = N'L3'), @l, N'PERMIT', NULL, NULL, NULL, NULL, @pa, NULL),
+                    (@site, @s, N'Title', N'North', NULL, NULL, NULL, NULL, NULL)
+                   ) AS x (EntryId, Reg, Field, S, N, D, B, R, U)
+              JOIN cfg.RegistryFieldDef AS f ON f.RegistryDefId = x.Reg AND f.Code = x.Field;
+
+            INSERT INTO cfg.PermitTypeDef (Code, NameL10n, Category, HeaderRegistryDefId, Status, PublishedAt) VALUES (N'{code}', N'{L10n}', 1, @h, 1, SYSUTCDATETIME());
+            INSERT INTO cfg.PermitTypeTable (PermitTypeDefId, Code, NameL10n, Ordinal, RegistryDefId)
+            VALUES ((SELECT Id FROM cfg.PermitTypeDef WHERE Code = N'{code}'), N'LIMITS', N'{L10n}', 1, @l);
+            """);
+
+        var ids = (await QueryAsync($"""
+            SELECT (SELECT Id FROM cfg.RegistryDef WHERE Code = N'PRM_{code}'), (SELECT Id FROM cfg.RegistryDef WHERE Code = N'LIM_{code}'),
+                   (SELECT Id FROM cfg.RegistryDef WHERE Code = N'SITES_{code}'),
+                   (SELECT e.Id FROM dic.RegistryEntry AS e JOIN cfg.RegistryDef AS d ON d.Id = e.RegistryDefId WHERE d.Code = N'PRM_{code}' AND e.Code = N'PA'),
+                   (SELECT e.Id FROM dic.RegistryEntry AS e JOIN cfg.RegistryDef AS d ON d.Id = e.RegistryDefId WHERE d.Code = N'PRM_{code}' AND e.Code = N'PB'),
+                   (SELECT e.Id FROM dic.RegistryEntry AS e JOIN cfg.RegistryDef AS d ON d.Id = e.RegistryDefId WHERE d.Code = N'SITES_{code}' AND e.Code = N'SITE1'),
+                   (SELECT TOP (1) Id FROM uom.Unit ORDER BY Id)
+            """))[0];
+        return new Seeded((int)ids[0]!, (int)ids[1]!, (int)ids[2]!, (int)ids[3]!, (int)ids[4]!, (int)ids[5]!, (int)ids[6]!);
+    }
+
+    private async Task<IReadOnlyList<Application.Ports.DatasetViewResult>> GenerateAsync(int? registryDefId)
+    {
+        await using var db = _sql.CreateContext();
+        return await new ReportDatasetViewGenerator(db).GenerateRegistryViewsAsync(registryDefId, default);
+    }
+
+    /// <summary>Типи названих колонок вʼюхи, у порядку запиту: <c>Імʼя:тип</c>.</summary>
+    private async Task<List<string>> ColumnsAsync(string view, params string[] names)
+    {
+        var rows = await QueryAsync(
+            $"SELECT c.name, TYPE_NAME(c.system_type_id) FROM sys.columns AS c WHERE c.object_id = OBJECT_ID(N'rpt.{view}', N'V')");
+        return [.. names.Select(n => rows.Where(r => (string)r[0]! == n).Select(r => $"{r[0]}:{r[1]}").SingleOrDefault() ?? $"{n}:—")];
+    }
+
+    private async Task<object?> ScalarAsync(string sql) => (await QueryAsync(sql))[0][0];
+
+    private async Task ExecuteAsync(string script)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        foreach (var batch in Regex.Split(script, @"^\s*GO\s*$", RegexOptions.Multiline).Where(b => !string.IsNullOrWhiteSpace(b)))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = batch;
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+
+    private async Task<List<object?[]>> QueryAsync(string sql)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await using var reader = await command.ExecuteReaderAsync();
+        var rows = new List<object?[]>();
+        while (await reader.ReadAsync())
+        {
+            var row = new object?[reader.FieldCount];
+            for (var i = 0; i < row.Length; i++)
+            {
+                row[i] = await reader.IsDBNullAsync(i) ? null : reader.GetValue(i);
+            }
+
+            rows.Add(row);
+        }
+
+        return rows;
+    }
+
+    /// <summary>Рядок для звірки: числа без хвостових нулів, дата без часу, NULL — порожньо.</summary>
+    private static string Line(object?[] row) => string.Join("|", row.Select(v => v switch
+    {
+        null => string.Empty,
+        decimal d => (d / 1.0000000000000000000000000000m).ToString(CultureInfo.InvariantCulture),
+        DateTime t => t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        _ => v.ToString(),
+    }));
+}

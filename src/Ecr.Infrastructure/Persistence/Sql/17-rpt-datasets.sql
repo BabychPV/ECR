@@ -20,7 +20,7 @@ SET QUOTED_IDENTIFIER ON;
 GO
 --
 -- Права: DDL робить процедура від імені власника (EXECUTE AS OWNER, D-66: застосунок DDL не виконує). Службі потрібен
--- лише EXECUTE на три процедури нижче (перелік ServiceAccountGrants). SSRS читає rpt.ds_* роллю rpt_reader — вона вже
+-- лише EXECUTE на процедури нижче (перелік ServiceAccountGrants). SSRS читає rpt.ds_* роллю rpt_reader — вона вже
 -- має SELECT на схему rpt.
 --
 -- Номери помилок цього файла: 50431 (невідомий набір чи редакція), 50432 (опис набору не збирається у вʼюху),
@@ -709,5 +709,245 @@ OPTION (RECOMPILE);');
     DEALLOCATE cur_oor;
 
     SELECT r.SourceOrdinal, r.ViewName, r.PeriodKey, r.[Rows] FROM @result AS r ORDER BY r.SourceOrdinal, r.PeriodKey;
+END;
+GO
+-- =============================================================================
+-- Широкі вʼюхи реєстрів і типів дозволів (PLAN.md, 14.3): рядок на запис, колонка на поле.
+-- =============================================================================
+-- Основа приєднань у наборах і самостійне джерело для SSRS: значення реєстрів лежать як «поле — значення»
+-- (dic.RegistryValue), і без цих вʼюх кожен звіт розгортав би їх сам (як рукописні rpt.v_Permit*, що знають лише повітря).
+--   rpt.pt_<Тип>            — шапка дозволу опублікованого типу з УСІМА полями (реєстр cfg.PermitTypeDef.HeaderRegistryDefId);
+--   rpt.pt_<Тип>_<Таблиця>  — таблиця типу дозволу (cfg.PermitTypeTable); _PermitId — дозвіл рядка (поле PERMIT);
+--   rpt.reg_<Код>           — звичайний реєстр: лише на вимогу (@RegistryDefId) і далі — доки вʼюха існує.
+-- Службові колонки: _EntryId (Id запису — той самий, що <Код>_Id у стабільних вʼюхах таблиць і ValueRegistryEntryId
+-- комірок), _EntryCode, _ValidFrom, _ValidTo (ПЕРШИЙ нечинний день), _IsActive, _PermitId (лише таблиці дозволу, інакше
+-- NULL), _ProjectId / _ProjectCode (реєстри спільні для проєктів — завжди NULL; правило 30.11 «кожна вʼюха rpt має поле
+-- проєкту»). Лише живі записи (IsDeleted = 0); чернетки й нечинні відсіює звіт за _IsActive і датами.
+-- Колонка поля — за його типом (cfg.RegistryFieldDef.DataType): текст nvarchar(1000), число decimal(34,16), дата
+-- datetime2(3), так/ні bit, довідник — Id запису (int) + супутник <Код>_Code (код запису, на який посилається),
+-- одиниця — число + <Код>_UnitId. Супутника немає, якщо поле з таким кодом уже є.
+-- Контракт (D-53): колонки лише додаються — колонка поля, якого в реєстрі вже немає, лишається у вʼюсі з NULL свого типу.
+-- ⚠ Зміна ТИПУ поля змінює тип колонки: звуження типу поля реєстру — справа редактора реєстрів, а не цього генератора.
+-- ⛔ Імена — лише QUOTENAME; у коментарі вʼюхи користувацького тексту немає (D-535): позначка несе лише Id реєстру.
+-- Результат — рядок на вʼюху: ViewName, Action (Created / Altered / Unchanged / Kept / Blocked / Busy), Warning.
+CREATE OR ALTER FUNCTION rpt.fn_SafeViewName (@Raw nvarchar(400))
+RETURNS sysname
+AS
+BEGIN
+    DECLARE @pos int = PATINDEX(N'%[^A-Za-z0-9_]%', @Raw COLLATE Latin1_General_BIN2);
+    WHILE @pos > 0
+    BEGIN
+        SET @Raw = STUFF(@Raw, @pos, 1, N'_');
+        SET @pos = PATINDEX(N'%[^A-Za-z0-9_]%', @Raw COLLATE Latin1_General_BIN2);
+    END
+    IF LEN(@Raw) > 128
+        SET @Raw = LEFT(@Raw, 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @Raw), 2), 12);
+    RETURN CAST(@Raw AS sysname);
+END;
+GO
+
+CREATE OR ALTER PROCEDURE rpt.usp_GenerateRegistryViews
+    @RegistryDefId int = NULL,
+    @DdlLockTimeoutMs int = NULL,
+    @LockTimeoutMs int = NULL
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT OFF;   -- помилка DDL однієї вʼюхи не має рвати решту: її ловить CATCH і пише рядок Kept
+
+    DECLARE @ddlWait int = COALESCE(@DdlLockTimeoutMs, 5000), @lockWait int = COALESCE(@LockTimeoutMs, 30000);
+    IF @ddlWait < 1 OR @lockWait < 0
+        THROW 50434, N'rpt.usp_GenerateRegistryViews: @DdlLockTimeoutMs має бути додатним, @LockTimeoutMs — невідʼємним.', 1;
+    DECLARE @ddlWrap nvarchar(200) = N'SET LOCK_TIMEOUT ' + CAST(@ddlWait AS nvarchar(10)) + N'; EXEC sys.sp_executesql @d;';
+
+    DECLARE @result TABLE (ViewName sysname NOT NULL, Action nvarchar(16) NOT NULL, Warning nvarchar(2000) NULL);
+    DECLARE @marker nvarchar(60) = N'-- ECR registry view';
+
+    DECLARE @svc TABLE (Name sysname NOT NULL PRIMARY KEY);
+    INSERT INTO @svc (Name) VALUES (N'_EntryId'), (N'_EntryCode'), (N'_ValidFrom'), (N'_ValidTo'), (N'_IsActive'), (N'_PermitId'),
+                                   (N'_ProjectId'), (N'_ProjectCode');
+
+    -- Що будуємо. Kind: 0 реєстр, 1 шапка дозволу, 2 таблиця дозволу.
+    DECLARE @target TABLE (Seq int IDENTITY(1, 1) PRIMARY KEY, RegistryDefId int NOT NULL, ViewName sysname NOT NULL, Kind tinyint NOT NULL);
+    INSERT INTO @target (RegistryDefId, ViewName, Kind)
+    SELECT pt.HeaderRegistryDefId, rpt.fn_SafeViewName(N'pt_' + pt.Code), 1
+      FROM cfg.PermitTypeDef AS pt
+     WHERE pt.Status = 1
+     ORDER BY pt.Code;
+    INSERT INTO @target (RegistryDefId, ViewName, Kind)
+    SELECT ptt.RegistryDefId, rpt.fn_SafeViewName(CONCAT(N'pt_', pt.Code, N'_', ptt.Code)), 2
+      FROM cfg.PermitTypeTable AS ptt
+      JOIN cfg.PermitTypeDef AS pt ON pt.Id = ptt.PermitTypeDefId
+     WHERE pt.Status = 1
+     ORDER BY pt.Code, ptt.Code;
+    -- Звичайний реєстр: названий явно або той, чия вʼюха reg_ вже є (щоб ішла слідом за змінами полів).
+    INSERT INTO @target (RegistryDefId, ViewName, Kind)
+    SELECT d.Id, x.ViewName, 0
+      FROM cfg.RegistryDef AS d
+     CROSS APPLY (SELECT rpt.fn_SafeViewName(N'reg_' + d.Code) AS ViewName) AS x
+     WHERE (d.Id = @RegistryDefId AND NOT EXISTS (SELECT 1 FROM @target AS t WHERE t.RegistryDefId = d.Id))
+        OR (OBJECT_ID(N'rpt.' + QUOTENAME(x.ViewName), N'V') IS NOT NULL
+            AND CHARINDEX(@marker, COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(x.ViewName), N'V')), N'')) > 0)
+     ORDER BY d.Code;
+    IF @RegistryDefId IS NOT NULL
+        DELETE FROM @target WHERE RegistryDefId <> @RegistryDefId;
+
+    DECLARE @col TABLE (Ord int IDENTITY(1, 1) PRIMARY KEY, Name sysname NOT NULL, InnerSql nvarchar(max) NULL, OuterSql nvarchar(max) NOT NULL,
+                        JoinSql nvarchar(max) NULL);
+    DECLARE @seq int, @reg int, @view sysname, @kind tinyint, @oid int, @body nvarchar(max), @sql nvarchar(max), @existing nvarchar(max),
+            @objType char(2), @pos int, @lockRes nvarchar(255), @lockRc int, @warn nvarchar(2000),
+            @inner nvarchar(max), @outer nvarchar(max), @joins nvarchar(max);
+
+    DECLARE cur_reg CURSOR LOCAL STATIC FOR SELECT Seq, RegistryDefId, ViewName, Kind FROM @target ORDER BY Seq;
+    OPEN cur_reg;
+    FETCH NEXT FROM cur_reg INTO @seq, @reg, @view, @kind;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        IF EXISTS (SELECT 1 FROM @target AS t WHERE t.ViewName = @view AND t.Seq < @seq)
+        BEGIN
+            INSERT INTO @result VALUES (@view, N'Blocked', N'the name collides with another generated registry view');
+            GOTO next_reg;
+        END
+        SET @lockRes = CONCAT(N'ecr.rpt.regview.', @view);
+
+        BEGIN TRY
+            BEGIN TRANSACTION;
+            EXEC @lockRc = sys.sp_getapplock @Resource = @lockRes, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @lockWait;
+            IF @lockRc < 0
+            BEGIN
+                ROLLBACK TRANSACTION;
+                INSERT INTO @result VALUES (@view, N'Busy', N'the view is being regenerated by another session');
+                GOTO next_reg;
+            END
+
+            SELECT @oid = o.object_id, @objType = o.[type], @existing = OBJECT_DEFINITION(o.object_id)
+              FROM sys.objects AS o WHERE o.schema_id = SCHEMA_ID(N'rpt') AND o.name = @view;
+            IF @@ROWCOUNT = 0
+                SELECT @oid = NULL, @objType = NULL, @existing = NULL;
+            SET @pos = CHARINDEX(@marker, COALESCE(@existing, N''));
+            IF @objType IS NOT NULL AND (@objType <> 'V' OR @pos = 0)
+            BEGIN
+                ROLLBACK TRANSACTION;
+                INSERT INTO @result VALUES (@view, N'Blocked', N'the name is taken by an object the generator did not create');
+                GOTO next_reg;
+            END
+
+            DELETE FROM @col;
+            SET @warn = NULL;
+
+            -- Поля реєстру. Поле з іменем службової колонки у вʼюху не йде (попередження).
+            SELECT @warn = LEFT(CONCAT(N'fields skipped (service column names): ',
+                                       STUFF((SELECT N', ' + f.Code
+                                                FROM cfg.RegistryFieldDef AS f
+                                               WHERE f.RegistryDefId = @reg AND EXISTS (SELECT 1 FROM @svc AS s WHERE s.Name = f.Code)
+                                               ORDER BY f.Ordinal, f.Id
+                                                 FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'')), 2000)
+             WHERE EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS f
+                            WHERE f.RegistryDefId = @reg AND EXISTS (SELECT 1 FROM @svc AS s WHERE s.Name = f.Code));
+
+            INSERT INTO @col (Name, InnerSql, OuterSql, JoinSql)
+            SELECT x.Name, x.InnerSql, x.OuterSql, x.JoinSql
+              FROM cfg.RegistryFieldDef AS f
+             CROSS APPLY (SELECT CONCAT(N'MAX(CASE WHEN v.RegistryFieldDefId = ', f.Id, N' THEN ') AS Head) AS h
+             CROSS APPLY (
+                    -- сама колонка поля
+                    SELECT 0 AS Part, CAST(f.Code AS sysname) AS Name,
+                           CASE f.DataType
+                                WHEN 1 THEN h.Head + N'v.ValueNumeric END)'
+                                WHEN 2 THEN h.Head + N'v.ValueNumeric END)'
+                                WHEN 7 THEN h.Head + N'v.ValueNumeric END)'
+                                WHEN 3 THEN N'CAST(' + h.Head + N'CAST(v.ValueBool AS tinyint) END) AS bit)'
+                                WHEN 4 THEN h.Head + N'v.ValueDate END)'
+                                WHEN 5 THEN h.Head + N'v.ValueRefEntryId END)'
+                                ELSE h.Head + N'v.ValueString END)' END + N' AS ' + QUOTENAME(f.Code) AS InnerSql,
+                           N'a.' + QUOTENAME(f.Code) AS OuterSql, CAST(NULL AS nvarchar(max)) AS JoinSql
+                    UNION ALL
+                    -- довідник: код запису, на який посилається поле
+                    SELECT 1, CAST(f.Code + N'_Code' AS sysname), NULL,
+                           CONCAT(N'r', f.Id, N'.Code AS ', QUOTENAME(f.Code + N'_Code')),
+                           CONCAT(N' LEFT JOIN dic.RegistryEntry AS r', f.Id, N' ON r', f.Id, N'.Id = a.', QUOTENAME(f.Code))
+                     WHERE f.DataType = 5 AND LEN(f.Code) <= 59
+                       AND NOT EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS o WHERE o.RegistryDefId = @reg AND o.Code = f.Code + N'_Code')
+                    UNION ALL
+                    -- одиниця: Id одиниці значення
+                    SELECT 1, CAST(f.Code + N'_UnitId' AS sysname),
+                           h.Head + N'v.ValueUnitId END) AS ' + QUOTENAME(f.Code + N'_UnitId'),
+                           N'a.' + QUOTENAME(f.Code + N'_UnitId'), NULL
+                     WHERE f.DataType = 7 AND LEN(f.Code) <= 57
+                       AND NOT EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS o WHERE o.RegistryDefId = @reg AND o.Code = f.Code + N'_UnitId')
+                  ) AS x
+             WHERE f.RegistryDefId = @reg
+               AND NOT EXISTS (SELECT 1 FROM @svc AS s WHERE s.Name = f.Code)
+             ORDER BY f.Ordinal, f.Id, x.Part;
+
+            -- Колонки, що були у вʼюсі, а поля вже немає: лишаються з NULL свого типу (контракт лише розширюється).
+            IF @oid IS NOT NULL
+                INSERT INTO @col (Name, InnerSql, OuterSql, JoinSql)
+                SELECT c.name, NULL,
+                       N'CAST(NULL AS ' + CASE WHEN ty.name = N'nvarchar'
+                                               THEN N'nvarchar(' + CASE WHEN c.max_length = -1 THEN N'max' ELSE CAST(c.max_length / 2 AS nvarchar(10)) END + N')'
+                                               WHEN ty.name IN (N'decimal', N'numeric') THEN CONCAT(ty.name, N'(', c.[precision], N', ', c.scale, N')')
+                                               WHEN ty.name = N'datetime2' THEN CONCAT(N'datetime2(', c.scale, N')')
+                                               ELSE ty.name END + N') AS ' + QUOTENAME(c.name),
+                       NULL
+                  FROM sys.columns AS c
+                  JOIN sys.types AS ty ON ty.user_type_id = c.system_type_id
+                 WHERE c.object_id = @oid
+                   AND NOT EXISTS (SELECT 1 FROM @svc AS s WHERE s.Name = c.name)
+                   AND NOT EXISTS (SELECT 1 FROM @col AS n WHERE n.Name = c.name)
+                 ORDER BY c.column_id;
+
+            SET @inner = STUFF((SELECT N', ' + c.InnerSql FROM @col AS c WHERE c.InnerSql IS NOT NULL ORDER BY c.Ord
+                                  FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
+            SET @outer = COALESCE((SELECT N', ' + c.OuterSql FROM @col AS c ORDER BY c.Ord
+                                      FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
+            SET @joins = COALESCE((SELECT c.JoinSql FROM @col AS c WHERE c.JoinSql IS NOT NULL ORDER BY c.Ord
+                                      FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
+
+            SET @body = CONCAT(
+N'SELECT e.Id AS [_EntryId], e.Code AS [_EntryCode], e.ValidFrom AS [_ValidFrom], e.ValidTo AS [_ValidTo], e.IsActive AS [_IsActive],
+       ', CASE WHEN @kind = 2 AND EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS f
+                                           WHERE f.RegistryDefId = @reg AND f.Code = N'PERMIT' AND f.DataType = 5)
+               THEN N'a.[PERMIT]' ELSE N'CAST(NULL AS int)' END, N' AS [_PermitId]', @outer, N',
+       CAST(NULL AS int) AS [_ProjectId], CAST(NULL AS nvarchar(64)) AS [_ProjectCode]
+  FROM dic.RegistryEntry AS e', CASE WHEN @inner IS NULL THEN N'' ELSE N'
+ OUTER APPLY (SELECT ' + @inner + N'
+                FROM dic.RegistryValue AS v
+               WHERE v.RegistryEntryId = e.Id) AS a' END, @joins, N'
+ WHERE e.RegistryDefId = ', @reg, N' AND e.IsDeleted = 0');
+
+            SET @sql = CONCAT(N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
+AS
+', @marker, N', registry ', @reg, N'. Не редагувати руками: будує rpt.usp_GenerateRegistryViews.
+', @body, N';');
+
+            IF @existing IS NOT NULL
+               AND SUBSTRING(@existing, @pos, LEN(@existing)) COLLATE Latin1_General_BIN2
+                   = SUBSTRING(@sql, CHARINDEX(@marker, @sql), LEN(@sql)) COLLATE Latin1_General_BIN2
+            BEGIN
+                COMMIT TRANSACTION;
+                INSERT INTO @result VALUES (@view, N'Unchanged', @warn);
+                GOTO next_reg;
+            END
+
+            EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @sql;
+            COMMIT TRANSACTION;
+            INSERT INTO @result VALUES (@view, CASE WHEN @existing IS NULL THEN N'Created' ELSE N'Altered' END, @warn);
+        END TRY
+        BEGIN CATCH
+            IF XACT_STATE() <> 0
+                ROLLBACK TRANSACTION;
+            INSERT INTO @result VALUES (@view, CASE WHEN ERROR_NUMBER() IN (1222, 1205) THEN N'Busy' ELSE N'Kept' END,
+                                        LEFT(CONCAT(N'error ', ERROR_NUMBER(), N': ', ERROR_MESSAGE()), 2000));
+        END CATCH
+
+next_reg:
+        FETCH NEXT FROM cur_reg INTO @seq, @reg, @view, @kind;
+    END
+    CLOSE cur_reg;
+    DEALLOCATE cur_reg;
+
+    SELECT ViewName, Action, Warning FROM @result ORDER BY ViewName;
 END;
 GO
