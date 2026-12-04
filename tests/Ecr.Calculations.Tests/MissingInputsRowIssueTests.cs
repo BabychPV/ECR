@@ -257,10 +257,55 @@ public sealed class MissingInputsRowIssueTests
         Assert.False(mixed.AllFailuresAreMissingArgument);
     }
 
-    private static async Task<ModuleProfile> RunAsync(
-        string expression, decimal?[] qtyByRow, string? unused = null, string? second = null)
+    /// <summary>
+    /// ✎ integ-missing-inputs-optional AC-0/AC-2 (P-1203-MISSING-INPUTS-NOT-ERROR): рядок, де ВСІ місячні дані (псевдоніми
+    /// редаговних колонок) порожні, - не проблема: ні MissingInputs, ні StepError; навіть коли порожній і тип (A). Рядок з
+    /// даними й порожнім типом (AC-1) - проблема, як доти (блокує вимога методології Block, не ця перевірка).
+    /// </summary>
+    /// <remarks>Мутація (AC-4): у <c>CalculationOrchestrator.HasNoActivity</c> повернути <c>false</c> - тест червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Усі_місячні_дані_порожні_проблеми_немає_навіть_якщо_порожній_тип()
     {
-        using var provider = Arrange(expression, qtyByRow, unused, second);
+        var profile = await RunAsync(
+            "@Qty * @Type", [null, null, 5m, 5m], monthly: new Monthly(TypeByRow: [3m, null, 3m, null]));
+
+        // Рядки 1 (дані порожні, тип є) і 2 (порожні й дані, і тип) - без сліду; рядок 4 (дані є, типу немає) - проблема.
+        Assert.Equal([new RejectedRow(TableInstance, 4, "R003", DocumentId, Methodology)], profile.MissingInputRows);
+        Assert.Empty(profile.StepErrorRows);
+        Assert.Equal(["Type"], profile.MissingArgumentsOf(Assert.Single(profile.MissingInputRows)));
+    }
+
+    /// <summary>AC-3: місячні дані частково заповнені (одне поле з двох) - проблема лишається (необов'язкове попередження).</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Місячні_дані_частково_заповнені_проблема_лишається()
+    {
+        var profile = await RunAsync(
+            "@Qty + @Qty2", [5m, null, null], monthly: new Monthly(Qty2ByRow: [null, 4m, null]));
+
+        // Рядок 1: Qty є, Qty2 немає; рядок 2: навпаки - обидва з проблемою; рядок 3: усе порожньо - без проблеми.
+        Assert.Equal([1, 2], [.. profile.MissingInputRows.Select(r => r.RowNumber)]);
+    }
+
+    /// <summary>Таблиця без псевдонімів поводиться як доти (порожній вхід - проблема).</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Без_псевдонімів_порожній_вхід_лишається_проблемою()
+    {
+        var profile = await RunAsync("@Qty * 2", [null, 3m]);
+
+        Assert.Single(profile.MissingInputRows);
+    }
+    private sealed record Monthly(decimal?[]? TypeByRow = null, decimal?[]? Qty2ByRow = null);
+
+    private const int TypeColumn = 13;
+    private const int Qty2Column = 14;
+
+    private static async Task<ModuleProfile> RunAsync(
+        string expression, decimal?[] qtyByRow, string? unused = null, string? second = null, Monthly? monthly = null)
+    {
+        using var provider = Arrange(expression, qtyByRow, unused, second, monthly);
         var orchestrator = new CalculationOrchestrator(
             provider.GetRequiredService<MethodologyResolver>(),
             provider.GetRequiredService<IPeriodStore>(),
@@ -275,7 +320,8 @@ public sealed class MissingInputsRowIssueTests
             CancellationToken.None);
     }
 
-    private static ServiceProvider Arrange(string expression, decimal?[] qtyByRow, string? unused = null, string? second = null)
+    private static ServiceProvider Arrange(
+        string expression, decimal?[] qtyByRow, string? unused = null, string? second = null, Monthly? monthly = null)
     {
         var store = Substitute.For<IMethodologyStore>();
         var periods = Substitute.For<IPeriodStore>();
@@ -325,6 +371,18 @@ public sealed class MissingInputsRowIssueTests
                 new CellAddress(new PeriodKey(Period), 1000 + i, FuelColumn),
                 TableDefId: 3,
                 new CellValueData { ValueString = "Gas" }));
+            if (monthly?.TypeByRow is { } types && types[i] is { } typeValue)
+            {
+                records.Add(new CellRecord(
+                    new CellAddress(new PeriodKey(Period), 1000 + i, TypeColumn), TableDefId: 3, new CellValueData { ValueNumeric = typeValue }));
+            }
+
+            if (monthly?.Qty2ByRow is { } qty2s && qty2s[i] is { } qty2)
+            {
+                records.Add(new CellRecord(
+                    new CellAddress(new PeriodKey(Period), 1000 + i, Qty2Column), TableDefId: 3, new CellValueData { ValueNumeric = qty2 }));
+            }
+
             if (qtyByRow[i] is { } qty)
             {
                 records.Add(new CellRecord(
@@ -340,15 +398,36 @@ public sealed class MissingInputsRowIssueTests
         cells.ReadSliceAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(records);
 
         var metadata = Substitute.For<IMetadataCache>();
+        var columns = new Dictionary<int, ColumnDef>
+        {
+            [FuelColumn] = Column("Fuel", 0, CellDataType.String),
+            [QtyColumn] = Column(monthly is null ? "Qty" : "Qty_M01", 1, CellDataType.Decimal),
+        };
+        var aliases = new List<MonthInputAlias>();
+        if (monthly is not null)
+        {
+            // Місячні дані - псевдоніми редаговних колонок (конфігурація шаблону): @Qty (+ @Qty2) за місяць 1.
+            aliases.Add(new MonthInputAlias(3, "Qty", 1, QtyColumn));
+            if (monthly.Qty2ByRow is not null)
+            {
+                columns[Qty2Column] = Column("Qty2_M01", 3, CellDataType.Decimal);
+                aliases.Add(new MonthInputAlias(3, "Qty2", 1, Qty2Column));
+            }
+
+            if (monthly.TypeByRow is not null)
+            {
+                columns[TypeColumn] = Column("Type", 2, CellDataType.Decimal);
+            }
+        }
+
         metadata.GetAsync(TemplateVersion, Arg.Any<CancellationToken>()).Returns(
             new TemplateVersionSnapshot(
-                TemplateVersion, 0, [],
-                new Dictionary<int, ColumnDef>
-                {
-                    [FuelColumn] = Column("Fuel", 0, CellDataType.String),
-                    [QtyColumn] = Column("Qty", 1, CellDataType.Decimal),
-                },
-                new Dictionary<(int TableDefId, string RowKey), RowDef>()));
+                TemplateVersion, 0, [], columns, new Dictionary<(int TableDefId, string RowKey), RowDef>())
+            {
+                MonthInputAliases = aliases.Count == 0
+                    ? new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>>()
+                    : new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>> { [(3, 1)] = aliases },
+            });
 
         var units = Substitute.For<IUnitCatalog>();
         units.GetAsync(Arg.Any<CancellationToken>()).Returns(new UnitCatalogSnapshot(

@@ -77,7 +77,7 @@ public sealed class GetRequiredInputsHandler(
             tableInstanceId,
             [
                 .. visible.Take(MaxCells).Select(m => new RequiredInputCellDto(
-                    m.RowKey!, m.ColumnCode!, m.Severity == Domain.Enums.ValidationSeverity.Error ? RequiredInputLevels.Block : RequiredInputLevels.Warn,
+                    m.RowKey!, m.ColumnCode!, m.Severity == Domain.Enums.ValidationSeverity.Error ? RequiredInputLevels.Block : m.Severity == Domain.Enums.ValidationSeverity.Info ? "info" : RequiredInputLevels.Warn,
                     m.Methodologies ?? [], m.Message,
                     Derived: m.Severity == Domain.Enums.ValidationSeverity.Error && !m.BlocksSave)),
             ],

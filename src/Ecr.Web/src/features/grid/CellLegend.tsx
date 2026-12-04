@@ -25,6 +25,7 @@ export function legendEntries(): LegendEntry[] {
     { classes: 'ecr-cell ecr-cell--calculated ecr-cell-calc-stale', sample: '40.2', what: t('grid.legend.calcStale') },
     { classes: 'ecr-cell ecr-cell-needs-input ecr-cell-needs-input--block', sample: '', what: t('grid.legend.requiredBlock') },
     { classes: 'ecr-cell ecr-cell-needs-input ecr-cell-needs-input--warn', sample: '', what: t('grid.legend.requiredWarn') },
+    { classes: 'ecr-cell ecr-cell-needs-input ecr-cell-needs-input--info', sample: '', what: t('grid.legend.requiredInfo') },
     { classes: 'ecr-cell ecr-cell-save-error', sample: 'abc', what: t('grid.legend.saveError') },
     { classes: 'ecr-cell ecr-cell--rounded', sample: '12.35', what: t('grid.legend.rounded') },
     { classes: 'ecr-cell ecr-cell--orphaned', sample: 'KZ-1', what: t('grid.legend.orphaned') },

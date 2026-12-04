@@ -316,6 +316,13 @@
   --ecr-needs-line: var(--ecr-cell-required-warn);
 }
 
+/* ✎ integ-missing-inputs-optional (P-1203): `info` - нейтральна підказка (рядок без місячних даних): те саме слово «Required»,
+   але приглушене й без рамки; не вимога, не блокує, не лічиться. */
+.ecr-cell-needs-input--info {
+  --ecr-needs-line: var(--ecr-muted);
+  box-shadow: none;
+}
+
 /* Після спроби подати / відмови збереження — рамка 2 px (L9). */
 .ecr-cell-needs-input--strong {
   box-shadow: inset 0 0 0 2px var(--ecr-needs-line);

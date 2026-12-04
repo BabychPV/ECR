@@ -113,18 +113,16 @@ public sealed partial class PatchCellsTests
         Assert.NotNull(plan);
         var messages = ScanOctober(plan!, table, snapshot).Where(m => m.ColumnCode != "Volume").ToList();
 
-        var only = Assert.Single(messages);
-        Assert.Equal(expected, only.ColumnCode);
-        Assert.Equal("LTD-A07", only.RowKey);
-        // ✎ P-1129-MONTHWARN (рішення людини 29.11): вимога, знайдена через місячний розв'язувач, — лише попередження (амбра,
-        // Issues), подання не блокує — навіть на версії з правилами.
-        Assert.Equal(Domain.Enums.ValidationSeverity.Warning, only.Severity);
-        Assert.False(only.BlocksSave);
+        // ✎ integ-missing-inputs-optional (P-1203): місячна колонка РОЗВ'ЯЗАНА (expected), але вона єдиний місячний вхід і порожня -
+        // у рядку немає місячних даних, тож вимоги за нею немає (раніше - Warn). Розв'язання колонки перевіряє план: без нього
+        // NoActivityRequiredInputsTests не мали б що зіставляти.
+        Assert.NotNull(expected);
+        Assert.Empty(messages);
 
         // ⛔ Подання (422) і «Перевірити» йдуть через PlanManyAsync — той самий розв'язувач, та сама вимога.
         var many = await new RequiredInputsScanner(_methodologies, _periods).PlanManyAsync(700, October, 2, [table], CancellationToken.None, snapshot);
         var submitMessages = ScanOctober(many[table.Id], table, snapshot).Where(m => m.ColumnCode != "Volume").ToList();
-        Assert.Equal(messages.Select(m => (m.RowKey, m.ColumnCode, m.Severity)), submitMessages.Select(m => (m.RowKey, m.ColumnCode, m.Severity)));
+        Assert.Empty(submitMessages);
     }
 
     /// <summary>✎ P-1129-MONTHWARN, контроль: ту саму колонку скрипт читає ТОЧНИМ кодом (<c>…_M10</c>) — рівень як доти, Block.</summary>

@@ -125,6 +125,8 @@ public sealed record LocalizedRule(string Code, int Priority, string MatchJson, 
 /// ✎ D-578: вимогу ВИВЕДЕНО автоматично з полів, які читає скрипт версії (<c>calc.MethodologyReadField</c>), а не заведено
 /// методологом. Блокує подання (і «Перевірити» показує), але НЕ збереження комірки (люди заповнюють рядки поступово).
 /// </param>
+/// <param name="ByMonth">✎ integ-missing-inputs-optional: колонку знайдено місячним розв'язувачем (<c>_Mnn</c> / псевдонім) - місячні дані.</param>
 public sealed record LocalizedRequiredInput(
     int ColumnDefId, int SourceColumnDefId, bool IsMapped, RequiredInputSeverity Severity, LocalizedText? HintL10n,
-    bool Derived = false);
+    bool Derived = false,
+    bool ByMonth = false);

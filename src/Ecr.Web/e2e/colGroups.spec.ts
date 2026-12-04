@@ -158,6 +158,11 @@ test.describe('Групові заголовки колонок (ui-colgroups)',
     for (let i = 0; i < Repeats; i += 1) {
       if (i > 0) await page.reload();
       await expect(page.getByTestId('grid-hscroll')).toBeVisible({ timeout: 60_000 });
+      // Готовність: смуга існує ще до сітки, а після `reload` сітка й діапазон смуги з'являються пізніше (на навантаженому
+      // раннері — на секунди). Прокрутка до цього клампиться в 0 і не доходить до сітки (CI b32: «Expected < 23, Received 163»).
+      // Тому чекаємо реальні ознаки: шапка з колонками намальована і смуга позначила, що прокручувати є що.
+      await expect(page.locator('revo-grid:visible revogr-header .rgHeaderCell', { hasText: 'C1' }).first()).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByTestId('grid-hscroll')).toHaveAttribute('data-scrollable', 'true', { timeout: 60_000 });
       await page.getByTestId('grid-hscroll').evaluate((el) => {
         el.scrollLeft = 0;
       });
@@ -167,6 +172,19 @@ test.describe('Групові заголовки колонок (ui-colgroups)',
       await page.getByTestId('grid-hscroll').evaluate((el) => {
         el.scrollLeft = 260;
       });
+      // Шапка справді зсунулась (клітинка групи заступила за лівий край) — лише тоді міряємо мітку.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const scroller = document.querySelector('revo-grid revogr-viewport-scroll.rgCol');
+              const label = Array.from(document.querySelectorAll('revo-grid .ecr-hg-label')).find((node) => (node.textContent ?? '').trim() === 'Emissions');
+              const cell = label?.closest('.rgHeaderCell');
+              return scroller && cell ? cell.getBoundingClientRect().left < scroller.getBoundingClientRect().left : false;
+            }),
+          { message: 'шапка зсунулась після прокрутки смуги', timeout: 30_000 },
+        )
+        .toBe(true);
       await page.waitForTimeout(500);
 
       const geometry = await page.evaluate(() => {

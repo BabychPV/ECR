@@ -215,6 +215,11 @@ public sealed class MethodologyRequiredInputs(
 
             anyMatched = true;
 
+            // ✎ integ-missing-inputs-optional (P-1203): рядок БЕЗ місячних даних - усі місячні входи методології порожні - не має
+            // вимог за місячними комірками (їх немає з жодного джерела), а порожній тип/атрибут лише нейтральна підказка (Info).
+            var monthInputs = applied.RequiredInputs.Where(r => r.ByMonth && r.IsMapped && r.Severity != RequiredInputSeverity.Optional).ToList();
+            var noActivity = monthInputs.Count > 0 && monthInputs.All(r => !isFilled(r.ColumnDefId));
+
             foreach (var required in applied.RequiredInputs)
             {
                 // ⛔ C1: вимога посилається на колонку, якої немає в цій версії шаблону (шлях змінено/вилучено).
@@ -235,6 +240,16 @@ public sealed class MethodologyRequiredInputs(
 
                 if (isFilled(required.ColumnDefId))
                 {
+                    continue;
+                }
+
+                if (noActivity)
+                {
+                    if (!required.ByMonth)
+                    {
+                        missing.AddInfo(applied, required);
+                    }
+
                     continue;
                 }
 
@@ -518,7 +533,7 @@ public sealed class MethodologyRequiredInputs(
                     .Select(c => new LocalizedRequiredInput(
                         c, c, true,
                         DerivedSeverity(scriptWithoutRules.Contains(version.Id), monthResolved.Contains((version.Id, c))),
-                        null, Derived: true)),
+                        null, Derived: true, ByMonth: monthResolved.Contains((version.Id, c)))),
             ];
 
             result.Add(new ApplicableMethodology(
@@ -678,6 +693,17 @@ internal sealed class RequiredInputCollector
             entry.Codes, entry.Error || error, entry.SaveBlocks || saveBlocks);
     }
 
+    private readonly List<(LocalizedRequiredInput Required, string Code)> infos = [];
+
+    /// <summary>✎ integ-missing-inputs-optional: нейтральна підказка (Info) - порожній тип/атрибут у рядку без місячних даних; не блокує й не рахується.</summary>
+    public void AddInfo(ApplicableMethodology applied, LocalizedRequiredInput required)
+    {
+        if (!infos.Any(i => i.Required.ColumnDefId == required.ColumnDefId))
+        {
+            infos.Add((required, applied.MethodologyCode));
+        }
+    }
+
     public IEnumerable<Validation.ValidationMessage> Messages(
         int tableDefId, IReadOnlyDictionary<int, ColumnDef> columnsById, string rowKey, string? language)
         => Messages(tableDefId, columnsById, rowKey, language, rendered: null);
@@ -723,6 +749,29 @@ internal sealed class RequiredInputCollector
                 BlocksSave: false,
                 MessageKey: Validation.ValidationMessageTemplates.RowStatusRequired,
                 Params: parameters);
+        }
+
+        foreach (var (info, code) in infos.Where(i => !columns.Any(c => c.Required.ColumnDefId == i.Required.ColumnDefId)))
+        {
+            var infoColumn = columnsById.GetValueOrDefault(info.ColumnDefId);
+            var infoCode = infoColumn?.Code ?? info.ColumnDefId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var infoParams = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["column"] = infoColumn?.HeaderL10n?.Get(language ?? "en") ?? infoCode,
+                ["methodologies"] = code,
+            };
+            var infoHint = info.HintL10n?.Get(language ?? "en");
+            yield return new Validation.ValidationMessage(
+                ValidationSeverity.Info,
+                "ECR-CALC-0437",
+                infoHint ?? Validation.ValidationMessageTemplates.Render(Validation.ValidationMessageTemplates.RequiredInputOne, language, infoParams),
+                tableDefId,
+                rowKey,
+                infoCode,
+                BlocksSave: false,
+                MessageKey: infoHint is null ? Validation.ValidationMessageTemplates.RequiredInputOne : null,
+                Params: infoHint is null ? infoParams : null,
+                Methodologies: [code]);
         }
 
         foreach (var (required, codes, error, blocks) in columns)
