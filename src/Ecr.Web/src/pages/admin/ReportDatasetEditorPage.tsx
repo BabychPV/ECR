@@ -1,14 +1,15 @@
 import { useState, type JSX } from 'react';
 import { Alert, Badge, Button, Card, Grid, Group, List, Stack, Text, TextInput, Title } from '@mantine/core';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { NotFoundPage } from '@/app/NotFoundPage';
+import { queryKeys } from '@/api/queryKeys';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
-import { showApiError } from '@/shared/ui/notify';
+import { showApiError, showDone, showWarning } from '@/shared/ui/notify';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { saveBlob } from '@/features/piData/saveBlob';
 import {
@@ -32,6 +33,8 @@ import {
 } from '@/features/reportDatasets/draftModel';
 import { MappingCellEditor } from '@/features/reportDatasets/MappingCellEditor';
 import { MappingMatrix, sourceTitle } from '@/features/reportDatasets/MappingMatrix';
+import { PublishDatasetDialog } from '@/features/reportDatasets/PublishDatasetDialog';
+import { RevisionsCard } from '@/features/reportDatasets/RevisionsCard';
 import { SourcesPanel } from '@/features/reportDatasets/SourcesPanel';
 import { useDatasetEditor, type DatasetCheckState } from '@/features/reportDatasets/useDatasetEditor';
 
@@ -103,8 +106,11 @@ function CheckResult({ checked, onGoTo }: { readonly checked: DatasetCheckState;
 function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEditor; readonly onReload: () => void }): JSX.Element {
   const session = useSession();
   const mayEdit = can(session.data, 'ReportDataset.Edit') && session.data?.isSimulation !== true;
+  const mayPublish = can(session.data, 'ReportDataset.Publish') && session.data?.isSimulation !== true;
   const readOnly = !mayEdit;
   const editor = useDatasetEditor(initial);
+  const queryClient = useQueryClient();
+  const [publishing, setPublishing] = useState(false);
   const { spec, change } = editor;
   const [selected, setSelected] = useState<CellRef | null>(null);
 
@@ -167,8 +173,22 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
               {t('reportDatasets.editor.check')}
             </Button>
             {mayEdit && (
-              <Button loading={editor.saving} disabled={!editor.dirty || editor.conflict} onClick={editor.save}>
+              <Button
+                variant={editor.dirty ? 'filled' : 'default'}
+                loading={editor.saving}
+                disabled={!editor.dirty || editor.conflict}
+                onClick={editor.save}
+              >
                 {t('reportDatasets.editor.save')}
+              </Button>
+            )}
+            {mayPublish && editor.hasDraft && (
+              <Button
+                disabled={editor.dirty || editor.conflict || editor.rowVersion === null}
+                title={editor.dirty ? t('reportDatasets.publish.saveFirst') : undefined}
+                onClick={() => setPublishing(true)}
+              >
+                {t('reportDatasets.publish.open')}
               </Button>
             )}
           </Group>
@@ -298,6 +318,31 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
       </Card>
 
       {editor.checked !== null && <CheckResult checked={editor.checked} onGoTo={setSelected} />}
+
+      <RevisionsCard datasetId={initial.datasetId} />
+
+      {publishing && editor.rowVersion !== null && (
+        <PublishDatasetDialog
+          opened
+          datasetId={initial.datasetId}
+          viewName={initial.viewName}
+          draft={spec}
+          published={initial.publishedSpec ?? null}
+          rowVersion={editor.rowVersion}
+          onClose={() => setPublishing(false)}
+          onPublished={(result) => {
+            if (result.viewWarning !== null && result.viewWarning.length > 0) {
+              showWarning(t('reportDatasets.publish.viewWarning', { revision: result.revision, warning: result.viewWarning }));
+            } else {
+              showDone(t('reportDatasets.publish.done', { revision: result.revision }));
+            }
+
+            void queryClient.invalidateQueries({ queryKey: queryKeys.reportDatasets.all(), exact: true });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.reportDatasets.revisions(initial.datasetId) });
+            onReload();
+          }}
+        />
+      )}
     </Stack>
   );
 }
@@ -325,8 +370,10 @@ function EditorById({ datasetId }: { readonly datasetId: number }): JSX.Element 
  * відповідностей «колонка набору × джерело» з бічною панеллю клітинки, збереження чернетки, перевірка правилами
  * публікації, файл опису. Без `ReportDataset.Edit` — лише перегляд.
  *
- * ⚠ Другий зріз екрана. Публікації, перегляду даних, історії редакцій і редагування приєднань тут ще немає — вони йдуть
- * наступними зрізами; опубліковати чернетку поки можна через API.
+ * Публікація збереженої чернетки — діалогом із різницею контракту й причиною (`ReportDataset.Publish`); унизу — історія
+ * редакцій.
+ *
+ * ⚠ Перегляду даних, покриття й редагування приєднань тут ще немає — вони йдуть наступними зрізами.
  */
 export function ReportDatasetEditorPage(): JSX.Element {
   const { id } = useParams();

@@ -88,6 +88,7 @@ public sealed class ReportDatasetsApiTests(SqlServerFixture sql)
         Assert.Equal($"ds_{s.Code}", editor.GetProperty("viewName").GetString());
         Assert.Equal(created.RowVersion, editor.GetProperty("rowVersion").GetString());
         Assert.Equal(2, editor.GetProperty("spec").GetProperty("columns").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, editor.GetProperty("publishedSpec").ValueKind);
 
         var check = await JsonAsync(
             await client.PostAsJsonAsync(At(created.DatasetId, "draft/validate"), Spec(s, s.Code)).ConfigureAwait(true)).ConfigureAwait(true);
@@ -108,6 +109,12 @@ public sealed class ReportDatasetsApiTests(SqlServerFixture sql)
         Assert.Equal(1, await ScalarAsync(
             $"SELECT COUNT(*) FROM aud.PublicationEvent WHERE EntityType = N'ReportDatasetRevision' AND ChangeReason = N'first revision' AND ResultDiffJson LIKE N'%\"{s.Code}\"%'")
             .ConfigureAwait(true));
+
+        // Після публікації редактор показує діючу редакцію і віддає її ж опис для порівняння з майбутньою чернеткою.
+        var after = await JsonAsync(await client.GetAsync(At(created.DatasetId, "draft")).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.False(after.GetProperty("isDraft").GetBoolean());
+        Assert.Equal(1, after.GetProperty("publishedRevision").GetInt32());
+        Assert.Equal(2, after.GetProperty("publishedSpec").GetProperty("columns").GetArrayLength());
 
         var revisions = await JsonAsync(await client.GetAsync(At(created.DatasetId, "revisions")).ConfigureAwait(true)).ConfigureAwait(true);
         Assert.Equal(1, revisions.GetArrayLength());

@@ -1450,13 +1450,11 @@ public sealed partial class EndpointCoverageTests
         "PUT /api/v1/template-versions/{p}/tables/{p}/formulas/cell/{p}/{p}",
         "DELETE /api/v1/template-versions/{p}/tables/{p}/formulas/cell/{p}/{p}",
 
-        // RDS (звітні набори, docs/design/report-datasets/PLAN.md): екран (етап 3) уже створює набір, зберігає й перевіряє
-        // чернетку, читає колонки джерела й автомапінг, віддає файл опису. Решта — наступними зрізами екрана: публікація,
-        // перегляд даних, історія редакцій, покриття, приєднання. До них опублікувати чернетку можна через API.
+        // RDS (звітні набори, docs/design/report-datasets/PLAN.md): екран (етап 3) уже створює набір, зберігає, перевіряє й
+        // публікує чернетку, показує історію редакцій, читає колонки джерела й автомапінг, віддає файл опису. Решта —
+        // наступними зрізами екрана: перегляд даних, покриття, приєднання.
         // ⚠ Звільнення тимчасове: прибрати в тому ж коміті, що додає виклики у `features/reportDatasets`.
-        "POST /api/v1/report-datasets/{p}/draft/publish",
         "POST /api/v1/report-datasets/{p}/draft/preview",
-        "GET /api/v1/report-datasets/{p}/revisions",
         "GET /api/v1/report-datasets/coverage",
         "GET /api/v1/report-datasets/{p}/out-of-range-rows",
         "GET /api/v1/report-datasets/template-version-impact/{p}",

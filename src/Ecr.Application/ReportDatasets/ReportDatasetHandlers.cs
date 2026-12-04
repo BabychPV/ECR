@@ -37,6 +37,10 @@ public static class ReportDatasetPermissions
 /// <param name="ViewName">Імʼя вʼюхи набору.</param>
 /// <param name="Spec">Опис.</param>
 /// <param name="RowVersion">Відмітка чернетки (Base64) для збереження й публікації; <c>null</c> без чернетки.</param>
+/// <param name="PublishedSpec">
+/// Опис діючої редакції — з ним редактор порівнює чернетку перед публікацією (що зміниться для автора звіту);
+/// <c>null</c>, поки набір не публікували.
+/// </param>
 public sealed record ReportDatasetEditorDto(
     int DatasetId,
     bool IsDraft,
@@ -44,7 +48,8 @@ public sealed record ReportDatasetEditorDto(
     int? PublishedRevision,
     string ViewName,
     ReportDatasetSpec Spec,
-    string? RowVersion);
+    string? RowVersion,
+    ReportDatasetSpec? PublishedSpec);
 
 /// <summary>Запит збереження чернетки.</summary>
 /// <param name="Spec">Опис цілком.</param>
@@ -341,7 +346,8 @@ public sealed class ReportDatasetQueries(
             published?.Revision,
             ReportDatasetValidator.ViewName(shown.Spec.Code),
             shown.Spec,
-            draft is null ? null : Convert.ToBase64String(draft.RowVersion));
+            draft is null ? null : Convert.ToBase64String(draft.RowVersion),
+            published?.Spec);
     }
 
     /// <summary>Історія редакцій.</summary>

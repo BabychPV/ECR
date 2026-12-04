@@ -27057,6 +27057,17 @@
               "integer"
             ]
           },
+          "publishedSpec": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportDatasetSpec",
+                "description": "Опис діючої редакції — з ним редактор порівнює чернетку перед публікацією (що зміниться для автора звіту);\n`null`, поки набір не публікували."
+              }
+            ]
+          },
           "revision": {
             "description": "Номер показаної редакції.",
             "format": "int32",
@@ -27085,7 +27096,8 @@
           "publishedRevision",
           "viewName",
           "spec",
-          "rowVersion"
+          "rowVersion",
+          "publishedSpec"
         ],
         "type": "object"
       },

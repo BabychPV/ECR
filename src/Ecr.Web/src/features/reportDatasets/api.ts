@@ -105,3 +105,26 @@ export async function fetchDatasetExport(datasetId: number): Promise<Blob> {
   const response = await apiFetchResponse(`/api/v1/report-datasets/${String(datasetId)}/export`, { method: 'GET' });
   return response.blob();
 }
+
+export type ReportDatasetPublished = components['schemas']['ReportDatasetPublishedDto'];
+export type ReportDatasetRevision = components['schemas']['ReportDatasetRevisionInfo'];
+type PublishRequest = components['schemas']['PublishReportDatasetRequest'];
+
+/** Код відмови «опис не проходить перевірку» (422); зауваження — у розширенні `diagnostics`. */
+export const DatasetInvalidCode = 'ECR-RDS-0422';
+
+/** Публікує збережену чернетку й перегенеровує вʼюху набору (право `ReportDataset.Publish`). Причина обовʼязкова. */
+export function publishDatasetDraft(datasetId: number, rowVersion: string, reason: string): Promise<ReportDatasetPublished> {
+  return apiFetch<ReportDatasetPublished>(`/api/v1/report-datasets/${String(datasetId)}/draft/publish`, {
+    method: 'POST',
+    body: JSON.stringify({ rowVersion, reason } satisfies PublishRequest),
+  });
+}
+
+/** Історія редакцій набору. */
+export function useDatasetRevisions(datasetId: number): UseQueryResult<ReportDatasetRevision[]> {
+  return useQuery({
+    queryKey: queryKeys.reportDatasets.revisions(datasetId),
+    queryFn: () => apiFetch<ReportDatasetRevision[]>(`/api/v1/report-datasets/${String(datasetId)}/revisions`),
+  });
+}

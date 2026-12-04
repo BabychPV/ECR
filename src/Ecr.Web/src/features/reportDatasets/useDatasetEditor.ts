@@ -32,6 +32,8 @@ export interface DatasetEditorState {
   readonly dirty: boolean;
   /** На сервері є чернетка (інакше на екрані діюча редакція, і перше збереження створить чернетку). */
   readonly hasDraft: boolean;
+  /** Відмітка збереженої чернетки — з нею чернетку публікують; `null`, поки чернетки немає. */
+  readonly rowVersion: string | null;
   readonly save: () => void;
   readonly saving: boolean;
   /** Чернетку тим часом змінив хтось інший: зберегти не можна, лише перечитати. */
@@ -114,6 +116,7 @@ export function useDatasetEditor(initial: ReportDatasetEditor): DatasetEditorSta
     change,
     dirty,
     hasDraft: saved.hasDraft,
+    rowVersion: saved.rowVersion,
     save,
     saving,
     conflict,

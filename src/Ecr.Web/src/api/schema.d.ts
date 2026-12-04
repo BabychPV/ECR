@@ -47246,6 +47246,7 @@ export interface components {
              * @description Номер діючої редакції.
              */
             publishedRevision: null | number;
+            publishedSpec: null | components["schemas"]["ReportDatasetSpec"];
             /**
              * Format: int32
              * @description Номер показаної редакції.
