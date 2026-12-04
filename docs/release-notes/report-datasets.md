@@ -22,7 +22,8 @@
 процедури `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`,
 `rpt.usp_DatasetViewState`, `rpt.usp_DatasetOutOfRangeRows`, `rpt.usp_GenerateRegistryViews` (широкі вʼюхи типів
 дозволів `rpt.pt_<Тип>`, `rpt.pt_<Тип>_<Таблиця>` і реєстрів `rpt.reg_<Код>` — рядок на запис, колонка на поле; будуються
-фоновою задачею вʼюх після оновлення), довідкова вʼюха
+фоновою задачею вʼюх після оновлення), `rpt.usp_GenerateHeaderViews` (вʼюхи шапки документа `rpt.hdr_<Шаблон>` — рядок на
+документ, колонка на поле шапки), довідкова вʼюха
 `rpt.v_DatasetColumn`. Скрипт ідемпотентний і сумісний із SQL Server 2016.
 
 **Нові права облікового запису служби** — видати після оновлення (повний скрипт прав — в інструкції встановлення):
@@ -34,6 +35,7 @@ GRANT EXECUTE ON OBJECT::rpt.usp_PreviewDataset TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DatasetViewState TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DatasetOutOfRangeRows TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateRegistryViews TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::rpt.usp_GenerateHeaderViews TO [<SERVICE_ACCOUNT>];
 ```
 
 Усі чотири процедури — `WITH EXECUTE AS OWNER`: прав на DDL служба не отримує. Обліковому запису, яким звіти (SSRS)

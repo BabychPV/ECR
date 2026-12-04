@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
@@ -118,6 +119,62 @@ public sealed class ReportRegistryViewTests : IAsyncLifetime
         var limits = Assert.Single(results, r => r.ViewName == "pt_TAKEN_LIMITS");
         Assert.Equal("Created", limits.Action);
         Assert.Contains("_EntryId", limits.Warning, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Вʼюха шапки документа <c>rpt.hdr_&lt;Шаблон&gt;</c> (PLAN.md, 14.8): рядок на документ шаблону, колонка на поле шапки за
+    /// його типом, довідник — із супутниками <c>_Id</c> і <c>_Code</c>; порожнє значення — NULL; чернетка версії вʼюхи не дає.
+    /// </summary>
+    [Fact]
+    public async Task Шапка_документа_дає_рядок_на_документ_і_колонку_на_поле()
+    {
+        var s = await SeedPermitTypeAsync("HDR");
+        var doc = await new TestDocumentBuilder(_sql.ConnectionString).BuildAsync(202601, columnCount: 1, rowCount: 1);
+        await ExecuteAsync($"""
+            INSERT INTO cfg.HeaderFieldDef (TemplateVersionId, Code, LabelL10n, Ordinal, DataType, LookupRegistryDefId) VALUES
+                ({doc.TemplateVersionId}, N'Site_Name', N'{L10n}', 1, 0, NULL), ({doc.TemplateVersionId}, N'Depth', N'{L10n}', 2, 2, NULL),
+                ({doc.TemplateVersionId}, N'Permit', N'{L10n}', 3, 5, {s.HeaderRegistry}), ({doc.TemplateVersionId}, N'Checked', N'{L10n}', 4, 3, NULL),
+                ({doc.TemplateVersionId}, N'_DocumentId', N'{L10n}', 5, 0, NULL);
+            INSERT INTO doc.DocumentHeaderValue (DocumentId, HeaderFieldDefId, ValueString, ValueNumeric, ValueRegistryEntryId, ValueBool, IsEmpty)
+            SELECT {doc.DocumentId}, f.Id, x.S, x.N, x.R, NULL, x.E
+              FROM (VALUES (N'Site_Name', N'North', NULL, NULL, 0), (N'Depth', NULL, 4.5, NULL, 0), (N'Permit', NULL, NULL, {s.PermitA}, 0),
+                           (N'Checked', NULL, NULL, NULL, 1)) AS x (Field, S, N, R, E)
+              JOIN cfg.HeaderFieldDef AS f ON f.TemplateVersionId = {doc.TemplateVersionId} AND f.Code = x.Field;
+            """);
+        string view;
+        await using (var db = _sql.CreateContext())
+        {
+            // Поки версія — чернетка, вʼюхи шапки немає.
+            Assert.DoesNotContain(
+                await new ReportDatasetViewGenerator(db).GenerateHeaderViewsAsync(doc.TemplateId, default), r => r.Action == "Created");
+
+            var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
+            version.Publish(publishedByUserId: 1, new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc));
+            await db.SaveChangesAsync();
+            view = "hdr_" + Regex.Replace((await db.Templates.SingleAsync(t => t.Id == doc.TemplateId)).Code, "[^A-Za-z0-9_]", "_");
+        }
+
+        IReadOnlyList<Application.Ports.DatasetViewResult> results;
+        await using (var db = _sql.CreateContext())
+        {
+            results = await new ReportDatasetViewGenerator(db).GenerateHeaderViewsAsync(doc.TemplateId, default);
+        }
+
+        var created = Assert.Single(results);
+        Assert.Equal((view, "Created"), (created.ViewName, created.Action));
+        Assert.Contains("_DocumentId", created.Warning, StringComparison.Ordinal);   // поле з іменем службової колонки пропущено
+
+        Assert.Equal(
+            ["Site_Name:nvarchar", "Depth:decimal", "Permit:int", "Permit_Id:int", "Permit_Code:nvarchar", "Checked:bit"],
+            await ColumnsAsync(view, "Site_Name", "Depth", "Permit", "Permit_Id", "Permit_Code", "Checked"));
+        var rows = await QueryAsync(
+            $"SELECT _ProjectId, _DocumentId, Site_Name, Depth, Permit, Permit_Id, Permit_Code, Checked FROM rpt.[{view}]");
+        Assert.Equal([$"{doc.ProjectId}|{doc.DocumentId}|North|4.5|{s.PermitA}|{s.PermitA}|PA|"], rows.Select(Line).ToList());
+
+        await using (var db = _sql.CreateContext())
+        {
+            Assert.Equal("Unchanged", Assert.Single(await new ReportDatasetViewGenerator(db).GenerateHeaderViewsAsync(doc.TemplateId, default)).Action);
+        }
     }
 
     // ─────────────────────────────── підготовка ───────────────────────────────

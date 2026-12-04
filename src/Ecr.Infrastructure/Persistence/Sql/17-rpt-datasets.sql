@@ -951,3 +951,213 @@ next_reg:
     SELECT ViewName, Action, Warning FROM @result ORDER BY ViewName;
 END;
 GO
+-- =============================================================================
+-- Вʼюхи шапки документа (PLAN.md, 14.8): rpt.hdr_<Шаблон> — рядок на документ, колонка на поле шапки.
+-- =============================================================================
+-- Значення шапки лежать у doc.DocumentHeaderValue «поле — значення» на ДОКУМЕНТ (не на період), а у звітному шарі шапки
+-- не було зовсім. Вʼюха — по одній на шаблон, через усі його опубліковані й застарілі версії (Status 1, 2), як стабільна
+-- вʼюха таблиці: колонка — КОД поля (поле з тим самим кодом у різних версіях — одна колонка), колонки не зникають, бо
+-- опублікована версія незмінна. Чернетки версій не враховуються.
+-- Службові: _ProjectId, _ProjectCode, _DocumentId, _DocumentKey (ті самі, що у стабільних вʼюхах таблиць — ключ
+-- приєднання шапки до рядка: _DocumentId).
+-- Колонка поля — за типом (cfg.HeaderFieldDef.DataType): текст nvarchar(1000), число decimal(34,16), дата datetime2(3),
+-- так/ні bit, довідник — Id запису (int) + супутники <Код>_Id (той самий Id, як у стабільних вʼюхах) і <Код>_Code (код
+-- запису), одиниця — число + <Код>_UnitId. Супутника немає, якщо поле з таким кодом уже є.
+-- Код із різними родинами типу у версіях (текст в одній, число в іншій) стає nvarchar(1000): усі значення текстом,
+-- процедура повертає попередження (те саме правило, що у стабільних вʼюх таблиць).
+-- Рядки — документи шаблону: doc.Document.TemplateId; коли він порожній («основний шаблон проєкту», B74) — документ, що
+-- має аркуші цього шаблону або значення його полів шапки. Версію проєкту вʼюха не читає (сторож B74: поле зникає в P6).
+-- Порожнє значення (IsEmpty = 1) — NULL. Архівної гілки немає: шапка належить документу й в arc.* не переноситься.
+-- ⛔ Імена — лише QUOTENAME; позначка в коментарі несе лише Id шаблону (D-535).
+-- Результат — рядок на вʼюху: ViewName, Action (Created / Altered / Unchanged / Kept / Blocked / Busy), Warning.
+CREATE OR ALTER PROCEDURE rpt.usp_GenerateHeaderViews
+    @TemplateId int = NULL,
+    @DdlLockTimeoutMs int = NULL,
+    @LockTimeoutMs int = NULL
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT OFF;   -- помилка DDL однієї вʼюхи не має рвати решту: її ловить CATCH і пише рядок Kept
+
+    DECLARE @ddlWait int = COALESCE(@DdlLockTimeoutMs, 5000), @lockWait int = COALESCE(@LockTimeoutMs, 30000);
+    IF @ddlWait < 1 OR @lockWait < 0
+        THROW 50434, N'rpt.usp_GenerateHeaderViews: @DdlLockTimeoutMs має бути додатним, @LockTimeoutMs — невідʼємним.', 1;
+    DECLARE @ddlWrap nvarchar(200) = N'SET LOCK_TIMEOUT ' + CAST(@ddlWait AS nvarchar(10)) + N'; EXEC sys.sp_executesql @d;';
+
+    DECLARE @result TABLE (ViewName sysname NOT NULL, Action nvarchar(16) NOT NULL, Warning nvarchar(2000) NULL);
+    DECLARE @marker nvarchar(60) = N'-- ECR header view';
+
+    DECLARE @svc TABLE (Name sysname NOT NULL PRIMARY KEY);
+    INSERT INTO @svc (Name) VALUES (N'_ProjectId'), (N'_ProjectCode'), (N'_DocumentId'), (N'_DocumentKey');
+
+    DECLARE @target TABLE (Seq int IDENTITY(1, 1) PRIMARY KEY, TemplateId int NOT NULL, ViewName sysname NOT NULL);
+    INSERT INTO @target (TemplateId, ViewName)
+    SELECT t.Id, rpt.fn_SafeViewName(N'hdr_' + t.Code)
+      FROM cfg.Template AS t
+     WHERE (@TemplateId IS NULL OR t.Id = @TemplateId)
+       AND EXISTS (SELECT 1 FROM cfg.TemplateVersion AS tv WHERE tv.TemplateId = t.Id AND tv.Status IN (1, 2))
+     ORDER BY t.Code;
+
+    -- Поля шаблону за кодом. Fam: 0 текст, 1 число, 3 так/ні, 4 дата, 5 довідник, 7 одиниця, 255 — різні родини у версіях.
+    DECLARE @code TABLE (Code nvarchar(64) NOT NULL PRIMARY KEY, FirstId int NOT NULL, Fam tinyint NOT NULL, Ids nvarchar(max) NOT NULL);
+    DECLARE @col TABLE (Ord int IDENTITY(1, 1) PRIMARY KEY, Name sysname NOT NULL, InnerSql nvarchar(max) NULL, OuterSql nvarchar(max) NOT NULL,
+                        JoinSql nvarchar(max) NULL);
+    DECLARE @seq int, @tpl int, @view sysname, @body nvarchar(max), @sql nvarchar(max), @existing nvarchar(max),
+            @objType char(2), @pos int, @lockRes nvarchar(255), @lockRc int, @warn nvarchar(2000), @part nvarchar(max),
+            @inner nvarchar(max), @outer nvarchar(max), @joins nvarchar(max);
+
+    DECLARE cur_hdr CURSOR LOCAL STATIC FOR SELECT Seq, TemplateId, ViewName FROM @target ORDER BY Seq;
+    OPEN cur_hdr;
+    FETCH NEXT FROM cur_hdr INTO @seq, @tpl, @view;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        IF EXISTS (SELECT 1 FROM @target AS t WHERE t.ViewName = @view AND t.Seq < @seq)
+        BEGIN
+            INSERT INTO @result VALUES (@view, N'Blocked', N'the name collides with another generated header view');
+            GOTO next_hdr;
+        END
+        SET @lockRes = CONCAT(N'ecr.rpt.hdrview.', @tpl);
+
+        BEGIN TRY
+            BEGIN TRANSACTION;
+            EXEC @lockRc = sys.sp_getapplock @Resource = @lockRes, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @lockWait;
+            IF @lockRc < 0
+            BEGIN
+                ROLLBACK TRANSACTION;
+                INSERT INTO @result VALUES (@view, N'Busy', N'the view is being regenerated by another session');
+                GOTO next_hdr;
+            END
+
+            SELECT @objType = o.[type], @existing = OBJECT_DEFINITION(o.object_id)
+              FROM sys.objects AS o WHERE o.schema_id = SCHEMA_ID(N'rpt') AND o.name = @view;
+            IF @@ROWCOUNT = 0
+                SELECT @objType = NULL, @existing = NULL;
+            SET @pos = CHARINDEX(@marker, COALESCE(@existing, N''));
+            IF @objType IS NOT NULL AND (@objType <> 'V' OR @pos = 0)
+            BEGIN
+                ROLLBACK TRANSACTION;
+                INSERT INTO @result VALUES (@view, N'Blocked', N'the name is taken by an object the generator did not create');
+                GOTO next_hdr;
+            END
+
+            DELETE FROM @code;
+            DELETE FROM @col;
+            SET @warn = NULL;
+
+            INSERT INTO @code (Code, FirstId, Fam, Ids)
+            SELECT g.Code, MIN(g.Id), CASE WHEN MIN(g.Fam) <> MAX(g.Fam) THEN 255 ELSE MIN(g.Fam) END,
+                   STUFF((SELECT CONCAT(N', ', hf2.Id)
+                            FROM cfg.HeaderFieldDef AS hf2
+                            JOIN cfg.TemplateVersion AS tv2 ON tv2.Id = hf2.TemplateVersionId
+                           WHERE tv2.TemplateId = @tpl AND tv2.Status IN (1, 2) AND hf2.IsDeleted = 0 AND hf2.Code = g.Code
+                           ORDER BY hf2.Id
+                             FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'')
+              FROM (SELECT hf.Code, hf.Id, CAST(CASE WHEN hf.DataType IN (1, 2) THEN 1 ELSE hf.DataType END AS tinyint) AS Fam
+                      FROM cfg.HeaderFieldDef AS hf
+                      JOIN cfg.TemplateVersion AS tv ON tv.Id = hf.TemplateVersionId
+                     WHERE tv.TemplateId = @tpl AND tv.Status IN (1, 2) AND hf.IsDeleted = 0) AS g
+             GROUP BY g.Code;
+
+            SET @part = STUFF((SELECT N', ' + c.Code FROM @code AS c WHERE EXISTS (SELECT 1 FROM @svc AS s WHERE s.Name = c.Code)
+                                ORDER BY c.FirstId FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
+            IF @part IS NOT NULL
+                SET @warn = LEFT(CONCAT(N'fields skipped (service column names): ', @part), 2000);
+            SET @part = STUFF((SELECT N', ' + c.Code FROM @code AS c WHERE c.Fam = 255 ORDER BY c.FirstId
+                                  FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
+            IF @part IS NOT NULL
+                SET @warn = LEFT(CONCAT(COALESCE(@warn + N'; ', N''), N'type differs between versions, column is text: ', @part), 2000);
+            DELETE c FROM @code AS c WHERE EXISTS (SELECT 1 FROM @svc AS s WHERE s.Name = c.Code);
+
+            INSERT INTO @col (Name, InnerSql, OuterSql, JoinSql)
+            SELECT x.Name, x.InnerSql, x.OuterSql, x.JoinSql
+              FROM @code AS f
+             CROSS APPLY (SELECT N'MAX(CASE WHEN hv.HeaderFieldDefId IN (' + f.Ids + N') THEN ' AS Head) AS h
+             CROSS APPLY (
+                    SELECT 0 AS Part, CAST(f.Code AS sysname) AS Name,
+                           CASE f.Fam
+                                WHEN 1 THEN h.Head + N'hv.ValueNumeric END)'
+                                WHEN 7 THEN h.Head + N'hv.ValueNumeric END)'
+                                WHEN 3 THEN N'CAST(' + h.Head + N'CAST(hv.ValueBool AS tinyint) END) AS bit)'
+                                WHEN 4 THEN h.Head + N'hv.ValueDate END)'
+                                WHEN 5 THEN h.Head + N'hv.ValueRegistryEntryId END)'
+                                WHEN 255 THEN h.Head + N'COALESCE(hv.ValueString, CONVERT(nvarchar(100), hv.ValueNumeric), '
+                                              + N'CONVERT(nvarchar(30), hv.ValueDate, 126), CONVERT(nvarchar(10), hv.ValueBool), '
+                                              + N'CONVERT(nvarchar(20), hv.ValueRegistryEntryId)) END)'
+                                ELSE h.Head + N'hv.ValueString END)' END + N' AS ' + QUOTENAME(f.Code) AS InnerSql,
+                           N'a.' + QUOTENAME(f.Code) AS OuterSql, CAST(NULL AS nvarchar(max)) AS JoinSql
+                    UNION ALL
+                    SELECT 1, CAST(f.Code + N'_Id' AS sysname), NULL, N'a.' + QUOTENAME(f.Code) + N' AS ' + QUOTENAME(f.Code + N'_Id'), NULL
+                     WHERE f.Fam = 5 AND LEN(f.Code) <= 61 AND NOT EXISTS (SELECT 1 FROM @code AS o WHERE o.Code = f.Code + N'_Id')
+                    UNION ALL
+                    SELECT 2, CAST(f.Code + N'_Code' AS sysname), NULL,
+                           CONCAT(N'r', f.FirstId, N'.Code AS ', QUOTENAME(f.Code + N'_Code')),
+                           CONCAT(N' LEFT JOIN dic.RegistryEntry AS r', f.FirstId, N' ON r', f.FirstId, N'.Id = a.', QUOTENAME(f.Code))
+                     WHERE f.Fam = 5 AND LEN(f.Code) <= 59 AND NOT EXISTS (SELECT 1 FROM @code AS o WHERE o.Code = f.Code + N'_Code')
+                    UNION ALL
+                    SELECT 1, CAST(f.Code + N'_UnitId' AS sysname),
+                           h.Head + N'hv.ValueUnitId END) AS ' + QUOTENAME(f.Code + N'_UnitId'),
+                           N'a.' + QUOTENAME(f.Code + N'_UnitId'), NULL
+                     WHERE f.Fam = 7 AND LEN(f.Code) <= 57 AND NOT EXISTS (SELECT 1 FROM @code AS o WHERE o.Code = f.Code + N'_UnitId')
+                  ) AS x
+             ORDER BY f.FirstId, x.Part;
+
+            SET @inner = STUFF((SELECT N', ' + c.InnerSql FROM @col AS c WHERE c.InnerSql IS NOT NULL ORDER BY c.Ord
+                                  FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
+            SET @outer = COALESCE((SELECT N', ' + c.OuterSql FROM @col AS c ORDER BY c.Ord
+                                      FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
+            SET @joins = COALESCE((SELECT c.JoinSql FROM @col AS c WHERE c.JoinSql IS NOT NULL ORDER BY c.Ord
+                                      FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
+
+            SET @body = CONCAT(
+N'SELECT p.Id AS [_ProjectId], p.Code AS [_ProjectCode], d.Id AS [_DocumentId], d.BusinessKey AS [_DocumentKey]', @outer, N'
+  FROM doc.Document AS d
+  JOIN doc.Project AS p ON p.Id = d.ProjectId', CASE WHEN @inner IS NULL THEN N'' ELSE N'
+ OUTER APPLY (SELECT ' + @inner + N'
+                FROM doc.DocumentHeaderValue AS hv
+               WHERE hv.DocumentId = d.Id AND hv.IsEmpty = 0) AS a' END, @joins, N'
+ WHERE d.TemplateId = ', @tpl, N'
+    OR (d.TemplateId IS NULL
+        AND (EXISTS (SELECT 1 FROM doc.DocumentSheet AS ds
+                       JOIN cfg.SheetDef AS sd ON sd.Id = ds.SheetDefId
+                       JOIN cfg.TemplateVersion AS sv ON sv.Id = sd.TemplateVersionId
+                      WHERE ds.DocumentId = d.Id AND sv.TemplateId = ', @tpl, N')
+             OR EXISTS (SELECT 1 FROM doc.DocumentHeaderValue AS xv
+                          JOIN cfg.HeaderFieldDef AS xf ON xf.Id = xv.HeaderFieldDefId
+                          JOIN cfg.TemplateVersion AS xt ON xt.Id = xf.TemplateVersionId
+                         WHERE xv.DocumentId = d.Id AND xt.TemplateId = ', @tpl, N')))');
+
+            SET @sql = CONCAT(N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
+AS
+', @marker, N', template ', @tpl, N'. Не редагувати руками: будує rpt.usp_GenerateHeaderViews.
+', @body, N';');
+
+            IF @existing IS NOT NULL
+               AND SUBSTRING(@existing, @pos, LEN(@existing)) COLLATE Latin1_General_BIN2
+                   = SUBSTRING(@sql, CHARINDEX(@marker, @sql), LEN(@sql)) COLLATE Latin1_General_BIN2
+            BEGIN
+                COMMIT TRANSACTION;
+                INSERT INTO @result VALUES (@view, N'Unchanged', @warn);
+                GOTO next_hdr;
+            END
+
+            EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @sql;
+            COMMIT TRANSACTION;
+            INSERT INTO @result VALUES (@view, CASE WHEN @existing IS NULL THEN N'Created' ELSE N'Altered' END, @warn);
+        END TRY
+        BEGIN CATCH
+            IF XACT_STATE() <> 0
+                ROLLBACK TRANSACTION;
+            INSERT INTO @result VALUES (@view, CASE WHEN ERROR_NUMBER() IN (1222, 1205) THEN N'Busy' ELSE N'Kept' END,
+                                        LEFT(CONCAT(N'error ', ERROR_NUMBER(), N': ', ERROR_MESSAGE()), 2000));
+        END CATCH
+
+next_hdr:
+        FETCH NEXT FROM cur_hdr INTO @seq, @tpl, @view;
+    END
+    CLOSE cur_hdr;
+    DEALLOCATE cur_hdr;
+
+    SELECT ViewName, Action, Warning FROM @result ORDER BY ViewName;
+END;
+GO

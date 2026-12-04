@@ -148,12 +148,20 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewsAsync(int? registryDefId, CancellationToken ct)
+    public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewsAsync(int? registryDefId, CancellationToken ct)
+        => GenerateViewsAsync("rpt.usp_GenerateRegistryViews", "@RegistryDefId", registryDefId, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<DatasetViewResult>> GenerateHeaderViewsAsync(int? templateId, CancellationToken ct)
+        => GenerateViewsAsync("rpt.usp_GenerateHeaderViews", "@TemplateId", templateId, ct);
+
+    /// <summary>Спільний виклик генераторів допоміжних вʼюх: один необовʼязковий ключ, результат — рядок на вʼюху.</summary>
+    private async Task<IReadOnlyList<DatasetViewResult>> GenerateViewsAsync(string procedure, string parameter, int? id, CancellationToken ct)
     {
         var result = new List<DatasetViewResult>();
-        await using var command = await CreateAsync("rpt.usp_GenerateRegistryViews", ct).ConfigureAwait(false);
+        await using var command = await CreateAsync(procedure, ct).ConfigureAwait(false);
         command.CommandTimeout = GenerateTimeoutSeconds;
-        command.Parameters.Add(new SqlParameter("@RegistryDefId", SqlDbType.Int) { Value = (object?)registryDefId ?? DBNull.Value });
+        command.Parameters.Add(new SqlParameter(parameter, SqlDbType.Int) { Value = (object?)id ?? DBNull.Value });
 
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))

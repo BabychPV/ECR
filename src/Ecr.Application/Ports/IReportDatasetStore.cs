@@ -176,6 +176,14 @@ public interface IReportDatasetViewGenerator
     public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewsAsync(int? registryDefId, CancellationToken ct);
 
     /// <summary>
+    /// Будує вʼюхи шапки документа <c>rpt.hdr_&lt;Шаблон&gt;</c> (<c>rpt.usp_GenerateHeaderViews</c>): рядок на документ,
+    /// колонка на поле шапки за кодом через усі опубліковані версії шаблону.
+    /// </summary>
+    /// <param name="templateId">Один шаблон; <c>null</c> — усі з опублікованою версією.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetViewResult>> GenerateHeaderViewsAsync(int? templateId, CancellationToken ct);
+
+    /// <summary>
     /// Рядки з даними поза межею джерел діючої редакції (<c>rpt.usp_DatasetOutOfRangeRows</c>). ⚠ Читає дані: на вимогу й
     /// нічною перевіркою, не в запитах сторінок.
     /// </summary>
