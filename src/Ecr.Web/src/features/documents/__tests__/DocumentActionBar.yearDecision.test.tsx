@@ -232,8 +232,45 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const approveButton = (month: string): Promise<HTMLElement> =>
-  screen.findByRole('button', { name: new RegExp(`workflow\\.approvePeriod \\(period=${month}\\)`) });
+/**
+ * ✎ P-1204-ACTION-BAR-A: кнопки дій НЕ називають місяць («Approve», не «Approve: April 2026») — місяць вибрано зверху
+ * (`document-month-picker`); на який саме місяць діє кнопка, каже `data-period-key`.
+ */
+const MonthKeys: Record<string, number> = {
+  'January 2026': Jan,
+  'February 2026': Feb,
+  'March 2026': Mar,
+  'April 2026': Apr,
+  'May 2026': May,
+  'June 2026': 202606,
+};
+
+/** Кнопка дії (за `data-testid`), що діє саме на цей місяць. */
+const actionButton = (testId: string, month: string): Promise<HTMLElement> =>
+  waitFor(() => {
+    const button = screen.getByTestId(testId);
+    expect(button.getAttribute('data-period-key')).toBe(String(MonthKeys[month]));
+
+    return button;
+  });
+
+const approveButton = (month: string): Promise<HTMLElement> => actionButton('document-approve', month);
+const rejectButton = (month: string): Promise<HTMLElement> => actionButton('document-reject', month);
+const reopenButton = (month: string): Promise<HTMLElement> => actionButton('document-reopen', month);
+
+/** Вибір місяця в меню місяців панелі дій. */
+async function chooseMonth(month: string): Promise<void> {
+  fireEvent.click(await screen.findByTestId('document-month-picker'));
+  fireEvent.click(await waitFor(() => {
+    const item = document.querySelector<HTMLElement>(`[data-action-month="${String(MonthKeys[month])}"]`);
+    expect(item).not.toBeNull();
+
+    return item as HTMLElement;
+  }));
+}
+
+/** Місяць, який зараз вибрано в панелі дій. */
+const selectedMonth = (): string | null => screen.queryByTestId('document-month-picker')?.getAttribute('data-period-key') ?? null;
 
 const approvePosts = (): Post[] => posts.filter((p) => p.url.endsWith('/approve'));
 const targetGets = (): number => gets.filter((u) => u.includes('/submission-target')).length;
@@ -248,7 +285,8 @@ describe('річний документ: Approve над поданим міся�
 
     const approve = await approveButton('April 2026');
     expect(approve.getAttribute('data-period-key')).toBe(String(Apr));
-    expect(screen.getByRole('button', { name: /workflow\.rejectPeriod \(period=April 2026\)/ })).toBeTruthy();
+    expect(approve.textContent).toBe('⟦workflow.approve⟧');
+    await rejectButton('April 2026');
 
     fireEvent.click(approve);
     // Діалог називає місяць.
@@ -266,7 +304,7 @@ describe('річний документ: Approve над поданим міся�
   it('Reject — той самий місяць; діалог причини називає його, запит несе 202604', async () => {
     show({ 4: 'Submitted' });
 
-    fireEvent.click(await screen.findByRole('button', { name: /workflow\.rejectPeriod \(period=April 2026\)/ }));
+    fireEvent.click(await rejectButton('April 2026'));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/workflow\.rejectPeriodTitle \(period=April 2026\)/)).toBeTruthy();
 
@@ -277,13 +315,18 @@ describe('річний документ: Approve над поданим міся�
     expect(approvePosts()[0]?.body).toMatchObject({ periodKey: Apr, approved: false });
   });
 
-  it('«Return for edits» — найраніший ЗАТВЕРДЖЕНИЙ місяць; діалог називає його, запит несе 202603', async () => {
+  it('«Return for edits» — над затвердженим місяцем, якого людина вибрала; діалог називає його, запит несе 202603', async () => {
     show({ 3: 'Approved', 4: 'Submitted' });
 
-    const reopen = await screen.findByRole('button', { name: /workflow\.reopenPeriod \(period=March 2026\)/ });
-    expect(reopen.getAttribute('data-period-key')).toBe(String(Mar));
-    // Approve при цьому — для поданого квітня.
+    // За замовчуванням — квітень (чекає рішення): Approve; Return for edits — не для нього.
     expect(await approveButton('April 2026')).toBeTruthy();
+    expect(screen.queryByTestId('document-reopen')).toBeNull();
+
+    await chooseMonth('March 2026');
+    const reopen = await reopenButton('March 2026');
+    expect(reopen.textContent).toBe('⟦workflow.reopen⟧');
+    // Approve — лише для поданого місяця, не для березня.
+    expect(screen.queryByTestId('document-approve')).toBeNull();
 
     fireEvent.click(reopen);
     const dialog = await screen.findByRole('dialog');
@@ -302,13 +345,15 @@ describe('права різні по місяцях (рецензія №1)', ()
 
     const approve = await approveButton('May 2026');
     expect(approve.getAttribute('data-period-key')).toBe(String(May));
-    expect(screen.getByRole('button', { name: /workflow\.rejectPeriod \(period=May 2026\)/ })).toBeTruthy();
-    // Вирішувати можна лише травень — вибирати нема з чого.
-    expect(screen.queryByRole('button', { name: '⟦workflow.pickApprovePeriod⟧' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /period=April 2026/ })).toBeNull();
+    await rejectButton('May 2026');
+    // Квітень у меню місяців є (зі станом), але дій над ним ця людина не має.
+    await chooseMonth('April 2026');
+    await waitFor(() => expect(selectedMonth()).toBe(String(Apr)));
+    expect(screen.queryByTestId('document-approve')).toBeNull();
+    expect(screen.queryByTestId('document-reject')).toBeNull();
   });
 
-  it('сценарій B: ▾ перелічує лише місяці, які людина може вирішувати; `decide` на чужий місяць ігнорується', async () => {
+  it('сценарій B: Approve є лише над місяцями, які людина може вирішувати; `decide` на чужий місяць ігнорується', async () => {
     show(
       {
         3: { status: 'Submitted', decide: true },
@@ -320,10 +365,11 @@ describe('права різні по місяцях (рецензія №1)', ()
 
     // Квітень із посилання не мій — ціль найраніший мій (березень), а не «нічого».
     expect((await approveButton('March 2026')).getAttribute('data-period-key')).toBe(String(Mar));
-    fireEvent.click(await screen.findByRole('button', { name: '⟦workflow.pickApprovePeriod⟧' }));
-    await waitFor(() => expect(document.querySelector(`[data-decision-period="${String(May)}"]`)).not.toBeNull());
-    expect(document.querySelector(`[data-decision-period="${String(Mar)}"]`)).not.toBeNull();
-    expect(document.querySelector(`[data-decision-period="${String(Apr)}"]`)).toBeNull();
+    await chooseMonth('May 2026');
+    await approveButton('May 2026');
+    await chooseMonth('April 2026');
+    await waitFor(() => expect(selectedMonth()).toBe(String(Apr)));
+    expect(screen.queryByTestId('document-approve')).toBeNull();
   });
 
   it('жодного місяця, який людина може вирішувати, — ні Approve, ні Reject, банер — «чекає рішення»', async () => {
@@ -339,9 +385,12 @@ describe('права різні по місяцях (рецензія №1)', ()
   it('«Return for edits» — лише затверджені місяці з `canReturn`', async () => {
     show({ 2: { status: 'Approved', ret: false }, 3: { status: 'Approved', ret: true } });
 
-    const reopen = await screen.findByRole('button', { name: /workflow\.reopenPeriod \(period=March 2026\)/ });
+    const reopen = await reopenButton('March 2026');
     expect(reopen.getAttribute('data-period-key')).toBe(String(Mar));
-    expect(screen.queryByRole('button', { name: '⟦workflow.pickReopenPeriod⟧' })).toBeNull();
+    // Лютий затверджений, але повернути його цій людині не можна: дій над ним немає.
+    await chooseMonth('February 2026');
+    await waitFor(() => expect(selectedMonth()).toBe(String(Feb)));
+    expect(screen.queryByTestId('document-reopen')).toBeNull();
   });
 });
 
@@ -355,13 +404,20 @@ describe('відкликання по місяцях (рецензія №4)', (
 
     // Ні Approve, ні Reject: автор не погоджує.
     await waitFor(() => expect(targetGets()).toBeGreaterThan(0));
+    // Місяць за замовчуванням — найраніший, що можна відкликати (квітень); «Recall» — лише для вибраного місяця.
+    await waitFor(() => expect(selectedMonth()).toBe(String(Apr)));
+    await openMore();
+    expect((await screen.findAllByTestId('document-recall')).map((item) => item.getAttribute('data-period-key'))).toEqual([String(Apr)]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await chooseMonth('May 2026');
+    await waitFor(() => expect(selectedMonth()).toBe(String(May)));
     await openMore();
     const items = await screen.findAllByTestId('document-recall');
-    expect(items.map((item) => item.getAttribute('data-period-key'))).toEqual([String(Apr), String(May)]);
-    expect(items[1]?.textContent).toContain('workflow.recallPeriod (period=May 2026)');
+    expect(items.map((item) => item.getAttribute('data-period-key'))).toEqual([String(May)]);
+    expect(items[0]?.textContent).toBe('⟦workflow.recall⟧');
     expect(screen.queryByRole('button', { name: /workflow\.approve/ })).toBeNull();
 
-    fireEvent.click(items[1] as HTMLElement);
+    fireEvent.click(items[0] as HTMLElement);
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/workflow\.recallPeriodTitle \(period=May 2026\)/)).toBeTruthy();
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'typo' } });
@@ -380,6 +436,10 @@ describe('відкликання по місяцях (рецензія №4)', (
     });
 
     expect(await approveButton('April 2026')).toBeTruthy();
+    // Над квітнем відкликання немає; травень — місяць, який можна відкликати, але вирішувати його не можна.
+    await chooseMonth('May 2026');
+    await waitFor(() => expect(selectedMonth()).toBe(String(May)));
+    expect(screen.queryByTestId('document-approve')).toBeNull();
     await openMore();
     const items = await screen.findAllByTestId('document-recall');
     expect(items.map((item) => item.getAttribute('data-period-key'))).toEqual([String(May)]);
@@ -514,23 +574,15 @@ describe('банер річної розкладки (рецензія №3)', (
 });
 
 describe('вибір місяця: ▾ і посилання «Review» (D-6)', () => {
-  it('▾ перелічує подані місяці, вибір перемикає ціль: підпис і запит — травень', async () => {
+  it('меню місяців: вибір перемикає ціль — кнопка без місяця, діє на травень, запит — травень', async () => {
     show({ 4: 'Submitted', 5: 'Submitted' });
 
-    const approve = await approveButton('April 2026');
-    fireEvent.click(await screen.findByRole('button', { name: '⟦workflow.pickApprovePeriod⟧' }));
-    const may = await waitFor(() => {
-      const item = document.querySelector<HTMLElement>(`[data-decision-period="${String(May)}"]`);
-      expect(item).not.toBeNull();
-      expect(document.querySelector(`[data-decision-period="${String(Jan)}"]`)).toBeNull();
-
-      return item as HTMLElement;
-    });
-    fireEvent.click(may);
+    await approveButton('April 2026');
+    await chooseMonth('May 2026');
 
     const mayApprove = await approveButton('May 2026');
     expect(mayApprove.getAttribute('data-period-key')).toBe(String(May));
-    expect(approve.isConnected ? approve.textContent : mayApprove.textContent).toContain('period=May 2026');
+    expect(mayApprove.textContent).toBe('⟦workflow.approve⟧');
 
     fireEvent.click(mayApprove);
     const dialog = await screen.findByRole('dialog');
@@ -690,7 +742,7 @@ describe('«Approve» і місяць джерела HSE400 (борг коорд
     expect(screen.queryByRole('dialog')).toBeNull();
 
     // Відхилення ворота не стосуються.
-    const reject = screen.getByRole('button', { name: /workflow\.rejectPeriod \(period=April 2026\)/ });
+    const reject = await rejectButton('April 2026');
     expect(reject.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(reject);
     expect(await screen.findByRole('dialog')).toBeTruthy();
@@ -700,14 +752,7 @@ describe('«Approve» і місяць джерела HSE400 (борг коорд
     show({ 4: { status: 'Submitted', decide: true, source: Apr }, 5: 'Submitted' });
 
     await approveButton('April 2026');
-    fireEvent.click(await screen.findByRole('button', { name: '⟦workflow.pickApprovePeriod⟧' }));
-    const mayItem = await waitFor(() => {
-      const item = document.querySelector<HTMLElement>(`[data-decision-period="${String(May)}"]`);
-      expect(item).not.toBeNull();
-
-      return item as HTMLElement;
-    });
-    fireEvent.click(mayItem);
+    await chooseMonth('May 2026');
 
     const may = await approveButton('May 2026');
     expect(may.getAttribute('aria-disabled')).toBeNull();
@@ -770,21 +815,14 @@ describe('«Reject» над місяцем закритого періоду (UX
       { submit: { targetPeriodKey: null, periods: [open(Apr)] } },
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: /workflow\.rejectPeriod \(period=April 2026\)/ }));
+    fireEvent.click(await rejectButton('April 2026'));
     const aprDialog = await screen.findByRole('dialog');
     expect(aprDialog.textContent).not.toContain('workflow.rejectClosedPeriodNote');
     fireEvent.click(within(aprDialog).getByRole('button', { name: /^⟦common\.cancel⟧$|cancel/i }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-    fireEvent.click(await screen.findByRole('button', { name: '⟦workflow.pickApprovePeriod⟧' }));
-    const mayItem = await waitFor(() => {
-      const item = document.querySelector<HTMLElement>(`[data-decision-period="${String(May)}"]`);
-      expect(item).not.toBeNull();
-
-      return item as HTMLElement;
-    });
-    fireEvent.click(mayItem);
-    fireEvent.click(await screen.findByRole('button', { name: /workflow\.rejectPeriod \(period=May 2026\)/ }));
+    await chooseMonth('May 2026');
+    fireEvent.click(await rejectButton('May 2026'));
     const mayDialog = await screen.findByRole('dialog');
     expect(mayDialog.textContent).toContain('workflow.rejectClosedPeriodNote (period=May 2026)');
     // Відхилення — як завжди: причина й запит за травнем.
@@ -792,6 +830,85 @@ describe('«Reject» над місяцем закритого періоду (UX
     fireEvent.click(within(mayDialog).getByRole('button', { name: /^⟦workflow\.reject⟧$/ }));
     await waitFor(() => expect(approvePosts()).toHaveLength(1));
     expect(approvePosts()[0]?.body).toMatchObject({ periodKey: May, approved: false });
+  });
+});
+
+describe('панель дій: спершу місяць, потім його дії (P-1204-ACTION-BAR-A)', () => {
+  const Jun = 202606;
+  // Випадок людини: січень–лютий затверджено, березень–травень подано, червень — чернетка; роль — погоджувач і редактор.
+  const humanCase: Months = { 1: 'Approved', 2: 'Approved', 3: 'Submitted', 4: 'Submitted', 5: 'Submitted', 6: 'Draft' };
+  const humanOptions: MockOptions = {
+    submit: { targetPeriodKey: Jun, periods: [{ periodKey: Jun, state: 'Open', sheetStatus: 'Draft', submittable: true, unapprovedSourcePeriodKey: null }] },
+  };
+  const actionTexts = (): string[] =>
+    [...screen.getByTestId('document-actions').querySelectorAll('button')]
+      .filter((button) => button.getAttribute('data-testid') !== 'document-month-picker')
+      .map((button) => button.textContent ?? '');
+  const primaries = (): number =>
+    screen.getByTestId('document-actions').querySelectorAll('button[data-variant="filled"]').length;
+
+  it('AC-0: один вибір місяця; за замовчуванням — найстаріший, що чекає МОЄЇ дії; кнопки без місяця; одна головна', async () => {
+    show(humanCase, humanOptions);
+
+    // Березень: Approve (головна) + Reject; ні подання червня, ні повернення січня.
+    await approveButton('March 2026');
+    expect(selectedMonth()).toBe(String(Mar));
+    await rejectButton('March 2026');
+    expect(screen.queryByTestId('document-submit')).toBeNull();
+    expect(screen.queryByTestId('document-reopen')).toBeNull();
+    expect(screen.getAllByTestId('document-month-picker')).toHaveLength(1);
+
+    // Жодна кнопка дії не називає місяць; ні ▾-вибірників подання/рішення.
+    expect(actionTexts().some((text) => text.includes('period='))).toBe(false);
+    expect(screen.queryByTestId('approve-period-pick')).toBeNull();
+    expect(screen.queryByTestId('submit-period-pick')).toBeNull();
+    // Рівно одна головна дія.
+    expect(primaries()).toBe(1);
+    expect(screen.getByTestId('document-approve').getAttribute('data-variant')).toBe('filled');
+  });
+
+  it('AC-1: червень (чернетка) — лише Validate і Submit; січень (затверджено) — лише Return for edits', async () => {
+    show(humanCase, humanOptions);
+    await approveButton('March 2026');
+
+    await chooseMonth('June 2026');
+    const submit = await actionButton('document-submit', 'June 2026');
+    expect(submit.textContent).toBe('⟦document.submit⟧');
+    expect(screen.queryByTestId('document-approve')).toBeNull();
+    expect(screen.queryByTestId('document-reject')).toBeNull();
+    expect(screen.queryByTestId('document-reopen')).toBeNull();
+    expect(actionTexts()).toContain('⟦document.validate⟧');
+    expect(primaries()).toBe(1);
+
+    await chooseMonth('January 2026');
+    await reopenButton('January 2026');
+    expect(screen.queryByTestId('document-approve')).toBeNull();
+    expect(screen.queryByTestId('document-submit')).toBeNull();
+    expect(primaries()).toBe(0);
+  });
+
+  it('AC-2: кожен місяць у меню зі СТАНОМ текстом', async () => {
+    show(humanCase, humanOptions);
+    await approveButton('March 2026');
+
+    fireEvent.click(screen.getByTestId('document-month-picker'));
+    const expected: Record<string, string> = {
+      [String(Jan)]: 'Approved',
+      [String(Feb)]: 'Approved',
+      [String(Mar)]: 'Submitted',
+      [String(Apr)]: 'Submitted',
+      [String(May)]: 'Submitted',
+      [String(Jun)]: 'Draft',
+    };
+    for (const [key, status] of Object.entries(expected)) {
+      const item = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(`[data-action-month="${key}"]`);
+        expect(found).not.toBeNull();
+
+        return found as HTMLElement;
+      });
+      expect(item.textContent).toContain(`status.sheet.${status}`);
+    }
   });
 });
 
@@ -992,7 +1109,7 @@ describe('заголовок місячної колонки (D-6)', () => {
   it('затверджений місяць: позначка задає ціль «Return for edits» — свій вигляд і `aria-pressed` (рецензія №7)', async () => {
     const approved: Months = { 3: 'Approved', 5: 'Approved' };
     show(approved, { extra: <Headers months={approved} /> });
-    await screen.findByRole('button', { name: /workflow\.reopenPeriod \(period=March 2026\)/ });
+    await reopenButton('March 2026');
 
     await waitFor(() => expect(col('MAR').className).toContain('ecr-header-return-target'));
     expect(col('MAR').getAttribute('data-decision-target')).toBe('return');
@@ -1001,7 +1118,7 @@ describe('заголовок місячної колонки (D-6)', () => {
 
     fireEvent.click(mayChip);
     expect(
-      (await screen.findByRole('button', { name: /workflow\.reopenPeriod \(period=May 2026\)/ })).getAttribute('data-period-key'),
+      (await reopenButton('May 2026')).getAttribute('data-period-key'),
     ).toBe(String(May));
     await waitFor(() => expect(mayChip.getAttribute('aria-pressed')).toBe('true'));
     expect(col('MAY').className).toContain('ecr-header-return-target');
