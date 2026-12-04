@@ -20,7 +20,7 @@ export interface MonthsOfState {
 const StateOrder = ['Submitted', 'Approved', 'Rejected', 'Draft'];
 
 /** Слово стану (`status.sheet.*`, літеральні ключі для сторожа каталогу); невідомий стан — як є. */
-function stateWord(state: string): string {
+export function stateWord(state: string): string {
   switch (state) {
     case 'Draft':
       return t('status.sheet.Draft');
