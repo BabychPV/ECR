@@ -166,8 +166,8 @@ public sealed class GetTableStatusHandler(
         var countsByTable = counts.ToDictionary(c => c.TableDefId);
 
         // ── Зауваження: з ОСТАННЬОГО підсумку, без повторного прогону ────
-        var summary = await results
-            .GetLatestAsync(documentId, key.Value, ct)
+        var summary = await Issues.SheetMonthState
+            .LatestValidationAsync(results, documentId, key.Value, ct)
             .ConfigureAwait(false);
 
         var findings = FindingsByTable(summary?.MessagesJson);

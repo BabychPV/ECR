@@ -359,6 +359,110 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
             doc.DocumentId, [Period.Value, 202605], new HashSet<int> { unboundVersion, doc.TemplateVersionId }, CancellationToken.None));
     }
 
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE AC-0/AC-3 (live doc 96 202601, 04.12 13:18): правка в ЗАКРИТОМУ місяці, дозволена без обходу
+    /// AC-45 (не-місячна колонка закритого якоря у відкритому році, B24), — позначки адміністратора немає, а задачу перерахунку
+    /// ставить сам факт насіння: по задачі на кожен аркуш правки (ціль <c>-auto-s{аркуш}</c>, payload з аркушем і цим закритим
+    /// періодом). Закритий місяць-читач тієї самої правки (без насіння) не ставиться.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (локально, не комітити): (1) у <c>EditAutoRecalculation.EnqueueAsync</c> прибрати умову <c>SeedColumns</c> —
+    /// червоний (0 задач: тригер відкидає закритий); (2) <c>RecalculationWritePolicy.PermitsAfterEdit</c> → <c>Check(state)</c> —
+    /// червоний (так само); (3) у <c>CalculationTrigger.EnqueueAfterEditAsync</c> ціль <c>AutoTargetOf</c> для аркуша — червоний
+    /// (одна злита задача замість двох); (4) у <c>EnqueueAsync</c> ставити й місяці без насіння як правку — червоний (є задача 202602).
+    /// </remarks>
+    [Fact]
+    [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
+    public async Task AC0_правка_закритого_місяця_без_обходу_ставить_перерахунок_лише_аркушів_правки()
+    {
+        const int closedEdited = 202601;
+        const int closedReader = 202602;
+        var builder = new TestDocumentBuilder(Sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: closedEdited);
+        await builder.AddPeriodInstanceAsync(doc, new PeriodKey(closedReader));
+        await BindAsync(builder, doc);
+
+        const int otherSheet = 977_101;
+        var metadata = Substitute.For<IMetadataCache>();
+        metadata.GetAsync(doc.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(TwoSheetSnapshot(
+            doc.TemplateVersionId, (doc.SheetDefId, doc.TableDefId, doc.ColumnDefIds[0]), (otherSheet, 977_102, 977_103)));
+
+        await using var host = NewHost();
+        var trigger = Trigger(host, PeriodState.Closed);
+        await using (var db = builder.CreateContext())
+        {
+            var enqueued = await new EditAutoRecalculation(db, trigger, metadata: metadata).OnEditedAsync(
+                doc.DocumentId,
+                new EditedPeriods([closedEdited, closedReader])
+                {
+                    TemplateVersionIds = new HashSet<int> { doc.TemplateVersionId },
+                    SeedColumns = new Dictionary<int, IReadOnlySet<int>> { [closedEdited] = new HashSet<int> { doc.ColumnDefIds[0], 977_103 } },
+                },
+                CancellationToken.None);
+            Assert.Equal(1, enqueued);
+        }
+
+        await using (var db = Sql.CreateContext())
+        {
+            var rows = await db.JobProgresses.AsNoTracking().Where(p => p.Lane == JobLanes.Recalc).ToListAsync();
+            Assert.Equal(2, rows.Count);
+            foreach (var sheet in new[] { otherSheet, doc.SheetDefId })
+            {
+                var target = CalculationTrigger.AutoSheetTargetOf(doc.DocumentId, new PeriodKey(closedEdited), sheet);
+                Assert.Contains(rows, r => r.TargetKey!.EndsWith(target, StringComparison.Ordinal));
+            }
+
+            foreach (var row in rows)
+            {
+                Assert.Contains("\"adminClosedPeriods\":[202601]", row.Payload!, StringComparison.OrdinalIgnoreCase);
+                Assert.Matches("\"sheetDefId\":\\d+", row.Payload!);
+
+                // ✎ огляд HIGH-2: задача аркуша — без «пропустити, якщо свіжо» (свіжість документа сховала б інший аркуш).
+                Assert.Contains("\"skipIfFresh\":false", row.Payload!, StringComparison.OrdinalIgnoreCase);
+            }
+
+            Assert.DoesNotContain(rows, r => r.TargetKey!.Contains("p202602", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>✎ P-1204-ISSUES-ONE-SOURCE AC-3: відкритий місяць правки — звичайна постановка документа (як доти).</summary>
+    [Fact]
+    [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
+    public async Task AC3_відкритий_місяць_правки_звичайна_постановка_документа()
+    {
+        await using var host = NewHost();
+        var jobId = await Trigger(host, PeriodState.Open)
+            .RequestAfterEditInPeriodAsync(Document, Period, [5, 6], approverSheetDefIds: null, CancellationToken.None);
+        Assert.NotNull(jobId);
+        await using var db = Sql.CreateContext();
+        var row = Assert.Single(await db.JobProgresses.AsNoTracking().Where(p => p.Lane == JobLanes.Recalc).ToListAsync());
+        Assert.EndsWith(CalculationTrigger.AutoTargetOf(Document, Period), row.TargetKey, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"adminClosedPeriods\":[", row.Payload!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static TemplateVersionSnapshot TwoSheetSnapshot(
+        int versionId, params (int Sheet, int Table, int Column)[] sheets)
+    {
+        var defs = new List<SheetDef>();
+        var columns = new Dictionary<int, ColumnDef>();
+        foreach (var (sheetId, tableId, columnId) in sheets)
+        {
+            var sheet = new SheetDef(versionId, EcrCode.Create($"AC0S{sheetId}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "s" }), 1);
+            typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(sheet, sheetId);
+            var table = new TableDef(sheetId, EcrCode.Create($"AC0T{tableId}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "t" }), 1,
+                TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+            typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(table, tableId);
+            var column = new ColumnDef(tableId, EcrCode.Create($"AC0C{columnId}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "c" }), 1, CellDataType.Decimal);
+            typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(column, columnId);
+            table.AddColumn(column);
+            sheet.AddTable(table);
+            defs.Add(sheet);
+            columns[columnId] = column;
+        }
+
+        return new TemplateVersionSnapshot(versionId, 0, defs, columns, new Dictionary<(int, string), RowDef>());
+    }
+
     private static TemplateVersionSnapshot SnapshotWithTable(int versionId, int tableId)
     {
         var sheet = new SheetDef(versionId, EcrCode.Create($"L2S{tableId}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "s" }), 1);

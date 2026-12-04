@@ -81,6 +81,21 @@ public static class RecalculationWritePolicy
             : RecalculationWriteDenial.None;
     }
 
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, квіз людини 04.12): ІНВАРІАНТ «правку місяця M аркуша S дозволено ⇒ перерахунок S за M
+    /// дозволено». Правка, закомічена в періоді (<paramref name="editCommittedInPeriod"/>), уже пройшла <c>EditRules</c>
+    /// (обхід адміністратора AC-45, перевідкритий аркуш, якір року B24) — тож закритий стан цього періоду автоперерахунку
+    /// аркушів правки не забороняє. Без правки в періоді — звичайне правило <see cref="Check"/>.
+    /// </summary>
+    /// <param name="state">Ефективний стан періоду для документа.</param>
+    /// <param name="editCommittedInPeriod">У період записала дозволена правка людини (насіння задачі формул).</param>
+    /// <returns><see cref="RecalculationWriteDenial.None"/> — аркуші правки перераховувати можна.</returns>
+    /// <remarks>Архів (<see cref="CheckProject"/>) і «затверджено все» діють як завжди — їх перевіряє викликач.</remarks>
+    public static RecalculationWriteDenial PermitsAfterEdit(PeriodState state, bool editCommittedInPeriod)
+        => state == PeriodState.Closed && editCommittedInPeriod
+            ? RecalculationWriteDenial.None
+            : Check(state, hasSubmittedSheets: false);
+
     /// <summary>Чи можна писати перерахунок у проєкт із таким станом (B69).</summary>
     /// <param name="status">Стан проєкту.</param>
     /// <param name="isArchiving">Чи триває архівація.</param>

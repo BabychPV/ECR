@@ -9,16 +9,16 @@ using Xunit;
 namespace Ecr.Application.Tests.Documents;
 
 /// <summary>
-/// ✎ access-med AC-2 (M2): правка адміністратора в ЗАКРИТОМУ місяці не лишає розрахунок застарілим мовчки — автоперерахунок
-/// (<c>CalculationTrigger.WritableAsync</c>) закритий період не ставить, тож застарілість показує чип: місяць у переліку з причиною
-/// <c>closed</c> і без «перерахується»; ручне «Перерахувати» адміністратора обходить закритий період зі слідом
-/// (<c>RecalculateDocumentHandler</c>, AC-45).
+/// ✎ access-med AC-2 (M2): застарілий ЗАКРИТИЙ місяць — у переліку з причиною <c>closed</c> і без «перерахується»; відкритий
+/// перераховується. ✎ P-1204-ISSUES-ONE-SOURCE: адміністратор усього (обхід закриття, AC-45) закритий місяць перераховує.
 /// </summary>
-/// <remarks>Мутація (локально): у <c>DocumentStaleMonths.LockedReason</c> прибрати гілку <c>Closed</c> — червоніє.</remarks>
+/// <remarks>
+/// Мутації (локально): у <c>DocumentStaleMonths.LockedReason</c> прибрати гілку <c>Closed</c> — червоніє перший; у
+/// <c>DocumentStaleMonths.Effective</c> ігнорувати <c>bypassClosed</c> — червоніє другий.
+/// </remarks>
 public sealed class DocumentStaleMonthsClosedTests
 {
     private const long DocumentId = 902_001;
-    private const int ProjectId = 1;
     private const int Closed = 202601;
     private const int Open = 202602;
 
@@ -27,23 +27,37 @@ public sealed class DocumentStaleMonthsClosedTests
     [Trait("Requirement", "access-med")]
     public async Task Застарілий_закритий_місяць_у_переліку_з_причиною_закритий_а_відкритий_перерахується()
     {
-        var store = Substitute.For<IDocumentCalcStatusStore>();
-        store.StaleMonthsAsync(DocumentId, ProjectId, Closed, Arg.Any<int?>(), Arg.Any<CancellationToken>())
-            .Returns([new StaleMonthFact(Closed, DateTime.UnixEpoch), new StaleMonthFact(Open, DateTime.UnixEpoch)]);
+        var months = await Classifier().ClassifyAsync(DocumentId, Stale, bypassClosed: false, CancellationToken.None);
+
+        var closed = Assert.Single(months, m => m.PeriodKey == Closed);
+        Assert.False(closed.Recalculable);
+        Assert.Equal(CalcLockedReasons.Closed, closed.LockedReason);
+        Assert.True(Assert.Single(months, m => m.PeriodKey == Open).Recalculable);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
+    public async Task Адміністратор_усього_закритий_місяць_перераховує()
+    {
+        var months = await Classifier().ClassifyAsync(DocumentId, Stale, bypassClosed: true, CancellationToken.None);
+
+        var closed = Assert.Single(months, m => m.PeriodKey == Closed);
+        Assert.True(closed.Recalculable);
+        Assert.Null(closed.LockedReason);
+    }
+
+    private static IReadOnlyList<StaleMonthFact> Stale =>
+        [new StaleMonthFact(Closed, DateTime.UnixEpoch), new StaleMonthFact(Open, DateTime.UnixEpoch)];
+
+    private static DocumentStaleMonths Classifier()
+    {
         var periods = Substitute.For<IPeriodStore>();
         periods.FindPeriodStatesAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, PeriodState?> { [Closed] = PeriodState.Closed, [Open] = PeriodState.Open });
         var workflow = Substitute.For<IWorkflowStore>();
         workflow.GetSheetsForPeriodsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>());
-
-        var months = await new DocumentStaleMonths(
-                store, periods, workflow, Substitute.For<IDocumentStore>(), Substitute.For<IDocumentSheetCopyStore>())
-            .ClassifyAsync(DocumentId, ProjectId, Closed, year: null, CancellationToken.None);
-
-        var closed = Assert.Single(months, m => m.PeriodKey == Closed);
-        Assert.False(closed.Recalculable);
-        Assert.Equal(CalcLockedReasons.Closed, closed.LockedReason);
-        Assert.True(Assert.Single(months, m => m.PeriodKey == Open).Recalculable);
+        return new DocumentStaleMonths(periods, workflow, Substitute.For<IDocumentStore>(), Substitute.For<IDocumentSheetCopyStore>());
     }
 }

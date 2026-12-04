@@ -121,8 +121,9 @@ public static class SubmitBlockChecks
         // ⛔ Не лише таблиці аркуша, а їхнє ЗАМИКАННЯ за графом формул (див. `FreshnessTablesAsync`).
         var freshnessTables = await FreshnessTablesAsync(
             versions, scriptRuntime, snapshot, templateVersionId, sheetTableIds, boundMethodologyIds, ct).ConfigureAwait(false);
-        var freshness = await methodologies
-            .GetCalculationFreshnessAsync(documentId, periodKey, freshnessTables, ct)
+        // ✎ P-1204-ISSUES-ONE-SOURCE: свіжість — лише через SheetMonthState (одна функція для подання, «Перевірити», Issues, чипа).
+        var freshness = await Documents.Issues.SheetMonthState
+            .FreshnessAsync(methodologies, documentId, periodKey, freshnessTables, ct)
             .ConfigureAwait(false);
         if (!freshness.IsStale)
         {

@@ -364,8 +364,15 @@ public sealed partial class EditAutoRecalculation(
         foreach (var key in keys.Order())
         {
             var approver = edit.ApproverSheets?.GetValueOrDefault(key);
-            var jobId = edit.AdminClosedPeriods?.Contains(key) == true
-                ? await trigger.RequestAfterClosedEditAsync(documentId, new PeriodKey(key), approver, ct).ConfigureAwait(false)
+
+            // ✎ P-1204-ISSUES-ONE-SOURCE (AC-0/AC-3): період, у який людина ЗАПИСАЛА (насіння), — правку дозволено, отже й перерахунок
+            // аркушів правки за нього (тригер вирішує за станом: відкритий — як доти, закритий — лише ці аркуші). Live doc 96:
+            // правка не-місячної колонки закритого якоря у відкритому році (B24) — без обходу AC-45, тож позначки не було, і
+            // закритий січень тригер відкидав мовчки.
+            var jobId = edit.SeedColumns?.ContainsKey(key) == true || edit.AdminClosedPeriods?.Contains(key) == true
+                ? await trigger.RequestAfterEditInPeriodAsync(
+                        documentId, new PeriodKey(key), await EditedSheetsAsync(edit, key, ct).ConfigureAwait(false), approver, ct)
+                    .ConfigureAwait(false)
                 : approver is { Count: > 0 }
                 ? await trigger.RequestAfterEditAsync(documentId, new PeriodKey(key), approver, ct).ConfigureAwait(false)
                 : await trigger.RequestAfterEditAsync(documentId, new PeriodKey(key), ct).ConfigureAwait(false);
@@ -376,6 +383,34 @@ public sealed partial class EditAutoRecalculation(
         }
 
         return enqueued;
+    }
+
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE: аркуші, у які людина записала в періоді (колонки насіння → таблиця → аркуш версії); <c>null</c> —
+    /// невідомо (тоді закритий період — увесь документ, як обхід AC-45 доти).
+    /// </summary>
+    private async Task<IReadOnlyCollection<int>?> EditedSheetsAsync(EditedPeriods edit, int periodKey, CancellationToken ct)
+    {
+        if (metadata is null || edit.SeedColumns?.GetValueOrDefault(periodKey) is not { Count: > 0 } columns
+            || edit.TemplateVersionIds is not { Count: > 0 } versions)
+        {
+            return null;
+        }
+
+        var sheets = new SortedSet<int>();
+        foreach (var versionId in versions)
+        {
+            var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+            foreach (var sheet in snapshot.Sheets)
+            {
+                if (sheet.Tables.Any(t => t.Columns.Any(c => columns.Contains(c.Id))))
+                {
+                    sheets.Add(sheet.Id);
+                }
+            }
+        }
+
+        return sheets.Count == 0 ? null : sheets;
     }
 
     [LoggerMessage(
@@ -450,6 +485,14 @@ public sealed record EditedPeriods(IReadOnlyCollection<int> PeriodKeys)
     /// ✎ P-1201-LIMITS: закриті періоди, які правив адміністратор (AC-45), — лише їх автоперерахунок рахує попри закриття.
     /// </summary>
     public IReadOnlySet<int>? AdminClosedPeriods { get; init; }
+
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-3): колонки, які людина ЗАПИСАЛА (насіння), за періодом правки. Період із насінням — правка
+    /// там закомічена, тобто дозволена (обхід AC-45, перевідкритий аркуш, якір року B24): перерахунок аркушів цих колонок за
+    /// цей період дозволено й у закритому; періоди без насіння (місяці-читачі, похідні) — за звичайним правилом стану.
+    /// <c>null</c> — невідомо (як доти: лише <see cref="AdminClosedPeriods"/>).
+    /// </summary>
+    public IReadOnlyDictionary<int, IReadOnlySet<int>>? SeedColumns { get; init; }
 
     /// <summary>✎ Огляд H1: періоди, де власний перерахунок уже поставив хук документа-джерела (<see cref="IOwnRecalculationClaims"/>).</summary>
     public IReadOnlySet<int>? Claimed { get; init; }

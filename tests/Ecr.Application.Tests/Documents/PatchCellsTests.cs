@@ -2287,10 +2287,23 @@ public sealed partial class PatchCellsTests
 
         var seed = Assert.Single(RecalculationSeedsJson());
         Assert.False(seed.TryGetProperty("ApproverSheetDefId", out _));
+
+        // ✎ P-1204-ISSUES-ONE-SOURCE: поруч із насінням — рівно одна позначка правки людини (екземпляр правки), без аркуша погоджувача.
+        var marker = Assert.Single(RecalculationElementsJson(), e => e.TryGetProperty("HumanEdit", out _));
+        Assert.True(marker.GetProperty("HumanEdit").GetBoolean());
+        Assert.Equal(seed.GetProperty("TableInstanceId").GetInt64(), marker.GetProperty("TableInstanceId").GetInt64());
+        Assert.False(marker.TryGetProperty("ApproverSheetDefId", out _));
     }
 
-    /// <summary>Елементи масиву <c>Cells</c> останньої постановки перерахунку, як їх серіалізує черга.</summary>
+    /// <summary>
+    /// Насіння (адреси комірок) масиву <c>Cells</c> останньої постановки перерахунку, як їх серіалізує черга, — без позначок
+    /// (<c>HumanEdit</c>/<c>AdminClosed</c>, P-1204-ISSUES-ONE-SOURCE), що адрес не мають.
+    /// </summary>
     private List<System.Text.Json.JsonElement> RecalculationSeedsJson()
+        => [.. RecalculationElementsJson().Where(e => e.TryGetProperty("RowId", out _))];
+
+    /// <summary>Усі елементи масиву <c>Cells</c> останньої постановки перерахунку.</summary>
+    private List<System.Text.Json.JsonElement> RecalculationElementsJson()
     {
         var payload = _jobs.ReceivedCalls()
             .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))

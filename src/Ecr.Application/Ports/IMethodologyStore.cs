@@ -416,6 +416,28 @@ public interface IMethodologyStore
     public Task<CalculationFreshness> GetCalculationFreshnessAsync(
         long documentId, int periodKey, IReadOnlyCollection<int>? tableDefIds, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE: <see cref="GetCalculationFreshnessAsync"/> для набору періодів документа (рік річної
+    /// розкладки) — те саме правило; реалізація в базі — двома запитами на весь набір, а не по запиту на місяць.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKeys">Періоди.</param>
+    /// <param name="tableDefIds">Як у <see cref="GetCalculationFreshnessAsync"/>.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Свіжість кожного періоду набору.</returns>
+    public async Task<IReadOnlyDictionary<int, CalculationFreshness>> GetCalculationFreshnessManyAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int>? tableDefIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var result = new Dictionary<int, CalculationFreshness>();
+        foreach (var periodKey in periodKeys.Distinct().Order())
+        {
+            result[periodKey] = await GetCalculationFreshnessAsync(documentId, periodKey, tableDefIds, ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
     /// <summary>Код методології й номер версії — для підпису числа (F-21).</summary>
     /// <param name="methodologyVersionIds">Версії.</param>
     /// <param name="ct">Токен скасування.</param>

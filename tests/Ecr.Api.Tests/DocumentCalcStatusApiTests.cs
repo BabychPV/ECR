@@ -37,6 +37,7 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
     private const string Password = "Api-Calc-Status-2026!";
     private const int Anchor = 202601;
     private const int Month = 202609;
+    private const int ClosedMonth = 202602;
     private static readonly DateTime RunAt = new(2026, 9, 20, 8, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -47,14 +48,17 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         var s = await ArrangeAsync(yearLayout: true).ConfigureAwait(true);
         try
         {
+            // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, live b39 B): закритий ЯКІР відкритого року тепер перераховується (правку якоря
+            // дозволено, B24) — тож «закритий, не перераховується» показує закритий місяць, що НЕ якір (лютий).
+            await s.Builder.AddPeriodAsync(s.Document, new PeriodKey(ClosedMonth)).ConfigureAwait(true);
             await using (var db = s.Builder.CreateContext())
             {
                 var version = await VersionAsync(db).ConfigureAwait(true);
-                await SetStateAsync(db, s.Document, Anchor, PeriodState.Closed).ConfigureAwait(true);
+                await SetStateAsync(db, s.Document, ClosedMonth, PeriodState.Closed).ConfigureAwait(true);
                 await SetStateAsync(db, s.Document, Month, PeriodState.Open).ConfigureAwait(true);
-                await MonthRunAsync(db, s.Document, version, Anchor, RunAt).ConfigureAwait(true);
+                await MonthRunAsync(db, s.Document, version, ClosedMonth, RunAt).ConfigureAwait(true);
                 await MonthRunAsync(db, s.Document, version, Month, RunAt).ConfigureAwait(true);
-                await EditAsync(db, s.Document, Anchor, RunAt.AddHours(1)).ConfigureAwait(true);
+                await EditAsync(db, s.Document, ClosedMonth, RunAt.AddHours(1)).ConfigureAwait(true);
                 await EditAsync(db, s.Document, Month, RunAt.AddHours(2)).ConfigureAwait(true);
             }
 
@@ -67,7 +71,7 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
             Assert.True(both.GetProperty("resultsStale").GetBoolean(), both.ToString());
             var months = both.GetProperty("staleMonths").EnumerateArray().ToList();
             Assert.Equal(2, months.Count);
-            Assert.Equal(Anchor, months[0].GetProperty("periodKey").GetInt32());
+            Assert.Equal(ClosedMonth, months[0].GetProperty("periodKey").GetInt32());
             Assert.False(months[0].GetProperty("recalculable").GetBoolean());
             Assert.Equal("closed", months[0].GetProperty("lockedReason").GetString());
             Assert.Equal(Month, months[1].GetProperty("periodKey").GetInt32());
@@ -92,6 +96,44 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
             var card = await client.GetFromJsonAsync<JsonElement>(
                 new Uri($"/api/v1/documents/{Num(s.Document.DocumentId)}?periodKey={Num(Anchor)}", UriKind.Relative)).ConfigureAwait(true);
             Assert.False(card.GetProperty("resultsStale").GetBoolean(), card.ToString());
+        }
+        finally
+        {
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-3, live b39 B): застарілий ЗАКРИТИЙ якір відкритого року річної розкладки — правку якоря
+    /// дозволено (B24), отже й перерахунок: «перерахується», без причини, банер є (кнопка ставить місяць цілим).
+    /// </summary>
+    /// <remarks>Мутація (локально): у <c>DocumentStaleMonths</c> не питати <c>ClosedYearAnchorRule</c> — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1204-ISSUES-ONE-SOURCE")]
+    public async Task AC3_закритий_якір_відкритого_року_перераховується()
+    {
+        var s = await ArrangeAsync(yearLayout: true).ConfigureAwait(true);
+        try
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                var version = await VersionAsync(db).ConfigureAwait(true);
+                await SetStateAsync(db, s.Document, Anchor, PeriodState.Closed).ConfigureAwait(true);
+                await SetStateAsync(db, s.Document, Month, PeriodState.Open).ConfigureAwait(true);
+                await MonthRunAsync(db, s.Document, version, Anchor, RunAt).ConfigureAwait(true);
+                await EditAsync(db, s.Document, Anchor, RunAt.AddHours(1)).ConfigureAwait(true);
+            }
+
+            using var app = new EcrApiFactory(sql);
+            using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+            var status = await StatusAsync(client, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            var anchor = Assert.Single(status.GetProperty("staleMonths").EnumerateArray());
+            Assert.Equal(Anchor, anchor.GetProperty("periodKey").GetInt32());
+            Assert.True(anchor.GetProperty("recalculable").GetBoolean(), status.ToString());
+            Assert.Equal(JsonValueKind.Null, anchor.GetProperty("lockedReason").ValueKind);
+            Assert.True(status.GetProperty("resultsStale").GetBoolean(), status.ToString());
         }
         finally
         {
