@@ -551,7 +551,13 @@ public sealed partial class PatchCellsWorkbookTests(SqlServerFixture sql) : IDis
             .Returns(call =>
             {
                 var payload = call.ArgAt<object>(1);
-                seeds.AddRange((IEnumerable<RecalculationSeed>)payload.GetType().GetProperty("Cells")!.GetValue(payload)!);
+                // ✎ P-1204-ISSUES-ONE-SOURCE: поруч із насінням — позначка правки людини на кожен екземпляр насіння; порівнюється
+                // лише насіння (книжковий шлях збирає саме його), позначка перевіряється тут.
+                var cellsArray = ((IEnumerable<object>)payload.GetType().GetProperty("Cells")!.GetValue(payload)!).ToList();
+                var callSeeds = cellsArray.OfType<RecalculationSeed>().ToList();
+                var markers = cellsArray.OfType<ClosedPeriodEditSeeds.HumanEditMarker>().Select(m => (m.PeriodKey, m.TableInstanceId)).ToHashSet();
+                Assert.All(callSeeds, s => Assert.Contains((s.PeriodKey!.Value, s.TableInstanceId), markers));
+                seeds.AddRange(callSeeds);
                 return (string)null!;
             });
         var handler = Handler(db, profile, jobs: jobs);

@@ -25,14 +25,28 @@ public sealed partial class PatchCellsTests
     private const long ShadowRow = 4001;
 
     /// <summary>Усі payload задач формул: екземпляр → адреси насіння.</summary>
+    /// <remarks>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE: масив <c>cells</c> несе ще позначку правки людини (<see cref="ClosedPeriodEditSeeds.HumanEditMarker"/>)
+    /// — порівнюються лише адреси насіння, а позначка перевіряється окремо: вона є для кожного екземпляра насіння payload.
+    /// </remarks>
     private List<(long Instance, List<(long Row, int Column)> Cells)> FormulaPayloads()
         => [.. _jobs.ReceivedCalls()
             .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
             .Select(c => c.GetArguments()[1]!)
             .Select(p => (
                 (long)p.GetType().GetProperty("TableInstanceId")!.GetValue(p)!,
-                ((IEnumerable<RecalculationSeed>)p.GetType().GetProperty("Cells")!.GetValue(p)!)
-                    .Select(s => (s.RowId, s.ColumnDefId)).ToList()))];
+                SeedsWithHumanMarker((IEnumerable<object>)p.GetType().GetProperty("Cells")!.GetValue(p)!)))];
+
+    /// <summary>Адреси насіння; кожен екземпляр насіння має позначку правки людини.</summary>
+    private static List<(long Row, int Column)> SeedsWithHumanMarker(IEnumerable<object> cells)
+    {
+        var all = cells.ToList();
+        var seeds = all.OfType<RecalculationSeed>().ToList();
+        var markers = all.OfType<ClosedPeriodEditSeeds.HumanEditMarker>().Select(m => (m.PeriodKey, m.TableInstanceId)).ToHashSet();
+        Assert.All(seeds, s => Assert.Contains((s.PeriodKey!.Value, s.TableInstanceId), markers));
+        Assert.Equal(all.Count, seeds.Count + markers.Count + all.OfType<ClosedPeriodEditSeeds.Marker>().Count());
+        return [.. seeds.Select(s => (s.RowId, s.ColumnDefId))];
+    }
 
     /// <summary>Дефолт колонки <c>RegistryLink</c>/<c>SiteLink</c> знімка основного набору.</summary>
     private async Task SetDefaultAsync(int columnId, string? value)
