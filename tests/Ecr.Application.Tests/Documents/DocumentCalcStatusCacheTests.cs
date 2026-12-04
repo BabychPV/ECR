@@ -1,6 +1,7 @@
 // tests/Ecr.Application.Tests/Documents/DocumentCalcStatusCacheTests.cs
 using Ecr.Application.Common;
 using Ecr.Application.Documents.CalcStatus;
+using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -39,14 +40,15 @@ public sealed class DocumentCalcStatusCacheTests
         user.UserId.Returns(UserId);
 
         var store = Substitute.For<IDocumentCalcStatusStore>();
-        store.StaleMonthsAsync(DocumentId, AccessBuilder.ProjectId, Period, Arg.Any<int?>(), Arg.Any<CancellationToken>())
-            .Returns(Array.Empty<StaleMonthFact>());
         store.ActiveAsync(DocumentId, Arg.Any<CancellationToken>())
             .Returns(Array.Empty<ActiveRecalculationFact>(), Array.Empty<ActiveRecalculationFact>(),
                 [new ActiveRecalculationFact("job-1", "Queued", 0, null, null, null, DateTime.UnixEpoch, null, null, null, null)]);
-        var stale = new DocumentStaleMonths(
-            store, Substitute.For<IPeriodStore>(), Substitute.For<IWorkflowStore>(), Substitute.For<IDocumentStore>(),
-            Substitute.For<IDocumentSheetCopyStore>());
+        var methodologies = Substitute.For<IMethodologyStore>();
+        methodologies.GetCalculationFreshnessAsync(DocumentId, Period, null, Arg.Any<CancellationToken>())
+            .Returns(new CalculationFreshness(null, null));
+        var stale = new SheetMonthState(methodologies, new DocumentStaleMonths(
+            Substitute.For<IPeriodStore>(), Substitute.For<IWorkflowStore>(), Substitute.For<IDocumentStore>(),
+            Substitute.For<IDocumentSheetCopyStore>()));
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(new DateTime(2026, 11, 27, 9, 0, 0, DateTimeKind.Utc));
         using var cache = new MemoryCache(new MemoryCacheOptions());
@@ -54,10 +56,10 @@ public sealed class DocumentCalcStatusCacheTests
         var handler = new GetDocumentCalcStatusHandler(access, user, store, stale, clock, cache: cache);
         await handler.HandleAsync(DocumentId, Period, CancellationToken.None);
         await handler.HandleAsync(DocumentId, Period, CancellationToken.None);
-        await store.Received(1).StaleMonthsAsync(DocumentId, AccessBuilder.ProjectId, Period, Arg.Any<int?>(), Arg.Any<CancellationToken>());
+        await methodologies.Received(1).GetCalculationFreshnessAsync(DocumentId, Period, null, Arg.Any<CancellationToken>());
         await store.Received(1).LastFailureAsync(DocumentId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
 
         await handler.HandleAsync(DocumentId, Period, CancellationToken.None);
-        await store.Received(2).StaleMonthsAsync(DocumentId, AccessBuilder.ProjectId, Period, Arg.Any<int?>(), Arg.Any<CancellationToken>());
+        await methodologies.Received(2).GetCalculationFreshnessAsync(DocumentId, Period, null, Arg.Any<CancellationToken>());
     }
 }

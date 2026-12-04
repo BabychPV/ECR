@@ -1267,6 +1267,125 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE: те саме правило, що <see cref="GetCalculationFreshnessAsync"/> (актуальний прогін документа
+    /// за період, зміни входів після його старту, довідники — лише без фільтра таблиць), але для набору періодів: прогони й
+    /// зміни входів — одним запитом (<c>OUTER APPLY</c> за періодами з <c>OPENJSON</c>), довідники — другим, на всі прогони.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, CalculationFreshness>> GetCalculationFreshnessManyAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int>? tableDefIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var keys = periodKeys.Distinct().Order().ToList();
+        var result = new Dictionary<int, CalculationFreshness>();
+        if (keys.Count == 0)
+        {
+            return result;
+        }
+
+        var filterTables = tableDefIds is not null;
+        var tablesJson = JsonSerializer.Serialize(tableDefIds ?? []);
+        var periodsJson = JsonSerializer.Serialize(keys);
+
+        var rows = await db.Database
+            .SqlQuery<PeriodFreshnessRow>($"""
+                SELECT p.PeriodKey AS PeriodKey,
+                       x.RunId AS RunId, x.InputsAsOf AS InputsAsOf, x.CalculatedAt AS CalculatedAt,
+                       x.InputsChangedAt AS InputsChangedAt
+                  FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({periodsJson}) AS j) AS p
+                 OUTER APPLY (
+                       SELECT TOP (1)
+                              r.Id AS RunId,
+                              COALESCE(r.InputsAsOfUtc, r.StartedAt) AS InputsAsOf,
+                              r.FinishedAt AS CalculatedAt,
+                              (SELECT MAX(c.ChangedAt)
+                                 FROM aud.CellChange AS c
+                                WHERE c.DocumentId = {documentId}
+                                  AND c.PeriodKey = p.PeriodKey
+                                  AND c.ChangedAt > r.StartedAt
+                                  AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+                                  AND ({filterTables} = CAST(0 AS bit)
+                                       OR EXISTS (SELECT 1
+                                                    FROM cfg.ColumnDef AS cd
+                                                   WHERE cd.Id = c.ColumnDefId
+                                                     AND cd.TableDefId IN (SELECT CAST(t.value AS int)
+                                                                             FROM OPENJSON({tablesJson}) AS t)))) AS InputsChangedAt
+                         FROM calc.CalculationRun AS r
+                        WHERE r.Status = N'Current'
+                          AND r.PeriodKey = p.PeriodKey
+                          AND EXISTS (SELECT 1
+                                        FROM calc.CalculationResult AS cr
+                                       WHERE cr.CalculationRunId = r.Id
+                                         AND cr.PeriodKey = p.PeriodKey
+                                         AND cr.DocumentId = {documentId})
+                        ORDER BY r.Id DESC) AS x
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        // RT-25: довідники — лише для вікна «увесь документ», як у одноперіодному читанні; одним запитом на всі прогони.
+        var runs = rows.Where(r => r.RunId is not null).ToList();
+        var registryByPeriod = new Dictionary<int, List<RegistryChangeRow>>();
+        if (!filterTables && runs.Count > 0)
+        {
+            var runsJson = JsonSerializer.Serialize(runs.Select(r => new
+            {
+                run = r.RunId!.Value,
+                period = r.PeriodKey,
+                asOf = r.InputsAsOf!.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", System.Globalization.CultureInfo.InvariantCulture),
+            }));
+            var changes = await db.Database
+                .SqlQuery<PeriodRegistryChangeRow>($"""
+                    SELECT rr.PeriodKey AS PeriodKey, rd.Code AS Code, rd.DataChangedAt AS ChangedAt
+                      FROM OPENJSON({runsJson}) WITH (RunId bigint '$.run', PeriodKey int '$.period', AsOf datetime2 '$.asOf') AS rr
+                      JOIN cfg.RegistryDef AS rd ON rd.DataChangedAt > rr.AsOf
+                     WHERE EXISTS (SELECT 1
+                                     FROM cfg.RegistryUse AS u
+                                     JOIN calc.CalculationResult AS cr ON cr.MethodologyVersionId = u.SourceId
+                                    WHERE u.RegistryDefId = rd.Id
+                                      AND u.SourceKind = 1
+                                      AND cr.CalculationRunId = rr.RunId
+                                      AND cr.PeriodKey = rr.PeriodKey
+                                      AND cr.DocumentId = {documentId})
+                    """)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            foreach (var change in changes)
+            {
+                if (!registryByPeriod.TryGetValue(change.PeriodKey, out var list))
+                {
+                    registryByPeriod[change.PeriodKey] = list = [];
+                }
+
+                list.Add(new RegistryChangeRow(change.Code, DateTime.SpecifyKind(change.ChangedAt, DateTimeKind.Utc)));
+            }
+        }
+
+        foreach (var row in rows)
+        {
+            if (row.RunId is null)
+            {
+                result[row.PeriodKey] = new CalculationFreshness(null, null);
+                continue;
+            }
+
+            var changed = (registryByPeriod.GetValueOrDefault(row.PeriodKey) ?? []).OrderBy(c => c.Code, StringComparer.Ordinal).Take(50).ToList();
+            var inputs = Utc(row.InputsChangedAt);
+            var inputsChangedAt = changed.Count == 0 ? inputs : new[] { inputs, changed.Max(c => c.ChangedAt) }.Max();
+            result[row.PeriodKey] = new CalculationFreshness(Utc(row.CalculatedAt), inputsChangedAt, [.. changed.Select(c => c.Code)]);
+        }
+
+        return result;
+    }
+
+    /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: рядок пакетного читання свіжості (період; прогону може не бути).</summary>
+    public sealed record PeriodFreshnessRow(
+        int PeriodKey, long? RunId, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt);
+
+    /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: довідник, змінений після прогону періоду.</summary>
+    public sealed record PeriodRegistryChangeRow(int PeriodKey, string Code, DateTime ChangedAt);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, MethodologyVersionLabel>> GetVersionLabelsAsync(
         IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct)
     {

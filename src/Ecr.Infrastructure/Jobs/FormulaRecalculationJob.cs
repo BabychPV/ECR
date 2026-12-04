@@ -110,6 +110,11 @@ public sealed partial class FormulaRecalculationJob(
         // ✎ M5 (D-442): аркуші правки погоджувача за періодом — знімок до проходу (цикл проходу вибирає `work`).
         var approverSheetsByPeriod = work.Where(p => p.Value.ApproverSheets.Count > 0)
             .ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value.ApproverSheets.ToHashSet());
+
+        // ✎ P-1204-ISSUES-ONE-SOURCE (AC-3): колонки НАСІННЯ (те, що людина справді записала) за періодом — з них автоперерахунок
+        // виводить аркуші правки; правка закомічена ⇒ її дозволено ⇒ перерахунок цих аркушів за цей період теж (і в закритому).
+        var seedColumnsByPeriod = work.Where(p => !p.Value.Dirty.IsEmpty)
+            .ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value.Dirty.Seeds.Select(s => s.ColumnDefId).ToHashSet());
         if (work.Count == 0)
         {
             await progress.ReportKeyAsync(100, FormulaRecalcOutcome.NoneKey, ct).ConfigureAwait(false);
@@ -413,6 +418,7 @@ public sealed partial class FormulaRecalculationJob(
                         ChangedColumns = changedColumnsByPeriod.ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value),
                         ApproverSheets = approverSheetsByPeriod,
                         AdminClosedPeriods = adminClosedPeriods,
+                        SeedColumns = seedColumnsByPeriod,
                         Claimed = (completionHook as IOwnRecalculationClaims)?.OwnRecalculationQueued(documentId),
                     },
                     ct)
