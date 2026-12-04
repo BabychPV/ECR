@@ -53028,6 +53028,13 @@ export interface components {
             displayCode?: null | string;
             /** @description Текст, уже локалізований. */
             message: string;
+            /**
+             * @description ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0): ключ каталогу повідомлення двигуна/воріт подання (`err.ECR-SUB-4221.…`) —
+             *     ВИД знахідки без розбору тексту й без `tableDefId`; `null` — знахідка правила таблиці. Параметри ключа назовні
+             *     не віддаються (значення джерела Check — лише в збереженому результаті). Знеособлене «приховане» віддається ключем
+             *     `err.ECR-SUB-4221.hiddenIssues`.
+             */
+            messageKey?: null | string;
             /** @description ✎ D-584: коди методологій, яким потрібна колонка (`ECR-CALC-0437`); `null` — для решти зауважень. */
             methodologies?: null | string[];
             /**

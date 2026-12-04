@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { noteSavedCells, resetSavedCells, savedCellsOf } from '../savedEdits';
+import { noteSavedCells, resetSavedCells, savedCellsOf, type SavedCell } from '../savedEdits';
 import { RevalidateDelayMs, useSilentRevalidation } from '../useSilentRevalidation';
 
 /**
@@ -37,6 +37,23 @@ describe('useSilentRevalidation', () => {
     });
     expect(run).toHaveBeenCalledTimes(1);
     expect(savedCellsOf(1).cells).toHaveLength(0);
+  });
+
+  it('AC-0 (рік): перевірці віддаються ЗБЕРЕЖЕНІ комірки (сторінка називає їхні місяці), одна перевірка на серію', async () => {
+    const run = vi.fn(async (_cells: readonly SavedCell[]) => undefined);
+    renderHook(() => useSilentRevalidation(1, run));
+
+    act(() => noteSavedCells(1, 10, 202601, [{ rowKey: 'R1', cells: [{ columnCode: 'Dec' }] }]));
+    act(() => noteSavedCells(1, 10, 202601, [{ rowKey: 'R2', cells: [{ columnCode: 'Mar' }] }]));
+    act(() => noteSavedCells(2, 11, 202601, [{ rowKey: 'R3', cells: [{ columnCode: 'Other' }] }]));
+    await act(async () => {
+      vi.advanceTimersByTime(RevalidateDelayMs);
+      await Promise.resolve();
+    });
+
+    expect(run).toHaveBeenCalledTimes(1);
+    const cells = run.mock.calls[0]?.[0] ?? [];
+    expect(cells.map((cell) => `${String(cell.tableInstanceId)}:${cell.columnCode}`)).toEqual(['10:Dec', '10:Mar']);
   });
 
   it('відмова перевірки теж знімає позначки (показано попередній результат), без винятку назовні', async () => {

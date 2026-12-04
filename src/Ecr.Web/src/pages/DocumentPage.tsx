@@ -3,6 +3,8 @@ import { isPeriodOutsideProject, nearestPeriod } from '@/features/documents/peri
 import { formatPeriodKey } from '@/shared/format';
 import { isHeaderFinding } from '@/features/documents/inspector/headerFinding';
 import { validationCheckedAt } from '@/features/documents/inspector/validationCheckedAt';
+import type { SavedCell } from '@/features/documents/issues/savedEdits';
+import { monthsOfSaved, ownerMonthOf, validateMonths } from '@/features/documents/issues/validateMonths';
 import type { IssuesOutsideRules } from '@/features/documents/validationToast';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
@@ -42,7 +44,7 @@ import { permitRowWarningsOf, publishRowFindings } from '@/features/grid/rowAtte
 import type { HeldEdit } from '@/features/grid/pendingStore';
 import { isEditable } from '@/features/workflow/sheetEditability';
 import { runInBackground } from '@/api/backgroundQueue';
-import { fetchSubmissionTarget, submissionTargetKey } from '@/features/workflow/api';
+import { fetchSubmissionTarget, submissionTargetKey, type SubmissionTarget } from '@/features/workflow/api';
 import {
   hasCalculationIssues,
   hasCalculationProblems,
@@ -530,15 +532,33 @@ function DocumentPageBody(): JSX.Element {
    */
   const lastValidationRef = useRef(lastValidation);
   lastValidationRef.current = lastValidation;
-  const revalidateSilently = useCallback(async (): Promise<void> => {
-    const result = await apiFetch<ValidationResultResponse>(`/api/v1/documents/${documentId}/validate`, {
-      method: 'POST',
-      body: JSON.stringify({ periodKey } satisfies DocumentPeriodRequest),
-    });
-    setFresh({ scope, result, at: new Date() });
-    refreshTableStatus(queryClient, documentId);
-    if (yearDocument) await lastValidationRef.current.refetch();
-  }, [documentId, periodKey, scope, yearDocument, queryClient]);
+  // ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-0): перевіряються МІСЯЦІ збережених комірок (річний вигляд: грудневу
+  // правку перевіряє грудень, а не лише якір екрана) — сервер пише результат по місяцях, і ревалідація лише якоря
+  // лишала виправлену знахідку грудня у збереженому результаті грудня.
+  const revalidateSilently = useCallback(
+    async (cells: readonly SavedCell[]): Promise<void> => {
+      // Документ «рік»: PATCH іде в період якоря, а місяць комірки — це місяць її колонки (`submission-target` аркуша в кеші).
+      const months = monthsOfSaved(cells, (cell) =>
+        yearDocument
+          ? ownerMonthOf(cell, tables.data ?? [], (sheetDefId, copyId) =>
+              queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, copyId))?.monthColumns)
+          : null,
+      );
+      try {
+        await validateMonths(months.length > 0 ? months : [periodKey], async (month) => {
+          const result = await apiFetch<ValidationResultResponse>(`/api/v1/documents/${documentId}/validate`, {
+            method: 'POST',
+            body: JSON.stringify({ periodKey: month } satisfies DocumentPeriodRequest),
+          });
+          if (month === periodKey) setFresh({ scope, result, at: new Date() });
+        });
+      } finally {
+        refreshTableStatus(queryClient, documentId);
+        if (yearDocument) await lastValidationRef.current.refetch();
+      }
+    },
+    [documentId, periodKey, scope, yearDocument, queryClient, tables.data],
+  );
 
   // AN-28 P2-2: зайнятість і single-flight і на час збереження набраного.
   const validateAction = useSettledAction(validate.isPending);

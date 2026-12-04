@@ -58,8 +58,11 @@ public sealed class ValidationLocalizedOnReadTests(SqlServerFixture sql)
         Assert.Contains("міндетті", await ReadAsync(client, documentId, period, "kz").ConfigureAwait(true), StringComparison.Ordinal);
 
         // Назовні лише текст: ні ключа, ні підстановок у контракт не потрапляє.
+        // ✎ P-1204-ISSUES-FINAL: поле `messageKey` є в контракті (вид воріт подання, `err.…`), але для знахідки
+        // правила таблиці воно порожнє — значення ключа двигуна назовні не йде.
         var ru = await ReadAsync(client, documentId, period, "ru").ConfigureAwait(true);
-        Assert.DoesNotContain("messageKey", ru, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"messageKey\":\"", ru, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("validation.column.required", ru, StringComparison.Ordinal);
         Assert.DoesNotContain("params", ru, StringComparison.OrdinalIgnoreCase);
 
         // Сам збережений JSON несе ключ + підстановки (а не лише текст).

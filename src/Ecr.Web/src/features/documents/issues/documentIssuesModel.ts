@@ -13,7 +13,8 @@ import { groupBySheet } from '../sheetCopies/sheetGroups';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
-import { isLockedMissingInput } from '@/features/calculationIssues/lockedMonths';
+import { gateOf, isStaleResults, SubmitBlockedRule, type GateKind } from './documentIssueGates';
+import { isLockedMissingInput, lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
 
@@ -40,8 +41,11 @@ import type { CalculationIssue } from '@/features/calculationIssues/api';
 /** Рівень: помилка не дасть подати; попередження — варто виправити. */
 export type IssueSeverity = 'error' | 'warning';
 
-/** Розділ переліку (заголовок групи): рівень документа, обов'язкові, правила, розрахунок, посилання. */
-export type IssueKind = 'header' | 'source' | 'required' | 'rule' | 'calc' | 'link';
+/**
+ * Розділ переліку (заголовок групи): шапка, ворота подання (`gate` — «приховане», невідомі), джерело, обов'язкові, правила,
+ * розрахунок, посилання.
+ */
+export type IssueKind = 'header' | 'gate' | 'source' | 'required' | 'rule' | 'calc' | 'link';
 
 /** Куди веде «Перейти». */
 export type IssueTarget =
@@ -89,6 +93,11 @@ export interface IssueItem {
   readonly unit: 'rows' | 'cells' | 'months' | 'issues';
   /** Лічильник — нижня межа (сервер обрізав перелік). */
   readonly atLeast: boolean;
+  /**
+   * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-3): НЕ оновлені залежні комірки причини розрахунку — окремо від `count`
+   * (його рахує «Show N places»); немає/0 — залежних немає.
+   */
+  readonly dependent?: number;
   readonly entries: readonly IssueEntry[];
   /** Головна дія. */
   readonly target: IssueTarget | null;
@@ -185,17 +194,21 @@ export interface IssueSources {
    * не видаляються); повернення місяця в чернетку повертає їх. Не задано — нічого.
    */
   readonly lockedMonths?: ReadonlySet<string>;
+  /**
+   * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): свіжість проблем розрахунку (`calcFreshnessOf`). `pending` — перерахунок
+   * іде чи чекає після правки: «результати застаріли» з ручним «Перерахувати» тоді не показується (його лікує сам
+   * перерахунок), а ворота «іде перерахунок» не пункт, а саме це `pending`. Не задано — як `null`.
+   */
+  readonly calcState?: CalcFreshness;
 }
 
 /** Правила перевірки, які замінює живий перелік обов'язкових комірок змонтованої таблиці. */
 export const RequiredRules: ReadonlySet<string> = new Set(['ECR-CELL-0422', 'ECR-CALC-0437']);
 /** Помилки формул у результаті перевірки — ті самі комірки, що й у проблемах розрахунку. */
 export const FormulaErrorRule = 'FORMULA-ERROR';
-/** Підсумкова відмова подання з прихованими зауваженнями (`tableDefId` 0) — без місця на екрані. */
-const SubmitBlockedRule = 'ECR-SUB-4221';
 
 /** Порядок розділів: документ, потім (у межах аркуша) обов'язкові, правила, розрахунок, посилання. */
-const KindOrder: Readonly<Record<IssueKind, number>> = { header: 0, source: 1, required: 2, rule: 3, calc: 4, link: 5 };
+const KindOrder: Readonly<Record<IssueKind, number>> = { header: 0, gate: 1, source: 2, required: 3, rule: 4, calc: 5, link: 6 };
 
 /**
  * Проблеми розрахунку, що НЕ є проблемою людини (довідка), — ОДНЕ правило з бейджем таблиці навігатора
@@ -209,6 +222,12 @@ export { isPersonFacingIssue };
  */
 export const calcSavedCellKey = (tableInstanceId: number, rowKey: string, columnCode: string): string =>
   `${String(tableInstanceId)}|${rowKey}|${columnCode}`;
+
+const NoLockedMonths: ReadonlySet<string> = new Set<string>();
+
+function lockedMonthsOf(sources: Pick<IssueSources, 'lockedMonths'>): ReadonlySet<string> {
+  return sources.lockedMonths ?? NoLockedMonths;
+}
 
 interface SheetInfo {
   readonly key: string;
@@ -336,9 +355,18 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
 
   // ── 2. Зауваження перевірки ──────────────────────────────────────────────────────────────────────────────
   const findingGroups = new Map<string, { table: DocumentTableDto | null; findings: ValidationFindingDto[] }>();
+  // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0/1): ворота подання рівня документа — свій вид (за `messageKey`); пункт
+  // будується ПІСЛЯ розрахунку й сіток (розділ 5): ворота відкидаються, коли живий пункт тієї самої причини вже є.
+  const gates: { readonly gate: GateKind; readonly finding: ValidationFindingDto }[] = [];
+  const calcPending = sources.calcState === 'pending';
   for (const finding of sources.messages ?? []) {
     if (finding.ruleCode === FormulaErrorRule) continue;
     if (finding.tableDefId === 0) {
+      const gate = gateOf(finding);
+      if (gate !== null && gate !== 'hidden') {
+        gates.push({ gate, finding });
+        continue;
+      }
       if (!isHeaderFinding(finding) && finding.ruleCode !== SubmitBlockedRule) continue;
       const id = `doc|${finding.ruleCode}|${finding.severity}`;
       const group = findingGroups.get(id) ?? { table: null, findings: [] };
@@ -349,8 +377,15 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     // ⛔ Таблиці немає серед видимих — зауваження для цієї людини не існує.
     const table = byDef.get(finding.tableDefId);
     if (table === undefined) continue;
+    // ✎ P-1204-ISSUES-FINAL (AC-4): іде перерахунок — «результати застаріли» з ручним «Перерахувати» не показується: його лікує
+    // сам перерахунок (рядок «Recalculating…» над переліком), а дві суперечливі підказки одночасно збивають.
+    if (calcPending && isStaleResults(finding)) continue;
     // Жива модель обов'язкових комірок цієї таблиці вже показує те саме — без застарілої копії.
     if (RequiredRules.has(finding.ruleCode) && finding.rowKey !== null && liveRequired.has(finding.tableDefId)) continue;
+    // ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-3): річний вигляд — знахідка місяця, заблокованого робочим процесом
+    // (подано / погоджено), не показується й не рахується, як і «Missing input» (`lockedMonths`); збережена знахідка не
+    // видаляється — повернення місяця в чернетку повертає її.
+    if (sources.yearLayout && finding.periodKey != null && lockedMonthsOf(sources).has(lockedMonthKey(finding.tableDefId, finding.periodKey))) continue;
     const id = `${String(finding.tableDefId)}|${finding.ruleCode}|${finding.columnCode ?? ''}|${finding.severity}`;
     const group = findingGroups.get(id) ?? { table, findings: [] };
     group.findings.push(finding);
@@ -365,7 +400,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const required = RequiredRules.has(first.ruleCode) && first.columnCode !== null;
     // ✎ issue-recalc-action: відмова подання «результати методологій застаріли» (`ValidateDocumentHandler`) — рівня АРКУША:
     // таблиця — лише перша таблиця аркуша (адреса), рядка й колонки немає; «Go to» нікуди не веде, ліки — перерахунок.
-    const staleResults = table !== null && first.ruleCode === SubmitBlockedRule && first.rowKey === null && first.columnCode === null;
+    const staleResults = table !== null && isStaleResults(first);
     // ✎ D-584: заголовок колонки — із самого зауваження (сервер, мовою читача), а не код: пункт не змінює вигляду, коли
     // сітка змонтується й живий перелік обов'язкових комірок замінить зауваження.
     const column =
@@ -403,7 +438,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       id: `rule:${id}`,
       sheetKey: sheet?.key ?? null,
       sheetName: sheet?.name ?? '',
-      kind: table === null ? 'header' : required ? 'required' : 'rule',
+      kind: table === null ? (header ? 'header' : 'gate') : required ? 'required' : 'rule',
       severity,
       problem,
       where: header
@@ -433,7 +468,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       tableDefId: table?.tableDefId ?? null,
       periods: sources.yearLayout ? periodsOf(group.findings) : [],
       focusKeys: entries.flatMap((entry) => (entry.focusKey === undefined ? [] : [entry.focusKey])),
-      order: order(sheet, table === null ? 'header' : required ? 'required' : 'rule', severity, table ?? undefined),
+      order: order(sheet, table === null ? (header ? 'header' : 'gate') : required ? 'required' : 'rule', severity, table ?? undefined),
     });
   }
 
@@ -442,6 +477,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     sheet: SheetInfo | null;
     cause: IssueCause;
     count: number;
+    dependent: number;
     months: number[];
     cells: Map<string, { cell: NonNullable<IssueCause['cells']>[number]; month: number }>;
     subjects: Set<string>;
@@ -466,6 +502,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       sheet,
       cause,
       count: 0,
+      dependent: 0,
       months: [],
       cells: new Map(),
       subjects: new Set(),
@@ -478,6 +515,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     acc.technical.push({ periodKey: month, rows: technical });
     acc.atLeast ||= atLeast;
     acc.count += cause.count;
+    acc.dependent += cause.dependent ?? 0;
     acc.months.push(month);
     for (const cell of cause.cells ?? []) {
       const key = `${String(month)}|${String(cell.tableInstanceId)}|${cell.rowKey}|${cell.columnCode ?? ''}`;
@@ -538,9 +576,17 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     for (const { sheet, codes, first } of sheetTables.values()) {
       const own = <T extends { readonly tableCode: string; readonly sheetCopyId?: number | null }>(list: readonly T[]): T[] =>
         list.filter((item) => codes.has(tableKey(item.tableCode, item.sheetCopyId ?? null)));
+      // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-2): крок розрахунку, що впав у рядку, де комірка вже має ВЛАСНУ помилку
+      // формули (того ж місяця: `rows` — один місяць), — та сама причина: рядок і як «формула», і як «крок не виконано».
+      const formulaRows = new Set(
+        own(rows.formulaErrors)
+          .filter((error) => error.kind === 'Error')
+          .map((error) => `${tableKey(error.tableCode, error.sheetCopyId ?? null)}|${error.rowKey}`),
+      );
       const sheetRows: UnmatchedRows = {
         issues: own(rows.issues)
           .filter(isPersonFacingIssue)
+          .filter((issue) => issue.kind !== 'StepError' || !formulaRows.has(`${tableKey(issue.tableCode, issue.sheetCopyId ?? null)}|${issue.rowKey}`))
           .filter((issue) => {
             if (issue.kind !== 'MissingInputs' || lockedMonths.size === 0) return true;
             const table = byCode.get(tableKey(issue.tableCode, issue.sheetCopyId ?? null));
@@ -636,7 +682,9 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           ? joinWhere([source?.label ?? t('inspector.issues.calc.sourceHidden'), months])
           : joinWhere([tableNames.length === 1 ? tableNames[0]!.split(' · ').slice(-1)[0] : t('inspector.issues.tables', { count: tableNames.length }), months]),
       why: text.why,
-      count: acc.count,
+      // ✎ P-1204-ISSUES-FINAL (AC-3): лічильник = кількість у «Show N places» (власні комірки причини); не оновлені залежні — окремо.
+      count: cause.unit === 'cells' ? acc.count - acc.dependent : acc.count,
+      dependent: acc.dependent,
       unit: cause.unit,
       atLeast: acc.atLeast,
       entries,
@@ -702,6 +750,71 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     });
   }
 
+  // ── 5. Ворота подання рівня документа (✎ P-1204-ISSUES-FINAL, issues-dedup-gates AC-0/1) ─────────────────────────
+  // Ворота — те саме, що вже сказали живі пункти (місяць джерела → причина джерела; сироти → рядки сіток): «одна причина —
+  // один елемент». Лишаються лише ворота БЕЗ живого пункту — зі своїм видом, текстом «чому» й ціллю (HSE400).
+  // «Іде перерахунок» — не пункт, а стан (`calcState: 'pending'`): дії в ньому немає, мине сам.
+  let recalcPending = false;
+  const liveCause = (cause: IssueCauseKind, period: number): boolean =>
+    items.some((item) => item.causeKind === cause && (item.calcMonths.length === 0 || item.calcMonths.includes(period)));
+  const hasLinkItem = items.some((item) => item.kind === 'link');
+  const gateGroups = new Map<GateKind, ValidationFindingDto[]>();
+  for (const { gate, finding } of gates) {
+    const period = finding.periodKey ?? sources.periodKey;
+    if (gate === 'recalcPending') {
+      recalcPending = true;
+      continue;
+    }
+    if (gate === 'sourceMonth' && liveCause('sourceNotApproved', period)) continue;
+    if (gate === 'sourceProject' && liveCause('sourceProjectMissing', period)) continue;
+    if (gate === 'orphans' && hasLinkItem) continue;
+    gateGroups.set(gate, [...(gateGroups.get(gate) ?? []), finding]);
+  }
+  for (const [gate, findings] of gateGroups) {
+    const first = findings[0]!;
+    const severity: IssueSeverity = first.severity === 'Error' ? 'error' : 'warning';
+    const kind: IssueKind = gate === 'orphans' ? 'link' : gate === 'other' ? 'gate' : 'source';
+    const sourceGate = gate === 'sourceMonth' || gate === 'sourceProject';
+    const periods = uniqueSorted(findings.map((finding) => finding.periodKey ?? sources.periodKey));
+    const entries = findings.map((finding, index): IssueEntry => {
+      const period = finding.periodKey ?? sources.periodKey;
+
+      return {
+        key: `gate:${gate}#${String(index)}`,
+        where: sources.yearLayout || findings.length > 1 ? monthLabel(period) : '',
+        text: null,
+        target: sourceGate ? { type: 'hse400', periodKey: period } : null,
+        pending: false,
+      };
+    });
+    items.push({
+      id: `gate:${gate}`,
+      sheetKey: null,
+      sheetName: '',
+      sheetKeys: [],
+      kind,
+      severity,
+      problem: first.message,
+      where: sources.yearLayout || periods.length > 1 ? monthsLabel(periods) : '',
+      why: gateWhy(gate),
+      count: entries.length,
+      unit: sourceGate ? 'months' : 'issues',
+      atLeast: false,
+      entries,
+      target: entries[0]?.target ?? null,
+      targetLabel: sourceGate ? 'openHse400' : 'goTo',
+      secondary: null,
+      details: [],
+      calcMonths: [],
+      technical: [],
+      causeKind: null,
+      tableDefId: null,
+      periods: sources.yearLayout ? periods : [],
+      focusKeys: [],
+      order: order(null, kind, severity),
+    });
+  }
+
   items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
 
   // Одне місце — розгортати нічого: рядок (і колонку) називає сам пункт.
@@ -713,7 +826,25 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       : placed;
   });
 
-  return { items: located, checked: sources.messages !== null };
+  const calcState = recalcPending ? 'pending' : (sources.calcState ?? null);
+
+  return { items: located, checked: sources.messages !== null, calcState };
+}
+
+/** «Чому» воріт документа — ключі літералами (сторож каталогу). */
+function gateWhy(gate: GateKind): string {
+  switch (gate) {
+    case 'sourceMonth':
+      return t('inspector.issues.why.gateSourceMonth');
+    case 'sourceProject':
+      return t('inspector.issues.why.gateSourceProject');
+    case 'orphans':
+      return t('inspector.issues.why.gateOrphans');
+    case 'recalcPending':
+    case 'hidden':
+    case 'other':
+      return t('inspector.issues.why.blocksSubmit');
+  }
 }
 
 /** Види проблем розрахунку, що НЕ є наслідком порожньої обов'язкової комірки (власна причина рядка). */
@@ -763,7 +894,8 @@ function requiredWhy(finding: ValidationFindingDto): string {
  * ✎ integ-issues-stale-consistency AC-2: «чому» відмови подання `ECR-SUB-4221` — за видом відмови, а не одним текстом.
  * Знахідка «результати застарілі» (на таблиці аркуша, `tableDefId ≠ 0`) пояснюється своїм текстом; «приховане»
  * (`hiddenIssues`, `tableDefId = 0`) — як і раніше.
- * ⚠ `ValidationFindingDto` не несе `messageKey` (контракт не змінюється), тож вид відрізняємо за адресою знахідки.
+ * ✎ P-1204-ISSUES-FINAL: вид — за `messageKey` відповіді (`isStaleResults`); для результату, збереженого до фіксу (ключа немає),
+ * лишається форма відмови (на таблиці, без рядка й колонки).
  */
 export function submitBlockedWhy(isStaleResults: boolean, translate: (key: string) => string = t): string {
   return translate(isStaleResults ? 'inspector.issues.why.staleResults' : 'inspector.issues.why.hidden');

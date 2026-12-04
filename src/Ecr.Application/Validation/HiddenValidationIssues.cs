@@ -45,6 +45,29 @@ public static class HiddenValidationIssues
         BlocksSave: false);
 
     /// <summary>
+    /// ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0): ключ каталогу, яким знахідка називає свій ВИД клієнту (<c>messageKey</c> у
+    /// відповіді): власний ключ повідомлення двигуна/воріт; знеособлене «приховане» (<see cref="IsPlaceholder"/>) не має
+    /// власного ключа — віддається <see cref="MessageKey"/>; знахідка правила таблиці — <c>null</c>.
+    /// </summary>
+    /// <param name="message">Повідомлення перевірки.</param>
+    public static string? PublicKeyOf(ValidationMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        // ⛔ T2-07: ключ двигуна перевірки (`validation.*`, правило таблиці) назовні не йде — лише текст; клієнту
+        // потрібен лише ВИД воріт подання, а їхні ключі — каталогу помилок (`err.…`).
+        if (message.MessageKey is { } key)
+        {
+            return key.StartsWith(GateKeyPrefix, StringComparison.Ordinal) ? key : null;
+        }
+
+        return IsPlaceholder(message) ? MessageKey : null;
+    }
+
+    /// <summary>Префікс ключів каталогу помилок — ключі воріт подання, які віддаються клієнту як вид знахідки.</summary>
+    private const string GateKeyPrefix = "err.";
+
+    /// <summary>
     /// ✎ validate-submit-parity: відмова подання (<c>SubmitBlockChecks</c>, <c>SourceMonthApprovalCheck.FindAsync</c>,
     /// <c>SourceCascadePendingCheck.FindAsync</c>) як знахідка «Перевірити»: код і текст відмови, <c>messageKey</c> і скалярні
     /// подробиці — параметри ключа (списки, як <c>rowIds</c>, не переносяться). Рівень — <c>Error</c>: саме ця відмова

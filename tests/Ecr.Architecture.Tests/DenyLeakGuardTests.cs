@@ -82,6 +82,8 @@ public sealed partial class DenyLeakGuardTests
             "✎ D-584: лише додає заголовок колонки до УЖЕ відфільтрованого списку (ValidateDocumentHandler — після HiddenValidationIssues.ForViewer, GetValidationResultHandler — після ForViewer і Localize)",
         ["src/Ecr.Application/Documents/PatchCellsHandler.Workbook.cs"] =
             "partial PatchCellsHandler: повідомлення йдуть через EnsureValidationPassesAsync (фільтр visible)",
+        ["src/Ecr.Api/Controllers/DocumentsController.cs"] =
+            "✎ P-1204-ISSUES-FINAL: лише відображення в DTO (ValidationFindingDto.From) повідомлень, які обробники (ValidateDocumentHandler, GetValidationResultHandler) вже пропустили через HiddenValidationIssues.ForViewer; контролер нічого не читає й не фільтрує, ключ каталогу без параметрів, значень немає",
     };
 
     /// <summary>

@@ -133,8 +133,8 @@ public sealed class GetValidationResultHandler(
     /// </summary>
     /// <remarks>
     /// <para>Кожен місяць читається тим самим <see cref="ReadAsync"/> — з межами читання СВОГО місяця (D-214) і мовою читача;
-    /// однакове зауваження (рівень, правило, таблиця, рядок, колонка, текст) з кількох місяців лишається одне — з
-    /// найновішого прогону. Момент результату — найновіший прогін.</para>
+    /// ключ знахідки — місяць, рівень, правило, таблиця, рядок, колонка, текст: однакова комірка в різних місяцях — різні
+    /// знахідки. Момент результату — найновіший прогін.</para>
     /// <para>Інша розкладка (або роутер вимкнено) — результат одного періоду <paramref name="periodKey"/>, кожне зауваження
     /// з цим періодом.</para>
     /// </remarks>
@@ -161,13 +161,15 @@ public sealed class GetValidationResultHandler(
             return null;
         }
 
-        var seen = new HashSet<(Ecr.Domain.Enums.ValidationSeverity, string, int, string?, string?, string)>();
+        // ✎ P-1204-ISSUES-FINAL (AC-1): місяць — частина ключа. Однакова комірка з різних місяців — РІЗНІ знахідки: інакше
+        // знахідка грудня, перекрита новішим прогоном січня, губила свій період і поверталася/зникала не з того місяця.
+        var seen = new HashSet<(int, Ecr.Domain.Enums.ValidationSeverity, string, int, string?, string?, string)>();
         var messages = new List<PeriodValidationMessage>();
         foreach (var (period, result) in runs.OrderByDescending(r => r.Stored.RunAt).ThenByDescending(r => r.Period))
         {
             foreach (var m in result.Messages)
             {
-                if (seen.Add((m.Severity, m.RuleCode, m.TableDefId, m.RowKey, m.ColumnCode, m.Message)))
+                if (seen.Add((period, m.Severity, m.RuleCode, m.TableDefId, m.RowKey, m.ColumnCode, m.Message)))
                 {
                     messages.Add(new PeriodValidationMessage(m, period));
                 }

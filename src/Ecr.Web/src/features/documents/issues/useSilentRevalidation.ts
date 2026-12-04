@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { clearSavedCells, savedCellsOf, useSavedCells } from './savedEdits';
+import { clearSavedCells, savedCellsOf, useSavedCells, type SavedCell } from './savedEdits';
 
 /**
  * ✎ D-584: пауза після останнього збереження, перш ніж тихо перевірити документ ще раз.
@@ -14,9 +14,10 @@ export const RevalidateDelayMs = 4_000;
  * документа (без тосту й без відкриття Issues). Поки вона не прийшла, зауваження правлених комірок позначені
  * «перевіряється знову» (`savedEdits`); результат (чи відмова) знімає позначки до збереження, з яким її запустили.
  *
- * `run` — перевірка сторінки (той самий запит, що «Validate», і той самий показ результату); `null` — вимкнено.
+ * `run(cells)` — перевірка сторінки (той самий запит, що «Validate», і той самий показ результату) для збережених комірок,
+ * з якими її запустили (✎ P-1204-ISSUES-FINAL: сторінка називає їхні МІСЯЦІ — `monthsOfSaved`); `null` — вимкнено.
  */
-export function useSilentRevalidation(documentId: number, run: (() => Promise<void>) | null): void {
+export function useSilentRevalidation(documentId: number, run: ((cells: readonly SavedCell[]) => Promise<void>) | null): void {
   const saved = useSavedCells(documentId);
   const runRef = useRef(run);
   runRef.current = run;
@@ -34,9 +35,9 @@ export function useSilentRevalidation(documentId: number, run: (() => Promise<vo
         return;
       }
       busy.current = true;
-      const upTo = savedCellsOf(documentId).seq;
+      const { seq: upTo, cells } = savedCellsOf(documentId);
       try {
-        await current();
+        await current(cells.filter((cell) => cell.seq <= upTo));
       } catch {
         // ⚠ Тиха перевірка не сповіщає: відмова лише знімає позначки (показано попередній результат), а ручна
         // «Validate» покаже причину, якщо людина її запустить.

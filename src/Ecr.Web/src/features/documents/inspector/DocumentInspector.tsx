@@ -45,6 +45,7 @@ import { issueOnSheet, issueTotals, type IssueTarget, type IssueTotals } from '.
 import { IssuesPanel, PermitSplitRule, triggerLabel } from '../issues/IssuesPanel';
 import { useIssueRecalcAction } from '../issues/issueRecalcAction';
 import { useDocumentIssues } from '../issues/useDocumentIssues';
+import type { SavedCell } from '../issues/savedEdits';
 import { useSilentRevalidation } from '../issues/useSilentRevalidation';
 
 export type { InspectorSheet, SheetLogTarget } from './SheetLog';
@@ -158,7 +159,7 @@ export interface DocumentInspectorProps {
   /** «Check document» у Issues (та сама дія, що «Validate»). */
   readonly onValidate?: (() => void) | undefined;
   /** ✎ D-584: тиха перевірка після збереження (без тосту); не задано — вимкнено. */
-  readonly onRevalidate?: (() => Promise<void>) | undefined;
+  readonly onRevalidate?: ((cells: readonly SavedCell[]) => Promise<void>) | undefined;
   /**
    * ✎ b26: лічильник пунктів Issues, яких немає у відповіді перевірки (розрахунок, обов'язкові, джерело), — для тосту
    * «Validate», щоб він не суперечив бейджу.
@@ -196,6 +197,7 @@ export function DocumentInspector({
   userId,
 }: DocumentInspectorProps): JSX.Element {
   const [panel, setPanel] = useUrlState(PanelParam);
+  const [, setSheetParam] = useUrlState('sheet');
   // ✎ issue-recalc-action: дія перерахунку рядка дій сторінки (знімок стабільний — IssuesPanel у memo).
   const recalcAction = useIssueRecalcAction();
   const noticeCount = useNoticeCount();
@@ -371,6 +373,13 @@ export function DocumentInspector({
     if (window.matchMedia?.(NarrowQuery).matches === true) close(false);
   };
   const onGo = useCallback((target: IssueTarget) => goLatest.current(target), []);
+  // ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-2): «Go to sheet» — пункт іншого аркуша без власної дії (перелік документа).
+  const goSheetLatest = useRef<(key: string) => void>(() => undefined);
+  goSheetLatest.current = (key) => {
+    setSheetParam(key);
+    if (window.matchMedia?.(NarrowQuery).matches === true) close(false);
+  };
+  const onGoSheet = useCallback((key: string) => goSheetLatest.current(key), []);
   const validateLatest = useRef(onValidate);
   validateLatest.current = onValidate;
   const onCheckNow = useCallback(() => validateLatest.current?.(), []);
@@ -513,6 +522,7 @@ export function DocumentInspector({
                 activeSheet={activeSheetKey}
                 activeSheetName={sheet?.name ?? ''}
                 onGo={onGo}
+                onGoSheet={onGoSheet}
                 onSplit={onSplitIssue}
                 recalc={recalcAction}
                 onValidate={onValidate === undefined ? undefined : onCheckNow}

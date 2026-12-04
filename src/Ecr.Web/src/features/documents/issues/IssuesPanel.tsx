@@ -29,6 +29,11 @@ export interface IssuesPanelProps {
   readonly activeSheet: string | null;
   readonly activeSheetName: string;
   readonly onGo: (target: IssueTarget) => void;
+  /**
+   * ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-2): відкрити аркуш пункту (ключ вкладки). Кожен показаний пункт має ≥ 1 дію:
+   * пункт ІНШОГО аркуша без переходу в комірку й без «Перерахувати» (дія — активного аркуша) веде на свій аркуш.
+   */
+  readonly onGoSheet?: ((sheetKey: string) => void) | undefined;
   readonly onSplit: (finding: ValidationFindingDto) => void;
   /**
    * ✎ issue-recalc-action: «Перерахувати» для пункту «результати застаріли» — дія рядка дій сторінки; null/немає — права немає,
@@ -57,6 +62,8 @@ function kindTitle(kind: IssueKind): string {
   switch (kind) {
     case 'header':
       return t('inspector.issues.kind.header');
+    case 'gate':
+      return t('inspector.issues.kind.gate');
     case 'source':
       return t('inspector.issues.kind.source');
     case 'required':
@@ -100,6 +107,7 @@ export const IssuesPanel = memo(function IssuesPanel({
   activeSheet,
   activeSheetName,
   onGo,
+  onGoSheet,
   onSplit,
   recalc = null,
   onValidate,
@@ -164,7 +172,7 @@ export const IssuesPanel = memo(function IssuesPanel({
           checkedAt={checkedAt}
         />
       ) : (
-        <Sections items={shown} bySheet={scope === 'document'} activeSheet={activeSheet} onGo={onGo} onSplit={onSplit} recalc={recalc} technical={technical} />
+        <Sections items={shown} bySheet={scope === 'document'} activeSheet={activeSheet} onGo={onGo} onGoSheet={onGoSheet} onSplit={onSplit} recalc={recalc} technical={technical} />
       )}
     </div>
   );
@@ -243,6 +251,7 @@ function Sections({
   bySheet,
   activeSheet,
   onGo,
+  onGoSheet,
   onSplit,
   recalc,
   technical,
@@ -251,6 +260,7 @@ function Sections({
   bySheet: boolean;
   activeSheet: string | null;
   onGo: (target: IssueTarget) => void;
+  onGoSheet: ((sheetKey: string) => void) | undefined;
   onSplit: (finding: ValidationFindingDto) => void;
   recalc: IssueRecalcAction | null;
   technical: IssuesPanelProps['technical'];
@@ -277,7 +287,15 @@ function Sections({
                   <span>{list.reduce((sum, item) => sum + item.count, 0)}</span>
                 </h4>
                 {list.slice(0, limit).map((item) => (
-                  <IssueRow key={item.id} item={item} onGo={onGo} onSplit={onSplit} recalc={issueOnSheet(item, activeSheet) ? recalc : null} technical={technical} />
+                  <IssueRow
+                    key={item.id}
+                    item={item}
+                    onGo={onGo}
+                    onGoSheet={item.sheetKey !== null && item.sheetKey !== activeSheet ? onGoSheet : undefined}
+                    onSplit={onSplit}
+                    recalc={issueOnSheet(item, activeSheet) ? recalc : null}
+                    technical={technical}
+                  />
                 ))}
                 {list.length > limit && (
                   <Button
@@ -301,12 +319,15 @@ function Sections({
 function IssueRow({
   item,
   onGo,
+  onGoSheet,
   onSplit,
   recalc,
   technical,
 }: {
   item: IssueItem;
   onGo: (target: IssueTarget) => void;
+  /** Перехід на аркуш пункту; `undefined` — пункт цього аркуша (чи рівня документа) або переходу немає. */
+  onGoSheet: ((sheetKey: string) => void) | undefined;
   onSplit: (finding: ValidationFindingDto) => void;
   /** Дія перерахунку цього аркуша; null — немає права або пункт не активного аркуша. */
   recalc: IssueRecalcAction | null;
@@ -369,12 +390,22 @@ function IssueRow({
               {countText(item)}
             </Badge>
           )}
+          {(item.dependent ?? 0) > 0 && (
+            <Text size="xs" c="dimmed" data-issue-dependent={item.dependent}>
+              {t('inspector.issues.dependent', { count: item.dependent ?? 0 })}
+            </Text>
+          )}
           {item.targetLabel === 'recalculate' && recalc !== null && (
             <DisabledReason reason={recalc.blockedReason}>
               <Button size="xs" variant="light" loading={recalc.loading} disabled={recalc.running} onClick={recalc.run} data-issue-recalculate="">
                 {recalc.running ? t('workflow.recalcRunning') : t('inspector.issues.recalculate')}
               </Button>
             </DisabledReason>
+          )}
+          {go === null && onGoSheet !== undefined && item.sheetKey !== null && (
+            <Button size="xs" variant="light" onClick={() => onGoSheet(item.sheetKey!)} data-issue-go-sheet="">
+              {t('inspector.issues.goToSheet')}
+            </Button>
           )}
           {go !== null && (
             <Button size="xs" variant="light" onClick={() => onGo(go)} data-issue-go="">
