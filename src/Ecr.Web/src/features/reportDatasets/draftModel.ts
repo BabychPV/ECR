@@ -479,3 +479,51 @@ export function joinUsage(spec: DatasetSpec, ordinal: number, alias: string): nu
   const source = spec.sources[ordinal - 1];
   return source ? Object.values(source.map).filter((item) => item.join === alias).length : 0;
 }
+
+/**
+ * Колонки даних вʼюхи джерела, яких це джерело ще не читає: жодна клітинка джерела (колонка чи «перша непорожня»,
+ * без приєднання) на них не посилається. Саме вони зʼявляються, коли таблиця шаблону росте новою версією.
+ */
+export function unreadSourceColumns(spec: DatasetSpec, ordinal: number, schema: DatasetSourceSchema): DatasetSourceColumn[] {
+  const source = spec.sources[ordinal - 1];
+  if (!source) {
+    return [];
+  }
+
+  const read = new Set<string>();
+  for (const map of Object.values(source.map)) {
+    if (map.join !== null && map.join !== undefined && map.join.length > 0) {
+      continue;
+    }
+
+    for (const name of [map.column, ...(map.columns ?? [])]) {
+      if (name !== null && name !== undefined) {
+        read.add(name.toLowerCase());
+      }
+    }
+  }
+
+  return dataColumns(schema).filter((column) => !read.has(column.name.toLowerCase()));
+}
+
+/**
+ * Додає в набір усі непрочитані колонки джерела: нова колонка набору з тим самим кодом і видом, змаплена на це
+ * джерело один до одного. Якщо колонка з таким кодом у наборі вже є, заповнюється лише порожня клітинка цього джерела —
+ * наявну відповідність не перезаписує. Клітинки інших джерел лишаються незаповненими й видні в матриці.
+ */
+export function addUnreadColumns(spec: DatasetSpec, ordinal: number, schema: DatasetSourceSchema): DatasetSpec {
+  let next = spec;
+  for (const column of unreadSourceColumns(spec, ordinal, schema)) {
+    const existing = next.columns.find((item) => item.code.toLowerCase() === column.name.toLowerCase());
+    const code = existing?.code ?? column.name;
+    if (existing === undefined) {
+      next = addColumn(next, { code, kind: column.kind });
+    } else if (mapOf(next, { column: code, source: ordinal }) !== undefined) {
+      continue;
+    }
+
+    next = setMap(next, [{ column: code, source: ordinal }], { kind: 'Column', column: column.name });
+  }
+
+  return next;
+}

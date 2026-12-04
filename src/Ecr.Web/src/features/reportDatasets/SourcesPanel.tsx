@@ -8,10 +8,12 @@ import { automapSource, fetchSourceColumns } from './api';
 import {
   addSource,
   addSuccessor,
+  addUnreadColumns,
   isYearMonth,
   newSource,
   removeSource,
   timelineIssues,
+  unreadSourceColumns,
   updateSource,
   type DatasetSourceSchema,
   type DatasetSpec,
@@ -231,6 +233,10 @@ export function SourcesPanel({
                 const ordinal = index + 1;
                 const mine = issues.filter((issue) => issue.source === ordinal);
                 const joins = source.joins?.length ?? 0;
+                // Колонки таблиці, яких джерело ще не читає (зазвичай — додані новою версією шаблону).
+                const known = schemas[index];
+                const schema = known?.exists === true ? known : undefined;
+                const unread = schema === undefined ? 0 : unreadSourceColumns(spec, ordinal, schema).length;
                 // Відбір рядків: умови за колонками плюс, якщо задано, обмеження версіями шаблону — одним лічильником.
                 const filters = (source.rowFilter?.length ?? 0) + ((source.templateVersions?.length ?? 0) > 0 ? 1 : 0);
                 return (
@@ -252,6 +258,16 @@ export function SourcesPanel({
                           {(filters > 0 || !readOnly) && (
                             <Button size="compact-xs" variant="default" onClick={() => setFilterOf(ordinal)}>
                               {t('reportDatasets.sources.filters', { count: filters })}
+                            </Button>
+                          )}
+                          {!readOnly && unread > 0 && schema !== undefined && (
+                            <Button
+                              size="compact-xs"
+                              variant="light"
+                              title={t('reportDatasets.sources.addUnreadHint')}
+                              onClick={() => onChange(addUnreadColumns(spec, ordinal, schema))}
+                            >
+                              {t('reportDatasets.sources.addUnread', { count: unread })}
                             </Button>
                           )}
                           {mine.map((issue) => (

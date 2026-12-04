@@ -30,6 +30,8 @@ import {
   specFromTable,
   timelineIssues,
   unmappedCells,
+  addUnreadColumns,
+  unreadSourceColumns,
   updateColumn,
   type DatasetSourceSchema,
   type DatasetSpec,
@@ -404,5 +406,53 @@ describe('приєднання', () => {
     const spec = withJoin();
     expect(updateJoin(spec, 1, 5, { alias: 'x' })).toBe(spec);
     expect(removeJoin(spec, 9, 0)).toBe(spec);
+  });
+});
+
+describe('непрочитані колонки джерела', () => {
+  const grown: DatasetSourceSchema = {
+    ...schema,
+    columns: [
+      ...schema.columns,
+      { name: 'Depth', kind: 'Number', typeName: 'decimal', isService: false, isCompanion: false },
+      { name: 'Note', kind: 'Text', typeName: 'nvarchar', isService: false, isCompanion: false },
+    ],
+  };
+
+  it('знаходить лише колонки даних, яких джерело не читає', () => {
+    const spec = specFromTable('WaterIntake', { en: 'Water intake' }, null, ref, schema);
+
+    expect(unreadSourceColumns(spec, 1, schema)).toEqual([]);
+    expect(unreadSourceColumns(spec, 1, grown).map((column) => column.name)).toEqual(['Depth', 'Note']);
+    expect(unreadSourceColumns(spec, 9, grown)).toEqual([]);
+  });
+
+  it('колонка, прочитана через «першу непорожню», непрочитаною не вважається; з приєднання — не рахується', () => {
+    let spec = specFromTable('WaterIntake', { en: 'Water intake' }, null, ref, schema);
+    spec = setMap(spec, [{ column: 'Source', source: 1 }], { kind: 'FirstNonEmpty', columns: ['Source', 'note'] });
+    spec = setMap(spec, [{ column: 'Volume', source: 1 }], { kind: 'Column', column: 'Depth', join: 'header' });
+
+    expect(unreadSourceColumns(spec, 1, grown).map((column) => column.name)).toEqual(['Volume', 'Depth']);
+  });
+
+  it('додає колонки набору з відповідністю для цього джерела і не чіпає решту', () => {
+    const next = addUnreadColumns(twoSources(), 1, grown);
+
+    expect(next.columns.map((column) => `${column.code}:${column.kind}`)).toEqual(['Source:Text', 'Volume:Number', 'Depth:Number', 'Note:Text']);
+    expect(src(next, 1).map['Depth']).toEqual({ kind: 'Column', column: 'Depth' });
+    expect(Object.keys(src(next, 2).map)).toEqual([]);
+    expect(unreadSourceColumns(next, 1, grown)).toEqual([]);
+  });
+
+  it('наявну колонку набору з тим самим кодом заповнює, а зайняту клітинку не перезаписує', () => {
+    let spec = addColumn(twoSources(), { code: 'depth', kind: 'Number' });
+    spec = addColumn(spec, { code: 'Note', kind: 'Text' });
+    spec = setMap(spec, [{ column: 'Note', source: 1 }], { kind: 'Constant', value: '-' });
+
+    const next = addUnreadColumns(spec, 1, grown);
+
+    expect(next.columns.map((column) => column.code)).toEqual(['Source', 'Volume', 'depth', 'Note']);
+    expect(src(next, 1).map['depth']).toEqual({ kind: 'Column', column: 'Depth' });
+    expect(src(next, 1).map['Note']).toEqual({ kind: 'Constant', value: '-' });
   });
 });

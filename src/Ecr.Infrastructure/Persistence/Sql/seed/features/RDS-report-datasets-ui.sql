@@ -258,7 +258,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'reportDatasets.filter.valuesHint',              N'en', N'Press Enter after each value.', 1),
     (N'reportDatasets.filter.versions',                N'en', N'Template versions', 1),
     (N'reportDatasets.filter.versionsHint',            N'en', N'Leave empty to take rows of every version. Otherwise only rows of the listed versions are taken; press Enter after each one.', 1),
-    (N'reportDatasets.filter.close',                   N'en', N'Done', 1)
+    (N'reportDatasets.filter.close',                   N'en', N'Done', 1),
+    (N'reportDatasets.sources.addUnread',              N'en', N'Add unread columns: {count}', 1),
+    (N'reportDatasets.sources.addUnreadHint',          N'en', N'Table columns this source does not read yet. Each becomes a dataset column mapped to this source; cells of other sources stay empty.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -789,7 +791,11 @@ SELECT v.[Key], v.Lang, v.Val
     (N'reportDatasets.filter.versionsHint',            N'ru', N'Оставьте пустым, чтобы брать строки всех версий. Иначе берутся только строки перечисленных версий; нажимайте Enter после каждой.'),
     (N'reportDatasets.filter.versionsHint',            N'kz', N'Барлық нұсқалардың жолдарын алу үшін бос қалдырыңыз. Әйтпесе тек көрсетілген нұсқалардың жолдары алынады; әрқайсысынан кейін Enter басыңыз.'),
     (N'reportDatasets.filter.close',                   N'ru', N'Готово'),
-    (N'reportDatasets.filter.close',                   N'kz', N'Дайын')
+    (N'reportDatasets.filter.close',                   N'kz', N'Дайын'),
+    (N'reportDatasets.sources.addUnread',              N'ru', N'Добавить непрочитанные колонки: {count}'),
+    (N'reportDatasets.sources.addUnread',              N'kz', N'Оқылмаған бағандарды қосу: {count}'),
+    (N'reportDatasets.sources.addUnreadHint',          N'ru', N'Колонки таблицы, которые этот источник ещё не читает. Каждая станет колонкой набора с соответствием для этого источника; ячейки других источников останутся пустыми.'),
+    (N'reportDatasets.sources.addUnreadHint',          N'kz', N'Осы дереккөз әлі оқымайтын кесте бағандары. Әрқайсысы осы дереккөзге сәйкестігі бар жиынтық бағанына айналады; басқа дереккөздердің ұяшықтары бос қалады.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
