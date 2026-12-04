@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { Alert, Button, Card, Group, NumberInput, Select, Stack, Table, Text, Title } from '@mantine/core';
+import { Alert, Button, Card, Group, Select, Stack, Table, Text, Title } from '@mantine/core';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { t } from '@/shared/i18n';
@@ -9,13 +9,10 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { previewDatasetDraft, type DatasetPreview } from './api';
 import { isYearMonth, type DatasetSpec } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
+import { YearMonthInput } from './YearMonthInput';
 
 /** Скільки рядків просить перегляд: достатньо, щоб побачити форму даних, і не вибірка всього набору. */
 const PreviewTop = 200;
-
-function monthOf(value: string | number): number | null {
-  return typeof value === 'number' ? value : null;
-}
 
 function monthError(value: number | null): string | undefined {
   return value !== null && !isYearMonth(value) ? t('reportDatasets.sources.monthInvalid') : undefined;
@@ -127,26 +124,20 @@ export function DatasetPreviewPanel({
             error={projects.error ? t('reportDatasets.pick.loadFailed') : undefined}
             onChange={(value) => setProjectId(value === null ? null : Number(value))}
           />
-          <NumberInput
+          <YearMonthInput
             label={t('reportDatasets.sources.from')}
             description={t('reportDatasets.sources.monthHint')}
             miw={130}
-            allowDecimal={false}
-            allowNegative={false}
-            hideControls
-            value={from ?? ''}
+            value={from}
             error={monthError(from)}
-            onChange={(value) => setFrom(monthOf(value))}
+            onChange={(value) => setFrom(value)}
           />
-          <NumberInput
+          <YearMonthInput
             label={t('reportDatasets.sources.to')}
             miw={130}
-            allowDecimal={false}
-            allowNegative={false}
-            hideControls
-            value={to ?? ''}
+            value={to}
             error={monthError(to)}
-            onChange={(value) => setTo(monthOf(value))}
+            onChange={(value) => setTo(value)}
           />
           <Select
             label={t('reportDatasets.preview.source')}

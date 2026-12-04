@@ -1,5 +1,5 @@
-import { useState, type JSX } from 'react';
-import { ActionIcon, Alert, Badge, Button, Group, Modal, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core';
+import { lazy, Suspense, useState, type JSX } from 'react';
+import { ActionIcon, Alert, Badge, Button, Group, Modal, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
@@ -21,18 +21,17 @@ import {
   type SourceRef,
   type TimelineIssue,
 } from './draftModel';
-import { JoinsModal } from './JoinsModal';
-import { SourceFilterModal } from './SourceFilterModal';
 import { sourceTitle } from './MappingMatrix';
 import { EmptySourcePick, SourceTablePicker, type SourcePick } from './SourceTablePicker';
-
-function monthOf(value: string | number): number | null {
-  return typeof value === 'number' ? value : null;
-}
+import { YearMonthInput } from './YearMonthInput';
 
 function monthError(value: number | null): string | undefined {
   return value !== null && !isYearMonth(value) ? t('reportDatasets.sources.monthInvalid') : undefined;
 }
+
+// Діалоги приєднань і відбору рядків відкриваються на вимогу — окремими чанками (бюджет маршруту D-132).
+const JoinsModal = lazy(async () => ({ default: (await import('./JoinsModal')).JoinsModal }));
+const SourceFilterModal = lazy(async () => ({ default: (await import('./SourceFilterModal')).SourceFilterModal }));
 
 function issueText(issue: TimelineIssue): string {
   switch (issue.kind) {
@@ -132,16 +131,13 @@ function AddSourceModal({
               value={previous === null ? null : String(previous)}
               onChange={(value) => setPrevious(value === null ? null : Number(value))}
             />
-            <NumberInput
+            <YearMonthInput
               label={t('reportDatasets.sources.from')}
               description={t('reportDatasets.sources.monthHint')}
               disabled={previous === null}
-              allowDecimal={false}
-              allowNegative={false}
-              hideControls
-              value={from ?? ''}
+              value={from}
               error={monthError(from)}
-              onChange={(value) => setFrom(monthOf(value))}
+              onChange={(value) => setFrom(value)}
             />
           </Group>
         )}
@@ -293,33 +289,27 @@ export function SourcesPanel({
                       />
                     </Table.Td>
                     <Table.Td>
-                      <NumberInput
+                      <YearMonthInput
                         size="xs"
                         miw={110}
                         aria-label={t('reportDatasets.sources.fromOf', { n: ordinal })}
                         placeholder={t('reportDatasets.sources.open')}
                         readOnly={readOnly}
-                        allowDecimal={false}
-                        allowNegative={false}
-                        hideControls
-                        value={source.fromYearMonth ?? ''}
+                        value={source.fromYearMonth}
                         error={monthError(source.fromYearMonth)}
-                        onChange={(value) => onChange(updateSource(spec, ordinal, { fromYearMonth: monthOf(value) }))}
+                        onChange={(value) => onChange(updateSource(spec, ordinal, { fromYearMonth: value }))}
                       />
                     </Table.Td>
                     <Table.Td>
-                      <NumberInput
+                      <YearMonthInput
                         size="xs"
                         miw={110}
                         aria-label={t('reportDatasets.sources.toOf', { n: ordinal })}
                         placeholder={t('reportDatasets.sources.open')}
                         readOnly={readOnly}
-                        allowDecimal={false}
-                        allowNegative={false}
-                        hideControls
-                        value={source.toYearMonth ?? ''}
+                        value={source.toYearMonth}
                         error={monthError(source.toYearMonth)}
-                        onChange={(value) => onChange(updateSource(spec, ordinal, { toYearMonth: monthOf(value) }))}
+                        onChange={(value) => onChange(updateSource(spec, ordinal, { toYearMonth: value }))}
                       />
                     </Table.Td>
                     <Table.Td>
@@ -368,6 +358,7 @@ export function SourcesPanel({
       {adding && <AddSourceModal spec={spec} opened onClose={() => setAdding(false)} onAdd={onChange} />}
 
       {joinsOf !== null && joinsOf <= spec.sources.length && (
+        <Suspense fallback={null}>
         <JoinsModal
           opened
           datasetId={datasetId}
@@ -379,9 +370,11 @@ export function SourcesPanel({
           onClose={() => setJoinsOf(null)}
           onChange={onChange}
         />
+        </Suspense>
       )}
 
       {filterOf !== null && filterOf <= spec.sources.length && (
+        <Suspense fallback={null}>
         <SourceFilterModal
           opened
           spec={spec}
@@ -391,6 +384,7 @@ export function SourcesPanel({
           onClose={() => setFilterOf(null)}
           onChange={onChange}
         />
+        </Suspense>
       )}
     </Stack>
   );

@@ -1,5 +1,5 @@
-import { useState, type JSX } from 'react';
-import { Alert, Badge, Button, Card, Grid, Group, List, Stack, Text, TextInput, Title } from '@mantine/core';
+import { lazy, Suspense, useState, type JSX } from 'react';
+import { Alert, Badge, Box, Button, Card, Group, List, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { NotFoundPage } from '@/app/NotFoundPage';
@@ -19,9 +19,6 @@ import {
   type DatasetDiagnostic,
   type ReportDatasetEditor,
 } from '@/features/reportDatasets/api';
-import { CoverageCard } from '@/features/reportDatasets/CoverageCard';
-import { DatasetContractDialog } from '@/features/reportDatasets/DatasetContractDialog';
-import { DatasetPreviewPanel } from '@/features/reportDatasets/DatasetPreviewPanel';
 import { ReportDatasetsPath } from '@/features/reportDatasets/datasetPaths';
 import { diagnosticPlace, diagnosticText } from '@/features/reportDatasets/diagnosticText';
 import {
@@ -36,10 +33,22 @@ import {
 } from '@/features/reportDatasets/draftModel';
 import { MappingCellEditor } from '@/features/reportDatasets/MappingCellEditor';
 import { MappingMatrix, sourceTitle } from '@/features/reportDatasets/MappingMatrix';
-import { PublishDatasetDialog } from '@/features/reportDatasets/PublishDatasetDialog';
-import { RevisionsCard } from '@/features/reportDatasets/RevisionsCard';
 import { SourcesPanel } from '@/features/reportDatasets/SourcesPanel';
 import { useDatasetEditor, type DatasetCheckState } from '@/features/reportDatasets/useDatasetEditor';
+
+// ⚠ Бюджет маршруту (D-132, 250 КБ gzip): усе, що не потрібне для першого екрана редактора — картки під матрицею й
+// діалоги, — окремими чанками. Статичний імпорт цих пʼяти давав 260,7 КБ.
+const CoverageCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/CoverageCard')).CoverageCard }));
+const DatasetContractDialog = lazy(async () => ({
+  default: (await import('@/features/reportDatasets/DatasetContractDialog')).DatasetContractDialog,
+}));
+const DatasetPreviewPanel = lazy(async () => ({
+  default: (await import('@/features/reportDatasets/DatasetPreviewPanel')).DatasetPreviewPanel,
+}));
+const PublishDatasetDialog = lazy(async () => ({
+  default: (await import('@/features/reportDatasets/PublishDatasetDialog')).PublishDatasetDialog,
+}));
+const RevisionsCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/RevisionsCard')).RevisionsCard }));
 
 function levelColor(level: DatasetDiagnostic['level']): string {
   return level === 'Error' ? 'statusError' : level === 'Warning' ? 'statusWarning' : 'statusInfo';
@@ -287,8 +296,9 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
               </Badge>
             )}
           </Group>
-          <Grid>
-            <Grid.Col span={{ base: 12, lg: 8 }}>
+          {/* Матриця й редактор клітинки поруч на широкому екрані, один під одним на вузькому. Не `Grid`: його стилі відсічені (mantineCssPrune). */}
+          <Group align="flex-start" gap="md" wrap="wrap">
+            <Box miw={0} style={{ flex: '2 1 480px' }}>
               <MappingMatrix
                 spec={spec}
                 selected={selected}
@@ -305,8 +315,8 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                 }}
                 onMoveColumn={(code, toIndex) => change((current) => moveColumn(current, code, toIndex))}
               />
-            </Grid.Col>
-            <Grid.Col span={{ base: 12, lg: 4 }}>
+            </Box>
+            <Box miw={0} style={{ flex: '1 1 280px' }}>
               <Card withBorder data-dataset-cell="">
                 {selected !== null && selectedColumn !== undefined && selectedSource !== undefined ? (
                   <Stack gap="sm">
@@ -331,32 +341,41 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                   </Text>
                 )}
               </Card>
-            </Grid.Col>
-          </Grid>
+            </Box>
+          </Group>
         </Stack>
       </Card>
 
       {editor.checked !== null && <CheckResult checked={editor.checked} onGoTo={setSelected} />}
 
-      {mayPreview && <DatasetPreviewPanel datasetId={initial.datasetId} spec={spec} dirty={editor.dirty} />}
+      <Suspense fallback={null}>
+        {mayPreview && <DatasetPreviewPanel datasetId={initial.datasetId} spec={spec} dirty={editor.dirty} />}
+      </Suspense>
 
-      {initial.publishedSpec !== null && initial.publishedSpec !== undefined && (
-        <CoverageCard datasetId={initial.datasetId} spec={initial.publishedSpec} />
-      )}
+      <Suspense fallback={null}>
+        {initial.publishedSpec !== null && initial.publishedSpec !== undefined && (
+          <CoverageCard datasetId={initial.datasetId} spec={initial.publishedSpec} />
+        )}
+      </Suspense>
 
-      <RevisionsCard datasetId={initial.datasetId} />
+      <Suspense fallback={null}>
+        <RevisionsCard datasetId={initial.datasetId} />
+      </Suspense>
 
-      {publishedSpec !== null && publishedRevision !== null && (
-        <DatasetContractDialog
-          opened={contractOpen}
-          viewName={initial.viewName}
-          revision={publishedRevision}
-          spec={publishedSpec}
-          onClose={() => setContractOpen(false)}
-        />
+      {contractOpen && publishedSpec !== null && publishedRevision !== null && (
+        <Suspense fallback={null}>
+          <DatasetContractDialog
+            opened
+            viewName={initial.viewName}
+            revision={publishedRevision}
+            spec={publishedSpec}
+            onClose={() => setContractOpen(false)}
+          />
+        </Suspense>
       )}
 
       {publishing && editor.rowVersion !== null && (
+        <Suspense fallback={null}>
         <PublishDatasetDialog
           opened
           datasetId={initial.datasetId}
@@ -377,6 +396,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
             onReload();
           }}
         />
+        </Suspense>
       )}
     </Stack>
   );
