@@ -160,7 +160,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
     <Stack gap="md">
       <PageHeader
         title={title}
-        description={t('reportDatasets.editor.subtitle', { view: initial.viewName })}
+        description={t('reportDatasets.editor.subtitle', { view: `rpt.${initial.viewName}` })}
         back={{ label: t('reportDatasets.title'), href: ReportDatasetsPath }}
         badge={
           <Group gap="xs">
@@ -284,7 +284,8 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         </Stack>
       </Card>
 
-      <Card withBorder>
+      {/* `overflow: visible`: типове `hidden` картки вимикало б «липкість» редактора клітинки. */}
+      <Card withBorder style={{ overflow: 'visible' }}>
         <Stack gap="sm">
           <Group gap="xs">
             <Title order={2} size="h4">
@@ -298,7 +299,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
           </Group>
           {/* Матриця й редактор клітинки поруч на широкому екрані, один під одним на вузькому. Не `Grid`: його стилі відсічені (mantineCssPrune). */}
           <Group align="flex-start" gap="md" wrap="wrap">
-            <Box miw={0} style={{ flex: '2 1 480px' }}>
+            <Box miw={0} style={{ flex: '1 1 520px' }}>
               <MappingMatrix
                 spec={spec}
                 selected={selected}
@@ -316,7 +317,8 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                 onMoveColumn={(code, toIndex) => change((current) => moveColumn(current, code, toIndex))}
               />
             </Box>
-            <Box miw={0} style={{ flex: '1 1 280px' }}>
+            {/* Редактор клітинки не росте (матриці потрібна ширина) і тримається у вікні: матриця буває на сотні рядків. */}
+            <Box miw={0} pos="sticky" top={72} style={{ flex: '0 1 340px' }}>
               <Card withBorder data-dataset-cell="">
                 {selected !== null && selectedColumn !== undefined && selectedSource !== undefined ? (
                   <Stack gap="sm">

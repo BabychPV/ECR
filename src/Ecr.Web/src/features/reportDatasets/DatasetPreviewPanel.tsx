@@ -39,7 +39,7 @@ function PreviewTable({ preview }: { readonly preview: DatasetPreview }): JSX.El
           ? t('reportDatasets.preview.firstRows', { count: preview.rows.length })
           : t('reportDatasets.preview.allRows', { count: preview.rows.length })}
       </Text>
-      <Table.ScrollContainer minWidth={640}>
+      <Table.ScrollContainer minWidth={640} mah={480}>
         <Table withTableBorder withColumnBorders verticalSpacing="xs" data-dataset-preview="">
           <Table.Thead>
             <Table.Tr>
@@ -110,7 +110,7 @@ export function DatasetPreviewPanel({
         <Text size="sm" c="dimmed">
           {t('reportDatasets.preview.notice')}
         </Text>
-        <Group align="flex-start" wrap="wrap">
+        <Group align="flex-end" wrap="wrap">
           <Select
             label={t('reportDatasets.preview.project')}
             searchable

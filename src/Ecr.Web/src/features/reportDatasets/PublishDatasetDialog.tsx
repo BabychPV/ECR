@@ -117,6 +117,7 @@ export function PublishDatasetDialog({
 
         <Textarea
           required
+          data-autofocus
           autosize
           minRows={2}
           maxLength={500}

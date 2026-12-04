@@ -95,7 +95,7 @@ export function DatasetContractDialog({
               {t('reportDatasets.contract.copySelect')}
             </Button>
           </Group>
-          <Code block data-dataset-contract-select="">
+          <Code block mah={280} style={{ overflow: 'auto' }} data-dataset-contract-select="">
             {select}
           </Code>
         </Stack>

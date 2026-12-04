@@ -90,7 +90,8 @@ export function MappingMatrix({
           {spec.columns.map((column, rowIndex) => (
             <Table.Tr key={column.code}>
               <Table.Th scope="row">
-                <Text size="sm" ff="monospace">
+                {/* Довгі коди (60+ знаків) переносяться: інакше таблиця ширша за екран і перша колонка тікає за край. */}
+                <Text size="sm" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
                   {column.code}
                 </Text>
               </Table.Th>
@@ -132,7 +133,7 @@ export function MappingMatrix({
                           {text}
                         </Text>
                       ) : (
-                        <Text size="sm" ff="monospace">
+                        <Text size="sm" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
                           {text}
                         </Text>
                       )}
