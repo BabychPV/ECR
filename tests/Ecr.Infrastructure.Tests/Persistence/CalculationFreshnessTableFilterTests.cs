@@ -114,6 +114,18 @@ public sealed class CalculationFreshnessTableFilterTests(SqlServerFixture sql)
         // ✎ P-1204-ISSUES-ONE-SOURCE: пакетне читання набору місяців — той самий вердикт, що поштучне; місяць без прогону — NoRun.
         // Мутація (локально): у GetCalculationFreshnessManyAsync прибрати умову `c.ChangedAt > r.StartedAt` — червоний onlyA.
         const int noRunMonth = 209912;
+
+        // Правка ДО старту прогону (таблиця A) — не зміна входів ні для поштучного, ні для пакетного читання.
+        var columnA = document.ColumnDefIds[0];
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO aud.CellChange
+                (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId,
+                 OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+            VALUES ({Now.AddHours(-1)}, {periodKey}, {document.DocumentId}, 1, N'R1', {columnA},
+                    N'0', N'1', 1, N'UserEdit', 0)
+            """);
+        Assert.False((await store.GetCalculationFreshnessAsync(document.DocumentId, periodKey, [tableA], CancellationToken.None)).IsStale);
+
         foreach (var tables in new IReadOnlyCollection<int>?[] { null, [tableA], [tableB], [] })
         {
             var many = await store.GetCalculationFreshnessManyAsync(
