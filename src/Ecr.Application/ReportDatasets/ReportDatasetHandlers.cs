@@ -417,7 +417,8 @@ public sealed class ReportDatasetQueries(
                     DatasetDiagnosticLevel.Error,
                     "rds.check.joinUnknown",
                     $"Source {request.SourceOrdinal} has no join '{request.Alias}'. Save the draft before checking a join.",
-                    request.SourceOrdinal),
+                    request.SourceOrdinal,
+                    MessageParams: new Dictionary<string, string> { ["join"] = request.Alias ?? string.Empty }),
             ]);
         }
 
