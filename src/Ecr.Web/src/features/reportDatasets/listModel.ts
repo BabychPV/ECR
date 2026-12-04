@@ -1,3 +1,4 @@
+import { localized } from '@/shared/i18n/localized';
 import type { ReportDatasetListItem } from './api';
 
 /** Стан набору в переліку: що зараз читають звіти і чи є неопублікована правка. */
@@ -14,6 +15,18 @@ export function datasetState(item: ReportDatasetListItem): DatasetListState {
   }
 
   return item.hasDraft ? 'publishedWithDraft' : 'published';
+}
+
+/**
+ * Назва набору мовою користувача; порожня — показуємо код.
+ *
+ * ⛔ Назва набору приходить ПЛОСКИМ словником `{ en: "…" }`, а не `{ values: … }`, як колонки
+ * `…L10n`. `localized(name)` напряму тихо давав порожній рядок, і перелік із заголовком
+ * редактора показували код замість назви (знайшов `reportDatasetsLive.spec.ts`).
+ */
+export function datasetTitle(name: Readonly<Record<string, string>> | null | undefined, code: string): string {
+  const text = localized({ values: name ?? null });
+  return text.length > 0 ? text : code;
 }
 
 /** Імʼя вʼюхи набору — те, що пише автор звіту в `SELECT`. */

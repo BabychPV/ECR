@@ -2,7 +2,6 @@ import { useMemo, useState, type JSX } from 'react';
 import { Anchor, Badge, Box, Button, Stack } from '@mantine/core';
 import { Link, useNavigate } from 'react-router-dom';
 import { t } from '@/shared/i18n';
-import { localized } from '@/shared/i18n/localized';
 import { DataTable } from '@/shared/ui/DataTable';
 import type { DataTableColumn } from '@/shared/ui/DataTable/types';
 import { FilterBar } from '@/shared/ui/FilterBar';
@@ -13,7 +12,7 @@ import { useReportDatasets, type ReportDatasetListItem } from '@/features/report
 import { CreateDatasetModal } from '@/features/reportDatasets/CreateDatasetModal';
 import { stateBadgeProps } from '@/features/reportDatasets/neutralBadge';
 import { datasetEditorPath } from '@/features/reportDatasets/datasetPaths';
-import { datasetState, datasetViewName, filterDatasets, type DatasetListState } from '@/features/reportDatasets/listModel';
+import { datasetState, datasetTitle, datasetViewName, filterDatasets, type DatasetListState } from '@/features/reportDatasets/listModel';
 
 /** Колір стану; `null` — нейтральний бейдж (сірий `light` Mantine не проходить контраст AA). */
 const StateColor: Record<DatasetListState, string | null> = {
@@ -43,10 +42,10 @@ function columns(): DataTableColumn<ReportDatasetListItem>[] {
       key: 'name',
       label: t('reportDatasets.col.name'),
       sortable: true,
-      sortValue: (row) => localized(row.name),
+      sortValue: (row) => datasetTitle(row.name, row.code),
       render: (row) => (
         <Anchor component={Link} to={datasetEditorPath(row.id)}>
-          {localized(row.name).length > 0 ? localized(row.name) : row.code}
+          {datasetTitle(row.name, row.code)}
         </Anchor>
       ),
     },

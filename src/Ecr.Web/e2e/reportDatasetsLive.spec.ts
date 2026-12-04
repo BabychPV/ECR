@@ -155,10 +155,11 @@ test.describe('reportDatasets: перелік і редактор набору �
       await preference(page, 'language', 'en');
 
       // ── 7. Перелік: рядок набору зі станом «чернетка» ───────────────────────────────
-      // Колонки назви в переліку немає: нову назву перевіряємо пошуком, який шукає й за назвами.
+      // Пошук переліку шукає й за назвами; рядок показує саме назву, а не код.
       await page.goto(`/admin/report-datasets?q=${encodeURIComponent(SecondName)}`);
       const row = page.locator('[data-list-table]').getByRole('row').filter({ hasText: `ds_${Code}` });
       await expect(row, 'пошук за новою назвою не знаходить рядок набору').toBeVisible({ timeout: 60_000 });
+      await expect(row, 'рядок переліку показує назву набору').toContainText(SecondName);
       await expect(row).toContainText('Draft');
     } finally {
       await preference(page, 'theme', 'light');

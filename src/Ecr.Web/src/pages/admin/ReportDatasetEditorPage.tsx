@@ -6,7 +6,7 @@ import { stateBadgeProps } from '@/features/reportDatasets/neutralBadge';
 import { NotFoundPage } from '@/app/NotFoundPage';
 import { queryKeys } from '@/api/queryKeys';
 import { t } from '@/shared/i18n';
-import { localized } from '@/shared/i18n/localized';
+import { datasetTitle } from '@/features/reportDatasets/listModel';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
@@ -147,7 +147,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const selectedSource = selected === null ? undefined : spec.sources[selected.source - 1];
   const selectedSchema = selected === null ? undefined : schemas[selected.source - 1]?.data;
   const unmapped = unmappedCells(spec).length;
-  const title = localized(spec.name).length > 0 ? localized(spec.name) : spec.code;
+  const title = datasetTitle(spec.name, spec.code);
 
   const exportFile = async (): Promise<void> => {
     try {
