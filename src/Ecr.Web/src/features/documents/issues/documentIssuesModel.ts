@@ -413,7 +413,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           : joinWhere([tableName(table), column, sources.yearLayout ? monthsLabel(periodsOf(group.findings)) : null]),
       why:
         first.ruleCode === SubmitBlockedRule
-          ? t('inspector.issues.why.hidden')
+          ? submitBlockedWhy(staleResults, t)
           : required
             ? requiredWhy(first)
             : severity === 'error'
@@ -757,6 +757,16 @@ function requiredWhy(finding: ValidationFindingDto): string {
     rowIndex: 0,
     columnIndex: 0,
   });
+}
+
+/**
+ * ✎ integ-issues-stale-consistency AC-2: «чому» відмови подання `ECR-SUB-4221` — за видом відмови, а не одним текстом.
+ * Знахідка «результати застарілі» (на таблиці аркуша, `tableDefId ≠ 0`) пояснюється своїм текстом; «приховане»
+ * (`hiddenIssues`, `tableDefId = 0`) — як і раніше.
+ * ⚠ `ValidationFindingDto` не несе `messageKey` (контракт не змінюється), тож вид відрізняємо за адресою знахідки.
+ */
+export function submitBlockedWhy(isStaleResults: boolean, translate: (key: string) => string = t): string {
+  return translate(isStaleResults ? 'inspector.issues.why.staleResults' : 'inspector.issues.why.hidden');
 }
 
 /** Місяці зауважень (рік — `periodKey` прогону), без повторів, за зростанням. */
