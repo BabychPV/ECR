@@ -1,4 +1,4 @@
--- RDS:report-datasets-ui ── en: екран звітних наборів (перелік /admin/report-datasets, створення, редактор, публікація, перегляд даних, покриття, приєднання, наслідки публікації версії шаблону, контракт); ru/kz — порцією нижче ──
+-- RDS:report-datasets-ui ── en: екран звітних наборів (перелік /admin/report-datasets, створення, редактор, публікація, перегляд даних, покриття, приєднання, наслідки публікації версії шаблону, контракт, відбір рядків); ru/kz — порцією нижче ──
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
@@ -240,7 +240,25 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'reportDatasets.contract.select',                N'en', N'Starter query', 1),
     (N'reportDatasets.contract.copySelect',            N'en', N'Copy query', 1),
     (N'reportDatasets.contract.copied',                N'en', N'Copied', 1),
-    (N'reportDatasets.contract.close',                 N'en', N'Close', 1)
+    (N'reportDatasets.contract.close',                 N'en', N'Close', 1),
+    (N'reportDatasets.filter.title',                   N'en', N'Row filter of source {source}', 1),
+    (N'reportDatasets.filter.lead',                    N'en', N'Which rows of this source go into the dataset. All conditions must hold. With no conditions, every row within the period of the source is taken.', 1),
+    (N'reportDatasets.filter.rows',                    N'en', N'Conditions', 1),
+    (N'reportDatasets.filter.none',                    N'en', N'No conditions: all rows are taken.', 1),
+    (N'reportDatasets.filter.add',                     N'en', N'Add condition', 1),
+    (N'reportDatasets.filter.remove',                  N'en', N'Remove condition {n}', 1),
+    (N'reportDatasets.filter.columnOf',                N'en', N'Column of condition {n}', 1),
+    (N'reportDatasets.filter.columnMissing',           N'en', N'The source has no such column.', 1),
+    (N'reportDatasets.filter.opOf',                    N'en', N'Comparison of condition {n}', 1),
+    (N'reportDatasets.filter.op.eq',                   N'en', N'Equals', 1),
+    (N'reportDatasets.filter.op.in',                   N'en', N'One of', 1),
+    (N'reportDatasets.filter.op.notEmpty',             N'en', N'Is not empty', 1),
+    (N'reportDatasets.filter.valueOf',                 N'en', N'Value of condition {n}', 1),
+    (N'reportDatasets.filter.valuesOf',                N'en', N'Values of condition {n}', 1),
+    (N'reportDatasets.filter.valuesHint',              N'en', N'Press Enter after each value.', 1),
+    (N'reportDatasets.filter.versions',                N'en', N'Template versions', 1),
+    (N'reportDatasets.filter.versionsHint',            N'en', N'Leave empty to take rows of every version. Otherwise only rows of the listed versions are taken; press Enter after each one.', 1),
+    (N'reportDatasets.filter.close',                   N'en', N'Done', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -507,7 +525,15 @@ SELECT v.[Key], v.Lang, v.Val
     (N'reportDatasets.sources.monthInvalid',           N'ru', N'Год и месяц в виде ггггмм.'),
     (N'reportDatasets.sources.monthInvalid',           N'kz', N'Жыл мен ай жжжжаа түрінде.'),
     (N'reportDatasets.sources.succeeds',               N'ru', N'Продолжает источник'),
-    (N'reportDatasets.sources.succeeds',               N'kz', N'Дереккөзді жалғастырады'),
+    (N'reportDatasets.sources.succeeds',               N'kz', N'Дереккөзді жалғастырады')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- RDS:report-datasets-ui ── кінець секції ──
+-- RDS:report-datasets-ui ── ru/kz, друга порція: батч перекладів не довший за 500 рядків ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
     (N'reportDatasets.sources.succeedsHint',           N'ru', N'Предыдущий источник закрывается месяцем раньше первого месяца нового.'),
     (N'reportDatasets.sources.succeedsHint',           N'kz', N'Алдыңғы дереккөз жаңасының бірінші айынан бір ай бұрын жабылады.'),
     (N'reportDatasets.sources.succeedsNone',           N'ru', N'нет'),
@@ -727,7 +753,43 @@ SELECT v.[Key], v.Lang, v.Val
     (N'reportDatasets.contract.copied',                N'ru', N'Скопировано'),
     (N'reportDatasets.contract.copied',                N'kz', N'Көшірілді'),
     (N'reportDatasets.contract.close',                 N'ru', N'Закрыть'),
-    (N'reportDatasets.contract.close',                 N'kz', N'Жабу')
+    (N'reportDatasets.contract.close',                 N'kz', N'Жабу'),
+    (N'reportDatasets.filter.title',                   N'ru', N'Отбор строк источника {source}'),
+    (N'reportDatasets.filter.title',                   N'kz', N'{source} дереккөзінің жолдарын іріктеу'),
+    (N'reportDatasets.filter.lead',                    N'ru', N'Какие строки этого источника попадают в набор. Должны выполняться все условия. Без условий берутся все строки в пределах периода источника.'),
+    (N'reportDatasets.filter.lead',                    N'kz', N'Осы дереккөздің қай жолдары жиынтыққа түседі. Барлық шарттар орындалуы керек. Шарттар болмаса, дереккөз кезеңі шегіндегі барлық жолдар алынады.'),
+    (N'reportDatasets.filter.rows',                    N'ru', N'Условия'),
+    (N'reportDatasets.filter.rows',                    N'kz', N'Шарттар'),
+    (N'reportDatasets.filter.none',                    N'ru', N'Условий нет: берутся все строки.'),
+    (N'reportDatasets.filter.none',                    N'kz', N'Шарттар жоқ: барлық жолдар алынады.'),
+    (N'reportDatasets.filter.add',                     N'ru', N'Добавить условие'),
+    (N'reportDatasets.filter.add',                     N'kz', N'Шарт қосу'),
+    (N'reportDatasets.filter.remove',                  N'ru', N'Удалить условие {n}'),
+    (N'reportDatasets.filter.remove',                  N'kz', N'{n}-шартты жою'),
+    (N'reportDatasets.filter.columnOf',                N'ru', N'Колонка условия {n}'),
+    (N'reportDatasets.filter.columnOf',                N'kz', N'{n}-шарттың бағаны'),
+    (N'reportDatasets.filter.columnMissing',           N'ru', N'В источнике нет такой колонки.'),
+    (N'reportDatasets.filter.columnMissing',           N'kz', N'Дереккөзде мұндай баған жоқ.'),
+    (N'reportDatasets.filter.opOf',                    N'ru', N'Сравнение условия {n}'),
+    (N'reportDatasets.filter.opOf',                    N'kz', N'{n}-шарттың салыстыруы'),
+    (N'reportDatasets.filter.op.eq',                   N'ru', N'Равно'),
+    (N'reportDatasets.filter.op.eq',                   N'kz', N'Тең'),
+    (N'reportDatasets.filter.op.in',                   N'ru', N'Одно из'),
+    (N'reportDatasets.filter.op.in',                   N'kz', N'Мыналардың бірі'),
+    (N'reportDatasets.filter.op.notEmpty',             N'ru', N'Не пусто'),
+    (N'reportDatasets.filter.op.notEmpty',             N'kz', N'Бос емес'),
+    (N'reportDatasets.filter.valueOf',                 N'ru', N'Значение условия {n}'),
+    (N'reportDatasets.filter.valueOf',                 N'kz', N'{n}-шарттың мәні'),
+    (N'reportDatasets.filter.valuesOf',                N'ru', N'Значения условия {n}'),
+    (N'reportDatasets.filter.valuesOf',                N'kz', N'{n}-шарттың мәндері'),
+    (N'reportDatasets.filter.valuesHint',              N'ru', N'Нажимайте Enter после каждого значения.'),
+    (N'reportDatasets.filter.valuesHint',              N'kz', N'Әр мәннен кейін Enter басыңыз.'),
+    (N'reportDatasets.filter.versions',                N'ru', N'Версии шаблона'),
+    (N'reportDatasets.filter.versions',                N'kz', N'Үлгі нұсқалары'),
+    (N'reportDatasets.filter.versionsHint',            N'ru', N'Оставьте пустым, чтобы брать строки всех версий. Иначе берутся только строки перечисленных версий; нажимайте Enter после каждой.'),
+    (N'reportDatasets.filter.versionsHint',            N'kz', N'Барлық нұсқалардың жолдарын алу үшін бос қалдырыңыз. Әйтпесе тек көрсетілген нұсқалардың жолдары алынады; әрқайсысынан кейін Enter басыңыз.'),
+    (N'reportDatasets.filter.close',                   N'ru', N'Готово'),
+    (N'reportDatasets.filter.close',                   N'kz', N'Дайын')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

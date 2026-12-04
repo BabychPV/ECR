@@ -19,6 +19,7 @@ import {
   type TimelineIssue,
 } from './draftModel';
 import { JoinsModal } from './JoinsModal';
+import { SourceFilterModal } from './SourceFilterModal';
 import { sourceTitle } from './MappingMatrix';
 import { EmptySourcePick, SourceTablePicker, type SourcePick } from './SourceTablePicker';
 
@@ -202,6 +203,8 @@ export function SourcesPanel({
   const [adding, setAdding] = useState(false);
   const [joinsOf, setJoinsOf] = useState<number | null>(null);
   const joinsSchema = joinsOf === null ? undefined : schemas[joinsOf - 1];
+  const [filterOf, setFilterOf] = useState<number | null>(null);
+  const filterSchema = filterOf === null ? undefined : schemas[filterOf - 1];
   const issues = timelineIssues(spec);
 
   return (
@@ -228,7 +231,8 @@ export function SourcesPanel({
                 const ordinal = index + 1;
                 const mine = issues.filter((issue) => issue.source === ordinal);
                 const joins = source.joins?.length ?? 0;
-                const filters = source.rowFilter?.length ?? 0;
+                // Відбір рядків: умови за колонками плюс, якщо задано, обмеження версіями шаблону — одним лічильником.
+                const filters = (source.rowFilter?.length ?? 0) + ((source.templateVersions?.length ?? 0) > 0 ? 1 : 0);
                 return (
                   <Table.Tr key={index}>
                     <Table.Th scope="row">
@@ -245,10 +249,10 @@ export function SourcesPanel({
                               {t('reportDatasets.sources.joins', { count: joins })}
                             </Button>
                           )}
-                          {filters > 0 && (
-                            <Badge variant="light" color="gray" size="sm">
+                          {(filters > 0 || !readOnly) && (
+                            <Button size="compact-xs" variant="default" onClick={() => setFilterOf(ordinal)}>
                               {t('reportDatasets.sources.filters', { count: filters })}
-                            </Badge>
+                            </Button>
                           )}
                           {mine.map((issue) => (
                             <Badge key={issue.kind} variant="light" color={issue.kind === 'gap' ? 'statusWarning' : 'statusError'} size="sm">
@@ -355,6 +359,18 @@ export function SourcesPanel({
           canCheck={canCheckJoins}
           readOnly={readOnly}
           onClose={() => setJoinsOf(null)}
+          onChange={onChange}
+        />
+      )}
+
+      {filterOf !== null && filterOf <= spec.sources.length && (
+        <SourceFilterModal
+          opened
+          spec={spec}
+          ordinal={filterOf}
+          sourceColumns={filterSchema?.exists === true ? filterSchema.columns : undefined}
+          readOnly={readOnly}
+          onClose={() => setFilterOf(null)}
           onChange={onChange}
         />
       )}
