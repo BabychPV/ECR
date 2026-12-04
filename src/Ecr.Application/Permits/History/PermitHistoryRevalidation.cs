@@ -29,7 +29,7 @@ internal static class PermitHistoryRevalidation
         for (var sequence = 1; sequence <= 12; sequence++)
         {
             var periodKey = (year * 100) + sequence;
-            if (await results.GetLatestAsync(documentId, periodKey, ct).ConfigureAwait(false) is not null)
+            if (await Documents.Issues.SheetMonthState.LatestValidationAsync(results, documentId, periodKey, ct).ConfigureAwait(false) is not null)
             {
                 await validate.HandleAsync(documentId, new PeriodKey(periodKey), ct).ConfigureAwait(false);
             }

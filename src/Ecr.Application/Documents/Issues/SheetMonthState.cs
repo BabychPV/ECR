@@ -1,0 +1,336 @@
+﻿// src/Ecr.Application/Documents/Issues/SheetMonthState.cs
+using System.Globalization;
+using Ecr.Application.Documents.CalcStatus;
+using Ecr.Application.Ports;
+using Ecr.Application.Validation;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+
+namespace Ecr.Application.Documents.Issues;
+
+/// <summary>Свіжість результатів методологій аркуша/документа за місяць (P-1204-ISSUES-ONE-SOURCE).</summary>
+public enum SheetMonthFreshness
+{
+    /// <summary>Актуального прогону з числами документа за місяць немає.</summary>
+    NoRun = 0,
+
+    /// <summary>Входи не змінювались після старту актуального прогону.</summary>
+    Fresh = 1,
+
+    /// <summary>Входи змінились після старту актуального прогону — числа застарілі.</summary>
+    Stale = 2,
+}
+
+/// <summary>Вердикт одного місяця.</summary>
+/// <param name="PeriodKey">Місяць.</param>
+/// <param name="Freshness">Свіжість (єдине джерело — <see cref="SheetMonthState.FreshnessAsync"/>).</param>
+/// <param name="CalculatedAt">Кінець актуального прогону; <c>null</c> — прогону немає.</param>
+/// <param name="InputsChangedAt">Остання зміна входів після старту прогону; <c>null</c> — не змінювались.</param>
+/// <param name="Recalculable">Застарілий місяць перерахунок перерахує (кнопка/авто); для свіжого — <c>false</c>.</param>
+/// <param name="LockedReason">Чому застарілий місяць не перераховується (<see cref="CalcLockedReasons"/>); інакше <c>null</c>.</param>
+public sealed record SheetMonthVerdict(
+    int PeriodKey,
+    SheetMonthFreshness Freshness,
+    DateTime? CalculatedAt,
+    DateTime? InputsChangedAt,
+    bool Recalculable,
+    string? LockedReason)
+{
+    /// <summary>Застаріло.</summary>
+    public bool IsStale => Freshness == SheetMonthFreshness.Stale;
+}
+
+/// <summary>Збережена перевірка місяця як кеш: коли перевіряли і чи вона застаріла відносно живої свіжості.</summary>
+/// <param name="ValidatedAt">Момент збереженої перевірки (<c>wf.ValidationResult.RunAt</c>).</param>
+/// <param name="ChangedAt">
+/// <c>max(InputsChangedAt, CalculatedAt)</c> живої свіжості; <c>null</c> — нема з чим порівнювати.
+/// </param>
+public sealed record ValidationCacheState(DateTime ValidatedAt, DateTime? ChangedAt)
+{
+    /// <summary>Перевірка старша за зміну входів чи прогін розрахунку — її знахідки застарілі (AC-2).</summary>
+    public bool Outdated => ChangedAt is { } changed && ValidatedAt < changed;
+}
+
+/// <summary>
+/// ✎ P-1204-ISSUES-ONE-SOURCE (квіз людини 04.12, «одна функція»): ЄДИНЕ джерело відповіді «чи свіжі результати методологій
+/// місяця і що з цього бачать знахідки» для подання (<c>SubmitBlockChecks</c>), «Перевірити» (<c>ValidateDocumentHandler</c>),
+/// збереженої перевірки (Issues, <c>GetValidationResultHandler</c>) і чипа/картки (<c>GetDocumentCalcStatusHandler</c>,
+/// <c>GetDocumentHandler</c>).
+/// </summary>
+/// <remarks>
+/// <para>
+/// ⛔ Доти кожен споживач відповідав по-своєму: подання — за <c>GetCalculationFreshnessAsync</c>, чип — за окремим запитом
+/// застарілих місяців і з «закритий = не застарілий», Issues — за збереженим знімком перевірки, який ніхто не інвалідовував.
+/// Live doc 96 202601: правка в закритому місяці після прогону — подання «застаріло», Issues — ні.
+/// </para>
+/// <para>
+/// Правила: вердикт «застаріло» — ЛИШЕ зі свіжості (<see cref="FreshnessAsync"/>), стан періоду його не гасить (закритий місяць
+/// зі свіжою правкою — застарілий, з причиною <c>closed</c>, якщо перерахувати не можна); «перерахується чи ні» —
+/// <see cref="DocumentStaleMonths"/>. Збережена перевірка — кеш (<see cref="ValidationCache"/>, <see cref="Reconcile"/>):
+/// знімок ніколи не перемагає живу свіжість.
+/// </para>
+/// <para>
+/// ⚠ Сторож <c>SheetMonthStateSingleSourceTests</c> (Architecture): <c>IMethodologyStore.GetCalculationFreshness*</c>,
+/// <c>IValidationResultStore.GetLatestAsync</c> і <c>DocumentStaleMonths.ClassifyAsync</c> кличе лише цей клас.
+/// </para>
+/// </remarks>
+public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentStaleMonths classifier)
+{
+    /// <summary>Ключ каталогу зауваження «перевірка застаріла» (Info).</summary>
+    public const string OutdatedMessageKey = "issues.validationOutdated";
+
+    /// <summary>Код правила зауваження «перевірка застаріла» (не код помилки каталогу).</summary>
+    public const string OutdatedRuleCode = "ISSUES-OUTDATED";
+
+    /// <summary>Свіжість результатів методологій місяця — ЄДИНЕ місце виклику сховища.</summary>
+    /// <param name="store">Сховище методологій.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Місяць.</param>
+    /// <param name="tableDefIds">Таблиці, зміни яких рахуються (замикання аркуша); <c>null</c> — увесь документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static Task<CalculationFreshness> FreshnessAsync(
+        IMethodologyStore store, long documentId, int periodKey, IReadOnlyCollection<int>? tableDefIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return store.GetCalculationFreshnessAsync(documentId, periodKey, tableDefIds, ct);
+    }
+
+    /// <summary>Свіжість набору місяців — одним пакетом.</summary>
+    /// <param name="store">Сховище методологій.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKeys">Місяці.</param>
+    /// <param name="tableDefIds">Як у <see cref="FreshnessAsync"/>.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static Task<IReadOnlyDictionary<int, CalculationFreshness>> FreshnessManyAsync(
+        IMethodologyStore store, long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int>? tableDefIds,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return store.GetCalculationFreshnessManyAsync(documentId, periodKeys, tableDefIds, ct);
+    }
+
+    /// <summary>Остання збережена перевірка місяця — ЄДИНЕ місце читання сховища перевірок.</summary>
+    /// <param name="results">Сховище перевірок.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Місяць.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static Task<ValidationSummary?> LatestValidationAsync(
+        IValidationResultStore results, long documentId, int periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        return results.GetLatestAsync(documentId, periodKey, ct);
+    }
+
+    /// <summary>Свіжість одним словом.</summary>
+    /// <param name="freshness">Свіжість зі сховища.</param>
+    public static SheetMonthFreshness Classify(CalculationFreshness freshness)
+    {
+        ArgumentNullException.ThrowIfNull(freshness);
+        if (freshness.IsStale)
+        {
+            return SheetMonthFreshness.Stale;
+        }
+
+        return freshness.CalculatedAt is null ? SheetMonthFreshness.NoRun : SheetMonthFreshness.Fresh;
+    }
+
+    /// <summary>Вердикти місяців: свіжість і, для застарілих, чи перерахується.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKeys">Місяці.</param>
+    /// <param name="tableDefIds">Таблиці (замикання аркуша); <c>null</c> — увесь документ.</param>
+    /// <param name="bypassClosed">Читач обходить закриття (адміністратор усього, AC-45).</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Вердикти за зростанням місяця.</returns>
+    public async Task<IReadOnlyList<SheetMonthVerdict>> GetAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int>? tableDefIds, bool bypassClosed,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var keys = periodKeys.Distinct().Order().ToList();
+        var freshness = keys.Count == 1
+            ? new Dictionary<int, CalculationFreshness>
+            {
+                [keys[0]] = await FreshnessAsync(methodologies, documentId, keys[0], tableDefIds, ct).ConfigureAwait(false),
+            }
+            : await FreshnessManyAsync(methodologies, documentId, keys, tableDefIds, ct).ConfigureAwait(false);
+
+        var stale = keys
+            .Where(k => freshness.TryGetValue(k, out var f) && f.IsStale)
+            .Select(k => new StaleMonthFact(k, freshness[k].InputsChangedAt))
+            .ToList();
+        var reasons = (await classifier.ClassifyAsync(documentId, stale, bypassClosed, ct).ConfigureAwait(false))
+            .ToDictionary(m => m.PeriodKey);
+
+        return
+        [
+            .. keys.Select(k =>
+            {
+                var f = freshness.GetValueOrDefault(k) ?? new CalculationFreshness(null, null);
+                var reason = reasons.GetValueOrDefault(k);
+                return new SheetMonthVerdict(
+                    k, Classify(f), f.CalculatedAt, f.InputsChangedAt, reason?.Recalculable == true, reason?.LockedReason);
+            }),
+        ];
+    }
+
+    /// <summary>
+    /// Застарілі місяці документа для чипа й картки: місяць запиту, а в річній розкладці — усі місяці року. Застарілість — з
+    /// <see cref="FreshnessAsync"/> по всьому документу; «перерахується» — <see cref="DocumentStaleMonths"/>.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Місяць запиту.</param>
+    /// <param name="year">Рік річної розкладки; <c>null</c> — лише місяць запиту.</param>
+    /// <param name="bypassClosed">Читач обходить закриття (AC-45).</param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task<IReadOnlyList<CalcStaleMonthDto>> StaleMonthsAsync(
+        long documentId, int periodKey, int? year, bool bypassClosed, CancellationToken ct)
+    {
+        int[] keys = year is { } y ? [.. Enumerable.Range(1, 12).Select(m => (y * 100) + m)] : [periodKey];
+        return
+        [
+            .. (await GetAsync(documentId, keys, tableDefIds: null, bypassClosed, ct).ConfigureAwait(false))
+                .Where(v => v.IsStale)
+                .Select(v => new CalcStaleMonthDto(v.PeriodKey, v.InputsChangedAt, v.Recalculable, v.LockedReason)),
+        ];
+    }
+
+    /// <summary>Збережена перевірка проти живої свіжості місяця (AC-2).</summary>
+    /// <param name="validatedAt">Момент збереженої перевірки.</param>
+    /// <param name="live">Жива свіжість місяця (увесь документ).</param>
+    public static ValidationCacheState ValidationCache(DateTime validatedAt, CalculationFreshness live)
+    {
+        ArgumentNullException.ThrowIfNull(live);
+        DateTime? changed = (live.InputsChangedAt, live.CalculatedAt) switch
+        {
+            ({ } inputs, { } calculated) => inputs > calculated ? inputs : calculated,
+            ({ } inputs, null) => inputs,
+            (null, { } calculated) => calculated,
+            _ => null,
+        };
+        return new ValidationCacheState(validatedAt, changed);
+    }
+
+    /// <summary>Зауваження «перевірка застаріла» (Info, рівня документа).</summary>
+    /// <param name="cache">Стан кешу (<see cref="ValidationCacheState.Outdated"/>).</param>
+    public static ValidationMessage OutdatedNote(ValidationCacheState cache)
+    {
+        ArgumentNullException.ThrowIfNull(cache);
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["validatedAt"] = Utc(cache.ValidatedAt).ToString("O", CultureInfo.InvariantCulture),
+            ["changedAt"] = cache.ChangedAt is { } changed ? Utc(changed).ToString("O", CultureInfo.InvariantCulture) : string.Empty,
+        };
+        return new ValidationMessage(
+            ValidationSeverity.Info,
+            OutdatedRuleCode,
+            "The data or calculation results changed after this check; the findings may be out of date.",
+            TableDefId: 0,
+            RowKey: null,
+            ColumnCode: null,
+            BlocksSave: false,
+            MessageKey: OutdatedMessageKey,
+            Params: parameters);
+    }
+
+    /// <summary>Чи це зауваження «перевірка застаріла» (видиме кожному читачеві: нічого схованого не несе).</summary>
+    /// <param name="message">Повідомлення.</param>
+    public static bool IsOutdatedNote(ValidationMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return message.TableDefId == 0 && message.RuleCode == OutdatedRuleCode && message.MessageKey == OutdatedMessageKey;
+    }
+
+    /// <summary>
+    /// Збережені знахідки як кеш (AC-2): збережене «результати застаріли» (<c>ECR-SUB-4221</c>) замінюється ЖИВИМ
+    /// (<paramref name="liveStale"/>), збережена позначка «застаріла» — свіжою, і якщо перевірка старша за зміну входів чи
+    /// прогін — додається зауваження «перевірка застаріла».
+    /// </summary>
+    /// <param name="stored">Збережені знахідки.</param>
+    /// <param name="liveStale">Живі «результати застаріли» (<see cref="LiveStaleMessagesAsync"/>).</param>
+    /// <param name="cache">Стан кешу.</param>
+    public static List<ValidationMessage> Reconcile(
+        IEnumerable<ValidationMessage> stored, IEnumerable<ValidationMessage> liveStale, ValidationCacheState cache)
+    {
+        ArgumentNullException.ThrowIfNull(stored);
+        ArgumentNullException.ThrowIfNull(liveStale);
+        ArgumentNullException.ThrowIfNull(cache);
+
+        var result = stored
+            .Where(m => m.MessageKey != Workflow.SubmitBlockChecks.StaleMethodologyMessageKey && !IsOutdatedNote(m))
+            .ToList();
+        result.AddRange(liveStale);
+        if (cache.Outdated)
+        {
+            result.Add(OutdatedNote(cache));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Живі «результати методологій застаріли» по аркушах документа — та сама перевірка, що зупиняє подання
+    /// (<see cref="Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync"/>), по одному зауваженню на аркуш.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Застарілість — рівня АРКУША (дизайн §3): знахідка несе всі таблиці аркуша (<see cref="HiddenValidationIssues.FromSheetRefusal"/>),
+    /// і читачеві її кріпить на першу ВИДИМУ таблицю <see cref="HiddenValidationIssues.ForViewer"/> — одна реалізація на всі поверхні.
+    /// </remarks>
+    /// <param name="deps">Залежності перевірки свіжості.</param>
+    /// <param name="snapshot">Знімок версії.</param>
+    /// <param name="templateVersionId">Версія.</param>
+    /// <param name="presentTables">Таблиці з екземплярами в місяці (оригінали).</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Місяць.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async Task<IReadOnlyList<ValidationMessage>> LiveStaleMessagesAsync(
+        StaleCheckDependencies deps,
+        TemplateVersionSnapshot snapshot,
+        int templateVersionId,
+        IReadOnlySet<int> presentTables,
+        long documentId,
+        int periodKey,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(deps);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(presentTables);
+
+        var messages = new List<ValidationMessage>();
+        foreach (var sheet in snapshot.Sheets)
+        {
+            var tableIds = sheet.Tables.Where(t => !t.IsDeleted && presentTables.Contains(t.Id)).Select(t => t.Id).ToList();
+            if (tableIds.Count == 0)
+            {
+                continue;
+            }
+
+            var bound = await deps.Methodologies.GetMethodologyIdsBoundToTablesAsync(tableIds, ct).ConfigureAwait(false) ?? [];
+            var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
+                deps.Methodologies, deps.Versions, deps.ScriptRuntime, deps.Access, deps.Profile, snapshot, templateVersionId,
+                tableIds, bound, documentId, periodKey, ct).ConfigureAwait(false);
+            if (stale is null)
+            {
+                continue;
+            }
+
+            messages.Add(HiddenValidationIssues.FromSheetRefusal(stale, tableIds));
+        }
+
+        return messages;
+    }
+
+    private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
+}
+
+/// <summary>Залежності перевірки застарілості аркуша (ті самі, що в подання).</summary>
+/// <param name="Methodologies">Сховище методологій.</param>
+/// <param name="Versions">Версії шаблонів (граф формул).</param>
+/// <param name="ScriptRuntime">Скрипти методологій; <c>null</c> — без розширення області.</param>
+/// <param name="Access">Рішення доступу.</param>
+/// <param name="Profile">Профіль читача (видимість часу зміни входів).</param>
+public sealed record StaleCheckDependencies(
+    IMethodologyStore Methodologies,
+    ITemplateVersionStore Versions,
+    IScriptRuntimeStore? ScriptRuntime,
+    Security.IAccessDecisionService Access,
+    Security.AccessProfile Profile);

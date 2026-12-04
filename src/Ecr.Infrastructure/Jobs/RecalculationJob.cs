@@ -71,7 +71,9 @@ public sealed partial class RecalculationJob(
     IMonthColumnRouter? monthRouter = null,
     IJobLeaseContext? lease = null,
     IJobQueue? queue = null,
-    IDependencyGraphProvider? dependencyGraph = null) : IRecalculationJob
+    IDependencyGraphProvider? dependencyGraph = null,
+    // ✎ P-1204-ISSUES-ONE-SOURCE (C2): тиха повторна перевірка перерахованих місяців; без неї (тести) — як доти.
+    IRecalculationRevalidation? revalidation = null) : IRecalculationJob
 {
     [LoggerMessage(
         Level = LogLevel.Error,
@@ -1241,6 +1243,13 @@ public sealed partial class RecalculationJob(
             }
 
             await completionHook.OnSucceededAsync(completed, request.SourceHop, ct).ConfigureAwait(false);
+        }
+
+        // ✎ P-1204-ISSUES-ONE-SOURCE (C2): після УСПІШНОГО прогону документа — тиха перевірка саме перерахованих місяців (лише
+        // тих, що вже мають збережену перевірку); перерахунок проєкту (без документа) її не робить.
+        if (revalidation is not null && request.DocumentId > 0 && scopeByDocument.Count > 0)
+        {
+            await revalidation.RevalidateAsync(scopeByDocument, ct).ConfigureAwait(false);
         }
 
         if (chainContinues)

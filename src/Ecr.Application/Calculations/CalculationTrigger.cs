@@ -105,8 +105,57 @@ public sealed class CalculationTrigger(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? approverSheetDefIds, CancellationToken ct)
         => EnqueueAfterEditAsync(documentId, periodKey, approverSheetDefIds, adminClosed: true, ct);
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-0/AC-3): рішення — <see cref="RecalculationWritePolicy.PermitsAfterEdit"/> над ефективним
+    /// станом періоду. Відкритий (чи перевідкритий для документа) — звичайна постановка правки (увесь документ за період).
+    /// Закритий — ПРАВКУ в ньому дозволено (вона закомічена), тож перераховуються лише аркуші правки: по задачі на аркуш
+    /// (<see cref="AutoSheetTargetOf"/> — злиття двох аркушів в одну задачу загубило б другий аркуш), payload із
+    /// <c>SheetDefId</c> і <c>AdminClosedPeriods</c> = цей період. Аркуші невідомі — увесь документ за період (як обхід AC-45 доти).
+    /// </remarks>
+    public async Task<string?> RequestAfterEditInPeriodAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? editedSheetDefIds,
+        IReadOnlyCollection<int>? approverSheetDefIds, CancellationToken ct)
+    {
+        var state = await periods.FindPeriodStateAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
+        if (state != PeriodState.Closed
+            || RecalculationWritePolicy.PermitsAfterEdit(state.Value, editCommittedInPeriod: true) != RecalculationWriteDenial.None)
+        {
+            return await EnqueueAfterEditAsync(documentId, periodKey, approverSheetDefIds, adminClosed: false, ct).ConfigureAwait(false);
+        }
+
+        if (editedSheetDefIds is not { Count: > 0 })
+        {
+            return await EnqueueAfterEditAsync(documentId, periodKey, approverSheetDefIds, adminClosed: true, ct).ConfigureAwait(false);
+        }
+
+        string? last = null;
+        foreach (var sheetDefId in editedSheetDefIds.Distinct().Order())
+        {
+            last = await EnqueueAfterEditAsync(documentId, periodKey, approverSheetDefIds, adminClosed: true, ct, sheetDefId)
+                       .ConfigureAwait(false)
+                   ?? last;
+        }
+
+        return last;
+    }
+
+    /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE: ціль автоперерахунку ОДНОГО аркуша закритого періоду після дозволеної правки — своя на аркуш
+    /// (вид <c>auto</c> у чипі: ключ містить <c>-auto</c>).
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <returns><c>doc{id}-p{період}-auto-s{аркуш}</c>.</returns>
+    public static string AutoSheetTargetOf(long documentId, PeriodKey periodKey, int sheetDefId)
+        => string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{AutoTargetOf(documentId, periodKey)}-s{sheetDefId}");
+
     private async Task<string?> EnqueueAfterEditAsync(
-        long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? approverSheetDefIds, bool adminClosed, CancellationToken ct)
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? approverSheetDefIds, bool adminClosed, CancellationToken ct,
+        int? sheetDefId = null)
     {
         if (!await WritableAsync(documentId, periodKey, ct, adminClosed: adminClosed).ConfigureAwait(false))
         {
@@ -119,7 +168,7 @@ public sealed class CalculationTrigger(
             DocumentId = documentId,
             PeriodKey = periodKey.Value,
             TriggeredByUserId = (int?)null,
-            SheetDefId = (int?)null,
+            SheetDefId = sheetDefId,
             RecalculateSubmitted = true,
             SkipIfFresh = true,
             ApproverSheets = approver,
@@ -128,7 +177,8 @@ public sealed class CalculationTrigger(
 
         return await jobs
             .EnqueueCoalescedDelayedAsync<IRecalculationJob>(
-                AutoTargetOf(documentId, periodKey), payload, EditDebounce, ct, createdByUserId: null)
+                sheetDefId is { } sheet ? AutoSheetTargetOf(documentId, periodKey, sheet) : AutoTargetOf(documentId, periodKey),
+                payload, EditDebounce, ct, createdByUserId: null)
             .ConfigureAwait(false);
     }
 

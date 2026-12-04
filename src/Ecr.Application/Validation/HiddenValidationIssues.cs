@@ -132,6 +132,12 @@ public static class HiddenValidationIssues
             return true;
         }
 
+        // ✎ P-1204-ISSUES-ONE-SOURCE: «перевірка застаріла» — лише моменти, нічого схованого не несе.
+        if (Documents.Issues.SheetMonthState.IsOutdatedNote(message))
+        {
+            return true;
+        }
+
         return scope.CanReadAt(message.TableDefId, message.ColumnCode)
                && (message.SourceTableDefId is not { } source || scope.CanReadAt(source, message.SourceColumnCode));
     }

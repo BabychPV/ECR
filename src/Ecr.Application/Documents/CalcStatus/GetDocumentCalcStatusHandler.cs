@@ -1,4 +1,4 @@
-// src/Ecr.Application/Documents/CalcStatus/GetDocumentCalcStatusHandler.cs
+﻿// src/Ecr.Application/Documents/CalcStatus/GetDocumentCalcStatusHandler.cs
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -32,7 +32,7 @@ public sealed class GetDocumentCalcStatusHandler(
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IDocumentCalcStatusStore store,
-    DocumentStaleMonths staleMonths,
+    Issues.SheetMonthState state,
     IClock clock,
     IJobQueuePosition? queuePosition = null,
     ITemplateLayoutRegistry? layouts = null,
@@ -90,7 +90,9 @@ public sealed class GetDocumentCalcStatusHandler(
             .OrderBy(j => j.State == "Running" ? 0 : 1)
             .ThenBy(j => j.QueuedAt)
             .ToList();
-        var (months, calculatedAt, failure) = await FactsAsync(documentId, projectId, key, year, hidden, jobs, ct).ConfigureAwait(false);
+        // ✎ P-1204-ISSUES-ONE-SOURCE: адміністратор усього перераховує й закритий місяць (AC-45) — для нього він «перерахується».
+        var bypassClosed = !hidden && profile.Bypasses(AdminBypassKind.ClosedPeriod, projectId);
+        var (months, calculatedAt, failure) = await FactsAsync(documentId, projectId, key, year, hidden, bypassClosed, jobs, ct).ConfigureAwait(false);
         var recalculable = months.Where(m => m.Recalculable).ToList();
 
         // ✎ b30 (огляд R3 MED): роль, звужена місяцями, — лише задачі й провал СВОЇХ місяців (без місяця — лише власні). Кеш
@@ -141,7 +143,8 @@ public sealed class GetDocumentCalcStatusHandler(
     /// ключ якого несе склад живих задач документа.
     /// </summary>
     private async Task<(IReadOnlyList<CalcStaleMonthDto> Months, DateTime? CalculatedAt, RecalculationFailureFact? Failure)> FactsAsync(
-        long documentId, int projectId, PeriodKey key, int? year, bool hidden, IReadOnlyList<ActiveRecalculationFact> jobs, CancellationToken ct)
+        long documentId, int projectId, PeriodKey key, int? year, bool hidden, bool bypassClosed, IReadOnlyList<ActiveRecalculationFact> jobs,
+        CancellationToken ct)
     {
         // ✎ b30: звуженому читачу час прогону — лише за період запиту (інші місяці року можуть бути схованими).
         int[] runPeriods = year is { } y && !hidden
@@ -153,7 +156,7 @@ public sealed class GetDocumentCalcStatusHandler(
             ? null
             : string.Create(
                 System.Globalization.CultureInfo.InvariantCulture,
-                $"calc-status:{documentId}:{key.Value}:{hidden}:{calculatedAt?.Ticks}:{string.Join(',', jobs.Select(j => j.JobId + "/" + j.State))}");
+                $"calc-status:{documentId}:{key.Value}:{hidden}:{bypassClosed}:{calculatedAt?.Ticks}:{string.Join(',', jobs.Select(j => j.JobId + "/" + j.State))}");
         if (cacheKey is not null
             && cache!.TryGetValue(cacheKey, out (IReadOnlyList<CalcStaleMonthDto>, DateTime?, RecalculationFailureFact?) known))
         {
@@ -162,7 +165,7 @@ public sealed class GetDocumentCalcStatusHandler(
 
         IReadOnlyList<CalcStaleMonthDto> months = hidden
             ? []
-            : await staleMonths.ClassifyAsync(documentId, projectId, key.Value, year, ct).ConfigureAwait(false);
+            : await state.StaleMonthsAsync(documentId, key.Value, year, bypassClosed, ct).ConfigureAwait(false);
 
         var floor = clock.UtcNow - FailureWindow;
         var failure = await store

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Configuration;
@@ -59,17 +59,18 @@ public sealed class GetValidationResultHandler(
     IRowStore? rowStore = null)
 {
     /// <summary>
-    /// ✎ validation-after-recalc: збережений результат «Перевірити» писався ДО перерахунку й після нього не переписується, тож
-    /// зауваження «результати методологій застаріли» (<c>ECR-SUB-4221</c>) жило, поки людина не натисне «Перевірити» знову.
-    /// Тут воно знімається, коли свіжість — за тією ж функцією, що й у поданні, — «свіжо»; справжня застарілість лишається.
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-2; поглинає validation-after-recalc): збережена перевірка — КЕШ. «Результати методологій
+    /// застаріли» (<c>ECR-SUB-4221</c>) береться з ЖИВОЇ свіжості (<see cref="Issues.SheetMonthState"/>, та сама перевірка, що й у
+    /// поданні), а не зі знімка; перевірка, старша за зміну входів чи прогін, позначається «застаріла». Знімок ніколи не перемагає
+    /// живу свіжість. <c>null</c>-залежності (тестові фабрики) — збережене як є.
     /// </summary>
-    private async Task DropResolvedStaleAsync(
-        List<ValidationMessage> stored, Security.AccessProfile profile, long documentId, PeriodKey periodKey, CancellationToken ct)
+    private async Task<List<ValidationMessage>> ReconcileAsync(
+        List<ValidationMessage> stored, DateTime validatedAt, Security.AccessProfile profile, long documentId, PeriodKey periodKey,
+        CancellationToken ct)
     {
-        if (methodologies is null || rowStore is null
-            || !stored.Exists(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey))
+        if (methodologies is null || rowStore is null)
         {
-            return;
+            return stored;
         }
 
         var instances = (await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
@@ -77,39 +78,19 @@ public sealed class GetValidationResultHandler(
             .ToList();
         if (instances.Count == 0)
         {
-            return;
+            return stored;
         }
 
         var versionId = instances[0].TemplateVersionId;
         var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
-        var present = instances.Select(i => i.TableDefId).ToHashSet();
-        var stillStale = new HashSet<int>();
-        foreach (var sheet in snapshot.Sheets)
-        {
-            var tableIds = sheet.Tables.Where(t => !t.IsDeleted && present.Contains(t.Id)).Select(t => t.Id).ToList();
-            if (tableIds.Count == 0 || !stored.Exists(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey
-                                                          && m.TableDefId == tableIds[0]))
-            {
-                continue;
-            }
-
-            var bound = await methodologies.GetMethodologyIdsBoundToTablesAsync(tableIds, ct).ConfigureAwait(false) ?? [];
-            var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
-                methodologies, templateVersions, scriptRuntime, access, profile, snapshot, versionId,
-                tableIds, bound, documentId, periodKey.Value, ct).ConfigureAwait(false);
-            if (stale is not null)
-            {
-                stillStale.Add(tableIds[0]);
-            }
-        }
-
-        // Повідомлення з таблицею, якої вже немає в аркушах знімка, лишається (невідомо — не ховаємо).
-        var checkedTables = snapshot.Sheets
-            .Select(s => s.Tables.Where(t => !t.IsDeleted && present.Contains(t.Id)).Select(t => t.Id).FirstOrDefault())
-            .Where(id => id != 0)
-            .ToHashSet();
-        stored.RemoveAll(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey
-                              && checkedTables.Contains(m.TableDefId) && !stillStale.Contains(m.TableDefId));
+        var live = await Issues.SheetMonthState.LiveStaleMessagesAsync(
+                new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile),
+                snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct)
+            .ConfigureAwait(false);
+        var freshness = await Issues.SheetMonthState
+            .FreshnessAsync(methodologies, documentId, periodKey.Value, tableDefIds: null, ct)
+            .ConfigureAwait(false);
+        return Issues.SheetMonthState.Reconcile(stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness));
     }
 
     private static bool IsLegacyCheck(ValidationMessage m)
@@ -205,8 +186,8 @@ public sealed class GetValidationResultHandler(
         // «NoGrant»: різниця відповідей сама розкривала б, що документ існує.
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
 
-        var summary = await results
-            .GetLatestAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
+        var summary = await Issues.SheetMonthState
+            .LatestValidationAsync(results, documentId, periodKey.Value, ct).ConfigureAwait(false);
 
         if (summary is null)
         {
@@ -217,8 +198,10 @@ public sealed class GetValidationResultHandler(
         // РІЗНІ відповіді, і другу не можна показувати замість першої: зелений
         // напис «зауважень немає» під документом, який ніхто не перевіряв, —
         // це та сама неправда, що й порожній дашборд замість збою (`A7-04`).
-        var stored = JsonSerializer.Deserialize<List<ValidationMessage>>(summary.MessagesJson) ?? [];
-        await DropResolvedStaleAsync(stored, profile, documentId, periodKey, ct).ConfigureAwait(false);
+        var stored = await ReconcileAsync(
+                JsonSerializer.Deserialize<List<ValidationMessage>>(summary.MessagesJson) ?? [], summary.RunAt, profile, documentId,
+                periodKey, ct)
+            .ConfigureAwait(false);
 
         // ⛔ S6 (ФВ-6.6): підсумок збережено цілком (його читає подання), а
         // читачеві віддаються лише повідомлення про таблиці й колонки, які він
