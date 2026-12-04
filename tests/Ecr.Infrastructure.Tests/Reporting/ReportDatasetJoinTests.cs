@@ -90,6 +90,8 @@ public sealed class ReportDatasetJoinTests : IAsyncLifetime
         Assert.Equal(("ds_Joined", "Created", null), (result.ViewName, result.Action, result.Warning));
 
         var rows = await QueryAsync("SELECT Vol, PermitNo, Lim, SiteTitle, Operator, HdrPermitNo FROM rpt.ds_Joined ORDER BY Vol, Lim");
+        // Перше приєднання дозволу бере ключ із рядка — службова колонка каже «row».
+        Assert.Equal(["row"], await QueryAsync("SELECT DISTINCT _PermitSource FROM rpt.ds_Joined"));
         Assert.Equal(
             ["1|A-1|5|North|Op10|B-2",
              "2|A-1|6||Op10|B-2",       // сайту в рядку немає — колонка реєстру порожня, рядок лишається
@@ -148,6 +150,8 @@ public sealed class ReportDatasetJoinTests : IAsyncLifetime
 
         // SO2 документа 10 і CO документа 11 в іншій таблиці є лише за ІНШИЙ період — пари немає.
         var rows = await QueryAsync("SELECT Vol, Lim FROM rpt.ds_Sibling ORDER BY Vol");
+        // Приєднання дозволу немає — джерело дозволу порожнє.
+        Assert.Equal(["-"], await QueryAsync("SELECT DISTINCT COALESCE(_PermitSource, N'-') FROM rpt.ds_Sibling"));
         Assert.Equal(["1|15", "2|", "3|25", "4|"], rows.Select(Line).ToList());
 
         Assert.Contains(

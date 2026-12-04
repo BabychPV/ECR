@@ -5176,6 +5176,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/report-datasets/source-columns/automap` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/report-datasets/coverage` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/report-datasets/{id}/out-of-range-rows` | `ReportDataset.View` | 7 |
+| `GET` | `/api/v1/report-datasets/{id}/range-check` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/report-datasets/template-version-impact/{templateVersionId}` | `Template.Publish` | 7 |
 | `GET` | `/api/v1/report-datasets/join-columns` | `ReportDataset.View` | 7 |
 | `POST` | `/api/v1/report-datasets/{id}/draft/check-join` | `ReportDataset.Edit` | 7 |
@@ -7476,6 +7477,9 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `rpt.usp_DatasetOutOfRangeRows`). ⚠ Читає дані повним проходом вʼюхи поза межею, віддає лише кількості; кличеться
     на вимогу, не при відкритті сторінки. Вʼюху, яку хоч одна гілка читає без межі, не перевіряє; рядок рахується,
     якщо непорожня хоч одна колонка джерела, яку набір мапить. `404` — набору немає.
+  - `GET …/{id}/range-check` — підсумок останньої нічної перевірки «поза межею» з журналу обслуговування (даних не
+    читає): `{ checkedAt, rows: [{ sourceOrdinal, viewName, periodKey, rows }], truncated }`; `checkedAt = null` — набір
+    ще не перевірявся. `404` — набору немає.
   - `GET …/template-version-impact/{templateVersionId}` — те саме покриття з версією-кандидатом, але під правом
     `Template.Publish`: діалог публікації версії шаблону показує, які набори вона зачепить, до підтвердження.
     Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` (204) не змінює — попередження читається

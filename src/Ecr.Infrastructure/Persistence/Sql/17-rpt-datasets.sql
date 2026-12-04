@@ -545,10 +545,23 @@ BEGIN
             SET @where += COALESCE(@part, N'');
         END
 
+        -- _PermitSource (PLAN.md, 14.8): звідки джерело бере дозвіл — 'header' (ключ приєднання дозволу з шапки
+        -- документа) чи 'row' (з рядка); NULL — приєднання дозволу в джерела немає. Константа гілки, як _SourceOrdinal.
+        DECLARE @permitSource nvarchar(10);
+        SET @permitSource = NULL;
+        IF @joins IS NOT NULL AND ISJSON(@joins) = 1
+            SELECT TOP (1) @permitSource = CASE WHEN EXISTS (
+                       SELECT 1 FROM OPENJSON(j.[value], N'$.keys') AS k
+                        WHERE k.[type] = 5 AND JSON_VALUE(k.[value], N'$.from') = N'header') THEN N'header' ELSE N'row' END
+              FROM OPENJSON(@joins) AS j
+             WHERE j.[type] = 5 AND JSON_VALUE(j.[value], N'$.kind') IN (N'0', N'1')
+             ORDER BY CAST(j.[key] AS int);
+
         SET @branch = CONCAT(
 N'SELECT ', @svcList, N',
        CAST(', @ord, N' AS int) AS [_SourceOrdinal], CAST(N''', REPLACE(@tpl, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTemplate], CAST(N''',
             REPLACE(@tbl, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTable],
+       CAST(', COALESCE(N'N''' + @permitSource + N'''', N'NULL'), N' AS nvarchar(10)) AS [_PermitSource],
        ', @colList, N'
   FROM rpt.', QUOTENAME(@view), N' AS s', REPLACE(@joinSql, N' LEFT JOIN rpt.', N'
   LEFT JOIN rpt.'), CASE WHEN @where = N'' THEN N'' ELSE N'
