@@ -108,7 +108,9 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
             }
 
             var truth = editAfterRun;
-            var recalculable = state != Lock.Closed;
+            // ✎ live b39 B (AC-3): у річній розкладці закритий місяць — ЯКІР відкритого року (стенд додає відкритий лютий): правку
+            // якоря дозволено (B24), тож і перерахунок — «перерахується» й для звичайного читача.
+            var recalculable = state != Lock.Closed || year;
             var because = $"{state}, правка {(editAfterRun ? "після" : "до")} прогону, {(partial ? "частковий" : "повний")} доступ, "
                           + (year ? "рік" : "місяць");
 
@@ -242,6 +244,14 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {document.TemplateVersionId};")
                 .ConfigureAwait(true);
+        }
+
+        if (year)
+        {
+            // Рік відкритий: ще один місяць календаря (відкритий) — закритий січень стає якорем відкритого року (B24).
+            await builder.AddPeriodAsync(document, new PeriodKey(Anchor + 1)).ConfigureAwait(true);
+            var february = await db.Periods.SingleAsync(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == Anchor + 1).ConfigureAwait(true);
+            february.AdvanceTo(PeriodState.Open, DateTime.UtcNow);
         }
 
         var period = await db.Periods.SingleAsync(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == Anchor).ConfigureAwait(true);

@@ -56,7 +56,11 @@ public sealed class GetValidationResultHandler(
     // (`SubmitBlockChecks.FindStaleMethodologyResultsAsync`), каже «свіжо». `null` (тестові фабрики) — зауваження лишається як є.
     IMethodologyStore? methodologies = null,
     IScriptRuntimeStore? scriptRuntime = null,
-    IRowStore? rowStore = null)
+    IRowStore? rowStore = null,
+
+    // ✎ P-1204-ISSUES-ONE-SOURCE (live b39 A): тимчасові ворота подання (іде перерахунок/каскад, місяць джерела) — живі при читанні.
+    ISourceMonthApprovalGate? sourceMonthGate = null,
+    ISourceCascadePendingGate? cascadeGate = null)
 {
     /// <summary>
     /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-2; поглинає validation-after-recalc): збережена перевірка — КЕШ. «Результати методологій
@@ -98,8 +102,12 @@ public sealed class GetValidationResultHandler(
         // ✎ огляд MED-3 (b30): момент зміни входів рахується по всьому документу — звуженому читачеві без нього.
         var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         var narrowed = scope is not null && DocumentSheetVisibility.IsProjectNarrowed(scope.InPeriod(periodKey));
+        // ✎ live b39 A: збережені тимчасові ворота ("документ перераховується") — лише кеш: рахуються наново (лише коли вони є в знімку).
+        var gates = stored.Exists(Issues.SheetMonthState.IsTransientGate)
+            ? await Issues.SheetMonthState.LiveGatesAsync(sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct).ConfigureAwait(false)
+            : null;
         return Issues.SheetMonthState.Reconcile(
-            stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness), revealChangedAt: !narrowed);
+            stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness), revealChangedAt: !narrowed, gates);
     }
 
     private static bool IsLegacyCheck(ValidationMessage m)

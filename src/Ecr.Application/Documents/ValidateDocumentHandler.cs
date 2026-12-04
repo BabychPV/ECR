@@ -373,19 +373,9 @@ public sealed class ValidateDocumentHandler(
         List<TableInstanceRef> instances,
         CancellationToken ct)
     {
-        var sourceMonth = await Workflow.SourceMonthApprovalCheck
-            .FindAsync(sourceMonthGate, documentId, periodKey.Value, "Подання", ct).ConfigureAwait(false);
-        if (sourceMonth is not null)
-        {
-            messages.Add(HiddenValidationIssues.FromSubmitRefusal(sourceMonth));
-        }
-
-        var cascade = await Workflow.SourceCascadePendingCheck
-            .FindAsync(cascadeGate, documentId, periodKey.Value, "Подання", ct).ConfigureAwait(false);
-        if (cascade is not null)
-        {
-            messages.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));
-        }
+        // ✎ P-1204-ISSUES-ONE-SOURCE (live b39 A): тимчасові ворота — та сама функція, що перераховує їх при читанні Issues.
+        messages.AddRange(await Issues.SheetMonthState
+            .LiveGatesAsync(sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct).ConfigureAwait(false) ?? []);
 
         var orphans = await Workflow.SubmitBlockChecks
             .FindOrphanedRowsAsync(rowStore, access, profile, documentId, periodKey, ct).ConfigureAwait(false);

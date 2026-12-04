@@ -106,6 +106,10 @@ public sealed partial class MethodologyScriptEndToEndTests
         var key = new PeriodKey(s.PeriodKey);
 
         await using var db = s.Builder.CreateContext();
+
+        // Стенд опублікував версію; структуру тест додає в обхід заборони (тригер ECR-TMPL-0409) — чернетка на час додавання.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Draft} WHERE Id = {s.Document.TemplateVersionId};").ConfigureAwait(false);
         var sheet = new SheetDef(s.Document.TemplateVersionId, EcrCode.Create($"SHB{tag}"), Name("Sheet B"), 2);
         db.SheetDefs.Add(sheet);
         await db.SaveChangesAsync().ConfigureAwait(false);
@@ -121,6 +125,8 @@ public sealed partial class MethodologyScriptEndToEndTests
         var rowKey = $"RB1_{tag}";
         db.RowDefs.Add(new RowDef(table.Id, RowKey.Create(rowKey), 1, Name("row"), RowKind.Item));
         await db.SaveChangesAsync().ConfigureAwait(false);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Published} WHERE Id = {s.Document.TemplateVersionId};").ConfigureAwait(false);
 
         var loader = new BulkCellLoader(sql.ConnectionString, 1000);
         var instanceId = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None).ConfigureAwait(false);

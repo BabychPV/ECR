@@ -253,18 +253,24 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="liveStale">Живі «результати застаріли» (<see cref="LiveStaleMessagesAsync"/>).</param>
     /// <param name="cache">Стан кешу.</param>
     /// <param name="revealChangedAt">Чи показувати момент зміни входів (див. <see cref="OutdatedNote"/>).</param>
+    /// <param name="liveGates">
+    /// ✎ live b39 A: живі тимчасові ворота подання (<see cref="LiveGatesAsync"/>) — збережені (<see cref="TransientGateKeys"/>)
+    /// замінюються ними; <c>null</c> — не рахували (збережені лишаються).
+    /// </param>
     public static List<ValidationMessage> Reconcile(
         IEnumerable<ValidationMessage> stored, IEnumerable<ValidationMessage> liveStale, ValidationCacheState cache,
-        bool revealChangedAt = true)
+        bool revealChangedAt = true, IReadOnlyList<ValidationMessage>? liveGates = null)
     {
         ArgumentNullException.ThrowIfNull(stored);
         ArgumentNullException.ThrowIfNull(liveStale);
         ArgumentNullException.ThrowIfNull(cache);
 
         var result = stored
-            .Where(m => m.MessageKey != Workflow.SubmitBlockChecks.StaleMethodologyMessageKey && !IsOutdatedNote(m))
+            .Where(m => m.MessageKey != Workflow.SubmitBlockChecks.StaleMethodologyMessageKey && !IsOutdatedNote(m)
+                        && !(liveGates is not null && IsTransientGate(m)))
             .ToList();
         result.AddRange(liveStale);
+        result.AddRange(liveGates ?? []);
         if (cache.Outdated)
         {
             result.Add(OutdatedNote(cache, revealChangedAt));
@@ -323,6 +329,60 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         }
 
         return messages;
+    }
+
+    /// <summary>
+    /// ✎ live b39 A: ключі ТИМЧАСОВИХ воріт подання — стан, що минає сам (іде перерахунок документа чи каскад від джерела, місяць
+    /// джерела ще не затверджено): у збереженій перевірці вони лише кеш і при читанні рахуються наново.
+    /// </summary>
+    public static readonly IReadOnlySet<string> TransientGateKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Workflow.SourceCascadePendingCheck.MessageKey,
+        Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceMonthApprovalCheck.MessageKey,
+        Workflow.SourceMonthApprovalCheck.ProjectMissingMessageKey,
+    };
+
+    /// <summary>Чи це тимчасові ворота подання (<see cref="TransientGateKeys"/>).</summary>
+    /// <param name="message">Повідомлення.</param>
+    public static bool IsTransientGate(ValidationMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return message.MessageKey is { } key && TransientGateKeys.Contains(key);
+    }
+
+    /// <summary>
+    /// Живі тимчасові ворота подання місяця — ті самі перевірки, що зупиняють «Подати» (<see cref="Workflow.SourceMonthApprovalCheck"/>,
+    /// <see cref="Workflow.SourceCascadePendingCheck"/>), як знахідки рівня документа. <c>null</c> — жодних воріт не під'єднано.
+    /// </summary>
+    /// <param name="sourceMonthGate">Ворота місяця джерела.</param>
+    /// <param name="cascadeGate">Ворота перерахунку/каскаду.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Місяць.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public static async Task<IReadOnlyList<ValidationMessage>?> LiveGatesAsync(
+        ISourceMonthApprovalGate? sourceMonthGate, ISourceCascadePendingGate? cascadeGate, long documentId, int periodKey,
+        CancellationToken ct)
+    {
+        if (sourceMonthGate is null && cascadeGate is null)
+        {
+            return null;
+        }
+
+        var gates = new List<ValidationMessage>();
+        if (await Workflow.SourceMonthApprovalCheck.FindAsync(sourceMonthGate, documentId, periodKey, "Подання", ct).ConfigureAwait(false)
+            is { } sourceMonth)
+        {
+            gates.Add(HiddenValidationIssues.FromSubmitRefusal(sourceMonth));
+        }
+
+        if (await Workflow.SourceCascadePendingCheck.FindAsync(cascadeGate, documentId, periodKey, "Подання", ct).ConfigureAwait(false)
+            is { } cascade)
+        {
+            gates.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));
+        }
+
+        return gates;
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);

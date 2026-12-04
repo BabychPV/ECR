@@ -354,6 +354,39 @@ public sealed class GetValidationResultHandlerTests
     }
 
     /// <summary>
+    /// ✎ P-1204-ISSUES-ONE-SOURCE (live b39 A): збережене «документ перераховується» (тимчасові ворота) — кеш: задача завершилась —
+    /// зауваження немає; перерахунок ще йде — є. Мутація (локально): у <c>SheetMonthState.Reconcile</c> не замінювати збережені
+    /// тимчасові ворота живими — червоний рядок false.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task B39A_збережене_документ_перераховується_рахується_наново(bool stillRunning)
+    {
+        _ = HandlerWithFreshness(new CalculationFreshness(new DateTime(2026, 1, 5, 11, 0, 0, DateTimeKind.Utc), null));
+        var gateMessage = new ValidationMessage(
+            ValidationSeverity.Error, "ECR-SUB-4221", "being recalculated", 0, null, null, BlocksSave: false,
+            MessageKey: Ecr.Application.Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+            Params: new Dictionary<string, string> { ["periodKey"] = Period.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+        var other = new ValidationMessage(ValidationSeverity.Error, "OTHER", "other finding", TableDefId, null, null, BlocksSave: false);
+        _results.GetLatestAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(new ValidationSummary(DocumentId, Period, DateTime.UtcNow, 2, 0, 0, JsonSerializer.Serialize(new[] { gateMessage, other })));
+        var cascade = Substitute.For<ISourceCascadePendingGate>();
+        cascade.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(stillRunning ? CascadePendingReason.OwnRecalculation : CascadePendingReason.None);
+        var handler = new GetValidationResultHandler(_results, _documents, _metadata, _access, _user, _versions, _catalog,
+            methodologies: _methodologies, rowStore: _rows, cascadeGate: cascade);
+
+        var result = await handler.ReadAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
+
+        Assert.Equal(
+            stillRunning,
+            result!.Messages.Any(m => m.MessageKey == Ecr.Application.Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey));
+        Assert.Contains(result.Messages, m => m.RuleCode == "OTHER");
+    }
+
+    /// <summary>
     /// ✎ P-1204-ISSUES-ONE-SOURCE (огляд MED-4a): свіжий документ — жодної поаркушевої перевірки при читанні Issues (лише свіжість
     /// документа). Мутація (локально): прибрати умову <c>freshness.IsStale</c> у <c>ReconcileAsync</c> — червоний.
     /// </summary>
