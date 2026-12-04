@@ -2,7 +2,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, apiFetchResponse } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
-import type { DatasetJoinKind, DatasetSourceSchema, DatasetSpec, SourceRef } from './draftModel';
+import type { DatasetJoinKind, DatasetJoinSpec, DatasetSourceSchema, DatasetSpec, SourceRef } from './draftModel';
 
 /** Рядок переліку звітних наборів. */
 export type ReportDatasetListItem = components['schemas']['ReportDatasetListItem'];
@@ -173,6 +173,46 @@ export function useTemplateVersionImpact(templateVersionId: number, enabled: boo
 /** Рядки з даними поза межами джерел діючої редакції, кількості за місяцями. Читає дані — лише на вимогу. */
 export function fetchOutOfRangeRows(datasetId: number): Promise<DatasetOutOfRangeRows[]> {
   return apiFetch<DatasetOutOfRangeRows[]>(`/api/v1/report-datasets/${String(datasetId)}/out-of-range-rows`);
+}
+
+/**
+ * Колонки цілі описаного приєднання. «Інша таблиця документа» — стабільна вʼюха таблиці ТОГО САМОГО шаблону, тож її
+ * колонки віддає запит колонок джерела; решта видів — `join-columns`. Без повної цілі запит не йде.
+ */
+export function useJoinTargetColumns(join: DatasetJoinSpec | undefined, templateCode: string): UseQueryResult<DatasetSourceSchema> {
+  const sibling = join?.kind === 'TemplateTable';
+  const sheet = (join?.target.sheet ?? '').trim();
+  const siblingTable = (join?.target.table ?? '').trim();
+  const code = (join === undefined || sibling ? '' : ((join.kind === 'Registry' ? join.target.registry : join.target.permitType) ?? '')).trim();
+  const table = join?.kind === 'PermitTable' ? (join.target.table ?? '').trim() : null;
+  const kind = join?.kind ?? null;
+  return useQuery({
+    queryKey: sibling
+      ? queryKeys.reportDatasets.sourceColumns(templateCode, sheet, siblingTable, 'Wide')
+      : queryKeys.reportDatasets.joinColumns(kind, code, table),
+    queryFn: () => {
+      if (sibling) {
+        return fetchSourceColumns({ templateCode, sheetCode: sheet, tableCode: siblingTable, shape: 'Wide' });
+      }
+
+      const query = new URLSearchParams({ code });
+      if (kind !== null) {
+        query.set('kind', kind);
+      }
+
+      if (table !== null && table.length > 0) {
+        query.set('table', table);
+      }
+
+      return apiFetch<DatasetSourceSchema>(`/api/v1/report-datasets/join-columns?${query.toString()}`);
+    },
+    enabled:
+      join !== undefined &&
+      (sibling
+        ? templateCode.length > 0 && sheet.length > 0 && siblingTable.length > 0
+        : code.length > 0 && (kind !== 'PermitTable' || (table !== null && table.length > 0))),
+    retry: false,
+  });
 }
 
 export type DatasetJoinCardinality = components['schemas']['DatasetJoinCardinality'];

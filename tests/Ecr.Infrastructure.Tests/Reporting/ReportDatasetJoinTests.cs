@@ -109,6 +109,53 @@ public sealed class ReportDatasetJoinTests : IAsyncLifetime
         Assert.Equal("Unchanged", (await GenerateAsync(id)).Action);
     }
 
+    /// <summary>
+    /// «Інша таблиця документа»: стабільна вʼюха таблиці того самого шаблону приєднується за тим самим документом і
+    /// періодом, а ключ користувача діє лише всередині них — рядок іншого періоду чи документа парою не стає.
+    /// </summary>
+    [Fact]
+    public async Task Інша_таблиця_документа_приєднується_в_межах_документа_і_періоду()
+    {
+        await ExecuteAsync(
+            """
+            CREATE VIEW rpt.v_T_S_Aux AS
+            SELECT CAST(v.doc AS bigint) AS _DocumentId, v.pk AS _PeriodKey, CAST(N'a' AS nvarchar(100)) AS _RowKey,
+                   CAST(v.substance AS nvarchar(1000)) AS Substance, CAST(v.factor AS decimal(34,16)) AS Factor
+              FROM (VALUES (10, 202601, N'NOx', 15), (11, 202602, N'NOx', 25), (11, 202601, N'CO', 90), (10, 202602, N'SO2', 70))
+                   AS v(doc, pk, substance, factor);
+            """);
+        var aux = new DatasetJoinSpec(
+            "aux", ReportDatasetJoinKind.TemplateTable, new DatasetJoinTarget(Sheet: "S", Table: "Aux"), [new("Substance", "Substance")]);
+        var source = Source(aux) with
+        {
+            Map = new Dictionary<string, DatasetMapSpec>
+            {
+                ["Vol"] = new(ReportDatasetMapKind.Column, Column: "Vol"),
+                ["Lim"] = new(ReportDatasetMapKind.Column, Column: "Factor", Join: "aux"),
+            },
+        };
+        var id = await CreateAsync("Sibling", source);
+
+        await using (var db = _sql.CreateContext())
+        {
+            var draft = await new ReportDatasetStore(db).GetDraftAsync(id, default);
+            var join = Assert.Single(Assert.Single(draft!.Spec.Sources).Joins!);
+            Assert.Equal((ReportDatasetJoinKind.TemplateTable, "S", "Aux"), (join.Kind, join.Target.Sheet, join.Target.Table));
+        }
+
+        await PublishAsync(id);
+        Assert.Equal("Created", (await GenerateAsync(id)).Action);
+
+        // SO2 документа 10 і CO документа 11 в іншій таблиці є лише за ІНШИЙ період — пари немає.
+        var rows = await QueryAsync("SELECT Vol, Lim FROM rpt.ds_Sibling ORDER BY Vol");
+        Assert.Equal(["1|15", "2|", "3|25", "4|"], rows.Select(Line).ToList());
+
+        Assert.Contains(
+            "LEFT JOIN rpt.[v_T_S_Aux] AS j1 ON j1.[_DocumentId] = s.[_DocumentId] AND j1.[_PeriodKey] = s.[_PeriodKey] AND j1.[Substance] = s.[Substance]",
+            await DefinitionAsync("ds_Sibling"),
+            StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Джерело_без_вжитих_приєднань_лишається_без_зʼєднань()
     {

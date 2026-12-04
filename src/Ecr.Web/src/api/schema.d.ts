@@ -37816,6 +37816,8 @@ export interface components {
             permitType?: null | string;
             /** @description Код реєстру. */
             registry?: null | string;
+            /** @description Код аркуша — для «іншої таблиці документа» (разом із Table). */
+            sheet?: null | string;
             /** @description Код таблиці типу дозволу. */
             table?: null | string;
         };
@@ -47264,7 +47266,7 @@ export interface components {
          *     частина збереженого опису (`cfg.ReportDatasetSource.JoinsJson`) і контракту `rpt.fn_DatasetJoinView`.
          * @enum {unknown}
          */
-        ReportDatasetJoinKind: "PermitHeader" | "PermitTable" | "Registry";
+        ReportDatasetJoinKind: "PermitHeader" | "PermitTable" | "Registry" | "TemplateTable";
         /** @description Рядок списку звітних наборів. */
         ReportDatasetListItem: {
             /** @description Код. */

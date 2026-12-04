@@ -219,6 +219,9 @@ GO
 -- Приєднання джерела (PLAN.md, розд. 14) — cfg.ReportDatasetSource.JoinsJson:
 --   [{"alias":"permit","kind":0,"target":{"permitType":"AIR","table":null,"registry":null},
 --     "keys":[{"source":"Permit_Id","target":"_EntryId","from":null}]}]
+--   kind 3 («інша таблиця документа»): target {"sheet","table"} — стабільна вʼюха таблиці ТОГО САМОГО шаблону; до ключів
+--   саме додається «той самий документ і період» (_DocumentId, _PeriodKey), тож ключі — лише в межах документа (_RowKey
+--   чи пари колонок).
 --   kind і target → вʼюха rpt.fn_DatasetJoinView; keys — «колонка рядка джерела = колонка вʼюхи приєднання»; "from":"header"
 --   — ключ береться не з рядка, а з шапки документа (дозвіл у шапці). Вбудоване приєднання «header» — шапка документа
 --   rpt.hdr_<Шаблон> за _DocumentId — є в кожному джерелі без опису. Відповідність бере колонку приєднання полем
@@ -316,7 +319,8 @@ BEGIN
 
         -- Приєднання джерела: N = 0 — вбудована шапка документа, далі — описані, за порядком в описі.
         DECLARE @join TABLE (N int NOT NULL PRIMARY KEY, Alias nvarchar(64) NULL, ViewName sysname NULL, Oid int NULL,
-                             Prefix sysname NOT NULL, Keys nvarchar(max) NULL, Used bit NOT NULL, OnSql nvarchar(max) NULL);
+                             Prefix sysname NOT NULL, Keys nvarchar(max) NULL, Used bit NOT NULL, OnSql nvarchar(max) NULL,
+                             SameDoc bit NOT NULL DEFAULT 0);
         DECLARE @key TABLE (N int NOT NULL, K int NOT NULL, SrcRaw nvarchar(128) NULL, TgtRaw nvarchar(128) NULL, Src sysname NULL,
                             Tgt sysname NULL, SrcPrefix sysname NOT NULL, Ok bit NOT NULL, PRIMARY KEY (N, K));
         DELETE FROM @join;
@@ -325,16 +329,21 @@ BEGIN
         SELECT 0, N'header', x.V, OBJECT_ID(N'rpt.' + QUOTENAME(x.V), N'V'), N'h', NULL, 0
           FROM (SELECT rpt.fn_DatasetJoinView(255, @tpl, NULL) AS V) AS x;
         IF @joins IS NOT NULL AND ISJSON(@joins) = 1
-            INSERT INTO @join (N, Alias, ViewName, Oid, Prefix, Keys, Used)
+            INSERT INTO @join (N, Alias, ViewName, Oid, Prefix, Keys, Used, SameDoc)
             SELECT CAST(j.[key] AS int) + 1, NULLIF(a.alias, N''), x.V, OBJECT_ID(N'rpt.' + QUOTENAME(x.V), N'V'),
-                   CONCAT(N'j', CAST(j.[key] AS int) + 1), a.keys, 0
+                   CONCAT(N'j', CAST(j.[key] AS int) + 1), a.keys, 0, CASE WHEN a.kind = N'3' THEN 1 ELSE 0 END
               FROM OPENJSON(@joins) AS j
              OUTER APPLY OPENJSON(CASE WHEN j.[type] = 5 THEN j.[value] END)
                          WITH (alias nvarchar(64) N'$.alias', kind nvarchar(20) N'$.kind', permitType nvarchar(100) N'$.target.permitType',
                                tbl nvarchar(100) N'$.target.table', registry nvarchar(100) N'$.target.registry',
+                               sheet nvarchar(100) N'$.target.sheet',
                                keys nvarchar(max) N'$.keys' AS JSON) AS a
-             CROSS APPLY (SELECT rpt.fn_DatasetJoinView(TRY_CAST(a.kind AS tinyint),
-                                                        CASE a.kind WHEN N'2' THEN a.registry ELSE a.permitType END, a.tbl) AS V) AS x;
+             CROSS APPLY (SELECT CASE WHEN a.kind = N'3'
+                                      THEN CASE WHEN NULLIF(a.sheet, N'') IS NOT NULL AND NULLIF(a.tbl, N'') IS NOT NULL
+                                                THEN rpt.fn_DatasetSourceView(@tpl, a.sheet, a.tbl, 0) END
+                                      ELSE rpt.fn_DatasetJoinView(TRY_CAST(a.kind AS tinyint),
+                                                                  CASE a.kind WHEN N'2' THEN a.registry ELSE a.permitType END, a.tbl)
+                                 END AS V) AS x;
         IF EXISTS (SELECT 1 FROM @join WHERE Alias IS NULL OR ViewName IS NULL)
            OR EXISTS (SELECT 1 FROM @join GROUP BY Alias HAVING COUNT(*) > 1)
         BEGIN
@@ -403,11 +412,14 @@ BEGIN
 
         UPDATE j
            SET OnSql = CASE WHEN j.N = 0 THEN N'h.[_DocumentId] = s.[_DocumentId]'
-                            ELSE STUFF((SELECT N' AND ' + j.Prefix + N'.' + QUOTENAME(k.Tgt) + N' = ' + k.SrcPrefix + N'.' + QUOTENAME(k.Src)
-                                          FROM @key AS k
-                                         WHERE k.N = j.N
-                                         ORDER BY k.K
-                                           FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 5, N'') END
+                            ELSE CASE WHEN j.SameDoc = 1
+                                      THEN j.Prefix + N'.[_DocumentId] = s.[_DocumentId] AND ' + j.Prefix + N'.[_PeriodKey] = s.[_PeriodKey] AND '
+                                      ELSE N'' END
+                                 + STUFF((SELECT N' AND ' + j.Prefix + N'.' + QUOTENAME(k.Tgt) + N' = ' + k.SrcPrefix + N'.' + QUOTENAME(k.Src)
+                                            FROM @key AS k
+                                           WHERE k.N = j.N
+                                           ORDER BY k.K
+                                             FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 5, N'') END
           FROM @join AS j
          WHERE j.Used = 1;
         SET @joinSql = COALESCE((SELECT N' LEFT JOIN rpt.' + QUOTENAME(j.ViewName) + N' AS ' + j.Prefix + N' ON ' + j.OnSql

@@ -216,6 +216,27 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
 
             foreach (var join in s.Joins ?? [])
             {
+                // «Інша таблиця документа» — стабільна вʼюха таблиці того самого шаблону: ті самі колонки, що в джерела.
+                if (join.Kind == ReportDatasetJoinKind.TemplateTable)
+                {
+                    if (!string.IsNullOrWhiteSpace(join.Alias) && !string.IsNullOrWhiteSpace(join.Target?.Sheet)
+                        && !string.IsNullOrWhiteSpace(join.Target?.Table))
+                    {
+                        var tableKey = (s.TemplateCode, join.Target.Sheet, join.Target.Table, ReportDatasetSourceShape.Wide);
+                        if (!known.TryGetValue(tableKey, out var tableSchema))
+                        {
+                            tableSchema = await views
+                                .DescribeSourceAsync(s.TemplateCode, join.Target.Sheet, join.Target.Table, ReportDatasetSourceShape.Wide, ct)
+                                .ConfigureAwait(false);
+                            known[tableKey] = tableSchema;
+                        }
+
+                        joinSchemas[(i + 1, join.Alias)] = tableSchema;
+                    }
+
+                    continue;
+                }
+
                 var (code, table) = join.Kind switch
                 {
                     ReportDatasetJoinKind.PermitHeader => (join.Target?.PermitType, null),
@@ -381,7 +402,8 @@ public sealed class ReportDatasetQueries(
     public async Task<DatasetSourceSchema> DescribeJoinAsync(ReportDatasetJoinKind? kind, string? code, string? table, CancellationToken ct)
     {
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(code) || (kind is { } k && !Enum.IsDefined(k))
+        // Колонки «іншої таблиці документа» віддає source-columns (це стабільна вʼюха таблиці), не цей запит.
+        if (string.IsNullOrWhiteSpace(code) || (kind is { } k && !Enum.IsDefined(k)) || kind == ReportDatasetJoinKind.TemplateTable
             || (kind == ReportDatasetJoinKind.PermitTable && string.IsNullOrWhiteSpace(table)))
         {
             throw ReportDatasetChecker.Invalid(

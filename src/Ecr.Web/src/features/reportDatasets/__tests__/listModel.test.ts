@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportDatasetListItem } from '../api';
-import { datasetState, datasetViewName, filterDatasets } from '../listModel';
+import { datasetState, datasetTitle, datasetViewName, filterDatasets } from '../listModel';
 
 function item(patch: Partial<ReportDatasetListItem>): ReportDatasetListItem {
   return {
@@ -46,5 +46,12 @@ describe('filterDatasets', () => {
     expect(filterDatasets(items, 'sea').map((x) => x.id)).toEqual([2]);
     expect(filterDatasets(items, 'land').map((x) => x.id)).toEqual([1, 2]);
     expect(filterDatasets(items, 'nothing')).toEqual([]);
+  });
+
+  it('назва набору береться з плоского словника мов; без назви — код', () => {
+    expect(datasetTitle({ en: 'Water intake' }, 'WaterIntake')).toBe('Water intake');
+    expect(datasetTitle({ ru: 'Забор воды' }, 'WaterIntake')).toBe('Забор воды');
+    expect(datasetTitle({ en: '' }, 'WaterIntake')).toBe('WaterIntake');
+    expect(datasetTitle(null, 'WaterIntake')).toBe('WaterIntake');
   });
 });

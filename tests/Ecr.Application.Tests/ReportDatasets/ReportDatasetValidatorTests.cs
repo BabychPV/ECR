@@ -160,6 +160,11 @@ public sealed class ReportDatasetValidatorTests
         Assert.Equal(
             ["rds.check.joinTarget"],
             Errors(ValidateJoins([PermitJoin with { Kind = ReportDatasetJoinKind.PermitTable }])));   // таблиці типу не названо
+        // «Інша таблиця документа» названа аркушем і таблицею; лише таблиці чи лише аркуша мало.
+        var sibling = PermitJoin with { Kind = ReportDatasetJoinKind.TemplateTable, Target = new DatasetJoinTarget(Sheet: "S", Table: "Aux") };
+        Assert.DoesNotContain("rds.check.joinTarget", Errors(ValidateJoins([sibling])));
+        Assert.Equal(["rds.check.joinTarget"], Errors(ValidateJoins([sibling with { Target = new DatasetJoinTarget(Table: "Aux") }])));
+        Assert.Equal(["rds.check.joinTarget"], Errors(ValidateJoins([sibling with { Target = new DatasetJoinTarget(Sheet: "S") }])));
         Assert.Equal(["rds.check.joinKeys"], Errors(ValidateJoins([PermitJoin with { Keys = [] }])));
         Assert.Equal(["rds.check.joinKey"], Errors(ValidateJoins([PermitJoin with { Keys = [new("Unit_Id", "_EntryId", "permit")] }])));
     }

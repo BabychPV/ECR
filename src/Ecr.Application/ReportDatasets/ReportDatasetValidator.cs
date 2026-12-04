@@ -439,6 +439,7 @@ public static class ReportDatasetValidator
                 ReportDatasetJoinKind.PermitHeader => !string.IsNullOrWhiteSpace(join.Target?.PermitType),
                 ReportDatasetJoinKind.PermitTable => !string.IsNullOrWhiteSpace(join.Target?.PermitType) && !string.IsNullOrWhiteSpace(join.Target?.Table),
                 ReportDatasetJoinKind.Registry => !string.IsNullOrWhiteSpace(join.Target?.Registry),
+                ReportDatasetJoinKind.TemplateTable => !string.IsNullOrWhiteSpace(join.Target?.Sheet) && !string.IsNullOrWhiteSpace(join.Target?.Table),
                 _ => false,
             };
             if (!targetSet)
