@@ -1,4 +1,4 @@
--- RDS:report-datasets-ui ── en: екран звітних наборів (перелік /admin/report-datasets, створення, редактор, публікація, перегляд даних, покриття, приєднання); ru/kz — порцією нижче ──
+-- RDS:report-datasets-ui ── en: екран звітних наборів (перелік /admin/report-datasets, створення, редактор, публікація, перегляд даних, покриття, приєднання, наслідки публікації версії шаблону); ru/kz — порцією нижче ──
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
@@ -222,7 +222,10 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'reportDatasets.joins.check',                    N'en', N'Count matches', 1),
     (N'reportDatasets.joins.checkSaveFirst',           N'en', N'Counted on the saved draft: save your changes first.', 1),
     (N'reportDatasets.joins.checkResult',              N'en', N'Source rows: {rows}. Without a match: {unmatched}. With several matches: {duplicated}.', 1),
-    (N'reportDatasets.joins.checkDuplicated',          N'en', N'Rows with several matches will appear in the dataset several times. Add a key that makes the match unique.', 1)
+    (N'reportDatasets.joins.checkDuplicated',          N'en', N'Rows with several matches will appear in the dataset several times. Add a key that makes the match unique.', 1),
+    (N'reportDatasets.impact.title',                   N'en', N'Report datasets are affected', 1),
+    (N'reportDatasets.impact.lead',                    N'en', N'Publishing is not blocked. After publishing, these datasets need a new revision to keep up with the template:', 1),
+    (N'reportDatasets.impact.failed',                  N'en', N'Could not check how publishing affects report datasets. Publishing is still possible.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -673,7 +676,13 @@ SELECT v.[Key], v.Lang, v.Val
     (N'reportDatasets.joins.checkResult',              N'ru', N'Строк источника: {rows}. Без пары: {unmatched}. С несколькими парами: {duplicated}.'),
     (N'reportDatasets.joins.checkResult',              N'kz', N'Дереккөз жолдары: {rows}. Жұпсыз: {unmatched}. Бірнеше жұппен: {duplicated}.'),
     (N'reportDatasets.joins.checkDuplicated',          N'ru', N'Строки с несколькими парами попадут в набор несколько раз. Добавьте ключ, который делает пару единственной.'),
-    (N'reportDatasets.joins.checkDuplicated',          N'kz', N'Бірнеше жұбы бар жолдар жиынтыққа бірнеше рет түседі. Жұпты бірегей ететін кілт қосыңыз.')
+    (N'reportDatasets.joins.checkDuplicated',          N'kz', N'Бірнеше жұбы бар жолдар жиынтыққа бірнеше рет түседі. Жұпты бірегей ететін кілт қосыңыз.'),
+    (N'reportDatasets.impact.title',                   N'ru', N'Затронуты отчётные наборы'),
+    (N'reportDatasets.impact.title',                   N'kz', N'Есептік жиынтықтарға әсер етеді'),
+    (N'reportDatasets.impact.lead',                    N'ru', N'Публикация не блокируется. После публикации этим наборам нужна новая редакция, чтобы успевать за шаблоном:'),
+    (N'reportDatasets.impact.lead',                    N'kz', N'Жариялауға тыйым салынбайды. Жариялағаннан кейін үлгіге ілесу үшін бұл жиынтықтарға жаңа редакция қажет:'),
+    (N'reportDatasets.impact.failed',                  N'ru', N'Не удалось проверить, как публикация затронет отчётные наборы. Публиковать всё равно можно.'),
+    (N'reportDatasets.impact.failed',                  N'kz', N'Жариялаудың есептік жиынтықтарға әсерін тексеру мүмкін болмады. Жариялауға бәрібір болады.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

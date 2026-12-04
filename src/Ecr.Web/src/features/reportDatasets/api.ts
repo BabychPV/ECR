@@ -154,6 +154,22 @@ export function useDatasetCoverage(datasetId: number, enabled: boolean): UseQuer
   });
 }
 
+/**
+ * Що публікація версії шаблону зробить зі звітними наборами (право `Template.Publish`, прав на набори не треба).
+ * Питається щоразу, коли відкривається діалог публікації: структура версії могла змінитись.
+ */
+export function useTemplateVersionImpact(templateVersionId: number, enabled: boolean): UseQueryResult<DatasetCoverageItem[]> {
+  return useQuery({
+    queryKey: queryKeys.reportDatasets.templateVersionImpact(templateVersionId),
+    queryFn: () =>
+      apiFetch<DatasetCoverageItem[]>(`/api/v1/report-datasets/template-version-impact/${String(templateVersionId)}`),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
 /** Рядки з даними поза межами джерел діючої редакції, кількості за місяцями. Читає дані — лише на вимогу. */
 export function fetchOutOfRangeRows(datasetId: number): Promise<DatasetOutOfRangeRows[]> {
   return apiFetch<DatasetOutOfRangeRows[]>(`/api/v1/report-datasets/${String(datasetId)}/out-of-range-rows`);
