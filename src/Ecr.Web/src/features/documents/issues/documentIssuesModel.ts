@@ -92,7 +92,11 @@ export interface IssueItem {
   readonly entries: readonly IssueEntry[];
   /** Головна дія. */
   readonly target: IssueTarget | null;
-  readonly targetLabel: 'goTo' | 'openHse400';
+  /**
+   * `recalculate` (✎ issue-recalc-action): зауваження аркуша без комірки «результати методологій застаріли» — дія не
+   * «перейти» (місця немає), а «Перерахувати» (та сама дія, що в рядку дій сторінки); `target` у нього `null`.
+   */
+  readonly targetLabel: 'goTo' | 'openHse400' | 'recalculate';
   /** Друга дія — показати в сітці (для HSE400 — комірки, що його чекають). */
   readonly secondary: IssueTarget | null;
   /** Технічне (коди правил, формули) — лише в «Details». */
@@ -359,6 +363,9 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const header = table === null && isHeaderFinding(first);
     const sheet = table === null ? null : sheetOfTable(table);
     const required = RequiredRules.has(first.ruleCode) && first.columnCode !== null;
+    // ✎ issue-recalc-action: відмова подання «результати методологій застаріли» (`ValidateDocumentHandler`) — рівня АРКУША:
+    // таблиця — лише перша таблиця аркуша (адреса), рядка й колонки немає; «Go to» нікуди не веде, ліки — перерахунок.
+    const staleResults = table !== null && first.ruleCode === SubmitBlockedRule && first.rowKey === null && first.columnCode === null;
     // ✎ D-584: заголовок колонки — із самого зауваження (сервер, мовою читача), а не код: пункт не змінює вигляду, коли
     // сітка змонтується й живий перелік обов'язкових комірок замінить зауваження.
     const column =
@@ -416,8 +423,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       unit: table === null || first.rowKey === null ? 'issues' : required ? 'cells' : 'rows',
       atLeast: false,
       entries,
-      target: (counted[0] ?? entries[0])?.target ?? null,
-      targetLabel: 'goTo',
+      target: staleResults ? null : ((counted[0] ?? entries[0])?.target ?? null),
+      targetLabel: staleResults ? 'recalculate' : 'goTo',
       secondary: null,
       details: required ? [] : [t('inspector.issues.ruleCode', { code: first.displayCode ?? ruleLabel(first.ruleCode) })],
       calcMonths: [],

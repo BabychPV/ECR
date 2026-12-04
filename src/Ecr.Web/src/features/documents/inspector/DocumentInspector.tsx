@@ -43,6 +43,7 @@ import { issuesOutsideRules, type IssuesOutsideRules } from '../validationToast'
 import { auditValueText } from '@/features/audit/auditValue';
 import { issueOnSheet, issueTotals, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
 import { IssuesPanel, PermitSplitRule, triggerLabel } from '../issues/IssuesPanel';
+import { useIssueRecalcAction } from '../issues/issueRecalcAction';
 import { useDocumentIssues } from '../issues/useDocumentIssues';
 import { useSilentRevalidation } from '../issues/useSilentRevalidation';
 
@@ -195,6 +196,8 @@ export function DocumentInspector({
   userId,
 }: DocumentInspectorProps): JSX.Element {
   const [panel, setPanel] = useUrlState(PanelParam);
+  // ✎ issue-recalc-action: дія перерахунку рядка дій сторінки (знімок стабільний — IssuesPanel у memo).
+  const recalcAction = useIssueRecalcAction();
   const noticeCount = useNoticeCount();
   const [historyMode, setHistoryMode] = useState<HistoryMode>('sheet');
   const tab = asTab(panel);
@@ -511,6 +514,7 @@ export function DocumentInspector({
                 activeSheetName={sheet?.name ?? ''}
                 onGo={onGo}
                 onSplit={onSplitIssue}
+                recalc={recalcAction}
                 onValidate={onValidate === undefined ? undefined : onCheckNow}
                 checkedPeriod={periodLabel}
                 checkedAt={checkedAt}

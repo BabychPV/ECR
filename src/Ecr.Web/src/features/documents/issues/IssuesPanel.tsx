@@ -4,6 +4,8 @@ import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import { formatDateTime } from '@/shared/format/datetime';
 import { formatCount } from '@/shared/format/plural';
 import { t } from '@/shared/i18n';
+import { DisabledReason } from '@/features/common/DisabledReason';
+import type { IssueRecalcAction } from './issueRecalcAction';
 import { issueOnSheet, type DocumentIssues, type IssueItem, type IssueKind, type IssueTarget, type IssueTotals } from './documentIssuesModel';
 import './issues.css';
 
@@ -28,6 +30,11 @@ export interface IssuesPanelProps {
   readonly activeSheetName: string;
   readonly onGo: (target: IssueTarget) => void;
   readonly onSplit: (finding: ValidationFindingDto) => void;
+  /**
+   * ✎ issue-recalc-action: «Перерахувати» для пункту «результати застаріли» — дія рядка дій сторінки; null/немає — права немає,
+   * кнопки немає (як і в рядку дій).
+   */
+  readonly recalc?: IssueRecalcAction | null | undefined;
   /** «Check document» — перевірити документ зараз; немає — кнопки немає. */
   readonly onValidate?: (() => void) | undefined;
   readonly checkedPeriod: string;
@@ -92,6 +99,7 @@ export const IssuesPanel = memo(function IssuesPanel({
   activeSheetName,
   onGo,
   onSplit,
+  recalc = null,
   onValidate,
   checkedPeriod,
   checkedAt,
@@ -154,7 +162,7 @@ export const IssuesPanel = memo(function IssuesPanel({
           checkedAt={checkedAt}
         />
       ) : (
-        <Sections items={shown} bySheet={scope === 'document'} onGo={onGo} onSplit={onSplit} technical={technical} />
+        <Sections items={shown} bySheet={scope === 'document'} activeSheet={activeSheet} onGo={onGo} onSplit={onSplit} recalc={recalc} technical={technical} />
       )}
     </div>
   );
@@ -231,14 +239,18 @@ function sectionsOf(items: readonly IssueItem[], bySheet: boolean): Section[] {
 function Sections({
   items,
   bySheet,
+  activeSheet,
   onGo,
   onSplit,
+  recalc,
   technical,
 }: {
   items: readonly IssueItem[];
   bySheet: boolean;
+  activeSheet: string | null;
   onGo: (target: IssueTarget) => void;
   onSplit: (finding: ValidationFindingDto) => void;
+  recalc: IssueRecalcAction | null;
   technical: IssuesPanelProps['technical'];
 }): JSX.Element {
   const [limits, setLimits] = useState<Readonly<Record<string, number>>>({});
@@ -263,7 +275,7 @@ function Sections({
                   <span>{list.reduce((sum, item) => sum + item.count, 0)}</span>
                 </h4>
                 {list.slice(0, limit).map((item) => (
-                  <IssueRow key={item.id} item={item} onGo={onGo} onSplit={onSplit} technical={technical} />
+                  <IssueRow key={item.id} item={item} onGo={onGo} onSplit={onSplit} recalc={issueOnSheet(item, activeSheet) ? recalc : null} technical={technical} />
                 ))}
                 {list.length > limit && (
                   <Button
@@ -288,11 +300,14 @@ function IssueRow({
   item,
   onGo,
   onSplit,
+  recalc,
   technical,
 }: {
   item: IssueItem;
   onGo: (target: IssueTarget) => void;
   onSplit: (finding: ValidationFindingDto) => void;
+  /** Дія перерахунку цього аркуша; null — немає права або пункт не активного аркуша. */
+  recalc: IssueRecalcAction | null;
   technical: IssuesPanelProps['technical'];
 }): JSX.Element {
   const [expanded, setExpanded] = useState(false);
@@ -351,6 +366,13 @@ function IssueRow({
             <Badge size="sm" variant="light" color={item.severity === 'error' ? 'statusError' : 'statusWarning'} tt="none" data-issue-count={item.count}>
               {countText(item)}
             </Badge>
+          )}
+          {item.targetLabel === 'recalculate' && recalc !== null && (
+            <DisabledReason reason={recalc.blockedReason}>
+              <Button size="xs" variant="light" loading={recalc.loading} disabled={recalc.running} onClick={recalc.run} data-issue-recalculate="">
+                {recalc.running ? t('workflow.recalcRunning') : t('inspector.issues.recalculate')}
+              </Button>
+            </DisabledReason>
           )}
           {go !== null && (
             <Button size="xs" variant="light" onClick={() => onGo(go)} data-issue-go="">
