@@ -1,13 +1,17 @@
-import { useMemo, type JSX } from 'react';
-import { Badge, Box, Stack } from '@mantine/core';
+import { useMemo, useState, type JSX } from 'react';
+import { Anchor, Badge, Box, Button, Stack } from '@mantine/core';
+import { Link, useNavigate } from 'react-router-dom';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { DataTable } from '@/shared/ui/DataTable';
 import type { DataTableColumn } from '@/shared/ui/DataTable/types';
 import { FilterBar } from '@/shared/ui/FilterBar';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { can, useSession } from '@/shared/session/useSession';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { useReportDatasets, type ReportDatasetListItem } from '@/features/reportDatasets/api';
+import { CreateDatasetModal } from '@/features/reportDatasets/CreateDatasetModal';
+import { datasetEditorPath } from '@/features/reportDatasets/datasetPaths';
 import { datasetState, datasetViewName, filterDatasets, type DatasetListState } from '@/features/reportDatasets/listModel';
 
 const StateColor: Record<DatasetListState, string> = {
@@ -38,7 +42,11 @@ function columns(): DataTableColumn<ReportDatasetListItem>[] {
       label: t('reportDatasets.col.name'),
       sortable: true,
       sortValue: (row) => localized(row.name),
-      render: (row) => localized(row.name),
+      render: (row) => (
+        <Anchor component={Link} to={datasetEditorPath(row.id)}>
+          {localized(row.name).length > 0 ? localized(row.name) : row.code}
+        </Anchor>
+      ),
     },
     {
       key: 'view',
@@ -89,8 +97,8 @@ function columns(): DataTableColumn<ReportDatasetListItem>[] {
  * Звітні набори (`/admin/report-datasets`, RDS, PLAN.md 7.1): перелік наборів — стабільних вʼюх `rpt.ds_<Код>` для
  * зовнішніх звітів. Рядок називає вʼюху, шаблони джерел, споживача, діючу редакцію і стан (чи є неопублікована правка).
  *
- * ⚠ Перший зріз екрана: лише перелік і пошук (`?q=`). Створення й редактор — наступними зрізами; набір поки
- * створюють файлом опису через API.
+ * Назва рядка веде в редактор (`/admin/report-datasets/:id`); «Створити» (право `ReportDataset.Edit`) — діалог із
+ * трьома входами: з таблиці шаблону, порожній, файл опису. Пошук — `?q=`.
  */
 export function ReportDatasetsPage(): JSX.Element {
   const datasets = useReportDatasets();
@@ -103,10 +111,22 @@ export function ReportDatasetsPage(): JSX.Element {
   );
   const tableColumns = useMemo(() => columns(), []);
   const hasAny = (datasets.data?.length ?? 0) > 0;
+  const session = useSession();
+  const mayEdit = can(session.data, 'ReportDataset.Edit') && session.data?.isSimulation !== true;
+  const [creating, setCreating] = useState(false);
+  const navigate = useNavigate();
 
   return (
     <Stack gap="md" data-list-page="">
-      <PageHeader title={t('reportDatasets.title')} description={t('reportDatasets.subtitle')} />
+      <PageHeader
+        title={t('reportDatasets.title')}
+        description={t('reportDatasets.subtitle')}
+        actions={mayEdit ? <Button onClick={() => setCreating(true)}>{t('reportDatasets.create.open')}</Button> : undefined}
+      />
+
+      {creating && (
+        <CreateDatasetModal opened onClose={() => setCreating(false)} onCreated={(id) => void navigate(datasetEditorPath(id))} />
+      )}
 
       {hasAny && (
         <Box data-list-filters="">

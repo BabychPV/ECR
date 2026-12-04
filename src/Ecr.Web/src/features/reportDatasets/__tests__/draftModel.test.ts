@@ -1,0 +1,278 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addColumn,
+  addSource,
+  addSuccessor,
+  contractDiff,
+  dataColumns,
+  emptySpec,
+  isValidCode,
+  isYearMonth,
+  mapOf,
+  mapText,
+  moveColumn,
+  newSource,
+  nextYearMonth,
+  parseSpecText,
+  previousYearMonth,
+  removeColumn,
+  removeSource,
+  setBoundary,
+  setMap,
+  specFromTable,
+  timelineIssues,
+  unmappedCells,
+  updateColumn,
+  type DatasetSourceSchema,
+  type DatasetSpec,
+  type SourceRef,
+} from '../draftModel';
+
+const ref: SourceRef = { templateCode: 'Land', sheetCode: 'Water', tableCode: 'Intake', shape: 'Wide' };
+
+const schema: DatasetSourceSchema = {
+  viewName: 'tbl_Land_Water_Intake',
+  exists: true,
+  columns: [
+    { name: '_ProjectId', kind: 'Key', typeName: 'int', isService: true, isCompanion: false },
+    { name: 'Source', kind: 'Text', typeName: 'nvarchar', isService: false, isCompanion: false },
+    { name: 'Volume', kind: 'Number', typeName: 'decimal', isService: false, isCompanion: false },
+    { name: 'Volume_Unit', kind: 'Text', typeName: 'nvarchar', isService: false, isCompanion: true },
+  ],
+};
+
+/** Джерело за номером (з 1); тест падає, якщо його немає. */
+function src(spec: DatasetSpec, ordinal: number): DatasetSpec['sources'][number] {
+  const source = spec.sources[ordinal - 1];
+  if (!source) {
+    throw new Error(`no source ${String(ordinal)}`);
+  }
+
+  return source;
+}
+
+function twoSources(): DatasetSpec {
+  const spec = specFromTable('WaterIntake', { en: 'Water intake' }, null, ref, schema);
+  return addSource(spec, newSource({ ...ref, tableCode: 'Intake2' }));
+}
+
+describe('коди й місяці', () => {
+  it('код — латинська літера, далі літери, цифри й підкреслення', () => {
+    expect(isValidCode('Volume_2')).toBe(true);
+    expect(isValidCode('_ProjectId')).toBe(false);
+    expect(isValidCode('2Volume')).toBe(false);
+    expect(isValidCode('Обсяг')).toBe(false);
+    expect(isValidCode('')).toBe(false);
+  });
+
+  it('місяць yyyymm і сусідні місяці через межу року', () => {
+    expect(isYearMonth(202612)).toBe(true);
+    expect(isYearMonth(202613)).toBe(false);
+    expect(isYearMonth(202600)).toBe(false);
+    expect(isYearMonth(2026.5)).toBe(false);
+    expect(nextYearMonth(202612)).toBe(202701);
+    expect(nextYearMonth(202601)).toBe(202602);
+    expect(previousYearMonth(202701)).toBe(202612);
+    expect(previousYearMonth(202603)).toBe(202602);
+  });
+});
+
+describe('набір із таблиці', () => {
+  it('бере лише колонки даних і мапить їх один до одного', () => {
+    expect(dataColumns(schema).map((column) => column.name)).toEqual(['Source', 'Volume']);
+
+    const spec = specFromTable('WaterIntake', { en: 'Water intake' }, 'SSRS', ref, schema);
+    expect(spec.columns).toEqual([
+      { code: 'Source', kind: 'Text' },
+      { code: 'Volume', kind: 'Number' },
+    ]);
+    expect(spec.sources).toHaveLength(1);
+    expect(src(spec, 1).map).toEqual({
+      Source: { kind: 'Column', column: 'Source' },
+      Volume: { kind: 'Column', column: 'Volume' },
+    });
+    expect(spec.consumer).toBe('SSRS');
+    expect(unmappedCells(spec)).toEqual([]);
+  });
+});
+
+describe('відповідності', () => {
+  it('нове джерело без пропозицій — усі його клітинки незаповнені', () => {
+    expect(unmappedCells(twoSources())).toEqual([
+      { column: 'Source', source: 2 },
+      { column: 'Volume', source: 2 },
+    ]);
+  });
+
+  it('пропозиції автомапінгу стають відповідностями лише там, де сервер знайшов пару', () => {
+    const base = specFromTable('WaterIntake', { en: 'Water intake' }, null, ref, schema);
+    const spec = addSource(base, newSource({ ...ref, tableCode: 'Intake2' }), [
+      { columnCode: 'Source', sourceColumn: 'SourceName', confidence: 'Renamed' },
+      { columnCode: 'Volume', sourceColumn: null, confidence: 'None' },
+      { columnCode: 'Unknown', sourceColumn: 'X', confidence: 'Exact' },
+    ]);
+
+    expect(src(spec, 2).map).toEqual({ Source: { kind: 'Column', column: 'SourceName' } });
+  });
+
+  it('ставить одну відповідність у кілька клітинок і очищує їх', () => {
+    const first = { column: 'Source', source: 2 };
+    const second = { column: 'Volume', source: 2 };
+    const filled = setMap(twoSources(), [first, second], { kind: 'Empty' });
+    expect(unmappedCells(filled)).toEqual([]);
+    expect(mapOf(filled, first)).toEqual({ kind: 'Empty' });
+    expect(mapOf(filled, { column: 'Source', source: 1 })).toEqual({ kind: 'Column', column: 'Source' });
+
+    expect(unmappedCells(setMap(filled, [second], null))).toEqual([second]);
+  });
+
+  it('код колонки в мапі шукається без регістру і не дублюється', () => {
+    const spec = twoSources();
+    src(spec, 2).map = { source: { kind: 'Empty' } };
+
+    expect(mapOf(spec, { column: 'Source', source: 2 })).toEqual({ kind: 'Empty' });
+    const next = setMap(spec, [{ column: 'Source', source: 2 }], { kind: 'Constant', value: 'x' });
+    expect(src(next, 2).map).toEqual({ Source: { kind: 'Constant', value: 'x' } });
+  });
+
+  it('не змінює вхідний опис', () => {
+    const spec = twoSources();
+    const copy = structuredClone(spec);
+    setMap(spec, [{ column: 'Source', source: 2 }], { kind: 'Empty' });
+    removeColumn(spec, 'Volume');
+    moveColumn(spec, 'Volume', 0);
+    removeSource(spec, 1);
+    expect(spec).toEqual(copy);
+  });
+
+  it('короткий напис клітинки', () => {
+    expect(mapText(undefined)).toBe('');
+    expect(mapText({ kind: 'Column', column: 'Volume' })).toBe('Volume');
+    expect(mapText({ kind: 'Column', column: 'Number', join: 'permit' })).toBe('permit.Number');
+    expect(mapText({ kind: 'FirstNonEmpty', columns: ['A', 'B'] })).toBe('A ▸ B');
+    expect(mapText({ kind: 'Constant', value: '0' })).toBe('= 0');
+    expect(mapText({ kind: 'Service', service: 'year' })).toBe('@year');
+    expect(mapText({ kind: 'Empty' })).toBe('∅');
+  });
+});
+
+describe('колонки', () => {
+  it('додає в кінець і не дублює наявний код', () => {
+    const spec = addColumn(twoSources(), { code: 'Note', kind: 'Text' });
+    expect(spec.columns.map((column) => column.code)).toEqual(['Source', 'Volume', 'Note']);
+    expect(addColumn(spec, { code: 'note', kind: 'Number' })).toBe(spec);
+  });
+
+  it('зміна коду переносить відповідності; зайнятий код не приймається', () => {
+    const spec = twoSources();
+    const renamed = updateColumn(spec, 'Volume', { code: 'Amount' });
+    expect(renamed.columns.map((column) => column.code)).toEqual(['Source', 'Amount']);
+    expect(src(renamed, 1).map).toEqual({
+      Source: { kind: 'Column', column: 'Source' },
+      Amount: { kind: 'Column', column: 'Volume' },
+    });
+
+    expect(updateColumn(spec, 'Volume', { code: 'source' })).toBe(spec);
+    expect(updateColumn(spec, 'Volume', { kind: 'Text' }).columns[1]).toEqual({ code: 'Volume', kind: 'Text' });
+  });
+
+  it('видалення забирає й відповідності', () => {
+    const spec = removeColumn(twoSources(), 'Volume');
+    expect(spec.columns.map((column) => column.code)).toEqual(['Source']);
+    expect(Object.keys(src(spec, 1).map)).toEqual(['Source']);
+  });
+
+  it('переставляє колонку, індекс поза межами притискається', () => {
+    const spec = addColumn(twoSources(), { code: 'Note', kind: 'Text' });
+    expect(moveColumn(spec, 'Note', 0).columns.map((column) => column.code)).toEqual(['Note', 'Source', 'Volume']);
+    expect(moveColumn(spec, 'Source', 99).columns.map((column) => column.code)).toEqual(['Volume', 'Note', 'Source']);
+    expect(moveColumn(spec, 'Source', 0)).toBe(spec);
+  });
+});
+
+describe('джерела і смуга часу', () => {
+  it('наступник закриває попередника місяцем раніше — без перетину й дірки', () => {
+    const base = specFromTable('WaterIntake', { en: 'Water intake' }, null, ref, schema);
+    const spec = addSuccessor(base, 1, newSource({ ...ref, tableCode: 'Intake2' }), 202701);
+
+    expect(src(spec, 1).toYearMonth).toBe(202612);
+    expect(src(spec, 2).fromYearMonth).toBe(202701);
+    expect(src(spec, 2).succeeds).toBe(1);
+    expect(timelineIssues(spec)).toEqual([]);
+  });
+
+  it('бачить перетин, дірку й незакриту межу', () => {
+    const base = addSuccessor(
+      specFromTable('WaterIntake', { en: 'Water intake' }, null, ref, schema),
+      1,
+      newSource({ ...ref, tableCode: 'Intake2' }),
+      202701,
+    );
+
+    expect(timelineIssues(setBoundary(base, 2, 'from', 202612))).toEqual([{ kind: 'overlap', source: 2, previous: 1 }]);
+    expect(timelineIssues(setBoundary(base, 2, 'from', 202703))).toEqual([{ kind: 'gap', source: 2, previous: 1 }]);
+    expect(timelineIssues(setBoundary(base, 1, 'to', null))).toEqual([{ kind: 'open', source: 2, previous: 1 }]);
+  });
+
+  it('джерела без наступництва смуга часу не порівнює', () => {
+    expect(timelineIssues(twoSources())).toEqual([]);
+  });
+
+  it('видалення джерела зсуває або знімає наступництво', () => {
+    let spec = twoSources();
+    spec = addSource(spec, { ...newSource({ ...ref, tableCode: 'Intake3' }), succeeds: 2 });
+    spec = addSource(spec, { ...newSource({ ...ref, tableCode: 'Intake4' }), succeeds: 3 });
+
+    const withoutFirst = removeSource(spec, 1);
+    expect(withoutFirst.sources.map((source) => source.succeeds)).toEqual([null, 1, 2]);
+
+    const withoutSecond = removeSource(spec, 2);
+    expect(withoutSecond.sources.map((source) => source.succeeds)).toEqual([null, null, 2]);
+  });
+});
+
+describe('різниця контракту', () => {
+  it('без діючої редакції всі колонки нові', () => {
+    const draft = twoSources();
+    expect(contractDiff(null, draft)).toEqual({
+      added: ['Source', 'Volume'],
+      removed: [],
+      retyped: [],
+      reordered: false,
+      sourcesBefore: 0,
+      sourcesAfter: 2,
+    });
+  });
+
+  it('називає додані, прибрані, перетиповані колонки і зміну порядку', () => {
+    const published = addColumn(twoSources(), { code: 'Note', kind: 'Text' });
+    let draft = removeColumn(published, 'Note');
+    draft = addColumn(draft, { code: 'Permit', kind: 'Text' });
+    draft = updateColumn(draft, 'Volume', { kind: 'Text' });
+    draft = moveColumn(draft, 'Volume', 0);
+
+    expect(contractDiff(published, draft)).toEqual({
+      added: ['Permit'],
+      removed: ['Note'],
+      retyped: [{ code: 'Volume', from: 'Number', to: 'Text' }],
+      reordered: true,
+      sourcesBefore: 2,
+      sourcesAfter: 2,
+    });
+  });
+
+  it('порожній опис має версію формату', () => {
+    expect(emptySpec('A', { en: 'A' }).schema).toBe(1);
+  });
+});
+
+describe('файл опису', () => {
+  it('приймає JSON-обʼєкт і відкидає решту', () => {
+    const spec = twoSources();
+    expect(parseSpecText(JSON.stringify(spec))).toEqual(spec);
+    expect(parseSpecText('[1, 2]')).toBeNull();
+    expect(parseSpecText('"text"')).toBeNull();
+    expect(parseSpecText('null')).toBeNull();
+    expect(parseSpecText('{ not json')).toBeNull();
+  });
+});

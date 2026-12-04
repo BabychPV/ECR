@@ -723,6 +723,8 @@ public sealed partial class EndpointCoverageTests
 
         // Ключі із сервера.
         new("features/expressions/markers.ts", "diagnostic.messageKey", 1, null, [], "messageKey діагностики виразу."),
+        new("features/reportDatasets/diagnosticText.ts", "diagnostic.messageKey", 1, null, [],
+            "messageKey зауваження перевірки звітного набору (rds.check.*, rds.coverage.*; сід RDS-report-dataset-checks.sql)."),
         new("features/registries/rc812/RegistryDataGrid.tsx", "problem.messageKey", 1, null, [],
             "messageKey рядка звіту пакета записів довідника (ФВ-8.12, RegistryBatchRowError) — "
             + "ключі валідації RegistryBatchHandler/UpsertRegistryEntryHandler, клієнт їх не перелічує."),
@@ -781,7 +783,7 @@ public sealed partial class EndpointCoverageTests
     [
         "nav.documents", "password.title", "nav.templates", "version.title", "tables.relationsTitle",
         "nav.registries", "registries.constructor", "nav.methodologies", "methodologies.versionsTitle",
-        "nav.expressions", "nav.units", "nav.reportDatasets", "nav.security", "nav.projects", "nav.sources", "nav.mapping", "nav.pipeline",
+        "nav.expressions", "nav.units", "nav.reportDatasets", "reportDatasets.editor.title", "nav.security", "nav.projects", "nav.sources", "nav.mapping", "nav.pipeline",
         "nav.jobs", "nav.campaign", "nav.audit", "nav.consistency", "nav.uiStrings",
         "nav.notifications", "nav.health", "nav.myGroups", "documents.title", "nav.dependencyGraph",
         "registries.data.title",
@@ -1448,19 +1450,13 @@ public sealed partial class EndpointCoverageTests
         "PUT /api/v1/template-versions/{p}/tables/{p}/formulas/cell/{p}/{p}",
         "DELETE /api/v1/template-versions/{p}/tables/{p}/formulas/cell/{p}/{p}",
 
-        // RDS (звітні набори, docs/design/report-datasets/PLAN.md): етап 1 — сервер (сховище опису, перевірка, публікація,
-        // генерація вʼюх rpt.ds_*); екран редактора — етап 3 того самого плану. До нього набір заводять файлом опису через API.
+        // RDS (звітні набори, docs/design/report-datasets/PLAN.md): екран (етап 3) уже створює набір, зберігає й перевіряє
+        // чернетку, читає колонки джерела й автомапінг, віддає файл опису. Решта — наступними зрізами екрана: публікація,
+        // перегляд даних, історія редакцій, покриття, приєднання. До них опублікувати чернетку можна через API.
         // ⚠ Звільнення тимчасове: прибрати в тому ж коміті, що додає виклики у `features/reportDatasets`.
-        "POST /api/v1/report-datasets",
-        "GET /api/v1/report-datasets/{p}/draft",
-        "PUT /api/v1/report-datasets/{p}/draft",
-        "POST /api/v1/report-datasets/{p}/draft/validate",
         "POST /api/v1/report-datasets/{p}/draft/publish",
         "POST /api/v1/report-datasets/{p}/draft/preview",
         "GET /api/v1/report-datasets/{p}/revisions",
-        "GET /api/v1/report-datasets/{p}/export",
-        "GET /api/v1/report-datasets/source-columns",
-        "POST /api/v1/report-datasets/source-columns/automap",
         "GET /api/v1/report-datasets/coverage",
         "GET /api/v1/report-datasets/{p}/out-of-range-rows",
         "GET /api/v1/report-datasets/template-version-impact/{p}",

@@ -33,6 +33,7 @@ import {
   ProjectsPage,
   RegistriesPage,
   RegistryConstructorPage,
+  ReportDatasetEditorPage,
   ReportDatasetsPage,
   SecurityPage,
   SourcesPage,
@@ -625,6 +626,11 @@ export const router = createBrowserRouter(withRootErrorElement([
             path: relativePath(routes.adminReportDatasets, 'admin'),
             element: guarded(routes.adminReportDatasets.handle, <ReportDatasetsPage />),
             handle: routes.adminReportDatasets.handle,
+          },
+          {
+            path: relativePath(routes.adminReportDataset, 'admin'),
+            element: guarded(routes.adminReportDataset.handle, <ReportDatasetEditorPage />),
+            handle: routes.adminReportDataset.handle,
           },
           {
             path: relativePath(routes.adminUnits, 'admin'),

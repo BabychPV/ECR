@@ -1,7 +1,8 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { apiFetch } from '@/api/client';
+import { apiFetch, apiFetchResponse } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
+import type { DatasetSourceSchema, DatasetSpec, SourceRef } from './draftModel';
 
 /** Рядок переліку звітних наборів. */
 export type ReportDatasetListItem = components['schemas']['ReportDatasetListItem'];
@@ -14,4 +15,93 @@ export function listReportDatasets(): Promise<ReportDatasetListItem[]> {
 /** Перелік наборів для сторінки `/admin/report-datasets`. */
 export function useReportDatasets(): UseQueryResult<ReportDatasetListItem[]> {
   return useQuery({ queryKey: queryKeys.reportDatasets.all(), queryFn: listReportDatasets });
+}
+
+/** Опис набору для редактора: чернетка, а без неї — діюча редакція. */
+export type ReportDatasetEditor = components['schemas']['ReportDatasetEditorDto'];
+export type ReportDatasetSaved = components['schemas']['ReportDatasetSavedDto'];
+export type ReportDatasetCheck = components['schemas']['ReportDatasetCheckDto'];
+export type DatasetDiagnostic = components['schemas']['DatasetDiagnostic'];
+export type ReportDatasetAutoMap = components['schemas']['ReportDatasetAutoMapDto'];
+type SaveDraftRequest = components['schemas']['SaveReportDatasetDraftRequest'];
+type AutoMapRequest = components['schemas']['ReportDatasetAutoMapRequest'];
+
+/** Код помилки «чернетку змінив хтось інший» або «код набору зайнятий» (409). */
+export const DatasetConflictCode = 'ECR-RDS-0409';
+
+/** Створює набір із першою чернеткою (право `ReportDataset.Edit`). Тіло — опис; файл обміну має ту саму форму. */
+export function createReportDataset(spec: DatasetSpec): Promise<ReportDatasetSaved> {
+  return apiFetch<ReportDatasetSaved>('/api/v1/report-datasets', { method: 'POST', body: JSON.stringify(spec) });
+}
+
+/** Опис для редактора. */
+export function fetchDatasetEditor(datasetId: number): Promise<ReportDatasetEditor> {
+  return apiFetch<ReportDatasetEditor>(`/api/v1/report-datasets/${String(datasetId)}/draft`);
+}
+
+/**
+ * Опис набору для сторінки редактора.
+ *
+ * ⛔ Без кешу між відвідинами (`gcTime: 0`) і без фонових перечитувань: редактор бере опис у локальний стан один раз, на
+ * відкритті. Із кешу він піднявся б зі старого опису (до власного ж збереження), а свіжа відповідь уже нічого б не
+ * змінила — і наступне збереження пішло б зі старою `rowVersion`.
+ */
+export function useReportDatasetEditor(datasetId: number): UseQueryResult<ReportDatasetEditor> {
+  return useQuery({
+    queryKey: queryKeys.reportDatasets.editor(datasetId),
+    queryFn: () => fetchDatasetEditor(datasetId),
+    gcTime: 0,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+/** Зберігає чернетку цілком; `rowVersion` — та, з якою опис читали (`null` — чернетки ще немає). */
+export function saveDatasetDraft(datasetId: number, spec: DatasetSpec, rowVersion: string | null): Promise<ReportDatasetSaved> {
+  return apiFetch<ReportDatasetSaved>(`/api/v1/report-datasets/${String(datasetId)}/draft`, {
+    method: 'PUT',
+    body: JSON.stringify({ spec, rowVersion } satisfies SaveDraftRequest),
+  });
+}
+
+/** Перевіряє опис правилами публікації, нічого не зберігаючи. */
+export function validateDatasetDraft(datasetId: number, spec: DatasetSpec): Promise<ReportDatasetCheck> {
+  return apiFetch<ReportDatasetCheck>(`/api/v1/report-datasets/${String(datasetId)}/draft/validate`, {
+    method: 'POST',
+    body: JSON.stringify(spec),
+  });
+}
+
+/** Колонки стабільної вʼюхи таблиці шаблону. Лише метадані. */
+export function fetchSourceColumns(ref: SourceRef): Promise<DatasetSourceSchema> {
+  const query = new URLSearchParams({
+    templateCode: ref.templateCode,
+    sheetCode: ref.sheetCode,
+    tableCode: ref.tableCode,
+    shape: ref.shape,
+  });
+  return apiFetch<DatasetSourceSchema>(`/api/v1/report-datasets/source-columns?${query.toString()}`);
+}
+
+/** Запит колонок таблиці шаблону — спільний для створення набору й матриці редактора. */
+export function sourceColumnsQuery(ref: SourceRef): { queryKey: readonly unknown[]; queryFn: () => Promise<DatasetSourceSchema> } {
+  return {
+    queryKey: queryKeys.reportDatasets.sourceColumns(ref.templateCode, ref.sheetCode, ref.tableCode, ref.shape),
+    queryFn: () => fetchSourceColumns(ref),
+  };
+}
+
+/** Автомапінг нового джерела: пропозиція колонки джерела на кожну колонку набору. */
+export function automapSource(request: AutoMapRequest): Promise<ReportDatasetAutoMap> {
+  return apiFetch<ReportDatasetAutoMap>('/api/v1/report-datasets/source-columns/automap', {
+    method: 'POST',
+    body: JSON.stringify(request),
+  });
+}
+
+/** Файл опису набору (`ecr-report-dataset.json`): чернетка, а без неї — діюча редакція. */
+export async function fetchDatasetExport(datasetId: number): Promise<Blob> {
+  const response = await apiFetchResponse(`/api/v1/report-datasets/${String(datasetId)}/export`, { method: 'GET' });
+  return response.blob();
 }
