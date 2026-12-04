@@ -113,6 +113,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     ToYearMonth = table.Column<int>(type: "int", nullable: true),
                     TemplateVersionsJson = table.Column<string>(type: "nvarchar(400)", maxLength: 400, nullable: true),
                     RowFilterJson = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    JoinsJson = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     SucceedsSourceOrdinal = table.Column<int>(type: "int", nullable: true)
                 },
                 constraints: table =>

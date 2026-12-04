@@ -76,6 +76,34 @@ public sealed class ReportRegistryViewTests : IAsyncLifetime
         Assert.Equal(["Title:nvarchar", "Area:decimal"], await ColumnsAsync("reg_SITES_REGA", "Title", "Area"));
     }
 
+    /// <summary>Набір приєднує реєстр, знаючи лише його код: вʼюха будується за кодом; невідомий код не будує нічого.</summary>
+    [Fact]
+    public async Task Вʼюха_реєстру_будується_за_кодом_а_невідомий_код_нічого_не_будує()
+    {
+        await SeedPermitTypeAsync("REGC");
+        await using var db = _sql.CreateContext();
+        var generator = new ReportDatasetViewGenerator(db);
+
+        Assert.Empty(await generator.GenerateRegistryViewAsync("NO_SUCH_REGISTRY", default));
+        Assert.False((await generator.DescribeJoinAsync(Domain.Entities.ReportDatasets.ReportDatasetJoinKind.Registry, "SITES_REGC", null, default)).Exists);
+
+        var created = Assert.Single(await generator.GenerateRegistryViewAsync("SITES_REGC", default));
+        Assert.Equal(("reg_SITES_REGC", "Created"), (created.ViewName, created.Action));
+
+        // Опис приєднання бачить справжню вʼюху: службові колонки й поле реєстру.
+        var schema = await generator.DescribeJoinAsync(Domain.Entities.ReportDatasets.ReportDatasetJoinKind.Registry, "SITES_REGC", null, default);
+        Assert.True(schema.Exists);
+        Assert.Contains(schema.Columns, c => c is { Name: "_EntryId", IsService: true });
+        Assert.Contains(schema.Columns, c => c is { Name: "Title", IsService: false });
+
+        // Шапка дозволу: супутник довідника <Код>_Code позначено.
+        await generator.GenerateRegistryViewsAsync(null, default);
+        var permit = await generator.DescribeJoinAsync(Domain.Entities.ReportDatasets.ReportDatasetJoinKind.PermitHeader, "REGC", null, default);
+        Assert.Contains(permit.Columns, c => c is { Name: "Site_Code", IsCompanion: true });
+        Assert.Contains(permit.Columns, c => c is { Name: "Flow_UnitId", IsCompanion: true });
+        Assert.Contains(permit.Columns, c => c is { Name: "Site", IsCompanion: false });
+    }
+
     [Fact]
     public async Task Колонка_зниклого_поля_лишається_порожньою_свого_типу()
     {

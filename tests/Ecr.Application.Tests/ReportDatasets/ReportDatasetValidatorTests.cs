@@ -71,6 +71,149 @@ public sealed class ReportDatasetValidatorTests
     private static List<string> Errors(IReadOnlyList<DatasetDiagnostic> diagnostics)
         => [.. diagnostics.Where(d => d.Level == DatasetDiagnosticLevel.Error).Select(d => d.MessageKey)];
 
+    // ─────────────────────────────── приєднання (PLAN.md, розд. 14) ───────────────────────────────
+
+    private static readonly DatasetSourceSchema PermitView = new(
+        "pt_AIR",
+        Exists: true,
+        [
+            new DatasetSourceColumn("_EntryId", "int", ReportDatasetColumnKind.Number, true, false),
+            new DatasetSourceColumn("Permit_Number", "nvarchar", ReportDatasetColumnKind.Text, false, false),
+            new DatasetSourceColumn("Volume", "decimal", ReportDatasetColumnKind.Number, false, false),
+        ]);
+
+    private static readonly DatasetSourceSchema HeaderView = new(
+        "hdr_Land",
+        Exists: true,
+        [
+            new DatasetSourceColumn("_DocumentId", "bigint", ReportDatasetColumnKind.Number, true, false),
+            new DatasetSourceColumn("Permit", "int", ReportDatasetColumnKind.Number, false, false),
+            new DatasetSourceColumn("Operator", "nvarchar", ReportDatasetColumnKind.Text, false, false),
+        ]);
+
+    private static readonly DatasetJoinSpec PermitJoin = new(
+        "permit", ReportDatasetJoinKind.PermitHeader, new DatasetJoinTarget(PermitType: "AIR"), [new("Unit_Id", "_EntryId")]);
+
+    /// <summary>Одне джерело (стара таблиця) з приєднаннями; колонка Note береться з приєднання <paramref name="noteJoin"/>.</summary>
+    private static IReadOnlyList<DatasetDiagnostic> ValidateJoins(
+        IReadOnlyList<DatasetJoinSpec> joins,
+        string? noteJoin = "permit",
+        string noteColumn = "Permit_Number",
+        DatasetSourceSchema? permitView = null,
+        bool describeJoins = true)
+    {
+        var spec = TwoTables();
+        var source = spec.Sources[0] with
+        {
+            ToYearMonth = null,
+            Joins = joins,
+            Map = new Dictionary<string, DatasetMapSpec>
+            {
+                ["Volume"] = new(ReportDatasetMapKind.Column, Column: "Vol"),
+                ["Note"] = new(ReportDatasetMapKind.Column, Column: noteColumn, Join: noteJoin),
+            },
+        };
+        var joinSchemas = new Dictionary<(int Ordinal, string Alias), DatasetSourceSchema>
+        {
+            [(1, "permit")] = permitView ?? PermitView,
+            [(1, DatasetJoinSpec.HeaderAlias)] = HeaderView,
+        };
+        return ReportDatasetValidator.Validate(
+            spec with { Sources = [source] }, null, new Dictionary<int, DatasetSourceSchema> { [1] = OldTable }, Limits,
+            describeJoins ? joinSchemas : null);
+    }
+
+    [Fact]
+    public void Приєднання_з_ключем_рядка_і_колонкою_з_нього_проходить()
+        => Assert.Empty(Errors(ValidateJoins([PermitJoin])));
+
+    [Fact]
+    public void Шапка_документа_доступна_без_опису_і_дає_ключ_дозволу()
+    {
+        var fromHeader = PermitJoin with { Keys = [new("Permit", "_EntryId", DatasetJoinSpec.HeaderAlias)] };
+
+        Assert.Empty(Errors(ValidateJoins([fromHeader])));
+        Assert.Empty(Errors(ValidateJoins([], noteJoin: DatasetJoinSpec.HeaderAlias, noteColumn: "Operator")));
+        Assert.Equal(
+            ["rds.check.sourceColumnMissing"], Errors(ValidateJoins([], noteJoin: DatasetJoinSpec.HeaderAlias, noteColumn: "Nope")));
+    }
+
+    [Fact]
+    public void Відповідність_на_невідоме_приєднання_помилка()
+        => Assert.Equal(["rds.check.joinUnknown"], Errors(ValidateJoins([PermitJoin], noteJoin: "ghost")));
+
+    [Fact]
+    public void Колонки_приєднання_звіряються_з_його_вʼюхою_а_не_з_джерелом()
+    {
+        // Note є в джерелі, але не у вʼюсі дозволу; тип колонки приєднання теж звіряється з типом колонки набору.
+        Assert.Equal(["rds.check.sourceColumnMissing"], Errors(ValidateJoins([PermitJoin], noteColumn: "Note")));
+        Assert.Empty(Errors(ValidateJoins([PermitJoin], noteColumn: "Volume")));   // число читається як текст
+    }
+
+    [Fact]
+    public void Псевдонім_ціль_і_ключі_приєднання_обовʼязкові_й_коректні()
+    {
+        Assert.Contains("rds.check.joinAlias", Errors(ValidateJoins([PermitJoin with { Alias = "header" }])));
+        Assert.Contains("rds.check.joinAlias", Errors(ValidateJoins([PermitJoin with { Alias = "bad alias" }])));
+        Assert.Contains("rds.check.joinAliasDuplicate", Errors(ValidateJoins([PermitJoin, PermitJoin])));
+        Assert.Equal(["rds.check.joinTarget"], Errors(ValidateJoins([PermitJoin with { Target = new DatasetJoinTarget(Registry: "SITES") }])));
+        Assert.Equal(
+            ["rds.check.joinTarget"],
+            Errors(ValidateJoins([PermitJoin with { Kind = ReportDatasetJoinKind.PermitTable }])));   // таблиці типу не названо
+        Assert.Equal(["rds.check.joinKeys"], Errors(ValidateJoins([PermitJoin with { Keys = [] }])));
+        Assert.Equal(["rds.check.joinKey"], Errors(ValidateJoins([PermitJoin with { Keys = [new("Unit_Id", "_EntryId", "permit")] }])));
+    }
+
+    [Fact]
+    public void Ключі_мають_існувати_й_бути_одного_роду()
+    {
+        Assert.Equal(["rds.check.joinKeySourceMissing"], Errors(ValidateJoins([PermitJoin with { Keys = [new("Nope", "_EntryId")] }])));
+        Assert.Equal(["rds.check.joinKeyTargetMissing"], Errors(ValidateJoins([PermitJoin with { Keys = [new("Unit_Id", "Nope")] }])));
+        Assert.Equal(["rds.check.joinKeyType"], Errors(ValidateJoins([PermitJoin with { Keys = [new("Note", "_EntryId")] }])));   // текст проти цілого
+        Assert.Equal(
+            ["rds.check.joinKeySourceMissing"],
+            Errors(ValidateJoins([PermitJoin with { Keys = [new("Unit_Id", "_EntryId", DatasetJoinSpec.HeaderAlias)] }])));   // у шапці такої немає
+    }
+
+    [Fact]
+    public void Немає_вʼюхи_приєднання_помилка_а_невжите_приєднання_довідка()
+    {
+        var missing = new DatasetSourceSchema("pt_AIR", Exists: false, []);
+        Assert.Equal(["rds.check.joinViewMissing"], Errors(ValidateJoins([PermitJoin], permitView: missing)));
+
+        var spare = PermitJoin with { Alias = "spare" };
+        var diagnostics = ValidateJoins([PermitJoin, spare]);
+        Assert.Empty(Errors(diagnostics));
+        Assert.Contains(diagnostics, d => d is { Level: DatasetDiagnosticLevel.Info, MessageKey: "rds.check.joinUnused" });
+    }
+
+    [Fact]
+    public void Стеля_приєднань_на_джерело()
+    {
+        var many = Enumerable.Range(1, DatasetJoinSpec.MaxPerSource + 1).Select(i => PermitJoin with { Alias = i == 1 ? "permit" : $"p{i}" }).ToList();
+        Assert.Contains("rds.check.tooManyJoins", Errors(ValidateJoins(many)));
+    }
+
+    [Fact]
+    public void Без_звірки_з_базою_перевіряється_лише_форма_приєднань()
+    {
+        Assert.Empty(Errors(ValidateJoins([PermitJoin with { Keys = [new("Unit_Id", "Nope")] }], noteColumn: "Whatever", describeJoins: false)));
+        Assert.Equal(["rds.check.joinUnknown"], Errors(ValidateJoins([PermitJoin], noteJoin: "ghost", describeJoins: false)));
+    }
+
+    [Fact]
+    public void Відповідність_зберігає_псевдонім_приєднання_в_аргументах()
+    {
+        var map = new DatasetMapSpec(ReportDatasetMapKind.Column, Column: "Permit_Number", Join: "permit");
+        Assert.Equal("""{"column":"Permit_Number","join":"permit"}""", map.ToArgsJson());
+        Assert.Equal(map, DatasetMapSpec.FromArgsJson(ReportDatasetMapKind.Column, map.ToArgsJson()));
+
+        // Без приєднання форма аргументів та сама, що й до приєднань: вʼюхи наявних наборів не «змінюються».
+        Assert.Equal("""{"column":"Vol"}""", new DatasetMapSpec(ReportDatasetMapKind.Column, Column: "Vol").ToArgsJson());
+        Assert.Equal(
+            "permit", DatasetMapSpec.FromArgsJson(ReportDatasetMapKind.FirstNonEmpty, """{"columns":["A","B"],"join":"permit"}""").Join);
+    }
+
     [Fact]
     public void Дві_таблиці_з_межею_в_липні_проходять_без_помилок_і_попереджень()
     {

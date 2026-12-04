@@ -4823,6 +4823,25 @@
         ],
         "type": "object"
       },
+      "CheckReportDatasetJoinRequest": {
+        "description": "Запит кратності приєднання.",
+        "properties": {
+          "alias": {
+            "description": "Псевдонім приєднання.",
+            "type": "string"
+          },
+          "sourceOrdinal": {
+            "description": "Номер джерела з 1.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sourceOrdinal",
+          "alias"
+        ],
+        "type": "object"
+      },
       "CloneProjectRequest": {
         "description": "Запит на клонування проєкту.",
         "properties": {
@@ -7665,6 +7684,115 @@
           "Error"
         ]
       },
+      "DatasetJoinCardinality": {
+        "description": "Скільки записів приєднання відповідає рядкам джерела.",
+        "properties": {
+          "duplicated": {
+            "description": "Рядків із кількома парами: у наборі вони розмножаться.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sourceRows": {
+            "description": "Рядків джерела в його межі.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unmatched": {
+            "description": "Рядків без пари (зокрема з порожнім ключем).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sourceRows",
+          "unmatched",
+          "duplicated"
+        ],
+        "type": "object"
+      },
+      "DatasetJoinKey": {
+        "description": "Ключ приєднання.",
+        "properties": {
+          "from": {
+            "description": "`null` — рядок джерела; `header` — шапка документа (дозвіл стоїть у шапці).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "description": "Колонка рядка джерела; з From = `header` — колонка шапки документа.",
+            "type": "string"
+          },
+          "target": {
+            "description": "Колонка приєднаної вʼюхи.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "type": "object"
+      },
+      "DatasetJoinSpec": {
+        "description": "Приєднання джерела: звідки ще, крім самої таблиці, гілка бере колонки. У вʼюсі — `LEFT JOIN`; у текст потрапляє\nлише приєднання, з якого взято хоч одну колонку.",
+        "properties": {
+          "alias": {
+            "description": "Псевдонім, унікальний у джерелі; на нього посилається string? DatasetMapSpec.Join.",
+            "type": "string"
+          },
+          "keys": {
+            "description": "Ключі: «колонка рядка (чи шапки документа) = колонка приєднаної вʼюхи».",
+            "items": {
+              "$ref": "#/components/schemas/DatasetJoinKey"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReportDatasetJoinKind",
+            "description": "Вид."
+          },
+          "target": {
+            "$ref": "#/components/schemas/DatasetJoinTarget",
+            "description": "Що приєднується."
+          }
+        },
+        "required": [
+          "alias",
+          "kind",
+          "target",
+          "keys"
+        ],
+        "type": "object"
+      },
+      "DatasetJoinTarget": {
+        "description": "Ціль приєднання — кодами, як і джерело.",
+        "properties": {
+          "permitType": {
+            "description": "Код типу дозволу (шапка й таблиця дозволу).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "registry": {
+            "description": "Код реєстру.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "table": {
+            "description": "Код таблиці типу дозволу.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "DatasetMapConfidence": {
         "description": "Наскільки впевнена пропозиція автомапінгу.",
         "enum": [
@@ -7718,6 +7846,13 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "join": {
+            "description": "Для колонок (ReportDatasetMapKind.Column, ReportDatasetMapKind.FirstNonEmpty): псевдонім\nприєднання, з якого вони беруться; `null` — саме джерело.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "kind": {
@@ -7892,6 +8027,16 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "joins": {
+            "description": "Приєднання: довідкові вʼюхи, з яких джерело бере додаткові колонки. Рядків не додають.",
+            "items": {
+              "$ref": "#/components/schemas/DatasetJoinSpec"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "label": {
@@ -26943,6 +27088,14 @@
           "rowVersion"
         ],
         "type": "object"
+      },
+      "ReportDatasetJoinKind": {
+        "description": "Вид приєднання джерела набору: довідкова вʼюха, з якої гілка бере додаткові колонки (PLAN.md, розд. 14). Числа —\nчастина збереженого опису (`cfg.ReportDatasetSource.JoinsJson`) і контракту `rpt.fn_DatasetJoinView`.",
+        "enum": [
+          "PermitHeader",
+          "PermitTable",
+          "Registry"
+        ]
       },
       "ReportDatasetListItem": {
         "description": "Рядок списку звітних наборів.",
@@ -75089,7 +75242,83 @@
             "description": "OK"
           }
         },
-        "summary": "Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.",
+        "summary": "Покриття діючих редакцій при зміні шаблону; з templateVersionId — наперед для версії.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/join-columns": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Вид приєднання.",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "$ref": "#/components/schemas/ReportDatasetJoinKind"
+            }
+          },
+          {
+            "description": "Код типу дозволу, реєстру або шаблону.",
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Код таблиці типу дозволу.",
+            "in": "query",
+            "name": "table",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSourceSchema"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSourceSchema"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSourceSchema"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Колонки вʼюхи приєднання: шапка чи таблиця дозволу, реєстр; без kind — шапка документа шаблону\ncode. Лише метадані.",
         "tags": [
           "ReportDatasets"
         ]
@@ -75149,6 +75378,7 @@
             "description": "OK"
           }
         },
+        "summary": "Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.",
         "tags": [
           "ReportDatasets"
         ]
@@ -75434,6 +75664,110 @@
           }
         },
         "summary": "Зберігає чернетку цілком.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/draft/check-join": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Набір.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckReportDatasetJoinRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckReportDatasetJoinRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckReportDatasetJoinRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetJoinCardinality"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetJoinCardinality"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetJoinCardinality"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Кратність приєднання збереженої чернетки: рядків джерела, без пари, розмножених. Читає дані — на вимогу. Право\n`ReportDataset.Edit`.",
         "tags": [
           "ReportDatasets"
         ]

@@ -44,6 +44,22 @@ public enum ReportDatasetSourceShape : byte
     MonthRows = 1,
 }
 
+/// <summary>
+/// Вид приєднання джерела набору: довідкова вʼюха, з якої гілка бере додаткові колонки (PLAN.md, розд. 14). Числа —
+/// частина збереженого опису (<c>cfg.ReportDatasetSource.JoinsJson</c>) і контракту <c>rpt.fn_DatasetJoinView</c>.
+/// </summary>
+public enum ReportDatasetJoinKind : byte
+{
+    /// <summary>Шапка дозволу типу: <c>rpt.pt_&lt;Тип&gt;</c>.</summary>
+    PermitHeader = 0,
+
+    /// <summary>Таблиця типу дозволу: <c>rpt.pt_&lt;Тип&gt;_&lt;Таблиця&gt;</c>.</summary>
+    PermitTable = 1,
+
+    /// <summary>Реєстр: <c>rpt.reg_&lt;Код&gt;</c>.</summary>
+    Registry = 2,
+}
+
 /// <summary>Вид відповідності «джерело × колонка набору». Закритий перелік, не мова виразів.</summary>
 public enum ReportDatasetMapKind : byte
 {
@@ -336,6 +352,12 @@ public sealed class ReportDatasetSource
     /// <summary>«Наступниця джерела N»: для перевірки дірок і перетинів меж.</summary>
     public int? SucceedsSourceOrdinal { get; private set; }
 
+    /// <summary>
+    /// Приєднання джерела (JSON-масив): довідкові вʼюхи, з яких гілка бере додаткові колонки — шапка дозволу, таблиця
+    /// дозволу, реєстр (docs/design/report-datasets/PLAN.md, розд. 14). Рядків не додають.
+    /// </summary>
+    public string? JoinsJson { get; private set; }
+
     /// <summary>Відповідності цього джерела по колонках набору.</summary>
     public ICollection<ReportDatasetMap> Maps { get; private set; } = [];
 
@@ -347,6 +369,9 @@ public sealed class ReportDatasetSource
         RowFilterJson = rowFilterJson;
         SucceedsSourceOrdinal = succeedsSourceOrdinal;
     }
+
+    /// <summary>Задає приєднання джерела.</summary>
+    public void SetJoins(string? joinsJson) => JoinsJson = string.IsNullOrWhiteSpace(joinsJson) ? null : joinsJson;
 }
 
 /// <summary>Відповідність «джерело × колонка набору»: звідки гілка джерела бере значення колонки.</summary>

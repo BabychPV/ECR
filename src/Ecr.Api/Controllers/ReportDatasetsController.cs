@@ -102,7 +102,6 @@ public sealed class ReportDatasetsController(
         return File(file.Content, "application/json");
     }
 
-    /// <summary>Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.</summary>
     /// <summary>Покриття діючих редакцій при зміні шаблону; з <paramref name="templateVersionId"/> — наперед для версії.</summary>
     /// <param name="datasetId">Один набір; без нього — усі чинні.</param>
     /// <param name="templateVersionId">Версія шаблону-кандидат.</param>
@@ -141,6 +140,37 @@ public sealed class ReportDatasetsController(
     public async Task<ActionResult<ReportDatasetAutoMapDto>> AutoMap([FromBody] ReportDatasetAutoMapRequest request, CancellationToken ct)
         => Ok(await queries.AutoMapAsync(request, ct).ConfigureAwait(false));
 
+    /// <summary>
+    /// Колонки вʼюхи приєднання: шапка чи таблиця дозволу, реєстр; без <paramref name="kind"/> — шапка документа шаблону
+    /// <paramref name="code"/>. Лише метадані.
+    /// </summary>
+    /// <param name="kind">Вид приєднання.</param>
+    /// <param name="code">Код типу дозволу, реєстру або шаблону.</param>
+    /// <param name="table">Код таблиці типу дозволу.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("join-columns")]
+    [ProducesResponseType<DatasetSourceSchema>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<DatasetSourceSchema>> JoinColumns(
+        [FromQuery] ReportDatasetJoinKind? kind, [FromQuery] string? code, [FromQuery] string? table, CancellationToken ct)
+        => Ok(await queries.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Кратність приєднання збереженої чернетки: рядків джерела, без пари, розмножених. Читає дані — на вимогу. Право
+    /// <c>ReportDataset.Edit</c>.
+    /// </summary>
+    /// <param name="id">Набір.</param>
+    /// <param name="request">Джерело й псевдонім приєднання.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPost("{id:int}/draft/check-join")]
+    [ProducesResponseType<DatasetJoinCardinality>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<DatasetJoinCardinality>> CheckJoin(
+        int id, [FromBody] CheckReportDatasetJoinRequest request, CancellationToken ct)
+        => Ok(await queries.CheckJoinAsync(id, request, ct).ConfigureAwait(false));
+
+    /// <summary>Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані.</summary>
     [HttpGet("source-columns")]
     [ProducesResponseType<DatasetSourceSchema>(StatusCodes.Status200OK)]
     public async Task<ActionResult<DatasetSourceSchema>> SourceColumns(

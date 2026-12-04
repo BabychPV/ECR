@@ -17,11 +17,16 @@ public static class ReportDatasetValidator
     /// <param name="published">Діюча редакція (<c>null</c> — першої публікації ще не було): контракт лише розширюється.</param>
     /// <param name="sourceSchemas">Що база знає про кожне джерело; ключ — номер джерела з 1. Без запису — джерело не звірялось.</param>
     /// <param name="limits">Стелі.</param>
+    /// <param name="joinSchemas">
+    /// Що база знає про вʼюхи приєднань; ключ — номер джерела з 1 і псевдонім (<see cref="DatasetJoinSpec.HeaderAlias"/> —
+    /// шапка документа). Без запису — приєднання не звірялось.
+    /// </param>
     public static IReadOnlyList<DatasetDiagnostic> Validate(
         ReportDatasetSpec draft,
         ReportDatasetSpec? published,
         IReadOnlyDictionary<int, DatasetSourceSchema> sourceSchemas,
-        ReportDatasetLimits limits)
+        ReportDatasetLimits limits,
+        IReadOnlyDictionary<(int Ordinal, string Alias), DatasetSourceSchema>? joinSchemas = null)
     {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(sourceSchemas);
@@ -41,7 +46,7 @@ public static class ReportDatasetValidator
 
         CheckColumns(draft, limits, result);
         CheckContract(draft, published, result);
-        CheckSources(draft, sourceSchemas, limits, result);
+        CheckSources(draft, sourceSchemas, joinSchemas, limits, result);
         CheckBounds(draft, result);
         return result;
     }
@@ -143,6 +148,7 @@ public static class ReportDatasetValidator
     private static void CheckSources(
         ReportDatasetSpec draft,
         IReadOnlyDictionary<int, DatasetSourceSchema> sourceSchemas,
+        IReadOnlyDictionary<(int Ordinal, string Alias), DatasetSourceSchema>? joinSchemas,
         ReportDatasetLimits limits,
         List<DatasetDiagnostic> result)
     {
@@ -212,6 +218,7 @@ public static class ReportDatasetValidator
 
             var sourceColumns = schema?.Columns.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
             CheckFilter(source, ordinal, sourceColumns, result);
+            var joins = CheckJoins(source, ordinal, sourceColumns, joinSchemas, result);
 
             foreach (var (code, map) in source.Map ?? new Dictionary<string, DatasetMapSpec>())
             {
@@ -225,7 +232,7 @@ public static class ReportDatasetValidator
                     continue;
                 }
 
-                CheckMap(map, column, ordinal, sourceColumns, result);
+                CheckMap(map, column, ordinal, sourceColumns, joins, result);
             }
 
             // Колонка без відповідності в джерелі — не помилка (у старій таблиці її могло не бути), але видна.
@@ -249,8 +256,22 @@ public static class ReportDatasetValidator
         DatasetColumnSpec column,
         int ordinal,
         Dictionary<string, DatasetSourceColumn>? sourceColumns,
+        Dictionary<string, Dictionary<string, DatasetSourceColumn>?> joins,
         List<DatasetDiagnostic> result)
     {
+        // Колонки беруться із самого джерела або з приєднання, названого псевдонімом.
+        if (map.Kind is ReportDatasetMapKind.Column or ReportDatasetMapKind.FirstNonEmpty && !string.IsNullOrWhiteSpace(map.Join)
+            && !joins.TryGetValue(map.Join, out sourceColumns))
+        {
+            result.Add(Error(
+                "rds.check.joinUnknown",
+                $"Source {ordinal}, column '{column.Code}': the source has no join '{map.Join}'.",
+                ordinal,
+                column.Code,
+                P(("join", map.Join))));
+            return;
+        }
+
         switch (map.Kind)
         {
             case ReportDatasetMapKind.Column:
@@ -358,6 +379,184 @@ public static class ReportDatasetValidator
                 P(("sourceColumn", name), ("from", sourceColumn.Kind), ("to", column.Kind))));
         }
     }
+
+    /// <summary>
+    /// Приєднання джерела (PLAN.md, розд. 14): псевдонім, ціль, ключі, наявність вʼюхи й колонок ключів, рід типів ключів.
+    /// Повертає колонки кожного приєднання за псевдонімом (<c>null</c> — приєднання не звірялось); шапка документа — завжди.
+    /// </summary>
+    private static Dictionary<string, Dictionary<string, DatasetSourceColumn>?> CheckJoins(
+        DatasetSourceSpec source,
+        int ordinal,
+        Dictionary<string, DatasetSourceColumn>? sourceColumns,
+        IReadOnlyDictionary<(int Ordinal, string Alias), DatasetSourceSchema>? joinSchemas,
+        List<DatasetDiagnostic> result)
+    {
+        var known = new Dictionary<string, Dictionary<string, DatasetSourceColumn>?>(StringComparer.OrdinalIgnoreCase);
+        var joins = source.Joins ?? [];
+        var mapped = (source.Map ?? new Dictionary<string, DatasetMapSpec>()).Values
+            .Where(m => !string.IsNullOrWhiteSpace(m.Join)).Select(m => m.Join!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Шапка документа — вбудоване приєднання: її вʼюха потрібна лише тоді, коли з неї щось береться.
+        var headerUsed = mapped.Contains(DatasetJoinSpec.HeaderAlias)
+            || joins.Any(j => (j.Keys ?? []).Any(k => string.Equals(k.From, DatasetJoinSpec.HeaderAlias, StringComparison.Ordinal)));
+        known[DatasetJoinSpec.HeaderAlias] = Columns(DatasetJoinSpec.HeaderAlias, headerUsed);
+        var headerColumns = known[DatasetJoinSpec.HeaderAlias];
+
+        if (joins.Count > DatasetJoinSpec.MaxPerSource)
+        {
+            result.Add(Error(
+                "rds.check.tooManyJoins",
+                $"Source {ordinal} has {joins.Count} joins; the limit is {DatasetJoinSpec.MaxPerSource}.",
+                ordinal,
+                parameters: P(("count", joins.Count), ("max", DatasetJoinSpec.MaxPerSource))));
+        }
+
+        foreach (var join in joins)
+        {
+            if (join.Alias is null || join.Alias.Length > 64 || !ReportDataset.IsValidCode(join.Alias)
+                || string.Equals(join.Alias, DatasetJoinSpec.HeaderAlias, StringComparison.OrdinalIgnoreCase))
+            {
+                result.Add(Error(
+                    "rds.check.joinAlias",
+                    $"Source {ordinal}: join alias '{join.Alias}' — letters, digits and underscore, up to 64 characters; "
+                    + $"'{DatasetJoinSpec.HeaderAlias}' is reserved for the document header.",
+                    ordinal,
+                    parameters: P(("join", join.Alias ?? string.Empty))));
+                continue;
+            }
+
+            if (known.ContainsKey(join.Alias))
+            {
+                result.Add(Error(
+                    "rds.check.joinAliasDuplicate", $"Source {ordinal}: join '{join.Alias}' is declared twice.", ordinal,
+                    parameters: P(("join", join.Alias))));
+                continue;
+            }
+
+            var targetSet = join.Kind switch
+            {
+                ReportDatasetJoinKind.PermitHeader => !string.IsNullOrWhiteSpace(join.Target?.PermitType),
+                ReportDatasetJoinKind.PermitTable => !string.IsNullOrWhiteSpace(join.Target?.PermitType) && !string.IsNullOrWhiteSpace(join.Target?.Table),
+                ReportDatasetJoinKind.Registry => !string.IsNullOrWhiteSpace(join.Target?.Registry),
+                _ => false,
+            };
+            if (!targetSet)
+            {
+                known[join.Alias] = null;
+                result.Add(Error(
+                    "rds.check.joinTarget",
+                    $"Source {ordinal}, join '{join.Alias}': choose what to join — a permit type, a permit type table or a registry.",
+                    ordinal,
+                    parameters: P(("join", join.Alias))));
+                continue;
+            }
+
+            var columns = Columns(join.Alias, required: true);
+            known[join.Alias] = columns;
+
+            if (join.Keys is null || join.Keys.Count == 0)
+            {
+                result.Add(Error(
+                    "rds.check.joinKeys", $"Source {ordinal}, join '{join.Alias}': the join has no keys.", ordinal,
+                    parameters: P(("join", join.Alias))));
+            }
+
+            foreach (var key in join.Keys ?? [])
+            {
+                var fromHeader = string.Equals(key.From, DatasetJoinSpec.HeaderAlias, StringComparison.Ordinal);
+                if (string.IsNullOrWhiteSpace(key.Source) || string.IsNullOrWhiteSpace(key.Target) || (key.From is not null && !fromHeader))
+                {
+                    result.Add(Error(
+                        "rds.check.joinKey",
+                        $"Source {ordinal}, join '{join.Alias}': a key needs a source column and a join column; "
+                        + $"the source side is the row or '{DatasetJoinSpec.HeaderAlias}'.",
+                        ordinal,
+                        parameters: P(("join", join.Alias))));
+                    continue;
+                }
+
+                var side = fromHeader ? headerColumns : sourceColumns;
+                DatasetSourceColumn? left = null;
+                DatasetSourceColumn? right = null;
+                if (side is not null && !side.TryGetValue(key.Source, out left))
+                {
+                    result.Add(Error(
+                        "rds.check.joinKeySourceMissing",
+                        $"Source {ordinal}, join '{join.Alias}': the {(fromHeader ? "document header" : "source")} has no column '{key.Source}'.",
+                        ordinal,
+                        parameters: P(("join", join.Alias), ("sourceColumn", key.Source))));
+                }
+
+                if (columns is not null && !columns.TryGetValue(key.Target, out right))
+                {
+                    result.Add(Error(
+                        "rds.check.joinKeyTargetMissing",
+                        $"Source {ordinal}, join '{join.Alias}': the joined view has no column '{key.Target}'.",
+                        ordinal,
+                        parameters: P(("join", join.Alias), ("joinColumn", key.Target))));
+                }
+
+                // ⛔ Генератор не пише неявного приведення ключів: ціле з цілим, текст із текстом, інакше — той самий тип.
+                if (left is not null && right is not null && !string.Equals(KeyFamily(left), KeyFamily(right), StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Add(Error(
+                        "rds.check.joinKeyType",
+                        $"Source {ordinal}, join '{join.Alias}': key '{key.Source}' is {left.TypeName}, '{key.Target}' is {right.TypeName}; "
+                        + "the key types must match.",
+                        ordinal,
+                        parameters: P(("join", join.Alias), ("sourceColumn", key.Source), ("joinColumn", key.Target),
+                            ("from", left.TypeName), ("to", right.TypeName))));
+                }
+            }
+
+            if (!mapped.Contains(join.Alias))
+            {
+                result.Add(new DatasetDiagnostic(
+                    DatasetDiagnosticLevel.Info,
+                    "rds.check.joinUnused",
+                    $"Source {ordinal}: no column is taken from join '{join.Alias}'; it will not be part of the view.",
+                    ordinal,
+                    MessageParams: P(("join", join.Alias))));
+            }
+        }
+
+        return known;
+
+        Dictionary<string, DatasetSourceColumn>? Columns(string alias, bool required)
+        {
+            if (joinSchemas is null || !joinSchemas.TryGetValue((ordinal, alias), out var schema))
+            {
+                return null;
+            }
+
+            if (schema.Exists)
+            {
+                return schema.Columns.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
+            }
+
+            if (required)
+            {
+                result.Add(Error(
+                    "rds.check.joinViewMissing",
+                    $"Source {ordinal}, join '{alias}': view rpt.{schema.ViewName} does not exist. The permit type is not published, "
+                    + "the registry is unknown, or the template has no published version with a document header.",
+                    ordinal,
+                    parameters: P(("join", alias), ("view", schema.ViewName))));
+            }
+
+            return null;
+        }
+    }
+
+    private static readonly string[] IntegerTypes = ["bigint", "int", "smallint", "tinyint"];
+    private static readonly string[] TextTypes = ["nvarchar", "nchar", "varchar", "char"];
+
+    /// <summary>Рід типу ключа приєднання — те саме правило, що в <c>rpt.usp_BuildDatasetSelect</c>.</summary>
+    private static string KeyFamily(DatasetSourceColumn column)
+        => IntegerTypes.Contains(column.TypeName, StringComparer.OrdinalIgnoreCase) ? "int"
+            : TextTypes.Contains(column.TypeName, StringComparer.OrdinalIgnoreCase) ? "text"
+            : column.TypeName;
 
     private static void CheckFilter(
         DatasetSourceSpec source,

@@ -5177,6 +5177,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/report-datasets/coverage` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/report-datasets/{id}/out-of-range-rows` | `ReportDataset.View` | 7 |
 | `GET` | `/api/v1/report-datasets/template-version-impact/{templateVersionId}` | `Template.Publish` | 7 |
+| `GET` | `/api/v1/report-datasets/join-columns` | `ReportDataset.View` | 7 |
+| `POST` | `/api/v1/report-datasets/{id}/draft/check-join` | `ReportDataset.Edit` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |
@@ -7441,7 +7443,8 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   опублікованих наборів для авторів звітів.
 - **Порти** — **`IReportDatasetStore`** (перелік, чернетка, опублікована редакція, створення, збереження чернетки цілком
   із `RowVersion`, публікація, історія редакцій) і `IReportDatasetViewGenerator` (оголошений у тому самому файлі:
-  `GenerateAsync`, `DescribeSourceAsync`, `ViewStatesAsync`, `PreviewAsync`).
+  `GenerateAsync`, `DescribeSourceAsync`, `ViewStatesAsync`, `PreviewAsync`, `DescribeJoinAsync`, `CheckJoinAsync`,
+  `GenerateRegistryViewAsync`).
 - **Ендпоінти** `/api/v1/report-datasets` — таблиця §9. Тіло опису — `ReportDatasetSpec` (`schema` = 1: `code`, `name`,
   `description`, `consumer`, `columns[]`, `sources[]` з `map[]`); той самий обʼєкт — файл експорту
   `<код>.ecr-report-dataset.json` і тіло створення (імпорт = `POST` із вмістом файлу).
@@ -7477,6 +7480,26 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `Template.Publish`: діалог публікації версії шаблону показує, які набори вона зачепить, до підтвердження.
     Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` (204) не змінює — попередження читається
     окремим запитом, а не каналом у відповіді публікації.
+  - **Приєднання джерела** (`sources[].joins[]`, PLAN.md розд. 14) — довідкові вʼюхи, з яких гілка бере додаткові
+    колонки: `{ alias, kind, target: { permitType, table, registry }, keys: [{ source, target, from }] }`. `kind`:
+    `PermitHeader` (0) — шапка дозволу `rpt.pt_<Тип>`; `PermitTable` (1) — таблиця типу `rpt.pt_<Тип>_<Таблиця>`;
+    `Registry` (2) — реєстр `rpt.reg_<Код>`. Ключ — «колонка рядка джерела = колонка приєднаної вʼюхи»; `from: "header"`
+    — ключ береться з шапки документа (дозвіл стоїть у шапці). Вбудоване приєднання `header` (шапка документа
+    `rpt.hdr_<Шаблон>` за `_DocumentId`) є в кожному джерелі без опису. Відповідність бере колонку приєднання полем
+    `join` (псевдонім): `{ kind: 0, column: "Permit_Number", join: "permit" }`; без `join` — колонка самого джерела. У вʼюсі
+    це `LEFT JOIN`; приєднання, з якого не взято жодної колонки, у текст вʼюхи не потрапляє. До 6 приєднань на джерело;
+    ключі одного роду (ціле з цілим, текст із текстом, інакше той самий тип) — неявного приведення генератор не пише.
+    Правила перевірки (`rds.check.*`): `tooManyJoins`, `joinAlias`, `joinAliasDuplicate`, `joinTarget`, `joinKeys`,
+    `joinKey`, `joinKeySourceMissing`, `joinKeyTargetMissing`, `joinKeyType`, `joinViewMissing`, `joinUnknown` (помилки),
+    `joinUnused` (довідка). Вʼюху звичайного реєстру перевірка будує сама, якщо її ще немає (далі вона йде слідом за
+    полями реєстру фоновою задачею вʼюх). Зберігання: `cfg.ReportDatasetSource.JoinsJson`, псевдонім — у `ArgsJson`.
+  - `GET …/join-columns?kind=&code=&table=` — колонки вʼюхи приєднання у формі `source-columns` (`viewName`, `exists`,
+    `columns[]`): `kind` `PermitHeader | PermitTable | Registry`, `code` — код типу дозволу чи реєстру, `table` — код
+    таблиці типу; без `kind` — шапка документа шаблону `code`. Лише метадані. Неповна ціль → `422 ECR-RDS-0422`.
+  - `POST …/{id}/draft/check-join` — `{ sourceOrdinal, alias }` → `{ sourceRows, unmatched, duplicated }` для збереженої
+    чернетки (без неї — діючої редакції): рядків джерела в його межі, рядків без пари (зокрема з порожнім ключем) і
+    рядків із кількома парами — такі в наборі розмножаться, суми по них подвояться. ⚠ Читає дані джерела (лише
+    лічить), тому під `ReportDataset.Edit` і на вимогу. Приєднання в редакції немає або опис не збирається → `422`.
 - **Права** — `ReportDataset.View`, `.Edit`, `.Publish`, `.PreviewData`; усі глобальні (опис набору спільний для проєктів).
 - **Помилки** — `ECR-RDS-0404`, `ECR-RDS-0409`, `ECR-RDS-0422` (§7). Сід текстів — `RDS-report-datasets.sql`
   (en/ru/kz; **kz — робочий переклад, на звірку**).

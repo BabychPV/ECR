@@ -23,7 +23,8 @@
 `rpt.usp_DatasetViewState`, `rpt.usp_DatasetOutOfRangeRows`, `rpt.usp_GenerateRegistryViews` (широкі вʼюхи типів
 дозволів `rpt.pt_<Тип>`, `rpt.pt_<Тип>_<Таблиця>` і реєстрів `rpt.reg_<Код>` — рядок на запис, колонка на поле; будуються
 фоновою задачею вʼюх після оновлення), `rpt.usp_GenerateHeaderViews` (вʼюхи шапки документа `rpt.hdr_<Шаблон>` — рядок на
-документ, колонка на поле шапки), довідкова вʼюха
+документ, колонка на поле шапки), `rpt.usp_DescribeDatasetJoin` (колонки вʼюхи приєднання для редактора),
+`rpt.usp_CheckDatasetJoin` (кратність приєднання: рядків джерела, без пари, розмножених), довідкова вʼюха
 `rpt.v_DatasetColumn`. Скрипт ідемпотентний і сумісний із SQL Server 2016.
 
 **Нові права облікового запису служби** — видати після оновлення (повний скрипт прав — в інструкції встановлення):
@@ -36,6 +37,8 @@ GRANT EXECUTE ON OBJECT::rpt.usp_DatasetViewState TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DatasetOutOfRangeRows TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateRegistryViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateHeaderViews TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::rpt.usp_DescribeDatasetJoin TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
 ```
 
 Усі чотири процедури — `WITH EXECUTE AS OWNER`: прав на DDL служба не отримує. Обліковому запису, яким звіти (SSRS)
@@ -71,5 +74,6 @@ GRANT EXECUTE ON OBJECT::rpt.usp_GenerateHeaderViews TO [<SERVICE_ACCOUNT>];
 
 ## Чого ще немає
 
-Екран редактора й переліку наборів, приєднання (шапка документа, дозвіл, реєстри), нічна звірка покриття періодів —
-наступні кроки плану.
+Екран редактора й переліку наборів, нічна звірка покриття періодів — наступні кроки плану. Приєднання (шапка документа,
+шапка й таблиця дозволу, реєстр) у сервері є: опис джерела, вʼюха, перевірка, кратність; у редакторі їх ще немає.
+Приєднання «інша таблиця документа», дозвіл «чинний на кінець місяця» й автоматичний вибір ключа дозволу — пізніше.

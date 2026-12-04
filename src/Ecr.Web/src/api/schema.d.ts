@@ -24289,7 +24289,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані. */
+        /** Покриття діючих редакцій при зміні шаблону; з templateVersionId — наперед для версії. */
         get: {
             parameters: {
                 query?: {
@@ -24325,6 +24325,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/report-datasets/join-columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Колонки вʼюхи приєднання: шапка чи таблиця дозволу, реєстр; без kind — шапка документа шаблону
+         *     code. Лише метадані.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Вид приєднання. */
+                    kind?: components["schemas"]["ReportDatasetJoinKind"];
+                    /** @description Код типу дозволу, реєстру або шаблону. */
+                    code?: string;
+                    /** @description Код таблиці типу дозволу. */
+                    table?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetSourceSchema"];
+                        "text/json": components["schemas"]["DatasetSourceSchema"];
+                        "text/plain": components["schemas"]["DatasetSourceSchema"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/report-datasets/source-columns": {
         parameters: {
             query?: never;
@@ -24332,6 +24391,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі. Лише метадані. */
         get: {
             parameters: {
                 query?: {
@@ -24564,6 +24624,79 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-datasets/{id}/draft/check-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Кратність приєднання збереженої чернетки: рядків джерела, без пари, розмножених. Читає дані — на вимогу. Право
+         *     `ReportDataset.Edit`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Набір. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["CheckReportDatasetJoinRequest"];
+                    "application/json": components["schemas"]["CheckReportDatasetJoinRequest"];
+                    "text/json": components["schemas"]["CheckReportDatasetJoinRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetJoinCardinality"];
+                        "text/json": components["schemas"]["DatasetJoinCardinality"];
+                        "text/plain": components["schemas"]["DatasetJoinCardinality"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -36354,6 +36487,16 @@ export interface components {
             /** @description Новий пояс — ідентифікатор IANA (`Asia/Atyrau`). */
             timeZoneId: string;
         };
+        /** @description Запит кратності приєднання. */
+        CheckReportDatasetJoinRequest: {
+            /** @description Псевдонім приєднання. */
+            alias: string;
+            /**
+             * Format: int32
+             * @description Номер джерела з 1.
+             */
+            sourceOrdinal: number;
+        };
         /** @description Запит на клонування проєкту. */
         CloneProjectRequest: {
             /** @description Код нового проєкту. */
@@ -37626,6 +37769,56 @@ export interface components {
          * @enum {unknown}
          */
         DatasetDiagnosticLevel: "Info" | "Warning" | "Error";
+        /** @description Скільки записів приєднання відповідає рядкам джерела. */
+        DatasetJoinCardinality: {
+            /**
+             * Format: int64
+             * @description Рядків із кількома парами: у наборі вони розмножаться.
+             */
+            duplicated: number;
+            /**
+             * Format: int64
+             * @description Рядків джерела в його межі.
+             */
+            sourceRows: number;
+            /**
+             * Format: int64
+             * @description Рядків без пари (зокрема з порожнім ключем).
+             */
+            unmatched: number;
+        };
+        /** @description Ключ приєднання. */
+        DatasetJoinKey: {
+            /** @description `null` — рядок джерела; `header` — шапка документа (дозвіл стоїть у шапці). */
+            from?: null | string;
+            /** @description Колонка рядка джерела; з From = `header` — колонка шапки документа. */
+            source: string;
+            /** @description Колонка приєднаної вʼюхи. */
+            target: string;
+        };
+        /**
+         * @description Приєднання джерела: звідки ще, крім самої таблиці, гілка бере колонки. У вʼюсі — `LEFT JOIN`; у текст потрапляє
+         *     лише приєднання, з якого взято хоч одну колонку.
+         */
+        DatasetJoinSpec: {
+            /** @description Псевдонім, унікальний у джерелі; на нього посилається string? DatasetMapSpec.Join. */
+            alias: string;
+            /** @description Ключі: «колонка рядка (чи шапки документа) = колонка приєднаної вʼюхи». */
+            keys: components["schemas"]["DatasetJoinKey"][];
+            /** @description Вид. */
+            kind: components["schemas"]["ReportDatasetJoinKind"];
+            /** @description Що приєднується. */
+            target: components["schemas"]["DatasetJoinTarget"];
+        };
+        /** @description Ціль приєднання — кодами, як і джерело. */
+        DatasetJoinTarget: {
+            /** @description Код типу дозволу (шапка й таблиця дозволу). */
+            permitType?: null | string;
+            /** @description Код реєстру. */
+            registry?: null | string;
+            /** @description Код таблиці типу дозволу. */
+            table?: null | string;
+        };
         /**
          * @description Наскільки впевнена пропозиція автомапінгу.
          * @enum {unknown}
@@ -37646,6 +37839,11 @@ export interface components {
             column?: null | string;
             /** @description Для ReportDatasetMapKind.FirstNonEmpty: колонки джерела за порядком. */
             columns?: null | string[];
+            /**
+             * @description Для колонок (ReportDatasetMapKind.Column, ReportDatasetMapKind.FirstNonEmpty): псевдонім
+             *     приєднання, з якого вони беруться; `null` — саме джерело.
+             */
+            join?: null | string;
             /** @description Вид. */
             kind: components["schemas"]["ReportDatasetMapKind"];
             /** @description Для ReportDatasetMapKind.Service: одне з IReadOnlyList&lt;string&gt; DatasetMapSpec.ServiceValues. */
@@ -37715,6 +37913,8 @@ export interface components {
              * @description Перший місяць межі `yyyymm`, включно.
              */
             fromYearMonth: null | number;
+            /** @description Приєднання: довідкові вʼюхи, з яких джерело бере додаткові колонки. Рядків не додають. */
+            joins?: null | components["schemas"]["DatasetJoinSpec"][];
             /** @description Підпис для автора. */
             label: null | string;
             /** @description Код колонки набору → звідки брати. Колонка без запису — порожня в цьому джерелі. */
@@ -47058,6 +47258,12 @@ export interface components {
             /** @description Імʼя вʼюхи набору. */
             viewName: string;
         };
+        /**
+         * @description Вид приєднання джерела набору: довідкова вʼюха, з якої гілка бере додаткові колонки (PLAN.md, розд. 14). Числа —
+         *     частина збереженого опису (`cfg.ReportDatasetSource.JoinsJson`) і контракту `rpt.fn_DatasetJoinView`.
+         * @enum {unknown}
+         */
+        ReportDatasetJoinKind: "PermitHeader" | "PermitTable" | "Registry";
         /** @description Рядок списку звітних наборів. */
         ReportDatasetListItem: {
             /** @description Код. */

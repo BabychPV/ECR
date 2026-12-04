@@ -60,6 +60,75 @@ END;
 GO
 
 -- -----------------------------------------------------------------------------
+-- Імена допоміжних вʼюх (реєстри, типи дозволів, шапка документа) і вʼюха приєднання за його описом.
+-- -----------------------------------------------------------------------------
+-- rpt.fn_SafeViewName: недозволені символи → «_»; довше 128 → перші 115 + «_» + 12 знаків SHA2_256.
+CREATE OR ALTER FUNCTION rpt.fn_SafeViewName (@Raw nvarchar(400))
+RETURNS sysname
+AS
+BEGIN
+    DECLARE @pos int = PATINDEX(N'%[^A-Za-z0-9_]%', @Raw COLLATE Latin1_General_BIN2);
+    WHILE @pos > 0
+    BEGIN
+        SET @Raw = STUFF(@Raw, @pos, 1, N'_');
+        SET @pos = PATINDEX(N'%[^A-Za-z0-9_]%', @Raw COLLATE Latin1_General_BIN2);
+    END
+    IF LEN(@Raw) > 128
+        SET @Raw = LEFT(@Raw, 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @Raw), 2), 12);
+    RETURN CAST(@Raw AS sysname);
+END;
+GO
+
+-- Вʼюха, яку читає приєднання джерела набору (PLAN.md, розд. 14). @Kind — cfg.ReportDatasetSource.JoinsJson[].kind:
+--   0 шапка дозволу  rpt.pt_<ТипДозволу>            (@Code — код типу дозволу)
+--   1 таблиця дозволу rpt.pt_<ТипДозволу>_<Таблиця> (@Code — код типу, @Table — код таблиці типу)
+--   2 реєстр          rpt.reg_<Реєстр>              (@Code — код реєстру)
+--   255 шапка документа rpt.hdr_<Шаблон>            (@Code — код шаблону; вбудоване приєднання «header»)
+-- NULL — вид невідомий або коду немає. ⚠ Одне правило імен із генераторами цих вʼюх нижче (usp_GenerateRegistryViews,
+-- usp_GenerateHeaderViews): вони теж кличуть fn_SafeViewName з тими самими префіксами.
+CREATE OR ALTER FUNCTION rpt.fn_DatasetJoinView (@Kind tinyint, @Code nvarchar(100), @Table nvarchar(100))
+RETURNS sysname
+AS
+BEGIN
+    RETURN CASE WHEN NULLIF(@Code, N'') IS NULL THEN NULL
+                WHEN @Kind = 0 THEN rpt.fn_SafeViewName(N'pt_' + @Code)
+                WHEN @Kind = 1 AND NULLIF(@Table, N'') IS NOT NULL THEN rpt.fn_SafeViewName(CONCAT(N'pt_', @Code, N'_', @Table))
+                WHEN @Kind = 2 THEN rpt.fn_SafeViewName(N'reg_' + @Code)
+                WHEN @Kind = 255 THEN rpt.fn_SafeViewName(N'hdr_' + @Code) END;
+END;
+GO
+
+-- Колонки вʼюхи для редактора й перевірки опису: Name, Ordinal, TypeName, Kind (тип колонки набору, до якого значення
+-- приводиться без втрат), IsService (імʼя з «_»), IsCompanion. Супутник — колонка поруч із колонкою <Код>: у стабільних
+-- вʼюхах таблиць <Код>_Id / <Код>_Text; @Extended = 1 (вʼюхи реєстрів і шапки) — ще <Код>_Code і <Код>_UnitId.
+CREATE OR ALTER FUNCTION rpt.fn_DatasetViewColumns (@ObjectId int, @Extended bit)
+RETURNS TABLE
+AS
+RETURN
+    SELECT c.name AS Name, c.column_id AS Ordinal,
+           CAST(TYPE_NAME(c.system_type_id) AS nvarchar(128)) AS TypeName,
+           CAST(CASE WHEN TYPE_NAME(c.system_type_id) = N'bit' THEN 3
+                     WHEN TYPE_NAME(c.system_type_id) IN (N'date', N'datetime', N'datetime2', N'smalldatetime', N'datetimeoffset') THEN 2
+                     WHEN TYPE_NAME(c.system_type_id) IN (N'bigint', N'int', N'smallint', N'tinyint')
+                          THEN CASE WHEN c.name LIKE N'%[_]Id' THEN 4 ELSE 1 END
+                     WHEN TYPE_NAME(c.system_type_id) IN (N'decimal', N'numeric', N'float', N'real', N'money', N'smallmoney') THEN 1
+                     ELSE 0 END AS tinyint) AS Kind,
+           CAST(CASE WHEN c.name LIKE N'[_]%' THEN 1 ELSE 0 END AS bit) AS IsService,
+           CAST(CASE WHEN c.name NOT LIKE N'[_]%'
+                          AND ((c.name LIKE N'%[_]Id' AND EXISTS (SELECT 1 FROM sys.columns AS b WHERE b.object_id = c.object_id
+                                                                    AND b.name = LEFT(c.name, LEN(c.name) - 3)))
+                            OR (c.name LIKE N'%[_]Text' AND EXISTS (SELECT 1 FROM sys.columns AS b WHERE b.object_id = c.object_id
+                                                                      AND b.name = LEFT(c.name, LEN(c.name) - 5)))
+                            OR (@Extended = 1 AND c.name LIKE N'%[_]Code'
+                                AND EXISTS (SELECT 1 FROM sys.columns AS b WHERE b.object_id = c.object_id AND b.name = LEFT(c.name, LEN(c.name) - 5)))
+                            OR (@Extended = 1 AND c.name LIKE N'%[_]UnitId'
+                                AND EXISTS (SELECT 1 FROM sys.columns AS b WHERE b.object_id = c.object_id AND b.name = LEFT(c.name, LEN(c.name) - 7))))
+                     THEN 1 ELSE 0 END AS bit) AS IsCompanion
+      FROM sys.columns AS c
+     WHERE c.object_id = @ObjectId;
+GO
+
+-- -----------------------------------------------------------------------------
 -- Незмінність опублікованої редакції.
 -- -----------------------------------------------------------------------------
 -- Опублікована редакція — підстава зовнішнього контракту: її опис не редагується, нова зміна = нова редакція.
@@ -144,7 +213,19 @@ GO
 --   * для «місяць — рядок» умова за _Month сама до таблиць не доходить, тому поруч — діапазон _PeriodKey року;
 --   * службові колонки без обгорток: фільтри звіту за _ProjectId / _ProjectCode / _PeriodKey / _Status / _IsArchived
 --     проштовхуються крізь UNION ALL; _SourceOrdinal — константа гілки (звіт може взяти одну гілку);
---   * TRY_CAST лише там, де тип джерела справді інший за тип колонки набору; жодних DISTINCT, сортувань і зʼєднань.
+--   * TRY_CAST лише там, де тип джерела справді інший за тип колонки набору; жодних DISTINCT і сортувань;
+--   * приєднання (нижче) — LEFT JOIN лише тих, з яких гілка справді бере колонку.
+--
+-- Приєднання джерела (PLAN.md, розд. 14) — cfg.ReportDatasetSource.JoinsJson:
+--   [{"alias":"permit","kind":0,"target":{"permitType":"AIR","table":null,"registry":null},
+--     "keys":[{"source":"Permit_Id","target":"_EntryId","from":null}]}]
+--   kind і target → вʼюха rpt.fn_DatasetJoinView; keys — «колонка рядка джерела = колонка вʼюхи приєднання»; "from":"header"
+--   — ключ береться не з рядка, а з шапки документа (дозвіл у шапці). Вбудоване приєднання «header» — шапка документа
+--   rpt.hdr_<Шаблон> за _DocumentId — є в кожному джерелі без опису. Відповідність бере колонку приєднання полем
+--   "join" у ArgsJson: {"column":"Number","join":"permit"}; без "join" — колонка самого джерела.
+--   Ключі мають бути одного роду (ціле з цілим, текст із текстом, інакше — той самий тип): неявного приведення, що
+--   впало б у звіті на «кривому» значенні, генератор не пише. Кратність «не більше одного запису» перевіряє
+--   rpt.usp_CheckDatasetJoin; параметри @Check* — для неї: текст запиту-лічильника для одного приєднання одного джерела.
 --
 -- ⛔ Текст збирається з даних користувача (коди, константи): імена — лише через QUOTENAME і лише ті, що Є серед колонок
 -- вʼюхи-джерела (sys.columns); значення — літералами з подвоєнням лапок; у коментарі користувацького тексту немає (D-535).
@@ -158,11 +239,14 @@ GO
 CREATE OR ALTER PROCEDURE rpt.usp_BuildDatasetSelect
     @RevisionId int,
     @Body nvarchar(max) OUTPUT,
-    @Error nvarchar(2000) OUTPUT
+    @Error nvarchar(2000) OUTPUT,
+    @CheckOrdinal int = NULL,
+    @CheckAlias nvarchar(64) = NULL,
+    @CheckSql nvarchar(max) = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
-    SELECT @Body = NULL, @Error = NULL;
+    SELECT @Body = NULL, @Error = NULL, @CheckSql = NULL;
 
     DECLARE @svc TABLE (Ord int NOT NULL PRIMARY KEY, Name sysname NOT NULL);
     INSERT INTO @svc (Ord, Name) VALUES
@@ -192,15 +276,16 @@ BEGIN
     END
 
     DECLARE @sid int, @ord int, @tpl nvarchar(100), @sheet nvarchar(100), @tbl nvarchar(100), @shape tinyint,
-            @from int, @to int, @versions nvarchar(400), @filter nvarchar(max),
+            @from int, @to int, @versions nvarchar(400), @filter nvarchar(max), @joins nvarchar(max), @joinSql nvarchar(max),
             @view sysname, @oid int, @missing nvarchar(400), @svcList nvarchar(max), @colList nvarchar(max),
             @where nvarchar(max), @part nvarchar(max), @branch nvarchar(max), @sql nvarchar(max) = N'';
 
     DECLARE cur_src CURSOR LOCAL FAST_FORWARD FOR
-        SELECT Id, Ordinal, TemplateCode, SheetCode, TableCode, Shape, FromYearMonth, ToYearMonth, TemplateVersionsJson, RowFilterJson
+        SELECT Id, Ordinal, TemplateCode, SheetCode, TableCode, Shape, FromYearMonth, ToYearMonth, TemplateVersionsJson, RowFilterJson,
+               JoinsJson
           FROM cfg.ReportDatasetSource WHERE RevisionId = @RevisionId ORDER BY Ordinal;
     OPEN cur_src;
-    FETCH NEXT FROM cur_src INTO @sid, @ord, @tpl, @sheet, @tbl, @shape, @from, @to, @versions, @filter;
+    FETCH NEXT FROM cur_src INTO @sid, @ord, @tpl, @sheet, @tbl, @shape, @from, @to, @versions, @filter, @joins;
     WHILE @@FETCH_STATUS = 0
     BEGIN
         SET @view = rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape);
@@ -229,6 +314,108 @@ BEGIN
                                ORDER BY s.Ord
                                  FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
 
+        -- Приєднання джерела: N = 0 — вбудована шапка документа, далі — описані, за порядком в описі.
+        DECLARE @join TABLE (N int NOT NULL PRIMARY KEY, Alias nvarchar(64) NULL, ViewName sysname NULL, Oid int NULL,
+                             Prefix sysname NOT NULL, Keys nvarchar(max) NULL, Used bit NOT NULL, OnSql nvarchar(max) NULL);
+        DECLARE @key TABLE (N int NOT NULL, K int NOT NULL, SrcRaw nvarchar(128) NULL, TgtRaw nvarchar(128) NULL, Src sysname NULL,
+                            Tgt sysname NULL, SrcPrefix sysname NOT NULL, Ok bit NOT NULL, PRIMARY KEY (N, K));
+        DELETE FROM @join;
+        DELETE FROM @key;
+        INSERT INTO @join (N, Alias, ViewName, Oid, Prefix, Keys, Used)
+        SELECT 0, N'header', x.V, OBJECT_ID(N'rpt.' + QUOTENAME(x.V), N'V'), N'h', NULL, 0
+          FROM (SELECT rpt.fn_DatasetJoinView(255, @tpl, NULL) AS V) AS x;
+        IF @joins IS NOT NULL AND ISJSON(@joins) = 1
+            INSERT INTO @join (N, Alias, ViewName, Oid, Prefix, Keys, Used)
+            SELECT CAST(j.[key] AS int) + 1, NULLIF(a.alias, N''), x.V, OBJECT_ID(N'rpt.' + QUOTENAME(x.V), N'V'),
+                   CONCAT(N'j', CAST(j.[key] AS int) + 1), a.keys, 0
+              FROM OPENJSON(@joins) AS j
+             OUTER APPLY OPENJSON(CASE WHEN j.[type] = 5 THEN j.[value] END)
+                         WITH (alias nvarchar(64) N'$.alias', kind nvarchar(20) N'$.kind', permitType nvarchar(100) N'$.target.permitType',
+                               tbl nvarchar(100) N'$.target.table', registry nvarchar(100) N'$.target.registry',
+                               keys nvarchar(max) N'$.keys' AS JSON) AS a
+             CROSS APPLY (SELECT rpt.fn_DatasetJoinView(TRY_CAST(a.kind AS tinyint),
+                                                        CASE a.kind WHEN N'2' THEN a.registry ELSE a.permitType END, a.tbl) AS V) AS x;
+        IF EXISTS (SELECT 1 FROM @join WHERE Alias IS NULL OR ViewName IS NULL)
+           OR EXISTS (SELECT 1 FROM @join GROUP BY Alias HAVING COUNT(*) > 1)
+        BEGIN
+            SET @Error = CONCAT(N'source ', @ord, N': a join has no alias or no target, or two joins share an alias');
+            BREAK;
+        END
+
+        -- У текст потрапляє лише приєднання, з якого гілка бере колонку (або яке перевіряється), і шапка — ще й тоді, коли
+        -- з неї береться ключ такого приєднання.
+        UPDATE j SET Used = 1
+          FROM @join AS j
+         WHERE EXISTS (SELECT 1 FROM cfg.ReportDatasetMap AS m
+                        WHERE m.SourceId = @sid AND m.Kind IN (0, 3) AND JSON_VALUE(m.ArgsJson, N'$.join') = j.Alias);
+        IF @ord = @CheckOrdinal
+            UPDATE @join SET Used = 1 WHERE N > 0 AND Alias = @CheckAlias;
+        UPDATE h SET Used = 1
+          FROM @join AS h
+         WHERE h.N = 0
+           AND EXISTS (SELECT 1 FROM @join AS u
+                        CROSS APPLY OPENJSON(u.Keys) AS k
+                        CROSS APPLY OPENJSON(CASE WHEN k.[type] = 5 THEN k.[value] END) WITH (src nvarchar(64) N'$.from') AS a
+                        WHERE u.Used = 1 AND a.src = N'header');
+
+        SET @missing = NULL;
+        SELECT TOP (1) @missing = CONCAT(N'join ', j.Alias, N': view rpt.', j.ViewName, N' does not exist')
+          FROM @join AS j WHERE j.Used = 1 AND j.Oid IS NULL ORDER BY j.N;
+        IF @missing IS NOT NULL
+        BEGIN
+            SET @Error = LEFT(CONCAT(N'source ', @ord, N', ', @missing), 2000);
+            BREAK;
+        END
+
+        INSERT INTO @key (N, K, SrcRaw, TgtRaw, Src, Tgt, SrcPrefix, Ok)
+        SELECT j.N, CAST(k.[key] AS int), a.source, a.target, sc.name, tc.name, CASE WHEN a.src = N'header' THEN N'h' ELSE N's' END,
+               CASE WHEN sc.column_id IS NOT NULL AND tc.column_id IS NOT NULL AND sf.Family = tf.Family THEN 1 ELSE 0 END
+          FROM @join AS j
+         CROSS APPLY OPENJSON(j.Keys) AS k
+         OUTER APPLY OPENJSON(CASE WHEN k.[type] = 5 THEN k.[value] END)
+                     WITH (source nvarchar(128) N'$.source', target nvarchar(128) N'$.target', src nvarchar(64) N'$.from') AS a
+          LEFT JOIN sys.columns AS tc ON tc.object_id = j.Oid AND tc.name = a.target
+          LEFT JOIN sys.columns AS sc ON sc.name = a.source
+                                     AND sc.object_id = CASE WHEN a.src IS NULL THEN @oid
+                                                             WHEN a.src = N'header' THEN (SELECT h.Oid FROM @join AS h WHERE h.N = 0) END
+         CROSS APPLY (SELECT CASE WHEN TYPE_NAME(sc.system_type_id) IN (N'bigint', N'int', N'smallint', N'tinyint') THEN N'int'
+                                  WHEN TYPE_NAME(sc.system_type_id) IN (N'nvarchar', N'nchar', N'varchar', N'char') THEN N'text'
+                                  ELSE TYPE_NAME(sc.system_type_id) END AS Family) AS sf
+         CROSS APPLY (SELECT CASE WHEN TYPE_NAME(tc.system_type_id) IN (N'bigint', N'int', N'smallint', N'tinyint') THEN N'int'
+                                  WHEN TYPE_NAME(tc.system_type_id) IN (N'nvarchar', N'nchar', N'varchar', N'char') THEN N'text'
+                                  ELSE TYPE_NAME(tc.system_type_id) END AS Family) AS tf
+         WHERE j.Used = 1 AND j.N > 0 AND ISJSON(j.Keys) = 1;
+
+        SET @missing = NULL;
+        SELECT TOP (1) @missing = CONCAT(N'join ', j.Alias, N': ',
+                                         CASE WHEN k.N IS NULL THEN N'it has no keys'
+                                              ELSE CONCAT(N'key ', COALESCE(k.SrcRaw, N'(not set)'), N' = ', COALESCE(k.TgtRaw, N'(not set)'),
+                                                          N' cannot be applied: a column is missing or the types differ') END)
+          FROM @join AS j
+          LEFT JOIN @key AS k ON k.N = j.N
+         WHERE j.Used = 1 AND j.N > 0 AND (k.N IS NULL OR k.Ok = 0)
+         ORDER BY j.N, k.K;
+        IF @missing IS NOT NULL
+        BEGIN
+            SET @Error = LEFT(CONCAT(N'source ', @ord, N', ', @missing), 2000);
+            BREAK;
+        END
+
+        UPDATE j
+           SET OnSql = CASE WHEN j.N = 0 THEN N'h.[_DocumentId] = s.[_DocumentId]'
+                            ELSE STUFF((SELECT N' AND ' + j.Prefix + N'.' + QUOTENAME(k.Tgt) + N' = ' + k.SrcPrefix + N'.' + QUOTENAME(k.Src)
+                                          FROM @key AS k
+                                         WHERE k.N = j.N
+                                         ORDER BY k.K
+                                           FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 5, N'') END
+          FROM @join AS j
+         WHERE j.Used = 1;
+        SET @joinSql = COALESCE((SELECT N' LEFT JOIN rpt.' + QUOTENAME(j.ViewName) + N' AS ' + j.Prefix + N' ON ' + j.OnSql
+                                   FROM @join AS j
+                                  WHERE j.Used = 1
+                                  ORDER BY j.N
+                                    FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
+
         -- Колонки набору: кожна — вираз за видом мапінгу; без рядка мапінгу — NULL типу колонки.
         DECLARE @expr TABLE (Ordinal int NOT NULL PRIMARY KEY, Code sysname NOT NULL, Expr nvarchar(max) NULL, Problem nvarchar(400) NULL);
         DELETE FROM @expr;
@@ -238,8 +425,8 @@ BEGIN
                     WHEN 0 THEN CASE WHEN sc.column_id IS NULL THEN NULL
                                      WHEN TYPE_NAME(sc.system_type_id) = k.TypeName AND sc.max_length = k.MaxLength
                                           AND sc.[precision] = k.[Precision] AND sc.scale = k.Scale
-                                     THEN N's.' + QUOTENAME(sc.name)
-                                     ELSE N'TRY_CAST(s.' + QUOTENAME(sc.name) + N' AS ' + k.Sql + N')' END
+                                     THEN o.Prefix + N'.' + QUOTENAME(sc.name)
+                                     ELSE N'TRY_CAST(' + o.Prefix + N'.' + QUOTENAME(sc.name) + N' AS ' + k.Sql + N')' END
                     WHEN 1 THEN CASE WHEN JSON_VALUE(m.ArgsJson, N'$.value') IS NULL THEN NULL
                                      ELSE N'TRY_CAST(N''' + REPLACE(JSON_VALUE(m.ArgsJson, N'$.value'), N'''', N'''''') + N''' AS ' + k.Sql + N')' END
                     WHEN 2 THEN N'CAST(NULL AS ' + k.Sql + N')'
@@ -249,11 +436,11 @@ BEGIN
                     WHEN 3 THEN CASE WHEN (SELECT COUNT(*) FROM OPENJSON(m.ArgsJson, N'$.columns')) > 0
                                       AND (SELECT COUNT(*) FROM OPENJSON(m.ArgsJson, N'$.columns'))
                                         = (SELECT COUNT(*) FROM OPENJSON(m.ArgsJson, N'$.columns') AS j
-                                             JOIN sys.columns AS fc ON fc.object_id = @oid AND fc.name = j.[value])
+                                             JOIN sys.columns AS fc ON fc.object_id = o.Oid AND fc.name = j.[value])
                                      THEN N'COALESCE('
-                                          + (SELECT N'TRY_CAST(s.' + QUOTENAME(fc.name) + N' AS ' + k.Sql + N'), '
+                                          + (SELECT N'TRY_CAST(' + o.Prefix + N'.' + QUOTENAME(fc.name) + N' AS ' + k.Sql + N'), '
                                                FROM OPENJSON(m.ArgsJson, N'$.columns') AS j
-                                               JOIN sys.columns AS fc ON fc.object_id = @oid AND fc.name = j.[value]
+                                               JOIN sys.columns AS fc ON fc.object_id = o.Oid AND fc.name = j.[value]
                                               ORDER BY CAST(j.[key] AS int)
                                                 FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)')
                                           + N'NULL)' END
@@ -268,15 +455,19 @@ BEGIN
                                                     WHEN N'rowKey' THEN N's.[_RowKey]' END + N' AS ' + k.Sql + N')'
                END,
                CASE COALESCE(m.Kind, 2)
-                    WHEN 0 THEN CONCAT(N'source column ', COALESCE(JSON_VALUE(m.ArgsJson, N'$.column'), N'(not set)'))
+                    WHEN 0 THEN CONCAT(N'source column ', COALESCE(JSON_VALUE(m.ArgsJson, N'$.column'), N'(not set)'),
+                                       N' of join ' + JSON_VALUE(m.ArgsJson, N'$.join'))
                     WHEN 1 THEN N'constant value is not set'
-                    WHEN 3 THEN N'one of the first-non-empty columns'
+                    WHEN 3 THEN CONCAT(N'one of the first-non-empty columns', N' of join ' + JSON_VALUE(m.ArgsJson, N'$.join'))
                     WHEN 4 THEN CONCAT(N'service value ', COALESCE(JSON_VALUE(m.ArgsJson, N'$.service'), N'(not set)'))
                     ELSE N'map kind' END
           FROM cfg.ReportDatasetColumn AS c
           JOIN @kind AS k ON k.Kind = c.Kind
           LEFT JOIN cfg.ReportDatasetMap AS m ON m.ColumnId = c.Id AND m.SourceId = @sid
-          LEFT JOIN sys.columns AS sc ON m.Kind = 0 AND sc.object_id = @oid AND sc.name = JSON_VALUE(m.ArgsJson, N'$.column')
+          LEFT JOIN @join AS jn ON jn.Used = 1 AND jn.Alias = JSON_VALUE(m.ArgsJson, N'$.join')
+         CROSS APPLY (SELECT CASE WHEN JSON_VALUE(m.ArgsJson, N'$.join') IS NULL THEN @oid ELSE jn.Oid END AS Oid,
+                             CASE WHEN JSON_VALUE(m.ArgsJson, N'$.join') IS NULL THEN CAST(N's' AS sysname) ELSE jn.Prefix END AS Prefix) AS o
+          LEFT JOIN sys.columns AS sc ON m.Kind = 0 AND sc.object_id = o.Oid AND sc.name = JSON_VALUE(m.ArgsJson, N'$.column')
          WHERE c.RevisionId = @RevisionId;
 
         SELECT TOP (1) @missing = CONCAT(N'column ', e.Code, N': ', e.Problem) FROM @expr AS e WHERE e.Expr IS NULL ORDER BY e.Ordinal;
@@ -347,14 +538,30 @@ N'SELECT ', @svcList, N',
        CAST(', @ord, N' AS int) AS [_SourceOrdinal], CAST(N''', REPLACE(@tpl, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTemplate], CAST(N''',
             REPLACE(@tbl, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTable],
        ', @colList, N'
-  FROM rpt.', QUOTENAME(@view), N' AS s', CASE WHEN @where = N'' THEN N'' ELSE N'
+  FROM rpt.', QUOTENAME(@view), N' AS s', REPLACE(@joinSql, N' LEFT JOIN rpt.', N'
+  LEFT JOIN rpt.'), CASE WHEN @where = N'' THEN N'' ELSE N'
  WHERE ' + STUFF(@where, 1, 5, N'') END);
+
+        -- Запит кратності одного приєднання (rpt.usp_CheckDatasetJoin): та сама гілка — та сама межа й відбір рядків.
+        IF @ord = @CheckOrdinal
+            SELECT @CheckSql = CONCAT(
+N'SELECT COUNT_BIG(*) AS SourceRows,
+       COALESCE(SUM(CASE WHEN x.C = 0 THEN CAST(1 AS bigint) ELSE 0 END), 0) AS Unmatched,
+       COALESCE(SUM(CASE WHEN x.C > 1 THEN CAST(1 AS bigint) ELSE 0 END), 0) AS Duplicated
+  FROM rpt.', QUOTENAME(@view), N' AS s',
+                (SELECT N'
+  LEFT JOIN rpt.' + QUOTENAME(h.ViewName) + N' AS h ON ' + h.OnSql FROM @join AS h WHERE h.N = 0 AND h.Used = 1), N'
+ OUTER APPLY (SELECT COUNT(*) AS C FROM rpt.', QUOTENAME(j.ViewName), N' AS ', j.Prefix, N' WHERE ', j.OnSql, N') AS x',
+                CASE WHEN @where = N'' THEN N'' ELSE N'
+ WHERE ' + STUFF(@where, 1, 5, N'') END, N';')
+              FROM @join AS j
+             WHERE j.N > 0 AND j.Alias = @CheckAlias;
 
         SET @sql += CASE WHEN @sql = N'' THEN N'' ELSE N'
 UNION ALL
 ' END + @branch;
 
-        FETCH NEXT FROM cur_src INTO @sid, @ord, @tpl, @sheet, @tbl, @shape, @from, @to, @versions, @filter;
+        FETCH NEXT FROM cur_src INTO @sid, @ord, @tpl, @sheet, @tbl, @shape, @from, @to, @versions, @filter, @joins;
     END
     CLOSE cur_src;
     DEALLOCATE cur_src;
@@ -495,24 +702,65 @@ BEGIN
 
     SELECT @view AS ViewName, CAST(CASE WHEN @oid IS NULL THEN 0 ELSE 1 END AS bit) AS ViewExists;
 
-    SELECT c.name AS Name, c.column_id AS Ordinal,
-           CAST(TYPE_NAME(c.system_type_id) AS nvarchar(128)) AS TypeName,
-           CAST(CASE WHEN TYPE_NAME(c.system_type_id) = N'bit' THEN 3
-                     WHEN TYPE_NAME(c.system_type_id) IN (N'date', N'datetime', N'datetime2', N'smalldatetime', N'datetimeoffset') THEN 2
-                     WHEN TYPE_NAME(c.system_type_id) IN (N'bigint', N'int', N'smallint', N'tinyint')
-                          THEN CASE WHEN c.name LIKE N'%[_]Id' THEN 4 ELSE 1 END
-                     WHEN TYPE_NAME(c.system_type_id) IN (N'decimal', N'numeric', N'float', N'real', N'money', N'smallmoney') THEN 1
-                     ELSE 0 END AS tinyint) AS Kind,
-           CAST(CASE WHEN c.name LIKE N'[_]%' THEN 1 ELSE 0 END AS bit) AS IsService,
-           CAST(CASE WHEN c.name NOT LIKE N'[_]%'
-                          AND ((c.name LIKE N'%[_]Id' AND EXISTS (SELECT 1 FROM sys.columns AS b WHERE b.object_id = c.object_id
-                                                                    AND b.name = LEFT(c.name, LEN(c.name) - 3)))
-                            OR (c.name LIKE N'%[_]Text' AND EXISTS (SELECT 1 FROM sys.columns AS b WHERE b.object_id = c.object_id
-                                                                      AND b.name = LEFT(c.name, LEN(c.name) - 5))))
-                     THEN 1 ELSE 0 END AS bit) AS IsCompanion
-      FROM sys.columns AS c
-     WHERE c.object_id = @oid
-     ORDER BY c.column_id;
+    SELECT c.Name, c.Ordinal, c.TypeName, c.Kind, c.IsService, c.IsCompanion
+      FROM rpt.fn_DatasetViewColumns(@oid, 0) AS c
+     ORDER BY c.Ordinal;
+END;
+GO
+
+-- -----------------------------------------------------------------------------
+-- Колонки вʼюхи приєднання — для редактора й перевірки опису.
+-- -----------------------------------------------------------------------------
+-- @Kind, @Code, @Table — як у rpt.fn_DatasetJoinView (255 — шапка документа шаблону @Code). Ті самі два набори рядків,
+-- що в rpt.usp_DescribeDatasetSource. Лише метадані: даних процедура не читає.
+CREATE OR ALTER PROCEDURE rpt.usp_DescribeDatasetJoin
+    @Kind tinyint,
+    @Code nvarchar(100),
+    @Table nvarchar(100) = NULL
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @view sysname = rpt.fn_DatasetJoinView(@Kind, @Code, @Table);
+    IF @view IS NULL
+        THROW 50434, N'rpt.usp_DescribeDatasetJoin: невідомий вид приєднання або не задано код.', 1;
+    DECLARE @oid int = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
+
+    SELECT @view AS ViewName, CAST(CASE WHEN @oid IS NULL THEN 0 ELSE 1 END AS bit) AS ViewExists;
+
+    SELECT c.Name, c.Ordinal, c.TypeName, c.Kind, c.IsService, c.IsCompanion
+      FROM rpt.fn_DatasetViewColumns(@oid, 1) AS c
+     ORDER BY c.Ordinal;
+END;
+GO
+
+-- -----------------------------------------------------------------------------
+-- Кратність приєднання: чи дає воно не більше одного запису на рядок джерела.
+-- -----------------------------------------------------------------------------
+-- Результат — один рядок: SourceRows (рядків джерела в його межі), Unmatched (рядків без пари — зокрема з порожнім
+-- ключем), Duplicated (рядків, яким відповідає кілька записів: у наборі вони розмножаться, суми подвояться).
+-- ⚠ Читає дані джерела (лише лічить): кнопкою в редакторі, не при кожній перевірці опису.
+CREATE OR ALTER PROCEDURE rpt.usp_CheckDatasetJoin
+    @RevisionId int,
+    @SourceOrdinal int,
+    @Alias nvarchar(64)
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM cfg.ReportDatasetRevision WHERE Id = @RevisionId)
+        THROW 50431, N'rpt.usp_CheckDatasetJoin: редакції звітного набору не знайдено.', 1;
+
+    DECLARE @body nvarchar(max), @err nvarchar(2000), @check nvarchar(max), @msg nvarchar(2048);
+    EXEC rpt.usp_BuildDatasetSelect @RevisionId = @RevisionId, @Body = @body OUTPUT, @Error = @err OUTPUT,
+         @CheckOrdinal = @SourceOrdinal, @CheckAlias = @Alias, @CheckSql = @check OUTPUT;
+    IF @err IS NOT NULL OR @check IS NULL
+    BEGIN
+        SET @msg = LEFT(CONCAT(N'rpt.usp_CheckDatasetJoin: ', COALESCE(@err, N'the source or the join is not in the revision')), 2048);
+        THROW 50432, @msg, 1;
+    END
+
+    EXEC sys.sp_executesql @check;
 END;
 GO
 
@@ -730,31 +978,28 @@ GO
 -- ⚠ Зміна ТИПУ поля змінює тип колонки: звуження типу поля реєстру — справа редактора реєстрів, а не цього генератора.
 -- ⛔ Імена — лише QUOTENAME; у коментарі вʼюхи користувацького тексту немає (D-535): позначка несе лише Id реєстру.
 -- Результат — рядок на вʼюху: ViewName, Action (Created / Altered / Unchanged / Kept / Blocked / Busy), Warning.
-CREATE OR ALTER FUNCTION rpt.fn_SafeViewName (@Raw nvarchar(400))
-RETURNS sysname
-AS
-BEGIN
-    DECLARE @pos int = PATINDEX(N'%[^A-Za-z0-9_]%', @Raw COLLATE Latin1_General_BIN2);
-    WHILE @pos > 0
-    BEGIN
-        SET @Raw = STUFF(@Raw, @pos, 1, N'_');
-        SET @pos = PATINDEX(N'%[^A-Za-z0-9_]%', @Raw COLLATE Latin1_General_BIN2);
-    END
-    IF LEN(@Raw) > 128
-        SET @Raw = LEFT(@Raw, 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @Raw), 2), 12);
-    RETURN CAST(@Raw AS sysname);
-END;
-GO
-
 CREATE OR ALTER PROCEDURE rpt.usp_GenerateRegistryViews
     @RegistryDefId int = NULL,
     @DdlLockTimeoutMs int = NULL,
-    @LockTimeoutMs int = NULL
+    @LockTimeoutMs int = NULL,
+    @RegistryCode nvarchar(100) = NULL
 WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT OFF;   -- помилка DDL однієї вʼюхи не має рвати решту: її ловить CATCH і пише рядок Kept
+
+    -- Реєстр за кодом (приєднання набору знає лише код). Невідомий код — порожній результат, а не «всі вʼюхи».
+    IF @RegistryCode IS NOT NULL
+    BEGIN
+        SET @RegistryDefId = (SELECT TOP (1) d.Id FROM cfg.RegistryDef AS d WHERE d.Code = @RegistryCode ORDER BY d.Id);
+        IF @RegistryDefId IS NULL
+        BEGIN
+            SELECT CAST(NULL AS sysname) AS ViewName, CAST(NULL AS nvarchar(16)) AS Action, CAST(NULL AS nvarchar(2000)) AS Warning
+             WHERE 1 = 0;
+            RETURN;
+        END
+    END
 
     DECLARE @ddlWait int = COALESCE(@DdlLockTimeoutMs, 5000), @lockWait int = COALESCE(@LockTimeoutMs, 30000);
     IF @ddlWait < 1 OR @lockWait < 0

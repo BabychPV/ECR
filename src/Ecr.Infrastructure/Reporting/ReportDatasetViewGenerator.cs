@@ -71,7 +71,65 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         command.Parameters.Add(new SqlParameter("@SheetCode", SqlDbType.NVarChar, 100) { Value = sheetCode });
         command.Parameters.Add(new SqlParameter("@TableCode", SqlDbType.NVarChar, 100) { Value = tableCode });
         command.Parameters.Add(new SqlParameter("@Shape", SqlDbType.TinyInt) { Value = (byte)shape });
+        return await ReadSchemaAsync(command, ct).ConfigureAwait(false);
+    }
 
+    /// <summary>Вид «шапка документа» у <c>rpt.fn_DatasetJoinView</c>.</summary>
+    private const byte DocumentHeaderJoinKind = 255;
+
+    /// <inheritdoc />
+    public async Task<DatasetSourceSchema> DescribeJoinAsync(ReportDatasetJoinKind? kind, string code, string? table, CancellationToken ct)
+    {
+        await using var command = await CreateAsync("rpt.usp_DescribeDatasetJoin", ct).ConfigureAwait(false);
+        command.Parameters.Add(new SqlParameter("@Kind", SqlDbType.TinyInt) { Value = kind is { } k ? (byte)k : DocumentHeaderJoinKind });
+        command.Parameters.Add(new SqlParameter("@Code", SqlDbType.NVarChar, 100) { Value = code });
+        command.Parameters.Add(new SqlParameter("@Table", SqlDbType.NVarChar, 100) { Value = (object?)table ?? DBNull.Value });
+        return await ReadSchemaAsync(command, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<DatasetJoinCardinality> CheckJoinAsync(int revisionId, int sourceOrdinal, string alias, CancellationToken ct)
+    {
+        await using var command = await CreateAsync("rpt.usp_CheckDatasetJoin", ct).ConfigureAwait(false);
+        command.CommandTimeout = OutOfRangeTimeoutSeconds;
+        command.Parameters.Add(new SqlParameter("@RevisionId", SqlDbType.Int) { Value = revisionId });
+        command.Parameters.Add(new SqlParameter("@SourceOrdinal", SqlDbType.Int) { Value = sourceOrdinal });
+        command.Parameters.Add(new SqlParameter("@Alias", SqlDbType.NVarChar, 64) { Value = alias });
+        try
+        {
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            return await reader.ReadAsync(ct).ConfigureAwait(false)
+                ? new DatasetJoinCardinality(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2))
+                : new DatasetJoinCardinality(0, 0, 0);
+        }
+        catch (SqlException ex) when (ex.Number == CannotBuildError)
+        {
+            throw CannotBuild(ex);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewAsync(string registryCode, CancellationToken ct)
+    {
+        var result = new List<DatasetViewResult>();
+        await using var command = await CreateAsync("rpt.usp_GenerateRegistryViews", ct).ConfigureAwait(false);
+        command.CommandTimeout = GenerateTimeoutSeconds;
+        command.Parameters.Add(new SqlParameter("@RegistryCode", SqlDbType.NVarChar, 100) { Value = registryCode });
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            result.Add(new DatasetViewResult(
+                reader.GetString(0),
+                reader.GetString(1),
+                await reader.IsDBNullAsync(2, ct).ConfigureAwait(false) ? null : reader.GetString(2)));
+        }
+
+        return result;
+    }
+
+    /// <summary>Читає два набори рядків опису вʼюхи: імʼя з ознакою наявності, потім колонки.</summary>
+    private static async Task<DatasetSourceSchema> ReadSchemaAsync(DbCommand command, CancellationToken ct)
+    {
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var viewName = string.Empty;
         var exists = false;
@@ -135,17 +193,19 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         }
         catch (SqlException ex) when (ex.Number == CannotBuildError)
         {
-            // Текст процедури — про обʼєкти бази (імʼя вʼюхи, колонки), даних у ньому немає: віддаємо як причину.
-            throw new BusinessRuleException(
-                ErrorCodes.ReportDatasetInvalid,
-                "Опис звітного набору не збирається у вʼюху.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-RDS-0422.cannotBuild",
-                    ["reason"] = ex.Message,
-                });
+            throw CannotBuild(ex);
         }
     }
+
+    /// <summary>Текст процедури — про обʼєкти бази (імʼя вʼюхи, колонки), даних у ньому немає: віддаємо як причину.</summary>
+    private static BusinessRuleException CannotBuild(SqlException ex) => new(
+        ErrorCodes.ReportDatasetInvalid,
+        "Опис звітного набору не збирається у вʼюху.",
+        new Dictionary<string, object?>
+        {
+            ["messageKey"] = "err.ECR-RDS-0422.cannotBuild",
+            ["reason"] = ex.Message,
+        });
 
     /// <inheritdoc />
     public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewsAsync(int? registryDefId, CancellationToken ct)

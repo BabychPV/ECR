@@ -6593,6 +6593,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int?>("FromYearMonth")
                         .HasColumnType("int");
 
+                    b.Property<string>("JoinsJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Label")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");

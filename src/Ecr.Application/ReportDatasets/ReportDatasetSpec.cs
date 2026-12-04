@@ -55,6 +55,7 @@ public sealed record DatasetColumnSpec(
 /// <param name="Succeeds">Номер джерела, яке це продовжує: межі не мають перетинатись і лишати дірок.</param>
 /// <param name="RowFilter">Відбір рядків.</param>
 /// <param name="Map">Код колонки набору → звідки брати. Колонка без запису — порожня в цьому джерелі.</param>
+/// <param name="Joins">Приєднання: довідкові вʼюхи, з яких джерело бере додаткові колонки. Рядків не додають.</param>
 public sealed record DatasetSourceSpec(
     string? Label,
     string TemplateCode,
@@ -66,7 +67,45 @@ public sealed record DatasetSourceSpec(
     IReadOnlyList<string>? TemplateVersions,
     int? Succeeds,
     IReadOnlyList<DatasetRowFilterSpec>? RowFilter,
-    IReadOnlyDictionary<string, DatasetMapSpec> Map);
+    IReadOnlyDictionary<string, DatasetMapSpec> Map,
+    IReadOnlyList<DatasetJoinSpec>? Joins = null);
+
+/// <summary>
+/// Приєднання джерела: звідки ще, крім самої таблиці, гілка бере колонки. У вʼюсі — <c>LEFT JOIN</c>; у текст потрапляє
+/// лише приєднання, з якого взято хоч одну колонку.
+/// </summary>
+/// <param name="Alias">Псевдонім, унікальний у джерелі; на нього посилається <see cref="DatasetMapSpec.Join"/>.</param>
+/// <param name="Kind">Вид.</param>
+/// <param name="Target">Що приєднується.</param>
+/// <param name="Keys">Ключі: «колонка рядка (чи шапки документа) = колонка приєднаної вʼюхи».</param>
+public sealed record DatasetJoinSpec(string Alias, ReportDatasetJoinKind Kind, DatasetJoinTarget Target, IReadOnlyList<DatasetJoinKey> Keys)
+{
+    /// <summary>
+    /// Вбудоване приєднання — шапка документа <c>rpt.hdr_&lt;Шаблон&gt;</c> за документом: є в кожному джерелі без опису.
+    /// </summary>
+    public const string HeaderAlias = "header";
+
+    /// <summary>Стеля приєднань на джерело.</summary>
+    public const int MaxPerSource = 6;
+}
+
+/// <summary>Ціль приєднання — кодами, як і джерело.</summary>
+/// <param name="PermitType">Код типу дозволу (шапка й таблиця дозволу).</param>
+/// <param name="Table">Код таблиці типу дозволу.</param>
+/// <param name="Registry">Код реєстру.</param>
+public sealed record DatasetJoinTarget(string? PermitType = null, string? Table = null, string? Registry = null);
+
+/// <summary>Ключ приєднання.</summary>
+/// <param name="Source">Колонка рядка джерела; з <paramref name="From"/> = <c>header</c> — колонка шапки документа.</param>
+/// <param name="Target">Колонка приєднаної вʼюхи.</param>
+/// <param name="From"><c>null</c> — рядок джерела; <c>header</c> — шапка документа (дозвіл стоїть у шапці).</param>
+public sealed record DatasetJoinKey(string Source, string Target, string? From = null);
+
+/// <summary>Скільки записів приєднання відповідає рядкам джерела.</summary>
+/// <param name="SourceRows">Рядків джерела в його межі.</param>
+/// <param name="Unmatched">Рядків без пари (зокрема з порожнім ключем).</param>
+/// <param name="Duplicated">Рядків із кількома парами: у наборі вони розмножаться.</param>
+public sealed record DatasetJoinCardinality(long SourceRows, long Unmatched, long Duplicated);
 
 /// <summary>Відповідність колонки набору в одному джерелі.</summary>
 /// <param name="Kind">Вид.</param>
@@ -74,12 +113,17 @@ public sealed record DatasetSourceSpec(
 /// <param name="Value">Для <see cref="ReportDatasetMapKind.Constant"/>: значення текстом.</param>
 /// <param name="Columns">Для <see cref="ReportDatasetMapKind.FirstNonEmpty"/>: колонки джерела за порядком.</param>
 /// <param name="Service">Для <see cref="ReportDatasetMapKind.Service"/>: одне з <see cref="DatasetMapSpec.ServiceValues"/>.</param>
+/// <param name="Join">
+/// Для колонок (<see cref="ReportDatasetMapKind.Column"/>, <see cref="ReportDatasetMapKind.FirstNonEmpty"/>): псевдонім
+/// приєднання, з якого вони беруться; <c>null</c> — саме джерело.
+/// </param>
 public sealed record DatasetMapSpec(
     ReportDatasetMapKind Kind,
     string? Column = null,
     string? Value = null,
     IReadOnlyList<string>? Columns = null,
-    string? Service = null)
+    string? Service = null,
+    string? Join = null)
 {
     /// <summary>Службові значення, доступні виду <see cref="ReportDatasetMapKind.Service"/> (ті самі, що розуміє генератор).</summary>
     public static readonly IReadOnlyList<string> ServiceValues =
@@ -88,9 +132,13 @@ public sealed record DatasetMapSpec(
     /// <summary>Аргументи виду у формі, яку читає генератор (<c>cfg.ReportDatasetMap.ArgsJson</c>).</summary>
     public string? ToArgsJson() => Kind switch
     {
-        ReportDatasetMapKind.Column => JsonSerializer.Serialize(new { column = Column }),
+        ReportDatasetMapKind.Column => string.IsNullOrWhiteSpace(Join)
+            ? JsonSerializer.Serialize(new { column = Column })
+            : JsonSerializer.Serialize(new { column = Column, join = Join }),
         ReportDatasetMapKind.Constant => JsonSerializer.Serialize(new { value = Value }),
-        ReportDatasetMapKind.FirstNonEmpty => JsonSerializer.Serialize(new { columns = Columns ?? [] }),
+        ReportDatasetMapKind.FirstNonEmpty => string.IsNullOrWhiteSpace(Join)
+            ? JsonSerializer.Serialize(new { columns = Columns ?? [] })
+            : JsonSerializer.Serialize(new { columns = Columns ?? [], join = Join }),
         ReportDatasetMapKind.Service => JsonSerializer.Serialize(new { service = Service }),
         _ => null,
     };
@@ -112,7 +160,8 @@ public sealed record DatasetMapSpec(
             Columns: root.TryGetProperty("columns", out var cols) && cols.ValueKind == JsonValueKind.Array
                 ? [.. cols.EnumerateArray().Select(x => x.GetString() ?? string.Empty)]
                 : null,
-            Service: Text(root, "service"));
+            Service: Text(root, "service"),
+            Join: Text(root, "join"));
 
         static string? Text(JsonElement e, string name)
             => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

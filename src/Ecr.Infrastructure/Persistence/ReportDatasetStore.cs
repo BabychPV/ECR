@@ -431,12 +431,16 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 s.SucceedsSourceOrdinal,
                 s.RowFilterJson is null ? null : JsonSerializer.Deserialize<List<DatasetRowFilterSpec>>(s.RowFilterJson, FilterJson),
                 maps.Where(m => m.SourceId == s.Id)
-                    .ToDictionary(m => columnCode[m.ColumnId], m => DatasetMapSpec.FromArgsJson(m.Kind, m.ArgsJson), StringComparer.OrdinalIgnoreCase)))]);
+                    .ToDictionary(m => columnCode[m.ColumnId], m => DatasetMapSpec.FromArgsJson(m.Kind, m.ArgsJson), StringComparer.OrdinalIgnoreCase),
+                s.JoinsJson is null ? null : JsonSerializer.Deserialize<List<DatasetJoinSpec>>(s.JoinsJson, FilterJson)))]);
 
         return new ReportDatasetRevisionSpec(datasetId, revision.Id, revision.Revision, revision.Status, spec, revision.RowVersion);
     }
 
-    /// <summary>Форма відбору рядків у базі — та, яку читає генератор: <c>[{"column":…,"op":…,"values":[…]}]</c>.</summary>
+    /// <summary>
+    /// Форма відбору рядків і приєднань у базі — та, яку читає генератор: <c>[{"column":…,"op":…,"values":[…]}]</c> і
+    /// <c>[{"alias":…,"kind":0,"target":{…},"keys":[{"source":…,"target":…,"from":…}]}]</c> (вид — числом).
+    /// </summary>
     private static readonly JsonSerializerOptions FilterJson = new(JsonSerializerDefaults.Web);
 
     private void AddChildren(int revisionId, ReportDatasetSpec spec)
@@ -461,6 +465,7 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 s.TemplateVersions is { Count: > 0 } ? JsonSerializer.Serialize(s.TemplateVersions) : null,
                 s.RowFilter is { Count: > 0 } ? JsonSerializer.Serialize(s.RowFilter, FilterJson) : null,
                 s.Succeeds);
+            source.SetJoins(s.Joins is { Count: > 0 } ? JsonSerializer.Serialize(s.Joins, FilterJson) : null);
             db.ReportDatasetSources.Add(source);
 
             foreach (var (code, map) in s.Map ?? new Dictionary<string, DatasetMapSpec>())

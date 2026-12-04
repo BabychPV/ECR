@@ -391,6 +391,136 @@ public sealed class ReportDatasetsApiTests(SqlServerFixture sql)
         Assert.Empty((await JsonAsync(none).ConfigureAwait(true)).EnumerateArray());
     }
 
+    /// <summary>
+    /// Приєднання крізь API: колонки вʼюхи приєднання, перевірка опису (вʼюху реєстру вона будує сама), кратність під
+    /// правом редагування, і опублікована вʼюха, що читає реєстр через шапку документа.
+    /// </summary>
+    [Fact]
+    public async Task Приєднання_реєстру_через_шапку_документа_перевіряється_лічиться_і_потрапляє_у_вʼюху()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        var registry = "RDSR" + s.Template[4..];
+        await ExecuteAsync(
+            $"INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'{registry}', N'{L10n}');" +
+            $"DECLARE @r int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'{registry}');" +
+            $"INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal) VALUES (@r, N'Title', N'{L10n}', 0, 1);" +
+            $"INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, IsActive, IsDeleted, Ordinal, CreatedAt, CreatedByUserId) " +
+            $"VALUES (@r, N'SITE1', N'{L10n}', 1, 0, 0, SYSUTCDATETIME(), 0);" +
+            "INSERT INTO dic.RegistryValue (RegistryEntryId, RegistryFieldDefId, ValueString) " +
+            "SELECT e.Id, f.Id, N'North' FROM dic.RegistryEntry AS e JOIN cfg.RegistryFieldDef AS f ON f.RegistryDefId = e.RegistryDefId " +
+            "WHERE e.RegistryDefId = @r;").ConfigureAwait(true);
+        var site = await ScalarAsync(
+            $"SELECT e.Id FROM dic.RegistryEntry AS e JOIN cfg.RegistryDef AS d ON d.Id = e.RegistryDefId WHERE d.Code = N'{registry}'").ConfigureAwait(true);
+        // Підставна вʼюха шапки документа шаблону: документ 10 (той самий, що в рядках джерела) стоїть на сайті реєстру.
+        await ExecuteAsync(
+            $"CREATE VIEW rpt.[hdr_{s.Template}] AS SELECT CAST(10 AS bigint) AS _DocumentId, CAST({site} AS int) AS Site, " +
+            "CAST(N'Op' AS nvarchar(1000)) AS Operator;").ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, Author).ConfigureAwait(true);
+        using var reader = await SignedInAsync(app, ["ReportDataset.View"]).ConfigureAwait(true);
+        using var stranger = await SignedInAsync(app, ["Document.View"]).ConfigureAwait(true);
+        var created = await CreateAsync(client, s, app).ConfigureAwait(true);
+
+        object joined = new
+        {
+            schema = 1,
+            code = s.Code,
+            name = new Dictionary<string, string> { ["en"] = "Water" },
+            columns = new object[]
+            {
+                new { code = "Volume", kind = 1 }, new { code = "Note", kind = 0 }, new { code = "SiteTitle", kind = 0 },
+                new { code = "Operator", kind = 0 },
+            },
+            sources = new object[]
+            {
+                new
+                {
+                    templateCode = s.Template,
+                    sheetCode = "S",
+                    tableCode = "T",
+                    shape = 0,
+                    joins = new object[]
+                    {
+                        new
+                        {
+                            alias = "site",
+                            kind = "Registry",
+                            target = new { registry },
+                            keys = new object[] { new { source = "Site", target = "_EntryId", from = "header" } },
+                        },
+                    },
+                    map = new Dictionary<string, object>
+                    {
+                        ["Volume"] = new { kind = 0, column = "Vol" },
+                        ["Note"] = new { kind = 0, column = "Note" },
+                        ["SiteTitle"] = new { kind = 0, column = "Title", join = "site" },
+                        ["Operator"] = new { kind = 0, column = "Operator", join = "header" },
+                    },
+                },
+            },
+        };
+
+        // Перевірка опису сама будує вʼюху реєстру, якої ще не було.
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM sys.views WHERE name = N'reg_{registry}'").ConfigureAwait(true));
+        var check = await JsonAsync(await client.PostAsJsonAsync(At(created.DatasetId, "draft/validate"), joined).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.True(check.GetProperty("canPublish").GetBoolean(), check.GetRawText());
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM sys.views WHERE name = N'reg_{registry}'").ConfigureAwait(true));
+
+        // Колонки приєднання: реєстр, шапка документа; неповна ціль — 422; без права — 403.
+        var columns = await JsonAsync(
+            await reader.GetAsync(new Uri($"{Root}/join-columns?kind=Registry&code={registry}", UriKind.Relative)).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal($"reg_{registry}", columns.GetProperty("viewName").GetString());
+        Assert.True(columns.GetProperty("exists").GetBoolean());
+        Assert.Contains(columns.GetProperty("columns").EnumerateArray(), c => c.GetProperty("name").GetString() == "Title");
+        var header = await JsonAsync(
+            await reader.GetAsync(new Uri($"{Root}/join-columns?code={s.Template}", UriKind.Relative)).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal($"hdr_{s.Template}", header.GetProperty("viewName").GetString());
+        Assert.Equal(
+            HttpStatusCode.UnprocessableEntity,
+            (await reader.GetAsync(new Uri($"{Root}/join-columns?kind=PermitTable&code=AIR", UriKind.Relative)).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await stranger.GetAsync(new Uri($"{Root}/join-columns?kind=Registry&code={registry}", UriKind.Relative)).ConfigureAwait(true)).StatusCode);
+
+        // Кратність — на збереженій чернетці: до збереження приєднання в ній немає.
+        var probe = new { sourceOrdinal = 1, alias = "site" };
+        Assert.Equal(
+            HttpStatusCode.UnprocessableEntity,
+            (await client.PostAsJsonAsync(At(created.DatasetId, "draft/check-join"), probe).ConfigureAwait(true)).StatusCode);
+        var saved = await JsonAsync(
+            await client.PutAsJsonAsync(At(created.DatasetId, "draft"), new { spec = joined, rowVersion = created.RowVersion }).ConfigureAwait(true))
+            .ConfigureAwait(true);
+        var cardinality = await JsonAsync(
+            await client.PostAsJsonAsync(At(created.DatasetId, "draft/check-join"), probe).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal(
+            (3, 0, 0),
+            (cardinality.GetProperty("sourceRows").GetInt32(), cardinality.GetProperty("unmatched").GetInt32(),
+             cardinality.GetProperty("duplicated").GetInt32()));
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await reader.PostAsJsonAsync(At(created.DatasetId, "draft/check-join"), probe).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.PostAsJsonAsync(At(2147483000, "draft/check-join"), probe).ConfigureAwait(true)).StatusCode);
+
+        // Редактор отримує опис із приєднанням назад; опублікована вʼюха читає реєстр і шапку.
+        var editor = await JsonAsync(await client.GetAsync(At(created.DatasetId, "draft")).ConfigureAwait(true)).ConfigureAwait(true);
+        var source = editor.GetProperty("spec").GetProperty("sources")[0];
+        Assert.Equal("Registry", source.GetProperty("joins")[0].GetProperty("kind").GetString());
+        Assert.Equal("site", source.GetProperty("map").GetProperty("SiteTitle").GetProperty("join").GetString());
+
+        var published = await JsonAsync(
+            await client.PostAsJsonAsync(
+                At(created.DatasetId, "draft/publish"), new { rowVersion = saved.GetProperty("rowVersion").GetString(), reason = "joins" })
+                .ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal("Created", published.GetProperty("viewAction").GetString());
+        Assert.Equal(
+            3, await ScalarAsync($"SELECT COUNT(*) FROM rpt.[ds_{s.Code}] WHERE SiteTitle = N'North' AND Operator = N'Op'").ConfigureAwait(true));
+    }
+
+    private const string L10n = """{"en":"x"}""";
+
     // ─────────────────────────────── підготовка ───────────────────────────────
 
     private sealed record Seeded(string Template, string Code, int ProjectId);

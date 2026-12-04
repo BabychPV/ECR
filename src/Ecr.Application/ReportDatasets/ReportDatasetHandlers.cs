@@ -155,6 +155,11 @@ public sealed record ReportDatasetAutoMapDto(string ViewName, bool SourceExists,
 
 public sealed record ReportDatasetFile(byte[] Content, string FileBaseName);
 
+/// <summary>Запит кратності приєднання.</summary>
+/// <param name="SourceOrdinal">Номер джерела з 1.</param>
+/// <param name="Alias">Псевдонім приєднання.</param>
+public sealed record CheckReportDatasetJoinRequest(int SourceOrdinal, string Alias);
+
 /// <summary>Спільне для обробників: пошук набору, перевірка опису, відмови.</summary>
 public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatasetViewGenerator views)
 {
@@ -186,8 +191,72 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
             schemas[i + 1] = schema;
         }
 
+        // Приєднання: шапка документа — лише коли з неї щось береться; описані — усі з заданою ціллю.
+        var joinSchemas = new Dictionary<(int Ordinal, string Alias), DatasetSourceSchema>();
+        var knownJoins = new Dictionary<(ReportDatasetJoinKind?, string, string?), DatasetSourceSchema>();
+        for (var i = 0; i < (spec.Sources?.Count ?? 0); i++)
+        {
+            var s = spec.Sources![i];
+            if (string.IsNullOrWhiteSpace(s.TemplateCode))
+            {
+                continue;
+            }
+
+            var headerUsed = (s.Map?.Values ?? []).Any(m => string.Equals(m.Join, DatasetJoinSpec.HeaderAlias, StringComparison.OrdinalIgnoreCase))
+                || (s.Joins ?? []).Any(j => (j.Keys ?? []).Any(k => string.Equals(k.From, DatasetJoinSpec.HeaderAlias, StringComparison.Ordinal)));
+            if (headerUsed)
+            {
+                joinSchemas[(i + 1, DatasetJoinSpec.HeaderAlias)] = await Cached(null, s.TemplateCode, null).ConfigureAwait(false);
+            }
+
+            foreach (var join in s.Joins ?? [])
+            {
+                var (code, table) = join.Kind switch
+                {
+                    ReportDatasetJoinKind.PermitHeader => (join.Target?.PermitType, null),
+                    ReportDatasetJoinKind.PermitTable => (join.Target?.PermitType, join.Target?.Table),
+                    ReportDatasetJoinKind.Registry => (join.Target?.Registry, (string?)null),
+                    _ => (null, null),
+                };
+                if (string.IsNullOrWhiteSpace(join.Alias) || string.IsNullOrWhiteSpace(code)
+                    || (join.Kind == ReportDatasetJoinKind.PermitTable && string.IsNullOrWhiteSpace(table)))
+                {
+                    continue; // про неповний опис скаже перевірка
+                }
+
+                joinSchemas[(i + 1, join.Alias)] = await Cached(join.Kind, code, table).ConfigureAwait(false);
+            }
+        }
+
         var published = datasetId is { } id ? await store.GetPublishedAsync(id, ct).ConfigureAwait(false) : null;
-        return ReportDatasetValidator.Validate(spec, published?.Spec, schemas, Limits);
+        return ReportDatasetValidator.Validate(spec, published?.Spec, schemas, Limits, joinSchemas);
+
+        async Task<DatasetSourceSchema> Cached(ReportDatasetJoinKind? kind, string code, string? table)
+        {
+            if (!knownJoins.TryGetValue((kind, code, table), out var schema))
+            {
+                schema = await DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
+                knownJoins[(kind, code, table)] = schema;
+            }
+
+            return schema;
+        }
+    }
+
+    /// <summary>
+    /// Колонки вʼюхи приєднання. Вʼюху звичайного реєстру генератор будує лише на вимогу — тут: набір приєднує реєстр, вʼюхи
+    /// якого ще немає (далі вона йде слідом за змінами полів сама, фоновою задачею вʼюх).
+    /// </summary>
+    public async Task<DatasetSourceSchema> DescribeJoinAsync(ReportDatasetJoinKind? kind, string code, string? table, CancellationToken ct)
+    {
+        var schema = await views.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
+        if (!schema.Exists && kind == ReportDatasetJoinKind.Registry)
+        {
+            await views.GenerateRegistryViewAsync(code, ct).ConfigureAwait(false);
+            schema = await views.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
+        }
+
+        return schema;
     }
 
     /// <summary>Відмова «набору немає».</summary>
@@ -293,6 +362,66 @@ public sealed class ReportDatasetQueries(
     {
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         return await views.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Колонки вʼюхи приєднання — шапки чи таблиці дозволу, реєстру, шапки документа — для вибору в редакторі. Лише
+    /// метадані, даних не читає.
+    /// </summary>
+    /// <param name="kind">Вид приєднання; без нього — шапка документа шаблону <paramref name="code"/>.</param>
+    /// <param name="code">Код типу дозволу, реєстру або шаблону.</param>
+    /// <param name="table">Код таблиці типу дозволу.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<DatasetSourceSchema> DescribeJoinAsync(ReportDatasetJoinKind? kind, string? code, string? table, CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(code) || (kind is { } k && !Enum.IsDefined(k))
+            || (kind == ReportDatasetJoinKind.PermitTable && string.IsNullOrWhiteSpace(table)))
+        {
+            throw ReportDatasetChecker.Invalid(
+            [
+                new DatasetDiagnostic(
+                    DatasetDiagnosticLevel.Error,
+                    "rds.check.joinTarget",
+                    "Choose what to join — a permit type, a permit type table or a registry."),
+            ]);
+        }
+
+        return await checker.DescribeJoinAsync(kind, code.Trim(), kind == ReportDatasetJoinKind.PermitTable ? table!.Trim() : null, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Кратність приєднання в чернетці (а без неї — в діючій редакції): скільки рядків джерела лишилось без пари і скільки
+    /// розмножилось. ⚠ Читає дані джерела (лише лічить) — кнопкою в редакторі; право редагування наборів.
+    /// </summary>
+    /// <param name="datasetId">Набір.</param>
+    /// <param name="request">Джерело й псевдонім приєднання.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<DatasetJoinCardinality> CheckJoinAsync(int datasetId, CheckReportDatasetJoinRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await PermissionCheck.RequireAsync(access, currentUser, SaveReportDatasetHandler.Permission, ct).ConfigureAwait(false);
+
+        var revision = await store.GetDraftAsync(datasetId, ct).ConfigureAwait(false)
+            ?? await store.GetPublishedAsync(datasetId, ct).ConfigureAwait(false)
+            ?? throw ReportDatasetChecker.NotFound(datasetId);
+        var source = request.SourceOrdinal >= 1 && request.SourceOrdinal <= revision.Spec.Sources.Count
+            ? revision.Spec.Sources[request.SourceOrdinal - 1]
+            : null;
+        if (source is null || !(source.Joins ?? []).Any(j => string.Equals(j.Alias, request.Alias, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw ReportDatasetChecker.Invalid(
+            [
+                new DatasetDiagnostic(
+                    DatasetDiagnosticLevel.Error,
+                    "rds.check.joinUnknown",
+                    $"Source {request.SourceOrdinal} has no join '{request.Alias}'. Save the draft before checking a join.",
+                    request.SourceOrdinal),
+            ]);
+        }
+
+        return await views.CheckJoinAsync(revision.RevisionId, request.SourceOrdinal, request.Alias, ct).ConfigureAwait(false);
     }
 
     /// <summary>

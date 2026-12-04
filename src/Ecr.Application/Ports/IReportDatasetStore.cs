@@ -163,6 +163,33 @@ public interface IReportDatasetViewGenerator
     public Task<DatasetSourceSchema> DescribeSourceAsync(
         string templateCode, string sheetCode, string tableCode, ReportDatasetSourceShape shape, CancellationToken ct);
 
+    /// <summary>
+    /// Колонки вʼюхи приєднання (<c>rpt.usp_DescribeDatasetJoin</c>): шапка чи таблиця дозволу, реєстр, шапка документа.
+    /// </summary>
+    /// <param name="kind">Вид приєднання; <c>null</c> — шапка документа шаблону <paramref name="code"/>.</param>
+    /// <param name="code">Код типу дозволу, реєстру або шаблону.</param>
+    /// <param name="table">Код таблиці типу дозволу.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<DatasetSourceSchema> DescribeJoinAsync(ReportDatasetJoinKind? kind, string code, string? table, CancellationToken ct);
+
+    /// <summary>
+    /// Кратність приєднання одного джерела редакції (<c>rpt.usp_CheckDatasetJoin</c>). ⚠ Читає дані джерела: на вимогу.
+    /// </summary>
+    /// <param name="revisionId">Редакція (чернетка теж).</param>
+    /// <param name="sourceOrdinal">Номер джерела з 1.</param>
+    /// <param name="alias">Псевдонім приєднання.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="Errors.BusinessRuleException">Опис редакції не збирається або приєднання в ній немає.</exception>
+    public Task<DatasetJoinCardinality> CheckJoinAsync(int revisionId, int sourceOrdinal, string alias, CancellationToken ct);
+
+    /// <summary>
+    /// Будує вʼюху одного звичайного реєстру <c>rpt.reg_&lt;Код&gt;</c> за його кодом: набір приєднує реєстр, вʼюхи якого
+    /// ще немає. Невідомий код — порожній результат.
+    /// </summary>
+    /// <param name="registryCode">Код реєстру.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewAsync(string registryCode, CancellationToken ct);
+
     /// <summary>Стан вʼюх усіх діючих наборів з опублікованою редакцією.</summary>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<DatasetViewState>> ViewStatesAsync(CancellationToken ct);

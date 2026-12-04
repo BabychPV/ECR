@@ -173,6 +173,12 @@ public static class ReportDatasetCoverageRules
         var result = new List<(string, string?)>();
         foreach (var (columnCode, map) in source.Map ?? new Dictionary<string, DatasetMapSpec>())
         {
+            // Колонка приєднання (дозвіл, реєстр, шапка) — не колонка таблиці шаблону: її історія версій не стосується.
+            if (!string.IsNullOrWhiteSpace(map.Join))
+            {
+                continue;
+            }
+
             if (!string.IsNullOrWhiteSpace(map.Column))
             {
                 result.Add((map.Column, columnCode));
@@ -182,6 +188,12 @@ public static class ReportDatasetCoverageRules
         }
 
         result.AddRange((source.RowFilter ?? []).Where(f => !string.IsNullOrWhiteSpace(f.Column)).Select(f => (f.Column, (string?)null)));
+
+        // Ключ приєднання з рядка джерела — колонка таблиці: її зникнення ламає приєднання.
+        result.AddRange((source.Joins ?? [])
+            .SelectMany(j => j.Keys ?? [])
+            .Where(k => k.From is null && !string.IsNullOrWhiteSpace(k.Source))
+            .Select(k => (k.Source, (string?)null)));
         return result;
     }
 
