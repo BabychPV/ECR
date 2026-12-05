@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { memo, useMemo, type JSX } from 'react';
 import { Alert, Button, MultiSelect, Select, Stack, Text, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { useJoinColumns, useJoinTargetColumns } from './api';
@@ -53,7 +53,7 @@ function blankOf(kind: DatasetMapSpec['kind'], join: string | null): DatasetMapS
  * Колонки приєднання (дозвіл, реєстр, шапка документа) вибираються з вʼюхи приєднання; поки її колонки не приїхали або
  * вʼюхи ще немає, імʼя вводиться текстом — перевірка назве помилку. Самі приєднання описує діалог панелі джерел.
  */
-export function MappingCellEditor({
+function MappingCellEditorBody({
   column,
   source,
   map,
@@ -73,10 +73,14 @@ export function MappingCellEditor({
   const join = map?.join ?? null;
   const aliases = [...(source.joins ?? []).map((item) => item.alias), HeaderAlias];
   const fromJoin = join !== null && join.length > 0;
-  const options = (sourceColumns ?? []).map((item) => ({
-    value: item.name,
-    label: `${item.name} · ${item.kind}`,
-  }));
+  const options = useMemo(
+    () =>
+      (sourceColumns ?? []).map((item) => ({
+        value: item.name,
+        label: `${item.name} · ${item.kind}`,
+      })),
+    [sourceColumns],
+  );
   // Вʼюха, з якої бере клітинка: шапка документа шаблону джерела або описане приєднання; без приєднання запит не йде.
   const joinSpec = fromJoin && join !== HeaderAlias ? (source.joins ?? []).find((item) => item.alias === join) : undefined;
   const headerSchema = useJoinColumns(null, fromJoin && join === HeaderAlias ? source.templateCode : '', null);
@@ -244,3 +248,20 @@ export function MappingCellEditor({
     </Stack>
   );
 }
+
+/**
+ * ⚠ Швидкість вводу. Список колонок джерела — сотні пунктів, і перемальовувати його на кожне натискання клавіші в
+ * сусідньому полі сторінки задорого. Редактор малюється знову лише коли змінилися його власні дані: колонка, клітинка,
+ * колонки вʼюхи, приєднання чи шаблон джерела (підпис і межі джерела на нього не впливають).
+ */
+export const MappingCellEditor = memo(
+  MappingCellEditorBody,
+  (before, after) =>
+    before.column === after.column &&
+    before.map === after.map &&
+    before.sourceColumns === after.sourceColumns &&
+    before.readOnly === after.readOnly &&
+    before.onChange === after.onChange &&
+    before.source.joins === after.source.joins &&
+    before.source.templateCode === after.source.templateCode,
+);

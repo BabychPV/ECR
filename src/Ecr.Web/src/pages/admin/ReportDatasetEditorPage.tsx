@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { lazy, Suspense, useCallback, useDeferredValue, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { Alert, Badge, Box, Button, Card, Group, List, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
@@ -31,9 +31,11 @@ import {
   unmappedCells,
   updateColumn,
   type CellRef,
+  type DatasetColumnSpec,
+  type DatasetMapSpec,
 } from '@/features/reportDatasets/draftModel';
 import { MappingMatrix, sourceTitle } from '@/features/reportDatasets/MappingMatrix';
-import { liveCells } from '@/features/reportDatasets/matrixSelection';
+import { liveCells, type MapChange } from '@/features/reportDatasets/matrixSelection';
 import { SourcesPanel } from '@/features/reportDatasets/SourcesPanel';
 import { useDatasetEditor, type DatasetCheckState } from '@/features/reportDatasets/useDatasetEditor';
 
@@ -143,6 +145,50 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
     setSelection(cell === null ? [] : [cell]);
   };
 
+  // ⚠ Швидкість вводу. Матриця — найважча частина сторінки (рядок на колонку набору, у Land їх близько двохсот), а опис
+  // змінюється на кожне натискання клавіші в будь-якому полі. Тому матриця малюється з відкладеного опису (поле
+  // оновлюється одразу, матриця — слідом і поступається наступному натисканню), а її дії незмінні між малюваннями —
+  // інакше `memo` матриці нічого б не дав.
+  const matrixSpec = useDeferredValue(spec);
+  const mapsChange = useCallback(
+    (changes: readonly MapChange[]) => change((current) => changes.reduce((next, item) => setMap(next, [item.cell], item.map), current)),
+    [change],
+  );
+  const addMatrixColumn = useCallback((column: DatasetColumnSpec) => change((current) => addColumn(current, column)), [change]);
+  const updateMatrixColumn = useCallback(
+    (code: string, patch: Partial<DatasetColumnSpec>) => change((current) => updateColumn(current, code, patch)),
+    [change],
+  );
+  const removeMatrixColumn = useCallback(
+    (code: string) => {
+      if (selected?.column === code) {
+        setSelected(null);
+        setSelection([]);
+      }
+
+      change((current) => removeColumn(current, code));
+    },
+    [change, selected],
+  );
+  // Редактор клітинки пише в усі виділені клітинки; дія незмінна, доки не змінилося виділення.
+  // Виділення читається за посиланням: дія не змінюється разом із виділенням, і редактор клітинки не малюється через неї.
+  const picked = useRef({ selected, selection });
+  useLayoutEffect(() => {
+    picked.current = { selected, selection };
+  });
+  const changeSelectedMap = useCallback(
+    (map: DatasetMapSpec | null) =>
+      change((current) => {
+        const head = picked.current.selected;
+        const targets = liveCells(current, picked.current.selection);
+        return head === null ? current : setMap(current, targets.length > 0 ? targets : [head], map);
+      }),
+    [change],
+  );
+  // Редактор клітинки йде слідом за виділенням: підсвічування в матриці (стрілки, клік) не чекає на список колонок джерела.
+  const editorCell = useDeferredValue(selected);
+  const moveMatrixColumn = useCallback((code: string, toIndex: number) => change((current) => moveColumn(current, code, toIndex)), [change]);
+
   const schemas = useQueries({
     queries: spec.sources.map((source) =>
       sourceColumnsQuery({
@@ -154,9 +200,12 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
     ),
   });
 
-  const selectedColumn = selected === null ? undefined : spec.columns.find((column) => column.code === selected.column);
-  const selectedSource = selected === null ? undefined : spec.sources[selected.source - 1];
-  const selectedSchema = selected === null ? undefined : schemas[selected.source - 1]?.data;
+  const selectedColumn = editorCell === null ? undefined : spec.columns.find((column) => column.code === editorCell.column);
+  // Джерело редактор бере з відкладеного опису: з нього йому потрібні лише приєднання й шаблон, а набір тексту в
+  // приєднаннях чи підписі джерела не має малювати список колонок на кожне натискання. Сама відповідність клітинки
+  // (`map` нижче) — зі свіжого опису: поле редактора показує набране одразу.
+  const selectedSource = editorCell === null ? undefined : matrixSpec.sources[editorCell.source - 1];
+  const selectedSchema = editorCell === null ? undefined : schemas[editorCell.source - 1]?.data;
   const unmapped = unmappedCells(spec).length;
   const title = datasetTitle(spec.name, spec.code);
 
@@ -316,49 +365,36 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
           <Group align="flex-start" gap="md" wrap="wrap">
             <Box miw={0} style={{ flex: '1 1 520px' }}>
               <MappingMatrix
-                spec={spec}
+                spec={matrixSpec}
                 selected={selected}
                 readOnly={readOnly}
                 onSelect={setSelected}
                 highlightSource={pickedSource}
                 selection={selection}
                 onSelectionChange={setSelection}
-                onMapsChange={(changes) =>
-                  change((current) => changes.reduce((next, item) => setMap(next, [item.cell], item.map), current))
-                }
-                onAddColumn={(column) => change((current) => addColumn(current, column))}
-                onUpdateColumn={(code, patch) => change((current) => updateColumn(current, code, patch))}
-                onRemoveColumn={(code) => {
-                  if (selected?.column === code) {
-                    select(null);
-                  }
-
-                  change((current) => removeColumn(current, code));
-                }}
-                onMoveColumn={(code, toIndex) => change((current) => moveColumn(current, code, toIndex))}
+                onMapsChange={mapsChange}
+                onAddColumn={addMatrixColumn}
+                onUpdateColumn={updateMatrixColumn}
+                onRemoveColumn={removeMatrixColumn}
+                onMoveColumn={moveMatrixColumn}
               />
             </Box>
             {/* Редактор клітинки не росте (матриці потрібна ширина) і тримається у вікні: матриця буває на сотні рядків. */}
             <Box miw={0} pos="sticky" top={72} style={{ flex: '0 1 340px' }}>
               <Card withBorder data-dataset-cell="">
-                {selected !== null && selectedColumn !== undefined && selectedSource !== undefined ? (
+                {editorCell !== null && selectedColumn !== undefined && selectedSource !== undefined ? (
                   <Stack gap="sm">
                     <Title order={3} size="h5">
-                      {t('reportDatasets.editor.cellTitle', { column: selectedColumn.code, source: sourceTitle(spec, selected.source) })}
+                      {t('reportDatasets.editor.cellTitle', { column: selectedColumn.code, source: sourceTitle(spec, editorCell.source) })}
                     </Title>
                     <Suspense fallback={null}>
                       <MappingCellEditor
                         column={selectedColumn}
                         source={selectedSource}
-                        map={mapOf(spec, selected)}
+                        map={mapOf(spec, editorCell)}
                         sourceColumns={selectedSchema?.exists === true ? selectedSchema.columns : undefined}
                         readOnly={readOnly}
-                        onChange={(map) =>
-                          change((current) => {
-                            const targets = liveCells(current, selection);
-                            return setMap(current, targets.length > 0 ? targets : [selected], map);
-                          })
-                        }
+                        onChange={changeSelectedMap}
                       />
                     </Suspense>
                     {selectedSchema?.exists === false && (
