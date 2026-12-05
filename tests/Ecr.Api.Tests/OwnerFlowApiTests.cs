@@ -72,7 +72,7 @@ public sealed class OwnerFlowApiTests(SqlServerFixture sql) : IAsyncLifetime
 
         // Перелік передач документа (вид власника): виконавець бачить документ — позначка «Visible», не «NotVisible».
         var list = await JsonAsync(await owner.GetAsync(Assignments(doc)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
-        var item = Assert.Single(list.GetProperty("items").EnumerateArray(), a => a.GetProperty("id").GetInt64() == id);
+        var item = Assert.Single(list.GetProperty("assignments").EnumerateArray(), a => a.GetProperty("id").GetInt64() == id);
         Assert.Equal(
             "Visible",
             Assert.Single(item.GetProperty("recipients").EnumerateArray()).GetProperty("visibility").GetString());
