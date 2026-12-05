@@ -106,6 +106,12 @@ export function specFromTable(
 }
 
 function findKey(map: DatasetSourceSpec['map'], code: string): string | undefined {
+  // Зазвичай ключ записано тим самим регістром, що й код колонки: тоді перебір усіх ключів не потрібен. Матриця питає
+  // це для кожної клітинки на кожне малювання — на наборі з двох сотень колонок перебір давав десятки тисяч порівнянь.
+  if (Object.hasOwn(map, code)) {
+    return code;
+  }
+
   const wanted = code.toLowerCase();
   return Object.keys(map).find((key) => key.toLowerCase() === wanted);
 }
