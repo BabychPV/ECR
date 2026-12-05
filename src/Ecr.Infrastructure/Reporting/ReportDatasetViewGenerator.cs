@@ -96,6 +96,36 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewAsync(string registryCode, CancellationToken ct)
         => GenerateViewsAsync("rpt.usp_GenerateRegistryViews", new SqlParameter("@RegistryCode", SqlDbType.NVarChar, 100) { Value = registryCode }, ct);
 
+    /// <inheritdoc />
+    public async Task<DatasetArchiveResult> ArchiveAsync(int datasetId, CancellationToken ct)
+    {
+        try
+        {
+            await using var command = await CreateAsync("rpt.usp_ArchiveDataset", ct).ConfigureAwait(false);
+            command.CommandTimeout = GenerateTimeoutSeconds;
+            command.Parameters.Add(new SqlParameter("@DatasetId", SqlDbType.Int) { Value = datasetId });
+
+            var action = "Busy";
+            var dependants = new List<string>();
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                action = reader.GetString(0);
+                if (!await reader.IsDBNullAsync(1, ct).ConfigureAwait(false))
+                {
+                    dependants.Add(reader.GetString(1));
+                }
+            }
+
+            return new DatasetArchiveResult(action, dependants);
+        }
+        catch
+        {
+            await RollbackOrphanTransactionAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
     /// <summary>Читає два набори рядків опису вʼюхи: імʼя з ознакою наявності, потім колонки.</summary>
     private static async Task<DatasetSourceSchema> ReadSchemaAsync(DbCommand command, CancellationToken ct)
     {

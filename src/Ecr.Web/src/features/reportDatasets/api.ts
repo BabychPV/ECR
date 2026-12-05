@@ -7,9 +7,30 @@ import type { DatasetJoinKind, DatasetJoinSpec, DatasetSourceSchema, DatasetSpec
 /** Рядок переліку звітних наборів. */
 export type ReportDatasetListItem = components['schemas']['ReportDatasetListItem'];
 
-/** Перелік звітних наборів (`GET /api/v1/report-datasets`, право `ReportDataset.View`). */
+/**
+ * Перелік звітних наборів (`GET /api/v1/report-datasets`, право `ReportDataset.View`). Архівні набори приходять усі
+ * (`includeArchived`): сторінка ховає їх за фільтром «архівні», а не окремим запитом.
+ */
 export function listReportDatasets(): Promise<ReportDatasetListItem[]> {
-  return apiFetch<ReportDatasetListItem[]>('/api/v1/report-datasets');
+  return apiFetch<ReportDatasetListItem[]>('/api/v1/report-datasets?includeArchived=true');
+}
+
+export type ReportDatasetArchived = components['schemas']['ReportDatasetArchivedDto'];
+
+/** Видаляє набір, який ніколи не публікувався (`DELETE`, право `ReportDataset.Edit`). Опублікований — 409. */
+export function deleteReportDataset(datasetId: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/report-datasets/${String(datasetId)}`, { method: 'DELETE' });
+}
+
+/**
+ * Архівує опублікований набір: вʼюха зникає, редакції лишаються. 409 `inUse` — вʼюху читають інші обʼєкти бази, у
+ * розширенні `dependants` їхній перелік.
+ */
+export function archiveReportDataset(datasetId: number, reason: string): Promise<ReportDatasetArchived> {
+  return apiFetch<ReportDatasetArchived>(`/api/v1/report-datasets/${String(datasetId)}/archive`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
 }
 
 /** Перелік наборів для сторінки `/admin/report-datasets`. */

@@ -18,15 +18,50 @@ public sealed class ReportDatasetsController(
     ReportDatasetQueries queries,
     SaveReportDatasetHandler save,
     PublishReportDatasetHandler publish,
-    PreviewReportDatasetHandler preview) : ControllerBase
+    PreviewReportDatasetHandler preview,
+    ReportDatasetLifecycleHandler lifecycle) : ControllerBase
 {
-    /// <summary>Список наборів.</summary>
+    /// <summary>Список наборів. Архівні (виведені з ужитку) — лише з <paramref name="includeArchived"/>.</summary>
     /// <param name="templateCode">Лише набори, що читають цей шаблон.</param>
+    /// <param name="includeArchived">Показати й архівні набори.</param>
     /// <param name="ct">Скасування.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<ReportDatasetListItem>>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<ReportDatasetListItem>>> List([FromQuery] string? templateCode, CancellationToken ct)
-        => Ok(await queries.ListAsync(templateCode, ct).ConfigureAwait(false));
+    public async Task<ActionResult<IReadOnlyList<ReportDatasetListItem>>> List(
+        [FromQuery] string? templateCode, [FromQuery] bool includeArchived, CancellationToken ct)
+        => Ok(await queries.ListAsync(templateCode, includeArchived, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Видаляє набір, який ніколи не публікувався, разом із чернеткою. Опублікований набір не видаляється (409): його
+    /// архівують. Право <c>ReportDataset.Edit</c>; дія — у журналі публікацій.
+    /// </summary>
+    /// <param name="id">Набір.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpDelete("{id:int}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+    {
+        await lifecycle.DeleteAsync(id, ct).ConfigureAwait(false);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Архівує опублікований набір: вʼюха <c>rpt.ds_&lt;Код&gt;</c> прибирається, редакції й журнал лишаються. Якщо вʼюху
+    /// читає інший обʼєкт бази — 409 зі списком залежних, нічого не змінюється. Право <c>ReportDataset.Edit</c>.
+    /// </summary>
+    /// <param name="id">Набір.</param>
+    /// <param name="request">Причина (у журнал публікацій).</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPost("{id:int}/archive")]
+    [ProducesResponseType<ReportDatasetArchivedDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ReportDatasetArchivedDto>> Archive(
+        int id, [FromBody] ArchiveReportDatasetRequest request, CancellationToken ct)
+        => Ok(await lifecycle.ArchiveAsync(id, request, ct).ConfigureAwait(false));
 
     /// <summary>Створює набір із першою чернеткою. Тіло — опис; файл обміну <c>ecr-report-dataset.json</c> має ту саму форму.</summary>
     [HttpPost]

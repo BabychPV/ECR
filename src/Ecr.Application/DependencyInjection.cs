@@ -50,6 +50,7 @@ public static class DependencyInjection
         services.AddScoped<ReportDatasets.SaveReportDatasetHandler>();
         services.AddScoped<ReportDatasets.PublishReportDatasetHandler>();
         services.AddScoped<ReportDatasets.PreviewReportDatasetHandler>();
+        services.AddScoped<ReportDatasets.ReportDatasetLifecycleHandler>();
         services.AddScoped<Templates.Package.Import.TemplateImportRegistryWriter>(); // пакет шаблону (довідники-залежності)
         services.AddScoped<Templates.Package.Import.TemplateImportPermitWriter>(); // пакет шаблону (типи й групи дозволів)
         services.AddScoped<Templates.SearchColumnDefsHandler>();

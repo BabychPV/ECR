@@ -346,10 +346,10 @@ public sealed class ReportDatasetQueries(
     public const string FileExtension = "ecr-report-dataset.json";
 
     /// <summary>Список наборів.</summary>
-    public async Task<IReadOnlyList<ReportDatasetListItem>> ListAsync(string? templateCode, CancellationToken ct)
+    public async Task<IReadOnlyList<ReportDatasetListItem>> ListAsync(string? templateCode, bool includeArchived, CancellationToken ct)
     {
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
-        return await store.ListAsync(string.IsNullOrWhiteSpace(templateCode) ? null : templateCode.Trim(), ct).ConfigureAwait(false);
+        return await store.ListAsync(string.IsNullOrWhiteSpace(templateCode) ? null : templateCode.Trim(), includeArchived, ct).ConfigureAwait(false);
     }
 
     /// <summary>Опис для редактора.</summary>
@@ -590,6 +590,7 @@ public sealed class SaveReportDatasetHandler(
         var current = await store.GetDraftAsync(datasetId, ct).ConfigureAwait(false)
             ?? await store.GetPublishedAsync(datasetId, ct).ConfigureAwait(false)
             ?? throw ReportDatasetChecker.NotFound(datasetId);
+        await RequireNotArchivedAsync(store, datasetId, ct).ConfigureAwait(false);
 
         // Код набору — частина імені вʼюхи й незмінний: чужий код у тілі — помилка викликача, а не перейменування.
         if (!string.Equals(current.Spec.Code, request.Spec.Code, StringComparison.Ordinal))
@@ -604,6 +605,18 @@ public sealed class SaveReportDatasetHandler(
         var saved = await store.SaveDraftAsync(datasetId, request.Spec, rowVersion, clock.UtcNow, ct).ConfigureAwait(false)
             ?? throw ReportDatasetChecker.DraftChanged(datasetId);
         return new ReportDatasetSavedDto(datasetId, Convert.ToBase64String(saved));
+    }
+
+    /// <summary>Архівний набір (вʼюху прибрано) не редагується й не публікується: інакше редакція зʼявилась би без вʼюхи.</summary>
+    internal static async Task RequireNotArchivedAsync(IReportDatasetStore store, int datasetId, CancellationToken ct)
+    {
+        if (await store.IsArchivedAsync(datasetId, ct).ConfigureAwait(false) == true)
+        {
+            throw new ConcurrencyConflictException(
+                ErrorCodes.ReportDatasetConflict,
+                "Набір в архіві: редагувати й публікувати його не можна.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-RDS-0409.archived", ["datasetId"] = datasetId });
+        }
     }
 
     /// <summary>
@@ -708,6 +721,7 @@ public sealed class PublishReportDatasetHandler(
                 : ReportDatasetChecker.NotFound(datasetId);
         }
 
+        await SaveReportDatasetHandler.RequireNotArchivedAsync(store, datasetId, ct).ConfigureAwait(false);
         var rowVersion = ReportDatasetChecker.ParseRowVersion(request.RowVersion, datasetId);
         if (!rowVersion.AsSpan().SequenceEqual(draft.RowVersion))
         {

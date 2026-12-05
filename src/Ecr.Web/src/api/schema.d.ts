@@ -24198,12 +24198,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Список наборів. */
+        /** Список наборів. Архівні (виведені з ужитку) — лише з includeArchived. */
         get: {
             parameters: {
                 query?: {
                     /** @description Лише набори, що читають цей шаблон. */
                     templateCode?: string;
+                    /** @description Показати й архівні набори. */
+                    includeArchived?: boolean;
                 };
                 header?: never;
                 path?: never;
@@ -24510,6 +24512,152 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-datasets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Видаляє набір, який ніколи не публікувався, разом із чернеткою. Опублікований набір не видаляється (409): його
+         *     архівують. Право `ReportDataset.Edit`; дія — у журналі публікацій.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Набір. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-datasets/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Архівує опублікований набір: вʼюха `rpt.ds_&lt;Код&gt;` прибирається, редакції й журнал лишаються. Якщо вʼюху
+         *     читає інший обʼєкт бази — 409 зі списком залежних, нічого не змінюється. Право `ReportDataset.Edit`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Набір. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ArchiveReportDatasetRequest"];
+                    "application/json": components["schemas"]["ArchiveReportDatasetRequest"];
+                    "text/json": components["schemas"]["ArchiveReportDatasetRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReportDatasetArchivedDto"];
+                        "text/json": components["schemas"]["ReportDatasetArchivedDto"];
+                        "text/plain": components["schemas"]["ReportDatasetArchivedDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -35047,6 +35195,11 @@ export interface components {
             /** @description Вбудована загальна роль `Approver`. */
             isGeneralApprover: boolean;
             nameL10n: null | components["schemas"]["LocalizedText"];
+        };
+        /** @description Запит архівації набору. */
+        ArchiveReportDatasetRequest: {
+            /** @description Причина — потрапляє в журнал публікацій. */
+            reason: string;
         };
         /** @description Архівований довідник у переліку. */
         ArchivedRegistryDto: {
@@ -47261,6 +47414,16 @@ export interface components {
             validity?: null | {
                 [key: string]: components["schemas"]["RoleValidityWindow"];
             };
+        };
+        /** @description Наслідок архівації. */
+        ReportDatasetArchivedDto: {
+            /**
+             * Format: int32
+             * @description Набір.
+             */
+            datasetId: number;
+            /** @description Вʼюха, яку прибрано (імʼя без схеми). */
+            viewName: string;
         };
         /** @description Пропозиція автомапінгу. */
         ReportDatasetAutoMapDto: {

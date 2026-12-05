@@ -533,6 +533,144 @@ public sealed class ReportDatasetsApiTests(SqlServerFixture sql)
             3, await ScalarAsync($"SELECT COUNT(*) FROM rpt.[ds_{s.Code}] WHERE SiteTitle = N'North' AND Operator = N'Op'").ConfigureAwait(true));
     }
 
+    // ─────────────────────── видалення й архів (картка rds-dataset-delete-archive) ───────────────────────
+
+    [Fact]
+    public async Task Чернетку_що_ніколи_не_публікувалась_видаляють_цілком_і_лише_з_правом_редагування()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var author = await SignedInAsync(app, Author).ConfigureAwait(true);
+        using var reader = await SignedInAsync(app, ["ReportDataset.View"]).ConfigureAwait(true);
+        using var stranger = await SignedInAsync(app, ["Document.View"]).ConfigureAwait(true);
+        var created = await CreateAsync(author, s, app).ConfigureAwait(true);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.DeleteAsync(Item(created.DatasetId)).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.DeleteAsync(Item(created.DatasetId)).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM cfg.ReportDataset WHERE Code = N'{s.Code}'").ConfigureAwait(true));
+
+        var deleted = await author.DeleteAsync(Item(created.DatasetId)).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        // Нічого не лишилось: ні набору, ні редакцій, колонок, джерел, мапінгу. Код вільний — набір створюється знову.
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM cfg.ReportDataset WHERE Code = N'{s.Code}'").ConfigureAwait(true));
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM cfg.ReportDatasetRevision WHERE DatasetId = {created.DatasetId}").ConfigureAwait(true));
+        Assert.Equal(0, await ScalarAsync(
+            $"SELECT COUNT(*) FROM cfg.ReportDatasetMap AS m JOIN cfg.ReportDatasetSource AS so ON so.Id = m.SourceId WHERE so.TemplateCode = N'{s.Template}'")
+            .ConfigureAwait(true));
+        Assert.Equal(1, await ScalarAsync(
+            $"SELECT COUNT(*) FROM aud.PublicationEvent WHERE EntityType = N'ReportDataset' AND EntityId = {created.DatasetId} AND ResultDiffJson LIKE N'%\"delete\"%'")
+            .ConfigureAwait(true));
+        Assert.Equal(HttpStatusCode.NotFound, (await author.DeleteAsync(Item(created.DatasetId)).ConfigureAwait(true)).StatusCode);
+        await CreateAsync(author, s, app).ConfigureAwait(true);
+    }
+
+    [Fact]
+    public async Task Опублікований_набір_не_видаляється_а_архівується_вʼюха_зникає_редакції_й_журнал_лишаються()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var author = await SignedInAsync(app, Author).ConfigureAwait(true);
+        using var editor = await SignedInAsync(app, ["ReportDataset.View", "ReportDataset.Edit"]).ConfigureAwait(true);
+        using var reader = await SignedInAsync(app, ["ReportDataset.View"]).ConfigureAwait(true);
+        var created = await CreateAsync(author, s, app).ConfigureAwait(true);
+        await JsonAsync(await author.PostAsJsonAsync(At(created.DatasetId, "draft/publish"), new { rowVersion = created.RowVersion, reason = "first" })
+            .ConfigureAwait(true)).ConfigureAwait(true);
+        var viewExists = $"SELECT COUNT(*) FROM sys.views WHERE name = N'ds_{s.Code}' AND schema_id = SCHEMA_ID(N'rpt')";
+        Assert.Equal(1, await ScalarAsync(viewExists).ConfigureAwait(true));
+
+        // Видалення опублікованого — 409, нічого не змінено.
+        var refused = await author.DeleteAsync(Item(created.DatasetId)).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("err.ECR-RDS-0409.published", await refused.Content.ReadAsStringAsync().ConfigureAwait(true), StringComparison.Ordinal);
+        Assert.Equal(1, await ScalarAsync(viewExists).ConfigureAwait(true));
+
+        // Архів: потрібне право редагування й причина.
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await reader.PostAsJsonAsync(At(created.DatasetId, "archive"), new { reason = "obsolete" }).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await editor.PostAsJsonAsync(At(created.DatasetId, "archive"), new { reason = " " }).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(1, await ScalarAsync(viewExists).ConfigureAwait(true));
+
+        var archived = await JsonAsync(
+            await editor.PostAsJsonAsync(At(created.DatasetId, "archive"), new { reason = "obsolete" }).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal($"ds_{s.Code}", archived.GetProperty("viewName").GetString());
+        Assert.Equal(0, await ScalarAsync(viewExists).ConfigureAwait(true));
+        Assert.Equal(0, await ScalarAsync($"SELECT CAST(IsActive AS int) FROM cfg.ReportDataset WHERE Id = {created.DatasetId}").ConfigureAwait(true));
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM cfg.ReportDatasetRevision WHERE DatasetId = {created.DatasetId} AND Status = 1").ConfigureAwait(true));
+        Assert.Equal(1, await ScalarAsync(
+            $"SELECT COUNT(*) FROM aud.PublicationEvent WHERE EntityType = N'ReportDataset' AND EntityId = {created.DatasetId} AND ChangeReason = N'obsolete' AND ResultDiffJson LIKE N'%\"archive\"%'")
+            .ConfigureAwait(true));
+
+        // Перелік: за замовчуванням архівних немає, з прапорцем — є й позначені виведеними з ужитку.
+        var shown = await JsonAsync(await reader.GetAsync(new Uri($"{Root}?templateCode={s.Template}", UriKind.Relative)).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal(0, shown.GetArrayLength());
+        var all = await JsonAsync(await reader.GetAsync(new Uri($"{Root}?templateCode={s.Template}&includeArchived=true", UriKind.Relative)).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.False(Assert.Single(all.EnumerateArray()).GetProperty("isActive").GetBoolean());
+
+        // Архівний набір не редагують, не публікують і вдруге не архівують; генератор його вʼюху не відновлює.
+        var save = await editor.PutAsJsonAsync(At(created.DatasetId, "draft"), new { spec = Spec(s, s.Code, to: 202606), rowVersion = (string?)null }).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Conflict, save.StatusCode);
+        Assert.Contains("err.ECR-RDS-0409.archived", await save.Content.ReadAsStringAsync().ConfigureAwait(true), StringComparison.Ordinal);
+        await ExecuteAsync("EXEC rpt.usp_GenerateDatasetViews;").ConfigureAwait(true);
+        Assert.Equal(0, await ScalarAsync(viewExists).ConfigureAwait(true));
+        Assert.Equal(HttpStatusCode.Conflict, (await author.PostAsJsonAsync(Root, Spec(s, s.Code)).ConfigureAwait(true)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Архів_із_залежним_обєктом_бази_відмовляє_409_зі_списком_і_нічого_не_змінює()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var author = await SignedInAsync(app, Author).ConfigureAwait(true);
+        var created = await CreateAsync(author, s, app).ConfigureAwait(true);
+        await JsonAsync(await author.PostAsJsonAsync(At(created.DatasetId, "draft/publish"), new { rowVersion = created.RowVersion, reason = "first" })
+            .ConfigureAwait(true)).ConfigureAwait(true);
+
+        var dependant = $"dbo.Dep_{s.Code}";
+        var viewExists = $"SELECT COUNT(*) FROM sys.views WHERE name = N'ds_{s.Code}' AND schema_id = SCHEMA_ID(N'rpt')";
+        await ExecuteAsync($"CREATE VIEW {dependant} AS SELECT Volume FROM rpt.[ds_{s.Code}];").ConfigureAwait(true);
+        try
+        {
+            var blocked = await author.PostAsJsonAsync(At(created.DatasetId, "archive"), new { reason = "obsolete" }).ConfigureAwait(true);
+            var text = await blocked.Content.ReadAsStringAsync().ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+            Assert.Contains("ECR-RDS-0409", text, StringComparison.Ordinal);
+            Assert.Contains("err.ECR-RDS-0409.inUse", text, StringComparison.Ordinal);
+            Assert.Contains($"Dep_{s.Code}", text, StringComparison.Ordinal);
+
+            // Нічого не змінено: вʼюха на місці, набір діє, у журналі немає запису про архів.
+            Assert.Equal(1, await ScalarAsync(viewExists).ConfigureAwait(true));
+            Assert.Equal(1, await ScalarAsync($"SELECT CAST(IsActive AS int) FROM cfg.ReportDataset WHERE Id = {created.DatasetId}").ConfigureAwait(true));
+            Assert.Equal(0, await ScalarAsync(
+                $"SELECT COUNT(*) FROM aud.PublicationEvent WHERE EntityType = N'ReportDataset' AND EntityId = {created.DatasetId}").ConfigureAwait(true));
+        }
+        finally
+        {
+            await ExecuteAsync($"DROP VIEW {dependant};").ConfigureAwait(true);
+        }
+
+        // Залежного немає — архів проходить.
+        await JsonAsync(await author.PostAsJsonAsync(At(created.DatasetId, "archive"), new { reason = "obsolete" }).ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal(0, await ScalarAsync(viewExists).ConfigureAwait(true));
+    }
+
+    [Fact]
+    public async Task Архів_ніколи_не_опублікованого_набору_відмовляє_а_відсутній_набір_дає_404()
+    {
+        var s = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var author = await SignedInAsync(app, Author).ConfigureAwait(true);
+        var created = await CreateAsync(author, s, app).ConfigureAwait(true);
+
+        var never = await author.PostAsJsonAsync(At(created.DatasetId, "archive"), new { reason = "x" }).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Conflict, never.StatusCode);
+        Assert.Contains("err.ECR-RDS-0409.neverPublished", await never.Content.ReadAsStringAsync().ConfigureAwait(true), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NotFound, (await author.PostAsJsonAsync(At(2147483000, "archive"), new { reason = "x" }).ConfigureAwait(true)).StatusCode);
+    }
+
+    private static Uri Item(int id) => new($"{Root}/{id.ToString(System.Globalization.CultureInfo.InvariantCulture)}", UriKind.Relative);
+
     private const string L10n = """{"en":"x"}""";
 
     // ─────────────────────────────── підготовка ───────────────────────────────

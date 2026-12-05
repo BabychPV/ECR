@@ -110,7 +110,10 @@ public static class ReportDatasetCoverageRules
                     continue;
                 }
 
-                if (!Has(latest, code, history.Renames))
+                // «Місяць — рядок»: колонка вʼюхи може бути родиною <Код>_M01.._M12 — сама колонка <Код> з версії могла зникнути,
+                // а вʼюха її й далі віддає (одна колонка <Код> у рядку _Month = місяць). Це не «колонки немає».
+                if (!Has(latest, code, history.Renames)
+                    && !(source.Shape == Domain.Entities.ReportDatasets.ReportDatasetSourceShape.MonthRows && HasMonthFamily(latest, code)))
                 {
                     result.Add(new DatasetDiagnostic(
                         DatasetDiagnosticLevel.Warning,
@@ -229,6 +232,13 @@ public static class ReportDatasetCoverageRules
     /// <summary>Чи має версія колонку — під цим кодом або під перейменованим.</summary>
     private static bool Has(TemplateTableVersion version, string code, IReadOnlyList<DatasetColumnRename> renames)
         => version.Columns.Any(c => Same(c.Code, code) || ReportDatasetAutoMapper.Linked(code, c.Code, renames));
+
+    /// <summary>Чи має версія місячну родину <c>&lt;код&gt;_M01..&lt;код&gt;_M12</c> (хоч одну колонку).</summary>
+    private static bool HasMonthFamily(TemplateTableVersion version, string code)
+        => version.Columns.Any(c => c.Code.Length == code.Length + 4
+            && c.Code.StartsWith(code, StringComparison.OrdinalIgnoreCase)
+            && c.Code[code.Length] == '_' && c.Code[code.Length + 1] is 'M' or 'm'
+            && int.TryParse(c.Code.AsSpan(code.Length + 2), NumberStyles.None, CultureInfo.InvariantCulture, out var m) && m is >= 1 and <= 12);
 
     /// <summary>Родина типу; <c>null</c> — тип значення з типу колонки не видно (формула, одиниця).</summary>
     private static string? Family(CellDataType type) => type switch

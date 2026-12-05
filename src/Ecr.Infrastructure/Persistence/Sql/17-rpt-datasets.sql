@@ -512,7 +512,7 @@ BEGIN
                                           + N'NULL)' END
                     WHEN 4 THEN N'TRY_CAST(' + CASE JSON_VALUE(m.ArgsJson, N'$.service')
                                                     WHEN N'year' THEN N's.[_PeriodKey] / 100'
-                                                    WHEN N'month' THEN CASE WHEN @shape IN (1, 2) THEN N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN s.[_Month] ELSE s.[_PeriodKey] % 100 END'
+                                                    WHEN N'month' THEN CASE WHEN @shape IN (1, 2) THEN N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN s.[_Month] ELSE 0 END'   -- рядок немісячних колонок (_Month = 0) — власне відро 0, а не місяць періоду: інакше він дублює місячний рядок
                                                                                    ELSE N's.[_PeriodKey] % 100' END
                                                     WHEN N'periodKey' THEN N's.[_PeriodKey]'
                                                     WHEN N'projectCode' THEN N's.[_ProjectCode]'
@@ -1082,6 +1082,92 @@ BEGIN
          OUTER APPLY (SELECT q0.RevPos AS RevPos, CHARINDEX(N'.', COALESCE(def.Body, N''), q0.RevPos + 11) AS DotPos) AS q
          WHERE d.IsActive = 1) AS x
      ORDER BY x.ViewName;
+END;
+GO
+
+-- -----------------------------------------------------------------------------
+-- Архівація набору: прибрати вʼюху rpt.ds_<Код> і вивести набір з ужитку (картка rds-dataset-delete-archive, AC-1…AC-3).
+-- -----------------------------------------------------------------------------
+-- Ревізії, колонки, джерела й журнал лишаються; cfg.ReportDataset.IsActive = 0 — генератор такий набір не збирає, перелік
+-- ховає його за фільтром «архівні», код не віддається новому набору (унікальний індекс коду).
+-- Охорона (AC-2): якщо вʼюху читає ІНШИЙ обʼєкт бази (sys.sql_expression_dependencies — вʼюха, процедура, функція звіту),
+-- нічого не змінюється, а відповідь — перелік залежних (Action = Blocked, рядок на залежного). Імʼя, зайняте обʼєктом, якого
+-- генератор не створював, теж не чіпаємо (Blocked). Вʼюха й прапорець міняються в ОДНІЙ транзакції під замком набору
+-- (той самий, що в генератора), тож фонова генерація не вдасться між «вʼюху прибрано» і «набір не діє».
+-- Результат: Action (Archived | Blocked | Busy), Dependant (лише для Blocked). EXECUTE AS OWNER: DDL застосунок не виконує
+-- (D-66), а перелік залежностей без VIEW DEFINITION службі не видно.
+CREATE OR ALTER PROCEDURE rpt.usp_ArchiveDataset
+    @DatasetId int,
+    @LockTimeoutMs int = NULL
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT OFF;
+
+    DECLARE @marker nvarchar(60) = N'-- ECR report dataset';
+    DECLARE @wait int = COALESCE(@LockTimeoutMs, 30000), @lockRc int, @res nvarchar(255) = CONCAT(N'ecr.rpt.dataset.', @DatasetId);
+    DECLARE @code nvarchar(100), @view sysname, @oid int, @type char(2), @def nvarchar(max);
+    DECLARE @result TABLE (Action nvarchar(16) NOT NULL, Dependant nvarchar(400) NULL);
+
+    IF @wait < 0
+        THROW 50434, N'rpt.usp_ArchiveDataset: @LockTimeoutMs має бути невідʼємним.', 1;
+
+    SELECT @code = d.Code FROM cfg.ReportDataset AS d WHERE d.Id = @DatasetId;
+    IF @code IS NULL
+        THROW 50431, N'Звітного набору немає [ECR-RDS-0404].', 1;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        EXEC @lockRc = sys.sp_getapplock @Resource = @res, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @wait;
+        IF @lockRc < 0
+        BEGIN
+            ROLLBACK TRANSACTION;
+            SELECT CAST(N'Busy' AS nvarchar(16)) AS Action, CAST(NULL AS nvarchar(400)) AS Dependant;
+            RETURN;
+        END
+
+        SET @view = CAST(N'ds_' + @code AS sysname);
+        SELECT @oid = o.object_id, @type = o.[type]
+          FROM sys.objects AS o WHERE o.schema_id = SCHEMA_ID(N'rpt') AND o.name = @view;
+        IF @@ROWCOUNT > 0
+        BEGIN
+            SET @def = OBJECT_DEFINITION(@oid);
+            IF @type <> 'V' OR CHARINDEX(@marker, COALESCE(@def, N'')) = 0
+                INSERT INTO @result VALUES (N'Blocked', LEFT(CONCAT(N'rpt.', @view, N' (not created by the generator)'), 400));
+            ELSE
+                INSERT INTO @result (Action, Dependant)
+                SELECT DISTINCT N'Blocked', LEFT(CONCAT(SCHEMA_NAME(o.schema_id) COLLATE DATABASE_DEFAULT, N'.', o.name COLLATE DATABASE_DEFAULT, N' (', o.type_desc COLLATE DATABASE_DEFAULT, N')'), 400)
+                  FROM sys.sql_expression_dependencies AS dep
+                  JOIN sys.objects AS o ON o.object_id = dep.referencing_id
+                 WHERE dep.referenced_id = @oid AND dep.referencing_id <> @oid;
+
+            IF EXISTS (SELECT 1 FROM @result)
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT Action, Dependant FROM @result ORDER BY Dependant;
+                RETURN;
+            END
+
+            DECLARE @drop nvarchar(400) = CONCAT(N'SET LOCK_TIMEOUT 5000; DROP VIEW rpt.', QUOTENAME(@view), N';');
+            EXEC sys.sp_executesql @drop;
+        END
+
+        UPDATE cfg.ReportDataset SET IsActive = 0 WHERE Id = @DatasetId;
+        COMMIT TRANSACTION;
+        SELECT CAST(N'Archived' AS nvarchar(16)) AS Action, CAST(NULL AS nvarchar(400)) AS Dependant;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0
+            ROLLBACK TRANSACTION;
+        IF ERROR_NUMBER() IN (1222, 1205)
+        BEGIN
+            SELECT CAST(N'Busy' AS nvarchar(16)) AS Action, CAST(NULL AS nvarchar(400)) AS Dependant;
+            RETURN;
+        END;
+
+        THROW;
+    END CATCH
 END;
 GO
 

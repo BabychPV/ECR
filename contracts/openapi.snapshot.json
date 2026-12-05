@@ -1740,6 +1740,19 @@
         ],
         "type": "object"
       },
+      "ArchiveReportDatasetRequest": {
+        "description": "Запит архівації набору.",
+        "properties": {
+          "reason": {
+            "description": "Причина — потрапляє в журнал публікацій.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "ArchivedRegistryDto": {
         "description": "Архівований довідник у переліку.",
         "properties": {
@@ -26958,6 +26971,25 @@
         },
         "required": [
           "roleCodes"
+        ],
+        "type": "object"
+      },
+      "ReportDatasetArchivedDto": {
+        "description": "Наслідок архівації.",
+        "properties": {
+          "datasetId": {
+            "description": "Набір.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "viewName": {
+            "description": "Вʼюха, яку прибрано (імʼя без схеми).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "datasetId",
+          "viewName"
         ],
         "type": "object"
       },
@@ -75165,6 +75197,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Показати й архівні набори.",
+            "in": "query",
+            "name": "includeArchived",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -75198,7 +75238,7 @@
             "description": "OK"
           }
         },
-        "summary": "Список наборів.",
+        "summary": "Список наборів. Архівні (виведені з ужитку) — лише з includeArchived.",
         "tags": [
           "ReportDatasets"
         ]
@@ -75585,6 +75625,196 @@
           }
         },
         "summary": "Наслідки публікації версії шаблону для звітних наборів — для діалогу публікації версії. Право\n`Template.Publish`.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Набір.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Видаляє набір, який ніколи не публікувався, разом із чернеткою. Опублікований набір не видаляється (409): його\nархівують. Право `ReportDataset.Edit`; дія — у журналі публікацій.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/archive": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Набір.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveReportDatasetRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveReportDatasetRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveReportDatasetRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetArchivedDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetArchivedDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDatasetArchivedDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Архівує опублікований набір: вʼюха `rpt.ds_&lt;Код&gt;` прибирається, редакції й журнал лишаються. Якщо вʼюху\nчитає інший обʼєкт бази — 409 зі списком залежних, нічого не змінюється. Право `ReportDataset.Edit`.",
         "tags": [
           "ReportDatasets"
         ]

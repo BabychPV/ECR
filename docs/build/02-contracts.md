@@ -5193,6 +5193,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/report-datasets/template-version-impact/{templateVersionId}` | `Template.Publish` | 7 |
 | `GET` | `/api/v1/report-datasets/join-columns` | `ReportDataset.View` | 7 |
 | `POST` | `/api/v1/report-datasets/{id}/draft/check-join` | `ReportDataset.Edit` | 7 |
+| `DELETE` | `/api/v1/report-datasets/{id}` | `ReportDataset.Edit` | 7 |
+| `POST` | `/api/v1/report-datasets/{id}/archive` | `ReportDataset.Edit` | 7 |
 | `GET` | `/api/v1/column-defs/search` | `Template.View` | 7 |
 | `GET` | `/api/v1/column-defs/{id}/usage` | `Template.View` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/access-matrix` | `Template.View` | 3 |
@@ -7513,6 +7515,12 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   - `GET …/join-columns?kind=&code=&table=` — колонки вʼюхи приєднання у формі `source-columns` (`viewName`, `exists`,
     `columns[]`): `kind` `PermitHeader | PermitTable | Registry`, `code` — код типу дозволу чи реєстру, `table` — код
     таблиці типу; без `kind` — шапка документа шаблону `code`. Лише метадані. Неповна ціль → `422 ECR-RDS-0422`.
+  - `DELETE …/{id}` — набір, що ніколи не публікувався, видаляється цілком (`204`); опублікований → `409 ECR-RDS-0409`
+    (`messageKey` `err.ECR-RDS-0409.published`). `POST …/{id}/archive` `{ reason }` — опублікований набір: вʼюха `rpt.ds_<Код>`
+    прибирається, редакції й журнал лишаються, `IsActive = 0` (міграції немає) → `{ datasetId, viewName }`; вʼюху читає інший
+    обʼєкт бази (`sys.sql_expression_dependencies`) → `409 ECR-RDS-0409` (`inUse`, `dependants[]`), нічого не змінено. Обидві дії —
+    право `ReportDataset.Edit` і запис у `aud.PublicationEvent` (`EntityType = ReportDataset`). `GET …?includeArchived=true`
+    повертає й архівні. Архівний набір не редагується й не публікується (`archived`, 409). Нового коду помилки немає.
   - `POST …/{id}/draft/check-join` — `{ sourceOrdinal, alias }` → `{ sourceRows, unmatched, duplicated }` для збереженої
     чернетки (без неї — діючої редакції): рядків джерела в його межі, рядків без пари (зокрема з порожнім ключем) і
     рядків із кількома парами — такі в наборі розмножаться, суми по них подвояться. ⚠ Читає дані джерела (лише

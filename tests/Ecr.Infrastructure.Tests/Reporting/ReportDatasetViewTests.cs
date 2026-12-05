@@ -77,6 +77,21 @@ public sealed class ReportDatasetViewTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Місяць_рядок_рядок_немісячних_колонок_має_власне_відро_0_а_не_дублює_місяць_періоду()
+    {
+        // Річний документ періоду 202601: рядок _Month = 0 і місячні рядки. Раніше сервісний «місяць» для _Month = 0 брав місяць
+        // періоду (1) — рядок з'являвся двічі в місяці 1 і значення подвоювалось.
+        var id = await CreateAsync("Yearly", NewFrom(null));
+        await PublishAsync(id);
+        await GenerateAsync(id);
+
+        var rows = await QueryAsync("SELECT _Month, Mon FROM rpt.ds_Yearly ORDER BY Mon");
+
+        Assert.Equal(["0|0", "5|5", "6|6", "7|7", "8|8", "12|12"], rows.Select(r => $"{r[0]}|{r[1]:0}").ToList());
+        Assert.Equal(rows.Count, rows.Select(r => r[1]).Distinct().Count());   // кожне відро (рядок, місяць) — рівно раз
+    }
+
+    [Fact]
     public async Task Колонки_вʼюхи_мають_тип_свого_виду_а_службові_тип_джерела()
     {
         var id = await CreateAsync("Typed", OldUntil(null));
@@ -494,13 +509,13 @@ public sealed class ReportDatasetViewTests : IAsyncLifetime
         await using var db = _sql.CreateContext();
         var store = new ReportDatasetStore(db);
 
-        var draftOnly = Assert.Single(await store.ListAsync("T", default), d => d.Id == id);
+        var draftOnly = Assert.Single(await store.ListAsync("T", true, default), d => d.Id == id);
         Assert.Equal((true, (int?)null, "Listed"), (draftOnly.HasDraft, draftOnly.PublishedRevision, draftOnly.Code));
         Assert.Equal(["T"], draftOnly.Templates);
-        Assert.DoesNotContain(await store.ListAsync("Other", default), d => d.Id == id);
+        Assert.DoesNotContain(await store.ListAsync("Other", true, default), d => d.Id == id);
 
         await PublishAsync(id);
-        var published = Assert.Single(await store.ListAsync(null, default), d => d.Id == id);
+        var published = Assert.Single(await store.ListAsync(null, true, default), d => d.Id == id);
         Assert.Equal((false, (int?)1), (published.HasDraft, published.PublishedRevision));
 
         Assert.Null(await store.CreateAsync(Spec("Listed", OldUntil(null)), Now, default));   // код зайнятий

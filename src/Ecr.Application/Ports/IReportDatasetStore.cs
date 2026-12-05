@@ -53,8 +53,22 @@ public interface IReportDatasetStore
 {
     /// <summary>Список наборів.</summary>
     /// <param name="templateCode">Лише набори, що читають цей шаблон; <c>null</c> — усі.</param>
+    /// <param name="includeArchived"><c>false</c> — архівні набори (<c>IsActive = false</c>) у переліку не показувати.</param>
     /// <param name="ct">Скасування.</param>
-    public Task<IReadOnlyList<ReportDatasetListItem>> ListAsync(string? templateCode, CancellationToken ct);
+    public Task<IReadOnlyList<ReportDatasetListItem>> ListAsync(string? templateCode, bool includeArchived, CancellationToken ct);
+
+    /// <summary>Чи набір в архіві (виведений з ужитку); <c>null</c> — набору немає.</summary>
+    public Task<bool?> IsArchivedAsync(int datasetId, CancellationToken ct);
+
+    /// <summary>Чи публікувався набір коли-небудь (є редакція не-чернетка); <c>null</c> — набору немає.</summary>
+    public Task<bool?> WasPublishedAsync(int datasetId, CancellationToken ct);
+
+    /// <summary>
+    /// Видаляє набір, який жодного разу не публікувався, разом із чернеткою: мапінг, колонки, джерела, редакцію, сам набір.
+    /// Одна транзакція.
+    /// </summary>
+    /// <returns><c>true</c> — видалено; <c>false</c> — набір тим часом опублікували (або його немає): нічого не змінено.</returns>
+    public Task<bool> DeleteNeverPublishedAsync(int datasetId, CancellationToken ct);
 
     /// <summary>Ідентифікатор набору за кодом; <c>null</c> — такого немає.</summary>
     public Task<int?> FindIdByCodeAsync(string code, CancellationToken ct);
@@ -126,6 +140,11 @@ public sealed record DatasetViewResult(string ViewName, string Action, string? W
     /// <summary>Варто повторити пізніше: вʼюху тримали читачі.</summary>
     public bool IsBusy => Action == "Busy";
 }
+
+/// <summary>Наслідок архівації набору.</summary>
+/// <param name="Action"><c>Archived</c>, <c>Blocked</c> (вʼюху читають інші обʼєкти бази) або <c>Busy</c> (набір тримає інша сесія).</param>
+/// <param name="Dependants">Обʼєкти бази, що читають вʼюху (<c>Blocked</c>); інакше порожньо.</param>
+public sealed record DatasetArchiveResult(string Action, IReadOnlyList<string> Dependants);
 
 /// <summary>Стан вʼюхи набору з опублікованою редакцією (картка <c>reportdatasets</c>).</summary>
 /// <param name="ViewName">Імʼя вʼюхи без схеми.</param>
@@ -215,6 +234,14 @@ public interface IReportDatasetViewGenerator
     /// <param name="templateId">Один шаблон; <c>null</c> — усі з опублікованою версією.</param>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<DatasetViewResult>> GenerateHeaderViewsAsync(int? templateId, CancellationToken ct);
+
+    /// <summary>
+    /// Архівує набір (<c>rpt.usp_ArchiveDataset</c>): прибирає вʼюху й виводить набір з ужитку одним кроком. Якщо вʼюху читає
+    /// інший обʼєкт бази — нічого не міняє й повертає перелік залежних.
+    /// </summary>
+    /// <param name="datasetId">Набір.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<DatasetArchiveResult> ArchiveAsync(int datasetId, CancellationToken ct);
 
     /// <summary>
     /// Рядки з даними поза межею джерел діючої редакції (<c>rpt.usp_DatasetOutOfRangeRows</c>). ⚠ Читає дані: на вимогу й

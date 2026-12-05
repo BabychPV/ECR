@@ -1,5 +1,5 @@
 import { useMemo, useState, type JSX } from 'react';
-import { Anchor, Badge, Box, Button, Stack } from '@mantine/core';
+import { Anchor, Badge, Box, Button, Checkbox, Group, Stack } from '@mantine/core';
 import { Link, useNavigate } from 'react-router-dom';
 import { t } from '@/shared/i18n';
 import { DataTable } from '@/shared/ui/DataTable';
@@ -10,9 +10,10 @@ import { can, useSession } from '@/shared/session/useSession';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { useReportDatasets, type ReportDatasetListItem } from '@/features/reportDatasets/api';
 import { CreateDatasetModal } from '@/features/reportDatasets/CreateDatasetModal';
+import { DatasetLifecycleDialog } from '@/features/reportDatasets/DatasetLifecycleDialog';
 import { stateBadgeProps } from '@/features/reportDatasets/neutralBadge';
 import { datasetEditorPath } from '@/features/reportDatasets/datasetPaths';
-import { datasetState, datasetTitle, datasetViewName, filterDatasets, type DatasetListState } from '@/features/reportDatasets/listModel';
+import { datasetState, datasetTitle, datasetViewName, filterDatasets, lifecycleAction, type DatasetListState } from '@/features/reportDatasets/listModel';
 
 /** Колір стану; `null` — нейтральний бейдж (сірий `light` Mantine не проходить контраст AA). */
 const StateColor: Record<DatasetListState, string | null> = {
@@ -36,7 +37,7 @@ function stateLabel(state: DatasetListState): string {
   }
 }
 
-function columns(): DataTableColumn<ReportDatasetListItem>[] {
+function columns(onAction: ((item: ReportDatasetListItem, mode: 'delete' | 'archive') => void) | null): DataTableColumn<ReportDatasetListItem>[] {
   return [
     {
       key: 'name',
@@ -91,6 +92,31 @@ function columns(): DataTableColumn<ReportDatasetListItem>[] {
         );
       },
     },
+    ...(onAction === null
+      ? []
+      : [
+          {
+            key: 'actions',
+            label: t('reportDatasets.col.actions'),
+            render: (row: ReportDatasetListItem) => {
+              const mode = lifecycleAction(row);
+              return mode === null ? null : (
+                <Button
+                  size="compact-sm"
+                  variant="default"
+                  aria-label={
+                    mode === 'delete'
+                      ? t('reportDatasets.lifecycle.deleteAria', { code: row.code })
+                      : t('reportDatasets.lifecycle.archiveAria', { code: row.code })
+                  }
+                  onClick={() => onAction(row, mode)}
+                >
+                  {mode === 'delete' ? t('reportDatasets.lifecycle.deleteAction') : t('reportDatasets.lifecycle.archiveAction')}
+                </Button>
+              );
+            },
+          } satisfies DataTableColumn<ReportDatasetListItem>,
+        ]),
   ];
 }
 
@@ -106,14 +132,17 @@ export function ReportDatasetsPage(): JSX.Element {
   const setParams = useUrlParamsSetter();
   const [query] = useUrlState('q');
   // ⛔ `undefined` лишається `undefined`: «ще не приїхало» ≠ «наборів немає».
+  const [archived, setArchived] = useUrlState('archived');
+  const showArchived = archived === '1';
   const rows = useMemo(
-    () => (datasets.data === undefined ? undefined : filterDatasets(datasets.data, query ?? '')),
-    [datasets.data, query],
+    () => (datasets.data === undefined ? undefined : filterDatasets(datasets.data, query ?? '', showArchived)),
+    [datasets.data, query, showArchived],
   );
-  const tableColumns = useMemo(() => columns(), []);
-  const hasAny = (datasets.data?.length ?? 0) > 0;
   const session = useSession();
   const mayEdit = can(session.data, 'ReportDataset.Edit') && session.data?.isSimulation !== true;
+  const [acting, setActing] = useState<{ item: ReportDatasetListItem; mode: 'delete' | 'archive' } | null>(null);
+  const tableColumns = useMemo(() => columns(mayEdit ? (item, mode) => setActing({ item, mode }) : null), [mayEdit]);
+  const hasAny = (datasets.data?.length ?? 0) > 0;
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
 
@@ -129,6 +158,8 @@ export function ReportDatasetsPage(): JSX.Element {
         <CreateDatasetModal opened onClose={() => setCreating(false)} onCreated={(id) => void navigate(datasetEditorPath(id))} />
       )}
 
+      {acting !== null && <DatasetLifecycleDialog dataset={acting.item} mode={acting.mode} onClose={() => setActing(null)} />}
+
       {hasAny && (
         <Box data-list-filters="">
           <FilterBar
@@ -136,6 +167,13 @@ export function ReportDatasetsPage(): JSX.Element {
             filters={[]}
             clearLabel={t('filters.clear')}
           />
+          <Group mt="xs">
+            <Checkbox
+              label={t('reportDatasets.lifecycle.showArchived')}
+              checked={showArchived}
+              onChange={(event) => setArchived(event.currentTarget.checked ? '1' : null)}
+            />
+          </Group>
         </Box>
       )}
 
