@@ -22,6 +22,7 @@ import {
   type DatasetSpec,
   type SourceRef,
   type TimelineIssue,
+  setBoundary,
 } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
 import { neutralBadgeProps } from './neutralBadge';
@@ -195,6 +196,8 @@ export function SourcesPanel({
   canCheckJoins,
   readOnly,
   onChange,
+  pickedSource,
+  onPickSource,
 }: {
   readonly datasetId: number;
   readonly spec: DatasetSpec;
@@ -204,6 +207,9 @@ export function SourcesPanel({
   readonly canCheckJoins: boolean;
   readonly readOnly: boolean;
   readonly onChange: (next: DatasetSpec) => void;
+  /** Джерело, виділене кліком по відрізку смуги часу: його стовпець підсвічено в матриці. */
+  readonly pickedSource?: number | null;
+  readonly onPickSource?: (ordinal: number) => void;
 }): JSX.Element {
   const [adding, setAdding] = useState(false);
   const [joinsOf, setJoinsOf] = useState<number | null>(null);
@@ -355,7 +361,14 @@ export function SourcesPanel({
           </Table>
         </Table.ScrollContainer>
       )}
-      <SourceTimeline spec={spec} issues={issues} />
+      <SourceTimeline
+        spec={spec}
+        issues={issues}
+        readOnly={readOnly}
+        picked={pickedSource ?? null}
+        {...(onPickSource === undefined ? {} : { onPick: onPickSource })}
+        onBoundary={(ordinal, edge, yearMonth) => onChange(setBoundary(spec, ordinal, edge, yearMonth))}
+      />
 
       {!readOnly && (
         <Group>

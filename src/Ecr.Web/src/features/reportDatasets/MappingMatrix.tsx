@@ -47,6 +47,7 @@ export function MappingMatrix({
   selected,
   readOnly,
   onSelect,
+  highlightSource,
   selection,
   onSelectionChange,
   onMapsChange,
@@ -59,6 +60,8 @@ export function MappingMatrix({
   readonly selected: CellRef | null;
   readonly readOnly: boolean;
   readonly onSelect: (cell: CellRef) => void;
+  /** Джерело, виділене на смузі часу: заголовок його стовпця підсвічено. */
+  readonly highlightSource?: number | null;
   /** Усі виділені клітинки разом з головною; не передано — виділяється лише одна. */
   readonly selection?: readonly CellRef[];
   readonly onSelectionChange?: (cells: readonly CellRef[]) => void;
@@ -180,7 +183,11 @@ export function MappingMatrix({
               <Table.Th scope="col">{t('reportDatasets.matrix.column')}</Table.Th>
               <Table.Th scope="col">{t('reportDatasets.matrix.kind')}</Table.Th>
               {spec.sources.map((_, index) => (
-                <Table.Th key={index} scope="col">
+                <Table.Th
+                  key={index}
+                  scope="col"
+                  {...(highlightSource === index + 1 ? { bg: 'var(--mantine-primary-color-light)', 'data-matrix-picked': '' } : {})}
+                >
                   {sourceTitle(spec, index + 1)}
                 </Table.Th>
               ))}

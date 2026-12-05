@@ -137,6 +137,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const [selected, setSelected] = useState<CellRef | null>(null);
   // Усі виділені клітинки матриці разом з головною (`selected`): редактор клітинки пише в кожну з них.
   const [selection, setSelection] = useState<readonly CellRef[]>([]);
+  const [pickedSource, setPickedSource] = useState<number | null>(null);
   const select = (cell: CellRef | null): void => {
     setSelected(cell);
     setSelection(cell === null ? [] : [cell]);
@@ -283,6 +284,8 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
             schemas={schemas.map((schema) => schema.data)}
             canCheckJoins={editor.hasDraft && !editor.dirty}
             readOnly={readOnly}
+            pickedSource={pickedSource}
+            onPickSource={(ordinal) => setPickedSource((current) => (current === ordinal ? null : ordinal))}
             onChange={(next) => {
               // Номери джерел могли зсунутись — виділення клітинки більше не про те саме джерело.
               if (next.sources.length !== spec.sources.length) {
@@ -316,6 +319,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                 selected={selected}
                 readOnly={readOnly}
                 onSelect={setSelected}
+                highlightSource={pickedSource}
                 selection={selection}
                 onSelectionChange={setSelection}
                 onMapsChange={(changes) =>
