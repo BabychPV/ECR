@@ -1,6 +1,6 @@
 import { useState, type JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TestProviders } from '@/test/render';
@@ -21,6 +21,7 @@ import {
 } from '../draftModel';
 import { MappingCellEditor } from '../MappingCellEditor';
 import { MappingMatrix } from '../MappingMatrix';
+import { liveCells } from '../matrixSelection';
 
 /**
  * Матриця відповідностей і редактор клітинки. Тексти — справжні, із сіду `RDS-report-datasets-ui.sql`: ключ, якого
@@ -74,6 +75,7 @@ function Harness({ readOnly = false }: { readonly readOnly?: boolean }): JSX.Ele
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   const [spec, setSpec] = useState(start);
   const [selected, setSelected] = useState<CellRef | null>(null);
+  const [selection, setSelection] = useState<readonly CellRef[]>([]);
   const column = selected === null ? undefined : spec.columns.find((item) => item.code === selected.column);
   const source = selected === null ? undefined : spec.sources[selected.source - 1];
 
@@ -84,6 +86,9 @@ function Harness({ readOnly = false }: { readonly readOnly?: boolean }): JSX.Ele
         selected={selected}
         readOnly={readOnly}
         onSelect={setSelected}
+        selection={selection}
+        onSelectionChange={setSelection}
+        onMapsChange={(changes) => setSpec((current) => changes.reduce((next, item) => setMap(next, [item.cell], item.map), current))}
         onAddColumn={(next) => setSpec((current) => addColumn(current, next))}
         onUpdateColumn={(code, patch) => setSpec((current) => updateColumn(current, code, patch))}
         onRemoveColumn={(code) => setSpec((current) => removeColumn(current, code))}
@@ -97,7 +102,12 @@ function Harness({ readOnly = false }: { readonly readOnly?: boolean }): JSX.Ele
             map={mapOf(spec, selected)}
             sourceColumns={schema.columns}
             readOnly={readOnly}
-            onChange={(map) => setSpec((current) => setMap(current, [selected], map))}
+            onChange={(map) =>
+              setSpec((current) => {
+                const targets = liveCells(current, selection);
+                return setMap(current, targets.length > 0 ? targets : [selected], map);
+              })
+            }
           />
         </QueryClientProvider>
       )}
@@ -185,5 +195,81 @@ describe('MappingMatrix', () => {
 
     expect(screen.queryByRole('button', { name: 'Add column' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remove column Source' })).toBeNull();
+  });
+
+  it('Shift + клік виділяє прямокутник, і редактор пише в усі його клітинки', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'Source, source 2. Land.Intake2: Not set' }));
+    await user.keyboard('{Shift>}');
+    await user.click(screen.getByRole('button', { name: 'Volume, source 2. Land.Intake2: Not set' }));
+    await user.keyboard('{/Shift}');
+
+    expect(document.querySelectorAll('[aria-pressed="true"]')).toHaveLength(2);
+    expect(document.querySelector('[data-matrix-status]')?.textContent).toBe('Cells selected: 2. The cell editor writes to all of them.');
+
+    await user.click(screen.getByRole('textbox', { name: 'Value comes from' }));
+    await user.click(await screen.findByRole('option', { name: 'Constant' }));
+    await user.type(screen.getByRole('textbox', { name: 'Value' }), '0');
+
+    expect(specNow().sources[1]?.map).toEqual({
+      Source: { kind: 'Constant', value: '0' },
+      Volume: { kind: 'Constant', value: '0' },
+    });
+  });
+
+  it('стовпець першого джерела копіюється в друге через буфер', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    const from = screen.getByRole('button', { name: 'Source, source 1. Land.Intake: Source' });
+    await user.click(from);
+    await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    expect(document.querySelectorAll('[aria-pressed="true"]')).toHaveLength(2);
+
+    // ⚠ `user.copy()` без виділеного тексту події не шле зовсім, тож буфер — власний, подія — напряму.
+    const buffer = new Map<string, string>();
+    const clipboardData = {
+      setData: (type: string, value: string) => buffer.set(type, value),
+      getData: (type: string) => buffer.get(type) ?? '',
+    };
+    fireEvent.copy(document.activeElement ?? document.body, { clipboardData });
+    expect(buffer.get('text/plain')).toBe('Source\nVolume');
+
+    const target = screen.getByRole('button', { name: 'Source, source 2. Land.Intake2: Not set' });
+    await user.click(target);
+    fireEvent.paste(target, { clipboardData });
+
+    expect(specNow().sources[1]?.map).toEqual({
+      Source: { kind: 'Column', column: 'Source' },
+      Volume: { kind: 'Column', column: 'Volume' },
+    });
+  });
+
+  it('Delete очищує виділені клітинки, а стрілка веде до сусідньої', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'Source, source 1. Land.Intake: Source' }));
+    await user.keyboard('{ArrowDown}');
+    const volume = screen.getByRole('button', { name: 'Volume, source 1. Land.Intake: Volume' });
+    expect(document.activeElement).toBe(volume);
+    expect(volume.getAttribute('aria-pressed')).toBe('true');
+
+    await user.keyboard('{Delete}');
+    expect(Object.keys(specNow().sources[0]?.map ?? {})).toEqual(['Source']);
+  });
+
+  it('у режимі перегляду вставка й очищення нічого не змінюють', async () => {
+    const user = userEvent.setup();
+    render(<Harness readOnly />);
+
+    await user.click(screen.getByRole('button', { name: 'Source, source 1. Land.Intake: Source' }));
+    const before = JSON.stringify(specNow());
+    await user.keyboard('{Delete}');
+    await user.paste('= 1');
+    expect(JSON.stringify(specNow())).toBe(before);
+    expect(document.querySelector('[data-matrix-drag]')).toBeNull();
   });
 });

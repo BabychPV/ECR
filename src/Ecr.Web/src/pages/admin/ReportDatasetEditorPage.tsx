@@ -34,6 +34,7 @@ import {
 } from '@/features/reportDatasets/draftModel';
 import { MappingCellEditor } from '@/features/reportDatasets/MappingCellEditor';
 import { MappingMatrix, sourceTitle } from '@/features/reportDatasets/MappingMatrix';
+import { liveCells } from '@/features/reportDatasets/matrixSelection';
 import { SourcesPanel } from '@/features/reportDatasets/SourcesPanel';
 import { useDatasetEditor, type DatasetCheckState } from '@/features/reportDatasets/useDatasetEditor';
 
@@ -131,6 +132,12 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const publishedRevision = initial.publishedRevision ?? null;
   const { spec, change } = editor;
   const [selected, setSelected] = useState<CellRef | null>(null);
+  // Усі виділені клітинки матриці разом з головною (`selected`): редактор клітинки пише в кожну з них.
+  const [selection, setSelection] = useState<readonly CellRef[]>([]);
+  const select = (cell: CellRef | null): void => {
+    setSelected(cell);
+    setSelection(cell === null ? [] : [cell]);
+  };
 
   const schemas = useQueries({
     queries: spec.sources.map((source) =>
@@ -276,7 +283,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
             onChange={(next) => {
               // Номери джерел могли зсунутись — виділення клітинки більше не про те саме джерело.
               if (next.sources.length !== spec.sources.length) {
-                setSelected(null);
+                select(null);
               }
 
               change(() => next);
@@ -306,11 +313,16 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                 selected={selected}
                 readOnly={readOnly}
                 onSelect={setSelected}
+                selection={selection}
+                onSelectionChange={setSelection}
+                onMapsChange={(changes) =>
+                  change((current) => changes.reduce((next, item) => setMap(next, [item.cell], item.map), current))
+                }
                 onAddColumn={(column) => change((current) => addColumn(current, column))}
                 onUpdateColumn={(code, patch) => change((current) => updateColumn(current, code, patch))}
                 onRemoveColumn={(code) => {
                   if (selected?.column === code) {
-                    setSelected(null);
+                    select(null);
                   }
 
                   change((current) => removeColumn(current, code));
@@ -332,7 +344,12 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                       map={mapOf(spec, selected)}
                       sourceColumns={selectedSchema?.exists === true ? selectedSchema.columns : undefined}
                       readOnly={readOnly}
-                      onChange={(map) => change((current) => setMap(current, [selected], map))}
+                      onChange={(map) =>
+                        change((current) => {
+                          const targets = liveCells(current, selection);
+                          return setMap(current, targets.length > 0 ? targets : [selected], map);
+                        })
+                      }
                     />
                     {selectedSchema?.exists === false && (
                       <Alert color="statusWarning">{t('reportDatasets.create.viewMissing', { view: `rpt.${selectedSchema.viewName}` })}</Alert>
@@ -349,7 +366,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         </Stack>
       </Card>
 
-      {editor.checked !== null && <CheckResult checked={editor.checked} onGoTo={setSelected} />}
+      {editor.checked !== null && <CheckResult checked={editor.checked} onGoTo={select} />}
 
       <Suspense fallback={null}>
         {mayPreview && <DatasetPreviewPanel datasetId={initial.datasetId} spec={spec} dirty={editor.dirty} />}

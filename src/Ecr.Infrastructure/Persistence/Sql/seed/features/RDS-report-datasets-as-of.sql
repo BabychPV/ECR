@@ -5,6 +5,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'reportDatasets.joins.asOfPeriodEnd',     N'en', N'Take the permit valid at the end of the month', 1),
     (N'reportDatasets.joins.asOfPeriodEndHint', N'en', N'If the permit of a row or document changed during the year, each month gets the permit in force on its last day. Without this, the dataset takes the permit as it is written in the row.', 1),
     (N'reportDatasets.shape.permitFact',        N'en', N'Fact by permit: a row per numeric cell and permit; a month split between permits gives a row per part', 1),
+    (N'reportDatasets.matrix.hint',             N'en', N'Shift or Ctrl + click selects several cells. Ctrl+C and Ctrl+V copy and paste mappings, Delete clears them.', 1),
+    (N'reportDatasets.matrix.selectedCount',    N'en', N'Cells selected: {count}. The cell editor writes to all of them.', 1),
+    (N'reportDatasets.matrix.dragHint',         N'en', N'Drag to reorder', 1),
     (N'reportDatasets.timeline.label',          N'en', N'Source time bounds: {ranges}', 1),
     (N'rds.check.joinKeyAsOf',                  N'en', N'Join {join}: "permit valid at the end of the month" applies only to permit joins.', 1)
        ) AS v ([Key], Lang, Val, Scope)
@@ -22,6 +25,12 @@ SELECT v.[Key], v.Lang, v.Val
     (N'reportDatasets.joins.asOfPeriodEndHint', N'kz', N'Жолдың немесе құжаттың рұқсаты жыл ішінде өзгерсе, әр ай өзінің соңғы күні қолданыста болған рұқсатты алады. Онсыз жиынтық рұқсатты жолда жазылғандай алады.'),
     (N'reportDatasets.shape.permitFact',        N'ru', N'Факт по разрешению: строка на числовую ячейку и разрешение; месяц, разделённый между разрешениями, даёт строку на часть'),
     (N'reportDatasets.shape.permitFact',        N'kz', N'Рұқсат бойынша нақты дерек: сандық ұяшық пен рұқсатқа бір жол; рұқсаттар арасында бөлінген ай әр бөлікке жол береді'),
+    (N'reportDatasets.matrix.hint',             N'ru', N'Shift или Ctrl + щелчок выделяет несколько ячеек. Ctrl+C и Ctrl+V копируют и вставляют соответствия, Delete очищает их.'),
+    (N'reportDatasets.matrix.hint',             N'kz', N'Shift немесе Ctrl + шерту бірнеше ұяшықты таңдайды. Ctrl+C және Ctrl+V сәйкестіктерді көшіріп қояды, Delete оларды тазалайды.'),
+    (N'reportDatasets.matrix.selectedCount',    N'ru', N'Выделено ячеек: {count}. Редактор ячейки пишет во все.'),
+    (N'reportDatasets.matrix.selectedCount',    N'kz', N'Таңдалған ұяшықтар: {count}. Ұяшық редакторы барлығына жазады.'),
+    (N'reportDatasets.matrix.dragHint',         N'ru', N'Перетащите, чтобы изменить порядок'),
+    (N'reportDatasets.matrix.dragHint',         N'kz', N'Ретін өзгерту үшін сүйреңіз'),
     (N'reportDatasets.timeline.label',          N'ru', N'Границы источников во времени: {ranges}'),
     (N'reportDatasets.timeline.label',          N'kz', N'Дереккөздердің уақыт шекаралары: {ranges}'),
     (N'rds.check.joinKeyAsOf',                  N'ru', N'Присоединение {join}: «разрешение на конец месяца» применимо только к присоединениям разрешения.'),
