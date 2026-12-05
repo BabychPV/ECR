@@ -11,7 +11,7 @@ import {
   type DatasetMapSpec,
   type DatasetSpec,
 } from './draftModel';
-import { copyText, liveCells, pasteChanges, rectangle, sameCell, toggleCell, type MapChange } from './matrixSelection';
+import { copyText, liveCells, pasteResult, rectangle, sameCell, toggleCell, type MapChange } from './matrixSelection';
 
 const ColumnKinds: readonly DatasetColumnKind[] = ['Text', 'Number', 'Date', 'Bool', 'Key'];
 const KindOptions = ColumnKinds.map((kind) => ({ value: kind, label: kind }));
@@ -346,6 +346,8 @@ export const MappingMatrix = memo(function MappingMatrix({
   const root = useRef<HTMLDivElement>(null);
   const [dragCode, setDragCode] = useState<string | null>(null);
   const [dropRow, setDropRow] = useState<number | null>(null);
+  /** Скільки клітинок останньої вставки пропущено (посилання на приєднання, якого в джерелі немає); 0 — нічого. */
+  const [pasteSkipped, setPasteSkipped] = useState(0);
   const cells = liveCells(spec, selection ?? (selected === null ? [] : [selected]));
 
   const pick = (cell: CellRef, keys: PickKeys): void => {
@@ -532,13 +534,19 @@ export const MappingMatrix = memo(function MappingMatrix({
         }
 
         event.preventDefault();
-        const changes = pasteChanges(spec, event.clipboardData.getData('text/plain'), cells);
+        const { changes, skipped } = pasteResult(spec, event.clipboardData.getData('text/plain'), cells);
+        setPasteSkipped(skipped);
         if (changes.length > 0) {
           onMapsChange(changes);
         }
       }}
     >
       {table}
+      {pasteSkipped > 0 && (
+        <Text size="xs" c="statusWarning" role="status" data-matrix-paste-skipped="">
+          {t('reportDatasets.matrix.pasteSkippedJoin', { count: pasteSkipped })}
+        </Text>
+      )}
       {onSelectionChange !== undefined && (
         <Text size="xs" c="dimmed" role="status" data-matrix-status="">
           {cells.length > 1 ? t('reportDatasets.matrix.selectedCount', { count: cells.length }) : t('reportDatasets.matrix.hint')}

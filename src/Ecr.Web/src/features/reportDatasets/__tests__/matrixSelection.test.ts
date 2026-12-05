@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addJoin, emptySpec, newSource, setMap, type DatasetSpec } from '../draftModel';
-import { copyText, liveCells, parseMapText, pasteChanges, rectangle, toggleCell } from '../matrixSelection';
+import { copyText, liveCells, parseMapText, pasteChanges, pasteResult, rectangle, toggleCell } from '../matrixSelection';
 
 function spec(): DatasetSpec {
   const ref = {
@@ -152,5 +152,19 @@ describe('matrixSelection', () => {
         map: { kind: 'Column', column: 'Code', join: 'permit' },
       },
     ]);
+  });
+
+  it('посилання join1.X на приєднання, якого в джерелі немає, пропускається і лічиться, а не стає назвою колонки', () => {
+    expect(parseMapText('join1.Code', [])).toBeNull();
+    expect(parseMapText('join1.Code', ['join2'])).toBeNull();
+    expect(parseMapText('join1.Code', ['join1'])).toEqual({ kind: 'Column', column: 'Code', join: 'join1' });
+
+    const start = spec();
+    expect(pasteResult(start, 'join1.Code\nSource', [{ column: 'Source', source: 2 }])).toEqual({
+      changes: [{ cell: { column: 'Volume', source: 2 }, map: { kind: 'Column', column: 'Source' } }],
+      skipped: 1,
+    });
+    // Порожня клітинка буфера — не «пропущена»: її просто нема що вставляти.
+    expect(pasteResult(start, '\nSource', [{ column: 'Source', source: 2 }]).skipped).toBe(0);
   });
 });
