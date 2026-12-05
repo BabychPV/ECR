@@ -47,6 +47,7 @@ describe('jobKindLabel', () => {
     ['Ecr.Infrastructure.Jobs.OrphanScanJob', 'orphanScan'],
     ['ReportRetentionJob', 'reportRetention'],
     ['SubmissionSnapshotRetentionJob', 'submissionSnapshotRetention'],
+    ['DatasetRangeCheckJob', 'datasetRangeCheck'],
     ['SupersededResultsSweepJob', 'supersededResultsSweep'],
     ['FlertCompositionSyncJob', 'flertCompositionSync'],
     ['IFlertCompositionSyncJob', 'flertCompositionSync'],

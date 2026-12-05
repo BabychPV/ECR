@@ -545,10 +545,23 @@ BEGIN
             SET @where += COALESCE(@part, N'');
         END
 
+        -- _PermitSource (PLAN.md, 14.8): звідки джерело бере дозвіл — 'header' (ключ приєднання дозволу з шапки
+        -- документа) чи 'row' (з рядка); NULL — приєднання дозволу в джерела немає. Константа гілки, як _SourceOrdinal.
+        DECLARE @permitSource nvarchar(10);
+        SET @permitSource = NULL;
+        IF @joins IS NOT NULL AND ISJSON(@joins) = 1
+            SELECT TOP (1) @permitSource = CASE WHEN EXISTS (
+                       SELECT 1 FROM OPENJSON(j.[value], N'$.keys') AS k
+                        WHERE k.[type] = 5 AND JSON_VALUE(k.[value], N'$.from') = N'header') THEN N'header' ELSE N'row' END
+              FROM OPENJSON(@joins) AS j
+             WHERE j.[type] = 5 AND JSON_VALUE(j.[value], N'$.kind') IN (N'0', N'1')
+             ORDER BY CAST(j.[key] AS int);
+
         SET @branch = CONCAT(
 N'SELECT ', @svcList, N',
        CAST(', @ord, N' AS int) AS [_SourceOrdinal], CAST(N''', REPLACE(@tpl, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTemplate], CAST(N''',
             REPLACE(@tbl, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTable],
+       CAST(', COALESCE(N'N''' + @permitSource + N'''', N'NULL'), N' AS nvarchar(10)) AS [_PermitSource],
        ', @colList, N'
   FROM rpt.', QUOTENAME(@view), N' AS s', REPLACE(@joinSql, N' LEFT JOIN rpt.', N'
   LEFT JOIN rpt.'), CASE WHEN @where = N'' THEN N'' ELSE N'
@@ -717,6 +730,35 @@ BEGIN
     SELECT c.Name, c.Ordinal, c.TypeName, c.Kind, c.IsService, c.IsCompanion
       FROM rpt.fn_DatasetViewColumns(@oid, 0) AS c
      ORDER BY c.Ordinal;
+
+    -- Третій набір — кандидати ключа дозволу (PLAN.md 14.8), тим самим правилом, що rpt.v_DocumentCellsByPermit:
+    -- колонка-довідник рядка на опублікований тип дозволу чи групу дозволів; якщо таких у таблиці немає — поле шапки
+    -- шаблону з таким самим довідником. Source: 'row' | 'header'; Code — код колонки чи поля (ключ приєднання —
+    -- <Code>_Id). Лише метадані діючих і опублікованих версій шаблону; редактор підставляє перший рядок.
+    DECLARE @permitKey TABLE (Source nvarchar(6) NOT NULL, Code nvarchar(100) NOT NULL, Ord int NOT NULL);
+    INSERT INTO @permitKey (Source, Code, Ord)
+    SELECT N'row', cd.Code, MIN(cd.Ordinal)
+      FROM cfg.Template AS t
+      JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Status IN (1, 2)
+      JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
+      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
+      JOIN cfg.ColumnDef AS cd ON cd.TableDefId = td.Id AND cd.IsDeleted = 0 AND cd.DataType = 5
+     WHERE t.Code = @TemplateCode
+       AND (cd.LookupRegistryDefId IN (SELECT p.HeaderRegistryDefId FROM cfg.PermitTypeDef AS p WHERE p.Status = 1)
+            OR cd.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
+     GROUP BY cd.Code;
+    IF NOT EXISTS (SELECT 1 FROM @permitKey)
+        INSERT INTO @permitKey (Source, Code, Ord)
+        SELECT N'header', hf.Code, MIN(hf.Ordinal)
+          FROM cfg.Template AS t
+          JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Status IN (1, 2)
+          JOIN cfg.HeaderFieldDef AS hf ON hf.TemplateVersionId = tv.Id AND hf.IsDeleted = 0
+         WHERE t.Code = @TemplateCode
+           AND (hf.LookupRegistryDefId IN (SELECT p.HeaderRegistryDefId FROM cfg.PermitTypeDef AS p WHERE p.Status = 1)
+                OR hf.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
+         GROUP BY hf.Code;
+
+    SELECT k.Source, k.Code FROM @permitKey AS k ORDER BY k.Ord, k.Code;
 END;
 GO
 

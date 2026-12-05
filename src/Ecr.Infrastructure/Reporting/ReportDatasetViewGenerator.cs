@@ -122,7 +122,20 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
             }
         }
 
-        return new DatasetSourceSchema(viewName, exists, columns);
+        // Третій набір віддає лише опис таблиці шаблону (кандидати ключа дозволу); у приєднань його немає.
+        List<DatasetPermitKeyCandidate>? permitKeys = null;
+        if (await reader.NextResultAsync(ct).ConfigureAwait(false))
+        {
+            permitKeys = [];
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                permitKeys.Add(new DatasetPermitKeyCandidate(
+                    string.Equals(reader.GetString(0), "header", StringComparison.Ordinal) ? DatasetPermitKeySource.Header : DatasetPermitKeySource.Row,
+                    reader.GetString(1)));
+            }
+        }
+
+        return new DatasetSourceSchema(viewName, exists, columns, permitKeys);
     }
 
     /// <inheritdoc />
@@ -266,6 +279,19 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         }
 
         return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<DatasetRangeCheck> LastRangeCheckAsync(int datasetId, CancellationToken ct)
+    {
+        var code = Jobs.DatasetRangeCheckJob.Code;
+        var last = await db.MaintenanceRuns.AsNoTracking()
+            .Where(r => r.JobCode == code && r.Status == "Succeeded" && r.FinishedAt != null)
+            .OrderByDescending(r => r.Id)
+            .Select(r => new { r.FinishedAt, r.DetailsJson })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        return Jobs.DatasetRangeCheckDetails.ForDataset(last?.DetailsJson, last?.FinishedAt, datasetId);
     }
 
     /// <summary>Перевірка «поза межею» читає дані повним проходом вʼюхи — їй довший тайм-аут, ніж запитам сторінок.</summary>

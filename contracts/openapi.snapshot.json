@@ -7917,6 +7917,31 @@
         ],
         "type": "object"
       },
+      "DatasetPermitKeyCandidate": {
+        "description": "Кандидат ключа приєднання дозволу (правило застосунку «де дозвіл»).",
+        "properties": {
+          "code": {
+            "description": "Код колонки таблиці або поля шапки; ключ приєднання — `&lt;Code&gt;_Id`.",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DatasetPermitKeySource",
+            "description": "Рядок чи шапка."
+          }
+        },
+        "required": [
+          "source",
+          "code"
+        ],
+        "type": "object"
+      },
+      "DatasetPermitKeySource": {
+        "description": "Звідки береться дозвіл рядка джерела: колонка-довідник рядка або поле шапки документа.",
+        "enum": [
+          "Row",
+          "Header"
+        ]
+      },
       "DatasetPreview": {
         "description": "Рядки перегляду набору.",
         "properties": {
@@ -7938,6 +7963,36 @@
         "required": [
           "columns",
           "rows"
+        ],
+        "type": "object"
+      },
+      "DatasetRangeCheck": {
+        "description": "Підсумок останньої нічної перевірки «рядки поза межею» для одного набору.",
+        "properties": {
+          "checkedAt": {
+            "description": "Коли завершилась нічна перевірка (UTC); `null` — набір ще не перевірявся.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rows": {
+            "description": "Знайдені рядки поза межею; порожньо — їх немає (або перевірки ще не було).",
+            "items": {
+              "$ref": "#/components/schemas/DatasetOutOfRangeRows"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "description": "Список обрізано стелею журналу: рядків більше, ніж показано.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checkedAt",
+          "rows",
+          "truncated"
         ],
         "type": "object"
       },
@@ -8006,15 +8061,28 @@
         "description": "Що база знає про джерело: імʼя стабільної вʼюхи, чи вона є, її колонки.",
         "properties": {
           "columns": {
+            "description": "Колонки вʼюхи.",
             "items": {
               "$ref": "#/components/schemas/DatasetSourceColumn"
             },
             "type": "array"
           },
           "exists": {
+            "description": "Чи вʼюха є.",
             "type": "boolean"
           },
+          "permitKeys": {
+            "description": "Кандидати ключа дозволу для таблиці шаблону, перший — той, що бере застосунок; `null` — не визначалось\n(опис вʼюхи приєднання, а не таблиці).",
+            "items": {
+              "$ref": "#/components/schemas/DatasetPermitKeyCandidate"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "viewName": {
+            "description": "Імʼя вʼюхи.",
             "type": "string"
           }
         },
@@ -76215,6 +76283,69 @@
           }
         },
         "summary": "Рядки з даними поза межею джерел діючої редакції: кількості за місяцями. Читає дані — на вимогу.",
+        "tags": [
+          "ReportDatasets"
+        ]
+      }
+    },
+    "/api/v1/report-datasets/{id}/range-check": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Набір.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetRangeCheck"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetRangeCheck"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetRangeCheck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Підсумок останньої нічної перевірки «рядки поза межею». Даних не читає.",
         "tags": [
           "ReportDatasets"
         ]

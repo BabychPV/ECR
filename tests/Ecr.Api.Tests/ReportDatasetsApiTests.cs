@@ -384,6 +384,13 @@ public sealed class ReportDatasetsApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.Forbidden, (await stranger.GetAsync(At(created.DatasetId, "out-of-range-rows")).ConfigureAwait(true)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(At(2147483000, "out-of-range-rows")).ConfigureAwait(true)).StatusCode);
 
+        // Нічна перевірка ще не йшла: відповідь є, але «ще не перевірявся».
+        var nightly = await client.GetAsync(At(created.DatasetId, "range-check")).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, nightly.StatusCode);
+        Assert.Contains("\"checkedAt\":null", await nightly.Content.ReadAsStringAsync().ConfigureAwait(true), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.GetAsync(At(created.DatasetId, "range-check")).ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(At(2147483000, "range-check")).ConfigureAwait(true)).StatusCode);
+
         // Наслідки публікації версії шаблону: право публікації шаблону, а не права на набори.
         using var publisher = await SignedInAsync(app, ["Template.Publish"]).ConfigureAwait(true);
         var impact = new Uri($"{Root}/template-version-impact/2147483000", UriKind.Relative);

@@ -483,6 +483,20 @@ public sealed class ReportDatasetQueries(
         return await views.OutOfRangeRowsAsync(datasetId, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Підсумок останньої нічної перевірки «рядки поза межею». Даних не читає.</summary>
+    /// <param name="datasetId">Набір.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<DatasetRangeCheck> LastRangeCheckAsync(int datasetId, CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        if (!await store.ExistsAsync(datasetId, ct).ConfigureAwait(false))
+        {
+            throw ReportDatasetChecker.NotFound(datasetId);
+        }
+
+        return await views.LastRangeCheckAsync(datasetId, ct).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Що публікація версії шаблону зробить зі звітними наборами — для діалогу публікації версії. Те саме покриття з
     /// версією-кандидатом, але під правом публікації шаблону: той, хто публікує версію, має бачити наслідки й без прав

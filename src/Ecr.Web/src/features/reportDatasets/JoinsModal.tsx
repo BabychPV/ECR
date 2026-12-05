@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { ActionIcon, Alert, Button, Card, Group, Modal, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
+import { ActionIcon, Alert, Autocomplete, Button, Card, Group, Modal, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -20,9 +20,23 @@ import {
   type DatasetSourceColumn,
   type DatasetSpec,
 } from './draftModel';
+import {
+  permitJoinKeys,
+  permitTableOptions,
+  targetCodeOptions,
+  useJoinTargetLists,
+  type JoinTargetOption,
+  type PermitKeyCandidate,
+} from './joinTargets';
 import { sourceTitle } from './MappingMatrix';
 
 const JoinKinds: readonly DatasetJoinKind[] = ['PermitHeader', 'PermitTable', 'Registry', 'TemplateTable'];
+
+/** Підпис підказки: код і, якщо є, назва мовою користувача. */
+function optionLabel(options: readonly JoinTargetOption[], code: string): string {
+  const name = options.find((item) => item.code === code)?.name ?? '';
+  return name.length > 0 && name !== code ? `${code} · ${name}` : code;
+}
 
 function kindLabel(kind: DatasetJoinKind): string {
   switch (kind) {
@@ -89,6 +103,7 @@ function JoinCard({
   usage,
   templateCode,
   sourceColumns,
+  permitKeys,
   canCheck,
   readOnly,
   onUpdate,
@@ -102,6 +117,8 @@ function JoinCard({
   readonly usage: number;
   readonly templateCode: string;
   readonly sourceColumns: readonly DatasetSourceColumn[] | undefined;
+  /** Кандидати ключа дозволу з опису джерела; перший — той, що бере застосунок. */
+  readonly permitKeys?: readonly PermitKeyCandidate[] | null | undefined;
   readonly canCheck: boolean;
   readonly readOnly: boolean;
   readonly onUpdate: (patch: Partial<DatasetJoinSpec>) => void;
@@ -109,6 +126,10 @@ function JoinCard({
 }): JSX.Element {
   const code = joinTargetCode(join);
   const withTable = join.kind === 'PermitTable' || join.kind === 'TemplateTable';
+  // Підказки кодів: типи дозволів і реєстри. Для «іншої таблиці документа» їх немає — там аркуш і таблиця шаблону.
+  const lists = useJoinTargetLists(!readOnly && join.kind !== 'TemplateTable');
+  const codeOptions = targetCodeOptions(lists, join.kind);
+  const tableOptions = join.kind === 'PermitTable' ? permitTableOptions(lists, code) : [];
   const target = useJoinTargetColumns(join, templateCode);
   const usesHeader = join.keys.some((key) => key.from === HEADER_JOIN_ALIAS);
   const header = useJoinColumns(null, usesHeader ? templateCode : '', null);
@@ -156,21 +177,26 @@ function JoinCard({
             onChange={(value) => {
               const kind = JoinKinds.find((item) => item === value) ?? 'PermitHeader';
               // Інша вʼюха — інші колонки: стара ціль і ключі до неї вже ні до чого.
-              onUpdate({ kind, target: {}, keys: [] });
+              // Дозвіл одразу отримує ключ за правилом застосунку (рядок, інакше шапка); його можна змінити.
+              onUpdate({ kind, target: {}, keys: permitJoinKeys(kind, permitKeys, HEADER_JOIN_ALIAS) });
             }}
           />
-          <TextInput
+          <Autocomplete
             label={targetCodeLabel(join.kind)}
             readOnly={readOnly}
+            data={codeOptions.map((item) => item.code)}
+            renderOption={({ option }) => optionLabel(codeOptions, option.value)}
             value={code}
-            onChange={(event) => onUpdate({ target: withTargetCode(join, event.currentTarget.value) })}
+            onChange={(value) => onUpdate({ target: withTargetCode(join, value) })}
           />
           {withTable && (
-            <TextInput
+            <Autocomplete
               label={t('reportDatasets.joins.table')}
               readOnly={readOnly}
+              data={tableOptions.map((item) => item.code)}
+              renderOption={({ option }) => optionLabel(tableOptions, option.value)}
               value={join.target.table ?? ''}
-              onChange={(event) => onUpdate({ target: { ...join.target, table: event.currentTarget.value } })}
+              onChange={(value) => onUpdate({ target: { ...join.target, table: value } })}
             />
           )}
         </SimpleGrid>
@@ -326,6 +352,7 @@ export function JoinsModal({
   spec,
   ordinal,
   sourceColumns,
+  permitKeys,
   canCheck,
   readOnly,
   opened,
@@ -336,6 +363,8 @@ export function JoinsModal({
   readonly spec: DatasetSpec;
   readonly ordinal: number;
   readonly sourceColumns: readonly DatasetSourceColumn[] | undefined;
+  /** Кандидати ключа дозволу з опису джерела; перший — той, що бере застосунок. */
+  readonly permitKeys?: readonly PermitKeyCandidate[] | null | undefined;
   /** Є збережена чернетка без незбережених правок — кратність лічиться саме на ній. */
   readonly canCheck: boolean;
   readonly readOnly: boolean;
@@ -364,6 +393,7 @@ export function JoinsModal({
             usage={joinUsage(spec, ordinal, join.alias)}
             templateCode={templateCode}
             sourceColumns={sourceColumns}
+            permitKeys={permitKeys}
             canCheck={canCheck}
             readOnly={readOnly}
             onUpdate={(patch) => onChange(updateJoin(spec, ordinal, index, patch))}
@@ -376,7 +406,16 @@ export function JoinsModal({
               size="xs"
               variant="default"
               disabled={joins.length >= MAX_JOINS_PER_SOURCE}
-              onClick={() => onChange(addJoin(spec, ordinal, { alias: nextJoinAlias(joins), kind: 'PermitHeader', target: {}, keys: [] }))}
+              onClick={() =>
+                onChange(
+                  addJoin(spec, ordinal, {
+                    alias: nextJoinAlias(joins),
+                    kind: 'PermitHeader',
+                    target: {},
+                    keys: permitJoinKeys('PermitHeader', permitKeys, HEADER_JOIN_ALIAS),
+                  }),
+                )
+              }
             >
               {t('reportDatasets.joins.add')}
             </Button>

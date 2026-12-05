@@ -52,7 +52,15 @@ function withPermit(): DatasetSpec {
   return setMap(spec, [{ column: 'Source', source: 1 }], { kind: 'Column', column: 'Number', join: 'permit' });
 }
 
-function Harness({ initial, canCheck }: { readonly initial: DatasetSpec; readonly canCheck: boolean }): JSX.Element {
+function Harness({
+  initial,
+  canCheck,
+  permitKeys,
+}: {
+  readonly initial: DatasetSpec;
+  readonly canCheck: boolean;
+  readonly permitKeys?: readonly { source: 'Row' | 'Header'; code: string }[];
+}): JSX.Element {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } }));
   const [spec, setSpec] = useState(initial);
   return (
@@ -64,6 +72,7 @@ function Harness({ initial, canCheck }: { readonly initial: DatasetSpec; readonl
           spec={spec}
           ordinal={1}
           sourceColumns={schema.columns}
+          permitKeys={permitKeys}
           canCheck={canCheck}
           readOnly={false}
           onClose={() => undefined}
@@ -80,9 +89,18 @@ function specNow(): DatasetSpec {
 }
 
 beforeEach(() => {
-  fetchMock.mockImplementation((path: string) =>
-    Promise.resolve(path.includes('/draft/check-join') ? { sourceRows: 10, unmatched: 2, duplicated: 1 } : permitView) as never,
-  );
+  fetchMock.mockImplementation((path: string) => {
+    if (path.startsWith('/api/v1/permit-types')) {
+      return Promise.resolve({
+        items: [{ code: 'Water', nameL10n: { values: { en: 'Water permit' } }, tables: [{ code: 'Limits', nameL10n: { values: { en: 'Limits' } } }] }],
+        nextCursor: null,
+      }) as never;
+    }
+    if (path === '/api/v1/registries') {
+      return Promise.resolve([{ code: 'Basins', nameL10n: { values: { en: 'River basins' } } }]) as never;
+    }
+    return Promise.resolve(path.includes('/draft/check-join') ? { sourceRows: 10, unmatched: 2, duplicated: 1 } : permitView) as never;
+  });
 });
 afterEach(() => {
   cleanup();
@@ -90,6 +108,33 @@ afterEach(() => {
 });
 
 describe('JoinsModal', () => {
+  it('нове приєднання дозволу одразу має ключ: колонка рядка, а без неї — поле шапки', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<Harness initial={base()} canCheck={false} permitKeys={[{ source: 'Row', code: 'Permit' }]} />);
+    await user.click(screen.getByRole('button', { name: 'Add join' }));
+    expect(specNow().sources[0]?.joins?.[0]?.keys).toEqual([{ source: 'Permit_Id', target: '_EntryId', from: null }]);
+    unmount();
+
+    render(<Harness initial={base()} canCheck={false} permitKeys={[{ source: 'Header', code: 'Permit' }]} />);
+    await user.click(screen.getByRole('button', { name: 'Add join' }));
+    expect(specNow().sources[0]?.joins?.[0]?.keys).toEqual([{ source: 'Permit_Id', target: '_EntryId', from: 'header' }]);
+  });
+
+  it('підказує коди типів дозволів і таблиць типу; ввести код руками теж можна', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={base()} canCheck={false} />);
+    await user.click(screen.getByRole('button', { name: 'Add join' }));
+
+    const code = screen.getByRole('textbox', { name: 'Permit type code' });
+    await user.click(code);
+    await user.click(await screen.findByRole('option', { name: 'Water · Water permit' }));
+    expect(specNow().sources[0]?.joins?.[0]?.target).toEqual({ permitType: 'Water' });
+
+    await user.clear(code);
+    await user.type(code, 'Air');
+    expect(specNow().sources[0]?.joins?.[0]?.target).toEqual({ permitType: 'Air' });
+  });
+
   it('додає приєднання з вільним псевдонімом', async () => {
     const user = userEvent.setup();
     render(<Harness initial={base()} canCheck={false} />);

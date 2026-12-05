@@ -370,6 +370,9 @@ const reportDatasets = {
   /** `GET /api/v1/report-datasets/coverage?datasetId=` — покриття діючої редакції чинними версіями шаблонів. */
   coverage: (datasetId: number) => ['reportDatasets', datasetId, 'coverage'] as const,
 
+  /** Підсумок останньої нічної перевірки «рядки поза межею» набору. */
+  rangeCheck: (datasetId: number) => ['reportDatasets', datasetId, 'rangeCheck'] as const,
+
   /** `GET /api/v1/report-datasets/template-version-impact/{id}` — що публікація версії шаблону зробить із наборами. */
   templateVersionImpact: (templateVersionId: number) => ['reportDatasets', 'templateVersionImpact', templateVersionId] as const,
 

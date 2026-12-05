@@ -25009,6 +25009,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/report-datasets/{id}/range-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Підсумок останньої нічної перевірки «рядки поза межею». Даних не читає. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Набір. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetRangeCheck"];
+                        "text/json": components["schemas"]["DatasetRangeCheck"];
+                        "text/plain": components["schemas"]["DatasetRangeCheck"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/report-datasets/{id}/revisions": {
         parameters: {
             query?: never;
@@ -37873,12 +37925,36 @@ export interface components {
             /** @description Стабільна вʼюха джерела. */
             viewName: string;
         };
+        /** @description Кандидат ключа приєднання дозволу (правило застосунку «де дозвіл»). */
+        DatasetPermitKeyCandidate: {
+            /** @description Код колонки таблиці або поля шапки; ключ приєднання — `&lt;Code&gt;_Id`. */
+            code: string;
+            /** @description Рядок чи шапка. */
+            source: components["schemas"]["DatasetPermitKeySource"];
+        };
+        /**
+         * @description Звідки береться дозвіл рядка джерела: колонка-довідник рядка або поле шапки документа.
+         * @enum {unknown}
+         */
+        DatasetPermitKeySource: "Row" | "Header";
         /** @description Рядки перегляду набору. */
         DatasetPreview: {
             /** @description Імена колонок. */
             columns: string[];
             /** @description Значення за порядком колонок. */
             rows: unknown[][];
+        };
+        /** @description Підсумок останньої нічної перевірки «рядки поза межею» для одного набору. */
+        DatasetRangeCheck: {
+            /**
+             * Format: date-time
+             * @description Коли завершилась нічна перевірка (UTC); `null` — набір ще не перевірявся.
+             */
+            checkedAt: null | string;
+            /** @description Знайдені рядки поза межею; порожньо — їх немає (або перевірки ще не було). */
+            rows: components["schemas"]["DatasetOutOfRangeRows"][];
+            /** @description Список обрізано стелею журналу: рядків більше, ніж показано. */
+            truncated: boolean;
         };
         /** @description Умова відбору рядків джерела. */
         DatasetRowFilterSpec: {
@@ -37904,8 +37980,16 @@ export interface components {
         };
         /** @description Що база знає про джерело: імʼя стабільної вʼюхи, чи вона є, її колонки. */
         DatasetSourceSchema: {
+            /** @description Колонки вʼюхи. */
             columns: components["schemas"]["DatasetSourceColumn"][];
+            /** @description Чи вʼюха є. */
             exists: boolean;
+            /**
+             * @description Кандидати ключа дозволу для таблиці шаблону, перший — той, що бере застосунок; `null` — не визначалось
+             *     (опис вʼюхи приєднання, а не таблиці).
+             */
+            permitKeys?: null | components["schemas"]["DatasetPermitKeyCandidate"][];
+            /** @description Імʼя вʼюхи. */
             viewName: string;
         };
         /** @description Джерело набору. */

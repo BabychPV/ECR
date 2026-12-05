@@ -564,6 +564,7 @@ public static class DependencyInjection
         services.AddScoped<Jobs.ConsistencyCheckJob>();
         services.AddScoped<Jobs.PartitionCheckJob>();
         services.AddScoped<Jobs.ReportRetentionJob>();
+        services.AddScoped<Jobs.DatasetRangeCheckJob>();
         services.AddScoped<Jobs.SubmissionSnapshotRetentionJob>();
         services.AddScoped<Jobs.SupersededResultsSweepJob>();
 

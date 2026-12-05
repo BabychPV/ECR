@@ -3,11 +3,14 @@ using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
 using Ecr.Application.ReportDatasets;
 using Ecr.Domain.Entities.ReportDatasets;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
@@ -464,6 +467,24 @@ public sealed class ReportDatasetViewTests : IAsyncLifetime
             (await generator.OutOfRangeRowsAsync(first, default)).Select(r => $"{r.PeriodKey}|{r.Rows}").ToList());
         Assert.Empty(await generator.OutOfRangeRowsAsync(draftOnly, default));
         Assert.Empty(await generator.OutOfRangeRowsAsync(int.MaxValue, default));
+
+        // Нічна перевірка: до першого прогону набір «ще не перевірявся»; після — підсумок читається з журналу
+        // обслуговування без повторного читання даних.
+        Assert.Null((await generator.LastRangeCheckAsync(split, default)).CheckedAt);
+        var at = new DateTime(2026, 12, 4, 1, 0, 0, DateTimeKind.Utc);
+        var job = new DatasetRangeCheckJob(db, generator, new TestClock(at), NullLogger<DatasetRangeCheckJob>.Instance);
+        await job.ExecuteAsync(null, Substitute.For<IJobProgress>(), default);
+
+        var nightly = await generator.LastRangeCheckAsync(split, default);
+        Assert.Equal(at, nightly.CheckedAt);
+        Assert.False(nightly.Truncated);
+        Assert.Equal(
+            ["1|202607|1", "2|202601|1", "2|202605|1", "2|202606|1"],
+            nightly.Rows.Select(r => $"{r.SourceOrdinal}|{r.PeriodKey}|{r.Rows}").ToList());
+        var clean = await generator.LastRangeCheckAsync(open, default);
+        Assert.Equal(at, clean.CheckedAt);
+        Assert.Empty(clean.Rows);
+        Assert.Null((await generator.LastRangeCheckAsync(int.MaxValue, default)).CheckedAt);
     }
 
     [Fact]

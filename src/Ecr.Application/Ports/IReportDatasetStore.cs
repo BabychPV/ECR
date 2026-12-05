@@ -145,6 +145,12 @@ public sealed record DatasetViewState(string ViewName, int PublishedRevision, in
 /// <param name="Rows">Кількість рядків із даними.</param>
 public sealed record DatasetOutOfRangeRows(int SourceOrdinal, string ViewName, int PeriodKey, long Rows);
 
+/// <summary>Підсумок останньої нічної перевірки «рядки поза межею» для одного набору.</summary>
+/// <param name="CheckedAt">Коли завершилась нічна перевірка (UTC); <c>null</c> — набір ще не перевірявся.</param>
+/// <param name="Rows">Знайдені рядки поза межею; порожньо — їх немає (або перевірки ще не було).</param>
+/// <param name="Truncated">Список обрізано стелею журналу: рядків більше, ніж показано.</param>
+public sealed record DatasetRangeCheck(DateTime? CheckedAt, IReadOnlyList<DatasetOutOfRangeRows> Rows, bool Truncated);
+
 /// <summary>Рядки перегляду набору.</summary>
 /// <param name="Columns">Імена колонок.</param>
 /// <param name="Rows">Значення за порядком колонок.</param>
@@ -217,6 +223,14 @@ public interface IReportDatasetViewGenerator
     /// <param name="datasetId">Набір.</param>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<DatasetOutOfRangeRows>> OutOfRangeRowsAsync(int datasetId, CancellationToken ct);
+
+    /// <summary>
+    /// Підсумок останньої нічної перевірки «рядки поза межею» з журналу обслуговування. Даних не читає — можна
+    /// показувати при відкритті сторінки набору.
+    /// </summary>
+    /// <param name="datasetId">Набір.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<DatasetRangeCheck> LastRangeCheckAsync(int datasetId, CancellationToken ct);
 
     /// <summary>Перші рядки редакції (чернетки теж) для одного проєкту.</summary>
     /// <exception cref="Errors.BusinessRuleException">Опис редакції не збирається у вʼюху.</exception>
