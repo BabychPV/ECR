@@ -1,0 +1,15 @@
+/*
+ * b47: шапка не їздить, коли оверлей блокує прокрутку (пошук Ctrl K, «My tasks»).
+ *
+ * Модалка/шухляда Mantine ставлять `body[data-scroll-locked]` (`react-remove-scroll`): смуга прокрутки зникає, `body`
+ * компенсує її `margin-right`, а `AppShell.Header` (fixed, клас `zeroRight`) отримує `right: <ширина смуги> !important`.
+ * У Mantine `transition-property` шапки — `transform, left, right`, тому `right` не стрибає, а повзе ~150 мс: шапка
+ * розтягується на ширину смуги й «з'їжджає» назад (при закритті — навпаки), і праві кнопки їздять на ~15 px.
+ * Підсумкова геометрія до і після рівна; шкодить лише перехід. `right` із нього прибрано; `transform` (ховання шапки) і
+ * `left` (зсув під меню) лишаються. Мірило — `e2e/headerOverlayScroll.spec.ts` (покадрово).
+ *
+ * ⚠ Подвоєний клас — щоб перемогти односкладовий клас Mantine незалежно від порядку підключення таблиць.
+ */
+.ecr-app-header.ecr-app-header {
+  transition-property: transform, left;
+}

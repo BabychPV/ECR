@@ -62,6 +62,7 @@ import { UserMenu } from '@/shared/ui/UserMenu';
 
 import './routeTransition.css';
 import './narrowShell.css';
+import './appHeaderScrollLock.css';
 import './navbarFooter.css';
 
 /**
