@@ -77,10 +77,26 @@ internal static class EditAssignmentAccess
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(assignment);
 
-        if (assignment.SheetCode is not null && !scope.CanReadSheetCode(assignment.SheetCode))
+        if (assignment.SheetCode is not null && !CanReadSheetIn(scope, assignment.SheetCode, assignment.PeriodKeyValue))
         {
             throw AssignmentNotFound(documentId);
         }
+    }
+
+    /// <summary>
+    /// Чи бачить читач аркуш передачі: для передачі МІСЯЦЯ (<paramref name="periodKey"/>) — у цьому періоді.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ integ-owner-flow: надання виконавця передачі місяця — надання ПЕРІОДУ (<c>ParticipationGrant.Period</c>); межі без
+    /// періоду його не знають (<c>DocumentParticipation.PeriodMatches</c>), тож аркуш передачі місяця виглядав схованим від
+    /// самого виконавця: «Мені на заповнення» порожнє, <c>fill</c> — 404. Заборона (<c>Deny</c>) і звуження ролі іншим
+    /// періодом діють і тут: <see cref="DocumentReadScope.InPeriod"/> не відкриває нічого, чого читач не бачить у цьому періоді.
+    /// </remarks>
+    public static bool CanReadSheetIn(DocumentReadScope scope, string sheetCode, int? periodKey)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+
+        return (periodKey is { } key ? scope.InPeriod(new PeriodKey(key)) : scope).CanReadSheetCode(sheetCode);
     }
 
     /// <summary>Чи має профіль рівень <c>Write</c> хоча б в одному проєкті (без заборони).</summary>

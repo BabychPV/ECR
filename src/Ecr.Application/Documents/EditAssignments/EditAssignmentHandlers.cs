@@ -57,12 +57,12 @@ public sealed class ListEditAssignmentsHandler(
         IReadOnlyList<DocumentReadScope> otherScopes = all.Any(a => a.SheetCode is not null && !currentCodes.Contains(a.SheetCode))
             ? await OtherVersionScopesAsync(profile, document, templateVersionId, ct).ConfigureAwait(false)
             : [];
-        bool CanSeeSheet(string code)
-            => scope.CanReadSheetCode(code)
-               || (!currentCodes.Contains(code) && otherScopes.Any(o => o.CanReadSheetCode(code)));
+        bool CanSeeSheet(string code, int? period)
+            => EditAssignmentAccess.CanReadSheetIn(scope, code, period)
+               || (!currentCodes.Contains(code) && otherScopes.Any(o => EditAssignmentAccess.CanReadSheetIn(o, code, period)));
 
         var visible = all
-            .Where(a => a.SheetCode is null || CanSeeSheet(a.SheetCode))
+            .Where(a => a.SheetCode is null || CanSeeSheet(a.SheetCode, a.PeriodKeyValue))
             .OrderBy(a => a.PeriodKeyValue ?? 0).ThenBy(a => a.MonthNumber ?? 0).ThenBy(a => a.SliceKey, StringComparer.Ordinal)
             .ToList();
 
@@ -187,7 +187,7 @@ internal static class EditAssignmentMapper
             return RecipientVisibility.Unknown;
         }
 
-        if (scope is not null && (a.SheetCode is null || scope.CanReadSheetCode(a.SheetCode)))
+        if (scope is not null && (a.SheetCode is null || EditAssignmentAccess.CanReadSheetIn(scope, a.SheetCode, a.PeriodKeyValue)))
         {
             return RecipientVisibility.Visible;
         }
@@ -1386,7 +1386,7 @@ public sealed class ListMyEditAssignmentsHandler(
                     scopes[row.DocumentId] = scope;
                 }
 
-                if (!scope.CanReadSheetCode(row.SheetCode))
+                if (!EditAssignmentAccess.CanReadSheetIn(scope, row.SheetCode, row.PeriodKey))
                 {
                     // ✎ AC-12: прострочене надання аркуша вже не відкриває — виконавець бачить, що строк минув, без кодів.
                     if (Overdue(profile, row, now))
