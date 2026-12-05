@@ -290,6 +290,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
               // Номери джерел могли зсунутись — виділення клітинки більше не про те саме джерело.
               if (next.sources.length !== spec.sources.length) {
                 select(null);
+                setPickedSource(null);
               }
 
               change(() => next);

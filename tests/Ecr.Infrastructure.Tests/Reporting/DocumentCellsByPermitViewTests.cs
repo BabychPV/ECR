@@ -467,38 +467,68 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         Assert.Equal(
             [$"R1|2|A{tag}|4|row", $"R1|3|A{tag}|5.5|row", $"R1|3|B{tag}|6.5|row", $"R1|4|B{tag}|7|row", $"R2|3|A{tag}|2|row"],
             rows);
+    }
 
-        // Той самий набір із ключем «чинний на кінець місяця»: дата береться з МІСЯЦЯ РЯДКА (_Month), а не з періоду
-        // документа (січень — там ще A). Лютий — A; березень — B (з 15.03), обидві частини; квітень — B.
-        var asOfCode = $"Pa{tag}";
+    /// <summary>
+    /// Ключ «чинний на кінець місяця» у джерелі «місяць — рядок»: дата береться з МІСЯЦЯ РЯДКА (<c>_Month</c>), а не з
+    /// періоду документа. Рядок із дозволом A і зміною на B з 15.03: лютий — A (базовий дозвіл рядка), березень — B.
+    /// </summary>
+    [Fact]
+    public async Task Набір_місяць_рядок_з_ключем_на_кінець_місяця_бере_дозвіл_свого_місяця()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var kit = await BuildAsync(tag);
+
+        var r1 = await RowAsync(kit, kit.T, "R1", 1);
+        await CellAsync(kit.T, r1, kit.Col["PERMIT"], permit: kit.A);
+        await CellAsync(kit.T, r1, kit.Col["V_M02"], 4m);
+        await CellAsync(kit.T, r1, kit.Col["V_M03"], 12m);
+        await SegmentAsync(kit, kit.T, "R1", new DateOnly(2026, 3, 15), kit.B);
+
+        var template = $"J5T{tag}";
+        string keyColumn;
         await using (var db = sql.CreateContext())
         {
+            await new ReportViewGenerator(db).GenerateAsync(null, default);
+            var generator = new ReportDatasetViewGenerator(db);
+            await generator.GenerateRegistryViewsAsync(null, default);
+            var schema = await generator.DescribeSourceAsync(template, "S", "T", ReportDatasetSourceShape.MonthRows, default);
+            Assert.True(schema.Exists, schema.ViewName);
+            Assert.Contains(schema.Columns, c => c.Name == "V");
+            keyColumn = schema.Columns.Single(c => c.Name.StartsWith("PERMIT", StringComparison.Ordinal) && c.Name.EndsWith("_Id", StringComparison.Ordinal)).Name;
+        }
+
+        async Task<List<string>> RowsAsync(string code, string? asOf)
+        {
             var source = new DatasetSourceSpec(
-                null, template, "S", "T", ReportDatasetSourceShape.PermitFact, null, null, null, null, null,
+                null, template, "S", "T", ReportDatasetSourceShape.MonthRows, null, null, null, null, null,
                 new Dictionary<string, DatasetMapSpec>
                 {
-                    ["Value"] = new(ReportDatasetMapKind.Column, Column: "Value"),
+                    ["V"] = new(ReportDatasetMapKind.Column, Column: "V"),
                     ["Mon"] = new(ReportDatasetMapKind.Service, Service: "month"),
                     ["PermitCode"] = new(ReportDatasetMapKind.Column, Column: "_EntryCode", Join: "permit"),
                 },
-                [new("permit", ReportDatasetJoinKind.PermitHeader, new DatasetJoinTarget(PermitType: $"J5{tag}"),
-                    [new("Permit_Id", "_EntryId", null, DatasetJoinKey.AsOfPeriodEnd)])]);
+                [new("permit", ReportDatasetJoinKind.PermitHeader, new DatasetJoinTarget(PermitType: $"J5{tag}"), [new(keyColumn, "_EntryId", null, asOf)])]);
             var spec = new ReportDatasetSpec(
-                ReportDatasetSpec.CurrentSchema, asOfCode, new Dictionary<string, string> { ["en"] = asOfCode }, null, null,
-                [new("Value", ReportDatasetColumnKind.Number), new("Mon", ReportDatasetColumnKind.Key), new("PermitCode", ReportDatasetColumnKind.Text)],
+                ReportDatasetSpec.CurrentSchema, code, new Dictionary<string, string> { ["en"] = code }, null, null,
+                [new("V", ReportDatasetColumnKind.Number), new("Mon", ReportDatasetColumnKind.Key), new("PermitCode", ReportDatasetColumnKind.Text)],
                 [source]);
+            await using var db = sql.CreateContext();
             var store = new ReportDatasetStore(db);
             var id = (await store.CreateAsync(spec, Now, default))!.Value;
             var draft = await store.GetDraftAsync(id, default);
             Assert.NotNull(await store.PublishDraftAsync(id, draft!.RowVersion, kit.UserId, "test", Now, default));
             var result = Assert.Single(await new ReportDatasetViewGenerator(db).GenerateAsync(id, default));
             Assert.True(result.Action == "Created", $"{result.Action}: {result.Warning}");
+            return (await QueryAsync(
+                    $"SELECT Mon, PermitCode, V FROM rpt.[ds_{code}] WHERE _DocumentId = {kit.DocumentId} AND V IS NOT NULL ORDER BY Mon"))
+                .Select(r => $"{r[0]}|{r[1]}|{Convert.ToDecimal(r[2], CultureInfo.InvariantCulture):0.##}").ToList();
         }
 
-        var asOfRows = (await QueryAsync(
-                $"SELECT _RowKey, Mon, PermitCode, Value FROM rpt.[ds_{asOfCode}] WHERE _DocumentId = {kit.DocumentId} ORDER BY _RowKey, Mon, Value"))
-            .Select(r => $"{r[0]}|{r[1]}|{r[2]}|{Convert.ToDecimal(r[3], CultureInfo.InvariantCulture):0.##}").ToList();
-        Assert.Equal([$"R1|2|A{tag}|4", $"R1|3|B{tag}|5.5", $"R1|3|B{tag}|6.5", $"R1|4|B{tag}|7", $"R2|3|A{tag}|2"], asOfRows);
+        // «Як записано»: колонка дозволу немісячна, у місячних рядках вʼюхи її немає — дозвіл порожній.
+        Assert.Equal(["2||4", "3||12"], await RowsAsync($"Mw{tag}", null));
+        // «На кінець місяця»: лютий — базовий дозвіл рядка (A), березень — B (зміна з 15.03).
+        Assert.Equal([$"2|A{tag}|4", $"3|B{tag}|12"], await RowsAsync($"Me{tag}", DatasetJoinKey.AsOfPeriodEnd));
     }
 
     private sealed record Kit(
@@ -549,6 +579,14 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         for (byte m = 2; m <= 5; m++)
         {
             cols[$"M0{m}"] = Month(t.Id, m, m);
+        }
+
+        // Місячна родина V_M02, V_M03 — для вʼюхи «місяць — рядок» (вона збирає <Код>_Mnn в одну колонку <Код>).
+        foreach (byte m in new byte[] { 2, 3 })
+        {
+            var family = new ColumnDef(t.Id, EcrCode.Create($"V_M0{m}"), Name($"V_M0{m}"), 30 + m, CellDataType.Decimal);
+            family.SetMonth(true, m);
+            cols[$"V_M0{m}"] = family;
         }
 
         cols["Q"] = new ColumnDef(t.Id, EcrCode.Create("Q"), Name("Q"), 20, CellDataType.Decimal);   // C-10: колонка БЕЗ місяця

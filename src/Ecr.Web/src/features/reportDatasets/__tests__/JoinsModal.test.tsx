@@ -190,7 +190,7 @@ describe('JoinsModal', () => {
     });
   });
 
-  it('дозвіл «на кінець місяця» ставиться на всі ключі приєднання дозволу й знімається', async () => {
+  it('дозвіл «на кінець місяця» ставиться на ключ дозволу й знімається', async () => {
     const user = userEvent.setup();
     render(<Harness initial={withPermit()} canCheck={false} />);
 
@@ -201,6 +201,14 @@ describe('JoinsModal', () => {
 
     await user.click(screen.getByRole('checkbox'));
     expect(specNow().sources[0]?.joins?.[0]?.keys.map((key) => key.asOf)).toEqual([null]);
+  });
+
+  it('у джерелі «факт за дозволом» режиму «на кінець місяця» немає: дозвіл там уже за датою', () => {
+    const fact = withPermit();
+    const initial = { ...fact, sources: fact.sources.map((source) => ({ ...source, shape: 'PermitFact' as const })) };
+    render(<Harness initial={initial} canCheck={false} />);
+
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('видалення приєднання очищує клітинку, що з нього брала', async () => {

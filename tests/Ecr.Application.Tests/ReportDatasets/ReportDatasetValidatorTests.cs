@@ -171,6 +171,14 @@ public sealed class ReportDatasetValidatorTests
         Assert.DoesNotContain("rds.check.joinKeyAsOf", Errors(ValidateJoins([atEnd])));
         Assert.Contains("rds.check.joinKeyAsOf", Errors(ValidateJoins([atEnd with { Keys = [.. atEnd.Keys.Select(k => k with { AsOf = "yearEnd" })] }])));
         Assert.Contains("rds.check.joinKeyAsOf", Errors(ValidateJoins([sibling with { Keys = [.. sibling.Keys.Select(k => k with { AsOf = DatasetJoinKey.AsOfPeriodEnd })] }])));
+        // …і лише на ключі самого дозволу: ключ іншої колонки таблиці дозволу історії не має.
+        var limits = PermitJoin with
+        {
+            Kind = ReportDatasetJoinKind.PermitTable,
+            Target = new DatasetJoinTarget(PermitType: "AIR", Table: "LIMITS"),
+            Keys = [new("Unit_Id", "_PermitId", null, DatasetJoinKey.AsOfPeriodEnd), new("Substance", "Substance", null, DatasetJoinKey.AsOfPeriodEnd)],
+        };
+        Assert.Contains("rds.check.joinKeyAsOf", Errors(ValidateJoins([limits])));
         Assert.Equal(["rds.check.joinKey"], Errors(ValidateJoins([PermitJoin with { Keys = [new("Unit_Id", "_EntryId", "permit")] }])));
     }
 

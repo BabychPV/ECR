@@ -285,7 +285,7 @@ BEGIN
     END
 
     DECLARE @sid int, @ord int, @tpl nvarchar(100), @sheet nvarchar(100), @tbl nvarchar(100), @shape tinyint,
-            @from int, @to int, @versions nvarchar(400), @filter nvarchar(max), @joins nvarchar(max), @joinSql nvarchar(max),
+            @from int, @to int, @versions nvarchar(400), @filter nvarchar(max), @joins nvarchar(max), @joinSql nvarchar(max), @baseJoin nvarchar(max),
             @view sysname, @oid int, @missing nvarchar(400), @svcList nvarchar(max), @colList nvarchar(max),
             @where nvarchar(max), @part nvarchar(max), @branch nvarchar(max), @sql nvarchar(max) = N'';
 
@@ -446,7 +446,12 @@ BEGIN
                                 N' LEFT JOIN doc.DocumentSheet AS gd ON gd.Id = g.SheetCopyId',
                                 N' WHERE g.DocumentId = s.[_DocumentId] AND g.RowKey = s.[_RowKey]',
                                 N' AND COALESCE(gd.CopyOrdinal, 1) = s.[_SheetCopyOrdinal] AND g.ValidFrom <= ', @asOfDate,
-                                N' ORDER BY g.ValidFrom DESC), s.', QUOTENAME(k.Src), N')') END
+                                N' ORDER BY g.ValidFrom DESC), s.', QUOTENAME(k.Src),
+                                -- «Місяць — рядок»: немісячна колонка дозволу є лише в рядку _Month = 0, тож у місячному рядку
+                                -- базовий дозвіл (до першої зміни історії) береться з того самого рядка широкої вʼюхи — вона
+                                -- приєднана ОДИН раз як bw (@baseJoin нижче), а не шукається на кожен рядок.
+                                CASE WHEN @shape = 1 THEN N', bw.' + QUOTENAME(k.Src) ELSE N'' END,
+                                N')') END
           FROM @key AS k
          CROSS APPLY (SELECT CASE WHEN k.Src LIKE N'%[_]Id' THEN LEFT(k.Src, LEN(k.Src) - 3) ELSE k.Src END AS Code) AS c
          WHERE k.Ok = 1;
@@ -464,7 +469,14 @@ BEGIN
                                              FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 5, N'') END
           FROM @join AS j
          WHERE j.Used = 1;
-        SET @joinSql = COALESCE((SELECT N' LEFT JOIN rpt.' + QUOTENAME(j.ViewName) + N' AS ' + j.Prefix + N' ON ' + j.OnSql
+        -- Базовий рядок широкої вʼюхи для ключа «на кінець місяця» у джерелі «місяць — рядок»: вʼюха _m множить рядок широкої
+        -- на місяці й _RowId не змінює, тож це зʼєднання наборів один-до-одного за рядком, а не пошук на кожен рядок.
+        SET @baseJoin = CASE WHEN @shape = 1 AND EXISTS (SELECT 1 FROM @key AS k WHERE k.Ok = 1 AND k.AsOf = 1 AND k.SrcPrefix = N's')
+                             THEN CONCAT(N' LEFT JOIN rpt.', QUOTENAME(rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, 0)),
+                                         N' AS bw ON bw.[_RowId] = s.[_RowId]')
+                             ELSE N'' END;
+        SET @joinSql = @baseJoin
+                     + COALESCE((SELECT N' LEFT JOIN rpt.' + QUOTENAME(j.ViewName) + N' AS ' + j.Prefix + N' ON ' + j.OnSql
                                    FROM @join AS j
                                   WHERE j.Used = 1
                                   ORDER BY j.N
@@ -615,7 +627,7 @@ N'SELECT ', @svcList, N',
 N'SELECT COUNT_BIG(*) AS SourceRows,
        COALESCE(SUM(CASE WHEN x.C = 0 THEN CAST(1 AS bigint) ELSE 0 END), 0) AS Unmatched,
        COALESCE(SUM(CASE WHEN x.C > 1 THEN CAST(1 AS bigint) ELSE 0 END), 0) AS Duplicated
-  FROM rpt.', QUOTENAME(@view), N' AS s',
+  FROM rpt.', QUOTENAME(@view), N' AS s', @baseJoin,
                 (SELECT N'
   LEFT JOIN rpt.' + QUOTENAME(h.ViewName) + N' AS h ON ' + h.OnSql FROM @join AS h WHERE h.N = 0 AND h.Used = 1), N'
  OUTER APPLY (SELECT COUNT(*) AS C FROM rpt.', QUOTENAME(j.ViewName), N' AS ', j.Prefix, N' WHERE ', j.OnSql, N') AS x',
@@ -679,18 +691,25 @@ AS
         REPLACE(REPLACE(@SheetCode, NCHAR(13), N' '), NCHAR(10), N' '), N', table ', REPLACE(REPLACE(@TableCode, NCHAR(13), N' '), NCHAR(10), N' '), N'. Do not edit by hand.
 SELECT f.ProjectId AS [_ProjectId], f.ProjectCode AS [_ProjectCode], f.DocumentId AS [_DocumentId], f.DocumentKey AS [_DocumentKey],
        f.PeriodKey AS [_PeriodKey], CAST(COALESCE(f.MonthNumber, 0) AS tinyint) AS [_Month], f.Status AS [_Status],
-       f.RowId AS [_RowId], f.RowKey AS [_RowKey], w.[_RowOrdinal], w.[_TemplateVersion],
+       f.RowId AS [_RowId], f.RowKey AS [_RowKey], COALESCE(w.[_RowOrdinal], o.[_RowOrdinal]) AS [_RowOrdinal],
+       COALESCE(w.[_TemplateVersion], o.[_TemplateVersion]) AS [_TemplateVersion],
        f.ColumnCode, f.PermitId AS [Permit_Id], f.PermitCode, f.PermitSource, f.IsPart, f.PartNo, f.DayFrom, f.DayTo,
        f.ValueNumeric AS [Value], f.IsCalculated,
-       w.[_SheetCopyOrdinal], w.[_SheetDisplayName], f.IsArchived AS [_IsArchived], w.[_WorkflowMode], w.[_RecalculatedAfterSubmission]
+       f.SheetCopyOrdinal AS [_SheetCopyOrdinal], COALESCE(w.[_SheetDisplayName], o.[_SheetDisplayName]) AS [_SheetDisplayName],
+       f.IsArchived AS [_IsArchived], COALESCE(w.[_WorkflowMode], o.[_WorkflowMode]) AS [_WorkflowMode],
+       COALESCE(w.[_RecalculatedAfterSubmission], o.[_RecalculatedAfterSubmission]) AS [_RecalculatedAfterSubmission]
   FROM rpt.v_DocumentCellsByPermit AS f
- CROSS APPLY (SELECT TOP (1) x.[_RowOrdinal], x.[_TemplateVersion], x.[_SheetCopyOrdinal], x.[_SheetDisplayName], x.[_WorkflowMode],
+  -- Row service columns: one set join by row id; the per-row lookup below runs only for a cell whose own row is not in the table view.
+  LEFT JOIN rpt.', QUOTENAME(@wide), N' AS w ON w.[_RowId] = f.RowId
+ OUTER APPLY (SELECT TOP (1) x.[_RowId], x.[_RowOrdinal], x.[_TemplateVersion], x.[_SheetDisplayName], x.[_WorkflowMode],
                      x.[_RecalculatedAfterSubmission]
                 FROM rpt.', QUOTENAME(@wide), N' AS x
-               WHERE x.[_DocumentId] = f.DocumentId AND x.[_RowKey] = f.RowKey AND x.[_SheetCopyOrdinal] = f.SheetCopyOrdinal
+               WHERE w.[_RowId] IS NULL
+                 AND x.[_DocumentId] = f.DocumentId AND x.[_RowKey] = f.RowKey AND x.[_SheetCopyOrdinal] = f.SheetCopyOrdinal
                  AND x.[_PeriodKey] / 100 = f.PeriodKey / 100
-               ORDER BY CASE WHEN x.[_PeriodKey] = f.PeriodKey AND x.[_RowId] = f.RowId THEN 0 ELSE 1 END, x.[_PeriodKey] DESC) AS w
- WHERE f.SheetCode = N''', REPLACE(@SheetCode, N'''', N''''''), N''' AND f.TableCode = N''', REPLACE(@TableCode, N'''', N''''''), N''';');
+               ORDER BY x.[_PeriodKey] DESC) AS o
+ WHERE (w.[_RowId] IS NOT NULL OR o.[_RowId] IS NOT NULL)
+   AND f.SheetCode = N''', REPLACE(@SheetCode, N'''', N''''''), N''' AND f.TableCode = N''', REPLACE(@TableCode, N'''', N''''''), N''';');
 
     IF @existing IS NOT NULL
        AND SUBSTRING(@existing, CHARINDEX(@marker, @existing), LEN(@existing)) COLLATE Latin1_General_BIN2

@@ -9,7 +9,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'reportDatasets.matrix.selectedCount',    N'en', N'Cells selected: {count}. The cell editor writes to all of them.', 1),
     (N'reportDatasets.matrix.dragHint',         N'en', N'Drag to reorder', 1),
     (N'reportDatasets.timeline.label',          N'en', N'Source time bounds: {ranges}', 1),
-    (N'rds.check.joinKeyAsOf',                  N'en', N'Join {join}: "permit valid at the end of the month" applies only to permit joins.', 1)
+    (N'rds.check.joinKeyAsOf',                  N'en', N'Join {join}: "permit valid at the end of the month" applies only to the permit key of a permit join.', 1),
+    (N'rds.check.joinKeyAsOfFact',              N'en', N'Join {join}: a "fact by permit" source already takes the permit by date. Turn off "permit valid at the end of the month".', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -33,8 +34,10 @@ SELECT v.[Key], v.Lang, v.Val
     (N'reportDatasets.matrix.dragHint',         N'kz', N'Ретін өзгерту үшін сүйреңіз'),
     (N'reportDatasets.timeline.label',          N'ru', N'Границы источников во времени: {ranges}'),
     (N'reportDatasets.timeline.label',          N'kz', N'Дереккөздердің уақыт шекаралары: {ranges}'),
-    (N'rds.check.joinKeyAsOf',                  N'ru', N'Присоединение {join}: «разрешение на конец месяца» применимо только к присоединениям разрешения.'),
-    (N'rds.check.joinKeyAsOf',                  N'kz', N'{join} қосылымы: «ай соңындағы рұқсат» тек рұқсат қосылымдарына қолданылады.')
+    (N'rds.check.joinKeyAsOf',                  N'ru', N'Присоединение {join}: «разрешение на конец месяца» применимо только к ключу разрешения в присоединении разрешения.'),
+    (N'rds.check.joinKeyAsOfFact',              N'ru', N'Присоединение {join}: источник «факт по разрешению» уже берёт разрешение по дате. Отключите «разрешение на конец месяца».'),
+    (N'rds.check.joinKeyAsOfFact',              N'kz', N'{join} қосылымы: «рұқсат бойынша нақты дерек» дереккөзі рұқсатты күні бойынша алады. «Ай соңындағы рұқсатты» өшіріңіз.'),
+    (N'rds.check.joinKeyAsOf',                  N'kz', N'{join} қосылымы: «ай соңындағы рұқсат» тек рұқсат қосылымының рұқсат кілтіне қолданылады.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
