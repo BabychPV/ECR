@@ -32,7 +32,6 @@ import {
   updateColumn,
   type CellRef,
 } from '@/features/reportDatasets/draftModel';
-import { MappingCellEditor } from '@/features/reportDatasets/MappingCellEditor';
 import { MappingMatrix, sourceTitle } from '@/features/reportDatasets/MappingMatrix';
 import { liveCells } from '@/features/reportDatasets/matrixSelection';
 import { SourcesPanel } from '@/features/reportDatasets/SourcesPanel';
@@ -40,6 +39,10 @@ import { useDatasetEditor, type DatasetCheckState } from '@/features/reportDatas
 
 // ⚠ Бюджет маршруту (D-132, 250 КБ gzip): усе, що не потрібне для першого екрана редактора — картки під матрицею й
 // діалоги, — окремими чанками. Статичний імпорт цих пʼяти давав 260,7 КБ.
+// Редактор клітинки зʼявляється лише після кліку по клітинці — теж окремим чанком.
+const MappingCellEditor = lazy(async () => ({
+  default: (await import('@/features/reportDatasets/MappingCellEditor')).MappingCellEditor,
+}));
 const CoverageCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/CoverageCard')).CoverageCard }));
 const DatasetContractDialog = lazy(async () => ({
   default: (await import('@/features/reportDatasets/DatasetContractDialog')).DatasetContractDialog,
@@ -338,19 +341,21 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                     <Title order={3} size="h5">
                       {t('reportDatasets.editor.cellTitle', { column: selectedColumn.code, source: sourceTitle(spec, selected.source) })}
                     </Title>
-                    <MappingCellEditor
-                      column={selectedColumn}
-                      source={selectedSource}
-                      map={mapOf(spec, selected)}
-                      sourceColumns={selectedSchema?.exists === true ? selectedSchema.columns : undefined}
-                      readOnly={readOnly}
-                      onChange={(map) =>
-                        change((current) => {
-                          const targets = liveCells(current, selection);
-                          return setMap(current, targets.length > 0 ? targets : [selected], map);
-                        })
-                      }
-                    />
+                    <Suspense fallback={null}>
+                      <MappingCellEditor
+                        column={selectedColumn}
+                        source={selectedSource}
+                        map={mapOf(spec, selected)}
+                        sourceColumns={selectedSchema?.exists === true ? selectedSchema.columns : undefined}
+                        readOnly={readOnly}
+                        onChange={(map) =>
+                          change((current) => {
+                            const targets = liveCells(current, selection);
+                            return setMap(current, targets.length > 0 ? targets : [selected], map);
+                          })
+                        }
+                      />
+                    </Suspense>
                     {selectedSchema?.exists === false && (
                       <Alert color="statusWarning">{t('reportDatasets.create.viewMissing', { view: `rpt.${selectedSchema.viewName}` })}</Alert>
                     )}
