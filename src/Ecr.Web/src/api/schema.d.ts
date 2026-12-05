@@ -37841,6 +37841,11 @@ export interface components {
         };
         /** @description Ключ приєднання. */
         DatasetJoinKey: {
+            /**
+             * @description `null` — значення ключа як записано; `periodEnd` — дозвіл, чинний на кінець місяця/періоду за історією
+             *             дозволу документа (правило `rpt.v_DocumentCellsByPermit`). Лише для приєднань дозволу.
+             */
+            asOf?: null | string;
             /** @description `null` — рядок джерела; `header` — шапка документа (дозвіл стоїть у шапці). */
             from?: null | string;
             /** @description Колонка рядка джерела; з From = `header` — колонка шапки документа. */

@@ -7713,6 +7713,13 @@
       "DatasetJoinKey": {
         "description": "Ключ приєднання.",
         "properties": {
+          "asOf": {
+            "description": "`null` — значення ключа як записано; `periodEnd` — дозвіл, чинний на кінець місяця/періоду за історією\n        дозволу документа (правило `rpt.v_DocumentCellsByPermit`). Лише для приєднань дозволу.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "from": {
             "description": "`null` — рядок джерела; `header` — шапка документа (дозвіл стоїть у шапці).",
             "type": [

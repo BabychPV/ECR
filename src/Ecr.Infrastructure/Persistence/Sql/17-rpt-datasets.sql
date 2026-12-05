@@ -223,7 +223,8 @@ GO
 --   саме додається «той самий документ і період» (_DocumentId, _PeriodKey), тож ключі — лише в межах документа (_RowKey
 --   чи пари колонок).
 --   kind і target → вʼюха rpt.fn_DatasetJoinView; keys — «колонка рядка джерела = колонка вʼюхи приєднання»; "from":"header"
---   — ключ береться не з рядка, а з шапки документа (дозвіл у шапці). Вбудоване приєднання «header» — шапка документа
+--   — ключ береться не з рядка, а з шапки документа (дозвіл у шапці); "asOf":"periodEnd" — замість записаного значення
+--   береться дозвіл, чинний на кінець місяця/періоду за історією doc.PermitSegment (як у rpt.v_DocumentCellsByPermit). Вбудоване приєднання «header» — шапка документа
 --   rpt.hdr_<Шаблон> за _DocumentId — є в кожному джерелі без опису. Відповідність бере колонку приєднання полем
 --   "join" у ArgsJson: {"column":"Number","join":"permit"}; без "join" — колонка самого джерела.
 --   Ключі мають бути одного роду (ціле з цілим, текст із текстом, інакше — той самий тип): неявного приведення, що
@@ -322,7 +323,8 @@ BEGIN
                              Prefix sysname NOT NULL, Keys nvarchar(max) NULL, Used bit NOT NULL, OnSql nvarchar(max) NULL,
                              SameDoc bit NOT NULL DEFAULT 0);
         DECLARE @key TABLE (N int NOT NULL, K int NOT NULL, SrcRaw nvarchar(128) NULL, TgtRaw nvarchar(128) NULL, Src sysname NULL,
-                            Tgt sysname NULL, SrcPrefix sysname NOT NULL, Ok bit NOT NULL, PRIMARY KEY (N, K));
+                            Tgt sysname NULL, SrcPrefix sysname NOT NULL, Ok bit NOT NULL, AsOf bit NOT NULL DEFAULT 0,
+                            PRIMARY KEY (N, K));
         DELETE FROM @join;
         DELETE FROM @key;
         INSERT INTO @join (N, Alias, ViewName, Oid, Prefix, Keys, Used)
@@ -376,13 +378,15 @@ BEGIN
             BREAK;
         END
 
-        INSERT INTO @key (N, K, SrcRaw, TgtRaw, Src, Tgt, SrcPrefix, Ok)
+        INSERT INTO @key (N, K, SrcRaw, TgtRaw, Src, Tgt, SrcPrefix, Ok, AsOf)
         SELECT j.N, CAST(k.[key] AS int), a.source, a.target, sc.name, tc.name, CASE WHEN a.src = N'header' THEN N'h' ELSE N's' END,
-               CASE WHEN sc.column_id IS NOT NULL AND tc.column_id IS NOT NULL AND sf.Family = tf.Family THEN 1 ELSE 0 END
+               CASE WHEN sc.column_id IS NOT NULL AND tc.column_id IS NOT NULL AND sf.Family = tf.Family THEN 1 ELSE 0 END,
+               CASE WHEN a.asOf = N'periodEnd' THEN 1 ELSE 0 END
           FROM @join AS j
          CROSS APPLY OPENJSON(j.Keys) AS k
          OUTER APPLY OPENJSON(CASE WHEN k.[type] = 5 THEN k.[value] END)
-                     WITH (source nvarchar(128) N'$.source', target nvarchar(128) N'$.target', src nvarchar(64) N'$.from') AS a
+                     WITH (source nvarchar(128) N'$.source', target nvarchar(128) N'$.target', src nvarchar(64) N'$.from',
+                           asOf nvarchar(20) N'$.asOf') AS a
           LEFT JOIN sys.columns AS tc ON tc.object_id = j.Oid AND tc.name = a.target
           LEFT JOIN sys.columns AS sc ON sc.name = a.source
                                      AND sc.object_id = CASE WHEN a.src IS NULL THEN @oid
@@ -410,13 +414,46 @@ BEGIN
             BREAK;
         END
 
+        -- Ключ «дозвіл, чинний на кінець періоду» ("asOf":"periodEnd", PLAN.md 14.4) — правило rpt.v_DocumentCellsByPermit:
+        -- найпізніша зміна історії дозволу doc.PermitSegment з ValidFrom <= останнього дня місяця (вʼюха «місяць — рядок»:
+        -- місяць рядка; інакше — кінець періоду документа doc.Period.PeriodEnd), а без історії — значення ключа як записано.
+        -- Код колонки дозволу — назва ключа без суфікса _Id; історія рядка шукається за документом, аркушем, таблицею,
+        -- RowKey і копією аркуша, історія шапки — за документом і полем. Лише читає doc.PermitSegment; архіву не чіпає.
+        DECLARE @asOfDate nvarchar(max) = CONCAT(
+            CASE WHEN @shape = 1 THEN N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN EOMONTH(DATEFROMPARTS(s.[_PeriodKey] / 100, s.[_Month], 1)) ELSE ' ELSE N'' END,
+            N'COALESCE((SELECT TOP (1) gp.PeriodEnd FROM doc.Period AS gp WHERE gp.ProjectId = s.[_ProjectId] AND gp.PeriodKey = s.[_PeriodKey]), ',
+            N'CASE WHEN s.[_PeriodKey] % 100 BETWEEN 1 AND 12 THEN EOMONTH(DATEFROMPARTS(s.[_PeriodKey] / 100, s.[_PeriodKey] % 100, 1)) END)',
+            CASE WHEN @shape = 1 THEN N' END' ELSE N'' END);
+        DECLARE @keyExpr TABLE (N int NOT NULL, K int NOT NULL, Expr nvarchar(max) NOT NULL, PRIMARY KEY (N, K));
+        DELETE FROM @keyExpr;
+        INSERT INTO @keyExpr (N, K, Expr)
+        SELECT k.N, k.K,
+               CASE WHEN k.AsOf = 0 THEN k.SrcPrefix + N'.' + QUOTENAME(k.Src)
+                    WHEN k.SrcPrefix = N'h'
+                    THEN CONCAT(N'COALESCE((SELECT TOP (1) g.RegistryEntryId FROM doc.PermitSegment AS g',
+                                N' JOIN cfg.HeaderFieldDef AS gf ON gf.Id = g.HeaderFieldDefId AND gf.Code = N''', REPLACE(c.Code, N'''', N''''''), N'''',
+                                N' WHERE g.DocumentId = s.[_DocumentId] AND g.ValidFrom <= ', @asOfDate,
+                                N' ORDER BY g.ValidFrom DESC), h.', QUOTENAME(k.Src), N')')
+                    ELSE CONCAT(N'COALESCE((SELECT TOP (1) g.RegistryEntryId FROM doc.PermitSegment AS g',
+                                N' JOIN cfg.ColumnDef AS gc ON gc.Id = g.ColumnDefId AND gc.Code = N''', REPLACE(c.Code, N'''', N''''''), N'''',
+                                N' JOIN cfg.TableDef AS gt ON gt.Id = g.TableDefId AND gt.Code = N''', REPLACE(@tbl, N'''', N''''''), N'''',
+                                N' JOIN cfg.SheetDef AS gs ON gs.Id = gt.SheetDefId AND gs.Code = N''', REPLACE(@sheet, N'''', N''''''), N'''',
+                                N' LEFT JOIN doc.DocumentSheet AS gd ON gd.Id = g.SheetCopyId',
+                                N' WHERE g.DocumentId = s.[_DocumentId] AND g.RowKey = s.[_RowKey]',
+                                N' AND COALESCE(gd.CopyOrdinal, 1) = s.[_SheetCopyOrdinal] AND g.ValidFrom <= ', @asOfDate,
+                                N' ORDER BY g.ValidFrom DESC), s.', QUOTENAME(k.Src), N')') END
+          FROM @key AS k
+         CROSS APPLY (SELECT CASE WHEN k.Src LIKE N'%[_]Id' THEN LEFT(k.Src, LEN(k.Src) - 3) ELSE k.Src END AS Code) AS c
+         WHERE k.Ok = 1;
+
         UPDATE j
            SET OnSql = CASE WHEN j.N = 0 THEN N'h.[_DocumentId] = s.[_DocumentId]'
                             ELSE CASE WHEN j.SameDoc = 1
                                       THEN j.Prefix + N'.[_DocumentId] = s.[_DocumentId] AND ' + j.Prefix + N'.[_PeriodKey] = s.[_PeriodKey] AND '
                                       ELSE N'' END
-                                 + STUFF((SELECT N' AND ' + j.Prefix + N'.' + QUOTENAME(k.Tgt) + N' = ' + k.SrcPrefix + N'.' + QUOTENAME(k.Src)
+                                 + STUFF((SELECT N' AND ' + j.Prefix + N'.' + QUOTENAME(k.Tgt) + N' = ' + e.Expr
                                             FROM @key AS k
+                                            JOIN @keyExpr AS e ON e.N = k.N AND e.K = k.K
                                            WHERE k.N = j.N
                                            ORDER BY k.K
                                              FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 5, N'') END

@@ -466,6 +466,17 @@ public static class ReportDatasetValidator
             foreach (var key in join.Keys ?? [])
             {
                 var fromHeader = string.Equals(key.From, DatasetJoinSpec.HeaderAlias, StringComparison.Ordinal);
+                if (key.AsOf is not null
+                    && (!string.Equals(key.AsOf, DatasetJoinKey.AsOfPeriodEnd, StringComparison.Ordinal)
+                        || join.Kind is not (ReportDatasetJoinKind.PermitHeader or ReportDatasetJoinKind.PermitTable)))
+                {
+                    result.Add(Error(
+                        "rds.check.joinKeyAsOf",
+                        $"Source {ordinal}, join '{join.Alias}': 'permit valid at period end' applies only to permit joins.",
+                        ordinal,
+                        parameters: P(("join", join.Alias))));
+                }
+
                 if (string.IsNullOrWhiteSpace(key.Source) || string.IsNullOrWhiteSpace(key.Target) || (key.From is not null && !fromHeader))
                 {
                     result.Add(Error(

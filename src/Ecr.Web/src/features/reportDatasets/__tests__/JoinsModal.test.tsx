@@ -190,6 +190,19 @@ describe('JoinsModal', () => {
     });
   });
 
+  it('дозвіл «на кінець місяця» ставиться на всі ключі приєднання дозволу й знімається', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={withPermit()} canCheck={false} />);
+
+    const box = screen.getByRole('checkbox');
+    expect((box as HTMLInputElement).checked).toBe(false);
+    await user.click(box);
+    expect(specNow().sources[0]?.joins?.[0]?.keys.map((key) => key.asOf)).toEqual(['periodEnd']);
+
+    await user.click(screen.getByRole('checkbox'));
+    expect(specNow().sources[0]?.joins?.[0]?.keys.map((key) => key.asOf)).toEqual([null]);
+  });
+
   it('видалення приєднання очищує клітинку, що з нього брала', async () => {
     const user = userEvent.setup();
     render(<Harness initial={withPermit()} canCheck={false} />);

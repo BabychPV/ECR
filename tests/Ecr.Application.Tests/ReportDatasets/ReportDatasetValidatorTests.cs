@@ -166,6 +166,11 @@ public sealed class ReportDatasetValidatorTests
         Assert.Equal(["rds.check.joinTarget"], Errors(ValidateJoins([sibling with { Target = new DatasetJoinTarget(Table: "Aux") }])));
         Assert.Equal(["rds.check.joinTarget"], Errors(ValidateJoins([sibling with { Target = new DatasetJoinTarget(Sheet: "S") }])));
         Assert.Equal(["rds.check.joinKeys"], Errors(ValidateJoins([PermitJoin with { Keys = [] }])));
+        // «Дозвіл на кінець періоду» — лише для приєднань дозволу й лише відомим значенням.
+        var atEnd = PermitJoin with { Keys = [.. PermitJoin.Keys.Select(k => k with { AsOf = DatasetJoinKey.AsOfPeriodEnd })] };
+        Assert.DoesNotContain("rds.check.joinKeyAsOf", Errors(ValidateJoins([atEnd])));
+        Assert.Contains("rds.check.joinKeyAsOf", Errors(ValidateJoins([atEnd with { Keys = [.. atEnd.Keys.Select(k => k with { AsOf = "yearEnd" })] }])));
+        Assert.Contains("rds.check.joinKeyAsOf", Errors(ValidateJoins([sibling with { Keys = [.. sibling.Keys.Select(k => k with { AsOf = DatasetJoinKey.AsOfPeriodEnd })] }])));
         Assert.Equal(["rds.check.joinKey"], Errors(ValidateJoins([PermitJoin with { Keys = [new("Unit_Id", "_EntryId", "permit")] }])));
     }
 

@@ -100,7 +100,15 @@ public sealed record DatasetJoinTarget(string? PermitType = null, string? Table 
 /// <param name="Source">Колонка рядка джерела; з <paramref name="From"/> = <c>header</c> — колонка шапки документа.</param>
 /// <param name="Target">Колонка приєднаної вʼюхи.</param>
 /// <param name="From"><c>null</c> — рядок джерела; <c>header</c> — шапка документа (дозвіл стоїть у шапці).</param>
-public sealed record DatasetJoinKey(string Source, string Target, string? From = null);
+/// <param name="AsOf">
+/// <c>null</c> — значення ключа як записано; <c>periodEnd</c> — дозвіл, чинний на кінець місяця/періоду за історією
+/// дозволу документа (правило <c>rpt.v_DocumentCellsByPermit</c>). Лише для приєднань дозволу.
+/// </param>
+public sealed record DatasetJoinKey(string Source, string Target, string? From = null, string? AsOf = null)
+{
+    /// <summary>Значення <see cref="AsOf"/>: дозвіл, чинний на кінець місяця/періоду.</summary>
+    public const string AsOfPeriodEnd = "periodEnd";
+}
 
 /// <summary>Скільки записів приєднання відповідає рядкам джерела.</summary>
 /// <param name="SourceRows">Рядків джерела в його межі.</param>

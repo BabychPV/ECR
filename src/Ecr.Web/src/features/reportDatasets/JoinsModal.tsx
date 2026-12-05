@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { ActionIcon, Alert, Autocomplete, Button, Card, Group, Modal, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
+import { ActionIcon, Alert, Autocomplete, Button, Card, Checkbox, Group, Modal, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -29,6 +29,9 @@ import {
   type PermitKeyCandidate,
 } from './joinTargets';
 import { sourceTitle } from './MappingMatrix';
+
+/** Режим ключа дозволу: дозвіл, чинний на кінець місяця/періоду (як у `rpt.v_DocumentCellsByPermit`). */
+export const AS_OF_PERIOD_END = 'periodEnd';
 
 const JoinKinds: readonly DatasetJoinKind[] = ['PermitHeader', 'PermitTable', 'Registry', 'TemplateTable'];
 
@@ -214,6 +217,19 @@ function JoinCard({
           </Text>
         )}
         <ErrorAlert error={target.error} />
+        {(join.kind === 'PermitHeader' || join.kind === 'PermitTable') && (
+          <Checkbox
+            size="sm"
+            label={t('reportDatasets.joins.asOfPeriodEnd')}
+            description={t('reportDatasets.joins.asOfPeriodEndHint')}
+            checked={join.keys.some((key) => key.asOf === AS_OF_PERIOD_END)}
+            disabled={join.keys.length === 0}
+            onChange={(event) => {
+              const asOf = event.currentTarget.checked ? AS_OF_PERIOD_END : null;
+              setKeys(join.keys.map((key) => ({ ...key, asOf })));
+            }}
+          />
+        )}
 
         <Stack gap="xs">
           <Text size="sm" fw={600}>

@@ -6,7 +6,10 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -329,6 +332,73 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Звітний набір із ключем дозволу «чинний на кінець місяця» (PLAN.md 14.4) бере той самий дозвіл, що й
+    /// <c>rpt.v_DocumentCellsByPermit</c>: рядок із історією — дозвіл останнього дня місяця, без історії — як записано.
+    /// </summary>
+    [Fact]
+    public async Task Набір_з_ключем_на_кінець_періоду_бере_дозвіл_останнього_дня()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var kit = await BuildAsync(tag);
+
+        // Період документа — січень 2026 (кінець 31.01). R1: база A, з 15.01 — B (до кінця періоду → B).
+        // R2: без історії — A. R3: база A, з 10.02 — B (після кінця періоду → ще A).
+        var r1 = await RowAsync(kit, kit.T, "R1", 1);
+        await CellAsync(kit.T, r1, kit.Col["PERMIT"], permit: kit.A);
+        await CellAsync(kit.T, r1, kit.Col["Q"], 4m);
+        await SegmentAsync(kit, kit.T, "R1", new DateOnly(2026, 1, 15), kit.B);
+        var r2 = await RowAsync(kit, kit.T, "R2", 2);
+        await CellAsync(kit.T, r2, kit.Col["PERMIT"], permit: kit.A);
+        await CellAsync(kit.T, r2, kit.Col["Q"], 2m);
+        var r3 = await RowAsync(kit, kit.T, "R3", 3);
+        await CellAsync(kit.T, r3, kit.Col["PERMIT"], permit: kit.A);
+        await CellAsync(kit.T, r3, kit.Col["Q"], 1m);
+        await SegmentAsync(kit, kit.T, "R3", new DateOnly(2026, 2, 10), kit.B);
+
+        var template = $"J5T{tag}";
+        string keyColumn;
+        await using (var db = sql.CreateContext())
+        {
+            await new ReportViewGenerator(db).GenerateAsync(null, default);
+            var generator = new ReportDatasetViewGenerator(db);
+            await generator.GenerateRegistryViewsAsync(null, default);
+            var schema = await generator.DescribeSourceAsync(template, "S", "T", ReportDatasetSourceShape.Wide, default);
+            Assert.True(schema.Exists, schema.ViewName);
+            keyColumn = schema.Columns.Single(c => c.Name.StartsWith("PERMIT", StringComparison.Ordinal) && c.Name.EndsWith("_Id", StringComparison.Ordinal)).Name;
+        }
+
+        DatasetSourceSpec Source(string? asOf) => new(
+            null, template, "S", "T", ReportDatasetSourceShape.Wide, null, null, null, null, null,
+            new Dictionary<string, DatasetMapSpec> { ["PermitCode"] = new(ReportDatasetMapKind.Column, Column: "_EntryCode", Join: "permit") },
+            [new("permit", ReportDatasetJoinKind.PermitHeader, new DatasetJoinTarget(PermitType: $"J5{tag}"), [new(keyColumn, "_EntryId", null, asOf)])]);
+
+        async Task<List<string>> RowsAsync(string code, string? asOf)
+        {
+            var spec = new ReportDatasetSpec(
+                ReportDatasetSpec.CurrentSchema, code, new Dictionary<string, string> { ["en"] = code }, null, null,
+                [new("PermitCode", ReportDatasetColumnKind.Text)], [Source(asOf)]);
+            await using var db = sql.CreateContext();
+            var store = new ReportDatasetStore(db);
+            var id = (await store.CreateAsync(spec, Now, default))!.Value;
+            var draft = await store.GetDraftAsync(id, default);
+            Assert.NotNull(await store.PublishDraftAsync(id, draft!.RowVersion, kit.UserId, "test", Now, default));
+            var result = Assert.Single(await new ReportDatasetViewGenerator(db).GenerateAsync(id, default));
+            Assert.True(result.Action == "Created", $"{result.Action}: {result.Warning}");
+            return (await QueryAsync(
+                    $"SELECT _RowKey, PermitCode FROM rpt.[ds_{code}] WHERE _DocumentId = {kit.DocumentId} ORDER BY _RowKey"))
+                .Select(r => $"{r[0]}|{r[1]}").ToList();
+        }
+
+        var asWritten = await RowsAsync($"Wr{tag}", null);
+        var atPeriodEnd = await RowsAsync($"Pe{tag}", DatasetJoinKey.AsOfPeriodEnd);
+
+        // Як записано: у комірці дозволу всіх рядків стоїть A.
+        Assert.Equal([$"R1|A{tag}", $"R2|A{tag}", $"R3|A{tag}"], asWritten);
+        // На кінець періоду: R1 уже B (зміна з 15.01), R2 без історії та R3 зі зміною після періоду — A.
+        Assert.Equal([$"R1|B{tag}", $"R2|A{tag}", $"R3|A{tag}"], atPeriodEnd);
+    }
 
     private sealed record Kit(
         long DocumentId, int T, int H, Dictionary<string, int> Col, int HeaderField, long A, long B, int UserId);
