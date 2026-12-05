@@ -104,10 +104,10 @@ export function SourceTablePicker({
         data={[
           { value: 'Wide', label: t('reportDatasets.shape.wide') },
           { value: 'MonthRows', label: t('reportDatasets.shape.monthRows') },
-    { value: 'PermitFact', label: t('reportDatasets.shape.permitFact') },
+          { value: 'PermitFact', label: t('reportDatasets.shape.permitFact') },
         ]}
         value={value.shape}
-        onChange={(shape) => onChange({ ...value, shape: shape === 'MonthRows' ? 'MonthRows' : 'Wide' })}
+        onChange={(shape) => onChange({ ...value, shape: shape === 'MonthRows' || shape === 'PermitFact' ? shape : 'Wide' })}
       />
     </SimpleGrid>
   );
