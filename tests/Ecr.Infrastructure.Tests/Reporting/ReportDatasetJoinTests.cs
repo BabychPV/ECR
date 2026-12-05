@@ -111,6 +111,26 @@ public sealed class ReportDatasetJoinTests : IAsyncLifetime
         Assert.Equal("Unchanged", (await GenerateAsync(id)).Action);
     }
 
+    /// <summary>Джерело, чиє приєднання дозволу бере ключ із шапки документа, позначає це службовою колонкою (PLAN.md 14.8).</summary>
+    [Fact]
+    public async Task Дозвіл_із_шапки_документа_позначено_у_службовій_колонці()
+    {
+        var source = Source(HeaderPermit) with
+        {
+            Map = new Dictionary<string, DatasetMapSpec>
+            {
+                ["Vol"] = new(ReportDatasetMapKind.Column, Column: "Vol"),
+                ["HdrPermitNo"] = new(ReportDatasetMapKind.Column, Column: "Permit_Number", Join: "hpermit"),
+            },
+        };
+        var id = await CreateAsync("HdrSrc", source);
+        await PublishAsync(id);
+        var result = await GenerateAsync(id);
+        Assert.True(result.Action == "Created", $"{result.Action}: {result.Warning}");
+
+        Assert.Equal(["header"], (await QueryAsync("SELECT DISTINCT _PermitSource FROM rpt.ds_HdrSrc")).Select(r => (string?)r[0]).ToList());
+    }
+
     /// <summary>
     /// «Інша таблиця документа»: стабільна вʼюха таблиці того самого шаблону приєднується за тим самим документом і
     /// періодом, а ключ користувача діє лише всередині них — рядок іншого періоду чи документа парою не стає.

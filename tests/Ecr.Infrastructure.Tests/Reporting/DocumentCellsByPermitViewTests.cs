@@ -467,6 +467,38 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         Assert.Equal(
             [$"R1|2|A{tag}|4|row", $"R1|3|A{tag}|5.5|row", $"R1|3|B{tag}|6.5|row", $"R1|4|B{tag}|7|row", $"R2|3|A{tag}|2|row"],
             rows);
+
+        // Той самий набір із ключем «чинний на кінець місяця»: дата береться з МІСЯЦЯ РЯДКА (_Month), а не з періоду
+        // документа (січень — там ще A). Лютий — A; березень — B (з 15.03), обидві частини; квітень — B.
+        var asOfCode = $"Pa{tag}";
+        await using (var db = sql.CreateContext())
+        {
+            var source = new DatasetSourceSpec(
+                null, template, "S", "T", ReportDatasetSourceShape.PermitFact, null, null, null, null, null,
+                new Dictionary<string, DatasetMapSpec>
+                {
+                    ["Value"] = new(ReportDatasetMapKind.Column, Column: "Value"),
+                    ["Mon"] = new(ReportDatasetMapKind.Service, Service: "month"),
+                    ["PermitCode"] = new(ReportDatasetMapKind.Column, Column: "_EntryCode", Join: "permit"),
+                },
+                [new("permit", ReportDatasetJoinKind.PermitHeader, new DatasetJoinTarget(PermitType: $"J5{tag}"),
+                    [new("Permit_Id", "_EntryId", null, DatasetJoinKey.AsOfPeriodEnd)])]);
+            var spec = new ReportDatasetSpec(
+                ReportDatasetSpec.CurrentSchema, asOfCode, new Dictionary<string, string> { ["en"] = asOfCode }, null, null,
+                [new("Value", ReportDatasetColumnKind.Number), new("Mon", ReportDatasetColumnKind.Key), new("PermitCode", ReportDatasetColumnKind.Text)],
+                [source]);
+            var store = new ReportDatasetStore(db);
+            var id = (await store.CreateAsync(spec, Now, default))!.Value;
+            var draft = await store.GetDraftAsync(id, default);
+            Assert.NotNull(await store.PublishDraftAsync(id, draft!.RowVersion, kit.UserId, "test", Now, default));
+            var result = Assert.Single(await new ReportDatasetViewGenerator(db).GenerateAsync(id, default));
+            Assert.True(result.Action == "Created", $"{result.Action}: {result.Warning}");
+        }
+
+        var asOfRows = (await QueryAsync(
+                $"SELECT _RowKey, Mon, PermitCode, Value FROM rpt.[ds_{asOfCode}] WHERE _DocumentId = {kit.DocumentId} ORDER BY _RowKey, Mon, Value"))
+            .Select(r => $"{r[0]}|{r[1]}|{r[2]}|{Convert.ToDecimal(r[3], CultureInfo.InvariantCulture):0.##}").ToList();
+        Assert.Equal([$"R1|2|A{tag}|4", $"R1|3|B{tag}|5.5", $"R1|3|B{tag}|6.5", $"R1|4|B{tag}|7", $"R2|3|A{tag}|2"], asOfRows);
     }
 
     private sealed record Kit(
