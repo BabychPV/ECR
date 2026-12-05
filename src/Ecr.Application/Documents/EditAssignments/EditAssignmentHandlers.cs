@@ -57,12 +57,12 @@ public sealed class ListEditAssignmentsHandler(
         IReadOnlyList<DocumentReadScope> otherScopes = all.Any(a => a.SheetCode is not null && !currentCodes.Contains(a.SheetCode))
             ? await OtherVersionScopesAsync(profile, document, templateVersionId, ct).ConfigureAwait(false)
             : [];
-        bool CanSeeSheet(string code, int? period)
-            => EditAssignmentAccess.CanReadSheetIn(scope, code, period)
-               || (!currentCodes.Contains(code) && otherScopes.Any(o => EditAssignmentAccess.CanReadSheetIn(o, code, period)));
+        bool CanSeeSheet(string code)
+            => scope.CanReadSheetCode(code)
+               || (!currentCodes.Contains(code) && otherScopes.Any(o => o.CanReadSheetCode(code)));
 
         var visible = all
-            .Where(a => a.SheetCode is null || CanSeeSheet(a.SheetCode, a.PeriodKeyValue))
+            .Where(a => a.SheetCode is null || CanSeeSheet(a.SheetCode))
             .OrderBy(a => a.PeriodKeyValue ?? 0).ThenBy(a => a.MonthNumber ?? 0).ThenBy(a => a.SliceKey, StringComparer.Ordinal)
             .ToList();
 
