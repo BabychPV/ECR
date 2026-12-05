@@ -119,15 +119,16 @@
 # api-4 1184 → 1184; api-5 1117 → 1261; api-6 1250 → 1250; api-7 1086 → 1228; api-8 1142 → 1237; стеля ≤ ~1350 с на частину.
 # Перенесено: `U` (144) → частина 5; `J` (95) → частина 8; Security.HiddenSheetRouteMatrixTests (144) → частина 3; Security.HiddenSheetOracleTests (142)
 # → частина 7 (префікс Security.H розкрито в чотири імені класів: два перенесені, два лишились у частині 1). `Seconds` усіх шардів — суми з цього run.
+# ✎ 2026-12-06 (пачка b47, run 47564552897): HiddenSheetRouteMatrixTests у частині 3 — контроль «campaign» червоний (сам клас 54/54 локально; сусіди частини 3 впливають на огляд кампанії) → повернуто в частину 1 (сума ≈ 1428 с, job ≈ 32 хв). Ізоляція — окрема картка.
 # ⚠ core-persistence (38.1 хв, step «Infrastructure Persistence») у цьому файлі не описано: матриця й timeout — у `.github/workflows/ci.yml`.
 @{
     Measured = '2026-12-05'
     Shards   = @(
         @{ Id = 1; Part = 1; Seconds = 918; Prefixes = @('E', 'Rep', 'DocumentC', 'DuplicateRequestHttpTests', 'ReopenedPeriodExpiryTests', 'O') }
-        @{ Id = 2; Part = 1; Seconds = 366; Prefixes = @('Security.HiddenSheetHeader', 'Security.HiddenSheetCalc', 'Security.P', 'Security.N', 'Security.U', 'Security.E', 'Security.I') }
+        @{ Id = 2; Part = 1; Seconds = 510; Prefixes = @('Security.HiddenSheetHeader', 'Security.HiddenSheetCalc', 'Security.HiddenSheetRouteMatrixTests', 'Security.P', 'Security.N', 'Security.U', 'Security.E', 'Security.I') }
         @{ Id = 3; Part = 2; Seconds = 1277; Prefixes = @('DocumentVersionMigrationTests', 'DocumentsControllerTests', 'B') }
         @{ Id = 4; Part = 3; Seconds = 873; Prefixes = @('P', 'DocumentP', 'I', 'Rec', 'MainPathLocalizedErrorTests', 'GenericMessageKeyLocalizationTests', 'RequestNumberCultureTests') }
-        @{ Id = 5; Part = 3; Seconds = 310; Prefixes = @('Security.S', 'Security.T', 'Security.HiddenSheetRouteMatrixTests') }
+        @{ Id = 5; Part = 3; Seconds = 166; Prefixes = @('Security.S', 'Security.T') }
         @{ Id = 6; Part = 4; Seconds = 1184; Prefixes = @('C', 'T', 'Su', 'L', 'F', 'SmtpSettingsHttpTests', 'V', 'RejectedSheetHttpFlowTests', 'DocumentListTemplateVersionTests') }
         @{ Id = 7; Part = 5; Seconds = 1027; Prefixes = @('Reg', 'Sc', 'Sh', 'H', 'DocumentR', 'Ad', 'U') }
         @{ Id = 8; Part = 5; Seconds = 234; Prefixes = @('Security.C', 'Security.A', 'Security.VerifyValidateRateLimitTests') }

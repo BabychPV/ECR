@@ -102,7 +102,7 @@ function columns(onAction: ((item: ReportDatasetListItem, mode: 'delete' | 'arch
               const mode = lifecycleAction(row);
               return mode === null ? null : (
                 <Button
-                  size="compact-sm"
+                  size="xs"
                   variant="default"
                   aria-label={
                     mode === 'delete'
