@@ -1477,10 +1477,26 @@ export function useSheetActions({
     submitPeriod === null
       ? null
       : (target?.periods.find((period) => period.periodKey === submitPeriod)?.unapprovedSourcePeriodKey ?? null);
+  // Підписка без власного запиту: стан розрахунку читає чип (`CalcStatusChip`), тут — той самий кеш.
+  const calcStatus = useQuery({
+    queryKey: calcStatusKey(documentId, periodKey),
+    queryFn: () => getCalcStatus(documentId, periodKey),
+    enabled: false,
+  });
+  // ✎ b47: сервер відмовляє Submit/Approve (422 `ECR-SUB-4221 ownRecalculationPending`), поки жива власна задача перерахунку
+  // (не каскад від джерела — для нього своя відмова). Клієнт це вже знає з `calc-status`: кнопка недоступна з причиною
+  // ЗАВЧАСНО, а коли чип дошле «задач немає», вмикається сама — без перезавантаження.
+  const ownRecalcPending =
+    recalcRunning ||
+    (Array.isArray(calcStatus.data?.activeJobs) && calcStatus.data.activeJobs.some((job) => job.kind !== 'cascade'));
   const submitBlockedReason =
-    submitPeriod === null || unapprovedSource === null
+    submitPeriod === null
       ? null
-      : t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) });
+      : unapprovedSource !== null
+        ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
+        : ownRecalcPending
+          ? t('document.notices.submitWaitsRecalc')
+          : null;
 
   /*
    * ✎ D-441 «миготіння скелета»: `keepPreviousData` (`useSubmissionTarget`) тримає відповідь попереднього
@@ -1530,9 +1546,13 @@ export function useSheetActions({
       : null;
   const approveTargetPeriod = monthly ? decideMonthKey : periodKey;
   const approveBlockedReason =
-    approveSource === null || approveTargetPeriod === null
+    approveTargetPeriod === null
       ? null
-      : t('workflow.approveSourceNotApproved', { period: periodLabel(approveTargetPeriod), source: periodLabel(approveSource) });
+      : approveSource !== null
+        ? t('workflow.approveSourceNotApproved', { period: periodLabel(approveTargetPeriod), source: periodLabel(approveSource) })
+        : ownRecalcPending
+          ? t('document.notices.submitWaitsRecalc')
+          : null;
 
   // ⛔ Аудит Етапу 3, лана "Documents core" (`lane3-workflow-buttons-not-grouped`,
   // знахідка людини зі скріншотом): `DocumentPage.tsx` рендерить ОДИН
@@ -1563,12 +1583,6 @@ export function useSheetActions({
   // ✎ Q3 координатора: рішення — одна функція (`recalcAvailability.ts`); поле сервера «можна перерахувати» (контракт L3)
   // береться, щойно картка його віддає.
   // ✎ Контракт doc-ux-server: «можна перерахувати» — із `calc-status` (`staleMonths[].recalculable / lockedReason`).
-  // Підписка без власного запиту: стан розрахунку читає чип (`CalcStatusChip`), тут — той самий кеш.
-  const calcStatus = useQuery({
-    queryKey: calcStatusKey(documentId, periodKey),
-    queryFn: () => getCalcStatus(documentId, periodKey),
-    enabled: false,
-  });
   const eligibility = serverEligibility(Array.isArray(calcStatus.data?.staleMonths) ? calcStatus.data.staleMonths : undefined);
   const recalcBlock = recalcBlockOf({
     yearLayout,
