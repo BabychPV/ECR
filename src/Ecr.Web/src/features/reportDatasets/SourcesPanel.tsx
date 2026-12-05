@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type JSX } from 'react';
 import { ActionIcon, Alert, Badge, Button, Group, Modal, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
+import { SourceTimeline } from './SourceTimeline';
 import { showApiError } from '@/shared/ui/notify';
 import { StillNeeded } from '@/shared/ui/StillNeeded';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
@@ -354,6 +355,7 @@ export function SourcesPanel({
           </Table>
         </Table.ScrollContainer>
       )}
+      <SourceTimeline spec={spec} issues={issues} />
 
       {!readOnly && (
         <Group>
