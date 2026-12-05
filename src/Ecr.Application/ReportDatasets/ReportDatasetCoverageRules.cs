@@ -93,6 +93,13 @@ public static class ReportDatasetCoverageRules
                 continue;
             }
 
+            // «Факт за дозволом» читає фіксовані колонки вʼюхи факту (Value, PermitCode…), а не колонки таблиці шаблону:
+            // історія колонок версій до нього не стосується — лише наявність самої таблиці (перевірено вище).
+            if (source.Shape == Domain.Entities.ReportDatasets.ReportDatasetSourceShape.PermitFact)
+            {
+                continue;
+            }
+
             var referenced = Referenced(source);
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (name, columnCode) in referenced)

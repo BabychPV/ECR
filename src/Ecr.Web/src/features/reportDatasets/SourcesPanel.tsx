@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type JSX } from 'react';
 import { ActionIcon, Alert, Badge, Button, Group, Modal, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
+import { SourceTimeline } from './SourceTimeline';
 import { showApiError } from '@/shared/ui/notify';
 import { StillNeeded } from '@/shared/ui/StillNeeded';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
@@ -21,6 +22,7 @@ import {
   type DatasetSpec,
   type SourceRef,
   type TimelineIssue,
+  setBoundary,
 } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
 import { neutralBadgeProps } from './neutralBadge';
@@ -194,6 +196,8 @@ export function SourcesPanel({
   canCheckJoins,
   readOnly,
   onChange,
+  pickedSource,
+  onPickSource,
 }: {
   readonly datasetId: number;
   readonly spec: DatasetSpec;
@@ -203,6 +207,9 @@ export function SourcesPanel({
   readonly canCheckJoins: boolean;
   readonly readOnly: boolean;
   readonly onChange: (next: DatasetSpec) => void;
+  /** Джерело, виділене кліком по відрізку смуги часу: його стовпець підсвічено в матриці. */
+  readonly pickedSource?: number | null;
+  readonly onPickSource?: (ordinal: number) => void;
 }): JSX.Element {
   const [adding, setAdding] = useState(false);
   const [joinsOf, setJoinsOf] = useState<number | null>(null);
@@ -250,7 +257,11 @@ export function SourcesPanel({
                         </Text>
                         <Group gap="xs">
                           <Badge size="sm" {...neutralBadgeProps}>
-                            {source.shape === 'MonthRows' ? t('reportDatasets.shape.monthRows') : t('reportDatasets.shape.wide')}
+                            {source.shape === 'MonthRows'
+                        ? t('reportDatasets.shape.monthRows')
+                        : source.shape === 'PermitFact'
+                          ? t('reportDatasets.shape.permitFact')
+                          : t('reportDatasets.shape.wide')}
                           </Badge>
                           {(joins > 0 || !readOnly) && (
                             <Button size="xs" variant="default" onClick={() => setJoinsOf(ordinal)}>
@@ -350,6 +361,14 @@ export function SourcesPanel({
           </Table>
         </Table.ScrollContainer>
       )}
+      <SourceTimeline
+        spec={spec}
+        issues={issues}
+        readOnly={readOnly}
+        picked={pickedSource ?? null}
+        {...(onPickSource === undefined ? {} : { onPick: onPickSource })}
+        onBoundary={(ordinal, edge, yearMonth) => onChange(setBoundary(spec, ordinal, edge, yearMonth))}
+      />
 
       {!readOnly && (
         <Group>

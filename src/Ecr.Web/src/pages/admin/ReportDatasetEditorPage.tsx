@@ -32,13 +32,17 @@ import {
   updateColumn,
   type CellRef,
 } from '@/features/reportDatasets/draftModel';
-import { MappingCellEditor } from '@/features/reportDatasets/MappingCellEditor';
 import { MappingMatrix, sourceTitle } from '@/features/reportDatasets/MappingMatrix';
+import { liveCells } from '@/features/reportDatasets/matrixSelection';
 import { SourcesPanel } from '@/features/reportDatasets/SourcesPanel';
 import { useDatasetEditor, type DatasetCheckState } from '@/features/reportDatasets/useDatasetEditor';
 
 // ⚠ Бюджет маршруту (D-132, 250 КБ gzip): усе, що не потрібне для першого екрана редактора — картки під матрицею й
 // діалоги, — окремими чанками. Статичний імпорт цих пʼяти давав 260,7 КБ.
+// Редактор клітинки зʼявляється лише після кліку по клітинці — теж окремим чанком.
+const MappingCellEditor = lazy(async () => ({
+  default: (await import('@/features/reportDatasets/MappingCellEditor')).MappingCellEditor,
+}));
 const CoverageCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/CoverageCard')).CoverageCard }));
 const DatasetContractDialog = lazy(async () => ({
   default: (await import('@/features/reportDatasets/DatasetContractDialog')).DatasetContractDialog,
@@ -131,6 +135,13 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const publishedRevision = initial.publishedRevision ?? null;
   const { spec, change } = editor;
   const [selected, setSelected] = useState<CellRef | null>(null);
+  // Усі виділені клітинки матриці разом з головною (`selected`): редактор клітинки пише в кожну з них.
+  const [selection, setSelection] = useState<readonly CellRef[]>([]);
+  const [pickedSource, setPickedSource] = useState<number | null>(null);
+  const select = (cell: CellRef | null): void => {
+    setSelected(cell);
+    setSelection(cell === null ? [] : [cell]);
+  };
 
   const schemas = useQueries({
     queries: spec.sources.map((source) =>
@@ -273,10 +284,13 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
             schemas={schemas.map((schema) => schema.data)}
             canCheckJoins={editor.hasDraft && !editor.dirty}
             readOnly={readOnly}
+            pickedSource={pickedSource}
+            onPickSource={(ordinal) => setPickedSource((current) => (current === ordinal ? null : ordinal))}
             onChange={(next) => {
               // Номери джерел могли зсунутись — виділення клітинки більше не про те саме джерело.
               if (next.sources.length !== spec.sources.length) {
-                setSelected(null);
+                select(null);
+                setPickedSource(null);
               }
 
               change(() => next);
@@ -306,11 +320,17 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                 selected={selected}
                 readOnly={readOnly}
                 onSelect={setSelected}
+                highlightSource={pickedSource}
+                selection={selection}
+                onSelectionChange={setSelection}
+                onMapsChange={(changes) =>
+                  change((current) => changes.reduce((next, item) => setMap(next, [item.cell], item.map), current))
+                }
                 onAddColumn={(column) => change((current) => addColumn(current, column))}
                 onUpdateColumn={(code, patch) => change((current) => updateColumn(current, code, patch))}
                 onRemoveColumn={(code) => {
                   if (selected?.column === code) {
-                    setSelected(null);
+                    select(null);
                   }
 
                   change((current) => removeColumn(current, code));
@@ -326,14 +346,21 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                     <Title order={3} size="h5">
                       {t('reportDatasets.editor.cellTitle', { column: selectedColumn.code, source: sourceTitle(spec, selected.source) })}
                     </Title>
-                    <MappingCellEditor
-                      column={selectedColumn}
-                      source={selectedSource}
-                      map={mapOf(spec, selected)}
-                      sourceColumns={selectedSchema?.exists === true ? selectedSchema.columns : undefined}
-                      readOnly={readOnly}
-                      onChange={(map) => change((current) => setMap(current, [selected], map))}
-                    />
+                    <Suspense fallback={null}>
+                      <MappingCellEditor
+                        column={selectedColumn}
+                        source={selectedSource}
+                        map={mapOf(spec, selected)}
+                        sourceColumns={selectedSchema?.exists === true ? selectedSchema.columns : undefined}
+                        readOnly={readOnly}
+                        onChange={(map) =>
+                          change((current) => {
+                            const targets = liveCells(current, selection);
+                            return setMap(current, targets.length > 0 ? targets : [selected], map);
+                          })
+                        }
+                      />
+                    </Suspense>
                     {selectedSchema?.exists === false && (
                       <Alert color="statusWarning">{t('reportDatasets.create.viewMissing', { view: `rpt.${selectedSchema.viewName}` })}</Alert>
                     )}
@@ -349,7 +376,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         </Stack>
       </Card>
 
-      {editor.checked !== null && <CheckResult checked={editor.checked} onGoTo={setSelected} />}
+      {editor.checked !== null && <CheckResult checked={editor.checked} onGoTo={select} />}
 
       <Suspense fallback={null}>
         {mayPreview && <DatasetPreviewPanel datasetId={initial.datasetId} spec={spec} dirty={editor.dirty} />}

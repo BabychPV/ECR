@@ -466,6 +466,29 @@ public static class ReportDatasetValidator
             foreach (var key in join.Keys ?? [])
             {
                 var fromHeader = string.Equals(key.From, DatasetJoinSpec.HeaderAlias, StringComparison.Ordinal);
+                if (key.AsOf is not null
+                    && (!string.Equals(key.AsOf, DatasetJoinKey.AsOfPeriodEnd, StringComparison.Ordinal)
+                        || join.Kind is not (ReportDatasetJoinKind.PermitHeader or ReportDatasetJoinKind.PermitTable)
+                        || key.Target is not ("_EntryId" or "_PermitId")))
+                {
+                    result.Add(Error(
+                        "rds.check.joinKeyAsOf",
+                        $"Source {ordinal}, join '{join.Alias}': 'permit valid at period end' applies only to the permit key of a permit join.",
+                        ordinal,
+                        parameters: P(("join", join.Alias))));
+                }
+                else if (key.AsOf is not null && source.Shape == Domain.Entities.ReportDatasets.ReportDatasetSourceShape.PermitFact)
+                {
+                    // «Факт за дозволом» уже розкладає клітинки за дозволом, чинним на дату: режим переписав би частини
+                    // поділеного місяця на один дозвіл.
+                    result.Add(Error(
+                        "rds.check.joinKeyAsOfFact",
+                        $"Source {ordinal}, join '{join.Alias}': a 'fact by permit' source already takes the permit by date; "
+                        + "'permit valid at period end' must be off.",
+                        ordinal,
+                        parameters: P(("join", join.Alias))));
+                }
+
                 if (string.IsNullOrWhiteSpace(key.Source) || string.IsNullOrWhiteSpace(key.Target) || (key.From is not null && !fromHeader))
                 {
                     result.Add(Error(

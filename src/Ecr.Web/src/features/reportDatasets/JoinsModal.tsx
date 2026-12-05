@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { ActionIcon, Alert, Autocomplete, Button, Card, Group, Modal, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
+import { ActionIcon, Alert, Autocomplete, Button, Card, Checkbox, Group, Modal, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -29,6 +29,14 @@ import {
   type PermitKeyCandidate,
 } from './joinTargets';
 import { sourceTitle } from './MappingMatrix';
+
+/** Режим ключа дозволу: дозвіл, чинний на кінець місяця/періоду (як у `rpt.v_DocumentCellsByPermit`). */
+export const AS_OF_PERIOD_END = 'periodEnd';
+
+/** Ключ самого дозволу: веде на запис дозволу (`_EntryId`) чи на дозвіл рядка його таблиці (`_PermitId`). */
+function isPermitKey(key: { readonly target: string }): boolean {
+  return key.target === '_EntryId' || key.target === '_PermitId';
+}
 
 const JoinKinds: readonly DatasetJoinKind[] = ['PermitHeader', 'PermitTable', 'Registry', 'TemplateTable'];
 
@@ -106,6 +114,7 @@ function JoinCard({
   permitKeys,
   canCheck,
   readOnly,
+  allowAsOf,
   onUpdate,
   onRemove,
 }: {
@@ -121,6 +130,8 @@ function JoinCard({
   readonly permitKeys?: readonly PermitKeyCandidate[] | null | undefined;
   readonly canCheck: boolean;
   readonly readOnly: boolean;
+  /** «Факт за дозволом» уже бере дозвіл за датою — режим «на кінець місяця» там зайвий. */
+  readonly allowAsOf: boolean;
   readonly onUpdate: (patch: Partial<DatasetJoinSpec>) => void;
   readonly onRemove: () => void;
 }): JSX.Element {
@@ -214,6 +225,20 @@ function JoinCard({
           </Text>
         )}
         <ErrorAlert error={target.error} />
+        {allowAsOf && (join.kind === 'PermitHeader' || join.kind === 'PermitTable') && (
+          <Checkbox
+            size="sm"
+            label={t('reportDatasets.joins.asOfPeriodEnd')}
+            description={t('reportDatasets.joins.asOfPeriodEndHint')}
+            checked={join.keys.some((key) => isPermitKey(key) && key.asOf === AS_OF_PERIOD_END)}
+            disabled={readOnly || !join.keys.some(isPermitKey)}
+            onChange={(event) => {
+              // Режим стосується лише ключа самого дозволу: ключ речовини чи іншої колонки таблиці дозволу історії не має.
+              const asOf = event.currentTarget.checked ? AS_OF_PERIOD_END : null;
+              setKeys(join.keys.map((key) => (isPermitKey(key) ? { ...key, asOf } : { ...key, asOf: null })));
+            }}
+          />
+        )}
 
         <Stack gap="xs">
           <Text size="sm" fw={600}>
@@ -394,6 +419,7 @@ export function JoinsModal({
             templateCode={templateCode}
             sourceColumns={sourceColumns}
             permitKeys={permitKeys}
+            allowAsOf={spec.sources[ordinal - 1]?.shape !== 'PermitFact'}
             canCheck={canCheck}
             readOnly={readOnly}
             onUpdate={(patch) => onChange(updateJoin(spec, ordinal, index, patch))}

@@ -59,6 +59,20 @@ public sealed class ReportDatasetCoverageRulesTests
     }
 
     [Fact]
+    public void Факт_за_дозволом_не_звіряє_свої_колонки_з_колонками_шаблону()
+    {
+        TemplateTableVersion[] versions =
+        [
+            Version("1", ("Vol", CellDataType.Decimal)),
+            Version("2", ("Vol", CellDataType.Decimal), ("Extra", CellDataType.Decimal)),
+        ];
+        var fact = Source(("Value", "Value"), ("Permit", "PermitCode")) with { Shape = ReportDatasetSourceShape.PermitFact };
+
+        // Value й PermitCode — колонки вʼюхи факту, не таблиці шаблону: ні «колонка зникла», ні «нові колонки».
+        Assert.Empty(Evaluate([fact], new TemplateTableHistory(Table, versions, [])));
+    }
+
+    [Fact]
     public void Замаплена_колонка_зникла_попередження_а_перейменована_ні()
     {
         TemplateTableVersion[] versions =

@@ -55,6 +55,11 @@ BEGIN
         SET @raw = CASE WHEN LEN(@raw) + 2 > 128
                         THEN LEFT(@raw + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @raw + N'_m'), 2), 12)
                         ELSE @raw + N'_m' END;
+    -- Форма 2 — «факт за дозволом»: rpt.<вʼюха>_p (rpt.usp_GeneratePermitFactView), те саме правило довжини.
+    IF @Shape = 2
+        SET @raw = CASE WHEN LEN(@raw) + 2 > 128
+                        THEN LEFT(@raw + N'_p', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @raw + N'_p'), 2), 12)
+                        ELSE @raw + N'_p' END;
     RETURN CAST(@raw AS sysname);
 END;
 GO
@@ -223,7 +228,8 @@ GO
 --   саме додається «той самий документ і період» (_DocumentId, _PeriodKey), тож ключі — лише в межах документа (_RowKey
 --   чи пари колонок).
 --   kind і target → вʼюха rpt.fn_DatasetJoinView; keys — «колонка рядка джерела = колонка вʼюхи приєднання»; "from":"header"
---   — ключ береться не з рядка, а з шапки документа (дозвіл у шапці). Вбудоване приєднання «header» — шапка документа
+--   — ключ береться не з рядка, а з шапки документа (дозвіл у шапці); "asOf":"periodEnd" — замість записаного значення
+--   береться дозвіл, чинний на кінець місяця/періоду за історією doc.PermitSegment (як у rpt.v_DocumentCellsByPermit). Вбудоване приєднання «header» — шапка документа
 --   rpt.hdr_<Шаблон> за _DocumentId — є в кожному джерелі без опису. Відповідність бере колонку приєднання полем
 --   "join" у ArgsJson: {"column":"Number","join":"permit"}; без "join" — колонка самого джерела.
 --   Ключі мають бути одного роду (ціле з цілим, текст із текстом, інакше — той самий тип): неявного приведення, що
@@ -279,7 +285,7 @@ BEGIN
     END
 
     DECLARE @sid int, @ord int, @tpl nvarchar(100), @sheet nvarchar(100), @tbl nvarchar(100), @shape tinyint,
-            @from int, @to int, @versions nvarchar(400), @filter nvarchar(max), @joins nvarchar(max), @joinSql nvarchar(max),
+            @from int, @to int, @versions nvarchar(400), @filter nvarchar(max), @joins nvarchar(max), @joinSql nvarchar(max), @baseJoin nvarchar(max),
             @view sysname, @oid int, @missing nvarchar(400), @svcList nvarchar(max), @colList nvarchar(max),
             @where nvarchar(max), @part nvarchar(max), @branch nvarchar(max), @sql nvarchar(max) = N'';
 
@@ -296,7 +302,7 @@ BEGIN
         IF @oid IS NULL
         BEGIN
             SET @Error = LEFT(CONCAT(N'source ', @ord, N': view rpt.', @view, N' does not exist (template ', @tpl, N', sheet ', @sheet,
-                                     N', table ', @tbl, CASE @shape WHEN 1 THEN N', month rows' ELSE N'' END, N')'), 2000);
+                                     N', table ', @tbl, CASE @shape WHEN 1 THEN N', month rows' WHEN 2 THEN N', permit fact' ELSE N'' END, N')'), 2000);
             BREAK;
         END
 
@@ -322,7 +328,8 @@ BEGIN
                              Prefix sysname NOT NULL, Keys nvarchar(max) NULL, Used bit NOT NULL, OnSql nvarchar(max) NULL,
                              SameDoc bit NOT NULL DEFAULT 0);
         DECLARE @key TABLE (N int NOT NULL, K int NOT NULL, SrcRaw nvarchar(128) NULL, TgtRaw nvarchar(128) NULL, Src sysname NULL,
-                            Tgt sysname NULL, SrcPrefix sysname NOT NULL, Ok bit NOT NULL, PRIMARY KEY (N, K));
+                            Tgt sysname NULL, SrcPrefix sysname NOT NULL, Ok bit NOT NULL, AsOf bit NOT NULL DEFAULT 0,
+                            PRIMARY KEY (N, K));
         DELETE FROM @join;
         DELETE FROM @key;
         INSERT INTO @join (N, Alias, ViewName, Oid, Prefix, Keys, Used)
@@ -376,13 +383,15 @@ BEGIN
             BREAK;
         END
 
-        INSERT INTO @key (N, K, SrcRaw, TgtRaw, Src, Tgt, SrcPrefix, Ok)
+        INSERT INTO @key (N, K, SrcRaw, TgtRaw, Src, Tgt, SrcPrefix, Ok, AsOf)
         SELECT j.N, CAST(k.[key] AS int), a.source, a.target, sc.name, tc.name, CASE WHEN a.src = N'header' THEN N'h' ELSE N's' END,
-               CASE WHEN sc.column_id IS NOT NULL AND tc.column_id IS NOT NULL AND sf.Family = tf.Family THEN 1 ELSE 0 END
+               CASE WHEN sc.column_id IS NOT NULL AND tc.column_id IS NOT NULL AND sf.Family = tf.Family THEN 1 ELSE 0 END,
+               CASE WHEN a.asOf = N'periodEnd' THEN 1 ELSE 0 END
           FROM @join AS j
          CROSS APPLY OPENJSON(j.Keys) AS k
          OUTER APPLY OPENJSON(CASE WHEN k.[type] = 5 THEN k.[value] END)
-                     WITH (source nvarchar(128) N'$.source', target nvarchar(128) N'$.target', src nvarchar(64) N'$.from') AS a
+                     WITH (source nvarchar(128) N'$.source', target nvarchar(128) N'$.target', src nvarchar(64) N'$.from',
+                           asOf nvarchar(20) N'$.asOf') AS a
           LEFT JOIN sys.columns AS tc ON tc.object_id = j.Oid AND tc.name = a.target
           LEFT JOIN sys.columns AS sc ON sc.name = a.source
                                      AND sc.object_id = CASE WHEN a.src IS NULL THEN @oid
@@ -410,19 +419,64 @@ BEGIN
             BREAK;
         END
 
+        -- Ключ «дозвіл, чинний на кінець періоду» ("asOf":"periodEnd", PLAN.md 14.4) — правило rpt.v_DocumentCellsByPermit:
+        -- найпізніша зміна історії дозволу doc.PermitSegment з ValidFrom <= останнього дня місяця (вʼюха «місяць — рядок»:
+        -- місяць рядка; інакше — кінець періоду документа doc.Period.PeriodEnd), а без історії — значення ключа як записано.
+        -- Код колонки дозволу — назва ключа без суфікса _Id; історія рядка шукається за документом, аркушем, таблицею,
+        -- RowKey і копією аркуша, історія шапки — за документом і полем. Лише читає doc.PermitSegment; архіву не чіпає.
+        DECLARE @asOfDate nvarchar(max) = CONCAT(
+            CASE WHEN @shape IN (1, 2) THEN N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN EOMONTH(DATEFROMPARTS(s.[_PeriodKey] / 100, s.[_Month], 1)) ELSE ' ELSE N'' END,
+            N'COALESCE((SELECT TOP (1) gp.PeriodEnd FROM doc.Period AS gp WHERE gp.ProjectId = s.[_ProjectId] AND gp.PeriodKey = s.[_PeriodKey]), ',
+            N'CASE WHEN s.[_PeriodKey] % 100 BETWEEN 1 AND 12 THEN EOMONTH(DATEFROMPARTS(s.[_PeriodKey] / 100, s.[_PeriodKey] % 100, 1)) END)',
+            CASE WHEN @shape IN (1, 2) THEN N' END' ELSE N'' END);
+        DECLARE @keyExpr TABLE (N int NOT NULL, K int NOT NULL, Expr nvarchar(max) NOT NULL, PRIMARY KEY (N, K));
+        DELETE FROM @keyExpr;
+        INSERT INTO @keyExpr (N, K, Expr)
+        SELECT k.N, k.K,
+               CASE WHEN k.AsOf = 0 THEN k.SrcPrefix + N'.' + QUOTENAME(k.Src)
+                    WHEN k.SrcPrefix = N'h'
+                    THEN CONCAT(N'COALESCE((SELECT TOP (1) g.RegistryEntryId FROM doc.PermitSegment AS g',
+                                N' JOIN cfg.HeaderFieldDef AS gf ON gf.Id = g.HeaderFieldDefId AND gf.Code = N''', REPLACE(c.Code, N'''', N''''''), N'''',
+                                N' WHERE g.DocumentId = s.[_DocumentId] AND g.ValidFrom <= ', @asOfDate,
+                                N' ORDER BY g.ValidFrom DESC), h.', QUOTENAME(k.Src), N')')
+                    ELSE CONCAT(N'COALESCE((SELECT TOP (1) g.RegistryEntryId FROM doc.PermitSegment AS g',
+                                N' JOIN cfg.ColumnDef AS gc ON gc.Id = g.ColumnDefId AND gc.Code = N''', REPLACE(c.Code, N'''', N''''''), N'''',
+                                N' JOIN cfg.TableDef AS gt ON gt.Id = g.TableDefId AND gt.Code = N''', REPLACE(@tbl, N'''', N''''''), N'''',
+                                N' JOIN cfg.SheetDef AS gs ON gs.Id = gt.SheetDefId AND gs.Code = N''', REPLACE(@sheet, N'''', N''''''), N'''',
+                                N' LEFT JOIN doc.DocumentSheet AS gd ON gd.Id = g.SheetCopyId',
+                                N' WHERE g.DocumentId = s.[_DocumentId] AND g.RowKey = s.[_RowKey]',
+                                N' AND COALESCE(gd.CopyOrdinal, 1) = s.[_SheetCopyOrdinal] AND g.ValidFrom <= ', @asOfDate,
+                                N' ORDER BY g.ValidFrom DESC), s.', QUOTENAME(k.Src),
+                                -- «Місяць — рядок»: немісячна колонка дозволу є лише в рядку _Month = 0, тож у місячному рядку
+                                -- базовий дозвіл (до першої зміни історії) береться з того самого рядка широкої вʼюхи — вона
+                                -- приєднана ОДИН раз як bw (@baseJoin нижче), а не шукається на кожен рядок.
+                                CASE WHEN @shape = 1 THEN N', bw.' + QUOTENAME(k.Src) ELSE N'' END,
+                                N')') END
+          FROM @key AS k
+         CROSS APPLY (SELECT CASE WHEN k.Src LIKE N'%[_]Id' THEN LEFT(k.Src, LEN(k.Src) - 3) ELSE k.Src END AS Code) AS c
+         WHERE k.Ok = 1;
+
         UPDATE j
            SET OnSql = CASE WHEN j.N = 0 THEN N'h.[_DocumentId] = s.[_DocumentId]'
                             ELSE CASE WHEN j.SameDoc = 1
                                       THEN j.Prefix + N'.[_DocumentId] = s.[_DocumentId] AND ' + j.Prefix + N'.[_PeriodKey] = s.[_PeriodKey] AND '
                                       ELSE N'' END
-                                 + STUFF((SELECT N' AND ' + j.Prefix + N'.' + QUOTENAME(k.Tgt) + N' = ' + k.SrcPrefix + N'.' + QUOTENAME(k.Src)
+                                 + STUFF((SELECT N' AND ' + j.Prefix + N'.' + QUOTENAME(k.Tgt) + N' = ' + e.Expr
                                             FROM @key AS k
+                                            JOIN @keyExpr AS e ON e.N = k.N AND e.K = k.K
                                            WHERE k.N = j.N
                                            ORDER BY k.K
                                              FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 5, N'') END
           FROM @join AS j
          WHERE j.Used = 1;
-        SET @joinSql = COALESCE((SELECT N' LEFT JOIN rpt.' + QUOTENAME(j.ViewName) + N' AS ' + j.Prefix + N' ON ' + j.OnSql
+        -- Базовий рядок широкої вʼюхи для ключа «на кінець місяця» у джерелі «місяць — рядок»: вʼюха _m множить рядок широкої
+        -- на місяці й _RowId не змінює, тож це зʼєднання наборів один-до-одного за рядком, а не пошук на кожен рядок.
+        SET @baseJoin = CASE WHEN @shape = 1 AND EXISTS (SELECT 1 FROM @key AS k WHERE k.Ok = 1 AND k.AsOf = 1 AND k.SrcPrefix = N's')
+                             THEN CONCAT(N' LEFT JOIN rpt.', QUOTENAME(rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, 0)),
+                                         N' AS bw ON bw.[_RowId] = s.[_RowId]')
+                             ELSE N'' END;
+        SET @joinSql = @baseJoin
+                     + COALESCE((SELECT N' LEFT JOIN rpt.' + QUOTENAME(j.ViewName) + N' AS ' + j.Prefix + N' ON ' + j.OnSql
                                    FROM @join AS j
                                   WHERE j.Used = 1
                                   ORDER BY j.N
@@ -458,7 +512,7 @@ BEGIN
                                           + N'NULL)' END
                     WHEN 4 THEN N'TRY_CAST(' + CASE JSON_VALUE(m.ArgsJson, N'$.service')
                                                     WHEN N'year' THEN N's.[_PeriodKey] / 100'
-                                                    WHEN N'month' THEN CASE @shape WHEN 1 THEN N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN s.[_Month] ELSE s.[_PeriodKey] % 100 END'
+                                                    WHEN N'month' THEN CASE WHEN @shape IN (1, 2) THEN N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN s.[_Month] ELSE s.[_PeriodKey] % 100 END'
                                                                                    ELSE N's.[_PeriodKey] % 100' END
                                                     WHEN N'periodKey' THEN N's.[_PeriodKey]'
                                                     WHEN N'projectCode' THEN N's.[_ProjectCode]'
@@ -573,7 +627,7 @@ N'SELECT ', @svcList, N',
 N'SELECT COUNT_BIG(*) AS SourceRows,
        COALESCE(SUM(CASE WHEN x.C = 0 THEN CAST(1 AS bigint) ELSE 0 END), 0) AS Unmatched,
        COALESCE(SUM(CASE WHEN x.C > 1 THEN CAST(1 AS bigint) ELSE 0 END), 0) AS Duplicated
-  FROM rpt.', QUOTENAME(@view), N' AS s',
+  FROM rpt.', QUOTENAME(@view), N' AS s', @baseJoin,
                 (SELECT N'
   LEFT JOIN rpt.' + QUOTENAME(h.ViewName) + N' AS h ON ' + h.OnSql FROM @join AS h WHERE h.N = 0 AND h.Used = 1), N'
  OUTER APPLY (SELECT COUNT(*) AS C FROM rpt.', QUOTENAME(j.ViewName), N' AS ', j.Prefix, N' WHERE ', j.OnSql, N') AS x',
@@ -595,6 +649,80 @@ UNION ALL
         SET @Body = @sql;
 END;
 GO
+-- -----------------------------------------------------------------------------
+-- Вʼюха джерела «факт за дозволом» (PLAN.md 14.4): rpt.<стабільна вʼюха таблиці>_p.
+-- -----------------------------------------------------------------------------
+-- Рядок = (числова комірка таблиці, дозвіл, якому зараховано її значення) з rpt.v_DocumentCellsByPermit: місяць, поділений
+-- між дозволами, дає рядок на частину; SUM(Value) у межах комірки = значення комірки. Службові колонки — ті самі, що у
+-- вʼюхи «місяць — рядок» (_Month = номер місяця колонки, 0 — колонка без місяця); проєкт, документ, період, рядок, стан і
+-- архівність — із самого факту (фільтри звіту проштовхуються в нього), номер рядка, версія шаблону, назва копії аркуша й
+-- режим погодження — зі стабільної вʼюхи таблиці: рядок із тим самим RowKey того самого документа, копії аркуша й року
+-- (спершу той самий період і рядок — за Q-17 місячні комірки можуть лежати в рядку іншого періоду). Колонки факту:
+-- ColumnCode, Permit_Id, PermitCode, PermitSource ('row' | 'header'), IsPart, PartNo, DayFrom, DayTo, Value, IsCalculated.
+-- Лише читає; архівні рядки приходять із архівної гілки rpt.v_DocumentCellsByPermit, сама процедура arc.* не чіпає.
+-- Стабільної вʼюхи таблиці немає або імʼя зайняте чужим обʼєктом — нічого не створює (@Action = Skipped).
+CREATE OR ALTER PROCEDURE rpt.usp_GeneratePermitFactView
+    @TemplateCode nvarchar(100),
+    @SheetCode nvarchar(100),
+    @TableCode nvarchar(100),
+    @Action nvarchar(16) OUTPUT
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @marker nvarchar(60) = N'-- ECR report dataset permit fact';
+    DECLARE @wide sysname = rpt.fn_DatasetSourceView(@TemplateCode, @SheetCode, @TableCode, 0);
+    DECLARE @view sysname = rpt.fn_DatasetSourceView(@TemplateCode, @SheetCode, @TableCode, 2);
+    DECLARE @wid int = OBJECT_ID(N'rpt.' + QUOTENAME(@wide), N'V');
+    DECLARE @vid int = OBJECT_ID(N'rpt.' + QUOTENAME(@view));
+    DECLARE @existing nvarchar(max) = OBJECT_DEFINITION(@vid), @sql nvarchar(max);
+    SET @Action = N'Skipped';
+    IF @wid IS NULL OR (@vid IS NOT NULL AND CHARINDEX(@marker, COALESCE(@existing, N'')) = 0)
+        RETURN;
+    -- Стабільна вʼюха без службових колонок, з яких беруться номер рядка й копія аркуша, джерелом факту бути не може.
+    IF (SELECT COUNT(*) FROM sys.columns AS c WHERE c.object_id = @wid
+         AND c.name IN (N'_DocumentId', N'_PeriodKey', N'_RowId', N'_RowKey', N'_RowOrdinal', N'_TemplateVersion', N'_SheetCopyOrdinal',
+                        N'_SheetDisplayName', N'_WorkflowMode', N'_RecalculatedAfterSubmission')) < 10
+        RETURN;
+
+    SET @sql = CONCAT(N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
+AS
+', @marker, N': template ', REPLACE(REPLACE(@TemplateCode, NCHAR(13), N' '), NCHAR(10), N' '), N', sheet ',
+        REPLACE(REPLACE(@SheetCode, NCHAR(13), N' '), NCHAR(10), N' '), N', table ', REPLACE(REPLACE(@TableCode, NCHAR(13), N' '), NCHAR(10), N' '), N'. Do not edit by hand.
+SELECT f.ProjectId AS [_ProjectId], f.ProjectCode AS [_ProjectCode], f.DocumentId AS [_DocumentId], f.DocumentKey AS [_DocumentKey],
+       f.PeriodKey AS [_PeriodKey], CAST(COALESCE(f.MonthNumber, 0) AS tinyint) AS [_Month], f.Status AS [_Status],
+       f.RowId AS [_RowId], f.RowKey AS [_RowKey], COALESCE(w.[_RowOrdinal], o.[_RowOrdinal]) AS [_RowOrdinal],
+       COALESCE(w.[_TemplateVersion], o.[_TemplateVersion]) AS [_TemplateVersion],
+       f.ColumnCode, f.PermitId AS [Permit_Id], f.PermitCode, f.PermitSource, f.IsPart, f.PartNo, f.DayFrom, f.DayTo,
+       f.ValueNumeric AS [Value], f.IsCalculated,
+       f.SheetCopyOrdinal AS [_SheetCopyOrdinal], COALESCE(w.[_SheetDisplayName], o.[_SheetDisplayName]) AS [_SheetDisplayName],
+       f.IsArchived AS [_IsArchived], COALESCE(w.[_WorkflowMode], o.[_WorkflowMode]) AS [_WorkflowMode],
+       COALESCE(w.[_RecalculatedAfterSubmission], o.[_RecalculatedAfterSubmission]) AS [_RecalculatedAfterSubmission]
+  FROM rpt.v_DocumentCellsByPermit AS f
+  -- Row service columns: one set join by row id; the per-row lookup below runs only for a cell whose own row is not in the table view.
+  LEFT JOIN rpt.', QUOTENAME(@wide), N' AS w ON w.[_RowId] = f.RowId
+ OUTER APPLY (SELECT TOP (1) x.[_RowId], x.[_RowOrdinal], x.[_TemplateVersion], x.[_SheetDisplayName], x.[_WorkflowMode],
+                     x.[_RecalculatedAfterSubmission]
+                FROM rpt.', QUOTENAME(@wide), N' AS x
+               WHERE w.[_RowId] IS NULL
+                 AND x.[_DocumentId] = f.DocumentId AND x.[_RowKey] = f.RowKey AND x.[_SheetCopyOrdinal] = f.SheetCopyOrdinal
+                 AND x.[_PeriodKey] / 100 = f.PeriodKey / 100
+               ORDER BY x.[_PeriodKey] DESC) AS o
+ WHERE (w.[_RowId] IS NOT NULL OR o.[_RowId] IS NOT NULL)
+   AND f.SheetCode = N''', REPLACE(@SheetCode, N'''', N''''''), N''' AND f.TableCode = N''', REPLACE(@TableCode, N'''', N''''''), N''';');
+
+    IF @existing IS NOT NULL
+       AND SUBSTRING(@existing, CHARINDEX(@marker, @existing), LEN(@existing)) COLLATE Latin1_General_BIN2
+           = SUBSTRING(@sql, CHARINDEX(@marker, @sql), LEN(@sql)) COLLATE Latin1_General_BIN2
+    BEGIN
+        SET @Action = N'Unchanged';
+        RETURN;
+    END
+    SET @Action = CASE WHEN @existing IS NULL THEN N'Created' ELSE N'Altered' END;
+    EXEC sys.sp_executesql @sql;
+END;
+GO
+
 
 -- -----------------------------------------------------------------------------
 -- Генератор вʼюх rpt.ds_<Код> за діючими (опублікованими) редакціями.
@@ -625,6 +753,30 @@ BEGIN
     DECLARE @marker nvarchar(60) = N'-- ECR report dataset';
     DECLARE @id int, @code nvarchar(100), @rev int, @revNo int, @view sysname, @body nvarchar(max), @err nvarchar(2000),
             @sql nvarchar(max), @existing nvarchar(max), @objType char(2), @pos int, @lockRes nvarchar(255), @lockRc int;
+
+    -- Джерела форми «факт за дозволом» читають rpt.<вʼюха>_p: вона має бути (і бути свіжою) до складання набору.
+    DECLARE @pfTpl nvarchar(100), @pfSheet nvarchar(100), @pfTbl nvarchar(100), @pfAction nvarchar(16);
+    DECLARE cur_pf CURSOR LOCAL STATIC FOR
+        SELECT DISTINCT s.TemplateCode, s.SheetCode, s.TableCode
+          FROM cfg.ReportDataset AS d
+          JOIN cfg.ReportDatasetRevision AS r ON r.DatasetId = d.Id AND r.Status = 1
+          JOIN cfg.ReportDatasetSource AS s ON s.RevisionId = r.Id AND s.Shape = 2
+         WHERE d.IsActive = 1 AND (@DatasetId IS NULL OR d.Id = @DatasetId);
+    OPEN cur_pf;
+    FETCH NEXT FROM cur_pf INTO @pfTpl, @pfSheet, @pfTbl;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        BEGIN TRY
+            EXEC rpt.usp_GeneratePermitFactView @TemplateCode = @pfTpl, @SheetCode = @pfSheet, @TableCode = @pfTbl, @Action = @pfAction OUTPUT;
+        END TRY
+        BEGIN CATCH
+            -- Не створилась — набір нижче дістане звичайне «view does not exist» і лишиться на попередній редакції.
+            IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        END CATCH
+        FETCH NEXT FROM cur_pf INTO @pfTpl, @pfSheet, @pfTbl;
+    END
+    CLOSE cur_pf;
+    DEALLOCATE cur_pf;
 
     DECLARE cur_ds CURSOR LOCAL STATIC FOR
         SELECT d.Id, d.Code, r.Id, r.Revision
@@ -719,8 +871,14 @@ WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF @Shape NOT IN (0, 1)
-        THROW 50434, N'rpt.usp_DescribeDatasetSource: @Shape — 0 (широка) або 1 (місяць — рядок).', 1;
+    IF @Shape NOT IN (0, 1, 2)
+        THROW 50434, N'rpt.usp_DescribeDatasetSource: @Shape — 0 (широка), 1 (місяць — рядок) або 2 (факт за дозволом).', 1;
+    -- «Факт за дозволом»: вʼюху rpt.<вʼюха>_p будує сам генератор наборів, на вимогу — щойно джерело обрали в редакторі.
+    IF @Shape = 2
+    BEGIN
+        DECLARE @pfAction nvarchar(16);
+        EXEC rpt.usp_GeneratePermitFactView @TemplateCode = @TemplateCode, @SheetCode = @SheetCode, @TableCode = @TableCode, @Action = @pfAction OUTPUT;
+    END
 
     DECLARE @view sysname = rpt.fn_DatasetSourceView(@TemplateCode, @SheetCode, @TableCode, @Shape);
     DECLARE @oid int = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
