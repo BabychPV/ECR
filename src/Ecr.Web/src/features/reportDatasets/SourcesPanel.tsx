@@ -250,7 +250,11 @@ export function SourcesPanel({
                         </Text>
                         <Group gap="xs">
                           <Badge size="sm" {...neutralBadgeProps}>
-                            {source.shape === 'MonthRows' ? t('reportDatasets.shape.monthRows') : t('reportDatasets.shape.wide')}
+                            {source.shape === 'MonthRows'
+                        ? t('reportDatasets.shape.monthRows')
+                        : source.shape === 'PermitFact'
+                          ? t('reportDatasets.shape.permitFact')
+                          : t('reportDatasets.shape.wide')}
                           </Badge>
                           {(joins > 0 || !readOnly) && (
                             <Button size="xs" variant="default" onClick={() => setJoinsOf(ordinal)}>

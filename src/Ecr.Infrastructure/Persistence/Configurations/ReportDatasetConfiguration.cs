@@ -97,7 +97,7 @@ public sealed class ReportDatasetSourceConfiguration : IEntityTypeConfiguration<
 
         builder.ToTable("ReportDatasetSource", "cfg", t =>
         {
-            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1)");
+            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1, 2)");
             t.HasCheckConstraint("CK_ReportDatasetSource_Ordinal", "[Ordinal] >= 1");
 
             // yyyymm: місяць 1–12; межа «від» не пізніша за «до».

@@ -42,6 +42,12 @@ public enum ReportDatasetSourceShape : byte
 
     /// <summary>Вʼюха «місяць — рядок» (<c>…_m</c>).</summary>
     MonthRows = 1,
+
+    /// <summary>
+    /// «Факт за дозволом» (<c>…_p</c>): рядок на числову комірку й дозвіл, якому зараховано її значення; місяць, поділений
+    /// між дозволами, — рядок на частину (<c>rpt.v_DocumentCellsByPermit</c>).
+    /// </summary>
+    PermitFact = 2,
 }
 
 /// <summary>

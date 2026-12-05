@@ -400,6 +400,75 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         Assert.Equal([$"R1|B{tag}", $"R2|A{tag}", $"R3|A{tag}"], atPeriodEnd);
     }
 
+    /// <summary>
+    /// Джерело набору «факт за дозволом» (PLAN.md 14.4): рядок на комірку й дозвіл, поділений місяць — рядок на частину;
+    /// сума набору дорівнює сумі комірок, а приєднання дозволу за <c>Permit_Id</c> дає його поля.
+    /// </summary>
+    [Fact]
+    public async Task Набір_з_джерелом_факт_за_дозволом_ділить_місяць_між_дозволами_без_подвоєння()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var kit = await BuildAsync(tag);
+        long a = kit.A, b = kit.B;
+
+        // R1: база A, з 15.03 — B; березень 12 поділено 5.5 (A) + 6.5 (B); лютий 4 (A); квітень 7 (B). R2 без історії: березень 2 (A).
+        var r1 = await RowAsync(kit, kit.T, "R1", 1);
+        await CellAsync(kit.T, r1, kit.Col["PERMIT"], permit: a);
+        await CellAsync(kit.T, r1, kit.Col["M02"], 4m);
+        await CellAsync(kit.T, r1, kit.Col["M03"], 12m);
+        await CellAsync(kit.T, r1, kit.Col["M04"], 7m);
+        await SegmentAsync(kit, kit.T, "R1", new DateOnly(2026, 3, 15), b);
+        await PartsAsync(kit, kit.T, "R1", kit.Col["M03"], 202603,
+            (a, new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 14), 5.5m), (b, new DateOnly(2026, 3, 15), new DateOnly(2026, 3, 31), 6.5m));
+        var r2 = await RowAsync(kit, kit.T, "R2", 2);
+        await CellAsync(kit.T, r2, kit.Col["PERMIT"], permit: a);
+        await CellAsync(kit.T, r2, kit.Col["M03"], 2m);
+
+        var template = $"J5T{tag}";
+        var code = $"Pf{tag}";
+        await using (var db = sql.CreateContext())
+        {
+            await new ReportViewGenerator(db).GenerateAsync(null, default);
+            var generator = new ReportDatasetViewGenerator(db);
+            await generator.GenerateRegistryViewsAsync(null, default);
+            var schema = await generator.DescribeSourceAsync(template, "S", "T", ReportDatasetSourceShape.PermitFact, default);
+            Assert.True(schema.Exists, schema.ViewName);
+            Assert.EndsWith("_p", schema.ViewName, StringComparison.Ordinal);
+            Assert.Contains(schema.Columns, c => c.Name == "Value" && !c.IsService);
+            Assert.Contains(schema.Columns, c => c.Name == "_Month" && c.IsService);
+
+            var source = new DatasetSourceSpec(
+                null, template, "S", "T", ReportDatasetSourceShape.PermitFact, null, null, null, null, null,
+                new Dictionary<string, DatasetMapSpec>
+                {
+                    ["Value"] = new(ReportDatasetMapKind.Column, Column: "Value"),
+                    ["Col"] = new(ReportDatasetMapKind.Column, Column: "ColumnCode"),
+                    ["Mon"] = new(ReportDatasetMapKind.Service, Service: "month"),
+                    ["PermitCode"] = new(ReportDatasetMapKind.Column, Column: "_EntryCode", Join: "permit"),
+                },
+                [new("permit", ReportDatasetJoinKind.PermitHeader, new DatasetJoinTarget(PermitType: $"J5{tag}"), [new("Permit_Id", "_EntryId")])]);
+            var spec = new ReportDatasetSpec(
+                ReportDatasetSpec.CurrentSchema, code, new Dictionary<string, string> { ["en"] = code }, null, null,
+                [new("Value", ReportDatasetColumnKind.Number), new("Col", ReportDatasetColumnKind.Text), new("Mon", ReportDatasetColumnKind.Key),
+                 new("PermitCode", ReportDatasetColumnKind.Text)],
+                [source]);
+            var store = new ReportDatasetStore(db);
+            var id = (await store.CreateAsync(spec, Now, default))!.Value;
+            var draft = await store.GetDraftAsync(id, default);
+            Assert.NotNull(await store.PublishDraftAsync(id, draft!.RowVersion, kit.UserId, "test", Now, default));
+            var result = Assert.Single(await generator.GenerateAsync(id, default));
+            Assert.True(result.Action == "Created", $"{result.Action}: {result.Warning}");
+        }
+
+        var rows = (await QueryAsync(
+                $"SELECT _RowKey, Mon, PermitCode, Value, _PermitSource FROM rpt.[ds_{code}] WHERE _DocumentId = {kit.DocumentId} ORDER BY _RowKey, Mon, PermitCode"))
+            .Select(r => $"{r[0]}|{r[1]}|{r[2]}|{Convert.ToDecimal(r[3], CultureInfo.InvariantCulture):0.##}|{r[4]}").ToList();
+
+        Assert.Equal(
+            [$"R1|2|A{tag}|4|row", $"R1|3|A{tag}|5.5|row", $"R1|3|B{tag}|6.5|row", $"R1|4|B{tag}|7|row", $"R2|3|A{tag}|2|row"],
+            rows);
+    }
+
     private sealed record Kit(
         long DocumentId, int T, int H, Dictionary<string, int> Col, int HeaderField, long A, long B, int UserId);
 

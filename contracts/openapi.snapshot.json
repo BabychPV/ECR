@@ -27387,7 +27387,8 @@
         "description": "Форма джерела: яку зі стабільних вʼюх таблиці читає гілка.",
         "enum": [
           "Wide",
-          "MonthRows"
+          "MonthRows",
+          "PermitFact"
         ]
       },
       "ReportDatasetSpec": {

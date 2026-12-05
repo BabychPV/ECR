@@ -47437,7 +47437,7 @@ export interface components {
          * @description Форма джерела: яку зі стабільних вʼюх таблиці читає гілка.
          * @enum {unknown}
          */
-        ReportDatasetSourceShape: "Wide" | "MonthRows";
+        ReportDatasetSourceShape: "Wide" | "MonthRows" | "PermitFact";
         /**
          * @description Опис звітного набору як значення: одна форма для API, файла обміну й перевірки. Посилання на шаблон — кодами, тож
          *     опис переноситься між базами.

@@ -4,6 +4,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'reportDatasets.joins.asOfPeriodEnd',     N'en', N'Take the permit valid at the end of the month', 1),
     (N'reportDatasets.joins.asOfPeriodEndHint', N'en', N'If the permit of a row or document changed during the year, each month gets the permit in force on its last day. Without this, the dataset takes the permit as it is written in the row.', 1),
+    (N'reportDatasets.shape.permitFact',        N'en', N'Fact by permit: a row per numeric cell and permit; a month split between permits gives a row per part', 1),
     (N'rds.check.joinKeyAsOf',                  N'en', N'Join {join}: "permit valid at the end of the month" applies only to permit joins.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
@@ -18,6 +19,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'reportDatasets.joins.asOfPeriodEnd',     N'kz', N'Ай соңында қолданыстағы рұқсатты алу'),
     (N'reportDatasets.joins.asOfPeriodEndHint', N'ru', N'Если разрешение строки или документа менялось в течение года, каждый месяц получает разрешение, действующее в его последний день. Без этого набор берёт разрешение так, как оно записано в строке.'),
     (N'reportDatasets.joins.asOfPeriodEndHint', N'kz', N'Жолдың немесе құжаттың рұқсаты жыл ішінде өзгерсе, әр ай өзінің соңғы күні қолданыста болған рұқсатты алады. Онсыз жиынтық рұқсатты жолда жазылғандай алады.'),
+    (N'reportDatasets.shape.permitFact',        N'ru', N'Факт по разрешению: строка на числовую ячейку и разрешение; месяц, разделённый между разрешениями, даёт строку на часть'),
+    (N'reportDatasets.shape.permitFact',        N'kz', N'Рұқсат бойынша нақты дерек: сандық ұяшық пен рұқсатқа бір жол; рұқсаттар арасында бөлінген ай әр бөлікке жол береді'),
     (N'rds.check.joinKeyAsOf',                  N'ru', N'Присоединение {join}: «разрешение на конец месяца» применимо только к присоединениям разрешения.'),
     (N'rds.check.joinKeyAsOf',                  N'kz', N'{join} қосылымы: «ай соңындағы рұқсат» тек рұқсат қосылымдарына қолданылады.')
        ) AS v ([Key], Lang, Val)

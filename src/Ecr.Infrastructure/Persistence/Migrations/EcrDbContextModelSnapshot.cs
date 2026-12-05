@@ -6655,7 +6655,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ReportDatasetSource_Ordinal", "[Ordinal] >= 1");
 
-                            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1)");
+                            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1, 2)");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
