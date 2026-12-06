@@ -166,10 +166,10 @@ public sealed record ReportDatasetFile(byte[] Content, string FileBaseName);
 public sealed record CheckReportDatasetJoinRequest(int SourceOrdinal, string Alias);
 
 /// <summary>Спільне для обробників: пошук набору, перевірка опису, відмови.</summary>
-public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatasetViewGenerator views)
+public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatasetViewGenerator views, ReportDatasetLimits limits)
 {
-    /// <summary>Стелі опису. Поки сталі; налаштування — коли зʼявиться потреба.</summary>
-    public static ReportDatasetLimits Limits { get; } = new();
+    /// <summary>Стелі опису: з конфігурації (<c>ReportDatasets:MaxColumns</c>), типові — <see cref="ReportDatasetLimits"/>.</summary>
+    public ReportDatasetLimits Limits { get; } = limits ?? throw new ArgumentNullException(nameof(limits));
 
     /// <summary>Перевіряє опис проти бази: колонки джерел беруться зі стабільних вʼюх.</summary>
     public async Task<IReadOnlyList<DatasetDiagnostic>> CheckAsync(ReportDatasetSpec spec, int? datasetId, CancellationToken ct)

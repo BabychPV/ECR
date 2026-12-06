@@ -463,6 +463,7 @@ IF @@ROWCOUNT = 0
 | `PiWebApi:AllowInsecureHttp` | ні | `false` | `true` або `false`. |
 | `Registries:ExportMaxRows` | ні | `50000` | Ціле число, не менше 1. |
 | `Registries:ImportMaxBytes` | ні | `1048576` | Ціле число, не менше 1. |
+| `ReportDatasets:MaxColumns` | ні | `1024` | Ціле число, не менше 1. |
 | `Retention:SubmissionSnapshots:BatchSize` | ні | `10` | Ціле число, не менше 1. |
 | `Retention:SubmissionSnapshots:DeleteEnabled` | ні | `false` | `true` або `false`. |
 | `Retention:SubmissionSnapshots:Enabled` | ні | `true` | `true` або `false`. |
@@ -3071,7 +3072,7 @@ TLS завершує **застосунок (Kestrel)** за замовчува�
 ## 12. Вʼюхи для SSRS не створено (картка `reportviews`, ✎ 2026-09-30)
 
 Публікація версії шаблону НЕ залежить від вʼюх `rpt.v_*`: якщо `rpt.usp_GenerateTemplateViews` відмовила
-(`50422` — таблиця має понад 250 колонок; `50409` — два шаблони/аркуші/таблиці дають одне ім'я вʼюхи), версія
+(`50422` — у таблиці забагато колонок для вʼюхи: у SQL Server вʼюха має не більше 1024 колонок разом зі службовими, тож для звітних наборів діюча межа ≤ 992 колонок, а налаштування `ReportDatasets:MaxColumns` (типово 1024, 1..4000) вище цієї стелі нічого не дає; `50409` — два шаблони/аркуші/таблиці дають одне ім'я вʼюхи), версія
 лишається опублікованою, у журналі — Warning із шаблоном, версією, аркушем, таблицею й кодом, а
 `/health/ready` показує картку `reportviews` жовтою (`Degraded`, не 503) з тією самою причиною.
 

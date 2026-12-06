@@ -422,7 +422,9 @@ public sealed record DatasetRowFilterSpec(string Column, string Op, IReadOnlyLis
 public sealed record DatasetSourceColumn(string Name, ReportDatasetColumnKind Kind, bool IsService, bool IsCompanion);
 public sealed record DatasetSourceSchema(string ViewName, bool Exists, IReadOnlyList<DatasetSourceColumn> Columns,
     IReadOnlyList<string> PublishedVersions);
-public sealed record ReportDatasetLimits(int WarnSources = 6, int MaxSources = 12, int MaxColumns = 250);
+// MaxColumns: типово 1024 (було 250 — таблиця на 532 колонки не публікувалась); налаштовується ключем
+// ReportDatasets:MaxColumns (1..4000, перевіряється на старті). Діюча межа не вища за 1024 − 32 службових колонок вʼюхи SQL Server.
+public sealed record ReportDatasetLimits(int WarnSources = 6, int MaxSources = 12, int MaxColumns = 1024);
 
 public static class ReportDatasetValidator
 {

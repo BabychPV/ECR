@@ -78,6 +78,9 @@ builder.Services.AddPiAfAdapters(
 // композиції рівно ту помилку, через яку не-PI джерело так довго не мало
 // чим оголоситися.
 builder.Services.AddSqlAdapters();
+// ✎ integ-rds-max-columns: межа колонок звітного набору з ReportDatasets:MaxColumns (діапазон — EcrConfigurationValidation).
+builder.Services.AddSingleton(Ecr.Application.ReportDatasets.ReportDatasetLimits.From(
+    builder.Configuration[Ecr.Application.ReportDatasets.ReportDatasetLimits.MaxColumnsKey]));
 builder.Services.AddEcrApplication();
 // ✎ P-1124-1: формульний авторинг (нові формульні версії, клон, публікація, імпорт пакета) — у продукті вимкнено.
 builder.Services.AddSingleton(Ecr.Application.Calculations.FormulaEngineAuthoring.From(

@@ -16,7 +16,7 @@ export interface TemplatedEvent {
    * ✎ D-451: лист адресний — адресатів рахує сервер із доступу до аркуша (`SheetWorkflowNotifier`), а канал
    * правила дає лише транспорт пошти. `undefined` — адресати каналу (ролі, `D-263`).
    */
-  readonly addressed?: 'sheetSubmitted' | 'sheetReturned';
+  readonly addressed?: 'sheetSubmitted' | 'sheetReturned' | 'sheetApproved';
 }
 
 /**
@@ -71,6 +71,14 @@ export const TemplatedEvents = [
     bodyKey: 'notifications.sheetReturned.body',
     placeholders: SheetReturnedPlaceholders,
     addressed: 'sheetReturned',
+  },
+  // ✎ b50: лист супервізору після остаточного затвердження (`SheetWorkflowNotifier.ApprovedSubjectKey`…).
+  {
+    eventKind: 'SheetApproved',
+    subjectKey: 'notifications.sheetApproved.subject',
+    bodyKey: 'notifications.sheetApproved.body',
+    placeholders: SheetPlaceholders,
+    addressed: 'sheetApproved',
   },
 ] as const satisfies readonly TemplatedEvent[];
 

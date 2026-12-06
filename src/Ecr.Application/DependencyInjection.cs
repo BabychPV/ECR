@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<GetTemplateStructureHandler>();
         services.AddScoped<Templates.Package.ExportTemplatePackageHandler>(); // пакет шаблону (експорт)
         services.AddScoped<Templates.Package.Import.ImportTemplatePackageHandler>(); // пакет шаблону (план імпорту)
+        services.TryAddSingleton(new ReportDatasets.ReportDatasetLimits()); // межі набору; Api підміняє значенням із конфігурації
         services.AddScoped<ReportDatasets.ReportDatasetChecker>(); // звітні набори (вʼюхи rpt.ds_*)
         services.AddScoped<ReportDatasets.ReportDatasetCoverage>();
         services.AddScoped<ReportDatasets.ReportDatasetQueries>();

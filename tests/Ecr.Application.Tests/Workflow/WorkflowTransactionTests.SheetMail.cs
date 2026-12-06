@@ -1,4 +1,4 @@
-// tests/Ecr.Application.Tests/Workflow/WorkflowTransactionTests.SheetMail.cs
+﻿// tests/Ecr.Application.Tests/Workflow/WorkflowTransactionTests.SheetMail.cs
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Workflow;
@@ -91,6 +91,41 @@ public sealed partial class WorkflowTransactionTests
         Assert.Equal(1, await OutboxAsync(world).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// ✎ b50 (AC-1/AC-3): ОСТАТОЧНЕ затвердження кладе лист супервізору в справжню чергу; вимкнене правило
+    /// `SheetApproved` — жодного рядка; проміжний крок маршруту листа не дає.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Мутації: прибрати виклик `notifier.ApprovedAsync` в `ApproveSheetHandler` — перший випадок червоний; замінити
+    /// `finalApproved` на `approved` — червоний проміжний крок; `IsEnabledAsync` → `true` — червоний вимкнений.
+    /// </remarks>
+    [Theory]
+    [InlineData(true, true, 1)]
+    [InlineData(false, true, 0)]
+    [InlineData(true, false, 0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "b50-workflow-email")]
+    public async Task Остаточне_затвердження_кладе_лист_супервізору_за_ввімкненим_правилом(
+        bool finalStep, bool ruleEnabled, int expectedRows)
+    {
+        var world = await ArrangeAsync(submitted: true).ConfigureAwait(true);
+
+        await using var db = CreateContext();
+        var store = Store(world);
+        store.CurrentSupervisorsAsync(world.DocumentId, Arg.Any<CancellationToken>()).Returns<IReadOnlyList<int>>([20, ApproverId]);
+
+        await new ApproveSheetHandler(
+                new WorkflowStore(db), AccessAt(Step(ordinal: 2, next: finalStep ? null : 3)), new UnitOfWork(db), Approver(),
+                new TestClock(Now), new AuditWriter(db), Documents(world),
+                notifier: Notifier(db, store, approvedEnabled: ruleEnabled))
+            .HandleAsync(world.DocumentId, world.SheetDefId, PeriodKeyValue, approved: true, reason: null, CancellationToken.None)
+            .ConfigureAwait(true);
+
+        // Супервізор 20 — один рядок; сам погоджувач (ApproverId) листа не отримує.
+        Assert.Equal(expectedRows, await OutboxAsync(world).ConfigureAwait(true));
+    }
+
     // ────────────────────────────── збірка ────────────────────────────
 
     private static SheetWorkflowNotifier FailingNotifier(EcrDbContext db, World world)
@@ -122,7 +157,7 @@ public sealed partial class WorkflowTransactionTests
         return store;
     }
 
-    private static SheetWorkflowNotifier Notifier(EcrDbContext db, ISheetWorkflowMailStore store)
+    private static SheetWorkflowNotifier Notifier(EcrDbContext db, ISheetWorkflowMailStore store, bool approvedEnabled = true)
     {
         var rules = Substitute.For<INotificationDispatchStore>();
         var channel = new NotificationChannel(NotificationChannelKind.Smtp, "mail", "{}", Now, byUserId: null);
@@ -132,6 +167,7 @@ public sealed partial class WorkflowTransactionTests
                 [
                     new NotificationRule(NotificationEventKind.SheetSubmitted, channel.Id, NotificationSeverity.Info),
                     new NotificationRule(NotificationEventKind.SheetReturned, channel.Id, NotificationSeverity.Info),
+                    new NotificationRule(NotificationEventKind.SheetApproved, channel.Id, NotificationSeverity.Info, approvedEnabled),
                 ]));
 
         var catalog = Substitute.For<IUiStringCatalog>();
@@ -143,6 +179,7 @@ public sealed partial class WorkflowTransactionTests
                     // ⚠ Тема = ключ документа світу: база спільна на збірку, і лічильник черги мусить бачити лише свій.
                     [SheetWorkflowNotifier.SubmittedSubjectKey] = "{document}",
                     [SheetWorkflowNotifier.ReturnedSubjectKey] = "{document}",
+                    [SheetWorkflowNotifier.ApprovedSubjectKey] = "{document}",
                 }));
 
         var documents = Substitute.For<IDocumentStore>();
@@ -164,7 +201,8 @@ public sealed partial class WorkflowTransactionTests
         return await db.NotificationOutbox.AsNoTracking()
             .CountAsync(n => n.Subject == key
                              && (n.EventCode == SheetWorkflowNotifier.SubmittedEventCode
-                                 || n.EventCode == SheetWorkflowNotifier.ReturnedEventCode))
+                                 || n.EventCode == SheetWorkflowNotifier.ReturnedEventCode
+                                 || n.EventCode == SheetWorkflowNotifier.ApprovedEventCode))
             .ConfigureAwait(false);
     }
 }
