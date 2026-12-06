@@ -1,7 +1,6 @@
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { expectFocusRing, expectFocusTrapped, expectFocusVisible, focusState } from './focus';
 import { chooseSubmitPeriod, confirmSubmit } from './submitPeriod';
-import { pickOption } from './mantineSelect';
 
 /**
  * Прохід оператора **без миші** від входу до виходу (`ФВ-14.16`, `D-141`).
@@ -129,7 +128,16 @@ test.describe('Прохід оператора без миші (ФВ-14.16)', ()
       /^(Year|Год|Жыл)$/,
     );
     await expectFocusRing(page, yearField, 'поле року');
-    await pickOption(page, yearField, PeriodKey.slice(0, 4));
+    // Клавіатурою: Enter відкриває список на обраному році, Enter підтверджує його (рік стенда — поточний).
+    // Інший рік — ↓ до нього (опції — роки за спаданням, список відкривається на обраному).
+    await yearField.press('Enter');
+    const yearOption = page.getByRole('option', { name: PeriodKey.slice(0, 4), exact: true });
+    await expect(yearOption).toBeVisible();
+    for (let step = 0; step < 10 && (await yearOption.getAttribute('data-combobox-selected')) === null; step++) {
+      await page.keyboard.press('ArrowDown');
+    }
+    await page.keyboard.press('Enter');
+    await expect(yearField).toHaveValue(PeriodKey.slice(0, 4));
 
     // ── 4. Документ ──────────────────────────────────────────────────────
     // Посилання на документ — звичайний `<a>`, і Enter на ньому має
@@ -143,8 +151,8 @@ test.describe('Прохід оператора без миші (ФВ-14.16)', ()
     // «Element is not attached to the DOM» (2 з 4 прогонів «Аудиту», 07.10).
     // Спершу — адреса з набраним періодом, потім той самий DOM-вузол живий два
     // вікна поспіль (~0.8 с).
-    // ✎ g1: перелік за рік — в адресі `?year=`, а не `?periodKey=`.
-    await expect(page).toHaveURL(new RegExp(`[?&]year=${PeriodKey.slice(0, 4)}(&|$)`), { timeout: 30_000 });
+    // ✎ g1: перелік за рік. ✎ A-17: той самий рік у `Select` Mantine — не зміна, тож адреса може лишитись без `?year=`.
+    await expect.poll(() => new URL(page.url()).searchParams.has('periodKey'), { timeout: 30_000 }).toBe(false);
     let alive = 0;
     await expect
       .poll(
