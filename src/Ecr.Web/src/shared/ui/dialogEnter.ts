@@ -5,8 +5,8 @@ import type { KeyboardEvent } from 'react';
  * версії, аркуша, рядка, користувача, каналу).
  *
  * Основна дія — кнопка з `data-dialog-primary`, а без позначки — ОСТАННЯ заповнена (`filled`, без `variant` або
- * `variant="filled"`) кнопка діалогу. Так однаково працюють і оболонка `FormModal`, і кожен `Modal` застосунку
- * (дефолт теми `dialogDefaults.ts`), без правки ста шістдесяти діалогів поодинці.
+ * `variant="filled"`) кнопка діалогу. Працює в оболонках `FormModal` і `ResizableModal` (а через них — у `ConfirmModal`,
+ * `ReasonModal`, `Wizard` і діалогах, що перейшли на `FormModal`).
  *
  * ⛔ Коли `Enter` НЕ натискає нічого:
  * - не з текстового поля (кнопка, посилання, прапорець) — там `Enter` робить своє рідне;
@@ -66,8 +66,8 @@ export function isSubmitEnter(event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'a
 /**
  * Обробник `keydown` діалогу: `Enter` у полі натискає основну кнопку.
  *
- * ⚠ Після натиску — `preventDefault()`: зовнішній обробник (дефолт теми на корені `Modal`) бачить подію вже взятою
- * й не натискає вдруге.
+ * ⚠ Після натиску — `preventDefault()`: зовнішній обробник (корінь `Modal` оболонки) бачить подію вже взятою й не
+ * натискає вдруге.
  */
 export function submitOnEnter(event: KeyboardEvent<HTMLElement>): void {
   if (!isSubmitEnter(event)) return;

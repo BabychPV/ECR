@@ -2,8 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEve
 import { Button, Group, Stack, Text } from '@mantine/core';
 import { hasText, t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
-import { DisabledReason } from '@/shared/ui/DisabledReason';
-import { DialogFooter, FormModal } from '@/shared/ui/FormModal';
+import { DialogFooter, DisabledReason, FormModal } from '@/shared/ui/FormModal';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 
 /**

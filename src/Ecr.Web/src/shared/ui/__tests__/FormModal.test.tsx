@@ -84,7 +84,7 @@ describe('до правки — голий Modal', () => {
 });
 
 describe('FormModal — Enter = основна дія', () => {
-  it('Enter у текстовому полі натискає Save рівно раз (і з темою застосунку, де той самий обробник стоїть на корені)', async () => {
+  it('Enter у текстовому полі натискає Save рівно раз (обробник і на вмісті, і на корені — натиск один)', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     render(<Host onSave={onSave} onClose={vi.fn()} />);

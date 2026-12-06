@@ -1,7 +1,10 @@
-import { useCallback, type JSX, type ReactNode } from 'react';
+import { useCallback, type JSX, type ReactElement, type ReactNode } from 'react';
 import { Group, Modal, type GroupProps, type ModalProps } from '@mantine/core';
+import { EcrApiError } from '@/api/client';
 import { submitOnEnter } from './dialogEnter';
 import { useDialogGuard } from './dialogGuard';
+import { Hint } from './Hint';
+import { problemText } from './problemText';
 import './FormModal.css';
 
 /**
@@ -87,10 +90,80 @@ export function FormModal({ dirty, guard = true, onClose, opened, children, clas
  * Рядок кнопок діалогу: праворуч, основна — остання. У `FormModal` (і `ResizableModal`) — липкий унизу видимої
  * області й притиснутий до низу вікна; поза діалогом — звичайний `Group`.
  */
-export function DialogFooter({ children, ...rest }: GroupProps & { readonly children: ReactNode }): JSX.Element {
+export type DialogFooterProps = GroupProps & { readonly children: ReactNode };
+
+export function DialogFooter({ children, ...rest }: DialogFooterProps): JSX.Element {
   return (
     <Group justify="flex-end" gap="xs" {...rest} className={joined('ecr-dlg-footer', rest.className)} data-dialog-footer>
       {children}
     </Group>
+  );
+}
+
+// ⚠ `DisabledReason` і `fieldProblem` живуть тут, а не окремими модулями: кожен окремий чанк — ще одне ім'я в карті
+// залежностей точки входу, а маршрути на межі бюджету D-132 (`DocumentPage` — у сотні байтів).
+
+/**
+ * Відмова сервера, яку показують БІЛЯ ПОЛЯ форми, а не тостом (AC-2 картки `integ-fx-ui-dialogs-fields`; тестер
+ * 06.12: «помилки лише тостом після Save, тост перекриває підпис» — B-03, C-03, C-05).
+ *
+ * ⚠ Лише відмови про ВВЕДЕНЕ (`400`, `409`, `422`): «немає права», збій мережі чи `500` до поля не належать і
+ * лишаються тостом (`showApiError`). `field` — розширення відповіді `field` (так сервер називає хибне поле:
+ * `DataSourceHandlers`, `GasCompositionService`…), `null` — сервер поля не назвав; форма тоді ставить текст під
+ * головне поле.
+ */
+export interface FieldProblem {
+  readonly field: string | null;
+  readonly message: string;
+
+  /** Стабільний код відмови (`ECR-PWD-0422`…): форма за ним вирішує, під яке поле, коли сервер поля не назвав. */
+  readonly code: string;
+
+  /** Ключ каталогу відмови (`err.ECR-USR-0422.emailInvalid`…) — точніша адреса поля, ніж код; `null` — немає. */
+  readonly messageKey: string | null;
+}
+
+export function fieldProblem(error: unknown): FieldProblem | null {
+  if (!(error instanceof EcrApiError)) return null;
+  const { status } = error.problem;
+  if (status !== 400 && status !== 409 && status !== 422) return null;
+
+  const shown = problemText(error);
+  const field = error.problem.extensions2?.['field'];
+  const key = error.problem.extensions2?.['messageKey'];
+
+  return {
+    field: typeof field === 'string' && field.length > 0 ? field : null,
+    message: shown.detail ?? shown.title,
+    code: error.problem.errorCode,
+    messageKey: typeof key === 'string' && key.length > 0 ? key : null,
+  };
+}
+
+/**
+ * Вимкнена кнопка з поясненням «чому» (AC-2 картки `integ-fx-ui-dialogs-fields`; A-18 «Next вимкнений без
+ * підказки», A-26 «Reject вимкнена при порожній причині без підказки»; `08-ux.md`: «вимкнено — з поясненням чому»).
+ *
+ * ⚠ Вимкнена кнопка не отримує ні наведення, ні фокуса, тож підказку несе обгортка: вона в порядку `Tab`, доки
+ * кнопка вимкнена, і зникає, щойно причина знята (`reason = null`) — увімкнена кнопка підказки «чому ні» не має.
+ */
+export function DisabledReason({
+  reason,
+  children,
+}: {
+  /** Чому кнопка вимкнена (уже перекладене) або `null` — кнопка доступна. */
+  readonly reason: string | null;
+  readonly children: ReactElement;
+}): JSX.Element {
+  const active = reason !== null && reason.length > 0;
+
+  // ⛔ Розмітка ОДНА в обох станах: умовна обгортка перемонтовувала б кнопку при кожному перемиканні (фокус і
+  // посилання на вузол губилися б — B145-зонд `closedDialogConfirm.test.tsx` тримає саме вузол кнопки).
+  return (
+    <Hint label={active ? reason : ''} focusable={active} disabled={!active}>
+      <span className="ecr-disabled-reason" data-disabled-reason={active ? '' : undefined}>
+        {children}
+      </span>
+    </Hint>
   );
 }

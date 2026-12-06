@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { Button, MantineProvider, Modal, NumberInput, Select, TextInput, Textarea } from '@mantine/core';
+import { MantineProvider, NumberInput, Select, TextInput, Textarea } from '@mantine/core';
 import type { JSX, ReactNode } from 'react';
 import { theme } from '@/shared/theme/theme';
 import { withTestDefaults } from '@/test/render';
@@ -63,38 +62,8 @@ describe('G2 — підказка й помилка поля не зсувают
   });
 });
 
-describe('G1 — Enter у будь-якому Modal застосунку (AC-1)', () => {
-  it('голий Modal під темою: Enter у полі натискає основну кнопку, небезпечну — ні', async () => {
-    const user = userEvent.setup();
-    const onSave = vi.fn();
-    const onDelete = vi.fn();
-    render(
-      mount(
-        <>
-          <Modal opened onClose={() => {}} title="New channel">
-            <TextInput label="Name" data-autofocus />
-            <Button variant="default">Cancel</Button>
-            <Button onClick={onSave}>Save</Button>
-          </Modal>
-          <Modal opened onClose={() => {}} title="Delete role">
-            <TextInput label="Type the name" />
-            <Button variant="default">Cancel</Button>
-            <Button color="statusError" onClick={onDelete}>
-              Delete
-            </Button>
-          </Modal>
-        </>,
-      ),
-    );
-
-    await user.type(await screen.findByLabelText('Name'), 'Mail{Enter}');
-    expect(onSave).toHaveBeenCalledTimes(1);
-
-    await user.type(screen.getByLabelText('Type the name'), 'Night{Enter}');
-    expect(onDelete).not.toHaveBeenCalled();
-  });
-
-  it('прокрутку під діалогом тримає корінь документа, а не поле в body (зсув сторінки 15 px, C-05)', () => {
+describe('G1 — прокрутка під діалогом (C-05)', () => {
+  it('смуга прокрутки сторінки лишається, поля в body немає — сторінка не зсувається (C-05, 15 px)', () => {
     const defaults = theme.components?.['Modal']?.defaultProps as { removeScrollProps?: { removeScrollBar?: boolean } };
     expect(defaults.removeScrollProps?.removeScrollBar).toBe(false);
   });

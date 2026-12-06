@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type JSX } from 'react';
-import { Button, Group, Text } from '@mantine/core';
-import { hasText, t } from '@/shared/i18n';
+import { useCallback, useEffect, useState, type JSX } from 'react';
+import type { DiscardPrompt as DiscardPromptType } from './DiscardPrompt';
 
 /**
  * «Відкинути зміни?» для діалогу з НЕзбереженим введеним (G1, тестер 06.12: «Esc/бекдроп мовчки губить введене»).
@@ -40,13 +39,32 @@ export interface DialogGuard {
   readonly prompt: JSX.Element | null;
 }
 
-function text(key: string, fallback: string): string {
-  return hasText(key) ? t(key) : fallback;
+/** Модуль рядка питання — один на застосунок, вантажиться при першому відкритті діалогу з охороною. */
+let promptModule: Promise<typeof DiscardPromptType> | null = null;
+
+function loadPrompt(): Promise<typeof DiscardPromptType> {
+  promptModule ??= import('./DiscardPrompt').then((module) => module.DiscardPrompt);
+
+  return promptModule;
 }
 
 export function useDialogGuard({ opened, onClose, guard, dirty }: DialogGuardOptions): DialogGuard {
   const [typed, setTyped] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [Prompt, setPrompt] = useState<typeof DiscardPromptType | null>(null);
+
+  // ⚠ Рядок питання вантажиться, щойно відкрито діалог з охороною (не з маршрутом — бюджет D-132): до першого Esc він уже тут.
+  useEffect(() => {
+    if (!opened || !guard || Prompt !== null) return undefined;
+    let live = true;
+    void loadPrompt().then((component) => {
+      if (live) setPrompt(() => component);
+    });
+
+    return () => {
+      live = false;
+    };
+  }, [Prompt, guard, opened]);
 
   // ⚠ Скидання на КОЖНЕ відкриття: введене попереднього разу не робить «брудним» новий діалог.
   useEffect(() => {
@@ -77,35 +95,7 @@ export function useDialogGuard({ opened, onClose, guard, dirty }: DialogGuardOpt
   }, [onClose]);
 
   const prompt =
-    asking && opened ? <DiscardPrompt onKeep={() => setAsking(false)} onDiscard={discard} /> : null;
+    asking && opened && Prompt !== null ? <Prompt onKeep={() => setAsking(false)} onDiscard={discard} /> : null;
 
   return { requestClose, onInputCapture: markTyped, onChangeCapture: markTyped, prompt };
-}
-
-function DiscardPrompt({ onKeep, onDiscard }: { readonly onKeep: () => void; readonly onDiscard: () => void }): JSX.Element {
-  const keep = useRef<HTMLButtonElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    keep.current?.focus();
-  }, []);
-
-  return (
-    <div className="ecr-dlg-discard" role="group" aria-labelledby={titleId} data-testid="dialog-discard" data-dialog-no-enter>
-      <Text id={titleId} size="sm" fw={600} role="alert">
-        {text('dialog.discardTitle', 'Discard unsaved changes?')}
-      </Text>
-      <Text size="sm" c="dimmed">
-        {text('dialog.discardText', 'What you entered in this dialog will be lost.')}
-      </Text>
-      <Group justify="flex-end" gap="xs">
-        <Button ref={keep} variant="default" onClick={onKeep} data-testid="dialog-keep-editing">
-          {text('dialog.keepEditing', 'Keep editing')}
-        </Button>
-        <Button color="statusError" onClick={onDiscard} data-testid="dialog-discard-confirm">
-          {text('dialog.discard', 'Discard')}
-        </Button>
-      </Group>
-    </div>
-  );
 }
