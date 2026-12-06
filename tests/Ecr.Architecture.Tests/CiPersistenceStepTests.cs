@@ -5,14 +5,14 @@ using Xunit;
 namespace Ecr.Architecture.Tests;
 
 /// <summary>
-/// Крок <c>Тести Infrastructure (Persistence)</c> (<c>server-part (core-persistence)</c>) не може
+/// Кроки <c>Тести Infrastructure (Persistence 1/2)</c> (<c>server-part (core-persistence-1/2)</c>) не може
 /// мовчки стати порожнім зеленим: простір імен у фільтрі <c>verify-all.ps1</c> і в сирцях збігається,
 /// а тестів у ньому не менше порогу.
 /// </summary>
 /// <remarks>
 /// ⛔ Фільтр <c>FullyQualifiedName~X</c>, що не відібрав жодного тесту, <c>dotnet test</c> вважає успіхом
 /// (нуль тестів, код виходу 0). Перейменували простір імен <c>Ecr.Infrastructure.Tests.Persistence</c> —
-/// крок <c>core-persistence</c> зелений із нулем тестів, а крок «Тести .NET» тим часом виключає вже
+/// кроки <c>core-persistence</c> зелені із нулем тестів, а крок «Тести .NET» тим часом виключає вже
 /// неіснуючий простір і ганяє ВСЕ, що лишилось. Сторож читає сирці й текст скрипта, а не прогін:
 /// так само, як <see cref="CiPipelineTests"/> і <see cref="ApiTestShardsTests"/>.
 /// </remarks>
@@ -67,7 +67,7 @@ public sealed partial class CiPersistenceStepTests
             files++;
 
             // ⛔ Тест у каталозі Persistence, але в іншому просторі імен, не потрапив би під фільтр
-            // `~Ecr.Infrastructure.Tests.Persistence.`: його ганяв би крок «Тести .NET», а не core-persistence.
+            // `~Ecr.Infrastructure.Tests.Persistence.`: його ганяв би крок «Тести .NET», а не core-persistence-N.
             var ns = NamespaceDecl().Match(text).Groups[1].Value;
             if (ns != PersistenceNamespace && !ns.StartsWith(PersistenceNamespace + ".", StringComparison.Ordinal))
             {
@@ -92,12 +92,22 @@ public sealed partial class CiPersistenceStepTests
     {
         var script = File.ReadAllText(Path.Combine(SourceTree.Root, "tools", "verify-all.ps1"));
 
-        var persistence = StepFilter(script, "Тести Infrastructure (Persistence)");
+        var part1 = StepFilter(script, "Тести Infrastructure (Persistence 1)");
+        var part2 = StepFilter(script, "Тести Infrastructure (Persistence 2)");
         var dotnet = StepFilter(script, "Тести .NET");
 
         // Крок Persistence бере РІВНО простір імен із крапкою наприкінці (щоб не зачепити сусідній `PersistenceX`) —
         // і без винятків: D16 повернув сторож розміру `TestDatabaseSizeTests` у базу, яку він стереже.
-        Assert.Equal($"FullyQualifiedName~{PersistenceNamespace}.", persistence);
+        // ✎ 2026-12-06 (b48): два кроки. Частина 1 — `(~NS.A|~NS.B|…)`; частина 2 — `~NS.` і ті самі префікси із запереченням:
+        // точне доповнення, тож клас Persistence потрапляє рівно в одну частину. Повноту за іменами класів стереже CiCoreShardsTests.
+        var p1 = part1.Trim('(', ')').Split('|');
+        Assert.True(p1.Length >= 2 && p1.All(c => Regex.IsMatch(c, $@"^FullyQualifiedName~{Regex.Escape(PersistenceNamespace)}\.[A-Za-z]$")),
+            $"Частина 1 має бути об'єднанням префіксів `~{PersistenceNamespace}.<літера>`: {part1}");
+        var p2 = part2.Split('&');
+        Assert.Equal($"FullyQualifiedName~{PersistenceNamespace}.", p2[0]);
+        Assert.Equal(
+            p1.Select(c => c.Replace("FullyQualifiedName~", "FullyQualifiedName!~", StringComparison.Ordinal)).OrderBy(x => x, StringComparer.Ordinal),
+            p2.Skip(1).OrderBy(x => x, StringComparer.Ordinal));
 
         // Крок «Тести .NET» = усе, крім Persistence: `!~X` проти `~X` того самого простору, інакше тест дублюється
         // або випадає. Жодного `|`-винятку, що повертав би клас Persistence у core.
