@@ -1562,7 +1562,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'security.userState',              N'en', N'State', 1),
     (N'security.inactive',               N'en', N'inactive', 1),
     (N'security.builtIn',                N'en', N'built-in', 1),
-    (N'security.dangerous',              N'en', N'{count} dangerous permission(s)', 1),
+    (N'security.dangerous',              N'en', N'Dangerous permissions: {count}', 1),
     (N'security.bootstrap',              N'en', N'bootstrap', 1),
     (N'security.lockedOut',              N'en', N'locked out', 1),
     (N'security.mustChangePassword',     N'en', N'must change password', 1),

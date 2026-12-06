@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -90,10 +90,12 @@ describe('MethodologiesPage: публікація — лише на екрані
       </MantineProvider>,
     );
 
-    const versions = await screen.findByRole('link', { name: '⟦methodologies.versionsTitle⟧' });
+    // ✎ B-16: версії й прогін — у меню «More», а не окремі кнопки рядка (основна дія — редактор).
+    fireEvent.click(await screen.findByRole('button', { name: '⟦methodologies.moreActions⟧' }));
+    const versions = await screen.findByRole('menuitem', { name: '⟦methodologies.versionsTitle⟧' });
     expect(versions.getAttribute('href')).toBe('/admin/methodologies/1/versions');
     // Сусідня дія версії відмалювалась — тобто рядок версії на місці.
-    expect(screen.getByRole('button', { name: '⟦methodologies.simulate⟧' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: '⟦methodologies.simulate⟧' })).toBeTruthy();
 
     expect(screen.queryByRole('button', { name: '⟦methodologies.publish⟧' })).toBeNull();
 
@@ -116,9 +118,10 @@ describe('MethodologiesPage: публікація — лише на екрані
       </MantineProvider>,
     );
 
-    await screen.findByRole('link', { name: '⟦methodologies.versionsTitle⟧' });
+    fireEvent.click(await screen.findByRole('button', { name: '⟦methodologies.moreActions⟧' }));
+    await screen.findByRole('menuitem', { name: '⟦methodologies.versionsTitle⟧' });
     expect(screen.queryByRole('link', { name: '⟦methodologyScript.versions.openEditor⟧' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '⟦methodologies.simulate⟧' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '⟦methodologies.simulate⟧' })).toBeNull();
     expect(screen.queryByText(/^7 ·/)).toBeNull();
   });
 });

@@ -98,7 +98,7 @@ function stubFetch(): void {
       }
       if (url.includes('/structure')) {
         return new Response(
-          JSON.stringify({ isEditable: true, presentationRevision: 0, sheets: [], templateVersionId: 1 }),
+          JSON.stringify({ isEditable: true, presentationRevision: 0, sheets: [{ id: 1, code: 'SHEET', nameL10n: { values: { en: 'Sheet' } }, isMandatory: true, isVisible: true, ordinal: 1, sheetGroup: null, tables: [] }], templateVersionId: 1 }),
           { status: 200, headers: json },
         );
       }

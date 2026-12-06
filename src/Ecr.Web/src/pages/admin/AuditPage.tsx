@@ -3,9 +3,11 @@ import {
   Badge,
   Button,
   Checkbox,
+  Group,
   SegmentedControl,
   Select,
   Skeleton,
+  Text,
   TextInput,
 } from '@mantine/core';
 import type { CellChangePage } from '@/api/types';
@@ -431,21 +433,6 @@ export function AuditPage(): JSX.Element {
             </Badge>
           </FilterInline>
         )}
-        {/* НФ-8.9.6 / D-247: вікно за межею «гарячого» журналу — читається з архіву аудиту. Дати
-            лишаються звичайними полями «From/To»: кнопка лише ставить їх на 90 днів перед межею архіву. */}
-        <FilterInline>
-          <Button
-            variant="light"
-            title={t('audit.archiveWindowHint')}
-            data-audit-archive-window=""
-            onClick={() => {
-              const range = archiveWindow();
-              setParams({ from: range.from, to: range.to });
-            }}
-          >
-            {t('audit.archiveWindow')}
-          </Button>
-        </FilterInline>
       </FilterRow>
 
       {/* ⚠ `U-21`: пояснення ПІД рядом, а не під підписами — інакше підписи
@@ -456,6 +443,27 @@ export function AuditPage(): JSX.Element {
         texts={[t('audit.documentHint'), t('audit.authorHint'), t('audit.cellHint')]}
         active={cellWithoutDocument ? t('audit.cellHint') : null}
       />
+
+      {/* НФ-8.9.6 / D-247: вікно за межею «гарячого» журналу — читається з архіву аудиту. Дати лишаються звичайними
+          полями «From/To»: кнопка лише ставить їх на 90 днів перед межею архіву.
+          ✎ AC-3 (C-10): НЕ в рядку фільтрів і не червона «дія» — це не архівація (нічого не змінюється й не видаляється),
+          а перехід до старого вікна; тому окремим рядком, словом «Show», з поясненням поруч і без діалогу підтвердження. */}
+      <Group gap="xs" mb="xs" data-audit-archive-row="">
+        <Button
+          variant="subtle"
+          size="xs"
+          data-audit-archive-window=""
+          onClick={() => {
+            const range = archiveWindow();
+            setParams({ from: range.from, to: range.to });
+          }}
+        >
+          {t('audit.archiveWindow')}
+        </Button>
+        <Text size="xs" c="dimmed">
+          {t('audit.archiveWindowHint')}
+        </Text>
+      </Group>
 
       {/* Експорт — серверний потік із тими самими фільтрами й порядком; адреса комірки (історія однієї
           комірки за Document.View) експорту не має. */}

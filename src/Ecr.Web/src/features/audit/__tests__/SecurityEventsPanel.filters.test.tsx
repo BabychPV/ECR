@@ -67,9 +67,11 @@ describe('SecurityEventsPanel: фільтр «Event type» — вибір, а н
     );
 
     await screen.findByRole('table', {}, { timeout: 60_000 });
-    expect(document.querySelector('[data-audit-details]')?.textContent).toBe(
-      `job: ${jobKindLabel('IConsistencyCheckJob')} · reason: oji`,
-    );
+    // ✎ AC-3 (C-10): «Details» — список «назва: значення» з назвами словами (мутація: рядок `key: value · …` — червоне).
+    expect([...document.querySelectorAll('[data-audit-detail-row]')].map((row) => row.textContent)).toStrictEqual([
+      `Job: ${jobKindLabel('IConsistencyCheckJob')}`,
+      'Reason: oji',
+    ]);
     expect(document.querySelector('td [data-audit-technical]')?.textContent).toBe(
       'IConsistencyCheckJob-9e3d9be36c654521a03734c933b50263',
     );

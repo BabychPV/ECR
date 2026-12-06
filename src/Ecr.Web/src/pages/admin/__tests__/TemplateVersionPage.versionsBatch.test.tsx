@@ -56,7 +56,7 @@ function stubFetch(status: Status): void {
       if (method === 'POST' && (url.endsWith('/clone') || url.endsWith('/versions'))) return json({ versionId: 2 });
       if (method === 'POST') return json({});
       if (url.includes('/structure')) {
-        return json({ isEditable: false, presentationRevision: 0, sheets: [], templateVersionId: 1 });
+        return json({ isEditable: false, presentationRevision: 0, sheets: [{ id: 1, code: 'SHEET', nameL10n: { values: { en: 'Sheet' } }, isMandatory: true, isVisible: true, ordinal: 1, sheetGroup: null, tables: [] }], templateVersionId: 1 });
       }
       if (url.includes('/versions?limit=')) {
         return json({

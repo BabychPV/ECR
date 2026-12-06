@@ -145,10 +145,12 @@ export function GasCompositionPage(): JSX.Element {
   const remove = useMutation({
     mutationFn: (id: number) => deleteStream(id),
     onSuccess: async (result) => {
+      // LOW: «Deleted.» без предмета — називаємо, що саме видалено.
+      const deletedName = deleting?.name ?? '';
       setDeleting(null);
       setPanel(null);
       await queryClient.invalidateQueries({ queryKey: queryKeys.gasComposition.streams() });
-      showDone(t('gasComposition.deleted'));
+      showDone(deletedName.length > 0 ? t('gasComposition.deletedNamed', { name: deletedName }) : t('gasComposition.deleted'));
       if (result.failedYears.length > 0) showWarning(t('gasComposition.recalcFailed', { years: result.failedYears.join(', ') }));
     },
     onError: showApiError,

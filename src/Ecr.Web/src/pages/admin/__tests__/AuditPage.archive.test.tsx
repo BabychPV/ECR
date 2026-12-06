@@ -95,7 +95,13 @@ describe('AuditPage: архів аудиту (НФ-8.9.6)', { timeout: 60_000 },
     const hotRow = (await screen.findByText('R1 · CO2 emissions (CO2)')).closest('tr') as HTMLElement;
     expect(hotRow.querySelector('[data-audit-archive]')).toBeNull();
 
-    fireEvent.click(screen.getByText('⟦audit.archiveWindow⟧'));
+    // ✎ AC-3 (C-10): «показати архів» — не в рядку фільтрів (там її читали як руйнівну дію), а окремим рядком; нічого
+    // не архівує й не видаляє, тож діалогу підтвердження немає. Мутація: повернути кнопку в `FilterRow` — червоне.
+    const archiveButton = screen.getByText('⟦audit.archiveWindow⟧');
+    expect(archiveButton.closest('[data-audit-filter-row]')).toBeNull();
+    expect(archiveButton.closest('[data-audit-archive-row]')).not.toBeNull();
+    fireEvent.click(archiveButton);
+    expect(screen.queryByRole('dialog')).toBeNull();
 
     // Запит пішов саме за вікном «90 днів перед межею»: північ `from` і північ доби після `to` у поясі браузера.
     const { to } = archiveWindow();
