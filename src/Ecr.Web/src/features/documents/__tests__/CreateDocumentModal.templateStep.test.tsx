@@ -158,7 +158,11 @@ describe('B74 P4: крок Template майстра нового документ
     await toTemplateStep();
 
     // Крок видно, поле показує єдиний шаблон, Next доступний без дії людини.
-    expect((screen.getByLabelText(/documents\.template/, { selector: 'input' }) as HTMLInputElement).value).toBe('GEN · General');
+    // ⚠ `waitFor`: під навантаженням повного набору єдиний шаблон підставляється на рендер пізніше за появу кроку
+    // (прогін check d99e0228e — червоне лише в повному наборі, поодинці зелене).
+    await waitFor(() =>
+      expect((screen.getByLabelText(/documents\.template/, { selector: 'input' }) as HTMLInputElement).value).toBe('GEN · General'),
+    );
     await screen.findByText('GEN · v2.3.0');
     await waitFor(() => expect(next().disabled).toBe(false));
     expect(templateUrls()).toEqual(['/api/v1/projects/1/document-template?templateId=4']);

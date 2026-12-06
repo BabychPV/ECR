@@ -248,7 +248,15 @@ test.describe('Projects 08.11', () => {
     // ловило саме цей проміжний стан (пачка b12, run 45534979498: ["2026"] замість ["2026","2025"] — у повному прогоні
     // проєктів багато, і календарі вантажаться довше). Чекаємо стан після календарів.
     await expect
-      .poll(async () => page.locator('[data-documents-year] option').allTextContents(), { timeout: 60_000 })
+      // ✎ A-17: «Year» — `Select` Mantine; опції змонтовані й у закритому списку (`keepMounted`), читаємо їх без відкриття.
+      .poll(
+        async () =>
+          page
+            .getByRole('listbox', { name: /^(Year|Год|Жыл)$/, includeHidden: true })
+            .getByRole('option', { includeHidden: true })
+            .allTextContents(),
+        { timeout: 60_000 },
+      )
       .toEqual(years);
 
     const cells = row.locator('[data-month]');
