@@ -200,6 +200,31 @@ public sealed partial class RecalculationJob(
     private static readonly JsonSerializerOptions PayloadOptions =
         new(JsonSerializerDefaults.Web);
 
+    /// <summary>Ключ каталогу: задачу завершено без прогону, бо документ видалено (C-02a).</summary>
+    public const string DocumentDeletedKey = "jobs.recalcDocumentDeleted";
+
+    private Task<bool> DocumentExistsAsync(long documentId, CancellationToken ct)
+        => db.Documents.AsNoTracking().AnyAsync(d => d.Id == documentId, ct);
+
+    private async Task ReportDocumentDeletedAsync(long documentId, IJobProgress progress, CancellationToken ct)
+    {
+        if (logger is not null)
+        {
+            LogDocumentDeleted(logger, documentId);
+        }
+
+        await progress.ReportAsync(
+                100,
+                JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(DocumentDeletedKey)),
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "RecalculationJob: документ {DocumentId} видалено до виконання задачі — перерахунок пропущено.")]
+    private static partial void LogDocumentDeleted(ILogger logger, long documentId);
+
     /// <inheritdoc />
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
@@ -222,6 +247,15 @@ public sealed partial class RecalculationJob(
                 .Select(d => d.ProjectId)
                 .FirstOrDefaultAsync(ct)
                 .ConfigureAwait(false);
+
+        // ✎ C-02a (P-1206-FULL-UI-PASS): документ видалено, поки задача чекала в черзі, — рахувати нічого. Без цього
+        // `projectId` лишався 0 (або проєкт з payload), `INSERT calc.CalculationRun` падав на FK_CR_Project і задача
+        // закінчувалась ECR-SYS-0500. Тепер — штатне завершення «документ видалено», без прогону.
+        if (request.DocumentId > 0 && !await DocumentExistsAsync(request.DocumentId, ct).ConfigureAwait(false))
+        {
+            await ReportDocumentDeletedAsync(request.DocumentId, progress, ct).ConfigureAwait(false);
+            return;
+        }
 
         // ✎ D-577 (огляд H2 (b)): автоперерахунок після правки (`SkipIfFresh`) нічого не рахує, якщо актуальний прогін документа
         // за період уже новіший за останню зміну входів — людина встигла натиснути «Перерахувати» або його покрив інший прогін.
@@ -288,6 +322,14 @@ public sealed partial class RecalculationJob(
         var supersededRuns = new List<SupersededRun>();
         await using var purgeAfterLock = new PurgeAfterDocumentLock(runs, lease, supersededRuns, logger, ct);
         await using var documentLock = await AcquireDocumentLockAsync(request.DocumentId, ct).ConfigureAwait(false);
+
+        // ✎ C-02a: очікування лока документа може бути довгим — документ могли видалити за цей час; перевірка ще раз
+        // ПЕРЕД першим записом прогону (INSERT calc.CalculationRun).
+        if (request.DocumentId > 0 && !await DocumentExistsAsync(request.DocumentId, ct).ConfigureAwait(false))
+        {
+            await ReportDocumentDeletedAsync(request.DocumentId, progress, ct).ConfigureAwait(false);
+            return;
+        }
 
         // ✎ Перф-аудит 20.11 (B80 N5): «залежні з затвердженими» — надмножина звичайних залежних того самого документа й
         // періоду. Звичайна, що стала в чергу, поки ця чекала лок (чи була на мить Running у циклі claim → відкладення), —
