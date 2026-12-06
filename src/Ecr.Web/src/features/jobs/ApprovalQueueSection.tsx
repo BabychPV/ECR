@@ -26,6 +26,8 @@ export function ApprovalQueueSection({
   readonly onNavigate?: () => void;
 }): JSX.Element | null {
   const query = useApprovalQueue(opened);
+  // ✎ C-09: «Awaiting my approval 10» рахує рядки, а згорнуті групи-місяці показували 2 картки — «показати всі» розгортає їх.
+  const [showAll, setShowAll] = useState(false);
 
   if (query.error !== null) {
     return (
@@ -46,11 +48,21 @@ export function ApprovalQueueSection({
       title={t('myTasks.approval.title')}
       count={`${String(items.length)}${query.hasNextPage ? '+' : ''}`}
     >
+      {hasCollapsibleGroups(items) && (
+        <Button
+          variant="subtle"
+          size="xs"
+          onClick={() => setShowAll((value) => !value)}
+          data-testid="my-tasks-approval-show-all"
+        >
+          {showAll ? t('myTasks.approval.collapseAll') : t('myTasks.approval.showAll', { count: String(items.length) })}
+        </Button>
+      )}
       {groupApprovalItems(items).map((entry) =>
         entry.items.length === 1 ? (
           <ApprovalRow key={itemKey(entry.items[0] as ApprovalQueueItem)} item={entry.items[0] as ApprovalQueueItem} onNavigate={onNavigate} />
         ) : (
-          <ApprovalGroup key={entry.key} entry={entry} onNavigate={onNavigate} />
+          <ApprovalGroup key={entry.key} entry={entry} forceExpanded={showAll} onNavigate={onNavigate} />
         ),
       )}
       {query.hasNextPage && (
@@ -102,14 +114,22 @@ function itemKey(item: ApprovalQueueItem): string {
   return `${String(item.documentId)}:${String(item.sheetDefId)}:${String(item.periodKey)}`;
 }
 
+/** ✎ C-09: чи є групи з кількох місяців — лише тоді кнопка «показати всі» має сенс. */
+export function hasCollapsibleGroups(items: readonly ApprovalQueueItem[]): boolean {
+  return groupApprovalItems(items).some((entry) => entry.items.length > 1);
+}
+
 function ApprovalGroup({
   entry,
+  forceExpanded,
   onNavigate,
 }: {
   readonly entry: ApprovalGroupEntry;
+  readonly forceExpanded: boolean;
   readonly onNavigate: (() => void) | undefined;
 }): JSX.Element {
-  const [expanded, setExpanded] = useState(false);
+  const [expandedOwn, setExpanded] = useState(false);
+  const expanded = forceExpanded || expandedOwn;
   const first = entry.items[0] as ApprovalQueueItem;
   const bodyId = `my-tasks-approval-group-${entry.key.replace(':', '-')}`;
 
