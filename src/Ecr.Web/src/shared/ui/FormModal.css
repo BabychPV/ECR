@@ -52,3 +52,17 @@
   border-radius: var(--mantine-radius-sm);
   background: var(--mantine-color-body);
 }
+
+/* `DisabledReason.tsx`: наведення на вимкнену кнопку має дійти до обгортки з підказкою. */
+.ecr-disabled-reason {
+  display: inline-block;
+}
+
+.ecr-disabled-reason[data-disabled-reason] {
+  cursor: not-allowed;
+}
+
+.ecr-disabled-reason[data-disabled-reason] > button:disabled,
+.ecr-disabled-reason[data-disabled-reason] > button[data-disabled] {
+  pointer-events: none;
+}

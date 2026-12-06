@@ -10,7 +10,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { FormModal, DialogFooter } from '@/shared/ui/FormModal';
+import type { DialogFooterProps, FormModalProps } from '@/shared/ui/FormModal';
 import { ResizableModal } from '@/shared/ui/ResizableModal';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -238,6 +238,30 @@ const TemplateLayoutControl = lazy(async () => ({
  * ⚠ Чанки вантажаться заздалегідь, щойно приїхала структура (`preloadDialogs`): кнопка публікації й
  * видалення — головні дії конструктора, і перше натискання не має чекати мережі.
  */
+/*
+ * ✎ G1 (картка integ-fx-ui-dialogs-fields): діалоги дизайнера — в оболонці `FormModal` (Enter, «Discard?», липкий
+ * футер, стала висота). ⚠ Лінивим чанком, як `ReasonModal`/`ConfirmModal` нижче: маршрут на межі бюджету D-132
+ * (250 КБ gzip), а закрита модалка нічого не малює — чанк приходить, доки людина дивиться на сторінку.
+ */
+const loadFormModal = () => import('@/shared/ui/FormModal');
+const LazyFormModal = lazy(async () => ({ default: (await loadFormModal()).FormModal }));
+const LazyDialogFooter = lazy(async () => ({ default: (await loadFormModal()).DialogFooter }));
+
+function FormModal(props: FormModalProps): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <LazyFormModal {...props} />
+    </Suspense>
+  );
+}
+
+function DialogFooter(props: DialogFooterProps): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <LazyDialogFooter {...props} />
+    </Suspense>
+  );
+}
 const loadReasonModal = () => import('@/shared/ui/ReasonModal');
 const loadConfirmModal = () => import('@/shared/ui/ConfirmModal');
 

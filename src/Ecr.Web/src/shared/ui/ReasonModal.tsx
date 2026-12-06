@@ -1,8 +1,7 @@
 import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import { Button, Textarea } from '@mantine/core';
 import { hasText, t } from '@/shared/i18n';
-import { DisabledReason } from './DisabledReason';
-import { DialogFooter, FormModal } from './FormModal';
+import { DialogFooter, DisabledReason, FormModal } from './FormModal';
 import { useRestoreFocus } from './useRestoreFocus';
 
 /**

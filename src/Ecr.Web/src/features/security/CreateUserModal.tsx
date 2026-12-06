@@ -4,10 +4,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { RoleView, UserIdResponse } from '@/api/types';
 import { createUserBody } from '@/features/security/createUserBody';
-import { DisabledReason } from '@/shared/ui/DisabledReason';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
-import { fieldProblem } from '@/shared/ui/fieldProblem';
-import { DialogFooter, FormModal } from '@/shared/ui/FormModal';
+import { DialogFooter, DisabledReason, fieldProblem, FormModal } from '@/shared/ui/FormModal';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { passwordToggleProps } from '@/shared/ui/a11yLabels';
 import { hasText, t } from '@/shared/i18n';
@@ -108,7 +106,7 @@ function CreateUserForm({ opened, onClose, roles, rolesError, onRetry }: CreateU
   const blockedReason = !blocked
     ? null
     : userName.trim().length === 0
-      ? text('security.loginRequired', 'Enter the login first.')
+      ? hasText('security.loginRequired') ? t('security.loginRequired') : 'Enter the login first.'
       : passwordShort
         ? t('password.policy')
         : null;
@@ -243,8 +241,4 @@ function fieldOf(code: string, messageKey: string | null, field: string | null):
   if (hint.includes('sid')) return 'sid';
 
   return 'userName';
-}
-
-function text(key: string, fallback: string): string {
-  return hasText(key) ? t(key) : fallback;
 }

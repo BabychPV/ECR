@@ -21,9 +21,8 @@ import {
 } from '@/features/templates/templateListModel';
 import { can, useSession } from '@/shared/session/useSession';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
-import { fieldProblem } from '@/shared/ui/fieldProblem';
 import { FilterBar } from '@/shared/ui/FilterBar';
-import { DialogFooter, FormModal } from '@/shared/ui/FormModal';
+import { DialogFooter, fieldProblem, FormModal } from '@/shared/ui/FormModal';
 import { ListPage } from '@/shared/ui/ListPage';
 import { LocalizedInput, hasAnyText, type LocalizedValue } from '@/shared/ui/LocalizedInput';
 import type { StatItem, StatStripItems } from '@/shared/ui/StatStrip';

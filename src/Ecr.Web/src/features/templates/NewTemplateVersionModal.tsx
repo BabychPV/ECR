@@ -4,8 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { CreateTemplateVersionRequest, VersionIdResponse } from '@/api/types';
-import { fieldProblem } from '@/shared/ui/fieldProblem';
-import { DialogFooter, FormModal } from '@/shared/ui/FormModal';
+import { DialogFooter, fieldProblem, FormModal } from '@/shared/ui/FormModal';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
