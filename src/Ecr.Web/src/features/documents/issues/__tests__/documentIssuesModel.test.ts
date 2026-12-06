@@ -326,6 +326,26 @@ describe('buildDocumentIssues', () => {
     expect(issueTotals(issues, 'A').document).toBe(2);
   });
 
+  it('✎ fx-doc-workflow-ux AC-3 (A-08): «правило не підійшло» називає допустимі коди з підказки таблиці; без підказки — загальний текст', () => {
+    const unmatched = { tableCode: 'T1', sheetCopyId: null, rowNumber: 2, rowKey: 'R2', kind: 'NoMatchingRule', methodologyCode: 'M', detectedAt: '' };
+    const hint = {
+      tableCode: 'T1',
+      sheetCopyId: null,
+      columns: [{ code: 'KIND', nameL10n: { values: { en: 'Kind' } } }],
+      methodologies: [],
+      options: [['Gas'], ['Liquid'], ['']],
+    };
+    const withHint = buildDocumentIssues(
+      sources({ calc: [{ periodKey: Period, rows: rows({ issues: [unmatched] as never, hints: [hint] as never }) }] }),
+    );
+    const why = withHint.items.find((item) => item.kind === 'calc')?.why ?? '';
+    expect(why).toContain('inspector.issues.calc.unmatched.whyCodes');
+    expect(why).toContain('codes=Gas, Liquid');
+
+    const noHint = buildDocumentIssues(sources({ calc: [{ periodKey: Period, rows: rows({ issues: [unmatched] as never }) }] }));
+    expect(noHint.items.find((item) => item.kind === 'calc')?.why).toContain('inspector.issues.calc.unmatched.why');
+    expect(noHint.items.find((item) => item.kind === 'calc')?.why).not.toContain('whyCodes');
+  });
   it('збережене зауваження входу методології — той самий заголовок колонки й те саме «чому», що й живий перелік', () => {
     const stored = buildDocumentIssues(
       sources({

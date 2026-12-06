@@ -15,6 +15,8 @@ import type {
 import { locksDataActions, type DocumentLock } from '@/features/documents/documentLock';
 import { recalcBlockOf, serverEligibility } from './recalcAvailability';
 import { calcStatusKey, getCalcStatus } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
+import { issueWarningCount } from './issueWarning';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import { refreshSheetWorkflow } from './refreshSheetWorkflow';
 import { useStatusStale } from './statusStale';
@@ -1455,9 +1457,14 @@ export function useSheetActions({
   const pickedHere = picked !== null && picked.sheetDefId === sheetDefId && submittable.includes(picked.periodKey)
     ? picked.periodKey
     : null;
+  // ✎ fx-doc-workflow-ux AC-0 (A-04; коорд. 07.12): головна дія іде за ВИБРАНИМ місяцем. Не річна розкладка: вибраний —
+  // відкритий на екрані (вибір періоду зверху); якщо його можна подати (чернетка/відхилений) — «Submit: <він>», а не
+  // найранішого неподаного (D-441 діє, коли відкритий період подавати нічого). Річна — `ActionMonthPicker`.
+  const viewedRejected =
+    !yearLayout && (target?.periods ?? []).some((period) => period.periodKey === periodKey && period.submittable);
   const submitPeriod: number | null =
     target !== undefined
-      ? (pickedHere ?? target.targetPeriodKey ?? null)
+      ? (pickedHere ?? (viewedRejected ? periodKey : null) ?? target.targetPeriodKey ?? null)
       : targetUnknown && !dataLocked && isAllowed('submit', state)
         ? periodKey
         : null;
@@ -1481,6 +1488,14 @@ export function useSheetActions({
   const calcStatus = useQuery({
     queryKey: calcStatusKey(documentId, periodKey),
     queryFn: () => getCalcStatus(documentId, periodKey),
+    enabled: false,
+  });
+  // ✎ fx-doc-workflow-ux AC-1: той самий кеш проблем розрахунку, що читає чип «Calculated with issues» (запиту не робить).
+  const issuesCache = useQuery({
+    queryKey: yearLayout
+      ? calculationIssuesYearKey(documentId, periodKey, sheetCopyId)
+      : calculationIssuesKey(documentId, periodKey, sheetCopyId),
+    queryFn: () => getCalculationIssues(documentId, periodKey, sheetCopyId, yearLayout),
     enabled: false,
   });
   // ✎ b47: сервер відмовляє Submit/Approve (422 `ECR-SUB-4221 ownRecalculationPending`), поки жива власна задача перерахунку
@@ -1723,6 +1738,10 @@ export function useSheetActions({
     if (!statusStale) ask(action, targetPeriod);
   };
 
+  // ✎ fx-doc-workflow-ux AC-1 (A-05): «Calculated with issues» — діалоги Submit/Approve кажуть скільки; не блок.
+  const issueCount = issueWarningCount(issuesCache.data, yearLayout ? askedPeriod % 100 : null);
+  const issueConsequences = issueCount > 0 ? [{ text: t('workflow.confirmIssues', { count: String(issueCount) }) }] : undefined;
+
   const dialogs = (
     <>
       {/* ✎ b29: «Recalculate whole document» пропустив затверджені аркуші — перелік із посиланнями (AC-2). */}
@@ -1751,6 +1770,7 @@ export function useSheetActions({
         opened={asking === 'submit'}
         title={t('workflow.submitConfirmTitle', { period: periodLabel(askedPeriod) })}
         text={t('workflow.submitConfirmHint', { period: periodLabel(askedPeriod) })}
+        consequences={issueConsequences}
         verb={t('document.submit')}
         danger={false}
         isPending={submit.isPending || settled.settling}
@@ -1762,6 +1782,7 @@ export function useSheetActions({
         opened={asking === 'approve'}
         title={monthly ? t('workflow.approvePeriodTitle', { period: periodLabel(askedPeriod) }) : t('workflow.approveTitle')}
         text={t('workflow.approveHint')}
+        consequences={issueConsequences}
         verb={t('workflow.approve')}
         danger={false}
         isPending={decide.isPending || settled.settling || impactChecking}

@@ -38,6 +38,7 @@ import {
   valueOf,
   withKnownVersions,
 } from './edits';
+import { NumericTypes, numericInputMessage, numericInputProblem } from './numericInput';
 import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
 import { ConflictPanel, hasCurrentVersion, type OpenConflict } from './ConflictPanel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
@@ -2374,6 +2375,17 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       // нове значення в ручній комірці, формула якої вже не дозволяє ручного, — відмова з поясненням; нове ручне
       // значення — лише з причиною (діалог). Видалення в ручній комірці (повернення формули) іде звичайним шляхом.
       const raw = String(detail?.val ?? '');
+      // ✎ fx-doc-workflow-ux AC-2 (A-07): нечислове в числовій комірці не доходить до сервера — правка не застосовується,
+      // людина бачить причину (комірка лишається зі збереженим значенням), а не вічний «Retry save».
+      if (NumericTypes.has(column.dataType)) {
+        const problem = numericInputProblem(raw);
+        if (problem !== null) {
+          event.preventDefault();
+          showWarning(numericInputMessage(problem, column.header));
+          return;
+        }
+      }
+
       const intent = overrideIntentOf(data, rowKey, columnCode, coerce(raw, column.dataType));
       if (intent === 'noop') {
         event.preventDefault();
@@ -2672,10 +2684,47 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     [data, readOnly, saveThroughStore, touchHistory, tableInstanceId, periodKey],
   );
 
+  /** ✎ fx-doc-workflow-ux AC-2: «Відкинути» — усі незбережені правки повертаються до збереженого значення. */
+  const discardUnsaved = useCallback(() => {
+    for (const edit of [...pending.values()]) discardPendingEdit(tableInstanceId, periodKey, edit);
+  }, [pending, tableInstanceId, periodKey]);
+
+  // ✎ fx-doc-workflow-ux AC-2 (A-22): ввід у комірку лише для читання не мовчить — коротке пояснення (раз на комірку).
+  const readOnlyHinted = useRef<string | null>(null);
+  const explainReadOnlyKey = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (data === undefined || readOnly || event.key.length !== 1) return;
+      if (isInCellEditor(event.target)) return;
+      if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]') !== null) return;
+
+      const anchor = selection.current?.anchor;
+      if (anchor === undefined) return;
+
+      const row = data.rows[anchor.rowIndex];
+      const column = data.columns[dataColumnIndexOf(anchor.columnIndex, data)];
+      if (row === undefined || column === undefined) return;
+
+      const decision = decide(data, row.rowKey, column);
+      const place = `${row.rowKey}:${column.code}`;
+      if (decision.editable) {
+        readOnlyHinted.current = null;
+        return;
+      }
+
+      if (readOnlyHinted.current === place) return;
+      readOnlyHinted.current = place;
+      showWarning(decision.hint);
+    },
+    [data, readOnly],
+  );
+
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
       const modifier = event.ctrlKey || event.metaKey;
-      if (!modifier) return;
+      if (!modifier) {
+        explainReadOnlyKey(event);
+        return;
+      }
 
       const shortcut = gridShortcut(event);
 
@@ -2713,7 +2762,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     // (`pending` не змінюється), тож обробник не оновлювався: Ctrl+Y брав
     // крок зі стека, а зберігав зі старими версіями рядків або не зберігав
     // зовсім (`data === undefined` першого рендера) — кнопки ж працювали.
-    [pending, save, applyHistory, readOnly],
+    [pending, save, applyHistory, readOnly, explainReadOnlyKey],
   );
 
   /**
@@ -3162,6 +3211,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
               testId="notice-save-error"
               actions={[
                 ...(pending.size > 0 ? [{ label: t('grid.retrySave', { count: pending.size }), run: () => void save([...pending.values()]) }] : []),
+                ...(pending.size > 0 ? [{ label: t('grid.discardUnsaved', { count: pending.size }), run: discardUnsaved }] : []),
                 { label: t('document.notices.details'), run: openStatus },
               ]}
             />
@@ -3432,6 +3482,12 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
             data-testid="grid-retry-save"
           >
             {t('grid.retrySave', { count: pending.size })}
+          </Button>
+        )}
+        {/* ✎ fx-doc-workflow-ux AC-2 (A-07): відхилену правку не повторити — її можна лише повернути до збереженого. */}
+        {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
+          <Button variant="default" onClick={discardUnsaved} data-testid="grid-discard-unsaved">
+            {t('grid.discardUnsaved', { count: pending.size })}
           </Button>
         )}
 

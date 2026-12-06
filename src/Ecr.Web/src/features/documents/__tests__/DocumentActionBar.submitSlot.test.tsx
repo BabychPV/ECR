@@ -76,7 +76,7 @@ function mockFetch(): { release: (reply: () => Response) => void } {
 }
 
 function show(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })): void {
-  client.setQueryData(['document', 1, Feb], {
+  client.setQueryData(['document', 1, Jan], {
     businessKey: 'DOC-1',
     createdAt: '2026-01-01T00:00:00Z',
     id: 1,
@@ -91,7 +91,7 @@ function show(client = new QueryClient({ defaultOptions: { queries: { retry: fal
       <QueryClientProvider client={client}>
         <DocumentActionBar
           documentId={1}
-          periodKey={Feb}
+          periodKey={Jan}
           sheetDefId={42}
           sheetCode="S1"
           sheetName="Water"

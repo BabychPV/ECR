@@ -149,6 +149,34 @@ describe('DocumentSheetBanner', () => {
     expect(screen.getByTestId('document-sheet-banner').textContent).toContain('«Fix row 4»');
   });
 
+  it('✎ fx-doc-workflow-ux AC-0 (A-06): повернена в роботу чернетка — банер із причиною; нове подання його знімає; без Reopen банера немає', async () => {
+    const returned = { action: 'Reopen', at: '2026-09-19T08:00:00Z', byDisplayName: 'A. Approver', fromState: 'Approved', reason: 'Fix kinds', sheetCode: 'GEN', stepOrdinal: null, toState: 'Draft' };
+    stubHistory([returned, ...History]);
+    show('Draft', null);
+
+    await screen.findByText(/document\.banner\.returnedBy/);
+    const banner = screen.getByTestId('document-sheet-banner');
+    expect(banner.getAttribute('data-banner-kind')).toBe('returned');
+    // Причина — окремим рядком, а не злитою з кроком «що далі» (AC-5, A-23).
+    expect(screen.getByTestId('document-banner-reason').textContent).toContain('«Fix kinds»');
+    expect(banner.textContent).toContain('⟦document.banner.returnedNext⟧');
+    cleanup();
+
+    // Пізніша подія (нове подання) — банера немає.
+    stubHistory([{ ...History[1], at: '2026-09-20T08:00:00Z' }, returned]);
+    show('Draft', null);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByTestId('document-sheet-banner')).toBeNull();
+  });
+
+  it('✎ AC-5 (A-23): банер Rejected відокремлює причину від кроку «що далі»', async () => {
+    stubHistory(History);
+    show('Rejected', null);
+
+    await screen.findByText(/document\.banner\.rejectedBy/);
+    expect(screen.getByTestId('document-banner-reason').textContent).toContain('«Fix row 4»');
+  });
+
   it('ширша причина (закритий період) — старий банер без контексту аркуша', () => {
     stubHistory(History);
     show('Submitted', 'periodClosed', true);

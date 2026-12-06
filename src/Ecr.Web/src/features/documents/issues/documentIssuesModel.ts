@@ -482,6 +482,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     cells: Map<string, { cell: NonNullable<IssueCause['cells']>[number]; month: number }>;
     subjects: Set<string>;
     indicators: Set<string>;
+    /** ✎ fx-doc-workflow-ux AC-3 (A-08): допустимі коди рядків (комбінації з підказок таблиць) для причини «правило не знайдено». */
+    allowed: Set<string>;
     tables: Set<string>;
     firstTable: DocumentTableDto | undefined;
     atLeast: boolean;
@@ -507,6 +509,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       cells: new Map(),
       subjects: new Set(),
       indicators: new Set(),
+      allowed: new Set(),
       tables: new Set(),
       firstTable,
       atLeast: false,
@@ -524,6 +527,14 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     for (const subject of cause.subjects) acc.subjects.add(subject);
     for (const indicator of cause.indicators) acc.indicators.add(indicator);
     for (const name of cause.tables) acc.tables.add(name);
+    if (cause.kind === 'unmatched') {
+      for (const hint of technical.hints) {
+        for (const option of hint.options) {
+          const code = option.filter((value) => value.length > 0).join(' · ');
+          if (code.length > 0) acc.allowed.add(code);
+        }
+      }
+    }
     calc.set(id, acc);
   };
 
@@ -655,6 +666,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       months,
       subjects: namesOf([...acc.subjects]),
       indicators: namesOf([...acc.indicators]),
+      allowed: allowedCodesOf(acc.allowed),
       cause: cause.kind === 'formula' ? calcErrorCause(cause.errorCode ?? '') : '',
       changedData: (source?.sourceChangedAt ?? null) !== null,
     });
@@ -940,10 +952,20 @@ function causeRows(rows: UnmatchedRows, cause: IssueCause, byInstance: ReadonlyM
 
 const emptyRows: UnmatchedRows = { issues: [], hints: [], formulaErrors: [], finishedAt: null, sourceIssues: [] };
 
+/** Скільки допустимих кодів назвати в тексті (решта — «…»). */
+const AllowedCodesShown = 8;
+
+function allowedCodesOf(allowed: ReadonlySet<string>): string {
+  const sorted = [...allowed].sort((a, b) => a.localeCompare(b));
+  const shown = sorted.slice(0, AllowedCodesShown).join(', ');
+
+  return sorted.length > AllowedCodesShown ? `${shown}, …` : shown;
+}
+
 /** ЩО і ЧОМУ причини розрахунку — ключі літералами (сторож каталогу). */
 function calcText(
   kind: IssueCauseKind,
-  params: { months: string; subjects: string; indicators: string; cause: string; changedData: boolean },
+  params: { months: string; subjects: string; indicators: string; allowed: string; cause: string; changedData: boolean },
 ): { problem: string; why: string } {
   switch (kind) {
     case 'sourceProjectMissing':
@@ -981,7 +1003,10 @@ function calcText(
     case 'rejected':
       return { problem: t('inspector.issues.calc.rejected.problem'), why: t('inspector.issues.calc.rejected.why') };
     case 'unmatched':
-      return { problem: t('inspector.issues.calc.unmatched.problem'), why: t('inspector.issues.calc.unmatched.why') };
+      return {
+        problem: t('inspector.issues.calc.unmatched.problem'),
+        why: params.allowed.length > 0 ? t('inspector.issues.calc.unmatched.whyCodes', { codes: params.allowed }) : t('inspector.issues.calc.unmatched.why'),
+      };
     case 'stepError':
       return { problem: t('inspector.issues.calc.stepError.problem'), why: t('inspector.issues.calc.stepError.why') };
     case 'inactive':

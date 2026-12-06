@@ -866,6 +866,7 @@ function CellHistory({
               </Text>
             </Group>
             <div className="ecr-insp-diff">
+              <span className="ecr-insp-diff-label">{t('inspector.diffWas')}</span>
               {/* ✎ integ-issues-source-this-sheet AC-4: довідникова колонка — назва запису (як у комірці й журналі аркуша), сирий
                   id — лише в підказці (технічні деталі). */}
               {change.oldValue === null ? (
@@ -876,6 +877,7 @@ function CellHistory({
                 </s>
               )}
               <Glyph size={14} d="M5 12h14M13 6l6 6-6 6" />
+              <span className="ecr-insp-diff-label">{t('inspector.diffNow')}</span>
               <span title={change.newValue ?? undefined}>
                 {change.newValue === null ? '—' : auditValueText(change.newValue, change.columnDataType, change.columnScale, change.newValueLabelL10n)}
               </span>

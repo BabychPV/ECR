@@ -76,13 +76,19 @@ export function DocumentSheetBanner({
 }: DocumentSheetBannerProps): JSX.Element | null {
   const chips = part !== 'alerts';
   const alerts = part !== 'chips';
+  // ✎ fx-doc-workflow-ux AC-0 (A-06): чернетка, повернена в роботу («Return for edits»), — банер із причиною, як при Reject.
+  const returned =
+    alerts && state === 'Draft' && !widerLock(lock) ? (
+      <ReturnedBanner documentId={documentId} periodKey={periodKey} sheetCode={sheetCode} sheetCopyId={sheetCopyId} />
+    ) : null;
   // ✎ D-6: річна розкладка — стан свій у кожного місяця: банер каже про МІСЯЦЬ, а не «аркуш поданий, правка закрита».
   if (monthTarget !== undefined && !widerLock(lock)) {
     const rejected = state === 'Rejected';
-    if (!rejected && monthTarget === null) return null;
+    if (!rejected && monthTarget === null) return returned;
 
     return (
       <>
+        {returned}
         {/* Відхилений якір лишається видимим разом із причиною — навіть коли інший місяць поданий. */}
         {rejected && alerts && (
           <SheetStateBanner
@@ -117,7 +123,12 @@ export function DocumentSheetBanner({
 
   if (!contextual) {
     if (!alerts) return null;
-    return <DocumentLockBanner lock={lock} periodKey={periodKey} periodAction={periodAction} yearLayout={yearLayout} />;
+    return (
+      <>
+        {returned}
+        <DocumentLockBanner lock={lock} periodKey={periodKey} periodAction={periodAction} yearLayout={yearLayout} />
+      </>
+    );
   }
 
   const contextualState = lock === 'sheetSubmitted' ? 'Submitted' : lock === 'sheetApproved' ? 'Approved' : 'Rejected';
@@ -208,7 +219,59 @@ function SheetStateBanner({
       data-banner-period={month ? periodKey : undefined}
       title={(who === null ? t('document.banner.rejected') : t('document.banner.rejectedBy', who)) + monthSuffix}
     >
-      {reason.length === 0 ? t('document.banner.rejectedNext') : `«${reason}» ${t('document.banner.rejectedNext')}`}
+      <ReasonAndNext reason={reason} next={t('document.banner.rejectedNext')} />
+    </Alert>
+  );
+}
+
+/**
+ * ✎ fx-doc-workflow-ux AC-5 (A-23): причина — окремий рядок («Причина: «…»»), а наступний крок — під ним: інакше причина
+ * зливалася з «Correct the figures…» в один абзац.
+ */
+function ReasonAndNext({ reason, next }: { readonly reason: string; readonly next: string }): JSX.Element {
+  return (
+    <Stack gap="xs">
+      {reason.length > 0 && (
+        <Text size="sm" fw={600} data-testid="document-banner-reason">
+          {`${t('document.banner.reasonLabel')}: «${reason}»`}
+        </Text>
+      )}
+      <Text size="sm">{next}</Text>
+    </Stack>
+  );
+}
+
+/**
+ * ✎ fx-doc-workflow-ux AC-0 (A-06): «Return for edits» лишав автору звичайну чернетку без причини (вона була лише в History).
+ * Банер — коли НАЙНОВІША подія цього аркуша — `Reopen` у `Draft` (будь-яка пізніша подія, зокрема нове подання, його знімає).
+ */
+function ReturnedBanner({
+  documentId,
+  periodKey,
+  sheetCode,
+  sheetCopyId,
+}: {
+  readonly documentId: number;
+  readonly periodKey: number;
+  readonly sheetCode: string;
+  readonly sheetCopyId: number | null;
+}): JSX.Element | null {
+  const history = useWorkflowHistory(documentId, periodKey, true, sheetCopyId);
+  const latest = Array.isArray(history.data)
+    ? (history.data.find((event) => isEventOfSheet(event, sheetCode, sheetCopyId)) ?? null)
+    : null;
+  if (latest === null || latest.action !== 'Reopen' || latest.toState !== 'Draft') return null;
+
+  return (
+    <Alert
+      color="statusError"
+      variant="light"
+      role="status"
+      data-testid="document-sheet-banner"
+      data-banner-kind="returned"
+      title={t('document.banner.returnedBy', { date: formatDate(latest.at), name: latest.byDisplayName })}
+    >
+      <ReasonAndNext reason={latest.reason ?? ''} next={t('document.banner.returnedNext')} />
     </Alert>
   );
 }

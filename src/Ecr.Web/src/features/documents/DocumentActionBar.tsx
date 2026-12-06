@@ -187,6 +187,9 @@ export function DocumentActionBar({
     </Button>
   );
 
+  // ⛔ Одна головна дія (L1): подання або затвердження — ніколи обидві; submitPrimary потрібен і меню нижче.
+  const submitPrimary = eff.submit !== null && eff.approve === null;
+
   const items: (JSX.Element | null)[] = [
     validateVisible ? null : (
       <Menu.Item key="validate" disabled={validate.loading} onClick={validate.run}>
@@ -216,6 +219,18 @@ export function DocumentActionBar({
           )),
         ]
       : []),
+    // ✎ fx-doc-workflow-ux AC-0 (A-04): головна дія одна — на поданому аркуші це «Approve»; подання іншого періоду — у «More».
+    eff.submit !== null && !submitPrimary ? (
+      <Menu.Item
+        key="submit-other"
+        disabled={eff.submit.checking}
+        onClick={eff.submit.run}
+        data-testid="document-submit-other"
+        data-period-key={eff.submit.periodKey}
+      >
+        {month.active ? t('document.submit') : submitLabel(eff.submit.periodKey)}
+      </Menu.Item>
+    ) : null,
     actions.recalculate !== null || eff.recall.length > 0 ? <Menu.Divider key="workflow-divider" /> : null,
     actions.recalculate !== null ? (
       <Menu.Item
@@ -291,7 +306,6 @@ export function DocumentActionBar({
   // ✎ D-441: подання йде в НАЙРАНІШИЙ неподаний період, а не у відкритий, тож на поданому аркуші
   // погоджувач-автор може мати обидві дії: тоді головна — затвердження (воно про те, що на екрані),
   // а подання — другорядною кнопкою поруч.
-  const submitPrimary = eff.submit !== null && eff.approve === null;
   const primary =
     eff.submit !== null && submitPrimary ? (
       // ⚠ `variant="filled"` явно: за ним екранний тест рахує головні дії (`L1`).
@@ -392,8 +406,6 @@ export function DocumentActionBar({
         )}
 
         {validateVisible && validateButton}
-
-        {eff.submit !== null && !submitPrimary && <SubmitAction submit={eff.submit} variant="default" monthFirst={month.active} />}
 
         {/* ⛔ Затвердження і відхилення — пара: «Reject» поруч з «Approve». */}
         {eff.reject !== null && (
