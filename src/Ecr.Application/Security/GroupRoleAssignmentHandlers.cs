@@ -103,6 +103,12 @@ public sealed partial class AssignGroupRoleHandler(
         var role = await RoleLifecycle.FindAsync(users, roleId, ct).ConfigureAwait(false);
         var (sid, name) = Resolve(principal);
 
+        if (scope is not null)
+        {
+            // ✎ b48: адміністратора всього не звужують (AC-0) — до підтвердження небезпечних прав: область тут недійсна в принципі.
+            RoleAssignmentScopeRules.RefuseForAdministrator(role.Code, role.Permissions);
+        }
+
         // ⛔ Небезпечне право видають поіменно (`ФВ-6.12`), а група — це
         // «усім, кого туди додасть відділ AD», тобто видача без імен. Тому не
         // заборона, а явне підтвердження з переліком того, що саме роздається.

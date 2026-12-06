@@ -562,6 +562,26 @@ public sealed class AccessDecisionService(
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
 
+        // ✎ b48 (слово людини 06.12: «Адміністратор може все в системі без обмежень»): роль адміністратора всього —
+        // та, що несе право `Document.AdministerAll` (те саме правило, що й `AccessProfile.AdministersAll`), — областю
+        // не звужується: уже збережена область (до відмови AC-0 у `RoleAssignmentScopeRules`) ігнорується, роль діє як
+        // безобласна. Інакше звужений адміністратор втрачав саме право (воно глобальне) і бачив документ лише через
+        // шар області, а видача передач його не бачила (live 06.12: GET 200, POST edit-assignments 404).
+        var administratorRoleIds = rolePermissions
+            .Where(rp => string.Equals(rp.PermissionCode, AccessProfile.AdministerAllPermission, StringComparison.Ordinal))
+            .Select(rp => rp.RoleId)
+            .ToHashSet();
+        if (administratorRoleIds.Count > 0)
+        {
+            unscopedRoleIds.UnionWith(administratorRoleIds);
+            foreach (var id in administratorRoleIds)
+            {
+                scopedProjects.Remove(id);
+            }
+
+            narrowedScopes.RemoveAll(n => administratorRoleIds.Contains(n.RoleId));
+        }
+
         // ⛔ Функціональні права ролей без області — глобальні (`Has(code)`).
         // Ролей з областю — лише в її проєктах (`Has(code, projectId)`) і лише
         // ПРОЄКТНІ: право без проєкту (`PermissionScopes.Global` —
