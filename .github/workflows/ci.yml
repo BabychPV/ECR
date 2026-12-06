@@ -170,7 +170,7 @@ jobs:
           # «хвіст» ~15 хв, job 19–20 хв). Дві частини — взаємні заперечення фільтра в
           # `verify-all.ps1`; складання повторюється в кожній (раннери ізольовані).
           # ✎ 2026-12-06 (b48): core-persistence ішов 38 хв при таймауті 40 — розділено на дві частини за першою
-          # літерою класу (A–D / решта), по ≈ 760 с суми кожна. Склад — tools/verify-all.ps1, сторож CiCoreShardsTests.
+          # літерою класу (A–D / решта), по ≈ 760 с суми кожна. Склад — 	ools/verify-all.ps1, сторож CiCoreShardsTests.
           - part: core-persistence-1
             only: "-Only 'Складання','Тести Infrastructure (Persistence 1)'"
           - part: core-persistence-2
