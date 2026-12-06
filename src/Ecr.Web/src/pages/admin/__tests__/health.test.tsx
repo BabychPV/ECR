@@ -4,7 +4,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { HealthPage } from '@/pages/admin/HealthPage';
+import { HealthPage, withDbDescription } from '@/pages/admin/HealthPage';
 
 /**
  * Дашборд здоров'я читає ту саму відповідь, яку віддає сервер.
@@ -53,6 +53,41 @@ function show(): void {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('C-08: опис перевірки «db» для адміністратора', () => {
+  const entry = (name: string, description: string | null) => ({
+    name,
+    status: 'Degraded',
+    description,
+    durationMs: 1,
+    data: {},
+  });
+  const generic = 'details are available to administrators';
+
+  it('нейтральна фраза /health/ready замінюється повним описом із /health/db', () => {
+    const ready = { status: 'Degraded', totalDurationMs: 1, checks: [entry('db', generic), entry('jobs', 'jobs generic')] };
+    const db = { status: 'Degraded', totalDurationMs: 1, checks: [entry('db', 'RCSI is off; run the script')] };
+
+    const merged = withDbDescription(ready, db);
+
+    expect(merged?.checks.find((c) => c.name === 'db')?.description).toBe('RCSI is off; run the script');
+    expect(merged?.checks.find((c) => c.name === 'jobs')?.description).toBe('jobs generic');
+  });
+
+  it('конкретну причину, яку вже назвав /health/ready, не перекриває', () => {
+    const ready = { status: 'Degraded', totalDurationMs: 1, checks: [entry('db', 'RCSI is disabled')] };
+    const db = { status: 'Degraded', totalDurationMs: 1, checks: [entry('db', 'long description')] };
+
+    expect(withDbDescription(ready, db)).toBe(ready);
+  });
+
+  it('повного опису немає — звіт лишається як є', () => {
+    const ready = { status: 'Degraded', totalDurationMs: 1, checks: [entry('db', generic)] };
+
+    expect(withDbDescription(ready, undefined)).toBe(ready);
+    expect(withDbDescription(ready, { ...ready, checks: [entry('db', null)] })).toBe(ready);
+  });
 });
 
 describe('Дашборд здоров’я', () => {
