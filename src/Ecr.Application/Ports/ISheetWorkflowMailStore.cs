@@ -92,6 +92,23 @@ public interface ISheetWorkflowMailStore
     public Task<int[]> OwnerModeApproversAsync(long documentId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ b50: документ проєкту в режимі власника — ЧИННІ (за строком призначення, ValidFrom/ValidTo, у поясі проєкту)
+    /// заступники власника: активні користувачі з поштою, яким напряму призначено роль <c>DocumentDeputy</c>. Legacy —
+    /// порожньо. Лише передфільтр: видимість аркуша вирішує <c>SheetWorkflowNotifier</c>.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<int>> CurrentDeputiesAsync(long documentId, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ b50: документ проєкту в режимі власника — ЧИННІ супервізори: носії ролі <c>DocumentSupervisor</c> (як
+    /// <see cref="CurrentDeputiesAsync"/>). Legacy — порожньо.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<int>> CurrentSupervisorsAsync(long documentId, CancellationToken ct);
+
+    /// <summary>
     /// Посилання на аркуш за період (<c>/documents/{id}?periodKey=…&amp;sheet=…</c>, як у черзі погодження),
     /// абсолютне — коли задано <c>Notifications:PublicBaseUrl</c>; інакше — шлях без хоста.
     /// </summary>

@@ -166,6 +166,39 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<int>> CurrentDeputiesAsync(long documentId, CancellationToken ct)
+        => OwnerModeRoleHoldersAsync(documentId, "DocumentDeputy", ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<int>> CurrentSupervisorsAsync(long documentId, CancellationToken ct)
+        => OwnerModeRoleHoldersAsync(documentId, "DocumentSupervisor", ct);
+
+    /// <summary>Носії вбудованої ролі документа, чиє призначення діє зараз у проєкті; лише режим власника.</summary>
+    private async Task<IReadOnlyList<int>> OwnerModeRoleHoldersAsync(long documentId, string roleCode, CancellationToken ct)
+    {
+        var document = await (
+                from d in db.Documents.AsNoTracking()
+                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                where d.Id == documentId
+                select new { d.ProjectId, p.DocumentAccessMode })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (document is null || document.DocumentAccessMode != DocumentAccessMode.OwnerScoped)
+        {
+            return [];
+        }
+
+        var rows = await (
+                from a in db.RoleAssignments.AsNoTracking()
+                join r in db.Roles.AsNoTracking() on a.RoleId equals r.Id
+                join u in db.Users.AsNoTracking() on a.UserId equals u.Id
+                where r.Code == roleCode && u.IsActive && u.Email != null
+                select new Holder(u.Id, a))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return await EffectiveAsync(rows, document.ProjectId, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<int>> ParticipantsAsync(
         long documentId, string sheetCode, PeriodKey periodKey, IReadOnlyCollection<GrantLevel> levels,
         CancellationToken ct)

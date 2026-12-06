@@ -1,4 +1,4 @@
-using Ecr.Application.Common;
+﻿using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -210,6 +210,14 @@ public sealed class ApproveSheetHandler(
         if (!approved && notifier is not null && sheetCopyId is null)
         {
             await notifier.ReturnedAsync(documentId, sheetDefId, key, userId, clock.UtcNow, reason, ct)
+                .ConfigureAwait(false);
+        }
+
+        // ✎ b50 (вимога 05.12): ОСТАТОЧНЕ затвердження оригіналу — лист супервізорам, за ввімкненим правилом
+        // `SheetApproved`, ПІСЛЯ коміту; проміжний крок маршруту листа не дає (аркуш ще не затверджено).
+        if (finalApproved && notifier is not null)
+        {
+            await notifier.ApprovedAsync(documentId, sheetDefId, key, userId, clock.UtcNow, ct)
                 .ConfigureAwait(false);
         }
     }
