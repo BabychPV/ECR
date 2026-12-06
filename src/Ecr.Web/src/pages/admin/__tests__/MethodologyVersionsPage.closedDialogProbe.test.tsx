@@ -172,6 +172,10 @@ describe('B149: MethodologyVersionsPage — один запит на відкр�
     });
 
     fireEvent.keyDown(dialog, { key: 'Escape' });
+
+    // ✎ G1 (тестер 06.12): Esc із введеним питає «Discard unsaved changes?» — тут відповідь «Discard».
+
+    discardIfAsked();
     await waitFor(() => {
       expect(dialogOpen('⟦methodologies.newVersionTitle⟧')()).toBe(false);
     });
@@ -197,6 +201,10 @@ describe('B149: MethodologyVersionsPage — один запит на відкр�
     });
 
     fireEvent.keyDown(dialog, { key: 'Escape' });
+
+    // ✎ G1 (тестер 06.12): Esc із введеним питає «Discard unsaved changes?» — тут відповідь «Discard».
+
+    discardIfAsked();
     await waitFor(() => {
       expect(dialogOpen('⟦methodologies.publishTitle⟧')()).toBe(false);
     });
@@ -206,3 +214,9 @@ describe('B149: MethodologyVersionsPage — один запит на відкр�
     expect(server.sent).toEqual([]);
   });
 });
+
+/** Оболонка діалогу (`dialogGuard.tsx`): після Esc із введеним — питання; «Discard» закриває вікно. */
+function discardIfAsked(): void {
+  const discard = screen.queryByTestId('dialog-discard-confirm');
+  if (discard !== null) fireEvent.click(discard);
+}

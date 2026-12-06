@@ -20,7 +20,10 @@ import {
   type ModalSize,
 } from './modalSize';
 import { ResizableModalContext } from './resizableModalContext';
+import { submitOnEnter } from './dialogEnter';
+import { useDialogGuard } from './dialogGuard';
 import './ResizableModal.css';
+import './FormModal.css';
 
 /**
  * Діалог, який можна розгорнути на весь екран або потягнути за кут (P44, прохання людини 24.10:
@@ -50,6 +53,13 @@ import './ResizableModal.css';
 export type ResizableModalProps = Omit<ModalProps, 'classNames' | 'stackId' | '__staticSelector'> & {
   /** Вид вікна для запам'ятовування розміру (`localStorage`, `ecr.modalSize.<sizeKey>`). */
   readonly sizeKey: string;
+
+  /**
+   * ✎ G1 (тестер 06.12): `Esc`/фон/хрестик із НЕзбереженим введеним питають «Відкинути зміни?» (`dialogGuard.tsx`).
+   * `dirty` — точна ознака власника; без неї — «було введення в поля після відкриття». `guard={false}` — без питання.
+   */
+  readonly dirty?: boolean | undefined;
+  readonly guard?: boolean | undefined;
 };
 
 const ModalDefaults: Partial<ModalProps> = { withOverlay: true, withCloseButton: true };
@@ -106,7 +116,7 @@ function ToggleGlyph({ full }: { readonly full: boolean }): JSX.Element {
 }
 
 export function ResizableModal(props: ResizableModalProps): JSX.Element {
-  const { sizeKey, ...rest } = props;
+  const { sizeKey, dirty, guard = true, ...rest } = props;
   const {
     title,
     withOverlay,
@@ -125,6 +135,7 @@ export function ResizableModal(props: ResizableModalProps): JSX.Element {
   // ⚠ `useProps` повертає кожен необов'язковий проп як `T | undefined`, а `exactOptionalPropertyTypes`
   // не пускає `undefined` туди, де проп лише необов'язковий; значення ті самі, що отримав би `Modal`.
   const root = others as Partial<ModalRootProps>;
+  const shell = useDialogGuard({ opened, onClose, guard, dirty });
 
   const [size, setSize] = useState<ModalSize>(() => readSize(sizeKey));
   const content = useRef<HTMLDivElement | null>(null);
@@ -234,7 +245,7 @@ export function ResizableModal(props: ResizableModalProps): JSX.Element {
       <Modal.Root
         {...root}
         opened={opened}
-        onClose={onClose}
+        onClose={shell.requestClose}
         centered={centered === true}
         fullScreen={full}
         {...(defaultSize === undefined ? {} : { size: defaultSize })}
@@ -274,7 +285,15 @@ export function ResizableModal(props: ResizableModalProps): JSX.Element {
             </Group>
           </Modal.Header>
           <Modal.Body>
-            <div className="ecr-rm-fill">{children}</div>
+            <div
+              className="ecr-rm-fill"
+              onKeyDown={submitOnEnter}
+              onInputCapture={shell.onInputCapture}
+              onChangeCapture={shell.onChangeCapture}
+            >
+              {children}
+            </div>
+            {shell.prompt}
           </Modal.Body>
           {!full && (
             <button

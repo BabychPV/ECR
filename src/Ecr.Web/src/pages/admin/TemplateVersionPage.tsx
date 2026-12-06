@@ -5,12 +5,12 @@ import {
   Button,
   Divider,
   Group,
-  Modal,
   Skeleton,
   Stack,
   Text,
   TextInput,
 } from '@mantine/core';
+import { FormModal, DialogFooter } from '@/shared/ui/FormModal';
 import { ResizableModal } from '@/shared/ui/ResizableModal';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -1435,7 +1435,7 @@ function TemplateVersionEditor(): JSX.Element {
         </Suspense>
       )}
 
-      <Modal opened={cloning} onClose={() => setCloning(false)} title={t('version.clone')}>
+      <FormModal opened={cloning} onClose={() => setCloning(false)} title={t('version.clone')}>
         <LocalDraft initial="">
           {(newVersion, setNewVersion) => (
             <>
@@ -1447,11 +1447,12 @@ function TemplateVersionEditor(): JSX.Element {
                 data-autofocus
               />
 
-              <Group justify="flex-end" mt="md">
+              <DialogFooter mt="md">
                 <Button variant="default" onClick={() => setCloning(false)}>
                   {t('common.cancel')}
                 </Button>
                 <Button
+                  data-dialog-primary
                   disabled={newVersion.trim().length === 0}
                   loading={cloneLoading}
                   onClick={() => {
@@ -1461,13 +1462,13 @@ function TemplateVersionEditor(): JSX.Element {
                 >
                   {t('version.clone')}
                 </Button>
-              </Group>
+              </DialogFooter>
             </>
           )}
         </LocalDraft>
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={sheetDraft !== null}
         onClose={() => setSheetDraft(null)}
         title={sheetDraft?.isNew === true ? t('sheets.add') : t('sheets.edit')}
@@ -1488,9 +1489,9 @@ function TemplateVersionEditor(): JSX.Element {
             )}
           </LocalDraft>
         )}
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={tableDraft !== null}
         onClose={() => setTableDraft(null)}
         title={tableDraft?.draft.isNew === true ? t('tableDef.add') : t('tableDef.edit')}
@@ -1511,9 +1512,9 @@ function TemplateVersionEditor(): JSX.Element {
             )}
           </LocalDraft>
         )}
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={columnEdit !== null}
         onClose={() => setColumnEdit(null)}
         title={columnEdit?.draft?.isNew === true ? t('columns.add') : t('columns.edit')}
@@ -1545,9 +1546,9 @@ function TemplateVersionEditor(): JSX.Element {
             </ExistingColumn>
           );
         })()}
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={headerFieldEdit !== null}
         onClose={() => setHeaderFieldEdit(null)}
         title={headerFieldEdit?.isNew === true ? t('headerFields.add') : t('headerFields.edit')}
@@ -1568,9 +1569,9 @@ function TemplateVersionEditor(): JSX.Element {
             )}
           </LocalDraft>
         )}
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={columnUsageFor !== null}
         onClose={() => setColumnUsageFor(null)}
         title={t('registries.tabUsage')}
@@ -1580,9 +1581,9 @@ function TemplateVersionEditor(): JSX.Element {
             <TemplateColumnUsage columnDefId={columnUsageFor} isDraft={versionStatus === 'Draft'} />
           </Suspense>
         )}
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={rowEdit !== null}
         onClose={() => setRowEdit(null)}
         title={rowEdit?.draft.isNew === true ? t('rows.add') : t('rows.edit')}
@@ -1603,7 +1604,7 @@ function TemplateVersionEditor(): JSX.Element {
             )}
           </LocalDraft>
         )}
-      </Modal>
+      </FormModal>
 
       <ResizableModal
         sizeKey="template.formula"
@@ -1716,7 +1717,7 @@ function TemplateVersionEditor(): JSX.Element {
        * `PeriodAccessRuleEditor.tsx`: сутність не має коду, і адресувати
        * наявний рядок можна лише тим, що вже показав сервер.
        */}
-      <Modal
+      <FormModal
         opened={periodRulesOpen}
         onClose={() => setPeriodRulesOpen(false)}
         title={t('periodRules.title')}
@@ -1784,7 +1785,7 @@ function TemplateVersionEditor(): JSX.Element {
           </LocalDraft>
         </Stack>
         </Suspense>
-      </Modal>
+      </FormModal>
 
       {confirmMounted && (
         <Suspense fallback={null}>

@@ -136,6 +136,17 @@ function show(): void {
 
 const next = (): HTMLButtonElement => screen.getByRole('button', { name: '⟦wizard.next⟧' });
 
+/**
+ * ✎ A-18 (тестер 06.12): єдиний активний проєкт обрано наперед — сам по собі він не «введене» (порожній майстер
+ * закривається без питання), тож введеним тут є змінений склад аркушів.
+ */
+async function typeName(): Promise<void> {
+  await toTemplateStep();
+  await waitFor(() => expect(next().disabled).toBe(false));
+  fireEvent.click(next());
+  fireEvent.click(await screen.findByRole('checkbox', { name: /AIR/ }));
+}
+
 async function pickProject(): Promise<void> {
   fireEvent.click(await screen.findByLabelText(/documents\.project/, { selector: 'input' }));
   fireEvent.click(await screen.findByRole('option', { name: 'P07131100' }));
@@ -293,10 +304,11 @@ describe('B74: документ цього шаблону в проєкті вж
 });
 
 describe('Pass2 п. 5: вихід із введеним — «Discard what you entered?»', () => {
-  it('Pass2: Esc після вибору проєкту питає; «Keep editing» лишає майстер із введеним', async () => {
+  it('Pass2: Esc після введеного питає; «Keep editing» лишає майстер із введеним', async () => {
     mockServer({ existing: [] });
     show();
     await pickProject();
+    await typeName();
 
     fireEvent.keyDown(screen.getAllByRole('dialog')[0]!, { key: 'Escape' });
     expect(await screen.findByText('⟦documents.createDiscardTitle⟧')).toBeTruthy();
@@ -309,10 +321,11 @@ describe('Pass2 п. 5: вихід із введеним — «Discard what you e
     expect(next().disabled).toBe(false);
   });
 
-  it('Pass2: Cancel після вибору проєкту питає; «Discard» закриває майстер', async () => {
+  it('Pass2: Cancel після введеного питає; «Discard» закриває майстер', async () => {
     mockServer({ existing: [] });
     show();
     await pickProject();
+    await typeName();
 
     fireEvent.click(screen.getByTestId('wizard-cancel'));
     expect(await screen.findByText('⟦documents.createDiscardTitle⟧')).toBeTruthy();
@@ -330,5 +343,15 @@ describe('Pass2 п. 5: вихід із введеним — «Discard what you e
     fireEvent.click(screen.getByTestId('wizard-cancel'));
     await waitFor(() => expect(screen.getByTestId('host-state').textContent).toBe('closed'));
     expect(screen.queryByText('⟦documents.createDiscardTitle⟧')).toBeNull();
+  });
+});
+
+describe('A-18 (тестер 06.12): єдиний активний проєкт — обраний наперед', () => {
+  it('Next доступний без вибору, а вимкнений Next пояснює причину лише коли проєкту немає', async () => {
+    mockServer({ existing: [] });
+    show();
+
+    await waitFor(() => expect(next().disabled).toBe(false));
+    expect(next().closest('[data-disabled-reason]')).toBeNull();
   });
 });

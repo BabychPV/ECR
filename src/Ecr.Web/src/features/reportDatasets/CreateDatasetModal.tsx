@@ -1,8 +1,9 @@
 import { useState, type JSX } from 'react';
-import { Alert, Button, FileInput, Group, Modal, SegmentedControl, Stack, TextInput } from '@mantine/core';
+import { Alert, Button, FileInput, SegmentedControl, Stack, TextInput } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import { t } from '@/shared/i18n';
+import { DialogFooter, FormModal } from '@/shared/ui/FormModal';
 import { hasAnyText, LocalizedInput, type LocalizedValue } from '@/shared/ui/LocalizedInput';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { StillNeeded } from '@/shared/ui/StillNeeded';
@@ -137,7 +138,7 @@ export function CreateDatasetModal({
   const viewHint = code.trim().length > 0 ? code.trim() : '…';
 
   return (
-    <Modal opened={opened} onClose={onClose} returnFocus={false} title={t('reportDatasets.create.title')} size="lg">
+    <FormModal opened={opened} onClose={onClose} returnFocus={false} title={t('reportDatasets.create.title')} size="lg">
       <Stack gap="sm">
         <SegmentedControl
           aria-label={t('reportDatasets.create.mode')}
@@ -200,11 +201,12 @@ export function CreateDatasetModal({
 
         <StillNeeded fields={needed} />
 
-        <Group justify="flex-end">
+        <DialogFooter>
           <Button variant="default" onClick={onClose}>
             {t('common.cancel')}
           </Button>
           <Button
+            data-dialog-primary
             disabled={needed.length > 0}
             loading={createLoading}
             onClick={() => {
@@ -217,8 +219,8 @@ export function CreateDatasetModal({
           >
             {t('reportDatasets.create.submit')}
           </Button>
-        </Group>
+        </DialogFooter>
       </Stack>
-    </Modal>
+    </FormModal>
   );
 }

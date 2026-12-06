@@ -1,5 +1,6 @@
 import { createTheme, rem, type MantineColorsTuple } from '@mantine/core';
 import { closeModalButtonProps, closeNotificationButtonProps } from '@/shared/ui/a11yLabels';
+import { dialogComponents } from './dialogDefaults';
 
 /**
  * Основний колір — кортеж макета `--brand-50…900`
@@ -512,5 +513,6 @@ export const theme = createTheme({
     Notification: { defaultProps: { closeButtonProps: closeNotificationButtonProps } },
     Drawer: { defaultProps: { transitionProps: { duration: 150 } } },
     Tooltip: { defaultProps: { transitionProps: { duration: 80 } } },
+    ...dialogComponents,
   },
 });

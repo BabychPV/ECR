@@ -1,6 +1,8 @@
 import { useEffect, useState, type JSX, type ReactNode } from 'react';
-import { Button, Group, Modal, Textarea } from '@mantine/core';
-import { t } from '@/shared/i18n';
+import { Button, Textarea } from '@mantine/core';
+import { hasText, t } from '@/shared/i18n';
+import { DisabledReason } from './DisabledReason';
+import { DialogFooter, FormModal } from './FormModal';
 import { useRestoreFocus } from './useRestoreFocus';
 
 /**
@@ -94,7 +96,8 @@ export function ReasonModal({
   return (
     // ⛔ `returnFocus={false}`: фокус повертає `useRestoreFocus`. Власний `returnFocus` Mantine пізніше фокусував би
     // запам'ятований пункт меню, що за мить розмонтується, і крав би фокус у кнопки меню (гонка P3-F2).
-    <Modal opened={opened} onClose={onClose} title={title} returnFocus={false}>
+    // ✎ G1: набрана причина — незбережене: `Esc`/фон питають «Відкинути зміни?»; `Ctrl+Enter` у полі — підтвердити.
+    <FormModal opened={opened} onClose={onClose} title={title} returnFocus={false} dirty={reason.trim().length > 0}>
       {children}
       <Textarea
         label={label}
@@ -107,25 +110,38 @@ export function ReasonModal({
         data-autofocus
       />
 
-      <Group justify="flex-end" mt="md">
+      <DialogFooter mt="md">
         <Button variant="default" onClick={onClose}>
           {t('common.cancel')}
         </Button>
-        <Button
-          disabled={!enough}
-          loading={isPending === true}
-          /*
-           * ⛔ B145: закритий діалог не підтверджує. Після `opened = false` `Modal` ще ~200 мс лишається
-           * в DOM (анімація закриття) з набраною причиною в полі, а власник дію вже завершив і зайнятість
-           * зняв — клік по кнопці діалогу, що закривається, запускав дію ВДРУГЕ з тією самою причиною.
-           */
-          onClick={() => {
-            if (opened) onConfirm(reason.trim());
-          }}
-        >
-          {confirmLabel}
-        </Button>
-      </Group>
-    </Modal>
+        {/* ✎ A-26 (тестер 06.12): вимкнена кнопка пояснює, ЧОМУ (бракує причини), а не мовчить. */}
+        <DisabledReason reason={enough ? null : reasonNeeded(required)}>
+          <Button
+            disabled={!enough}
+            data-dialog-primary
+            loading={isPending === true}
+            /*
+             * ⛔ B145: закритий діалог не підтверджує. Після `opened = false` `Modal` ще ~200 мс лишається
+             * в DOM (анімація закриття) з набраною причиною в полі, а власник дію вже завершив і зайнятість
+             * зняв — клік по кнопці діалогу, що закривається, запускав дію ВДРУГЕ з тією самою причиною.
+             */
+            onClick={() => {
+              if (opened) onConfirm(reason.trim());
+            }}
+          >
+            {confirmLabel}
+          </Button>
+        </DisabledReason>
+      </DialogFooter>
+    </FormModal>
   );
+}
+
+/** Чому підтвердження ще вимкнене: бракує причини (з порогом, якщо він більший за один символ). */
+function reasonNeeded(required: number): string {
+  if (required <= 1) return hasText('dialog.reasonRequired') ? t('dialog.reasonRequired') : 'Enter a reason first.';
+
+  return hasText('dialog.reasonMinLength')
+    ? t('dialog.reasonMinLength', { min: required })
+    : `Enter a reason of at least ${String(required)} characters.`;
 }

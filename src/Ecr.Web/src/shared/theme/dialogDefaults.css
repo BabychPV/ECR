@@ -1,0 +1,13 @@
+/*
+ * Прокрутка під діалогом (`dialogDefaults.ts`). Місце під смугу прокрутки зарезервоване завжди, тож коли діалог
+ * забирає прокрутку в сторінки, ширина сторінки не змінюється й фіксована шапка не з'їжджає (C-05, тестер 06.12).
+ * `react-remove-scroll` Mantine лишає за собою колесо й дотик (`removeScrollBar: false` вимикає лише його поле в
+ * `body`), а клавіші й смугу прибирає `overflow: hidden` кореня, поки на екрані є фон діалогу.
+ */
+:root {
+  scrollbar-gutter: stable;
+}
+
+:root:has(.mantine-Modal-overlay, .mantine-Drawer-overlay) {
+  overflow: hidden;
+}

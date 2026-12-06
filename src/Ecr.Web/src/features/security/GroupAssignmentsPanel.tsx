@@ -220,7 +220,10 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
       <Text size="xs" c="dimmed">
         {t('security.roleDatesZoneHint')}
       </Text>
-      <Group align="flex-end" gap="xs">
+      {/* ✎ C-04 (тестер 06.12): «Role/Valid from/Valid to нижче за Group name». Підказки й помилки полів — під полем
+          (`dialogDefaults.ts`), тож ряд вирівняний за ВЕРХОМ: підписи й рамки на одній лінії, а кнопка — окремим рядком
+          під полями, а не притиснута до низу найвищого з них. */}
+      <Group align="flex-start" gap="xs">
         <Select
           label={t('security.role')}
           data={roles.map((role) => ({ value: String(role.id), label: role.code }))}
@@ -260,6 +263,8 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
           hint={t('groupRoles.scopeChangeHint')}
           documentRole={isDocumentRole(roles.find((r) => String(r.id) === roleId))}
         />
+      </Group>
+      <Group gap="xs">
         <Button
           disabled={
             roleId === null ||

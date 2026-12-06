@@ -1,9 +1,11 @@
 import { useState, type JSX } from 'react';
-import { Button, Group, Modal, TextInput } from '@mantine/core';
+import { Button, TextInput } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { CreateTemplateVersionRequest, VersionIdResponse } from '@/api/types';
+import { fieldProblem } from '@/shared/ui/fieldProblem';
+import { DialogFooter, FormModal } from '@/shared/ui/FormModal';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
@@ -32,6 +34,8 @@ export function NewTemplateVersionModal({
 }): JSX.Element {
   const queryClient = useQueryClient();
   const [versionNumber, setVersionNumber] = useState('');
+  // ✎ AC-2 (тестер 06.12, B-03): відмова про введене — під полем, а не тостом поверх підпису.
+  const [fieldError, setFieldError] = useState<string | null>(null);
 
   const createVersion = useMutation({
     mutationFn: (target: { templateId: number; cloneFrom: number | null }) =>
@@ -55,24 +59,33 @@ export function NewTemplateVersionModal({
       setVersionNumber('');
       showDone(t('templates.versionCreated'));
     },
-    onError: showApiError,
+    onError: (error) => {
+      const problem = fieldProblem(error);
+      if (problem === null) showApiError(error);
+      else setFieldError(problem.message);
+    },
   });
 
   return (
-    <Modal opened={templateId !== null} onClose={onClose} title={t('templates.newVersion')}>
+    <FormModal opened={templateId !== null} onClose={onClose} title={t('templates.newVersion')}>
       <TextInput
         label={t('templates.versionNumber')}
         description={t('templates.versionNumberHint')}
         value={versionNumber}
-        onChange={(event) => setVersionNumber(event.currentTarget.value)}
+        error={fieldError}
+        onChange={(event) => {
+          setVersionNumber(event.currentTarget.value);
+          setFieldError(null);
+        }}
         data-autofocus
       />
 
-      <Group justify="flex-end" mt="md">
+      <DialogFooter mt="md">
         <Button variant="default" onClick={onClose}>
           {t('common.cancel')}
         </Button>
         <Button
+          data-dialog-primary
           disabled={versionNumber.trim().length === 0}
           loading={createVersion.isPending}
           onClick={() => {
@@ -83,7 +96,7 @@ export function NewTemplateVersionModal({
         >
           {t('common.save')}
         </Button>
-      </Group>
-    </Modal>
+      </DialogFooter>
+    </FormModal>
   );
 }

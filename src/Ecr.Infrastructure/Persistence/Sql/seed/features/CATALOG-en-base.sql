@@ -2160,7 +2160,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'security.kindHint',               N'en', N'A domain account is recognised by its SID; a local one signs in with a password.', 1),
     (N'security.sid',                    N'en', N'Domain SID', 1),
     (N'security.sidHint',                N'en', N'The account is recognised by the SID, not by the name: renaming in the directory keeps it working.', 1),
-    (N'security.localHint',              N'en', N'A one-time password is issued by the server and must be changed at first sign-in.', 1),
+    (N'security.localHint',              N'en', N'A local account signs in with this password; it must be changed at the first sign-in.', 1),
     (N'security.simulate',               N'en', N'View as', 1),
     (N'security.simulateHint',           N'en', N'Read-only, and the session is recorded before any data is shown. Say why.', 1),
     (N'security.simulationStarted',      N'en', N'You are now viewing with this user''s permissions. Nothing can be changed.', 1),

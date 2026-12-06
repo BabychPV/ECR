@@ -83,7 +83,8 @@ export function CreateDocumentModal({
     setArmed(true);
   }, []);
 
-  const [projectId, setProjectId] = useState<string | null>(null);
+  // ✎ A-18: вибір ЛЮДИНИ; `projectId` нижче — він або єдиний активний проєкт (обраний наперед).
+  const [pickedProjectId, setProjectId] = useState<string | null>(null);
 
   // ✎ B74 P4: шаблон проєкту, обраний людиною; `null` — ще не обрано (єдиний шаблон підставляється нижче).
   const [pickedTemplateId, setPickedTemplateId] = useState<string | null>(null);
@@ -109,6 +110,14 @@ export function CreateDocumentModal({
     ...projectsQuery,
     enabled: opened,
   });
+
+  /*
+   * ✎ A-18 (тестер 06.12): «єдиний проєкт не вибрано наперед». Єдиний активний проєкт — обраний одразу (як єдиний
+   * шаблон нижче): вибору немає, а крок однаково видно. Питання «Discard?» рахує лише вибір людини (`hasInput`).
+   */
+  const activeProjects = (projects.data?.items ?? []).filter((project) => project.status === 'Active');
+  const onlyProject = activeProjects.length === 1 && activeProjects[0] !== undefined ? String(activeProjects[0].id) : null;
+  const projectId = pickedProjectId ?? onlyProject;
 
   /*
    * ✎ B74 P4: шаблони ОБРАНОГО проєкту — лише вони пропонуються в кроці Template (шаблон поза проєктом сервер
@@ -243,7 +252,7 @@ export function CreateDocumentModal({
    * майстра (див. шапку), тож `Wizard` не бачить «незбереженого» — питання ставить сам майстер документа, коли є
    * що втрачати (обраний проєкт, змінений склад аркушів або назва). Порожній майстер закривається одразу.
    */
-  const hasInput = projectId !== null || pickedTemplateId !== null || pickedSheets !== null || hasAnyText(name);
+  const hasInput = pickedProjectId !== null || pickedTemplateId !== null || pickedSheets !== null || hasAnyText(name);
   const [discarding, setDiscarding] = useState(false);
 
   useEffect(() => {
@@ -324,6 +333,7 @@ export function CreateDocumentModal({
       label: t('documents.project'),
       hint: t('documents.createProjectHint'),
       canNext: () => projectId !== null,
+      nextBlockedReason: () => t('periods.pickProject'),
       render: () => (
         <Stack gap="xs">
           {sourceError !== null && (
@@ -334,10 +344,8 @@ export function CreateDocumentModal({
             label={t('documents.project')}
             placeholder={t('periods.pickProject')}
             required
-            data={(projects.data?.items ?? [])
-              // ⛔ Лише активні: у чернетці періоди закриті (`A7-25`).
-              .filter((project) => project.status === 'Active')
-              .map((project) => ({ value: String(project.id), label: project.code }))}
+            // ⛔ Лише активні: у чернетці періоди закриті (`A7-25`).
+            data={activeProjects.map((project) => ({ value: String(project.id), label: project.code }))}
             value={projectId}
             onChange={(value) => {
               setProjectId(value);

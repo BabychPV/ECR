@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
-import { Alert, Button, Checkbox, Group, NumberInput, Stack, Switch, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, NumberInput, Stack, Switch, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { DialogFooter } from '@/shared/ui/FormModal';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { type SheetBlocker, type SheetDraft, whyCannotSave } from './sheet';
 
@@ -94,14 +95,14 @@ export function SheetEditor({
 
       {blocker !== null && <Alert color="statusWarning">{blockerLabel(blocker)}</Alert>}
 
-      <Group>
+      <DialogFooter>
         <Button variant="default" onClick={onCancel}>
           {t('common.cancel')}
         </Button>
-        <Button disabled={disabled || blocker !== null} loading={saving} onClick={onSubmit}>
+        <Button disabled={disabled || blocker !== null} data-dialog-primary loading={saving} onClick={onSubmit}>
           {t('sheets.save')}
         </Button>
-      </Group>
+      </DialogFooter>
     </Stack>
   );
 }
