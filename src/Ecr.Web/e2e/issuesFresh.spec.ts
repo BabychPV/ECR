@@ -43,6 +43,9 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
   } finally {
     await editor.close();
   }
+  // ⚠ Автоперерахунок після правки бачить нову прив'язку методології щонайпізніше через `BoundTablesCache.Lifetime` (60 с):
+  // раніше правка лишає лише «Results out of date» (перший прогін CI 47679218340 саме так і впав).
+  const boundAt = Date.now();
   await recalculate(page, arranged);
 
   const issuesUrl = `/api/v1/documents/${String(arranged.documentId)}/calculation-issues?periodKey=${String(arranged.periodKey)}`;
@@ -66,6 +69,7 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
     );
     return status.activeJobs.length === 0 && status.resultsStale === false ? (status.calculatedAt ?? '') : 'busy';
   };
+  await page.waitForTimeout(Math.max(0, 65_000 - (Date.now() - boundAt)));
   const before = await calculatedAt();
   const first = cellAt(page, 0, 0);
   await expect(first).toBeVisible({ timeout: 30_000 });
