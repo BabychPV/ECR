@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Повна перевірка проєкту одним викликом: складання, тести, розгортання,
     клієнт.
@@ -381,12 +381,26 @@ Step 'Тести Infrastructure (Reporting)' {
 # прибирання, журнал без CHECKPOINT між тестами, приріст файла даних 64 МБ. Тепер — порціями
 # з CHECKPOINT і прибиранням, CHECKPOINT після тесту за заповненим журналом, приріст 16 МБ.
 # У конвеєрі йде окремою частиною `server-part (core-persistence)`.
-Step 'Тести Infrastructure (Persistence)' {
+# ✎ 2026-12-06 (b48, CI-борг): core-persistence ішов 38 хв при timeout-minutes: 40 (run 47543802608: 2102 тести,
+# сума ≈ 1960 с одним процесом). Тепер ДВА кроки за першою літерою класу в Persistence.: частина 1 =
+# A–D (≈ 760 с суми за журналом run 47577999645; D = 407 с через DocumentMoveSqlTests/DocumentStaleResultsStoreTests),
+# частина 2 = ЗАПЕРЕЧЕННЯ тих самих чотирьох префіксів (решта, ≈ 760 с). Об'єднання фільтрів = колишній
+# ~Persistence., а друга частина — точне доповнення першої, тож клас не випадає й не дублюється;
+# сторожі CiCoreShardsTests і CiPersistenceStepTests.
+Step 'Тести Infrastructure (Persistence 1)' {
     if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
 
     & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
-        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.'
+        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.A|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.B|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.C|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.D)'
+}
+
+Step 'Тести Infrastructure (Persistence 2)' {
+    if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
+
+    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+        --logger 'console;verbosity=normal' `
+        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.A&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.B&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.C&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.D'
 }
 
 # ⛔ `Ecr.Api.Tests` — ЧОТИРМА кроками (✎ 2026-10-12), щоб конвеєр гнав їх
