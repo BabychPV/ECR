@@ -1,7 +1,8 @@
 import type { JSX } from 'react';
-import { Alert, Button, Group, NumberInput, Select, Stack, Switch, TextInput } from '@mantine/core';
+import { Alert, Button, NumberInput, Select, Stack, Switch, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { useSearchSelect } from '@/shared/theme/menuDefaults';
+import { DialogFooter } from '@/shared/ui/FormModal';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { rowKindLabel } from './enumLabels';
 import { type RowBlocker, type RowDraft, RowKindOptions, whyCannotSaveRow } from './row';
@@ -107,14 +108,14 @@ export function RowEditor({
 
       {blocker !== null && <Alert color="statusWarning">{blockerLabel(blocker)}</Alert>}
 
-      <Group>
+      <DialogFooter>
         <Button variant="default" onClick={onCancel}>
           {t('common.cancel')}
         </Button>
-        <Button disabled={disabled || blocker !== null} loading={saving} onClick={onSubmit}>
+        <Button disabled={disabled || blocker !== null} data-dialog-primary loading={saving} onClick={onSubmit}>
           {t('rows.save')}
         </Button>
-      </Group>
+      </DialogFooter>
     </Stack>
   );
 }

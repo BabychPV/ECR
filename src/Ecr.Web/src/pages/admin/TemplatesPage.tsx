@@ -1,5 +1,5 @@
 import { useMemo, useState, type JSX } from 'react';
-import { Anchor, Button, Group, Modal, Text, TextInput } from '@mantine/core';
+import { Anchor, Button, Group, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
@@ -21,7 +21,9 @@ import {
 } from '@/features/templates/templateListModel';
 import { can, useSession } from '@/shared/session/useSession';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
+import { fieldProblem } from '@/shared/ui/fieldProblem';
 import { FilterBar } from '@/shared/ui/FilterBar';
+import { DialogFooter, FormModal } from '@/shared/ui/FormModal';
 import { ListPage } from '@/shared/ui/ListPage';
 import { LocalizedInput, hasAnyText, type LocalizedValue } from '@/shared/ui/LocalizedInput';
 import type { StatItem, StatStripItems } from '@/shared/ui/StatStrip';
@@ -57,6 +59,7 @@ export function TemplatesPage(): JSX.Element {
   const [creating, setCreating] = useState(false);
   const [code, setCode] = useState('');
   const [name, setName] = useState<LocalizedValue>({});
+  const [codeError, setCodeError] = useState<string | null>(null);
 
   // ⛔ PSS-19c: усі шаблони, а не перші 100 мовчки (`templatesListQuery` — спільний опис ключа й читання).
   const templates = useQuery(templatesListQuery);
@@ -115,7 +118,12 @@ export function TemplatesPage(): JSX.Element {
       setName({});
       showDone(t('templates.created'));
     },
-    onError: showApiError,
+    // ✎ AC-2 (тестер 06.12, «тост перекриває підпис»): відмова про введене (код зайнятий, недопустимий) — під полем коду.
+    onError: (error) => {
+      const problem = fieldProblem(error);
+      if (problem === null) showApiError(error);
+      else setCodeError(problem.message);
+    },
   });
 
   const editable = can(session.data, 'Template.Edit');
@@ -417,14 +425,18 @@ export function TemplatesPage(): JSX.Element {
         }
       />
 
-      <Modal opened={creating} onClose={() => setCreating(false)} title={t('templates.create')}>
+      <FormModal opened={creating} onClose={() => setCreating(false)} title={t('templates.create')}>
         {/* ⚠ Код — це бізнес-ключ шаблону: за ним на нього посилаються
             проєкти, і змінити його потім не можна. */}
         <TextInput
           label={t('templates.code')}
           description={t('templates.codeHint')}
           value={code}
-          onChange={(event) => setCode(event.currentTarget.value)}
+          error={codeError}
+          onChange={(event) => {
+            setCode(event.currentTarget.value);
+            setCodeError(null);
+          }}
           data-autofocus
         />
 
@@ -435,11 +447,12 @@ export function TemplatesPage(): JSX.Element {
           onChange={setName}
         />
 
-        <Group justify="flex-end" mt="md">
+        <DialogFooter mt="md">
           <Button variant="default" onClick={() => setCreating(false)}>
             {t('common.cancel')}
           </Button>
           <Button
+            data-dialog-primary
             disabled={code.trim().length === 0 || !hasAnyText(name)}
             loading={create.isPending}
             onClick={() => {
@@ -451,8 +464,8 @@ export function TemplatesPage(): JSX.Element {
           >
             {t('common.save')}
           </Button>
-        </Group>
-      </Modal>
+        </DialogFooter>
+      </FormModal>
 
       {templateImport.dialog}
     </>

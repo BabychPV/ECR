@@ -1,6 +1,7 @@
 import { createTheme, rem, type MantineColorsTuple } from '@mantine/core';
 import { closeModalButtonProps, closeNotificationButtonProps } from '@/shared/ui/a11yLabels';
 import { menuDefaults } from './menuDefaults';
+import { dialogComponents } from './dialogDefaults';
 
 /**
  * Основний колір — кортеж макета `--brand-50…900`
@@ -514,5 +515,6 @@ export const theme = createTheme({
     Tooltip: { defaultProps: { transitionProps: { duration: 80 } } },
     // G3 (A-09, C-06, C-07): списки й меню закриваються прокруткою, Enter/Esc у пошуку — `menuDefaults.ts`.
     ...menuDefaults,
+    ...dialogComponents,
   },
 });

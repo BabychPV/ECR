@@ -224,6 +224,8 @@ describe('TypeEditorDialogs', () => {
         expect(settle).toHaveBeenCalledTimes(1);
       });
       await user.keyboard('{Escape}');
+      // ✎ G1 (тестер 06.12): Esc із набраною причиною питає «Discard unsaved changes?» — відповідь «Discard».
+      await user.click(await screen.findByTestId('dialog-discard-confirm'));
       await waitFor(() => {
         expect(screen.getByTestId('search').textContent).toBe('');
       });

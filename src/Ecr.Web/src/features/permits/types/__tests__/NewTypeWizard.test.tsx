@@ -96,7 +96,9 @@ describe('NewTypeWizard: перевірка назви', () => {
     show();
     // ⚠ Пастка фокуса Mantine ставить початковий фокус на тіло кроку із запізненням; без очікування вона
     // перебила б фокус, який майстер ставить на хибне поле.
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('wizard-step-body')));
+    // ✎ A-18: з тіла кроку фокус одразу переходить у перше поле кроку.
+    await waitFor(() => expect(screen.getByTestId('wizard-step-body').contains(document.activeElement)).toBe(true));
+    await waitFor(() => expect(document.activeElement).not.toBe(screen.getByTestId('wizard-step-body')));
     fireEvent.click(next());
 
     expect((await screen.findByTestId('wizard-step-error')).textContent).toContain('permits.types.wizard.nameRequiredText');
