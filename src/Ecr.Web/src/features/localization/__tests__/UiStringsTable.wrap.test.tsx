@@ -28,6 +28,8 @@ describe('UiStringsTable: перенос довгих ключів', () => {
         strings={{ 'grid.cellColor.scope.selection': 'Selection' }}
         original={{ 'grid.cellColor.scope.selection': 'Selection' }}
         isDefault
+        lang="en"
+        customized={new Set()}
         editingKey={null}
         draft=""
         saving={false}
@@ -35,6 +37,7 @@ describe('UiStringsTable: перенос довгих ключів', () => {
         onEdit={vi.fn()}
         onCancel={vi.fn()}
         onSave={vi.fn()}
+        onRevert={vi.fn()}
       />,
     );
 

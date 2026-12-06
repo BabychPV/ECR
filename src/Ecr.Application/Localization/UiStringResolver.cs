@@ -67,19 +67,23 @@ public static partial class UiStringResolver
     /// </remarks>
     /// <param name="defaults">Каталог мови за замовчуванням.</param>
     /// <param name="requested">Каталог запитаної мови; може бути неповним.</param>
+    /// <param name="customized">✎ C-01: ключі, чий переклад записала людина (<c>null</c> — жодного).</param>
     public static IReadOnlyList<UiStringRawRow> ComposeRaw(
         IReadOnlyDictionary<string, string> defaults,
-        IReadOnlyDictionary<string, string> requested)
+        IReadOnlyDictionary<string, string> requested,
+        IReadOnlySet<string>? customized = null)
     {
         ArgumentNullException.ThrowIfNull(defaults);
         ArgumentNullException.ThrowIfNull(requested);
 
         return [.. defaults
             .OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => new UiStringRawRow(
-                pair.Key,
-                pair.Value,
-                requested.TryGetValue(pair.Key, out var value) && !string.IsNullOrEmpty(value) ? value : null))];
+            .Select(pair =>
+            {
+                var value = requested.TryGetValue(pair.Key, out var found) && !string.IsNullOrEmpty(found) ? found : null;
+
+                return new UiStringRawRow(pair.Key, pair.Value, value, value is not null && customized?.Contains(pair.Key) == true);
+            })];
     }
 
     /// <summary>Текст за ключем або **сам ключ**, якщо його немає ніде.</summary>

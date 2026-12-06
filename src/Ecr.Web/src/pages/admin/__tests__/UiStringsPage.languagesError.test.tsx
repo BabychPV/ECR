@@ -139,7 +139,7 @@ describe('UiStringsPage: відмова переліку мов ≠ «мов н�
       // навмисно заблоковане.
       await waitFor(
         () => {
-          const select = screen.getByRole('textbox', { name: /uiStrings\.language/ });
+          const select = screen.getByRole('textbox', { name: /uiStrings\.translationLanguage/ });
           expect((select as HTMLInputElement).disabled).toBe(false);
         },
         { timeout: SlowEnvTimeout },

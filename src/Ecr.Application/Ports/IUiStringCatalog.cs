@@ -142,7 +142,12 @@ public sealed record UiStringExportRow(
 /// <param name="Key">Ключ.</param>
 /// <param name="Reference">Текст мовою за замовчуванням.</param>
 /// <param name="Value">Переклад; <c>null</c> — перекладу немає (підміни тут не буває).</param>
-public sealed record UiStringRawRow(string Key, string Reference, string? Value);
+/// <param name="Customized">
+/// ✎ C-01: непорожній переклад, який записала людина (<c>ModifiedByUserId</c> не порожній) — на екрані «змінено» з дією
+/// «Повернути стандартне». Рядок із сіду (автора немає) і мова за замовчуванням — завжди <c>false</c>: бази, з якої
+/// відновлювати, у таблиці немає.
+/// </param>
+public sealed record UiStringRawRow(string Key, string Reference, string? Value, bool Customized = false);
 
 /// <summary>Мова інтерфейсу з реєстру.</summary>
 /// <param name="Code">Код мови, напр. <c>en</c>.</param>

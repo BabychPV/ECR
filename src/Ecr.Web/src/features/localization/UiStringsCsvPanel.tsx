@@ -60,7 +60,12 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
  * `uiStrings.importBlockedHint`, `uiStrings.importReady`.
  */
 
-export function UiStringsCsvPanel(): JSX.Element | null {
+export function UiStringsCsvPanel({
+  preferredLanguage,
+}: {
+  /** ✎ C-01: мова колонки «Translation» сторінки — стартове значення селектора CSV (коли вона придатна для перекладу). */
+  readonly preferredLanguage?: string | undefined;
+} = {}): JSX.Element | null {
   const session = useSession();
   const languages = useLanguages();
   const queryClient = useQueryClient();
@@ -74,7 +79,8 @@ export function UiStringsCsvPanel(): JSX.Element | null {
    * завантажують російську, і помітити це можна лише після запису.
    */
   const [chosen, setChosen] = useState<string | null>(null);
-  const lang = chosen ?? targets[0]?.code ?? null;
+  const preferred = targets.find((language) => language.code === preferredLanguage)?.code;
+  const lang = chosen ?? preferred ?? targets[0]?.code ?? null;
 
   /*
    * ⛔ Зберігається сам `File`, а не його вміст і не «ознака, що файл був»:
@@ -149,7 +155,7 @@ export function UiStringsCsvPanel(): JSX.Element | null {
           <Select
             size="xs"
             miw={160}
-            label={t('uiStrings.language')}
+            label={t('uiStrings.csvLanguage')}
             data={targets.map((language) => ({
               value: language.code,
               label: language.nameNative,
