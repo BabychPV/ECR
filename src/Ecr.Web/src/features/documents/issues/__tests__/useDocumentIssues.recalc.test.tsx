@@ -118,6 +118,13 @@ describe('useDocumentIssues: оновлення після перерахунк�
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     expect(client.getQueryData(issueErrorsKey(11, 202606))).toBe(1);
+
+    // Перевірки немає (не вантажилась / не запускалась) — модель не знає помилок перевірки: шапка лишається на сирому числі.
+    rerender({ messages: null as never });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(client.getQueryData(issueErrorsKey(11, 202606))).toBeNull();
   });
 
   /*

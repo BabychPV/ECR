@@ -35,7 +35,7 @@ function respond(tables: TableStatus[]): void {
   );
 }
 
-function show(modelErrors?: number): void {
+function show(modelErrors?: number | null): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (modelErrors !== undefined) client.setQueryData(issueErrorsKey(7, 202601), modelErrors);
 
@@ -216,6 +216,7 @@ describe('SheetFillSummary', () => {
   it.each([
     ['модель Issues: 0 помилок — крапки немає, хоч сервер рахує 1', 0, false],
     ['модель Issues: 2 помилки — крапка є', 2, true],
+    ['моделі ще немає (перевірка не прочитана) — сире число сервера', null, true],
   ])('%s', async (_name, modelErrors, dot) => {
     respond([table({ errorCount: 1, warningCount: 0 })]);
 

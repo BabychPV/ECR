@@ -133,8 +133,9 @@ export function useDocumentIssues({
   );
 
   // ✎ integ-fx-grid-freshness AC-2 (тестер A-02): червона «!» шапки — з цієї ж моделі (`issueErrorsKey`), а не з сирого
-  // `errorCount` таблиць: після вставки 3×3 вона казала «є помилка», коли Issues — «No issues».
-  const errors = issues.items.reduce((sum, item) => sum + (item.severity === 'error' ? item.count : 0), 0);
+  // `errorCount` таблиць: після вставки 3×3 вона казала «є помилка», коли Issues — «No issues». Перевірки ще немає (`null`:
+  // не вантажилась чи не запускалась) — модель про помилки перевірки не знає: `null`, шапка лишається на сирому числі.
+  const errors = messages == null ? null : issues.items.reduce((sum, item) => sum + (item.severity === 'error' ? item.count : 0), 0);
   useEffect(() => {
     queryClient.setQueryData(issueErrorsKey(documentId, periodKey), errors);
   }, [queryClient, documentId, periodKey, errors]);

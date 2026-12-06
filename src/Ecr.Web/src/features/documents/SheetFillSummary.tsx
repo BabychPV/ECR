@@ -36,8 +36,8 @@ interface SheetFillSummaryProps {
 export function SheetFillSummary({ documentId, periodKey }: SheetFillSummaryProps): JSX.Element | null {
   const status = useTableStatus(documentId, periodKey);
   // ✎ integ-fx-grid-freshness AC-2 (тестер A-02): помилки з моделі Issues (кладе інспектор) — те саме число, що бачить людина
-  // в Issues; сирий `errorCount` таблиць — лише доки моделі немає (інспектор ще вантажиться).
-  const modelErrors = useQuery<number>({ queryKey: issueErrorsKey(documentId, periodKey), enabled: false }).data;
+  // в Issues; сирий `errorCount` таблиць — лише доки моделі немає (інспектор чи перевірка ще вантажаться).
+  const modelErrors = useQuery<number | null>({ queryKey: issueErrorsKey(documentId, periodKey), enabled: false }).data;
 
   if (status.data === undefined) {
     return null;
@@ -45,7 +45,7 @@ export function SheetFillSummary({ documentId, periodKey }: SheetFillSummaryProp
 
   const summary = summarize(status.data);
   // Не перевіряли (`null`) — крапки немає й за моделлю: «не знаємо» не стає «є помилки».
-  const hasErrors = modelErrors === undefined ? summary.hasErrors === true : summary.hasErrors !== null && modelErrors > 0;
+  const hasErrors = modelErrors == null ? summary.hasErrors === true : summary.hasErrors !== null && modelErrors > 0;
 
   // ⚠ `R-13`: заповнювати нічого (усе формульне, закрите чи без рядків) —
   // дріб «0 of 0» нічого не каже, і його не показано; крапка помилки, якщо
