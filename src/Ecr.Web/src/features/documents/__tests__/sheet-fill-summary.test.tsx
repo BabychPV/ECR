@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetFillSummary } from '@/features/documents/SheetFillSummary';
 import { summarize, type TableStatus } from '@/features/documents/api';
 import { testTheme } from '@/test/render';
+import { issueErrorsKey } from '@/features/documents/issues/issueErrorsKey';
 
 /**
  * Споживач `GET /api/v1/documents/{id}/tables/status` (`BE-10`).
@@ -34,8 +35,9 @@ function respond(tables: TableStatus[]): void {
   );
 }
 
-function show(): void {
+function show(modelErrors?: number): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (modelErrors !== undefined) client.setQueryData(issueErrorsKey(7, 202601), modelErrors);
 
   render(
     <MantineProvider theme={testTheme}>
@@ -205,5 +207,34 @@ describe('SheetFillSummary', () => {
     // відрізнити сірий стан від зеленого.
     expect(summarize([table({ errorCount: 0, warningCount: 0 })]).hasErrors).toBe(false);
     expect(summarize([table({ errorCount: null, warningCount: null })]).hasErrors).toBeNull();
+  });
+
+  /*
+   * ⛔ integ-fx-grid-freshness AC-2 (тестер A-02, знімок 212): після вставки 3×3 сервер рахував таблиці «1 помилку» (ворота «ще
+   * перераховується» / «результати застаріли»), а Issues — «No issues»: шапка й інспектор розходились. Крапка — з моделі Issues.
+   */
+  it.each([
+    ['модель Issues: 0 помилок — крапки немає, хоч сервер рахує 1', 0, false],
+    ['модель Issues: 2 помилки — крапка є', 2, true],
+  ])('%s', async (_name, modelErrors, dot) => {
+    respond([table({ errorCount: 1, warningCount: 0 })]);
+
+    show(modelErrors);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('sheet-fill-summary')).toBeTruthy();
+    });
+    expect(screen.queryByTestId('sheet-fill-error-dot') !== null).toBe(dot);
+  });
+
+  it('модель є, а документ не перевіряли — крапки немає («не знаємо» не стає «є помилки»)', async () => {
+    respond([table({ errorCount: null, warningCount: null })]);
+
+    show(3);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('sheet-fill-summary')).toBeTruthy();
+    });
+    expect(screen.queryByTestId('sheet-fill-error-dot')).toBeNull();
   });
 });

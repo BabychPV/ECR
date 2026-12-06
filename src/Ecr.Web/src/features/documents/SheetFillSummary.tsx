@@ -1,8 +1,10 @@
 import type { JSX } from 'react';
 import { Badge, Group, Text } from '@mantine/core';
+import { useQuery } from '@tanstack/react-query';
 import { summarize, useTableStatus } from '@/features/documents/api';
 import { t } from '@/shared/i18n';
 import { Hint } from '@/shared/ui/Hint';
+import { issueErrorsKey } from './issues/issueErrorsKey';
 
 /** Який документ і за який період підсумовувати. */
 interface SheetFillSummaryProps {
@@ -33,17 +35,22 @@ interface SheetFillSummaryProps {
  */
 export function SheetFillSummary({ documentId, periodKey }: SheetFillSummaryProps): JSX.Element | null {
   const status = useTableStatus(documentId, periodKey);
+  // ✎ integ-fx-grid-freshness AC-2 (тестер A-02): помилки з моделі Issues (кладе інспектор) — те саме число, що бачить людина
+  // в Issues; сирий `errorCount` таблиць — лише доки моделі немає (інспектор ще вантажиться).
+  const modelErrors = useQuery<number>({ queryKey: issueErrorsKey(documentId, periodKey), enabled: false }).data;
 
   if (status.data === undefined) {
     return null;
   }
 
   const summary = summarize(status.data);
+  // Не перевіряли (`null`) — крапки немає й за моделлю: «не знаємо» не стає «є помилки».
+  const hasErrors = modelErrors === undefined ? summary.hasErrors === true : summary.hasErrors !== null && modelErrors > 0;
 
   // ⚠ `R-13`: заповнювати нічого (усе формульне, закрите чи без рядків) —
   // дріб «0 of 0» нічого не каже, і його не показано; крапка помилки, якщо
   // вона є, лишається.
-  if (summary.total === 0 && summary.hasErrors !== true) {
+  if (summary.total === 0 && !hasErrors) {
     return null;
   }
 
@@ -64,7 +71,7 @@ export function SheetFillSummary({ documentId, periodKey }: SheetFillSummaryProp
         </Hint>
       )}
 
-      {summary.hasErrors === true && (
+      {hasErrors && (
         <Badge size="xs" circle color="statusError" data-testid="sheet-fill-error-dot">
           !
         </Badge>
