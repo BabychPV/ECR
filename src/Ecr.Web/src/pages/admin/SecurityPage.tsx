@@ -119,6 +119,7 @@ export function SecurityPage(): JSX.Element {
   // ⚠ Вкладка — теж в адресі: «подивись гранти цієї ролі» без неї означає
   // «відкрий безпеку і перемкнись на другу вкладку».
   const [rawTab, setTab] = useUrlState('tab');
+  const [, setRoleParam] = useUrlState('role');
   const tab = rawTab ?? 'roles';
   const queryClient = useQueryClient();
   const session = useSession();
@@ -568,6 +569,8 @@ export function SecurityPage(): JSX.Element {
         permissions={permissions}
         permissionCatalogError={permissionCatalog.error}
         onRetry={retryReferences}
+        // LOW: нова роль одразу обрана в списку (`?role=` читає `RoleBrowser`).
+        onCreated={(code) => setRoleParam(code)}
       />
 
       {accessUsed && (

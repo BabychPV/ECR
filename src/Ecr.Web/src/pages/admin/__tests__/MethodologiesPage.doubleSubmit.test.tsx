@@ -91,7 +91,9 @@ describe('MethodologiesPage: подвійна відправка прогону 
     const fetchMock = mockFetch();
     show();
 
-    fireEvent.click(await screen.findByRole('button', { name: '⟦methodologies.simulate⟧' }));
+    // ✎ B-16: «Simulate» чинної версії — у меню «More».
+    fireEvent.click(await screen.findByRole('button', { name: '⟦methodologies.moreActions⟧' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '⟦methodologies.simulate⟧' }));
     const dialog = await screen.findByRole('dialog');
     const run = within(dialog).getByRole('button', { name: '⟦methodologies.run⟧' });
 

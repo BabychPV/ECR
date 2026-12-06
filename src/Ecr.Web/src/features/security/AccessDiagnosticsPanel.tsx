@@ -3,6 +3,9 @@ import { Alert, Badge, Code, Group, Stack, Table, Text, Title } from '@mantine/c
 import type { AccessDiagnosticsView } from '@/api/types';
 import { t } from '@/shared/i18n';
 
+/** Скільки кодів ролей групи показувати в рядку; більше — числом (повний перелік — у «Effective roles»). */
+const MaxInlineRoles = 3;
+
 /**
  * Звідки взялися (або не взялися) ролі людини (`H-21`).
  *
@@ -96,7 +99,12 @@ export function AccessDiagnosticsPanel({
                       </Badge>
                     </Table.Td>
                     <Table.Td>
-                      {group.roleCodes.length === 0 ? '—' : group.roleCodes.join(', ')}
+                      {/* LOW: 20 кодів ролей не повторюються тут і в «Effective roles» нижче — довгий перелік лише числом. */}
+                      {group.roleCodes.length === 0
+                        ? '—'
+                        : group.roleCodes.length > MaxInlineRoles
+                          ? t('myGroups.rolesCount', { count: group.roleCodes.length })
+                          : group.roleCodes.join(', ')}
                     </Table.Td>
                   </Table.Tr>
                 ))}

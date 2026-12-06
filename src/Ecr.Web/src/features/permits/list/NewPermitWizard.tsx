@@ -17,6 +17,7 @@ import {
   checkDetails,
   checkType,
   initialData,
+  lastValidDay,
   publishedTypes,
   toRequest,
   type NewPermitData,
@@ -207,7 +208,7 @@ function WizardBody({
               { label: t('permits.list.wizard.sumType'), value: picked === undefined ? data.type : typeName(picked, lang) },
               { label: t('permits.list.wizard.sumNumber'), value: data.number.trim() },
               { label: t('permits.list.wizard.sumLocation'), value: data.location.trim() },
-              { label: t('permits.list.wizard.sumValid'), value: `${formatDate(data.validFrom)} - ${formatDate(data.validTo)}` },
+              { label: t('permits.list.wizard.sumValid'), value: `${formatDate(data.validFrom)} - ${formatDate(lastValidDay(data.validTo))}` },
               { label: t('permits.list.wizard.sumStarts'), value: t('permits.list.wizard.sumStartsValue') },
             ]}
           />

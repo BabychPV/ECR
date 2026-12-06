@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { auditDetails, auditDetailsText } from '@/features/audit/auditDetails';
+import { auditDetails, auditDetailsText, humanizeDetailKey } from '@/features/audit/auditDetails';
 import { jobKindLabel } from '@/features/workflow/jobLabel';
 
 /**
@@ -46,6 +46,19 @@ describe('auditDetailsText', () => {
     ]);
     // Звичайне число-ідентифікатор лишається в тексті: воно коротке й осмислене (роль №7).
     expect(auditDetails('{"roleId":7}').text).toBe('roleId: 7');
+  });
+
+  // ✎ AC-3 (C-10). Мутація: повернути `name: part.name` без `humanizeDetailKey` — червоне (знову `roleId`).
+  it('pairs — назви словами: camelCase розкладено, вкладене через « · »', () => {
+    expect(auditDetails('{"roleId":7,"added":["Doc.Read"],"user":{"displayName":"ann"}}').pairs).toStrictEqual([
+      { name: 'Role id', value: '7' },
+      { name: 'Added', value: 'Doc.Read' },
+      { name: 'User · display name', value: 'ann' },
+    ]);
+    expect(humanizeDetailKey('failed_login-count')).toBe('Failed login count');
+    // Не JSON-об'єкт — пар немає, лишається `text` як є.
+    expect(auditDetails('plain text').pairs).toStrictEqual([]);
+    expect(auditDetails(null).pairs).toStrictEqual([]);
   });
 
   it('не об’єкт або зіпсований JSON — як є; порожньо — тире', () => {

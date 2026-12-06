@@ -29,6 +29,9 @@ const Transports: readonly SaveDataSourceBody['transport'][] = ['PiWebApi', 'PiS
 
 type Transport = SaveDataSourceBody['transport'];
 
+/** B-17: моноширинним робимо лише ВВЕДЕНЕ значення; підказка під полем лишається звичайним шрифтом (prop ff на корені чіпав і її). */
+const MonoInput = { input: { fontFamily: 'var(--mantine-font-family-monospace)' } } as const;
+
 /**
  * Підказки полів за транспортом: що саме вводити. Ключі — літерали (а не склеєні), щоб сторож ключів
  * каталогу їх бачив. Зміст звірено з сервером: `DataSourceHandlers.ValidateAsync`, `DataSourceEndpointPolicy`,
@@ -476,7 +479,7 @@ function DataSourceForm({
         placeholder={source === null ? 'PI_MAIN' : undefined}
         error={onField?.field === 'code' ? onField.text : undefined}
         required={source === null}
-        ff="monospace"
+        styles={MonoInput}
         autoComplete="off"
         spellCheck={false}
       />
@@ -509,7 +512,7 @@ function DataSourceForm({
         onChange={(event) => set('endpoint', event.currentTarget.value)}
         error={onField?.field === 'endpoint' ? onField.text : undefined}
         required
-        ff="monospace"
+        styles={MonoInput}
         autoComplete="off"
         spellCheck={false}
         data-field="endpoint"
@@ -531,7 +534,7 @@ function DataSourceForm({
             )
           }
           error={onField?.field === 'secondaryEndpoint' ? onField.text : undefined}
-          ff="monospace"
+          styles={MonoInput}
           autoComplete="off"
           spellCheck={false}
           data-field="secondaryEndpoint"
@@ -584,7 +587,7 @@ function DataSourceForm({
             )
           }
           error={onField?.field === 'catalog' ? onField.text : undefined}
-          ff="monospace"
+          styles={MonoInput}
           autoComplete="off"
           spellCheck={false}
           data-field="catalog"

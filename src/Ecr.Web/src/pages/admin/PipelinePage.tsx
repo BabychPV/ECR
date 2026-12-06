@@ -59,6 +59,8 @@ export function PipelinePage(): JSX.Element {
     <>
       <PageHeader
         title={t('pipeline.title')}
+        // LOW: екран без опису — одне речення, що це й для чого.
+        meta={t('pipeline.description')}
         // ✎ DOCUX (огляд UI 27.11): джерел немає — вибору сутності немає (порожній стан нижче веде до Sources).
         actions={
           noSourcesYet(sources.data) ? undefined : (

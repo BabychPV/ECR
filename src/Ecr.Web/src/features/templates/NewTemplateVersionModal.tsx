@@ -56,7 +56,8 @@ export function NewTemplateVersionModal({
       await queryClient.invalidateQueries({ queryKey: queryKeys.templates.list() });
       onClose();
       setVersionNumber('');
-      showDone(t('templates.versionCreated'));
+      // LOW: «створено з останньої» — лише коли була попередня версія, з якої клонували.
+      showDone(t(target.cloneFrom === null ? 'templates.versionCreatedEmpty' : 'templates.versionCreated'));
     },
     onError: (error) => {
       const problem = fieldProblem(error);

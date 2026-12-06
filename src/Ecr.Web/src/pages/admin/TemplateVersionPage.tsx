@@ -9,6 +9,7 @@ import {
   Stack,
   Text,
   TextInput,
+  Tooltip,
 } from '@mantine/core';
 import type { DialogFooterProps, FormModalProps } from '@/shared/ui/FormModal';
 import type { ResizableModalProps } from '@/shared/ui/ResizableModal';
@@ -1015,6 +1016,7 @@ function TemplateVersionEditor(): JSX.Element {
       : (roles.data ?? []).map((role) => ({ id: role.id, label: role.code }));
   const canPublish = versionStatus === 'Draft';
   const canWithdraw = versionStatus === 'Published';
+  const noSheets = structure.data !== undefined && structure.data.sheets.length === 0;
 
   // ⛔ Форма аркуша, на відміну від кнопки публікації вище, ХОВАЄТЬСЯ на
   // опублікованій версії: `isEditable` рахує СЕРВЕР (той самий прапорець,
@@ -1091,9 +1093,14 @@ function TemplateVersionEditor(): JSX.Element {
             />
 
             {canPublish && can(session.data, 'Template.Publish') && (
-              <Button onClick={() => setPublishing(true)}>
-                {t('version.publish')}
-              </Button>
+              // B-11: версію без аркушів публікувати нічого — кнопка вимкнена з поясненням (поки структура не приїхала — активна).
+              <Tooltip label={t('version.publishNoSheets')} disabled={!noSheets} events={{ hover: true, focus: true, touch: true }}>
+                <span>
+                  <Button onClick={() => setPublishing(true)} disabled={noSheets} data-testid="version-publish">
+                    {t('version.publish')}
+                  </Button>
+                </span>
+              </Tooltip>
             )}
 
             {can(session.data, 'Template.View') && (
@@ -1332,14 +1339,17 @@ function TemplateVersionEditor(): JSX.Element {
                       onDeleteRule={(code) => setPendingDelete({ kind: 'rule', tableId: table.id, code })}
                       columns={
                         <>
-                        <Suspense fallback={<Skeleton height={280} mb="sm" radius="sm" />}>
-                          <RowExclusionEditor
-                            templateVersionId={id}
-                            sheetCode={sheet.code}
-                            table={table}
-                            canEdit={canEditSheets}
-                          />
-                        </Suspense>
+                        {/* B-12: правило «Rows excluded when» читає колонки-довідники — над порожнім списком колонок його немає. */}
+                        {table.columns.length > 0 && (
+                          <Suspense fallback={<Skeleton height={280} mb="sm" radius="sm" />}>
+                            <RowExclusionEditor
+                              templateVersionId={id}
+                              sheetCode={sheet.code}
+                              table={table}
+                              canEdit={canEditSheets}
+                            />
+                          </Suspense>
+                        )}
                         <ColumnsTable
                           table={table}
                           templateVersionId={id}
@@ -1506,7 +1516,7 @@ function TemplateVersionEditor(): JSX.Element {
       <FormModal
         opened={sheetDraft !== null}
         onClose={() => setSheetDraft(null)}
-        title={sheetDraft?.isNew === true ? t('sheets.add') : t('sheets.edit')}
+        title={sheetDraft?.isNew === true ? t('sheets.add') : t('sheets.editTitle')}
       >
         {sheetDraft !== null && (
           <LocalDraft initial={sheetDraft}>
@@ -1529,7 +1539,7 @@ function TemplateVersionEditor(): JSX.Element {
       <FormModal
         opened={tableDraft !== null}
         onClose={() => setTableDraft(null)}
-        title={tableDraft?.draft.isNew === true ? t('tableDef.add') : t('tableDef.edit')}
+        title={tableDraft?.draft.isNew === true ? t('tableDef.add') : t('tableDef.editTitle')}
       >
         {tableDraft !== null && (
           <LocalDraft initial={tableDraft.draft}>
@@ -1552,7 +1562,7 @@ function TemplateVersionEditor(): JSX.Element {
       <FormModal
         opened={columnEdit !== null}
         onClose={() => setColumnEdit(null)}
-        title={columnEdit?.draft?.isNew === true ? t('columns.add') : t('columns.edit')}
+        title={columnEdit?.draft?.isNew === true ? t('columns.add') : t('columns.editTitle')}
       >
         {columnEdit !== null && (() => {
           const editor = (initial: ColumnDraft): JSX.Element => (
@@ -1586,7 +1596,7 @@ function TemplateVersionEditor(): JSX.Element {
       <FormModal
         opened={headerFieldEdit !== null}
         onClose={() => setHeaderFieldEdit(null)}
-        title={headerFieldEdit?.isNew === true ? t('headerFields.add') : t('headerFields.edit')}
+        title={headerFieldEdit?.isNew === true ? t('headerFields.add') : t('headerFields.editTitle')}
       >
         {headerFieldEdit !== null && (
           <LocalDraft initial={headerFieldEdit}>
@@ -1621,7 +1631,7 @@ function TemplateVersionEditor(): JSX.Element {
       <FormModal
         opened={rowEdit !== null}
         onClose={() => setRowEdit(null)}
-        title={rowEdit?.draft.isNew === true ? t('rows.add') : t('rows.edit')}
+        title={rowEdit?.draft.isNew === true ? t('rows.add') : t('rows.editTitle')}
       >
         {rowEdit !== null && (
           <LocalDraft initial={rowEdit.draft}>

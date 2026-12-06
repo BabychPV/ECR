@@ -102,8 +102,9 @@ afterEach(() => {
 });
 
 async function openSimulateDialog(): Promise<HTMLElement> {
-  const simulateButton = await screen.findByRole('button', { name: '⟦methodologies.simulate⟧' });
-  fireEvent.click(simulateButton);
+  // ✎ B-16: «Simulate» чинної версії — у меню «More».
+  fireEvent.click(await screen.findByRole('button', { name: '⟦methodologies.moreActions⟧' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '⟦methodologies.simulate⟧' }));
 
   return screen.findByRole('dialog');
 }

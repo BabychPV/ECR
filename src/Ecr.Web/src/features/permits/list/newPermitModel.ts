@@ -39,6 +39,17 @@ export function defaultValidity(today: Date): { validFrom: string; validTo: stri
 }
 
 /**
+ * Останній ЧИННИЙ день для показу людині («Dec 5, 2027»), якщо `validTo` — перший НЕчинний (B-10).
+ * Повертає вхід, якщо це не `YYYY-MM-DD`.
+ */
+export function lastValidDay(validTo: string): string {
+  if (!Iso.test(validTo)) return validTo;
+  const [year, month, day] = validTo.split('-').map(Number) as [number, number, number];
+
+  return isoDate(new Date(year, month - 1, day - 1));
+}
+
+/**
  * ⛔ Тип НЕ передвибирається (PA-U-08): «Next» без вибору створював дозвіл не того типу. Порожній `type`
  * зупиняє перший крок (`checkType` → `typeRequired`), доки людина не обере явно.
  */

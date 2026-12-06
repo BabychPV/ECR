@@ -81,6 +81,25 @@ export function versionModes(version: { readonly numericMode: string; readonly t
   return { label: parts.join(' · '), hint: hints.join(' ') };
 }
 
+/**
+ * B-16: коротка назва режиму для переліку методологій («Same as the old system»); повне «Legacy numbers · trace: errors only»
+ * і пояснення — у підказці. Невідомий режим — як є.
+ */
+export function versionBadge(version: { readonly numericMode: string; readonly traceLevel: string }): {
+  readonly label: string;
+  readonly hint: string;
+} {
+  const full = versionModes(version);
+  const label =
+    version.numericMode === 'Legacy'
+      ? t('methodologies.mode.badge.Legacy')
+      : version.numericMode === 'Strict'
+        ? t('methodologies.mode.badge.Strict')
+        : numericModeLabel(version.numericMode);
+
+  return { label, hint: full.hint.length === 0 ? full.label : `${full.label}. ${full.hint}` };
+}
+
 /** Назва методології в переліку: «Назва (CODE)», а коли назва — сам код (чи порожня; регістр не важить: «Common» = «COMMON»), код один раз. */
 export function methodologyTitle(name: string, code: string): { readonly name: string; readonly code: string | null } {
   const trimmed = name.trim();

@@ -4,7 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MethodologiesPage } from '@/pages/admin/MethodologiesPage';
-import { methodologyMatches, methodologyTitle, versionModes } from '@/features/methodologies/versionModeLabels';
+import { methodologyMatches, methodologyTitle, versionBadge, versionModes } from '@/features/methodologies/versionModeLabels';
 import { testTheme } from '@/test/render';
 
 /**
@@ -68,6 +68,15 @@ function show(): void {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('versionModeLabels', () => {
+  it('B-16: versionBadge — коротка назва режиму, повний текст у підказці; невідоме — як є', () => {
+    expect(versionBadge({ numericMode: 'Legacy', traceLevel: 'ErrorsOnly' })).toEqual({
+      label: '⟦methodologies.mode.badge.Legacy⟧',
+      hint: '⟦methodologies.mode.numeric.Legacy⟧ · ⟦methodologies.mode.trace.ErrorsOnly⟧. ⟦methodologies.mode.numeric.LegacyHint⟧ ⟦methodologies.mode.trace.ErrorsOnlyHint⟧',
+    });
+    expect(versionBadge({ numericMode: 'Strict', traceLevel: 'Full' }).label).toBe('⟦methodologies.mode.badge.Strict⟧');
+    expect(versionBadge({ numericMode: 'Future', traceLevel: 'Off' }).label).toBe('Future');
+  });
+
   it('режими словами й пояснення; невідоме значення — як є', () => {
     expect(versionModes({ numericMode: 'Legacy', traceLevel: 'ErrorsOnly' })).toEqual({
       label: '⟦methodologies.mode.numeric.Legacy⟧ · ⟦methodologies.mode.trace.ErrorsOnly⟧',
@@ -108,7 +117,8 @@ describe('MethodologiesPage: огляд UI', () => {
     expect(first.closest('tr')?.textContent).not.toContain('(ECW_C05_01)');
     expect(screen.getByText('(ECW_GAS)')).toBeTruthy();
     const modes = document.querySelector('[data-version-modes]');
-    expect(modes?.textContent).toBe('⟦methodologies.mode.numeric.Legacy⟧ · ⟦methodologies.mode.trace.ErrorsOnly⟧');
+    // ✎ B-16: короткий бейдж; повна розшифровка (Legacy numbers · trace: errors only) — лише в підказці (versionBadge).
+    expect(modes?.textContent).toBe('⟦methodologies.mode.badge.Legacy⟧');
     expect(document.body.textContent).not.toMatch(/ErrorsOnly(?!⟧|Hint)/);
 
     fireEvent.change(screen.getByLabelText('⟦methodologies.search⟧'), { target: { value: 'flaring' } });

@@ -1,5 +1,9 @@
-import { useMemo, useState, type JSX } from 'react';
+import { createContext, useContext, useMemo, useState, type JSX } from 'react';
 import { Badge, Card, Group, List, SegmentedControl, Stack, Switch, Text, Title } from '@mantine/core';
+import { useQuery } from '@tanstack/react-query';
+import type { TemplateSummary } from '@/api/types';
+import { templatesListQuery } from '@/features/templates/templateQueries';
+import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Banner } from '@/shared/ui/Banner';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
@@ -19,6 +23,19 @@ import {
   type ReadLink,
   type TemplateView,
 } from '@/features/dependencyGraph/graphView';
+
+/** Назви шаблонів за кодом (B-15): Назва (КОД) замість голого коду; без назви — код. */
+const NamesContext = createContext<ReadonlyMap<string, string>>(new Map());
+
+function useTemplateLabel(): (code: string) => string {
+  const names = useContext(NamesContext);
+
+  return (code) => {
+    const name = names.get(code);
+
+    return name === undefined ? code : `${name} (${code})`;
+  };
+}
 
 /** Місяці 1…12 з бітової маски обсягу ребра (`PeriodScope.MonthMask`). */
 export function monthsOfMask(mask: number): string {
@@ -161,6 +178,7 @@ function SourceBlock({
   readonly busy: boolean;
   readonly onRequest: (pending: PendingChange) => void;
 }): JSX.Element | null {
+  const label = useTemplateLabel();
   if (template.consumerCodes.length === 0 && source === undefined) return null;
 
   return (
@@ -171,7 +189,7 @@ function SourceBlock({
       <Text size="xs" c="dimmed">
         {template.consumerCodes.length === 0
           ? t('dependencyGraph.source.noConsumers')
-          : t('dependencyGraph.source.consumers', { consumers: template.consumerCodes.join(', ') })}
+          : t('dependencyGraph.source.consumers', { consumers: template.consumerCodes.map(label).join(', ') })}
       </Text>
       {source === undefined ? null : <SourceControls source={source} busy={busy} onRequest={onRequest} />}
     </Stack>
@@ -179,6 +197,7 @@ function SourceBlock({
 }
 
 function ReadsBlock({ reads }: { readonly reads: readonly ReadLink[] }): JSX.Element | null {
+  const label = useTemplateLabel();
   if (reads.length === 0) return null;
 
   return (
@@ -191,7 +210,7 @@ function ReadsBlock({ reads }: { readonly reads: readonly ReadLink[] }): JSX.Ele
           <List.Item key={`${String(read.link.consumerTemplateId)}-${String(read.link.sourceTemplateId)}`}>
             <Group gap="xs" wrap="wrap">
               <Text size="sm">
-                {t('dependencyGraph.reads.from', { source: read.sourceCode })}
+                {t('dependencyGraph.reads.from', { source: label(read.sourceCode) })}
               </Text>
               <Badge variant="light" color="gray" size="sm">
                 {scopeLabel(read.link)}
@@ -267,13 +286,20 @@ function TemplateCard({
   readonly busy: boolean;
   readonly onRequest: (pending: PendingChange) => void;
 }): JSX.Element {
+  const name = useContext(NamesContext).get(template.code);
+
   return (
     <Card withBorder padding="md" data-testid={`template-${template.code}`}>
       <Stack gap="sm">
         <Group gap="xs">
           <Title order={3} size="h4">
-            {template.code}
+            {name ?? template.code}
           </Title>
+          {name === undefined ? null : (
+            <Text size="sm" c="dimmed">
+              {template.code}
+            </Text>
+          )}
           {template.onCycle ? (
             <Badge color="statusWarning" variant="light">
               {t('dependencyGraph.onCycle')}
@@ -299,6 +325,7 @@ function GraphBody({
   readonly view: GraphView;
   readonly sources: ReadonlyMap<number, DocumentSource>;
 }): JSX.Element {
+  const label = useTemplateLabel();
   const toggle = useSwitchSource();
   const [pending, setPending] = useState<PendingChange | null>(null);
 
@@ -329,12 +356,17 @@ function GraphBody({
               <Text size="sm">{t('dependencyGraph.cycles.text')}</Text>
               <List size="sm" mt="xs">
                 {view.cycles.map((cycle) => (
-                  <List.Item key={cycle.codes.join('|')}>{cycle.codes.join(' ⇄ ')}</List.Item>
+                  <List.Item key={cycle.codes.join('|')}>{cycle.codes.map(label).join(' ⇄ ')}</List.Item>
                 ))}
               </List>
             </>
           }
         />
+      ) : null}
+
+      {/* B-15: без жодного зв'язку «граф» — просто рівень одиниць; пояснюємо, чому нічого не з'єднано. */}
+      {view.linkCount === 0 ? (
+        <Banner tone="info" testId="dependency-graph-no-links" title={t('dependencyGraph.noLinksPage')} />
       ) : null}
 
       {view.truncated ? (
@@ -403,6 +435,18 @@ export function DependencyGraphPage(): JSX.Element {
   const graph = useDependencyGraph();
   const sources = useDocumentSources();
 
+  // B-15: назви шаблонів — для людини (код лишається поруч); перелік не блокує екран: без нього показуємо коди.
+  const templates = useQuery(templatesListQuery);
+  const names = useMemo(() => {
+    const map = new Map<string, string>();
+    const items = (templates.data as { items?: readonly TemplateSummary[] } | undefined)?.items;
+    for (const item of Array.isArray(items) ? items : []) {
+      const name = localized(item.nameL10n);
+      if (name.length > 0 && name !== item.code) map.set(item.code, name);
+    }
+
+    return map;
+  }, [templates.data]);
   const view = useMemo(() => (graph.data === undefined ? undefined : buildGraphView(graph.data)), [graph.data]);
   const byId = useMemo(() => new Map((sources.data ?? []).map((s) => [s.templateId, s] as const)), [sources.data]);
 
@@ -428,7 +472,11 @@ export function DependencyGraphPage(): JSX.Element {
           void sources.refetch();
         }}
       >
-        {(data) => <GraphBody view={data} sources={byId} />}
+        {(data) => (
+          <NamesContext.Provider value={names}>
+            <GraphBody view={data} sources={byId} />
+          </NamesContext.Provider>
+        )}
       </AsyncBoundary>
     </>
   );

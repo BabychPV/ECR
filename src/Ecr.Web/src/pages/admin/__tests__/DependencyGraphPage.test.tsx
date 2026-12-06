@@ -55,7 +55,7 @@ interface Served {
   readonly puts: { url: string; body: unknown }[];
 }
 
-function serve(options: { graph?: unknown; graphStatus?: number; sources?: unknown[] } = {}): Served {
+function serve(options: { graph?: unknown; graphStatus?: number; sources?: unknown[]; templates?: unknown[] } = {}): Served {
   const served: Served = { puts: [] };
 
   vi.stubGlobal(
@@ -82,6 +82,11 @@ function serve(options: { graph?: unknown; graphStatus?: number; sources?: unkno
             ? json(options.graph ?? graph)
             : json({ title: 'x', status, detail: 'x', errorCode: 'ECR-AUTH-0403', correlationId: 'c1' }, status),
         );
+      }
+
+      // B-15: назви шаблонів — окремий перелік (не блокує екран); без нього — коди.
+      if (url.includes('/api/v1/templates')) {
+        return Promise.resolve(json({ items: options.templates ?? [], nextCursor: null, totalCount: null }));
       }
 
       return Promise.resolve(json(options.sources ?? [source]));
@@ -130,6 +135,28 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     expect(within(consumer).queryByText(/table \d+ column \d+/)).toBeNull();
   });
 
+  // B-15. Мутація: прибрати `NamesContext.Provider` або `names.get(...)` — заголовок знову лише код.
+  it('шаблони — назвами (код поруч), без назви — код; у «читає з» — «Назва (КОД)»', async () => {
+    serve({ templates: [{ id: 1, code: 'HSE400', nameL10n: { values: { en: 'Air emissions' } } }] });
+    show();
+
+    await screen.findByTestId('template-HSE400');
+    const sourceCard = screen.getByTestId('template-HSE400');
+    expect(within(sourceCard).getByRole('heading', { level: 3, name: 'Air emissions' })).toBeDefined();
+    expect(within(sourceCard).getByText('HSE400')).toBeDefined();
+    // LAND назви не має — лишається кодом.
+    expect(within(screen.getByTestId('template-LAND')).getByRole('heading', { level: 3, name: 'LAND' })).toBeDefined();
+    expect(within(screen.getByTestId('template-LAND')).getByText(/Air emissions \(HSE400\)/)).toBeDefined();
+  });
+
+  it('жодного зв’язку — пояснення, чому «граф» без ребер', async () => {
+    serve({
+      graph: { ...graph, edges: [], templateDependencies: [], levels: [{ level: 0, templateIds: [1, 2] }] },
+    });
+    show();
+
+    expect(await screen.findByTestId('dependency-graph-no-links')).toBeDefined();
+  });
   it('вимкнення «перераховувати залежних» — підтвердження, потім PUT /flags лише з цим бітом', async () => {
     const served = serve();
     show();
