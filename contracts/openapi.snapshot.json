@@ -18072,7 +18072,8 @@
           "PeriodOpened",
           "PeriodGraceStarted",
           "SheetSubmitted",
-          "SheetReturned"
+          "SheetReturned",
+          "SheetApproved"
         ]
       },
       "NotificationRuleMatrix": {

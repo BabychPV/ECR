@@ -43161,7 +43161,7 @@ export interface components {
          * @description Подія, про яку сповіщають. Числа зберігаються в базі — не перенумеровувати.
          * @enum {unknown}
          */
-        NotificationEventKind: "JobFailed" | "ConsistencyIssuesFound" | "PartitionsRunningOut" | "CollectionFailed" | "ExportFailed" | "PeriodOpened" | "PeriodGraceStarted" | "SheetSubmitted" | "SheetReturned";
+        NotificationEventKind: "JobFailed" | "ConsistencyIssuesFound" | "PartitionsRunningOut" | "CollectionFailed" | "ExportFailed" | "PeriodOpened" | "PeriodGraceStarted" | "SheetSubmitted" | "SheetReturned" | "SheetApproved";
         /** @description Матриця правил цілком. */
         NotificationRuleMatrix: {
             /**

@@ -1,4 +1,4 @@
-// src/Ecr.Application/Workflow/SheetWorkflowNotifier.cs
+﻿// src/Ecr.Application/Workflow/SheetWorkflowNotifier.cs
 using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -69,6 +69,15 @@ public sealed partial class SheetWorkflowNotifier(
     /// <inheritdoc cref="SubmittedSubjectKey"/>
     public const string SubmittedBodyKey = "notifications.sheetSubmitted.body";
 
+    /// <summary>✎ b50: код події черги для «затверджено».</summary>
+    public const string ApprovedEventCode = "sheet.approved";
+
+    /// <summary>✎ b50: ключі шаблону «затверджено» в каталозі рядків.</summary>
+    public const string ApprovedSubjectKey = "notifications.sheetApproved.subject";
+
+    /// <inheritdoc cref="ApprovedSubjectKey"/>
+    public const string ApprovedBodyKey = "notifications.sheetApproved.body";
+
     /// <summary>Ключі шаблону «повернуто» в каталозі рядків.</summary>
     public const string ReturnedSubjectKey = "notifications.sheetReturned.subject";
 
@@ -111,6 +120,22 @@ public sealed partial class SheetWorkflowNotifier(
         => SafelyAsync(
             SubmittedEventCode, documentId, sheetDefId, periodKey,
             () => SubmittedCoreAsync(documentId, sheetDefId, periodKey, submitterId, at, ct));
+
+    /// <summary>
+    /// ✎ b50: лист «Аркуш затверджено» супервізорам документа; викликається ПІСЛЯ коміту ОСТАТОЧНОГО затвердження.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="approverId">Хто затвердив (листа не отримує).</param>
+    /// <param name="at">Момент затвердження, UTC.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>⛔ Не кидає ніколи: збій — у журнал сервера.</remarks>
+    public Task ApprovedAsync(
+        long documentId, int sheetDefId, PeriodKey periodKey, int approverId, DateTime at, CancellationToken ct)
+        => SafelyAsync(
+            ApprovedEventCode, documentId, sheetDefId, periodKey,
+            () => ApprovedCoreAsync(documentId, sheetDefId, periodKey, approverId, at, ct));
 
     /// <summary>Лист «Аркуш повернуто» власнику й учасникам Write/Submit; викликається ПІСЛЯ коміту повернення.</summary>
     /// <param name="documentId">Документ.</param>
@@ -194,6 +219,27 @@ public sealed partial class SheetWorkflowNotifier(
             }
         }
 
+        // ✎ b50 (вимога 05.12: «при поданні — власнику або тому, хто заміняє»): власник документа і ЧИННІ заступники
+        // (режим власника, ValidFrom/ValidTo) отримують лист про подання й без права погодити — їм це інформація, а не
+        // дія. Видимість аркуша — та сама перевірка; подавач листа про власну дію не отримує. Повтори знімає `Distinct`.
+        var informed = new HashSet<int>(
+            await store.CurrentDeputiesAsync(documentId, ct).ConfigureAwait(false) ?? []);
+        if (await store.OwnerModeApproversAsync(documentId, ct).ConfigureAwait(false) is { Length: > 0 })
+        {
+            informed.Add(facts.OwnerUserId);
+        }
+
+        informed.Remove(submitterId);
+        informed.ExceptWith(recipients);
+        foreach (var userId in Capped(SubmittedEventCode, informed, documentId))
+        {
+            var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+            if (await SeesSheetAsync(profile, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false))
+            {
+                recipients.Add(userId);
+            }
+        }
+
         await EnqueueAsync(
             SubmittedEventCode, SubmittedSubjectKey, SubmittedBodyKey, documentId, periodKey, facts, at, reason: null,
             recipients, ct).ConfigureAwait(false);
@@ -243,6 +289,41 @@ public sealed partial class SheetWorkflowNotifier(
 
         await EnqueueAsync(
             ReturnedEventCode, ReturnedSubjectKey, ReturnedBodyKey, documentId, periodKey, facts, at, reason,
+            recipients, ct).ConfigureAwait(false);
+    }
+
+    private async Task ApprovedCoreAsync(
+        long documentId, int sheetDefId, PeriodKey periodKey, int approverId, DateTime at, CancellationToken ct)
+    {
+        if (!await IsEnabledAsync(NotificationEventKind.SheetApproved, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var facts = await store.GetFactsAsync(documentId, sheetDefId, periodKey, approverId, ct).ConfigureAwait(false);
+        if (facts is null)
+        {
+            return;
+        }
+
+        // ✎ b50 (вимога 05.12: «апрув — лист супервізору»): ЧИННІ супервізори документа (режим власника). Хто затвердив —
+        // листа про власну дію не отримує; без доступу до аркуша — теж.
+        var candidates = new HashSet<int>(
+            await store.CurrentSupervisorsAsync(documentId, ct).ConfigureAwait(false) ?? []);
+        candidates.Remove(approverId);
+
+        var recipients = new List<int>();
+        foreach (var userId in Capped(ApprovedEventCode, candidates, documentId))
+        {
+            var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+            if (await SeesSheetAsync(profile, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false))
+            {
+                recipients.Add(userId);
+            }
+        }
+
+        await EnqueueAsync(
+            ApprovedEventCode, ApprovedSubjectKey, ApprovedBodyKey, documentId, periodKey, facts, at, reason: null,
             recipients, ct).ConfigureAwait(false);
     }
 
@@ -299,7 +380,10 @@ public sealed partial class SheetWorkflowNotifier(
             return;
         }
 
-        var mailboxes = await store.MailboxesAsync(recipients, ct).ConfigureAwait(false);
+        // ✎ b50: одна людина через кілька ролей — один лист (за Id); дві облікові записи з однією адресою — теж один.
+        var mailboxes = (await store.MailboxesAsync(recipients.Distinct().ToList(), ct).ConfigureAwait(false))
+            .DistinctBy(m => m.Email, StringComparer.OrdinalIgnoreCase)
+            .ToList();
         if (mailboxes.Count == 0)
         {
             return;
