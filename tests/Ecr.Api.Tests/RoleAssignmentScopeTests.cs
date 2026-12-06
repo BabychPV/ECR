@@ -337,6 +337,111 @@ public sealed class RoleAssignmentScopeTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// b48 AC-0 (слово людини 06.12: «Адміністратор може все в системі без обмежень»): роль адміністратора всього
+    /// (<c>Document.AdministerAll</c>) областю не звужується — і особисто (<c>PUT /users/{id}/roles</c>), і групою;
+    /// <c>422 ECR-REQ-0422</c> з власним ключем, нічого не записано. Контроль — та сама роль без області призначається.
+    /// </summary>
+    /// <remarks>Мутація: прибрати виклик <c>RefuseForAdministrator</c> — червоніє (200/201 замість 422).</remarks>
+    [Theory]
+    [InlineData("user", false)]
+    [InlineData("user", true)]
+    [InlineData("group", false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "b48")]
+    public async Task Роль_адміністратора_всього_областю_не_звужується(string path, bool narrowed)
+    {
+        var scenario = await ArrangeAsync(state: null).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        var (admin, _) = await SignedInAsync(
+                app,
+                new RoleSpec(
+                    [(ResourceKind.Project, scenario.B.ProjectId, GrantLevel.Manage)], Scope: null, "Security.ManageUsers"))
+            .ConfigureAwait(true);
+        var (target, role) = await TargetAsync("Document.AdministerAll").ConfigureAwait(true);
+        object scope = narrowed
+            ? new { projects = new[] { scenario.B.ProjectId }, periods = new { from = 202611, to = 202611 } }
+            : new { projects = new[] { scenario.B.ProjectId } };
+        var sid = $"S-1-5-21-48-{BitConverter.ToUInt32(Guid.NewGuid().ToByteArray(), 0)}-1105";
+
+        using (admin)
+        {
+            var response = path == "user"
+                ? await PutRolesAsync(admin, target, new
+                {
+                    roleCodes = new[] { role },
+                    scopes = new Dictionary<string, object> { [role] = scope },
+                }).ConfigureAwait(true)
+                : await admin.PostAsJsonAsync(
+                    new Uri("/api/v1/security/group-assignments", UriKind.Relative),
+                    new { roleId = await RoleIdAsync(role).ConfigureAwait(true), principal = sid, scope, confirmDangerous = true })
+                    .ConfigureAwait(true);
+            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+            Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode}\n{body}\n{app.ErrorsText}");
+            var root = JsonDocument.Parse(body).RootElement;
+            Assert.Equal("ECR-REQ-0422", root.GetProperty("errorCode").GetString());
+            Assert.Equal("err.ECR-REQ-0422.administratorRoleUnscoped", root.GetProperty("messageKey").GetString());
+
+            await using (var db = Context())
+            {
+                Assert.False(await db.RoleAssignments.AnyAsync(a => a.UserId == target || a.PrincipalSid == sid).ConfigureAwait(true));
+            }
+
+            // Контроль: без області — призначається.
+            if (path == "user")
+            {
+                var plain = await PutRolesAsync(admin, target, new { roleCodes = new[] { role }, scopes = new Dictionary<string, object>() })
+                    .ConfigureAwait(true);
+                Assert.True(plain.StatusCode == HttpStatusCode.OK, $"{(int)plain.StatusCode}\n{await plain.Content.ReadAsStringAsync().ConfigureAwait(true)}");
+                Assert.Null(await ScopeJsonAsync(target).ConfigureAwait(true));
+            }
+        }
+    }
+
+    /// <summary>
+    /// b48 AC-1: уже збережена ЗВУЖЕНА область (проєкт A, місяць 2026-11) на ролі адміністратора всього — як на live
+    /// (f13-b47-m7) — його не обмежує: документ проєкту B він бачить і погоджує. Контроль AC-2 — у
+    /// <see cref="Роль_з_областю_A_не_діє_в_проєкті_B"/>.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "b48")]
+    public async Task Збережена_область_на_ролі_адміністратора_його_не_обмежує()
+    {
+        var scenario = await ArrangeAsync(DocumentStatus.Submitted).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        var (client, userId) = await SignedInAsync(
+                app, new RoleSpec([], Scope: [scenario.ProjectA], "Document.View", "Document.AdministerAll"))
+            .ConfigureAwait(true);
+
+        await using (var db = Context())
+        {
+            var assignment = await db.RoleAssignments.SingleAsync(a => a.UserId == userId).ConfigureAwait(true);
+            assignment.SetScope(RoleAssignmentScope.Create(
+                [scenario.ProjectA], null, new PeriodKey(202611), new PeriodKey(202611)));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using (client)
+        {
+            var get = await client.GetAsync(
+                new Uri($"/api/v1/documents/{scenario.B.DocumentId}", UriKind.Relative)).ConfigureAwait(true);
+            Assert.True(get.StatusCode == HttpStatusCode.OK, $"GET: {(int)get.StatusCode}\n{app.ErrorsText}");
+
+            var approve = await ActAsync(client, "approve", scenario.B).ConfigureAwait(true);
+            Assert.True(
+                approve.StatusCode == HttpStatusCode.NoContent,
+                $"approve: {(int)approve.StatusCode}\n{await approve.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+        }
+
+        Assert.Equal(DocumentStatus.Approved, await StatusAsync(scenario.B).ConfigureAwait(true));
+    }
+
     /// <summary>Специфікація ролі тестового користувача.</summary>
     /// <param name="Grants">Гранти ролі.</param>
     /// <param name="Scope">Область призначення; <c>null</c> — без області.</param>
@@ -513,7 +618,7 @@ public sealed class RoleAssignmentScopeTests(SqlServerFixture sql)
     }
 
     /// <summary>Користувач без ролей і роль, яку йому призначатимуть.</summary>
-    private async Task<(int UserId, string RoleCode)> TargetAsync()
+    private async Task<(int UserId, string RoleCode)> TargetAsync(params string[] permissions)
     {
         await using var db = Context();
 
@@ -523,6 +628,13 @@ public sealed class RoleAssignmentScopeTests(SqlServerFixture sql)
         var role = new Role(EcrCode.Create($"R{Guid.NewGuid():N}"[..12]), Name("FV-6.14 target role"));
         db.Users.Add(user);
         db.Roles.Add(role);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        foreach (var permission in permissions)
+        {
+            db.RolePermissions.Add(new RolePermission(role.Id, permission));
+        }
+
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         return (user.Id, role.Code);
