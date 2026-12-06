@@ -1,5 +1,6 @@
 import { createTheme, rem, type MantineColorsTuple } from '@mantine/core';
 import { closeModalButtonProps, closeNotificationButtonProps } from '@/shared/ui/a11yLabels';
+import { menuDefaults } from './menuDefaults';
 
 /**
  * Основний колір — кортеж макета `--brand-50…900`
@@ -470,7 +471,6 @@ export const theme = createTheme({
   components: {
     Button: { defaultProps: { size: 'sm' } },
     TextInput: { defaultProps: { size: 'sm' } },
-    Select: { defaultProps: { size: 'sm' } },
     // a11y: стрілки Mantine (data-direction, tabindex=-1) без імені; клавіатурні стрілки й ввід лишаються.
     // D10: явно `withKeyboardEvents` — ↑/↓ єдиний крок значення без стрілок (numberInputControls.test).
     NumberInput: { defaultProps: { size: 'sm', hideControls: true, withKeyboardEvents: true } },
@@ -512,5 +512,7 @@ export const theme = createTheme({
     Notification: { defaultProps: { closeButtonProps: closeNotificationButtonProps } },
     Drawer: { defaultProps: { transitionProps: { duration: 150 } } },
     Tooltip: { defaultProps: { transitionProps: { duration: 80 } } },
+    // G3 (A-09, C-06, C-07): списки й меню закриваються прокруткою, Enter/Esc у пошуку — `menuDefaults.ts`.
+    ...menuDefaults,
   },
 });

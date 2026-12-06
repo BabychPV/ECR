@@ -1,5 +1,6 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import { signIn } from './multiSheet';
+import { pickOption } from './mantineSelect';
 
 /**
  * ✎ B147 (B75) проти РЕАЛЬНОГО сервера стенда (`tools/e2e-stand.ps1`, workflow `e2e-stand`, `-Grep documentsNoApproval`):
@@ -147,11 +148,13 @@ test.describe('B147: document list — «No approval» state', () => {
     await listRequest;
     await expect(page).toHaveURL(/[?&]state=NoApproval\b/);
     await expect(tile).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('combobox', { name: 'State' })).toHaveValue('NoApproval');
+    // ✎ A-17: «State» — Select Mantine (поле показує підпис стану, а не код).
+    const state = page.getByRole('textbox', { name: 'State' });
+    await expect(state).toHaveValue('No approval');
     await expect(row).toBeVisible({ timeout: 60_000 });
 
     // Фільтр «Draft» того самого проєкту документа не показує.
-    await page.getByRole('combobox', { name: 'State' }).selectOption('Draft');
+    await pickOption(page, state, 'Draft');
     await expect(page).toHaveURL(/[?&]state=Draft\b/);
     await expect(row).toHaveCount(0, { timeout: 60_000 });
   });

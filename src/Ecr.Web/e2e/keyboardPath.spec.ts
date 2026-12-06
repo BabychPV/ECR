@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { expectFocusRing, expectFocusTrapped, expectFocusVisible, focusState } from './focus';
 import { chooseSubmitPeriod, confirmSubmit } from './submitPeriod';
+import { pickOption } from './mantineSelect';
 
 /**
  * Прохід оператора **без миші** від входу до виходу (`ФВ-14.16`, `D-141`).
@@ -123,11 +124,12 @@ test.describe('Прохід оператора без миші (ФВ-14.16)', ()
     // ✎ g1 (макет 08.11): поля «Month» на переліку більше НЕМАЄ — перелік завжди за рік, місяць обирають у смузі
     // або в документі. Єдина зупинка часу — «Year» (`[data-documents-year]`), і перевірка кільця тепер на ньому.
     const yearField = page.locator('[data-documents-year]');
-    await expect(yearField, 'поле року — не `<select>` із підписом «Year»').toHaveAccessibleName(
+    // ✎ A-17: «Year» — `Select` Mantine (поле `textbox` лише для читання), а не рідний `<select>`.
+    await expect(yearField, 'поле року без підпису «Year»').toHaveAccessibleName(
       /^(Year|Год|Жыл)$/,
     );
     await expectFocusRing(page, yearField, 'поле року');
-    await yearField.selectOption(PeriodKey.slice(0, 4));
+    await pickOption(page, yearField, PeriodKey.slice(0, 4));
 
     // ── 4. Документ ──────────────────────────────────────────────────────
     // Посилання на документ — звичайний `<a>`, і Enter на ньому має

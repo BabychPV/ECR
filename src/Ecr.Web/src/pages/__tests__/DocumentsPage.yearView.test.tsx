@@ -224,7 +224,7 @@ describe('DocumentsPage: перегляд року зі смугою 12 міся
 
       await screen.findByRole('list', { name: '⟦documents.yearStripLabel (key=DOC-42, year=2026)⟧' });
       expect(screen.queryByRole('columnheader', { name: '⟦documents.state⟧' })).toBeNull();
-      expect((screen.getByLabelText('⟦documents.year⟧') as HTMLSelectElement).value).toBe('2026');
+      expect((screen.getByRole('textbox', { name: '⟦documents.year⟧' }) as HTMLInputElement).value).toBe('2026');
 
       await waitFor(() => expect(listRequests().some((u) => u.searchParams.get('year') === '2026')).toBe(true));
       expect(listRequests().every((u) => !u.searchParams.has('periodKey'))).toBe(true);

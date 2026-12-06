@@ -345,6 +345,16 @@ export function UiStringsPage(): JSX.Element {
         <ErrorAlert error={coverage.error} onRetry={() => void coverage.refetch()} />
       )}
 
+      {/* ✎ C-11 (P-1206-FULL-UI-PASS): рядок покриття приходить окремим запитом і, з'явившись, зсував таблицю вниз
+          під курсором. Тепер місце під нього (рядок `xs`) зарезервоване, поки запит у дорозі. */}
+      {coverage.isPending && coverage.error === null && (
+        <Group
+          mih="calc(var(--mantine-line-height-xs) * var(--mantine-font-size-xs))"
+          mb="xs"
+          aria-hidden="true"
+          data-testid="ui-strings-coverage-pending"
+        />
+      )}
       {coverage.data !== undefined && Array.isArray(coverage.data.languages) && (
         <Group gap="md" mb="xs" data-testid="ui-strings-coverage">
           {coverage.data.languages.map((row) => (

@@ -360,7 +360,9 @@ function RegistryOverview(): JSX.Element {
        * `Switch master source` — небезпечне `Integration.Manage`.
        */}
       <PageHeader
-        title={t('registries.title')}
+        // ✎ B-14 (P-1206-FULL-UI-PASS): заголовок відкритого довідника — його назва, а не загальне «Registries»
+        // (загальне вже є в «← назад» над ним). Поки перелік їде — загальне, щоб не стрибати порожнім.
+        title={selected === undefined ? t('registries.title') : localized(selected.nameL10n) || selected.code}
         back={{ label: t('registries.list.back'), href: '/admin/registries' }}
         moreLabel={t('registries.moreActions')}
         primary={

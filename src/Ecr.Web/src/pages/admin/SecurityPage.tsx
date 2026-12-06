@@ -437,6 +437,8 @@ export function SecurityPage(): JSX.Element {
                       size="xs"
                       variant="subtle"
                       disabled={simulated}
+                      // G5: у кожному рядку — та сама «Access»; ім'я з логіном, як у перемикача сповіщень поруч.
+                      aria-label={`${t('security.access')} · ${user.userName}`}
                       onClick={() => {
                         accessFocus.remember();
                         setAccessUsed(true);

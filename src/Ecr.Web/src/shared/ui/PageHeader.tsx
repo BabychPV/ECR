@@ -297,6 +297,10 @@ export function PageHeader({
             c="dimmed"
             maw="70ch"
             lineClamp={2}
+            // ✎ C-14 (P-1206-FULL-UI-PASS): місце під ОБИДВА рядки завжди. Вкладки однієї сторінки мають різні
+            // пояснення (Security: роль / гранти / люди), і один рядок замість двох піднімав смугу вкладок під
+            // шапкою на ~19 px — вона стрибала з-під курсора на кожному перемиканні.
+            mih={`calc(2 * var(--mantine-line-height-sm) * var(--mantine-font-size-sm))`}
             // ✎ DOCUX (огляд UI 27.11, Permit types): обрізане двома рядками пояснення — повністю в підказці.
             {...(typeof explanation === 'string' ? { title: explanation } : {})}
             data-testid="page-description"

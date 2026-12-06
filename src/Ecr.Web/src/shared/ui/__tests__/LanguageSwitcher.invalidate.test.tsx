@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useEffect, type JSX } from 'react';
@@ -95,7 +95,8 @@ describe('Перемикач мови інвалідує локалізован�
     await waitFor(() => expect(seen.size).toBe(LOCALIZED.length + 1));
     for (const [id, langs] of seen) expect({ id, langs }).toEqual({ id, langs: ['en'] });
 
-    fireEvent.change(await screen.findByLabelText('⟦profile.language⟧'), { target: { value: 'kz' } });
+    // ✎ C-13: мова в меню — SegmentedControl (радіокнопки), а не рідний <select>.
+    fireEvent.click(within(await screen.findByLabelText('⟦profile.language⟧')).getByRole('radio', { name: 'Қазақша' }));
     expect(language()).toBe('kz');
 
     // ⛔ Мутація «прибрати цикл invalidateQueries в applyLanguage» — повторних запитів немає: тест червоний.

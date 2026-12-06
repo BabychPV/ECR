@@ -1598,6 +1598,11 @@ function TemplateVersionEditor(): JSX.Element {
                   onChange={setDraft}
                   onSubmit={() => saveRowMutation.mutate({ tableId: rowEdit.tableId, draft })}
                   onCancel={() => setRowEdit(null)}
+                  parentRows={
+                    structure.data?.sheets
+                      .flatMap((sheet) => sheet.tables)
+                      .find((table) => table.id === rowEdit.tableId)?.rows ?? []
+                  }
                 />
               </Suspense>
             )}

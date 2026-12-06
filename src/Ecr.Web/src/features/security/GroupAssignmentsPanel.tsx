@@ -22,6 +22,7 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { ValidityZones } from './DatedRoleNotices';
+import { roleLabel } from './roleLabel';
 import { t } from '@/shared/i18n';
 import {
   EmptyScope,
@@ -223,7 +224,8 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
       <Group align="flex-end" gap="xs">
         <Select
           label={t('security.role')}
-          data={roles.map((role) => ({ value: String(role.id), label: role.code }))}
+          // C-07: назва ролі мовою інтерфейсу, а не код (`roleLabel` — та сама, що в переліку ролей).
+          data={roles.map((role) => ({ value: String(role.id), label: roleLabel(role) }))}
           value={roleId}
           onChange={setRoleId}
           searchable

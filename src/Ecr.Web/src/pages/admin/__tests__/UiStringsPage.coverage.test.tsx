@@ -105,6 +105,33 @@ describe('UiStringsPage: покриття перекладу і «лише ві�
     SlowEnvTimeout,
   );
 
+  // ✎ C-11 (P-1206-FULL-UI-PASS): поки покриття в дорозі — на його місці порожній рядок тієї ж висоти, і таблиця не
+  // з'їжджає вниз, коли воно приходить. Мутація (локально): прибрати заглушку — `ui-strings-coverage-pending` немає.
+  it(
+    'C-11: місце рядка покриття зарезервоване, поки запит у дорозі',
+    async () => {
+      const gate: { release?: () => void } = {};
+      const answer = mockFetch() as unknown as (input: RequestInfo | URL) => Promise<Response>;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          if (String(input).includes('/ui-strings/coverage')) await new Promise<void>((resolve) => (gate.release = resolve));
+          return answer(input);
+        }),
+      );
+      show();
+
+      const pending = await screen.findByTestId('ui-strings-coverage-pending', {}, { timeout: SlowEnvTimeout });
+      expect(pending.style.minHeight).toBe('calc(var(--mantine-line-height-xs) * var(--mantine-font-size-xs))');
+      expect(screen.queryByTestId('ui-strings-coverage')).toBeNull();
+
+      gate.release?.();
+      await screen.findByTestId('ui-strings-coverage', {}, { timeout: SlowEnvTimeout });
+      expect(screen.queryByTestId('ui-strings-coverage-pending')).toBeNull();
+    },
+    SlowEnvTimeout,
+  );
+
   it(
     '«лише відсутні» питає сервер і лишає рівно те, що він назвав',
     async () => {

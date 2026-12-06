@@ -1,5 +1,6 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import { createMultiSheetDocument, signIn } from './multiSheet';
+import { pickOption } from './mantineSelect';
 
 /**
  * ✎ Period clarity (квіз людини 07.11) проти РЕАЛЬНОГО стенда (`tools/e2e-stand.ps1`, workflow `e2e-stand`,
@@ -145,13 +146,15 @@ test.describe('Period clarity', () => {
     await expect(page.locator('[data-summary-counter="partlySubmitted"]')).toBeVisible({ timeout: 60_000 });
 
     // Фільтр стану за рік.
-    await page.getByRole('combobox', { name: /^State$/ }).selectOption('PartlySubmitted');
+    // ✎ A-17: «State» — Select Mantine, опції — за підписом.
+    const state = page.getByRole('textbox', { name: /^State$/ });
+    await pickOption(page, state, 'Partly submitted');
     await expect(page).toHaveURL(/state=PartlySubmitted/);
     await expect(page).toHaveURL(new RegExp(`year=${String(year)}`));
     await expect(row).toBeVisible({ timeout: 60_000 });
-    await page.getByRole('combobox', { name: /^State$/ }).selectOption('Approved');
+    await pickOption(page, state, 'Approved');
     await expect(row).toHaveCount(0, { timeout: 60_000 });
-    await page.getByRole('combobox', { name: /^State$/ }).selectOption('');
+    await pickOption(page, state, 'All states');
 
     // Клік по місяцю — документ на цьому місяці.
     await expect(row).toBeVisible({ timeout: 60_000 });

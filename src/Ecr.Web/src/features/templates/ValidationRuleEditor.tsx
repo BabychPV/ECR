@@ -1,5 +1,5 @@
 import { useMemo, type JSX } from 'react';
-import { Alert, Button, Group, Input, NativeSelect, NumberInput, Stack, Switch, TextInput } from '@mantine/core';
+import { Alert, Button, Group, Input, NumberInput, Select, Stack, Switch, TextInput } from '@mantine/core';
 import type { TemplateStructureDto, ValidationSeverity } from '@/api/types';
 import { ExpressionEditor } from '@/features/expressions/ExpressionEditor';
 import type { ExpressionPlacement } from '@/features/expressions/api';
@@ -68,24 +68,29 @@ export function ValidationRuleEditor({
         onChange={(event) => onChange({ ...draft, code: event.currentTarget.value })}
       />
 
-      <NativeSelect
+      {/* ✎ B-09 (P-1206-FULL-UI-PASS): `Select` Mantine замість рідного `<select>` — як решта полів дизайнера. */}
+      <Select
+        allowDeselect={false}
         label={t('validationRules.severity')}
         description={t('validationRules.severityHint')}
         data={severities}
         disabled={disabled}
         value={draft.severity}
-        onChange={(event) =>
-          onChange({ ...draft, severity: event.currentTarget.value as ValidationSeverity })
-        }
+        onChange={(value) => {
+          if (value !== null) onChange({ ...draft, severity: value as ValidationSeverity });
+        }}
       />
 
-      <NativeSelect
+      <Select
+        allowDeselect={false}
         label={t('validationRules.scope')}
         description={t('validationRules.scopeHint')}
         data={ValidationScopes.map((scope) => ({ value: String(scope.value), label: scope.label }))}
         disabled={disabled}
         value={String(draft.scope)}
-        onChange={(event) => onChange({ ...draft, scope: Number(event.currentTarget.value) })}
+        onChange={(value) => {
+          if (value !== null) onChange({ ...draft, scope: Number(value) });
+        }}
       />
 
       <NumberInput

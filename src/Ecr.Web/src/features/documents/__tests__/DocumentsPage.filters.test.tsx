@@ -143,8 +143,14 @@ afterEach(() => {
 const Slow = 120_000;
 const Find = 45_000;
 
-const stateField = (): Promise<HTMLElement> =>
-  screen.findByRole('combobox', { name: '⟦documents.state⟧' }, { timeout: Find });
+/** ✎ A-17: «State» — `Select` Mantine (поле `textbox` з підписом обраного стану), а не рідний `<select>`. */
+const stateField = async (): Promise<HTMLInputElement> =>
+  (await screen.findByRole('textbox', { name: '⟦documents.state⟧' }, { timeout: Find })) as HTMLInputElement;
+
+async function choose(field: HTMLElement, option: string): Promise<void> {
+  fireEvent.click(field);
+  fireEvent.click(await screen.findByRole('option', { name: option }, { timeout: Find }));
+}
 
 // ✎ D-450: «Власник» — `Select` з пошуком (Mantine), а не `NativeSelect`; поле — за роллю й підписом.
 // ⚠ Не `findByLabelText`: той самий підпис має й список пунктів (`role="listbox"`, `aria-labelledby`), який Mantine
@@ -187,7 +193,7 @@ describe('DocumentsPage: фільтри переліку (BE-09b)', () => {
       mockFetch('rows');
       show('/?periodKey=202601&cursor=abc');
 
-      fireEvent.change(await stateField(), { target: { value: 'Rejected' } });
+      await choose(await stateField(), '⟦status.sheet.Rejected⟧');
 
       await waitFor(() => expect(lastListed().get('state')).toBe('Rejected'), { timeout: Find });
       // ✎ Projects/Documents 08.11: стан діє за рік (year з місяця старої адреси), periodKey у запит не йде.
@@ -205,7 +211,7 @@ describe('DocumentsPage: фільтри переліку (BE-09b)', () => {
       mockFetch('rows');
       show('/?periodKey=202601&state=Submitted');
 
-      expect(((await stateField()) as HTMLSelectElement).value).toBe('Submitted');
+      expect((await stateField()).value).toBe('⟦status.sheet.Submitted⟧');
       await waitFor(() => expect(lastListed().get('state')).toBe('Submitted'), { timeout: Find });
     },
     Slow,
@@ -221,7 +227,7 @@ describe('DocumentsPage: фільтри переліку (BE-09b)', () => {
       await screen.findByRole('table', {}, { timeout: Find });
 
       // ⛔ Мутація «стан лише з місяцем» (старий `noPeriod`) вимикає поле й прибирає state із запиту.
-      expect((field as HTMLSelectElement).disabled).toBe(false);
+      expect(field.disabled).toBe(false);
       expect(screen.queryAllByText('⟦documents.stateNeedsPeriod⟧')).toHaveLength(0);
 
       await waitFor(() => {
@@ -240,7 +246,7 @@ describe('DocumentsPage: фільтри переліку (BE-09b)', () => {
       mockFetch('rows');
       show('/?periodKey=202601');
 
-      expect(((await stateField()) as HTMLSelectElement).disabled).toBe(false);
+      expect((await stateField()).disabled).toBe(false);
       expect(screen.queryByText('⟦documents.stateNeedsPeriod⟧')).toBeNull();
     },
     Slow,
@@ -410,9 +416,8 @@ describe('DocumentsPage: пошук і фільтр проєкту (UI RC9, ма
       mockFetch('rows');
       show('/?periodKey=202601');
 
-      const select = await screen.findByRole('combobox', { name: '⟦documents.project⟧' }, { timeout: Find });
-      await within(select).findByRole('option', { name: 'AIR' }, { timeout: Find });
-      fireEvent.change(select, { target: { value: '1' } });
+      const select = await screen.findByRole('textbox', { name: '⟦documents.project⟧' }, { timeout: Find });
+      await choose(select, 'AIR');
 
       await waitFor(() => expect(lastListed().get('projectId')).toBe('1'), { timeout: Find });
       expect(new URLSearchParams(search).get('projectId')).toBe('1');
@@ -430,7 +435,7 @@ describe('DocumentsPage: пошук і фільтр проєкту (UI RC9, ма
 
       expect(lastListed().has('q')).toBe(false);
       expect(lastListed().has('projectId')).toBe(false);
-      expect(screen.queryByRole('combobox', { name: '⟦documents.project⟧' })).toBeNull();
+      expect(screen.queryByRole('textbox', { name: '⟦documents.project⟧' })).toBeNull();
     },
     Slow,
   );

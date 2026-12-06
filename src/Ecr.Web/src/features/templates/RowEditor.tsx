@@ -17,6 +17,7 @@ export function RowEditor({
   onChange,
   onSubmit,
   onCancel,
+  parentRows = [],
 }: {
   draft: RowDraft;
   disabled: boolean;
@@ -24,8 +25,21 @@ export function RowEditor({
   onChange: (next: RowDraft) => void;
   onSubmit: () => void;
   onCancel: () => void;
+  /** Рядки тієї самої таблиці — кандидати в батьківські (B-13); сам рядок відкидається тут. */
+  parentRows?: readonly { readonly rowKey: string; readonly label: string | null }[];
 }): JSX.Element {
   const blocker = whyCannotSaveRow(draft);
+
+  // ✎ B-13 (P-1206-FULL-UI-PASS): батьківський рядок — вибір зі списку рядків таблиці, а не вільний текст ключа, який
+  // треба було пам'ятати напам'ять. Ключ, якого вже немає серед рядків (старі дані), лишається варіантом — щоб його
+  // було видно й можна було зняти.
+  const parentOptions = parentRows
+    .filter((row) => row.rowKey !== draft.rowKey)
+    .map((row) => ({ value: row.rowKey, label: row.label === null || row.label.length === 0 ? row.rowKey : `${row.label} (${row.rowKey})` }));
+  const parentKey = draft.parentRowKey.trim();
+  if (parentKey.length > 0 && !parentOptions.some((option) => option.value === parentKey)) {
+    parentOptions.push({ value: parentKey, label: parentKey });
+  }
 
   return (
     <Stack gap="sm">
@@ -66,12 +80,15 @@ export function RowEditor({
         }
       />
 
-      <TextInput
+      <Select
         label={t('rows.parentRowKey')}
         description={t('rows.parentRowKeyHint')}
         disabled={disabled}
-        value={draft.parentRowKey}
-        onChange={(event) => onChange({ ...draft, parentRowKey: event.currentTarget.value })}
+        searchable
+        clearable
+        data={parentOptions}
+        value={parentKey.length === 0 ? null : parentKey}
+        onChange={(value) => onChange({ ...draft, parentRowKey: value ?? '' })}
       />
 
       <Switch

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { Notifications, notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -74,6 +74,21 @@ afterEach(() => {
   setLanguage('en');
 });
 
+/** ✎ C-13: мова в меню — `SegmentedControl` (радіокнопки), а не рідний `<select>`. */
+async function chooseLanguage(name: string): Promise<void> {
+  const group = await screen.findByLabelText('⟦profile.language⟧');
+  fireEvent.click(within(group).getByRole('radio', { name }));
+}
+
+/** Підпис позначеної мови: перемикач показує правду, а не те, що клацнули. */
+async function checkedLanguage(): Promise<string> {
+  const group = await screen.findByLabelText('⟦profile.language⟧');
+  const checked = within(group)
+    .getAllByRole('radio')
+    .find((radio) => (radio as HTMLInputElement).checked) as HTMLInputElement | undefined;
+  return checked?.labels?.[0]?.textContent ?? '';
+}
+
 describe('Перемикач мови й незбережений ввід (T4-05)', () => {
   it('зберегти не вдалося — мова не змінюється, перемикач на поточній, є пояснення', async () => {
     const flush = vi.fn(async () => false);
@@ -83,8 +98,7 @@ describe('Перемикач мови й незбережений ввід (T4-0
 
     expect(await screen.findByText('en-loaded')).toBeDefined();
 
-    const select = (await screen.findByLabelText('⟦profile.language⟧')) as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: 'kz' } });
+    await chooseLanguage('Қазақша');
 
     // ⛔ Мутація «прибрати перевірку брудного стану» (одразу `applyLanguage`) — сповіщення немає,
     // мова стає `kz`: тест червоний.
@@ -92,7 +106,7 @@ describe('Перемикач мови й незбережений ввід (T4-0
     expect(flush).toHaveBeenCalledTimes(1);
     expect(language()).toBe('en');
     expect(localStorage.getItem('uiLanguage')).not.toBe('kz');
-    expect(select.value).toBe('en');
+    expect(await checkedLanguage()).toBe('English');
     expect(screen.queryByText('kz-loaded')).toBeNull();
   });
 
@@ -106,14 +120,13 @@ describe('Перемикач мови й незбережений ввід (T4-0
 
     expect(await screen.findByText('en-loaded')).toBeDefined();
 
-    const select = (await screen.findByLabelText('⟦profile.language⟧')) as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: 'kz' } });
+    await chooseLanguage('Қазақша');
 
     // ⛔ Мутація «прибрати .catch після flushUnsaved» — відмова лишається необробленою,
     // сповіщення немає: тест червоний.
     expect(await screen.findByText('⟦profile.languageUnsavedBlocked⟧')).toBeDefined();
     expect(language()).toBe('en');
-    expect(select.value).toBe('en');
+    expect(await checkedLanguage()).toBe('English');
   });
 
   it('незбережене вдалося зберегти — мова змінюється без сповіщення', async () => {
@@ -130,7 +143,7 @@ describe('Перемикач мови й незбережений ввід (T4-0
 
     expect(await screen.findByText('en-loaded')).toBeDefined();
 
-    fireEvent.change(await screen.findByLabelText('⟦profile.language⟧'), { target: { value: 'kz' } });
+    await chooseLanguage('Қазақша');
 
     expect(await screen.findByText('kz-loaded')).toBeDefined();
     expect(language()).toBe('kz');

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
-import { NativeSelect, Text } from '@mantine/core';
+import { SegmentedControl, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -156,49 +156,55 @@ export function LanguageSwitcher(): JSX.Element | null {
   // пункту вибору. Один пункт — теж не вибір (`R-16`).
   if (data.length <= 1) return null;
 
+  const change = (value: string): void => {
+    if (value === language()) return;
+
+    // ⛔ T4-05: зі сторінкою з незбереженим вводом (відхилена сервером правка, «Retry
+    // save») перемикач показував нову мову, оболонка перекладалась, а сторінка лишалась
+    // старою мовою без жодного пояснення: remount у `AppLayout` (T3-02) свідомо чекає
+    // збереження, щоб не знищити ввід. Тепер спершу зберігаємо (як при виході зі
+    // сторінки); не вдалося - мову НЕ міняємо (перемикач лишається на поточній, тобто
+    // показує правду) і кажемо, що зробити. Чистий стан - як і раніше, одразу.
+    if (!hasUnsavedChanges()) {
+      applyLanguage(value, queryClient);
+      return;
+    }
+
+    // ⚠ Збій самого збереження (відхилений промис) - те саме, що «не збережено»: мову не
+    // міняємо й кажемо чому, а не лишаємо необроблену відмову без жодного сліду на екрані.
+    void flushUnsaved()
+      .catch(() => false)
+      .then((saved) => {
+        if (saved) {
+          applyLanguage(value, queryClient);
+          return;
+        }
+
+        notifications.show({
+          color: 'statusWarning',
+          message: t('profile.languageUnsavedBlocked'),
+          closeButtonProps: closeNotificationButtonProps,
+        });
+      });
+  };
+
   return (
     <div>
       <Text size="xs" c="dimmed" mb="xs" id="ecr-language-label">
         {t('profile.language')}
       </Text>
 
-      <NativeSelect
+      {/* ✎ C-13 (P-1206-FULL-UI-PASS): рідний `<select>` стояв єдиним у меню серед `SegmentedControl` теми, щільності
+          й розміру тексту — тепер той самий перемикач. ⚠ Не `Select` Mantine: меню користувача — у вхідному чанку, і
+          `Select` тягнув би ядро Combobox на кожен маршрут (+4.6 КБ gzip, `DocumentPage` за межею D-132). Мов у реєстрі
+          три; перемикач вміщає й більше — сегменти лише вужчають. */}
+      <SegmentedControl
+        fullWidth
         size="xs"
         aria-labelledby="ecr-language-label"
         data={data}
         value={language()}
-        onChange={(event) => {
-          const value = event.currentTarget.value;
-          if (value === language()) return;
-
-          // ⛔ T4-05: зі сторінкою з незбереженим вводом (відхилена сервером правка, «Retry
-          // save») перемикач показував нову мову, оболонка перекладалась, а сторінка лишалась
-          // старою мовою без жодного пояснення: remount у `AppLayout` (T3-02) свідомо чекає
-          // збереження, щоб не знищити ввід. Тепер спершу зберігаємо (як при виході зі
-          // сторінки); не вдалося - мову НЕ міняємо (перемикач лишається на поточній, тобто
-          // показує правду) і кажемо, що зробити. Чистий стан - як і раніше, одразу.
-          if (!hasUnsavedChanges()) {
-            applyLanguage(value, queryClient);
-            return;
-          }
-
-          // ⚠ Збій самого збереження (відхилений промис) - те саме, що «не збережено»: мову не
-          // міняємо й кажемо чому, а не лишаємо необроблену відмову без жодного сліду на екрані.
-          void flushUnsaved()
-            .catch(() => false)
-            .then((saved) => {
-              if (saved) {
-                applyLanguage(value, queryClient);
-                return;
-              }
-
-              notifications.show({
-                color: 'statusWarning',
-                message: t('profile.languageUnsavedBlocked'),
-                closeButtonProps: closeNotificationButtonProps,
-              });
-            });
-        }}
+        onChange={change}
       />
     </div>
   );

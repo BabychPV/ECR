@@ -95,6 +95,15 @@ const Find = 45_000;
 const strip = (): Promise<HTMLElement> =>
   screen.findByRole('group', { name: '⟦documents.summaryLabel⟧' }, { timeout: Find });
 
+/** ✎ A-17: «State» — `Select` Mantine: поле показує ПІДПИС обраного стану, опція обирається кліком у списку. */
+const stateField = async (): Promise<HTMLInputElement> =>
+  (await screen.findByRole('textbox', { name: '⟦documents.state⟧' }, { timeout: Find })) as HTMLInputElement;
+
+async function chooseState(label: string): Promise<void> {
+  fireEvent.click(await stateField());
+  fireEvent.click(await screen.findByRole('option', { name: label }, { timeout: Find }));
+}
+
 const counter = async (state: 'Draft' | 'Submitted' | 'Approved' | 'Rejected'): Promise<HTMLElement> =>
   within(await strip()).getByRole('button', { name: new RegExp(`status\\.sheet\\.${state}`) });
 
@@ -112,8 +121,7 @@ describe('DocumentListSummaryStrip: лічильник — фільтр стан
         fireEvent.click(partly);
 
         await waitFor(() => expect(lastListed().get('state')).toBe('PartlySubmitted'), { timeout: Find });
-        const field = screen.getByRole('combobox', { name: '⟦documents.state⟧' }) as HTMLSelectElement;
-        expect(field.value).toBe('PartlySubmitted');
+        expect((await stateField()).value).toBe('⟦documents.statePartlySubmitted⟧');
       } finally {
         Reflect.deleteProperty(Summary, 'partlySubmitted');
       }
@@ -140,8 +148,7 @@ describe('DocumentListSummaryStrip: лічильник — фільтр стан
         expect(lastListed().get('year')).toBe('2026');
         expect(urlState()).toBe('NoApproval');
         expect(tile.getAttribute('aria-pressed')).toBe('true');
-        const field = screen.getByRole('combobox', { name: '⟦documents.state⟧' }) as HTMLSelectElement;
-        expect(field.value).toBe('NoApproval');
+        expect((await stateField()).value).toBe('⟦workflow.noApproval⟧');
       } finally {
         Reflect.deleteProperty(Summary, 'noApproval');
       }
@@ -172,15 +179,12 @@ describe('DocumentListSummaryStrip: лічильник — фільтр стан
       mockFetch();
       show('/?year=2026');
 
-      const field = (await screen.findByRole('combobox', { name: '⟦documents.state⟧' }, { timeout: Find })) as HTMLSelectElement;
-      const option = [...field.options].find((item) => item.value === 'NoApproval');
-      expect(option?.textContent).toBe('⟦workflow.noApproval⟧');
-
-      fireEvent.change(field, { target: { value: 'NoApproval' } });
+      const field = await stateField();
+      await chooseState('⟦workflow.noApproval⟧');
 
       await waitFor(() => expect(urlState()).toBe('NoApproval'), { timeout: Find });
       await waitFor(() => expect(lastListed().get('state')).toBe('NoApproval'), { timeout: Find });
-      expect(field.value).toBe('NoApproval');
+      expect(field.value).toBe('⟦workflow.noApproval⟧');
     },
     Slow,
   );
@@ -192,8 +196,7 @@ describe('DocumentListSummaryStrip: лічильник — фільтр стан
       show('/?year=2026&state=NoApproval');
 
       await waitFor(() => expect(lastListed().get('state')).toBe('NoApproval'), { timeout: Find });
-      const field = (await screen.findByRole('combobox', { name: '⟦documents.state⟧' }, { timeout: Find })) as HTMLSelectElement;
-      expect(field.value).toBe('NoApproval');
+      expect((await stateField()).value).toBe('⟦workflow.noApproval⟧');
     },
     Slow,
   );
@@ -226,8 +229,7 @@ describe('DocumentListSummaryStrip: лічильник — фільтр стан
       expect(document.activeElement).toBe(pressed);
 
       // Одне джерело правди: фільтр над переліком показує те саме.
-      const field = screen.getByRole('combobox', { name: '⟦documents.state⟧' }) as HTMLSelectElement;
-      expect(field.value).toBe('Draft');
+      expect((await stateField()).value).toBe('⟦status.sheet.Draft⟧');
     },
     Slow,
   );
@@ -276,8 +278,7 @@ describe('DocumentListSummaryStrip: лічильник — фільтр стан
       show('/?periodKey=202601');
 
       await counter('Draft');
-      const field = await screen.findByRole('combobox', { name: '⟦documents.state⟧' }, { timeout: Find });
-      fireEvent.change(field, { target: { value: 'Approved' } });
+      await chooseState('⟦status.sheet.Approved⟧');
 
       await waitFor(async () => expect((await counter('Approved')).getAttribute('aria-pressed')).toBe('true'), {
         timeout: Find,

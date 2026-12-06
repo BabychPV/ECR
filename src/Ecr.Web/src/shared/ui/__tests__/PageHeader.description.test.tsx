@@ -60,4 +60,14 @@ describe('PageHeader: пояснення екрана (UI-11)', () => {
     show(<PageHeader title="Permit types" description={long} />);
     expect(screen.getByTestId('page-description').getAttribute('title')).toBe(long);
   });
+
+  // ✎ C-14 (P-1206-FULL-UI-PASS): пояснення завжди займає два рядки — інакше смуга вкладок під шапкою стрибала, коли
+  // вкладка мала коротше пояснення. Мутація (локально): прибрати `mih` у `PageHeader` — червоне. Висоту самої смуги
+  // вимірює e2e `menusHeader.spec.ts` (jsdom не розкладає).
+  it('C-14: коротке пояснення займає ту саму висоту, що й двострокове', () => {
+    show(<PageHeader title="Security" description="Short." />);
+    expect(screen.getByTestId('page-description').style.minHeight).toBe(
+      'calc(2 * var(--mantine-line-height-sm) * var(--mantine-font-size-sm))',
+    );
+  });
 });

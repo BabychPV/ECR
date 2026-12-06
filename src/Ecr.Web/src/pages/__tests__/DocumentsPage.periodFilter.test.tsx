@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -116,6 +116,11 @@ afterEach(() => {
 
 const SlowEnvTimeout = 400_000;
 
+/** ✎ A-17: «Year» — `Select` Mantine, а не рідний `<select>`: варіанти — опції відкритого списку. */
+function yearOptions(): string[] {
+  const list = screen.queryByRole('listbox');
+  return list === null ? [] : within(list).getAllByRole('option').map((option) => option.textContent ?? '');
+}
 // ✎ Projects/Documents 08.11: поля «Month» більше немає (перелік лише за рік) — та сама гарантія «одним переходом»
 // перевіряється на полі «Year»: рік, periodKey зі старої адреси й курсор міняються разом, і запит іде з новим роком.
 describe('DocumentsPage: вибір року справді фільтрує (lane3; ✎ Projects/Documents 08.11 — лише рік)', () => {
@@ -125,18 +130,19 @@ describe('DocumentsPage: вибір року справді фільтрує (la
       mockFetch();
       show('/?periodKey=202601&cursor=abc');
 
-      const year = await screen.findByLabelText('⟦documents.year⟧', {}, { timeout: SlowEnvTimeout });
+      const year = await screen.findByRole('textbox', { name: '⟦documents.year⟧' }, { timeout: SlowEnvTimeout });
       // Рік — з місяця старої адреси; поля місяця немає.
-      expect((year as HTMLSelectElement).value).toBe('2026');
+      expect((year as HTMLInputElement).value).toBe('2026');
       expect(screen.queryByLabelText('⟦documents.month⟧')).toBeNull();
       // Варіанти — лише роки з календарів проєктів.
+      fireEvent.click(year);
       await waitFor(
         () =>
-          expect([...(year as HTMLSelectElement).options].map((option) => option.value)).toEqual(['2026', '2025']),
+          expect(yearOptions()).toEqual(['2026', '2025']),
         { timeout: SlowEnvTimeout },
       );
 
-      fireEvent.change(year, { target: { value: '2025' } });
+      fireEvent.click(screen.getByRole('option', { name: '2025' }));
 
       // ⛔ Мутаційний доказ: окремі сеттери адреси гублять зміну — `seenSearch` лишається зі старим periodKey.
       await waitFor(() => expect(seenSearch).toBe('?year=2025'), { timeout: SlowEnvTimeout });
@@ -166,9 +172,10 @@ describe('DocumentsPage: вибір року справді фільтрує (la
       mockFetch(true);
       show('/');
 
-      const year = await screen.findByLabelText('⟦documents.year⟧', {}, { timeout: SlowEnvTimeout });
+      const year = await screen.findByRole('textbox', { name: '⟦documents.year⟧' }, { timeout: SlowEnvTimeout });
+      fireEvent.click(year);
       await waitFor(
-        () => expect([...(year as HTMLSelectElement).options].map((option) => option.value)).toEqual(['2026', '2025']),
+        () => expect(yearOptions()).toEqual(['2026', '2025']),
         { timeout: SlowEnvTimeout },
       );
 

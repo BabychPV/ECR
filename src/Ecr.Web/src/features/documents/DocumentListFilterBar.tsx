@@ -1,5 +1,5 @@
 import { lazy, Suspense, type JSX, type ReactNode } from 'react';
-import { Chip, NativeSelect, Skeleton, Switch, Text, TextInput } from '@mantine/core';
+import { Chip, Select, Skeleton, Switch, Text, TextInput } from '@mantine/core';
 import { FilterInline, FilterRow, readerOnlyDescription } from '@/shared/ui/FilterBar';
 import { t } from '@/shared/i18n';
 import { statusKey } from '@/shared/ui/StatusBadge';
@@ -66,8 +66,8 @@ interface DocumentListFilterBarProps {
  * видимий опис під полем опустив би нижню межу лише цього поля й розсунув ряд). Тиха `422` на вибір стану — це
  * порожній екран без пояснення; сховане поле — функція, про яку не дізнаються.
  *
- * ⚠ `NativeSelect`, а не `Select`: п'ять сталих варіантів, пошук не потрібен,
- * а рідний список однаково працює з клавіатурою й читалкою.
+ * ✎ A-17 (P-1206-FULL-UI-PASS): `Select` Mantine без пошуку, а не рідний `<select>`: рідні списки стояли в одному ряду
+ * з полями Mantine («Owner», «Version») і виглядали й відкривались інакше. Клавіатура й читалка — як у решти полів.
  *
  * ⚠ Підписи станів — ті самі рядки `status.sheet.*`, що в бейджах таблиці й у
  * смузі лічильників: один стан — одне слово на всьому екрані.
@@ -134,18 +134,18 @@ export function DocumentListFilterBar({
         />
 
         {projects.length > 0 && (
-          <NativeSelect
+          <Select
             size="xs"
             miw={160}
+            allowDeselect={false}
             label={t('documents.project')}
             data={[
               { value: '', label: t('documents.projectAll') },
               ...projects.map((project) => ({ value: String(project.id), label: project.code })),
             ]}
             value={filters.projectId === null ? '' : String(filters.projectId)}
-            onChange={(event) => {
-              const value = event.currentTarget.value;
-              filters.setProjectId(value === '' ? null : Number(value));
+            onChange={(value) => {
+              filters.setProjectId(value === null || value === '' ? null : Number(value));
             }}
           />
         )}
@@ -163,17 +163,18 @@ export function DocumentListFilterBar({
           </Suspense>
         )}
 
-        <NativeSelect
+        <Select
           size="xs"
           miw={180}
+          allowDeselect={false}
           label={t('documents.state')}
           data={options}
           value={filters.state ?? ''}
           disabled={noStateScope}
           description={noStateScope ? t('documents.stateNeedsPeriod') : undefined}
           styles={readerOnlyDescription}
-          onChange={(event) => {
-            filters.setState(parseStateFilter(event.currentTarget.value));
+          onChange={(value) => {
+            filters.setState(parseStateFilter(value ?? ''));
           }}
         />
 

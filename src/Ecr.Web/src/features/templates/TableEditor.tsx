@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Alert, Button, Group, NativeSelect, NumberInput, Stack, TextInput } from '@mantine/core';
+import { Alert, Button, Group, NumberInput, Select, Stack, TextInput } from '@mantine/core';
 import type { TableDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
@@ -59,26 +59,29 @@ export function TableEditor({
         onChange={(nameL10n) => onChange({ ...draft, nameL10n })}
       />
 
-      <NativeSelect
+      {/* ✎ B-09 (P-1206-FULL-UI-PASS): `Select` Mantine, як `RowEditor`/`ColumnEditor` поруч, а не рідний `<select>`. */}
+      <Select
+        allowDeselect={false}
         label={t('tableDef.layoutKind')}
         description={t('tableDef.layoutKindHint')}
         disabled={disabled}
         data={TableLayoutKinds.map((kind) => ({ value: kind, label: layoutKindLabel(kind) }))}
         value={draft.layoutKind}
-        onChange={(event) =>
-          onChange({ ...draft, layoutKind: event.currentTarget.value as TableDto['layoutKind'] })
-        }
+        onChange={(value) => {
+          if (value !== null) onChange({ ...draft, layoutKind: value as TableDto['layoutKind'] });
+        }}
       />
 
-      <NativeSelect
+      <Select
+        allowDeselect={false}
         label={t('tableDef.rowMode')}
         description={t('tableDef.rowModeHint')}
         disabled={disabled}
         data={TableRowModes.map((mode) => ({ value: mode, label: rowModeLabel(mode) }))}
         value={draft.rowMode}
-        onChange={(event) =>
-          onChange({ ...draft, rowMode: event.currentTarget.value as TableDto['rowMode'] })
-        }
+        onChange={(value) => {
+          if (value !== null) onChange({ ...draft, rowMode: value as TableDto['rowMode'] });
+        }}
       />
 
       {allowsDynamicRows && (
