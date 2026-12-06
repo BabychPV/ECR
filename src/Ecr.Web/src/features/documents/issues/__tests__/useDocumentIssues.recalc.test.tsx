@@ -107,4 +107,58 @@ describe('useDocumentIssues: оновлення після перерахунк�
     expect(calcSavedCellsOf(6).cells).toHaveLength(0);
     expect(result.current.calcState).toBeNull();
   });
+
+  /*
+   * ✎ integ-issues-stale-header AC-0 (тестер b48 issues-fresh): тиха перевірка після правки застала задачу в черзі — ворота
+   * «ще перераховується» (`ownRecalculationPending`) у збереженій перевірці, «Recalculating… issues will update». Кінець
+   * прогону перечитував лише проблеми розрахунку, а перевірку — ніхто: напис лишався до F5. Тепер кінець прогону кличе тиху
+   * перевірку — лише коли показана перевірка чекала перерахунку.
+   */
+  it.each([
+    ['ворота «ще перераховується» — тиха перевірка після кінця прогону', true, 1],
+    ['без воріт — перевірка не потрібна', false, 0],
+  ])('%s', async (_name, gate, expected) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    resetSavedCells();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(calcStatusKey(7, 202606), status('2026-12-06T19:02:00Z', 1));
+    const revalidate = vi.fn();
+    const messages = gate
+      ? [
+          {
+            tableDefId: 0,
+            ruleCode: 'ECR-SUB-4221',
+            messageKey: 'err.ECR-SUB-4221.ownRecalculationPending',
+            severity: 'Error',
+            message: 'recalculating',
+            rowKey: null,
+            columnCode: null,
+            periodKey: 202606,
+          },
+        ]
+      : [];
+
+    const { result } = renderHook(
+      () =>
+        useDocumentIssues({
+          documentId: 7,
+          periodKey: 202606,
+          yearLayout: false,
+          tables: [],
+          messages: messages as never,
+          calc: [],
+          activeCopyId: null,
+          revalidate,
+        }),
+      { wrapper: wrapperOf(client) },
+    );
+    if (gate) expect(result.current.calcState).toBe('pending');
+    expect(revalidate).not.toHaveBeenCalled();
+
+    await act(async () => {
+      client.setQueryData(calcStatusKey(7, 202606), status('2026-12-06T19:03:00Z', 0));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(revalidate).toHaveBeenCalledTimes(expected);
+  });
 });

@@ -10,6 +10,7 @@ import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantin
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshTableStatus } from '@/features/documents/tableStatusKey';
+import { refreshAfterValidation } from '@/features/calculationIssues/refreshIssues';
 import '@/features/documents/docHeadRow.css';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { problemText } from '@/shared/ui/problemText';
@@ -504,7 +505,8 @@ function DocumentPageBody(): JSX.Element {
     onSuccess: (result, target) => {
       setFresh({ scope: target.scope, result, at: new Date() });
       // ✎ integ-issues-freshness (в): помилки таблиць у дереві — підсумок ЦІЄЇ перевірки.
-      refreshTableStatus(queryClient, target.documentId);
+      // ✎ integ-issues-stale-header AC-2: і проблеми розрахунку зі станом розрахунку — те саме джерело, що Issues і шапка.
+      refreshAfterValidation(queryClient, target.documentId, target.periodKey);
       // ✎ LAND-YEAR L7b: документ «рік» — прогін пише результат ОДНОГО періоду (якоря), а Issues показує рік: спершу
       // перечитати річний результат (у ньому вже цей прогін), потім сигнал інспектору — інакше він рахував би старе.
       if (yearDocument) {

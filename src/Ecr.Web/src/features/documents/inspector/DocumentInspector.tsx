@@ -211,7 +211,21 @@ export function DocumentInspector({
   const focusTabOnOpen = useRef(false);
 
   // ✎ D-584: ОДНА модель — кнопка, бейдж вкладки й перелік.
-  const issues = useDocumentIssues({ documentId, periodKey, yearLayout, tables, messages, calc: calcIssues, activeCopyId });
+  // ✎ integ-issues-stale-header AC-0: кінець перерахунку, якого чекала показана перевірка, — тиха перевірка ще раз.
+  const revalidateAfterRecalc = useMemo(
+    () => (onRevalidate === undefined ? null : () => void onRevalidate([]).catch(() => undefined)),
+    [onRevalidate],
+  );
+  const issues = useDocumentIssues({
+    documentId,
+    periodKey,
+    yearLayout,
+    tables,
+    messages,
+    calc: calcIssues,
+    activeCopyId,
+    revalidate: revalidateAfterRecalc,
+  });
   const totals = useMemo(() => issueTotals(issues, activeSheetKey), [issues, activeSheetKey]);
   useSilentRevalidation(documentId, onRevalidate ?? null);
   const outsideRules = useMemo(() => issuesOutsideRules(issues), [issues]);

@@ -26,6 +26,7 @@ import {
   type IssueNames,
 } from './documentIssuesModel';
 import { clearCalcSavedCells, lastSavedSeq, useCalcSavedCells, useSavedCells } from './savedEdits';
+import { gateOf } from './documentIssueGates';
 
 export interface DocumentIssuesArgs {
   readonly documentId: number;
@@ -37,6 +38,11 @@ export interface DocumentIssuesArgs {
   readonly calc: readonly MonthUnmatchedRows[];
   /** Відкрита копія аркуша (її проблеми вже в `calc`). */
   readonly activeCopyId: number | null;
+  /**
+   * ✎ integ-issues-stale-header AC-0: тиха перевірка документа — після кінця перерахунку, якщо показана перевірка казала
+   * «ще перераховується» (ворота `recalcPending`): інакше «Recalculating… issues will update» лишався до ручної перевірки.
+   */
+  readonly revalidate?: (() => void) | null;
 }
 
 /**
@@ -54,9 +60,11 @@ export function useDocumentIssues({
   messages,
   calc,
   activeCopyId,
+  revalidate = null,
 }: DocumentIssuesArgs): DocumentIssues {
   const queryClient = useQueryClient();
-  const calcStatus = useRefreshAfterRecalculation(queryClient, documentId, periodKey);
+  const waitsForRecalc = useMemo(() => (messages ?? []).some((finding) => gateOf(finding) === 'recalcPending'), [messages]);
+  const calcStatus = useRefreshAfterRecalculation(queryClient, documentId, periodKey, waitsForRecalc ? revalidate : null);
   const needsInput = useNeedsInputTables();
   const attention = useTableAttention();
   const saved = useSavedCells(documentId);
@@ -131,7 +139,14 @@ export function useDocumentIssues({
  *
  * ⚠ Спостерігач без власного опитування (`enabled: false`): опитує чип; тут лише читається той самий ключ кешу.
  */
-function useRefreshAfterRecalculation(queryClient: QueryClient, documentId: number, periodKey: number): DocumentCalcStatus | undefined {
+function useRefreshAfterRecalculation(
+  queryClient: QueryClient,
+  documentId: number,
+  periodKey: number,
+  revalidate: (() => void) | null,
+): DocumentCalcStatus | undefined {
+  const revalidateRef = useRef(revalidate);
+  revalidateRef.current = revalidate;
   const status = useQuery({
     queryKey: calcStatusKey(documentId, periodKey),
     queryFn: () => getCalcStatus(documentId, periodKey),
@@ -159,6 +174,8 @@ function useRefreshAfterRecalculation(queryClient: QueryClient, documentId: numb
       clearCalcSavedCells(documentId, runFrom.current ?? lastSavedSeq());
       runFrom.current = null;
       refreshCalcIssues(queryClient, documentId);
+      // ✎ integ-issues-stale-header AC-0: збережена перевірка — знімок «ще перераховується»; після кінця прогону — свіжа.
+      revalidateRef.current?.();
     }
   }, [queryClient, documentId, signal, running]);
 

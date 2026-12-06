@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { calculationIssuesKey, calculationIssuesYearKey } from '../api';
 import { refreshStaleness, settleRecalculation } from '@/features/grid/useCellPatch';
 import { refreshTableStatus, tableStatusKey } from '@/features/documents/tableStatusKey';
+import { calcStatusKey } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { refreshAfterValidation } from '../refreshIssues';
 
 /**
  * ✎ DOCUX L1 (BUG-6, AC L1-4): виправили комірку рядка з переліку проблем розрахунку — перелік (смуга над сіткою)
@@ -77,5 +79,24 @@ describe('переліки проблем розрахунку після збе
     refreshTableStatus(qc, 7);
 
     expect(invalidated(qc, tableStatusKey(7, 202609))).toBe(true);
+  });
+
+  /*
+   * ✎ integ-issues-stale-header AC-2 (тестер b48: «Validate не допомагає 35+ с»): «Validate» перечитувала лише таблиці; проблеми
+   * розрахунку («Fill in: Quantity», шапка «Calculated with issues») і стан розрахунку лишались старими.
+   */
+  it('refreshAfterValidation (ручна «Validate») — проблеми розрахунку, таблиці й calc-status документа; чужий документ — ні', () => {
+    const qc = client();
+    qc.setQueryData(tableStatusKey(7, 202609), []);
+    qc.setQueryData(calcStatusKey(7, 202609), { resultsStale: false, activeJobs: [], staleMonths: [] });
+    qc.setQueryData(calcStatusKey(8, 202609), { resultsStale: false, activeJobs: [], staleMonths: [] });
+    refreshAfterValidation(qc, 7, 202609);
+
+    expect(invalidated(qc, calculationIssuesKey(7, 202609, null))).toBe(true);
+    expect(invalidated(qc, calculationIssuesYearKey(7, 202601, null))).toBe(true);
+    expect(invalidated(qc, tableStatusKey(7, 202609))).toBe(true);
+    expect(invalidated(qc, calcStatusKey(7, 202609))).toBe(true);
+    expect(invalidated(qc, calculationIssuesKey(8, 202609, null))).toBe(false);
+    expect(invalidated(qc, calcStatusKey(8, 202609))).toBe(false);
   });
 });
