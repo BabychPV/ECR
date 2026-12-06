@@ -211,6 +211,34 @@ internal static class RoleAssignmentScopeRules
                 });
     }
 
+    /// <summary>
+    /// ✎ b48 (слово людини 06.12: «Адміністратор може все в системі без обмежень»): роль адміністратора всього областю не
+    /// звужується — <c>422 ECR-REQ-0422</c> з <c>err.ECR-REQ-0422.administratorRoleUnscoped</c>.
+    /// </summary>
+    /// <param name="roleCode">Роль, якій задають область.</param>
+    /// <param name="rolePermissions">Функціональні права ролі.</param>
+    /// <exception cref="BusinessRuleException">Роль несе <see cref="AccessProfile.AdministerAllPermission"/>.</exception>
+    /// <remarks>
+    /// Адміністратор визначається так само, як <see cref="AccessProfile.AdministersAll"/>, — правом
+    /// <see cref="AccessProfile.AdministerAllPermission"/>, а не кодом ролі. Профіль уже збережену область такої ролі
+    /// ігнорує (<c>AccessDecisionService.AssembleProfileAsync</c>), тож без цієї відмови область мовчки нічого б не
+    /// значила.
+    /// </remarks>
+    public static void RefuseForAdministrator(string roleCode, IEnumerable<string> rolePermissions)
+    {
+        if (AccessProfile.RoleIgnoresScope(rolePermissions))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"Роль «{roleCode}» — адміністратор усієї системи: обмежити її областю дії не можна.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.administratorRoleUnscoped",
+                    ["code"] = roleCode,
+                });
+        }
+    }
+
     private static BusinessRuleException Invalid(string roleCode, string message)
         => new(
             ErrorCodes.RequestInvalid,

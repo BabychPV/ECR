@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { waitCalcIdle } from './calcIdle';
 
 /**
  * Live status (LIVE-STATUS): two people on the same document × period in two browser contexts on the REAL stand
@@ -255,17 +256,7 @@ test.describe('Live status: sheet state reaches the other open page without relo
       }
       // ✎ b47 (флейк ×3, 422 ECR-SUB-4221): правка ставить тихий автоперерахунок із затримкою ~20 с, і сервер до його кінця
       // відмовляє Submit. Тест чекає стан сервера (а не вгадує паузу): жодної живої задачі й результати не застарілі, ≤ 90 с.
-      await expect
-        .poll(
-          async () => {
-            const status = await a.context.request.get(`/api/v1/documents/${DocumentId}/calc-status?periodKey=${PeriodKey}`);
-            if (!status.ok()) return `calc-status ${String(status.status())}`;
-            const body = (await status.json()) as { activeJobs?: unknown[]; resultsStale?: boolean | null };
-            return (body.activeJobs?.length ?? 0) === 0 && body.resultsStale !== true ? 'idle' : 'pending';
-          },
-          { message: 'власний перерахунок не завершився за 90 с', timeout: 90_000, intervals: [1_000, 2_000, 3_000] },
-        )
-        .toBe('idle');
+      await waitCalcIdle(a.context.request, DocumentId, PeriodKey);
       const submit = await a.context.request.post(`/api/v1/documents/${DocumentId}/submit`, {
         data: { sheetDefId, periodKey: Number(PeriodKey), acknowledgeWarnings: true },
       });

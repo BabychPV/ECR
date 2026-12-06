@@ -1,4 +1,5 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
+import { waitCalcIdle } from './calcIdle';
 import { signIn } from './multiSheet';
 
 /**
@@ -221,6 +222,9 @@ test('SHEETNAME: copy marker — подана копія після перера
   await expect
     .poll(() => sheetValue(page, doc, copyTable?.tableInstanceId ?? 0), { timeout: 180_000, intervals: [1_000, 2_000, 5_000] })
     .toBe('Vessel 2');
+  // ✎ b48 (флейк 422 ECR-SUB-4221): «Vessel 2» уже записано, але тихий автоперерахунок після створення рядка ще живий —
+  // сервер відмовляє подання, доки він не завершиться. Чекаємо стан сервера, а не вгадуємо паузу.
+  await waitCalcIdle(page.request, doc.documentId, doc.periodKey);
 
   await ok(
     await page.request.post(`/api/v1/documents/${String(doc.documentId)}/submit`, {
@@ -362,6 +366,7 @@ test('SHEETNAME: debt-1109b — перерахунок проєкту назив
   // ✎ F5 (D-567, огляд b11-2 (A)): поки жива задача перерахунку чи формул документа (тут — SHEETNAME() копії), подання
   // відмовляє 422 `sourceCascadePending`. Чекаємо, доки в черзі проєкту (лише цей документ) не лишиться Queued/Running.
   await settled(page, card.projectId);
+  await waitCalcIdle(page.request, doc.documentId, doc.periodKey);
   // ⚠ Тихий автоперерахунок після правок (Q2, doc-ux-server) ставиться з відкладенням ~20 с, тож «черга порожня» ще не
   // означає «перераховано»: ворота `ownRecalculationPending` свідомо відмовляють поданню, поки власний перерахунок живий.
   // Чекаємо його кінця повтором (той самий прийом, що `sheetLogLive.spec.ts`), а не гонимося з воротами.

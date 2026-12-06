@@ -21,9 +21,19 @@ namespace Ecr.Api.Tests;
 /// вхід, HTTP. Шаблон A — основний (як після бекфілу PT01 / ремонту 99-epilogue), шаблон B приєднується через API.
 /// </summary>
 [Collection("SqlServer")]
-public sealed partial class ProjectTemplatesApiTests(SqlServerFixture sql)
+public sealed partial class ProjectTemplatesApiTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private const string Password = "Api-B74-Templates-2026!";
+
+    private int maxProjectIdBefore;
+
+    /// <summary>✎ b48: режим власника — ознака всієї спільної бази; знімок, щоб прибрати за собою (<see cref="OwnerModeTestCleanup"/>).</summary>
+    public async Task InitializeAsync()
+        => maxProjectIdBefore = await OwnerModeTestCleanup.CaptureAsync(sql.ConnectionString).ConfigureAwait(false);
+
+    /// <summary>Повертає в <c>Legacy</c> проєкти, які тест перевів у режим власника (інакше огляд кампанії ховає лічильники аркушів).</summary>
+    public async Task DisposeAsync()
+        => await OwnerModeTestCleanup.ResetSinceAsync(sql.ConnectionString, maxProjectIdBefore).ConfigureAwait(false);
 
     private static readonly string[] ManagerPermissions =
         ["Project.Manage", "Document.View", "Document.Create", "Document.Submit"];

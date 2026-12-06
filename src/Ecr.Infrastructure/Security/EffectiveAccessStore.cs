@@ -132,15 +132,21 @@ public sealed class EffectiveAccessStore(EcrDbContext db) : IEffectiveAccessStor
                 .ConfigureAwait(false))
             .ToLookup(g => g.RoleId);
 
-        var permissionRows = permissionCodes.Count == 0
-            ? []
-            : await db.RolePermissions
+        // Усі права ролей: і ті, що відкривають ресурс (`permissionCodes`), і ті, що знімають область (✎ b48,
+        // `AccessProfile.RoleIgnoresScope` — те саме правило, що й у профілі).
+        var allPermissions = (await db.RolePermissions
                 .AsNoTracking()
-                .Where(p => roleIds.Contains(p.RoleId) && permissionCodes.Contains(p.PermissionCode))
+                .Where(p => roleIds.Contains(p.RoleId))
                 .Select(p => new { p.RoleId, p.PermissionCode })
                 .ToListAsync(ct)
-                .ConfigureAwait(false);
-        var permissions = permissionRows.ToLookup(p => p.RoleId, p => p.PermissionCode);
+                .ConfigureAwait(false))
+            .ToLookup(p => p.RoleId, p => p.PermissionCode);
+        var unscopedRoleIds = roleIds
+            .Where(id => Ecr.Application.Security.AccessProfile.RoleIgnoresScope(allPermissions[id]))
+            .ToHashSet();
+        var permissions = allPermissions
+            .SelectMany(g => g.Where(code => permissionCodes.Contains(code, StringComparer.Ordinal)).Select(code => (RoleId: g.Key, Code: code)))
+            .ToLookup(p => p.RoleId, p => p.Code);
 
         // P-1201-LIMITS: чинність — доба цього проєкту (область) або майданчика.
         var calendar = await RoleValidityZones.LoadAsync(db, utcNow, ct).ConfigureAwait(false);
@@ -149,19 +155,20 @@ public sealed class EffectiveAccessStore(EcrDbContext db) : IEffectiveAccessStor
         {
             var roleCode = codes.TryGetValue(assignment.RoleId, out var code) ? code : assignment.RoleId.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var effective = calendar.IsEffectiveIn(assignment, kind == ResourceKind.Project ? resourceId : null);
+            var ignoresScope = unscopedRoleIds.Contains(assignment.RoleId);
 
             foreach (var grant in grants[assignment.RoleId])
             {
                 rows.Add(new AccessSourceRow(
                     assignment.RoleId, roleCode, assignment.PrincipalSid, assignment.ValidFrom, assignment.ValidTo,
-                    effective, assignment.ScopeJson, null, grant.Level, grant.IsDeny));
+                    effective, assignment.ScopeJson, null, grant.Level, grant.IsDeny, ignoresScope));
             }
 
             foreach (var permission in permissions[assignment.RoleId])
             {
                 rows.Add(new AccessSourceRow(
                     assignment.RoleId, roleCode, assignment.PrincipalSid, assignment.ValidFrom, assignment.ValidTo,
-                    effective, assignment.ScopeJson, permission, null, false));
+                    effective, assignment.ScopeJson, permission, null, false, ignoresScope));
             }
         }
 

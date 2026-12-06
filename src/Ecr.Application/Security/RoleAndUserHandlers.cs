@@ -318,6 +318,7 @@ public sealed class ReplaceUserRolesHandler(
         if (scopes is not null)
         {
             domainScopes = new Dictionary<string, RoleAssignmentScope>(StringComparer.Ordinal);
+            var roles = scopes.Count == 0 ? [] : await users.ListRolesAsync(ct).ConfigureAwait(false);
             foreach (var (code, scope) in scopes)
             {
                 if (!roleCodes.Contains(code, StringComparer.Ordinal))
@@ -327,6 +328,11 @@ public sealed class ReplaceUserRolesHandler(
                         $"Область дії задано для ролі «{code}», якої немає в наборі, що призначається.",
                         new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422", ["code"] = code });
                 }
+
+                // ✎ b48: адміністратора всього не звужують (AC-0).
+                RoleAssignmentScopeRules.RefuseForAdministrator(
+                    code,
+                    roles.FirstOrDefault(r => string.Equals(r.Code, code, StringComparison.Ordinal))?.Permissions ?? []);
 
                 domainScopes[code] = await RoleAssignmentScopeRules
                     .ValidateAsync(scope, code, profile, documents, sheetCatalog, ct)

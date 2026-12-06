@@ -226,6 +226,32 @@ public sealed class GetEffectiveAccessHandlerTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "ФВ-6.16")]
+    [Trait("Finding", "b48")]
+    public async Task Область_адміністратора_всього_на_екрані_не_звужує_як_і_в_профілі()
+    {
+        Profile(b => b.Grant(ResourceKind.Project, Project, GrantLevel.Read));
+        Sources(ResourceKind.Project, Project,
+            Row("ADM-OUT", level: GrantLevel.Write, scope: Scope([Project + 1])) with { RoleIgnoresScope = true },
+            Row("ADM-NAR", level: GrantLevel.Write, scope: Scope([Project], sheets: ["F1"])) with { RoleIgnoresScope = true },
+            Row("ADM-PRM", level: null, permission: "Registry.View", scope: Scope([Project])) with { RoleIgnoresScope = true },
+            Row("PLAIN", level: GrantLevel.Write, scope: Scope([Project + 1])));
+
+        var view = await Handler().HandleAsync(Target, $"Project:{Project}", projectId: null, CancellationToken.None);
+
+        // ⚠ МУТАЦІЙНИЙ ДОКАЗ (ClassifyScope, ✎ b48): без `|| row.RoleIgnoresScope` адміністратор усього з уже збереженою
+        // областю показувався б «OutOfScope»/«Narrowed», хоча профіль (AccessDecisionService) область ігнорує.
+        var by = view.Contributions.ToDictionary(c => c.RoleCode);
+        Assert.Equal(("Unscoped", true), (by["ADM-OUT"].Scope, by["ADM-OUT"].Counted));
+        Assert.Equal(("Unscoped", true), (by["ADM-NAR"].Scope, by["ADM-NAR"].Counted));
+        Assert.Equal(("Unscoped", true), (by["ADM-PRM"].Scope, by["ADM-PRM"].Counted));
+
+        // Звичайна роль з тією самою областю — як і раніше поза областю.
+        Assert.Equal(("OutOfScope", false), (by["PLAIN"].Scope, by["PLAIN"].Counted));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "ФВ-6.16")]
     public async Task Право_довідника_у_внеску_дає_рівень_права_а_область_ролі_його_не_вмикає()
     {
         Profile(b => b);

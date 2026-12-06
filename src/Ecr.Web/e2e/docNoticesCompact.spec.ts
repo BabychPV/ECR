@@ -53,9 +53,20 @@ test.describe('docNoticesCompact: проблеми розрахунку — в I
     // AC-0: перший рядок сітки — у вікні 1440×900 без прокрутки.
     const firstRow = page.locator('revo-grid .rgRow').first();
     await expect(firstRow, 'сітки немає').toBeVisible({ timeout: 60_000 });
-    const rowBox = await firstRow.boundingBox();
-    expect(rowBox, 'рядок сітки не виміряно').not.toBeNull();
-    expect((rowBox?.y ?? 9999) + (rowBox?.height ?? 0), 'перший рядок сітки нижче першого екрана').toBeLessThanOrEqual(900);
+    // ✎ b48 (флейк «перший рядок сітки нижче першого екрана»): рядок стає видимим раніше, ніж розкладка над сіткою
+    // (кнопка Issues, смуги стану, панелі документа) встигає стабілізуватися після завантаження, і одноразовий замір
+    // `boundingBox()` ловив проміжний стан. Перевіряємо кінцевий стан розкладки: низ першого рядка має опинитися в
+    // першому екрані протягом 15 с — реальна «сітка нижче екрана» не минає і лишається червоною.
+    await expect
+      .poll(
+        async () => {
+          const box = await firstRow.boundingBox();
+
+          return box === null ? 9999 : box.y + box.height;
+        },
+        { message: 'перший рядок сітки нижче першого екрана', timeout: 15_000, intervals: [250, 500, 1_000] },
+      )
+      .toBeLessThanOrEqual(900);
     await shot(page, 'docNoticesCompact-collapsed-1440');
 
     // Issues: пункт «бракує входів» — 2 рядки (неактивні не рахуються), з причиною й «Go to».

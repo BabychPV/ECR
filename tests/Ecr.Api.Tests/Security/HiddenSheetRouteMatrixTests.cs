@@ -153,7 +153,13 @@ public sealed class HiddenSheetRouteMatrixTests(SqlServerFixture sql)
 
         Assert.True(before.Status == HttpStatusCode.OK, $"none/{route}: {before.Status}\n{before.Body}");
         Assert.True(after.Status == HttpStatusCode.OK, $"none/{route}: {after.Status}\n{after.Body}");
-        Assert.NotEqual(Normalize(route, before, captured.Scenario), Normalize(route, after, captured.Scenario));
+        var normalizedBefore = Normalize(route, before, captured.Scenario);
+        var normalizedAfter = Normalize(route, after, captured.Scenario);
+        Assert.True(
+            normalizedBefore != normalizedAfter,
+            $"none/{route}: активність B не змінила відповідь повної ролі (project={captured.Scenario.ProjectId}, period={captured.Scenario.PeriodKey})\n"
+            + $"--- до ---\n{normalizedBefore}\n--- після ---\n{normalizedAfter}\n"
+            + $"--- до (тіло, 600) ---\n{before.Body[..Math.Min(600, before.Body.Length)]}");
     }
 
     [Fact]
@@ -407,6 +413,18 @@ public sealed class HiddenSheetRouteMatrixTests(SqlServerFixture sql)
     /// </summary>
     private async Task<Scenario> ArrangeAsync(string how)
     {
+        // ✎ b48: режим власника — ознака ВСІЄЇ спільної бази (OwnerScopedProjectIds у кожному профілі), а огляд кампанії
+        // ховає лічильники аркушів читачу без Document.ViewAll (SheetVisibility.SeesAllSheets). Проєкт режиму власника,
+        // який лишив сусідній клас, робить контроль «campaign» сліпим (до == після). Класи колекції йдуть послідовно, тож
+        // повернення в Legacy чужих завершених проєктів нічого живого не чіпає.
+        await using (var connection = new SqlConnection(sql.ConnectionString))
+        {
+            await connection.OpenAsync().ConfigureAwait(false);
+            await using var reset = connection.CreateCommand();
+            reset.CommandText = "UPDATE doc.Project SET DocumentAccessMode = 0 WHERE DocumentAccessMode <> 0;";
+            await reset.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+
         var b = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(false);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var hiddenCode = $"HIDMX{tag}";

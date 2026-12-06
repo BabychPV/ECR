@@ -449,7 +449,8 @@ public sealed class GetEffectiveAccessHandler(
             return "Expired";
         }
 
-        if (row.ScopeJson is null)
+        // ✎ b48: область адміністратора всього профіль ігнорує (`AccessProfile.RoleIgnoresScope`) — і екран теж.
+        if (row.ScopeJson is null || row.RoleIgnoresScope)
         {
             return "Unscoped";
         }

@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext } from '@playwright/test';
 import { openDocumentMore } from './documentMore';
+import { waitCalcIdle } from './calcIdle';
 
 /**
  * ФВ-12.5: черга «До погодження» (`GET /api/v1/me/approval-queue`) проти РЕАЛЬНОГО сервера стенда
@@ -170,6 +171,7 @@ test.describe('approvalQueue: черга «До погодження» на ре
       }
       expect(written, 'жодна з перших колонок рядка 0 не прийняла значення (PATCH …/cells)').toBe(true);
 
+      await waitCalcIdle(admin.request, DocumentId, PeriodKey); // ✎ b48: подання одразу після PATCH — чекаємо кінця тихого перерахунку (422 ECR-SUB-4221)
       const submit = await admin.request.post(`/api/v1/documents/${DocumentId}/submit`, {
         data: { sheetDefId, periodKey: Number(PeriodKey), acknowledgeWarnings: true },
       });
