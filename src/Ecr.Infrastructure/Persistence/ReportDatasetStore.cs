@@ -34,9 +34,10 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
     private const int MaxHistoryColumns = 200000;
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<ReportDatasetListItem>> ListAsync(string? templateCode, CancellationToken ct)
+    public async Task<IReadOnlyList<ReportDatasetListItem>> ListAsync(string? templateCode, bool includeArchived, CancellationToken ct)
     {
-        var datasets = await db.ReportDatasets.AsNoTracking().OrderBy(d => d.Code).Take(MaxListed).ToListAsync(ct).ConfigureAwait(false);
+        var datasets = await db.ReportDatasets.AsNoTracking().Where(d => includeArchived || d.IsActive)
+            .OrderBy(d => d.Code).Take(MaxListed).ToListAsync(ct).ConfigureAwait(false);
         var revisions = await db.ReportDatasetRevisions.AsNoTracking()
             .Where(r => r.Status != ReportDatasetRevisionStatus.Superseded)
             .ToListAsync(ct).ConfigureAwait(false);
@@ -68,6 +69,60 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
 
         return result;
     }
+
+    /// <inheritdoc />
+    public async Task<bool?> IsArchivedAsync(int datasetId, CancellationToken ct)
+        => await db.ReportDatasets.AsNoTracking().Where(d => d.Id == datasetId).Select(d => (bool?)!d.IsActive)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<bool?> WasPublishedAsync(int datasetId, CancellationToken ct)
+        => await ExistsAsync(datasetId, ct).ConfigureAwait(false)
+            ? await db.ReportDatasetRevisions.AsNoTracking().AnyAsync(r => r.DatasetId == datasetId && r.Status != ReportDatasetRevisionStatus.Draft, ct).ConfigureAwait(false)
+            : null;
+
+    /// <inheritdoc />
+    public Task<bool> DeleteNeverPublishedAsync(int datasetId, CancellationToken ct)
+        => RetriableAsync(() => DeleteNeverPublishedCoreAsync(datasetId, ct));
+
+    private async Task<bool> DeleteNeverPublishedCoreAsync(int datasetId, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            // Порядок — за зовнішніми ключами: мапінг посилається на колонки й джерела, ті — на редакцію. Тригери незмінності
+            // пропускають лише чернетку (Status = 0): якщо набір тим часом опублікували, видалення стане на 50433 → відкат.
+            var drafts = db.ReportDatasetRevisions.Where(r => r.DatasetId == datasetId && r.Status == ReportDatasetRevisionStatus.Draft);
+            await db.ReportDatasetMaps.Where(m => drafts.Any(r => r.Id == m.RevisionId)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            await db.ReportDatasetColumns.Where(c => drafts.Any(r => r.Id == c.RevisionId)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            await db.ReportDatasetSources.Where(s => drafts.Any(r => r.Id == s.RevisionId)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            await drafts.ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
+            if (await db.ReportDatasetRevisions.AnyAsync(r => r.DatasetId == datasetId, ct).ConfigureAwait(false))
+            {
+                await tx.RollbackAsync(ct).ConfigureAwait(false);
+                return false;
+            }
+
+            var deleted = await db.ReportDatasets.Where(d => d.Id == datasetId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return deleted > 0;
+        }
+        catch (DbUpdateException)
+        {
+            await tx.RollbackAsync(ct).ConfigureAwait(false);
+            db.ChangeTracker.Clear();
+            return false;
+        }
+        catch (SqlException ex) when (ex.Number == RevisionFrozenError)
+        {
+            await tx.RollbackAsync(ct).ConfigureAwait(false);
+            return false;
+        }
+    }
+
+    /// <summary>Тригер незмінності опублікованої редакції (<c>17-rpt-datasets.sql</c>).</summary>
+    private const int RevisionFrozenError = 50433;
 
     /// <inheritdoc />
     public async Task<int?> FindIdByCodeAsync(string code, CancellationToken ct)

@@ -29,13 +29,30 @@ export function datasetTitle(name: Readonly<Record<string, string>> | null | und
   return text.length > 0 ? text : code;
 }
 
+/**
+ * Дія над рядком: набір, що ніколи не публікувався, — видалити; опублікований — в архів; архівний — нічого.
+ */
+export function lifecycleAction(item: ReportDatasetListItem): 'delete' | 'archive' | null {
+  if (!item.isActive) {
+    return null;
+  }
+
+  return item.publishedRevision === null ? 'delete' : 'archive';
+}
+
 /** Імʼя вʼюхи набору — те, що пише автор звіту в `SELECT`. */
 export function datasetViewName(item: ReportDatasetListItem): string {
   return `rpt.ds_${item.code}`;
 }
 
 /** Відбір переліку за рядком пошуку: код, назва будь-якою мовою, споживач, шаблони джерел. Порожній рядок — усі. */
-export function filterDatasets(items: readonly ReportDatasetListItem[], needle: string): ReportDatasetListItem[] {
+export function filterDatasets(
+  all: readonly ReportDatasetListItem[],
+  needle: string,
+  showArchived = true,
+): ReportDatasetListItem[] {
+  // Архівні (виведені з ужитку) приховані, доки не ввімкнено фільтр «архівні».
+  const items = showArchived ? all : all.filter((item) => item.isActive);
   const wanted = needle.trim().toLocaleLowerCase();
   if (wanted.length === 0) {
     return [...items];

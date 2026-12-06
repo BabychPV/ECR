@@ -167,6 +167,24 @@ public sealed class ReportDatasetCoverageRulesTests
     }
 
     [Fact]
+    public void Місячна_родина_у_джерелі_місяць_рядок_не_вважається_зниклою_колонкою()
+    {
+        // Land_RunningHoursMonthly зник як окрема колонка, але родина _M01.._M12 є: вʼюха «місяць — рядок» віддає її однією колонкою.
+        var history = History(
+            Version("1", ("Hours", CellDataType.Decimal), ("Hours_M01", CellDataType.Decimal)),
+            Version("2", ("Hours_M01", CellDataType.Decimal), ("Hours_M12", CellDataType.Decimal)));
+        var monthRows = Source(("Volume", "Hours")) with { Shape = ReportDatasetSourceShape.MonthRows };
+        var wide = Source(("Volume", "Hours"));
+
+        Assert.DoesNotContain(Evaluate([monthRows], history), d => d.MessageKey == "rds.coverage.columnGone");
+        // Широка вʼюха родини не складає: там колонки <Код> справді немає.
+        Assert.Contains(Evaluate([wide], history), d => d.MessageKey == "rds.coverage.columnGone");
+        // Без жодного місяця родини колонка зникла й для «місяць — рядок».
+        var noFamily = History(Version("1", ("Hours", CellDataType.Decimal)), Version("2", ("Other", CellDataType.Decimal)));
+        Assert.Contains(Evaluate([monthRows], noFamily), d => d.MessageKey == "rds.coverage.columnGone");
+    }
+
+    [Fact]
     public void Кандидат_рахується_останньою_версією()
     {
         var items = Evaluate(

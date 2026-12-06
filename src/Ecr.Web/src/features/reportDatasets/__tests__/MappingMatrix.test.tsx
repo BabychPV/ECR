@@ -247,6 +247,21 @@ describe('MappingMatrix', () => {
     });
   });
 
+  it('вставка join1.X у джерело без join1 нічого не мапить і показує коротке повідомлення', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    const target = screen.getByRole('button', { name: 'Source, source 2. Land.Intake2: Not set' });
+    await user.click(target);
+    const clipboardData = { getData: () => 'join1.Code' };
+    fireEvent.paste(target, { clipboardData });
+
+    expect(specNow().sources[1]?.map ?? {}).toEqual({});
+    expect(document.querySelector('[data-matrix-paste-skipped]')?.textContent).toBe(
+      'Skipped 1 pasted cell(s): they refer to a join (for example join1) that this source does not have.',
+    );
+  });
+
   it('Delete очищує виділені клітинки, а стрілка веде до сусідньої', async () => {
     const user = userEvent.setup();
     render(<Harness />);

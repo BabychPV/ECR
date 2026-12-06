@@ -33,10 +33,12 @@ import {
   type CellRef,
   type DatasetColumnSpec,
   type DatasetMapSpec,
+  type DatasetSpec,
 } from '@/features/reportDatasets/draftModel';
 import { MappingMatrix, sourceTitle } from '@/features/reportDatasets/MappingMatrix';
 import { liveCells, type MapChange } from '@/features/reportDatasets/matrixSelection';
 import { SourcesPanel } from '@/features/reportDatasets/SourcesPanel';
+import { useMatrixSpec } from '@/features/reportDatasets/useMatrixSpec';
 import { useDatasetEditor, type DatasetCheckState } from '@/features/reportDatasets/useDatasetEditor';
 
 // ⚠ Бюджет маршруту (D-132, 250 КБ gzip): усе, що не потрібне для першого екрана редактора — картки під матрицею й
@@ -149,15 +151,25 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   // змінюється на кожне натискання клавіші в будь-якому полі. Тому матриця малюється з відкладеного опису (поле
   // оновлюється одразу, матриця — слідом і поступається наступному натисканню), а її дії незмінні між малюваннями —
   // інакше `memo` матриці нічого б не дав.
-  const matrixSpec = useDeferredValue(spec);
-  const mapsChange = useCallback(
-    (changes: readonly MapChange[]) => change((current) => changes.reduce((next, item) => setMap(next, [item.cell], item.map), current)),
-    [change],
+  // ⚠ Але разова дія (Delete, вставка, зняття приєднання, колонка) не набір тексту: її результат матриця показує одразу, з
+  // поточного опису (urgent), а не через ~0,5 с відкладеного малювання. Щойно відкладене значення наздогнало опис —
+  // прапорець знімається, і набір тексту знову не гальмує матрицю.
+  const { matrixSpec, markUrgent } = useMatrixSpec(spec);
+  const changeNow = useCallback(
+    (update: (current: DatasetSpec) => DatasetSpec) => {
+      markUrgent();
+      change(update);
+    },
+    [change, markUrgent],
   );
-  const addMatrixColumn = useCallback((column: DatasetColumnSpec) => change((current) => addColumn(current, column)), [change]);
+  const mapsChange = useCallback(
+    (changes: readonly MapChange[]) => changeNow((current) => changes.reduce((next, item) => setMap(next, [item.cell], item.map), current)),
+    [changeNow],
+  );
+  const addMatrixColumn = useCallback((column: DatasetColumnSpec) => changeNow((current) => addColumn(current, column)), [changeNow]);
   const updateMatrixColumn = useCallback(
-    (code: string, patch: Partial<DatasetColumnSpec>) => change((current) => updateColumn(current, code, patch)),
-    [change],
+    (code: string, patch: Partial<DatasetColumnSpec>) => changeNow((current) => updateColumn(current, code, patch)),
+    [changeNow],
   );
   const removeMatrixColumn = useCallback(
     (code: string) => {
@@ -166,9 +178,9 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         setSelection([]);
       }
 
-      change((current) => removeColumn(current, code));
+      changeNow((current) => removeColumn(current, code));
     },
-    [change, selected],
+    [changeNow, selected],
   );
   // Редактор клітинки пише в усі виділені клітинки; дія незмінна, доки не змінилося виділення.
   // Виділення читається за посиланням: дія не змінюється разом із виділенням, і редактор клітинки не малюється через неї.
@@ -187,7 +199,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   );
   // Редактор клітинки йде слідом за виділенням: підсвічування в матриці (стрілки, клік) не чекає на список колонок джерела.
   const editorCell = useDeferredValue(selected);
-  const moveMatrixColumn = useCallback((code: string, toIndex: number) => change((current) => moveColumn(current, code, toIndex)), [change]);
+  const moveMatrixColumn = useCallback((code: string, toIndex: number) => changeNow((current) => moveColumn(current, code, toIndex)), [changeNow]);
 
   const schemas = useQueries({
     queries: spec.sources.map((source) =>
@@ -342,7 +354,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                 setPickedSource(null);
               }
 
-              change(() => next);
+              changeNow(() => next);
             }}
           />
         </Stack>

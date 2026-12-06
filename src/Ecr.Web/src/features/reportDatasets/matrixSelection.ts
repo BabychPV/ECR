@@ -96,6 +96,9 @@ export function copyText(spec: DatasetSpec, cells: readonly CellRef[]): string {
   return lines.join('\n');
 }
 
+/** Псевдонім, який редактор дає приєднанню сам (join1, join2…): така крапкова назва колонкою джерела не буває. */
+const AUTO_ALIAS = /^join\d+$/;
+
 /**
  * Розбирає напис клітинки назад у відповідність — обернене до {@link mapText}: `= 5` — стала, `@Month` — службове
  * значення, `∅` — порожньо, `A ▸ B` — перша непорожня, решта — колонка джерела. Префікс `псевдонім.` — приєднання, якщо
@@ -132,6 +135,11 @@ export function parseMapText(text: string, joinAliases: readonly string[]): Data
   const dot = first.indexOf('.');
   const prefix = dot > 0 ? first.slice(0, dot).toLowerCase() : null;
   const join = prefix === null ? undefined : joinAliases.find((alias) => alias.toLowerCase() === prefix);
+  if (join === undefined && prefix !== null && AUTO_ALIAS.test(prefix)) {
+    // join1.X без приєднання join1 у цьому джерелі — посилання на чуже приєднання: колонкою з крапкою не стає.
+    return null;
+  }
+
   const strip = (part: string): string =>
     join !== undefined && part.toLowerCase().startsWith(`${join.toLowerCase()}.`) ? part.slice(join.length + 1) : part;
   const columns = parts.map(strip);
@@ -157,9 +165,19 @@ export function parseMapText(text: string, joinAliases: readonly string[]): Data
  * нічого не стирають.
  */
 export function pasteChanges(spec: DatasetSpec, text: string, selection: readonly CellRef[]): MapChange[] {
+  return pasteResult(spec, text, selection).changes;
+}
+
+/** Результат вставки: зміни й кількість клітинок буфера, пропущених через посилання на приєднання, якого в джерелі немає. */
+export interface PasteResult {
+  changes: MapChange[];
+  skipped: number;
+}
+
+export function pasteResult(spec: DatasetSpec, text: string, selection: readonly CellRef[]): PasteResult {
   const bounds = boundsOf(spec, selection);
   if (bounds === null) {
-    return [];
+    return { changes: [], skipped: 0 };
   }
 
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
@@ -170,17 +188,23 @@ export function pasteChanges(spec: DatasetSpec, text: string, selection: readonl
   const block = lines.map((line) => line.split('\t'));
   const aliases = (source: number): string[] => joinsOf(spec, source).map((join) => join.alias);
   const changes: MapChange[] = [];
+  let skipped = 0;
+  const take = (cell: CellRef, value: string): void => {
+    const map = parseMapText(value, aliases(cell.source));
+    if (map !== null) {
+      changes.push({ cell, map });
+    } else if (value.trim().length > 0) {
+      skipped += 1;
+    }
+  };
 
   const single = block.length === 1 && block[0]?.length === 1 ? (block[0][0] ?? '') : null;
   if (single !== null) {
     for (const cell of liveCells(spec, selection)) {
-      const map = parseMapText(single, aliases(cell.source));
-      if (map !== null) {
-        changes.push({ cell, map });
-      }
+      take(cell, single);
     }
 
-    return changes;
+    return { changes, skipped };
   }
 
   block.forEach((line, rowOffset) => {
@@ -195,12 +219,9 @@ export function pasteChanges(spec: DatasetSpec, text: string, selection: readonl
         return;
       }
 
-      const map = parseMapText(value, aliases(source));
-      if (map !== null) {
-        changes.push({ cell: { column: column.code, source }, map });
-      }
+      take({ column: column.code, source }, value);
     });
   });
 
-  return changes;
+  return { changes, skipped };
 }

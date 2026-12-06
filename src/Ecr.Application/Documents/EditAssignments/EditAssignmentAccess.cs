@@ -282,7 +282,7 @@ internal static class EditAssignmentAccess
                 continue;
             }
 
-            if (!scope.CanReadSheetCode(sheet.Code))
+            if (!CanReadSheetIn(scope, sheet.Code, slice.PeriodKey))
             {
                 // Схований аркуш області не називається, але й не видається (власних прав на нього немає).
                 own = GrantLevel.None;
@@ -675,7 +675,8 @@ internal static class EditAssignmentAccess
                 continue;
             }
 
-            var sheetVisible = scope.CanReadSheetCode(sheet.Code);
+            // ✎ integ-b47-srv: у періоді передачі (надання періоду бачить лише зріз із періодом, як у CanReadSheetIn).
+            var sheetVisible = CanReadSheetIn(scope, sheet.Code, slice.PeriodKey);
             if (sheetVisible)
             {
                 matchedVisibleSheet = true;

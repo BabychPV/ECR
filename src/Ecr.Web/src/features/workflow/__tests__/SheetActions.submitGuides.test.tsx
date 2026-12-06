@@ -192,6 +192,50 @@ describe('Submit guidance: відмова сервера через порожн
   });
 });
 
+describe('b47: Submit недоступний, поки йде власний перерахунок (calc-status), і вмикається сам', () => {
+  const job = (kind: string) => ({ kind, state: 'Running', own: true, startedByDisplayName: null, queuePosition: null, estimatedStartAt: null, stepDone: null, stepTotal: null, currentPeriodKey: null, percent: null });
+  const status = (jobs: unknown[]) => ({ activeJobs: jobs, staleMonths: [], resultsStale: false, resultsStaleSince: null, calculatedAt: null, lastFailure: null });
+
+  function mount(jobs: unknown[]): { client: QueryClient; posts: () => number } {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => (String(input).includes('/api/v1/me') ? json(CurrentUser) : json(null))),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['document', 1, 202601], { businessKey: 'DOC-1', createdAt: '2026-01-01T00:00:00Z', id: 1, nameL10n: null, projectId: 7, sheetCount: 1, sheetStates: { S1: 'Draft' } });
+    client.setQueryData(['document', 1, 202601, 'calc-status'], status(jobs));
+    render(
+      <MantineProvider>
+        <MemoryRouter>
+          <QueryClientProvider client={client}>
+            <SheetActions documentId={1} sheetDefId={42} periodKey={202601} state="Draft" />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </MantineProvider>,
+    );
+    return { client, posts: () => vi.mocked(fetch).mock.calls.filter((call) => String(call[0]).includes('/submit')).length };
+  }
+
+  it('жива власна задача — кнопка aria-disabled, клік діалогу не відкриває; задача скінчилась — кнопка сама вмикається', async () => {
+    const { client } = mount([job('auto')]);
+    const button = await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(button);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    act(() => client.setQueryData(['document', 1, 202601, 'calc-status'], status([])));
+    await waitFor(() => expect(screen.getByRole('button', { name: /workflow\.submitPeriod/ }).getAttribute('aria-disabled')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: /workflow\.submitPeriod/ }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('каскад від джерела кнопку не вимикає (для нього своя відмова сервера)', async () => {
+    mount([job('cascade')]);
+    const button = await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+  });
+});
+
 describe('Submit одразу після правок: власний перерахунок ще йде (RC b18, ownRecalculationPending)', () => {
   it('не тупик і не помилка: рядок «edits are being recalculated» із «Submit again»; повтор подає, повідомлення знімається', async () => {
     let posts = 0;
