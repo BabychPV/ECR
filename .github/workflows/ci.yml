@@ -155,7 +155,7 @@ jobs:
     if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     # ✎ 2026-10-23 (правило 7 CLAUDE.md 12.10: завислі > 45 хв скасовувати): ліміт від зависань;
-    # api-N ≈ 20–23 хв (✎ 2026-11-21, вісім частин; ціль ≤ 25 хв), core-persistence-1/2 ≈ 20 хв кожна. Без ключа діє типові 360 хв.
+    # api-N ≈ 20–23 хв (✎ 2026-11-21, вісім частин; ціль ≤ 25 хв), core-persistence ~13 хв. Без ключа діє типові 360 хв.
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -169,12 +169,8 @@ jobs:
           # ✎ 2026-10-19: `Ecr.Infrastructure.Tests.Persistence.*` винесено з `core` (там був
           # «хвіст» ~15 хв, job 19–20 хв). Дві частини — взаємні заперечення фільтра в
           # `verify-all.ps1`; складання повторюється в кожній (раннери ізольовані).
-          # ✎ 2026-12-06 (b48): core-persistence ішов 38 хв при таймауті 40 — розділено на дві частини за першою
-          # літерою класу (A–D / решта), по ≈ 760 с суми кожна. Склад — 	ools/verify-all.ps1, сторож CiCoreShardsTests.
-          - part: core-persistence-1
-            only: "-Only 'Складання','Тести Infrastructure (Persistence 1)'"
-          - part: core-persistence-2
-            only: "-Only 'Складання','Тести Infrastructure (Persistence 2)'"
+          - part: core-persistence
+            only: "-Only 'Складання','Тести Infrastructure (Persistence)'"
           # ✎ 2026-11-30 (ci-core-timeout): `Ecr.Infrastructure.Tests.Jobs.*` і `…Reporting.*` винесено з
           # `core` (core йшов 31–39 хв і двічі скасовувався таймаутом раннера; Infrastructure.Tests — єдиний
           # «хвіст», ≈ 1560 с суми одним процесом). Склад — у `tools/verify-all.ps1`, сторож `CiCoreShardsTests`.

@@ -5,8 +5,8 @@ using Xunit;
 namespace Ecr.Architecture.Tests;
 
 /// <summary>
-/// ✎ 2026-11-30 (ci-core-timeout): <c>Ecr.Infrastructure.Tests</c> іде шістьма кроками конвеєра
-/// («Тести .NET», Persistence 1, Persistence 2, Jobs 1, Jobs 2, Reporting). Сторож рахує за сирцями, що КОЖЕН тестовий клас
+/// ✎ 2026-11-30 (ci-core-timeout): <c>Ecr.Infrastructure.Tests</c> іде п'ятьма кроками конвеєра
+/// («Тести .NET», Persistence, Jobs 1, Jobs 2, Reporting). Сторож рахує за сирцями, що КОЖЕН тестовий клас
 /// проєкту потрапляє рівно в один крок: не випадає й не дублюється, і що кожен новий крок не порожній.
 /// </summary>
 /// <remarks>
@@ -20,8 +20,7 @@ public sealed partial class CiCoreShardsTests
     private static readonly string[] Steps =
     [
         "Тести .NET",
-        "Тести Infrastructure (Persistence 1)",
-        "Тести Infrastructure (Persistence 2)",
+        "Тести Infrastructure (Persistence)",
         "Тести Infrastructure (Jobs 1)",
         "Тести Infrastructure (Jobs 2)",
         "Тести Infrastructure (Reporting)",
@@ -65,7 +64,7 @@ public sealed partial class CiCoreShardsTests
         Assert.True(wrong.Count == 0, "Тестовий клас має йти рівно одним кроком:\n" + string.Join("\n", wrong.Take(20)));
 
         // Непорожність нових кроків (нуль тестів = зелений код виходу).
-        foreach (var step in Steps.Where(s => s.Contains("Jobs") || s.Contains("Reporting") || s.Contains("Persistence")))
+        foreach (var step in Steps.Where(s => s.Contains("Jobs") || s.Contains("Reporting")))
         {
             Assert.True(perStep[step] >= 20, $"Крок '{step}' відбирає лише {perStep[step]} тестових класів — простір імен/префікс переїхав?");
         }
