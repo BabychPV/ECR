@@ -74,12 +74,12 @@ public static class ReportDatasetValidator
             return;
         }
 
-        if (draft.Columns.Count > limits.MaxColumns)
+        if (draft.Columns.Count > limits.EffectiveMaxColumns)
         {
             result.Add(Error(
                 "rds.check.tooManyColumns",
-                $"The dataset has {draft.Columns.Count} columns; the limit is {limits.MaxColumns}.",
-                parameters: P(("count", draft.Columns.Count), ("max", limits.MaxColumns))));
+                $"The dataset has {draft.Columns.Count} columns; the limit is {limits.EffectiveMaxColumns}.",
+                parameters: P(("count", draft.Columns.Count), ("max", limits.EffectiveMaxColumns))));
         }
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

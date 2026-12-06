@@ -463,6 +463,7 @@ IF @@ROWCOUNT = 0
 | `PiWebApi:AllowInsecureHttp` | ні | `false` | `true` або `false`. |
 | `Registries:ExportMaxRows` | ні | `50000` | Ціле число, не менше 1. |
 | `Registries:ImportMaxBytes` | ні | `1048576` | Ціле число, не менше 1. |
+| `ReportDatasets:MaxColumns` | ні | `1024` | Ціле число, не менше 1. |
 | `Retention:SubmissionSnapshots:BatchSize` | ні | `10` | Ціле число, не менше 1. |
 | `Retention:SubmissionSnapshots:DeleteEnabled` | ні | `false` | `true` або `false`. |
 | `Retention:SubmissionSnapshots:Enabled` | ні | `true` | `true` або `false`. |

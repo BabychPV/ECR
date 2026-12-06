@@ -223,7 +223,41 @@ public sealed record DatasetSourceSchema(
     IReadOnlyList<DatasetPermitKeyCandidate>? PermitKeys = null);
 
 /// <summary>Стелі опису набору.</summary>
-public sealed record ReportDatasetLimits(int WarnSources = 6, int MaxSources = 12, int MaxColumns = 250);
+/// <remarks>
+/// ✎ integ-rds-max-columns: межа колонок типово 1024 (було 250: таблиця T3_00 має 532 колонки) і налаштовується
+/// ключем <see cref="MaxColumnsKey"/> (1..<see cref="MaxColumnsCeiling"/>; перевіряє <c>EcrConfigurationValidation</c>).
+/// Вʼюха <c>rpt.ds_*</c> — це SQL-вʼюха, а в SQL Server їй не більше 1024 колонок разом зі службовими
+/// (<see cref="ServiceColumnReserve"/> із запасом), тож <see cref="EffectiveMaxColumns"/> не перевищує
+/// <c>1024 − запас</c>, хоч би що задали.
+/// </remarks>
+public sealed record ReportDatasetLimits(int WarnSources = 6, int MaxSources = 12, int MaxColumns = ReportDatasetLimits.DefaultMaxColumns)
+{
+    /// <summary>Ключ конфігурації межі колонок.</summary>
+    public const string MaxColumnsKey = "ReportDatasets:MaxColumns";
+
+    /// <summary>Типова межа колонок набору.</summary>
+    public const int DefaultMaxColumns = 1024;
+
+    /// <summary>Найбільше допустиме значення налаштування (вище не має сенсу — стеля вʼюхи SQL Server нижча).</summary>
+    public const int MaxColumnsCeiling = 4000;
+
+    /// <summary>Стеля колонок вʼюхи SQL Server.</summary>
+    public const int SqlViewColumnLimit = 1024;
+
+    /// <summary>Запас під службові колонки вʼюхи (_ProjectId…_SourceTable, приєднання) у стелі вʼюхи SQL Server.</summary>
+    public const int ServiceColumnReserve = 32;
+
+    /// <summary>Межа, що діє насправді: налаштування, не вище за стелю вʼюхи SQL Server без службових колонок.</summary>
+    public int EffectiveMaxColumns => Math.Min(MaxColumns, SqlViewColumnLimit - ServiceColumnReserve);
+
+    /// <summary>Межі з рядка конфігурації; порожній чи недійсний — типові (недійсне зупиняє старт раніше).</summary>
+    /// <param name="maxColumns">Значення <c>ReportDatasets:MaxColumns</c>.</param>
+    public static ReportDatasetLimits From(string? maxColumns)
+        => int.TryParse(maxColumns, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value)
+           && value is >= 1 and <= MaxColumnsCeiling
+            ? new ReportDatasetLimits(MaxColumns: value)
+            : new ReportDatasetLimits();
+}
 
 /// <summary>Рівень зауваження перевірки.</summary>
 public enum DatasetDiagnosticLevel

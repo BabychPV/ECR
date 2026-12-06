@@ -124,6 +124,8 @@ public static partial class EcrConfigurationValidation
 
         // ФВ-9.8 (D-205): нуль чи від'ємне — не «без ліміту»; -1 у паралелізмі
         // зняв би межу зовсім.
+        // ✎ integ-rds-max-columns: межа колонок звітного набору; верхня межа 4000 — нижче.
+        (Ecr.Application.ReportDatasets.ReportDatasetLimits.MaxColumnsKey, 1),
         ("Calculations:MaxParallelism", 1),
         ("Calculations:MaxInputCellsPerBinding", 1),
 
@@ -378,6 +380,17 @@ public static partial class EcrConfigurationValidation
             && flertPercentValue > 100)
         {
             problems.Add(Describe(flertPercentKey, flertPercent, "очікується ціле число від 0 до 100 (відсотків)"));
+        }
+
+        // ✎ integ-rds-max-columns: межа колонок набору — 1..4000.
+        var rdsKey = Ecr.Application.ReportDatasets.ReportDatasetLimits.MaxColumnsKey;
+        if (Value(configuration, rdsKey) is { } rdsMax
+            && int.TryParse(rdsMax, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rdsMaxValue)
+            && rdsMaxValue > Ecr.Application.ReportDatasets.ReportDatasetLimits.MaxColumnsCeiling)
+        {
+            problems.Add(Describe(
+                rdsKey, rdsMax,
+                string.Create(CultureInfo.InvariantCulture, $"очікується ціле число від 1 до {Ecr.Application.ReportDatasets.ReportDatasetLimits.MaxColumnsCeiling}")));
         }
 
         // ⛔ U17: увімкнений експорт без адреси колектора — не «експорт кудись за
