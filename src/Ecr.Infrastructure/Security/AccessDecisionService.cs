@@ -568,8 +568,9 @@ public sealed class AccessDecisionService(
         // безобласна. Інакше звужений адміністратор втрачав саме право (воно глобальне) і бачив документ лише через
         // шар області, а видача передач його не бачила (live 06.12: GET 200, POST edit-assignments 404).
         var administratorRoleIds = rolePermissions
-            .Where(rp => string.Equals(rp.PermissionCode, AccessProfile.AdministerAllPermission, StringComparison.Ordinal))
-            .Select(rp => rp.RoleId)
+            .GroupBy(rp => rp.RoleId)
+            .Where(g => AccessProfile.RoleIgnoresScope(g.Select(rp => rp.PermissionCode)))
+            .Select(g => g.Key)
             .ToHashSet();
         if (administratorRoleIds.Count > 0)
         {

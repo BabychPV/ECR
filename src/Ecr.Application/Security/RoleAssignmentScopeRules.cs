@@ -226,9 +226,7 @@ internal static class RoleAssignmentScopeRules
     /// </remarks>
     public static void RefuseForAdministrator(string roleCode, IEnumerable<string> rolePermissions)
     {
-        ArgumentNullException.ThrowIfNull(rolePermissions);
-
-        if (rolePermissions.Contains(AccessProfile.AdministerAllPermission, StringComparer.Ordinal))
+        if (AccessProfile.RoleIgnoresScope(rolePermissions))
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,

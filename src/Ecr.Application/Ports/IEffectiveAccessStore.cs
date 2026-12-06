@@ -17,6 +17,10 @@ namespace Ecr.Application.Ports;
 /// <param name="PermissionCode">Код функціонального права; <c>null</c> — рядок про ресурсний грант.</param>
 /// <param name="Level">Рівень гранта; <c>null</c> для рядка про функціональне право.</param>
 /// <param name="IsDeny">Явна заборона.</param>
+/// <param name="RoleIgnoresScope">
+/// ✎ b48: роль — адміністратор усього (<c>AccessProfile.RoleIgnoresScope</c>): збережена область <paramref name="ScopeJson"/>
+/// не діє, призначення показується як безобласне — так само, як його рахує профіль.
+/// </param>
 public sealed record AccessSourceRow(
     int RoleId,
     string RoleCode,
@@ -27,7 +31,8 @@ public sealed record AccessSourceRow(
     string? ScopeJson,
     string? PermissionCode,
     GrantLevel? Level,
-    bool IsDeny);
+    bool IsDeny,
+    bool RoleIgnoresScope = false);
 
 /// <summary>Ланцюжок предків аркуша, таблиці чи колонки в шаблоні проєкту (ФВ-6.16).</summary>
 /// <param name="SheetDefId">Аркуш (для самого аркуша — він сам).</param>

@@ -473,6 +473,22 @@ public sealed class AccessProfile
     public const string AdministerAllPermission = "Document.AdministerAll";
 
     /// <summary>
+    /// ✎ b48 (слово людини 06.12: «Адміністратор може все в системі без обмежень»): ЄДИНЕ правило «область призначення
+    /// цієї ролі не діє» — роль несе <see cref="AdministerAllPermission"/>. Ним користуються профіль
+    /// (<c>AccessDecisionService.AssembleProfileAsync</c>), лічильник адміністраторів і вимкнення bootstrap
+    /// (<c>UserStore</c>), екран «чому такий доступ» (<c>EffectiveAccessStore</c> → <c>EffectiveAccess</c>) і відмова
+    /// <c>RoleAssignmentScopeRules.RefuseForAdministrator</c>.
+    /// </summary>
+    /// <param name="rolePermissions">Функціональні права ролі.</param>
+    /// <returns><c>true</c> — збережена область призначення ігнорується, роль діє як безобласна.</returns>
+    public static bool RoleIgnoresScope(IEnumerable<string> rolePermissions)
+    {
+        ArgumentNullException.ThrowIfNull(rolePermissions);
+
+        return rolePermissions.Contains(AdministerAllPermission, StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// ЄДИНЕ правило адміністратора (AC-44, AC-45): право <see cref="AdministerAllPermission"/>. Звідси виводиться решта: рівень проєкту — <c>Manage</c> (<see cref="LevelFor"/>, <c>EditRules.Effective</c>),
     /// рольові права в кожному документі (<see cref="RoleGrantsApplyIn"/>), видимість (<see cref="SeesDocumentsOf"/>), погодження
     /// (<see cref="ApprovesAnyIn"/>), видача передач (<c>EditAssignmentAccess.CanIssue</c>). ЗАБОРОНИ, які його не

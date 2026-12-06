@@ -68,8 +68,8 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
                       // ⛔ Ті самі умови, що й у `CountActivePermissionHoldersAsync`:
                       // вимкнена роль і роль з областю (`Security.*` діє лише
                       // глобально) адміністратора не дають — і bootstrap не вимикають.
+                      // Область — нижче (`ActsGloballyAsync`): у адміністратора всього її немає.
                       && role.IsActive
-                      && assignment.ScopeJson == null
                       && permission.PermissionCode == permissionCode
                 select assignment)
             .ToListAsync(ct)
@@ -78,7 +78,8 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
         // Чинність строкового призначення рахує домен (`IsEffectiveOn`, `H-23a`):
         // підміна «з понеділка» чи вже прострочена bootstrap не вимикає.
         var calendar = await RoleValidityZones.LoadAsync(db, utcNow, ct).ConfigureAwait(false);
-        return candidates.Any(calendar.IsEffective);
+        var global = await ActsGloballyAsync(candidates, ct).ConfigureAwait(false);
+        return candidates.Any(a => global(a) && calendar.IsEffective(a));
     }
 
     /// <inheritdoc />
@@ -98,10 +99,10 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
                       && role.IsActive
                       && permission.PermissionCode == permissionCode
 
-                      // ⛔ Лише призначення БЕЗ області: функціональне право ролі з областю діє
-                      // лише в її проєктах, а `Security.*` — глобальне (AccessDecisionService),
-                      // тож такий носій адміністратором не є: інакше єдиного глобального можна зняти.
-                      && assignment.ScopeJson == null
+                      // ⛔ Лише призначення БЕЗ області (`ActsGloballyAsync` нижче): функціональне
+                      // право ролі з областю діє лише в її проєктах, а `Security.*` — глобальне
+                      // (AccessDecisionService), тож такий носій адміністратором не є: інакше єдиного
+                      // глобального можна зняти.
                       && (exceptUserId == null || user.Id != exceptUserId)
                       && (user.LockedUntil == null || user.LockedUntil <= utcNow)
                 select new { user.Id, Assignment = assignment })
@@ -110,7 +111,40 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
 
         // Чинність підміни рахує домен (`IsEffectiveOn`), а не друга копія умови в SQL (`H-23a`).
         var calendar = await RoleValidityZones.LoadAsync(db, utcNow, ct).ConfigureAwait(false);
-        return candidates.Where(c => calendar.IsEffective(c.Assignment)).Select(c => c.Id).Distinct().Count();
+        var global = await ActsGloballyAsync(candidates.Select(c => c.Assignment), ct).ConfigureAwait(false);
+        return candidates
+            .Where(c => global(c.Assignment) && calendar.IsEffective(c.Assignment))
+            .Select(c => c.Id)
+            .Distinct()
+            .Count();
+    }
+
+    /// <summary>
+    /// Чи діє призначення глобально — так само, як його бачить профіль (<c>AccessDecisionService.AssembleProfileAsync</c>):
+    /// без області, або область є, але роль — адміністратор усього (<see cref="Ecr.Application.Security.AccessProfile.RoleIgnoresScope"/>,
+    /// ✎ b48): її збережена область ігнорується, і такий носій — адміністратор (лічиться, вимикає bootstrap).
+    /// </summary>
+    private async Task<Func<RoleAssignment, bool>> ActsGloballyAsync(IEnumerable<RoleAssignment> assignments, CancellationToken ct)
+    {
+        var scopedRoleIds = assignments.Where(a => a.ScopeJson != null).Select(a => a.RoleId).Distinct().ToList();
+        if (scopedRoleIds.Count == 0)
+        {
+            return a => a.ScopeJson == null;
+        }
+
+        var rows = await db.RolePermissions
+            .AsNoTracking()
+            .Where(p => scopedRoleIds.Contains(p.RoleId))
+            .Select(p => new { p.RoleId, p.PermissionCode })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var unscopedRoles = rows
+            .GroupBy(r => r.RoleId)
+            .Where(g => Ecr.Application.Security.AccessProfile.RoleIgnoresScope(g.Select(r => r.PermissionCode)))
+            .Select(g => g.Key)
+            .ToHashSet();
+
+        return a => a.ScopeJson == null || unscopedRoles.Contains(a.RoleId);
     }
 
     /// <inheritdoc />
