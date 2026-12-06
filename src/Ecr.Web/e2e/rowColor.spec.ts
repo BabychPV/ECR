@@ -26,8 +26,17 @@ async function openDocument(page: Page): Promise<void> {
 }
 
 async function choose(page: Page, target: 'fill' | 'text', hex: string): Promise<void> {
-  await page.getByTestId(`cell-color-${target}`).first().click();
-  await page.getByRole('button', { name: hex, exact: true }).first().click();
+  const trigger = page.getByTestId(`cell-color-${target}`).first();
+
+  // ✎ b48 (флейк «data-user-text не з'явився за 15 с»): `data-user-fill` з'являється від ОПТИМІСТИЧНОЇ правки, а PATCH ще
+  // летить (`cellStyles.isPending` → `aria-disabled` на кнопках кольору). Колір тексту, обраний у цей момент, або
+  // ігнорується (клік по кнопці в pending нічого не робить), або перетирається відповіддю попереднього PATCH. Тому
+  // чекаємо, доки збереження попереднього вибору завершиться, до і після кожного вибору.
+  await expect(trigger, 'попереднє збереження кольору не завершилось').not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
+  await trigger.click();
+  // `.last()`: випадний список, що ще згасає після попереднього вибору, стоїть у DOM раніше за новий.
+  await page.locator('.ecr-cell-color-dropdown').getByRole('button', { name: hex, exact: true }).last().click();
+  await expect(trigger, 'збереження кольору не завершилось').not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
 }
 
 /** Контраст WCAG між computed `color` і computed `background-color` комірки (0, якщо фон прозорий). */
