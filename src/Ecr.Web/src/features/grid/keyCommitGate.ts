@@ -214,6 +214,12 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     const active = document.activeElement;
     if (active instanceof HTMLInputElement && inEditor(active) && container.contains(active)) return active;
 
+    // ⛔ integ-fx-grid-freshness AC-4 (тестер A-15, CI b51): вікно «відкриття» відпустив запасний термін, а поле редактора
+    // ще без фокуса — Enter ішов на сітку, яка в режимі редагування його ігнорує, і редактор лишався відкритим. Клавіша для
+    // редактора — у його поле.
+    const editorInput = container.querySelector(`${EditWrapper} input`);
+    if (editorInput instanceof HTMLInputElement) return editorInput;
+
     const original = queued.target;
     if (original instanceof Node && original.isConnected && container.contains(original)) return original;
 
@@ -363,7 +369,22 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
       return;
     }
 
-    if (!inside && !(holding !== null && detached)) return;
+    /*
+     * ⛔ integ-fx-grid-freshness AC-4 (тестер A-15: Enter → ввід → Esc → ввід → Enter — редактор лишився відкритим і блокував
+     * кліки): Esc прибирає поле редактора разом із фокусом — далі DOM-фокус на `<body>`. Символ із `<body>` RevoGrid однаково
+     * відкриває редактор (слухач на документі), але вікна «відкриття» не було: Enter за ним приходив раніше за фокус поля, і
+     * сітка в режимі редагування його ігнорувала. Для активної сітки символ/Enter із `<body>` — як зсередини.
+     */
+    const openFromBody =
+      !inside &&
+      detached &&
+      holding === null &&
+      activeGrid === container &&
+      isContainerRendered(container) &&
+      !(event.ctrlKey || event.metaKey || event.altKey) &&
+      (key === 'Enter' || isPrintable(event)) &&
+      editorClosed();
+    if (!inside && !openFromBody && !(holding !== null && detached)) return;
 
     // ⛔ Модифікаторні комбінації (Ctrl/Meta/Alt+клавіша: C, V, Z, S, ...) не
     // затримуємо ВЗАГАЛІ. Нативний `copy`/`paste` породжується дією за

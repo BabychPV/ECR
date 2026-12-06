@@ -119,6 +119,8 @@ function withOverrideHistory<S extends { edits: CellEdit[] }>(
 // замінює формулу.
 const FormulaOverrideReasonDialog = lazy(() => import('./FormulaOverrideReasonDialog'));
 import { markSliceHidden, takeMissedInvalidation } from './sliceCache';
+import { useHeldWhileEditing } from './heldWhileEditing';
+import { installGridKeyNav, pageRowsOf, type GridExtent } from './gridKeyNav';
 import { UndoStack, type CellEdit } from './undo';
 import {
   buildRequest,
@@ -2841,6 +2843,15 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // перестворюється на кожну правку, — тож бере актуальний `onPaste` з ref.
   const onPasteRef = useRef(onPaste);
 
+  // ✎ integ-fx-grid-freshness AC-4: розмір сітки для Home/End/PageDown (слухач ставиться один раз — читає ref).
+  const keyNavExtent = useRef((): GridExtent | null => null);
+  keyNavExtent.current = () => {
+    const node = gridContainer.current;
+    return data === undefined || node === null
+      ? null
+      : { rows: data.rows.length, columns: columns.length, pageRows: pageRowsOf(node, rowSize) };
+  };
+
   const gridListenersCleanup = useRef<(() => void)[]>([]);
   const gridContainer = useRef<HTMLDivElement | null>(null);
 
@@ -2969,10 +2980,27 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         trackFocusedCell(node, (cell) => {
           publishFocus(tableInstanceId, periodKey, cell);
         }, () => pinnedStartRef.current),
+        // ✎ integ-fx-grid-freshness AC-4 (тестер A-15): Home/End/Ctrl+Home/Ctrl+End/PageUp/PageDown — у межах сітки.
+        installGridKeyNav(node, {
+          extent: () => keyNavExtent.current(),
+          pinnedStart: () => pinnedStartRef.current,
+          go: (cell) => {
+            const range = { fromRow: cell.rowIndex, toRow: cell.rowIndex, fromColumn: cell.columnIndex, toColumn: cell.columnIndex };
+            selection.current = { anchor: cell, range };
+            publishSelection(tableInstanceId, periodKey, range);
+            void revealGridCell(node, { x: cell.columnIndex, y: cell.rowIndex }, pinnedStartRef.current, false).then((revealed) => {
+              if (revealed) publishFocus(tableInstanceId, periodKey, cell);
+            });
+          },
+        }),
       ];
     },
     [tableInstanceId, periodKey],
   );
+
+  // ⛔ integ-fx-grid-freshness AC-3 (тестер A-03: «100» збережено як «10»): нові рядки зрізу не доходять до RevoGrid посеред вводу.
+  const gridContainerOf = useCallback(() => gridContainer.current, []);
+  const sourceRows = useHeldWhileEditing(rows, gridContainerOf);
 
   /*
    * ⛔ `ФВ-5.6`: перехід від зауваження перевірки до комірки. Чекає ЗРІЗУ, а не
@@ -3669,7 +3697,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           range
           resize
           columns={gridColumnData}
-          source={rows}
+          source={sourceRows}
           pinnedBottomSource={pinnedTotals}
           readonly={readOnly}
           // ⛔ T4-03: клік на іншу комірку/кнопку закриває редактор БЕЗ Enter -
