@@ -142,6 +142,28 @@ describe('JobsPage: шторка задачі — поля BE-08', () => {
     expect(await screen.findByText('⟦jobs.failureUnrecorded⟧')).toBeTruthy();
   });
 
+  it('C-02b: провал без errorCode, але з текстом Error — показано текст, а не «причину не записано»', async () => {
+    mockFetch(
+      { ...failedStatus, errorCode: null, error: 'Застосунок перезапущено: задача не завершилася до зупинки процесу.' },
+      [],
+    );
+    show('/admin/jobs?id=IExcelExportJob-a1');
+
+    expect(
+      await screen.findByText('Застосунок перезапущено: задача не завершилася до зупинки процесу.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('⟦jobs.failureUnrecorded⟧')).toBeNull();
+    expect(screen.getByText('corr-7f3a')).toBeTruthy();
+  });
+
+  it('C-02b: провал з errorCode і Error — код через каталог, текст лише згорнутим', async () => {
+    mockFetch({ ...failedStatus, error: 'A database error occurred; correlation corr-7f3a' }, []);
+    show('/admin/jobs?id=IExcelExportJob-a1');
+
+    expect(await screen.findByText('⟦err.ECR-JOB-0409⟧')).toBeTruthy();
+    expect(screen.queryByText('⟦jobs.failureUnrecorded⟧')).toBeNull();
+  });
+
   it('дзеркало: успішна задача з першої спроби — ані спроби, ані блоку помилки', async () => {
     mockFetch(
       {
