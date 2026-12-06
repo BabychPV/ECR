@@ -87,14 +87,18 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
   await expect(page.getByTestId('calc-status')).toHaveAttribute('data-calc-status', 'upToDate', { timeout: 30_000 });
   await expect(issuesButton).toHaveAttribute('data-inspector-issues', '1');
 
-  // 3. Заповнити A рядка 2 (на нього вказує проблема) — як людина, у сітці.
+  // 3. Заповнити A рядка 2 (на нього вказує проблема) — як людина, у сітці. ⚠ Прогін CI 47683833239: після перерахунку сітка
+  // перечитує зріз і перемальовує рядки — перший клік міг піти в комірку, що зникала; повтор лише поки значення не з'явилось.
   const cell = cellAt(page, 0, 1);
   await expect(cell).toBeVisible({ timeout: 30_000 });
-  await cell.click();
-  await page.waitForTimeout(300);
-  await page.keyboard.type('3');
-  await page.keyboard.press('Enter');
-  await expect(cell).toHaveText('3', { timeout: 10_000 });
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await cell.click();
+    await page.waitForTimeout(300);
+    await page.keyboard.type('3');
+    await page.keyboard.press('Enter');
+    await expect(cell).toHaveText('3', { timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
 
   // 4. Автоперерахунок після правки (сервер, з відкладенням) — кінець фіксується правдою сервера.
   await expect
