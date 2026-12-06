@@ -1654,7 +1654,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'health.database.effectiveMode',    N'en', N'Effective mode', 1),
     (N'health.database.majorVersion',     N'en', N'Major version', 1),
     (N'health.database.rcsi',             N'en', N'Read Committed Snapshot Isolation (RCSI)', 1),
-    (N'health.database.archiveBatchSize', N'en', N'Archive batch size', 1),
+    (N'health.database.archiveBatchSize', N'en', N'Archive batch size (rows)', 1),
     (N'health.database.filegroups',       N'en', N'Filegroups', 1),
     (N'health.database.missingFilegroups', N'en', N'Missing filegroups', 1),
     (N'health.database.partitionsAhead',  N'en', N'Partitions ahead', 1),

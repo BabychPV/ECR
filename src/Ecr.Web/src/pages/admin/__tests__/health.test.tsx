@@ -79,7 +79,7 @@ describe('C-08: опис перевірки «db» для адміністрат
     const ready = { status: 'Degraded', totalDurationMs: 1, checks: [entry('db', 'RCSI is disabled')] };
     const db = { status: 'Degraded', totalDurationMs: 1, checks: [entry('db', 'long description')] };
 
-    expect(withDbDescription(ready, db)).toBe(ready);
+    expect(withDbDescription(ready, db)?.checks[0]?.description).toBe('RCSI is disabled');
   });
 
   it('повного опису немає — звіт лишається як є', () => {

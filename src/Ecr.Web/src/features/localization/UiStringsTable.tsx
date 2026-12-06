@@ -64,7 +64,7 @@ export const UiStringsTable = memo(function UiStringsTable({
           <Table.Th>
             {t('uiStrings.translation')}
             {/* ✎ C-01: мова, у яку пишеться «Edit» — видно в самій колонці, а не лише в селекторі зверху. */}
-            <Text component="span" size="xs" c="dimmed" ml={6} data-testid="ui-strings-column-language">
+            <Text component="span" size="xs" c="dimmed" ml="xs" data-testid="ui-strings-column-language">
               {lang}
             </Text>
           </Table.Th>
