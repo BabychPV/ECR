@@ -1,6 +1,6 @@
 import { createTheme, rem, type MantineColorsTuple } from '@mantine/core';
 import { closeModalButtonProps, closeNotificationButtonProps } from '@/shared/ui/a11yLabels';
-import { dialogComponents, modalScrollDefaults } from './dialogDefaults';
+import { dialogComponents } from './dialogDefaults';
 
 /**
  * Основний колір — кортеж макета `--brand-50…900`
@@ -493,7 +493,7 @@ export const theme = createTheme({
     // ✎ P3-N6: далі це геттер `closeModalButtonProps` (каталог `common.close`, англійський запасний):
     // читається в момент рендера модалки, а не імпорту теми, тож ru/kz не чують «Close».
     Modal: {
-      defaultProps: { transitionProps: { duration: 150 }, closeButtonProps: closeModalButtonProps, ...modalScrollDefaults },
+      defaultProps: { transitionProps: { duration: 150 }, closeButtonProps: closeModalButtonProps },
     },
     // ⛔ Те саме, що в `Modal` вище, і з тієї ж причини — але для сповіщень,
     // і знайдено це вже проходом інтерфейсу як користувач
