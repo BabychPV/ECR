@@ -100,14 +100,18 @@ function Harness({ count, readOnly = false }: { readonly count: number; readonly
 const codesNow = (): string[] => (screen.getByTestId('codes').textContent ?? '').split(',').filter((code) => code.length > 0);
 const box = (code: string): HTMLInputElement => screen.getByRole('checkbox', { name: `Select column ${code}` });
 
-function show(ui: JSX.Element): void {
+/** Панель масових дій вантажиться окремим чанком: чекаємо, поки зʼявиться. */
+async function show(ui: JSX.Element, bar = true): Promise<void> {
   render(<TestProviders>{ui}</TestProviders>);
+  if (bar) {
+    await screen.findByRole('group', { name: 'Actions on selected columns' });
+  }
 }
 
 describe('масовий вибір колонок', () => {
   it('кожен прапорець має доступне імʼя з кодом колонки, а лічильник каже скільки вибрано', async () => {
     const user = userEvent.setup();
-    show(<Harness count={6} />);
+    await show(<Harness count={6} />);
 
     expect(screen.getByRole('checkbox', { name: 'Select all columns' })).toBeTruthy();
     expect(screen.getAllByRole('checkbox')).toHaveLength(7);
@@ -122,7 +126,7 @@ describe('масовий вибір колонок', () => {
 
   it('пробіл на прапорці вибирає колонку (клавіатура)', async () => {
     const user = userEvent.setup();
-    show(<Harness count={4} />);
+    await show(<Harness count={4} />);
 
     box('C003').focus();
     await user.keyboard(' ');
@@ -134,7 +138,7 @@ describe('масовий вибір колонок', () => {
 
   it('Shift + клік вибирає діапазон між двома клікнутими', async () => {
     const user = userEvent.setup();
-    show(<Harness count={10} />);
+    await show(<Harness count={10} />);
 
     await user.click(box('C002'));
     await user.keyboard('{Shift>}');
@@ -146,7 +150,7 @@ describe('масовий вибір колонок', () => {
 
   it('прапорець у шапці й кнопки «вибрати всі» / «зняти вибір» працюють, Ctrl+A на прапорці вибирає всі', async () => {
     const user = userEvent.setup();
-    show(<Harness count={5} />);
+    await show(<Harness count={5} />);
 
     await user.click(screen.getByRole('checkbox', { name: 'Select all columns' }));
     expect(screen.getAllByRole('checkbox').every((item) => (item as HTMLInputElement).checked)).toBe(true);
@@ -168,7 +172,7 @@ describe('масовий вибір колонок', () => {
   it('«Видалити вибрані» — одне підтвердження й одна дія над описом, а не по запиту на колонку', async () => {
     spy.removeColumns.mockClear();
     const user = userEvent.setup();
-    show(<Harness count={8} />);
+    await show(<Harness count={8} />);
 
     await user.click(box('C002'));
     await user.click(box('C003'));
@@ -188,7 +192,7 @@ describe('масовий вибір колонок', () => {
 
   it('«Скасувати» повертає видалені колонки на місця, а скасування у діалозі нічого не видаляє', async () => {
     const user = userEvent.setup();
-    show(<Harness count={6} />);
+    await show(<Harness count={6} />);
 
     await user.click(box('C002'));
     await user.click(screen.getByRole('button', { name: 'Remove selected (1)' }));
@@ -207,7 +211,7 @@ describe('масовий вибір колонок', () => {
 
   it('кнопка × окремої колонки теж дає «Скасувати», а інша правка прибирає пропозицію скасування', async () => {
     const user = userEvent.setup();
-    show(<Harness count={4} />);
+    await show(<Harness count={4} />);
 
     await user.click(screen.getByRole('button', { name: 'Remove column C003' }));
     expect(codesNow()).toEqual(['C001', 'C002', 'C004']);
@@ -219,7 +223,7 @@ describe('масовий вибір колонок', () => {
 
   it('переміщення вибраних: вгору, вниз, на початок, в кінець — вибір лишається', async () => {
     const user = userEvent.setup();
-    show(<Harness count={6} />);
+    await show(<Harness count={6} />);
 
     await user.click(box('C004'));
     await user.click(box('C005'));
@@ -239,7 +243,7 @@ describe('масовий вибір колонок', () => {
 
   it('вибір колонки, прибраної іншим шляхом, зникає з лічильника', async () => {
     const user = userEvent.setup();
-    show(<Harness count={5} />);
+    await show(<Harness count={5} />);
 
     await user.click(box('C002'));
     await user.click(box('C003'));
@@ -248,8 +252,8 @@ describe('масовий вибір колонок', () => {
     expect(document.querySelector('[data-matrix-checked-count]')?.textContent).toBe('Columns selected: 1 of 4');
   });
 
-  it('у режимі перегляду прапорців і панелі масових дій немає', () => {
-    show(<Harness count={3} readOnly />);
+  it('у режимі перегляду прапорців і панелі масових дій немає', async () => {
+    await show(<Harness count={3} readOnly />, false);
 
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
     expect(document.querySelector('[data-matrix-bulk]')).toBeNull();
@@ -258,7 +262,7 @@ describe('масовий вибір колонок', () => {
 
 describe('швидкодія на 532 колонках', () => {
   it('видалення, переміщення й вибір однієї колонки не малюють решту рядків', async () => {
-    show(<Harness count={532} />);
+    await show(<Harness count={532} />);
     expect(codesNow()).toHaveLength(532);
 
     const click = (element: HTMLElement): number => {
@@ -283,7 +287,7 @@ describe('швидкодія на 532 колонках', () => {
   it('вибрати всі 532 колонки й видалити їх однією дією: порожній набір, одна дія', async () => {
     spy.removeColumns.mockClear();
     const user = userEvent.setup({ delay: null });
-    show(<Harness count={532} />);
+    await show(<Harness count={532} />);
 
     await user.click(screen.getByRole('checkbox', { name: 'Select all columns' }));
     expect(document.querySelector('[data-matrix-checked-count]')?.textContent).toBe('Columns selected: 532 of 532');

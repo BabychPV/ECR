@@ -115,6 +115,7 @@ describe('нове джерело й підпис джерела', () => {
     render(<Panel initial={base} />);
 
     await user.click(screen.getByRole('button', { name: 'Add source' }));
+    await screen.findByRole('dialog');
     const needed = document.querySelector('[data-still-needed]')?.textContent ?? '';
 
     expect(needed).toContain('Template');

@@ -1,7 +1,7 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type JSX, type KeyboardEvent } from 'react';
+import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type JSX, type KeyboardEvent } from 'react';
 import { ActionIcon, Box, Button, Checkbox, Group, Select, Stack, Table, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { t } from '@/shared/i18n';
-import { ColumnBulkBar, type RemovedNotice } from './ColumnBulkBar';
+import type { RemovedNotice } from './ColumnBulkBar';
 import { allChecked, applyCheck, NoChecked, pruneChecked, type CheckedColumns } from './columnChecks';
 import {
   isValidCode,
@@ -16,6 +16,9 @@ import {
 } from './draftModel';
 import { copyText, liveCells, pasteResult, rectangle, sameCell, toggleCell, type MapChange } from './matrixSelection';
 import { createValueStore, useStoreValue, type ValueStore } from './valueStore';
+
+// Панель масових дій (з діалогом підтвердження) — окремим чанком: бюджет маршруту редактора (D-132, 250 КБ gzip).
+const ColumnBulkBar = lazy(async () => ({ default: (await import('./ColumnBulkBar')).ColumnBulkBar }));
 
 const ColumnKinds: readonly DatasetColumnKind[] = ['Text', 'Number', 'Date', 'Bool', 'Key'];
 const KindOptions = ColumnKinds.map((kind) => ({ value: kind, label: kind }));
@@ -717,7 +720,9 @@ export const MappingMatrix = memo(function MappingMatrix({
     >
       {bulk && (
         <Box pos="sticky" top={72} bg="var(--mantine-color-body)" py="xs">
-          <ColumnBulkBar checks={checks} spec={specStore} onRemove={onRemoveColumns} onMove={onMoveColumns} removed={removedNotice ?? null} />
+          <Suspense fallback={null}>
+            <ColumnBulkBar checks={checks} spec={specStore} onRemove={onRemoveColumns} onMove={onMoveColumns} removed={removedNotice ?? null} />
+          </Suspense>
         </Box>
       )}
       {table}

@@ -20,7 +20,6 @@ import {
   type ReportDatasetEditor,
 } from '@/features/reportDatasets/api';
 import { ReportDatasetsPath } from '@/features/reportDatasets/datasetPaths';
-import { CheckResult } from '@/features/reportDatasets/CheckResult';
 import {
   addColumn,
   mapOf,
@@ -48,6 +47,7 @@ import { useDatasetEditor } from '@/features/reportDatasets/useDatasetEditor';
 const MappingCellEditor = lazy(async () => ({
   default: (await import('@/features/reportDatasets/MappingCellEditor')).MappingCellEditor,
 }));
+const CheckResult = lazy(async () => ({ default: (await import('@/features/reportDatasets/CheckResult')).CheckResult }));
 const CoverageCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/CoverageCard')).CoverageCard }));
 const DatasetContractDialog = lazy(async () => ({
   default: (await import('@/features/reportDatasets/DatasetContractDialog')).DatasetContractDialog,
@@ -264,7 +264,11 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
       />
 
       {/* Результат перевірки — одразу під кнопкою «Перевірити», а не внизу сторінки: його не треба шукати прокруткою. */}
-      {editor.checked !== null && <CheckResult checked={editor.checked} onGoTo={select} />}
+      {editor.checked !== null && (
+        <Suspense fallback={null}>
+          <CheckResult checked={editor.checked} onGoTo={select} />
+        </Suspense>
+      )}
 
       {editor.conflict && (
         <Alert color="statusError" title={t('reportDatasets.editor.conflictTitle')} role="alert">
