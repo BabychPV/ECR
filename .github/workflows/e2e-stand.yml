@@ -302,6 +302,21 @@ jobs:
             -SmallFiles -RequireFreeGb 0 -StartupTimeoutSec 180 \
             -Reporter 'list,html,json' -Shard '${{ matrix.shard }}/${{ matrix.count }}' -Grep "$E2E_GREP"
 
+      # ✎ 2026-12-07 (план оптимізації тестів): тести, що пройшли лише з повтору (`retries: 1` у CI), — у підсумок
+      # прогону й попередженням. Зелений шард із таким переліком — борг: тест або продукт нестабільні.
+      - name: Нестабільні тести (пройшли з повтору)
+        if: always()
+        run: |
+          f="artifacts/e2e.results.json"
+          if [ ! -s "$f" ]; then echo "звіту JSON немає - пропуск"; exit 0; fi
+          flaky="$(jq -r '[.. | objects | select(has("specs")) | .specs[]? | select(any(.tests[]?; .status == "flaky")) | "\(.file):\(.line) \(.title)"] | unique | .[]' "$f" 2>/dev/null || true)"
+          if [ -z "$flaky" ]; then echo "нестабільних немає"; exit 0; fi
+          {
+            echo "### Нестабільні тести (пройшли з повтору), шард ${{ matrix.shard }}/${{ matrix.count }}"
+            echo "$flaky" | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$flaky" | while IFS= read -r line; do echo "::warning title=e2e flaky::$line"; done
+
       - name: Звіт, трасування, знімки
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

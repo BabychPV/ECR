@@ -320,7 +320,7 @@ public sealed class HealthTests(SqlServerFixture sql)
             .ToList();
         Assert.True(
             report.GetProperty("status").GetString() == "Healthy",
-            $"Звіт готовності не зелений: {string.Join("; ", notHealthy)}");
+            $"Звіт готовності не зелений: {string.Join("; ", notHealthy)}; сервер: {app.ErrorsText}");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 

@@ -51,6 +51,37 @@ public sealed class RetryingStartupSeedTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Типова_фабрика_виконує_сід_раз_на_процес_а_SeedOnEveryStart_на_кожен_старт()
+    {
+        // ⚠ Колекція SqlServer послідовна, тож між Forget і першим хостом ніхто інший сід не виконає.
+        RetryingStartupSeed.Forget();
+
+        Assert.False(await StartAndSeeSkipAsync(new EcrApiFactory(sql)), "перший хост процесу має виконати сід");
+        Assert.True(await StartAndSeeSkipAsync(new EcrApiFactory(sql)), "другий хост на тій самій базі має пропустити сід");
+        Assert.False(
+            await StartAndSeeSkipAsync(new EcrApiFactory(sql) { SeedOnEveryStart = true }),
+            "SeedOnEveryStart: сід на кожен старт");
+
+        RetryingStartupSeed.Forget();
+        Assert.False(await StartAndSeeSkipAsync(new EcrApiFactory(sql)), "після Forget сід виконується знову");
+    }
+
+    private static async Task<bool> StartAndSeeSkipAsync(EcrApiFactory app)
+    {
+        using (app)
+        {
+            using var client = app.CreateClient();
+            using var live = await client.GetAsync(new Uri("/health/live", UriKind.Relative));
+
+            Assert.True(live.IsSuccessStatusCode, app.ErrorsText);
+            Assert.Contains(app.ServerLog, l => l.Contains("seed виконано", StringComparison.Ordinal));
+            return app.ServerLog.Any(l => l.Contains(RetryingStartupSeed.SkippedMarker, StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Батчі_сіду_мають_300_с_а_після_сіду_контекст_повертається_до_свого_таймауту()
     {
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()

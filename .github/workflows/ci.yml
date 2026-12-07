@@ -164,8 +164,11 @@ jobs:
         # його читає `CiPipelineTests`. Об'єднання чотирьох рядків мусить
         # дорівнювати колишньому одному, інакше сторож червоний.
         include:
+          # ✎ 2026-12-07 (план оптимізації тестів): `build` — що складає крок «Складання» цієї частини. `core` складає все
+          # рішення (порожній рядок), решта — лише свій тестовий проєкт із залежностями (`-BuildProject` у verify-all.ps1).
           - part: core
             only: "-Only 'Складання','Ліцензії NuGet','Тести .NET','Розгортання під sqlcmd'"
+            build: ""
           # ✎ 2026-10-19: `Ecr.Infrastructure.Tests.Persistence.*` винесено з `core` (там був
           # «хвіст» ~15 хв, job 19–20 хв). Дві частини — взаємні заперечення фільтра в
           # `verify-all.ps1`; складання повторюється в кожній (раннери ізольовані).
@@ -173,43 +176,57 @@ jobs:
           # літерою класу (A–D / решта), по ≈ 760 с суми кожна. Склад — tools/verify-all.ps1, сторож CiCoreShardsTests.
           - part: core-persistence-1
             only: "-Only 'Складання','Тести Infrastructure (Persistence 1)'"
+            build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
           - part: core-persistence-2
             only: "-Only 'Складання','Тести Infrastructure (Persistence 2)'"
+            build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
           # ✎ 2026-11-30 (ci-core-timeout): `Ecr.Infrastructure.Tests.Jobs.*` і `…Reporting.*` винесено з
           # `core` (core йшов 31–39 хв і двічі скасовувався таймаутом раннера; Infrastructure.Tests — єдиний
           # «хвіст», ≈ 1560 с суми одним процесом). Склад — у `tools/verify-all.ps1`, сторож `CiCoreShardsTests`.
           - part: core-jobs-1
             only: "-Only 'Складання','Тести Infrastructure (Jobs 1)'"
+            build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
           - part: core-jobs-2
             only: "-Only 'Складання','Тести Infrastructure (Jobs 2)'"
+            build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
           - part: core-reporting
             only: "-Only 'Складання','Тести Infrastructure (Reporting)'"
+            build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
           - part: scenarios
             only: "-Only 'Складання','Сценарії директиви №09 (довідково)'"
+            build: "-BuildProject 'tests/Ecr.Scenarios.Tests'"
           - part: api-1
             only: "-Only 'Складання','Тести API (частина 1)'"
+            build: "-BuildProject 'tests/Ecr.Api.Tests'"
           - part: api-2
             only: "-Only 'Складання','Тести API (частина 2)'"
+            build: "-BuildProject 'tests/Ecr.Api.Tests'"
           - part: api-3
             only: "-Only 'Складання','Тести API (частина 3)'"
+            build: "-BuildProject 'tests/Ecr.Api.Tests'"
           - part: api-4
             only: "-Only 'Складання','Тести API (частина 4)'"
+            build: "-BuildProject 'tests/Ecr.Api.Tests'"
           # ✎ 2026-10-22: П'ЯТА частина (правило 5 CLAUDE.md, api-N ≤ 20 хв): замір run 39829052322
           # дав api-4 = 26.1 хв; сума тестів 2601 с на 4 частини не вкладалася у ≤ 16 хв.
           - part: api-5
             only: "-Only 'Складання','Тести API (частина 5)'"
+            build: "-BuildProject 'tests/Ecr.Api.Tests'"
           # ✎ 2026-10-24: СІМ частин (правило 5 CLAUDE.md; «Пришвидшення CI» 24.10): шість прогонів
           # 24.10 дали api-1 до 19.6 хв, api-5 до 18.1 хв — суми тестів того самого набору гуляють
           # до 1.7× між раннерами. Прогноз job ≤ ~13 хв на найповільнішому; замір — `api-test-shards.psd1`.
           - part: api-6
             only: "-Only 'Складання','Тести API (частина 6)'"
+            build: "-BuildProject 'tests/Ecr.Api.Tests'"
           - part: api-7
             only: "-Only 'Складання','Тести API (частина 7)'"
+            build: "-BuildProject 'tests/Ecr.Api.Tests'"
           # ✎ 2026-11-21: ВІСІМ частин (CI-борг: api-7 ішла 30–35 хв і впиралась у `timeout-minutes: 40`;
           # замір трьох повних прогонів — сума тестів ≈ 7290 с, job ≈ 244 с + 1.17 × сума). Склад частин
           # перебалансовано в `tools/api-test-shards.psd1`: сума на частину ≤ ~930 с → job ≈ 22 хв.
           - part: api-8
             only: "-Only 'Складання','Тести API (частина 8)'"
+            build: "-BuildProject 'tests/Ecr.Api.Tests'"
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -355,7 +372,23 @@ jobs:
         env:
           ECR_SQL_PASSWORD: ${{ env.ECR_SQL_PASSWORD }}
           ECR_TEST_SQL: 'Server=localhost,1433;User Id=sa;Password=${{ env.ECR_SQL_PASSWORD }};TrustServerCertificate=true'
-        run: pwsh -File tools/verify-all.ps1 -SkipClient ${{ matrix.only }} -SqlServer 'localhost,1433' -SqlLogin sa
+          # ✎ 2026-12-07 (план оптимізації тестів): три процеси `dotnet test` на частину API — по одному на шард
+          # (`tools/api-test-shards.psd1`), кожен зі своєю базою `EcrTest_Api_*_s<N>` у тому самому контейнері. Раннер має
+          # 4 ядра, а одна колекція xUnit ішла в один потік: сума тривалостей тестів дорівнювала стіні кроку. На решту
+          # частин (не API) змінна не діє.
+          ECR_API_PARALLEL: '3'
+        run: pwsh -File tools/verify-all.ps1 -SkipClient ${{ matrix.only }} ${{ matrix.build }} -SqlServer 'localhost,1433' -SqlLogin sa
+
+      # Журнали шардів API (по процесу на шард): у консолі кроку лишається тільки підсумок зеленого шарда, а тривалості
+      # окремих тестів потрібні для наступного перебалансування.
+      - name: Журнали шардів API
+        if: ${{ always() && startsWith(matrix.part, 'api-') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-shard-logs-${{ matrix.part }}
+          path: tests/Ecr.Api.Tests/TestResults/shards/
+          retention-days: 7
+          if-no-files-found: ignore
 
   # ⛔ Обов'язкова перевірка гілки називається `server` — і саме це завдання її
   # дає, зводячи чотири частини в один вердикт. Без нього захист гілки чекав

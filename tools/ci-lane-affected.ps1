@@ -7,8 +7,16 @@
     у `tests/<Проєкт>.Tests/**/*.cs` вибираються оголошені класи, і для кожного проєкту
     запускається `dotnet test --filter "FullyQualifiedName~КласА|FullyQualifiedName~КласБ"`.
 
-    ⚠ Це евристика, а не повний набір: зміна ЛИШЕ в `src/**` без правки тестів сюди не
-    потрапляє (її ловить Evidence: усі тести `Category!=Integration`, і повний набір на
+    ✎ 2026-12-07 (план оптимізації тестів): до змінених тестових класів додаються класи, що ЗГАДУЮТЬ змінений код.
+    Для кожного зміненого `src/**/*.cs` береться імʼя типу (імʼя файла до першої крапки), і в `tests/**/*.cs` шукаються
+    файли, де воно є цілим словом; їхні класи йдуть у той самий прогін. Замір 27.11–07.12: перший пуш пачки був зелений
+    лише в 66 зі 127 гілок, а падали здебільшого звичайні тести поведінки зміненого коду (45+ класів, не сторожі) — автор
+    дізнавався про це з повного CI через 40–50 хв. Межі: імʼя, яке згадують понад `MaxFilesPerType` тестових файлів
+    (спільний тип — добір став би повним набором), пропускається з рядком у журналі; разом не більше `MaxImpactClasses`
+    класів — найперше ті, що згадують більше змінених типів.
+
+    ⚠ Це евристика, а не повний набір: зміна, яку тести не згадують за іменем типу (SQL-скрипт, конфігурація, клієнт),
+    сюди не потрапляє (її ловить Evidence: усі тести `Category!=Integration`, і повний набір на
     `lane/integ-*` / `dev/integration` / PR). Повний набір — за `verify-all.ps1`.
 
 .PARAMETER Base
@@ -25,7 +33,9 @@ param(
     [string] $Base = 'origin/main',
     [switch] $Plan,
     [switch] $Run,
-    [string[]] $Files
+    [string[]] $Files,
+    [int] $MaxFilesPerType = 25,
+    [int] $MaxImpactClasses = 40
 )
 
 $ErrorActionPreference = 'Stop'
@@ -56,6 +66,59 @@ foreach ($f in $Files) {
         if (-not $byProject.Contains($project)) { $byProject[$project] = [System.Collections.Generic.HashSet[string]]::new() }
         [void] $byProject[$project].Add($m.Groups[1].Value)
     }
+}
+
+# ── Добір за зміненим кодом: тестові файли, що згадують імʼя зміненого типу.
+$changedTypes = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+foreach ($f in $Files) {
+    $norm = $f -replace '\\', '/'
+    if ($norm -notmatch '^src/.+\.cs$' -or $norm -match '/(obj|bin|Migrations)/') { continue }
+    $name = ([System.IO.Path]::GetFileName($norm) -split '\.')[0]
+    if ($name.Length -ge 6 -and $name -match '^[A-Za-z_][A-Za-z0-9_]*$') { [void] $changedTypes.Add($name) }
+}
+
+$impactHits = @{}
+foreach ($type in ($changedTypes | Sort-Object)) {
+    $found = @(& git grep -l -w -F -e $type -- 'tests/*.cs' 2>$null | Where-Object { $_ -and $_ -notmatch '/(obj|bin)/' })
+    if ($found.Count -eq 0) { continue }
+    if ($found.Count -gt $MaxFilesPerType) {
+        # Спільний тип: лишаються тестові файли, названі за ним самим (PatchCellsHandler -> *PatchCells*), не більше межі.
+        $stem = $type -replace '(Handler|Service|Store|Controller|Validator|Repository|Reader|Writer|Provider|Factory|Job|Endpoints?)$', ''
+        $named = @()
+        if ($stem.Length -ge 6) {
+            $named = @($found | Where-Object { [System.IO.Path]::GetFileName($_) -like "*$stem*" } | Select-Object -First $MaxFilesPerType)
+        }
+        if ($named.Count -eq 0) {
+            Write-Host "lane-affected: тип $type згадують $($found.Count) тестових файлів (> $MaxFilesPerType) — спільний тип, добір за ним пропущено."
+            continue
+        }
+        Write-Host "lane-affected: тип $type згадують $($found.Count) тестових файлів — узято $($named.Count), названих за ним."
+        $found = $named
+    }
+    foreach ($file in $found) { $impactHits[$file] = 1 + [int] $impactHits[$file] }
+}
+
+$impactCount = 0
+foreach ($file in ($impactHits.Keys | Sort-Object { - $impactHits[$_] }, { $_ })) {
+    if ($impactCount -ge $MaxImpactClasses) {
+        Write-Host "lane-affected: добір за зміненим кодом обрізано на $MaxImpactClasses класах (решту покаже повний набір)."
+        break
+    }
+    $norm = $file -replace '\\', '/'
+    if (-not ($norm -match '^tests/([^/]+\.Tests)/.+\.cs$')) { continue }
+    $project = $Matches[1]
+    $path = Join-Path $root $norm
+    if (-not (Test-Path -LiteralPath $path)) { continue }
+    if (-not (Test-Path -LiteralPath (Join-Path $root "tests/$project/$project.csproj"))) { continue }
+
+    $text = Get-Content -LiteralPath $path -Raw -Encoding UTF8
+    foreach ($m in $classRx.Matches($text)) {
+        if (-not $byProject.Contains($project)) { $byProject[$project] = [System.Collections.Generic.HashSet[string]]::new() }
+        if ($byProject[$project].Add($m.Groups[1].Value)) { $impactCount++ }
+    }
+}
+if ($changedTypes.Count -gt 0) {
+    Write-Host "lane-affected: змінених типів у src — $($changedTypes.Count); класів, доданих за згадкою, — $impactCount."
 }
 
 $entries = foreach ($p in $byProject.Keys) {

@@ -84,6 +84,13 @@
     ⚠ `ECR_TEST_DB` при K > 1 заборонено: він перекриває ім'я бази цілком, і
     всі процеси скидали б одну базу одне в одного.
 
+.PARAMETER BuildProject
+    Що складає крок «Складання»: шлях проєкту відносно кореня (напр. `tests/Ecr.Api.Tests`). Типово — усе `Ecr.sln`.
+
+    ✎ 2026-12-07 (план оптимізації тестів): кожна з 17 частин `server-part` складала ВСЕ рішення (3,1–3,3 хв, 17 тестових
+    проєктів), хоча її кроки запускають тести одного проєкту. Частина, що ганяє лише `Ecr.Api.Tests`, складає його та
+    його залежності. Частина `core` (усі решта проєктів, ліцензії, розгортання) параметр не задає і складає рішення цілком.
+
 .PARAMETER ListSteps
     Надрукувати імена кроків і вийти. Це вхід для сторожа: перелік кроків
     здобувається із самого скрипта, а не переписується в тест.
@@ -101,7 +108,8 @@ param(
     [string] $SqlServer,
     [string] $SqlLogin,
     [string] $SqlPassword = $env:ECR_SQL_PASSWORD,
-    [int] $ApiParallel = $(if ($env:ECR_API_PARALLEL) { [int] $env:ECR_API_PARALLEL } else { 1 })
+    [int] $ApiParallel = $(if ($env:ECR_API_PARALLEL) { [int] $env:ECR_API_PARALLEL } else { 1 }),
+    [string] $BuildProject
 )
 
 $ErrorActionPreference = 'Stop'
@@ -280,7 +288,14 @@ Step 'Тести інструментів (Python)' {
 }
 
 Step 'Складання' {
-    & dotnet build (Join-Path $root 'Ecr.sln') -v q --nologo
+    if ($BuildProject) {
+        $target = Join-Path $root $BuildProject
+        if (-not (Test-Path -LiteralPath $target)) { throw "-BuildProject: немає '$BuildProject' у репозиторії." }
+        & dotnet build $target -v q --nologo
+    }
+    else {
+        & dotnet build (Join-Path $root 'Ecr.sln') -v q --nologo
+    }
 }
 
 # ⛔ Гейт ліцензій (D-12, D-82): граф NuGet береться з obj/project.assets.json,
@@ -560,7 +575,8 @@ function Invoke-ApiPart {
             Get-Content $r.Err -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
         }
         else {
-            Write-Host "   ✓ шард $($r.Shard): $line"
+            $took = Select-String -Path $r.Log -Pattern 'Total time:\s+(.+)$' | Select-Object -Last 1
+            Write-Host "   ✓ шард $($r.Shard): $line$(if ($took) { '; ' + $took.Line.Trim() })"
         }
     }
 
