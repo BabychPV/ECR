@@ -45,7 +45,8 @@ import { useRouteTransitionFocus } from './useRouteTransitionFocus';
 import { usePreferenceSync } from '@/features/preferences/usePreferenceSync';
 // ✎ debt-1109 x8: кнопка «My tasks» з лічильниками (черги завдань, передач, погоджень, повернень) — лінивим чанком,
 // як і 404 та годинник бездіяльності: спільний чанк оболонки довів DocumentPage/DocumentsPage до межі 250 КБ (D-132).
-const MyTasksLauncher = lazyWithReload(async () => ({ default: (await import('@/features/jobs/MyTasksLauncher')).MyTasksLauncher }));
+// ⚠ «My tasks» і «Справка» — один лінивий компонент (`HeaderLaunchers.tsx`, бюджет `D-132`).
+const HeaderLaunchers = lazyWithReload(async () => ({ default: (await import('./HeaderLaunchers')).HeaderLaunchers }));
 // ✎ debt-1109 x8: кнопка палітри (Ctrl+K) — теж лінивим чанком; після #792 DocumentPage знову вийшов за 250 КБ.
 const SearchLauncher = lazyWithReload(async () => ({ default: (await import('@/features/search/SearchLauncher')).SearchLauncher }));
 import { useSession } from '@/shared/session/useSession';
@@ -558,7 +559,8 @@ export function AppLayout(): JSX.Element {
                       тих, заради кого він існує. У статичному бандлі — лише кнопка
                       й лічильник; шухляда — динамічним `import()`, як палітра. */}
                   <Suspense fallback={null}>
-                    <MyTasksLauncher />
+                    {/* «My tasks» і поруч «Справка» (`HelpButton`) — один лінивий компонент. */}
+                    <HeaderLaunchers />
                   </Suspense>
                 </>
               )}
