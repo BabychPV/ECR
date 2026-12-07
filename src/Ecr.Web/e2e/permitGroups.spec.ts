@@ -454,6 +454,8 @@ test.describe('Permit groups', () => {
       await groupOption.click();
       await expect(registry).toHaveValue(/Water permits \(PRMG_WATER\)/);
       await page.keyboard.press('Escape');
+      // ✎ G1 (тестер 06.12): Esc із введеним у діалозі дизайнера питає «Discard unsaved changes?» — відповідь «Discard».
+      await dialog.getByTestId('dialog-discard-confirm').click();
       await expect(dialog).toBeHidden();
     }
   });

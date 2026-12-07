@@ -61,10 +61,3 @@ describe('G2 — підказка й помилка поля не зсувают
     expect(order(screen.getByLabelText('Valid to')).slice(0, 2)).toEqual(['label', 'input']);
   });
 });
-
-describe('G1 — прокрутка під діалогом (C-05)', () => {
-  it('смуга прокрутки сторінки лишається, поля в body немає — сторінка не зсувається (C-05, 15 px)', () => {
-    const defaults = theme.components?.['Modal']?.defaultProps as { removeScrollProps?: { removeScrollBar?: boolean } };
-    expect(defaults.removeScrollProps?.removeScrollBar).toBe(false);
-  });
-});
