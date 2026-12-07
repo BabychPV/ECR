@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type JSX } from 'react';
-import { ActionIcon, Alert, Badge, Button, Group, Modal, Select, Stack, Table, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Group, Modal, Select, SimpleGrid, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { SourceTimeline } from './SourceTimeline';
@@ -108,8 +108,17 @@ function AddSourceModal({
   const addLoading = usePendingLoading(add.isPending);
 
   const needed: string[] = [];
-  if (ref === null) {
-    needed.push(t('reportDatasets.create.table'));
+  // Перелік називає те, що справді не вибрано, підписами тих самих полів, що над ними.
+  if (pick.templateCode === null) {
+    needed.push(t('reportDatasets.pick.template'));
+  }
+
+  if (pick.sheetCode === null) {
+    needed.push(t('reportDatasets.pick.sheet'));
+  }
+
+  if (pick.tableCode === null) {
+    needed.push(t('reportDatasets.pick.table'));
   }
 
   if (previous !== null && (from === null || !isYearMonth(from))) {
@@ -128,10 +137,11 @@ function AddSourceModal({
         />
 
         {spec.sources.length > 0 && (
-          <Group grow align="flex-start">
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
             <Select
               label={t('reportDatasets.sources.succeeds')}
               description={t('reportDatasets.sources.succeedsHint')}
+              inputWrapperOrder={['label', 'input', 'description', 'error']}
               clearable
               data={spec.sources.map((_, index) => ({ value: String(index + 1), label: sourceTitle(spec, index + 1) }))}
               value={previous === null ? null : String(previous)}
@@ -140,12 +150,13 @@ function AddSourceModal({
             <YearMonthInput
               label={t('reportDatasets.sources.from')}
               description={t('reportDatasets.sources.monthHint')}
+              inputWrapperOrder={['label', 'input', 'description', 'error']}
               disabled={previous === null}
               value={from}
               error={monthError(from)}
               onChange={(value) => setFrom(value)}
             />
-          </Group>
+          </SimpleGrid>
         )}
 
         {viewMissing !== null && (

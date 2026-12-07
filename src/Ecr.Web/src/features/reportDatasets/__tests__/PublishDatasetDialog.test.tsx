@@ -78,6 +78,13 @@ function problem(status: number, errorCode: string, extensions: Record<string, u
   } as never);
 }
 
+const okVerdict = { canPublish: true, diagnostics: [] };
+
+/** Перевірка чернетки при відкритті діалогу (/draft/validate) відповідає erdict, решта запитів — other. */
+function route(verdict: unknown, other: () => Promise<unknown>): void {
+  fetchMock.mockImplementation(((url: string) => (url.endsWith('/draft/validate') ? Promise.resolve(verdict) : other())) as never);
+}
+
 function open(draft: DatasetSpec, base: DatasetSpec | null, onPublished = vi.fn(), onClose = vi.fn()): void {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -146,13 +153,14 @@ describe('PublishDatasetDialog', () => {
       viewWarning: null,
       diagnostics: [],
     };
-    fetchMock.mockResolvedValue(result as never);
+    route(okVerdict, () => Promise.resolve(result));
     open(published, published, onPublished, onClose);
 
     const submit = screen.getByRole('button', { name: 'Publish' });
     expect(submit.hasAttribute('disabled')).toBe(true);
 
     await user.type(screen.getByRole('textbox', { name: 'Reason' }), '  new permit column  ');
+    await waitFor(() => expect(document.querySelector('[data-publish-checking]')).toBeNull());
     await user.click(submit);
 
     await waitFor(() => expect(onPublished).toHaveBeenCalledWith(result));
@@ -169,7 +177,7 @@ describe('PublishDatasetDialog', () => {
   it('відмову перевірки показує зауваженнями з місцем і лишає діалог відкритим', async () => {
     const user = userEvent.setup();
     const onPublished = vi.fn();
-    fetchMock.mockRejectedValue(
+    route(okVerdict, () => Promise.reject(
       problem(422, 'ECR-RDS-0422', {
         messageKey: 'err.ECR-RDS-0422.invalid',
         diagnostics: [
@@ -183,10 +191,11 @@ describe('PublishDatasetDialog', () => {
           },
         ],
       }),
-    );
+    ));
     open(published, published, onPublished);
 
     await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'why');
+    await waitFor(() => expect(document.querySelector('[data-publish-checking]')).toBeNull());
     await user.click(screen.getByRole('button', { name: 'Publish' }));
 
     expect(await screen.findByText('The draft does not pass the check')).toBeTruthy();
@@ -197,18 +206,63 @@ describe('PublishDatasetDialog', () => {
 
   it('конфлікт забороняє публікувати повторно', async () => {
     const user = userEvent.setup();
-    fetchMock.mockRejectedValue(
+    route(okVerdict, () => Promise.reject(
       problem(409, 'ECR-RDS-0409', {
         messageKey: 'err.ECR-RDS-0409.draftChanged',
       }),
-    );
+    ));
     open(published, published);
 
     await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'why');
+    await waitFor(() => expect(document.querySelector('[data-publish-checking]')).toBeNull());
     const submit = screen.getByRole('button', { name: 'Publish' });
     await user.click(submit);
 
     expect(await screen.findByText(/The draft was changed after you opened it/)).toBeTruthy();
     expect(submit.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('перевіряє збережену чернетку при відкритті; з помилками «Опублікувати» вимкнена з поясненням і зауваженням на місці', async () => {
+    const user = userEvent.setup();
+    route(
+      {
+        canPublish: false,
+        diagnostics: [
+          {
+            level: 'Error',
+            messageKey: 'rds.check.noSources',
+            message: 'The dataset has no sources.',
+            messageParams: null,
+            sourceOrdinal: 1,
+            columnCode: 'Volume',
+          },
+        ],
+      },
+      () => Promise.reject(new Error('publish must not be called')),
+    );
+    open(published, published);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/report-datasets/7/draft/validate', expect.anything()));
+    expect(await screen.findByText(/Cannot be published: fix the errors below/)).toBeTruthy();
+    expect(screen.getByText('Source 1 · Volume:')).toBeTruthy();
+
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'why');
+    const submit = screen.getByRole('button', { name: 'Publish' });
+    expect(submit.hasAttribute('disabled')).toBe(true);
+    expect(submit.getAttribute('title')).toMatch(/Cannot be published/);
+  });
+
+  it('поки перевірка йде, публікувати не можна; зауваження без помилок публікацію не блокують', async () => {
+    const user = userEvent.setup();
+    let finish: (value: unknown) => void = () => undefined;
+    route(new Promise((resolve) => { finish = resolve; }), () => Promise.resolve({ revision: 3, viewName: 'v', viewAction: 'Altered', viewWarning: null, diagnostics: [] }));
+    open(published, published);
+
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'why');
+    expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(true);
+    expect(document.querySelector('[data-publish-checking]')).not.toBeNull();
+    finish({ canPublish: true, diagnostics: [{ level: 'Warning', messageKey: 'rds.check.noSources', message: 'w', messageParams: null, sourceOrdinal: null, columnCode: null }] });
+    expect(await screen.findByText('Remarks (publishing is possible)')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(false));
   });
 });
