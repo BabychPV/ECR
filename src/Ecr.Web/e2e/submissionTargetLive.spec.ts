@@ -401,15 +401,18 @@ test.describe('submissionTarget: «Подати: <період>» на реал�
       expect(seen.shift, '«More» рухалась під час перемикання періоду (px)').toBeLessThanOrEqual(1);
 
       if (target.targetPeriodKey !== null) {
-        await expect(submit).toHaveAttribute('data-period-key', String(target.targetPeriodKey), { timeout: 30_000 });
+        // ✎ b51 (A-04): відкритий період, який можна подати, — головна дія за ним; інакше (D-441) — найраніший неподаний.
+        const wantedKey = target.periods.some((period) => period.periodKey === Number(otherKey) && period.submittable)
+          ? Number(otherKey)
+          : target.targetPeriodKey;
+        await expect(submit).toHaveAttribute('data-period-key', String(wantedKey), { timeout: 30_000 });
         await expect(submit).toBeEnabled();
         await submitAndConfirm(page, submit);
         await expect.poll(() => sent.length, { message: 'кнопка не надіслала подання', timeout: 30_000 }).toBe(1);
-        expect(sent[0]?.periodKey).toBe(target.targetPeriodKey);
+        expect(sent[0]?.periodKey).toBe(wantedKey);
       } else {
         await expect(submit).toHaveCount(0, { timeout: 30_000 });
-      }
-    } finally {
+      }    } finally {
       await context.close();
     }
   });
