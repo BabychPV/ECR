@@ -248,7 +248,15 @@ public sealed class EcrApiFactory(
             RecurringTriggerVeto.Register(services);
 
             // ⛔ B166: seed на старті хоста — таймаут фікстури (300 с) і повтор на перехідних помилках; у продукті служби немає.
-            RetryingStartupSeed.Register(services);
+            // ✎ 2026-12-07: типово сід — раз на процес і базу (див. RetryingStartupSeed); SeedOnEveryStart — як у продукті.
+            if (SeedOnEveryStart)
+            {
+                RetryingStartupSeed.RegisterEveryStart(services);
+            }
+            else
+            {
+                RetryingStartupSeed.Register(services);
+            }
 
             // ⛔ B121: реєстр розкладок закріплюється ДО ExtraServices — тест може перекрити і його.
             if (LayoutRegistry is { } layouts)
@@ -277,6 +285,12 @@ public sealed class EcrApiFactory(
     /// резолвер груп не кличе.
     /// </summary>
     public Action<IServiceCollection>? ExtraServices { get; init; }
+
+    /// <summary>
+    /// <c>true</c> — сід виконується на КОЖЕН старт цього хоста, як у продукті; типово — раз на процес і базу
+    /// (<see cref="RetryingStartupSeed"/>). Для тесту, що псує засіяні дані й перевіряє, що старт їх відновлює.
+    /// </summary>
+    public bool SeedOnEveryStart { get; init; }
 
     /// <summary>
     /// Закріплений реєстр розкладок версій (D-474) замість того, що читає спільну базу колекції; <c>null</c> — справжній.
