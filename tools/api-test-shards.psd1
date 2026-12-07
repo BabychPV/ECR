@@ -122,23 +122,38 @@
 # ✎ 2026-12-06 (пачка b47, run 47564552897): HiddenSheetRouteMatrixTests у частині 3 — контроль «campaign» червоний (сам клас 54/54 локально; сусіди частини 3 впливають на огляд кампанії) → повернуто в частину 1 (сума ≈ 1428 с, job ≈ 32 хв). Ізоляція — окрема картка.
 # ✎ 2026-12-06 (b48, integ-hiddensheet-campaign-isolation): причина — режим власника проєкту (DocumentAccessMode) — ознака ВСІЄЇ бази, ProjectTemplatesApiTests (частина 3, P) лишав такий проєкт, а огляд кампанії ховає лічильники аркушів читачу без Document.ViewAll → контроль «campaign» до == після. Виправлено (очищення в тестах + скидання в ArrangeAsync класу), частина 3 локально 442/442 → клас повернуто в шард 5 (частина 3).
 # ⚠ core-persistence (38.1 хв, step «Infrastructure Persistence») у цьому файлі не описано: матриця й timeout — у `.github/workflows/ci.yml`.
+# ✎ 2026-12-07 (план оптимізації тестів, docs/build/TEST-OPTIMIZATION-PLAN-2026-12-07.md): по ТРИ шарди на частину і
+# `ECR_API_PARALLEL=3` у `server-part` (ci.yml). Замір — журнали api-1…api-8 прогону 47852708018 (lane/integ-b51, 07.12):
+# 2812 тестів, 464 класи, сума тривалостей 9972 с; найдовші частини були api-8 (1880 с суми, 31–35 хв job) і api-2
+# (один клас `DocumentVersionMigrationTests` — 1203 с). Префікси ТІ САМІ, що й до правки (жоден не доданий і не прибраний),
+# змінено лише їх розкладку по шардах: кожен шард — окремий процес зі своєю базою, найдовший шард частини ≈ 280–710 с
+# (частина 2 — 1215 с: клас не ділиться префіксом класу). `Seconds` — суми за префіксами з того ж журналу.
 @{
-    Measured = '2026-12-05'
+    Measured = '2026-12-07'
     Shards   = @(
-        @{ Id = 1; Part = 1; Seconds = 918; Prefixes = @('E', 'Rep', 'DocumentC', 'DuplicateRequestHttpTests', 'ReopenedPeriodExpiryTests', 'O') }
-        @{ Id = 2; Part = 1; Seconds = 366; Prefixes = @('Security.HiddenSheetHeader', 'Security.HiddenSheetCalc', 'Security.P', 'Security.N', 'Security.U', 'Security.E', 'Security.I') }
-        @{ Id = 3; Part = 2; Seconds = 1277; Prefixes = @('DocumentVersionMigrationTests', 'DocumentsControllerTests', 'B') }
-        @{ Id = 4; Part = 3; Seconds = 873; Prefixes = @('P', 'DocumentP', 'I', 'Rec', 'MainPathLocalizedErrorTests', 'GenericMessageKeyLocalizationTests', 'RequestNumberCultureTests') }
-        @{ Id = 5; Part = 3; Seconds = 310; Prefixes = @('Security.S', 'Security.T', 'Security.HiddenSheetRouteMatrixTests') }
-        @{ Id = 6; Part = 4; Seconds = 1184; Prefixes = @('C', 'T', 'Su', 'L', 'F', 'SmtpSettingsHttpTests', 'V', 'RejectedSheetHttpFlowTests', 'DocumentListTemplateVersionTests') }
-        @{ Id = 7; Part = 5; Seconds = 1027; Prefixes = @('Reg', 'Sc', 'Sh', 'H', 'DocumentR', 'Ad', 'U') }
-        @{ Id = 8; Part = 5; Seconds = 234; Prefixes = @('Security.C', 'Security.A', 'Security.VerifyValidateRateLimitTests') }
-        @{ Id = 9; Part = 6; Seconds = 1247; Prefixes = @('Ai', 'So', 'Ro', 'DocumentT', 'Da', 'W', 'DocumentDeleteTests', 'DocumentKeyChangeTests', 'AcceptLanguageTagTests', 'De', 'Ret') }
-        @{ Id = 10; Part = 6; Seconds = 3; Prefixes = @('Security.MiddlewareOrderTests', 'Security.ForwardedClientAddressTests') }
-        @{ Id = 11; Part = 7; Seconds = 590; Prefixes = @('N', 'St', 'DocumentH', 'Y', 'Ar') }
-        @{ Id = 12; Part = 7; Seconds = 638; Prefixes = @('Security.D', 'Security.R', 'Security.L', 'Security.W', 'Security.HiddenSheetOracleTests') }
-        @{ Id = 13; Part = 8; Seconds = 1172; Prefixes = @('J', 'Me', 'Mo', 'Ap', 'Au', 'Sy', 'DocumentS', 'DocumentOwnerFilterApiTests', 'SpaFallbackTests') }
-        @{ Id = 14; Part = 8; Seconds = 14; Prefixes = @('Security.GrantableProjectsApiTests') }
-        @{ Id = 15; Part = 8; Seconds = 51; Rest = $true }
+        @{ Id = 1; Part = 1; Seconds = 705; Prefixes = @('Me') }
+        @{ Id = 2; Part = 1; Seconds = 334; Prefixes = @('I', 'St', 'Security.L', 'Rep', 'RejectedSheetHttpFlowTests', 'Security.MiddlewareOrderTests') }
+        @{ Id = 3; Part = 1; Seconds = 332; Prefixes = @('O', 'Security.P', 'Ret', 'W', 'Ad') }
+        @{ Id = 4; Part = 2; Seconds = 1215; Prefixes = @('DocumentVersionMigrationTests', 'DocumentsControllerTests', 'B') }
+        @{ Id = 5; Part = 2; Seconds = 332; Prefixes = @('Security.R', 'Security.HiddenSheetRouteMatrixTests', 'H', 'Security.I', 'ReopenedPeriodExpiryTests', 'RequestNumberCultureTests', 'Security.ForwardedClientAddressTests') }
+        @{ Id = 6; Part = 2; Seconds = 332; Prefixes = @('Security.S', 'U', 'DocumentT', 'Security.HiddenSheetHeader', 'Security.W', 'MainPathLocalizedErrorTests', 'AcceptLanguageTagTests', 'GenericMessageKeyLocalizationTests') }
+        @{ Id = 7; Part = 3; Seconds = 515; Prefixes = @('Reg') }
+        @{ Id = 8; Part = 3; Seconds = 339; Prefixes = @('DocumentP', 'F', 'Security.U', 'DocumentKeyChangeTests') }
+        @{ Id = 9; Part = 3; Seconds = 333; Prefixes = @('Security.C', 'Sh', 'Security.E', 'DocumentDeleteTests', 'DuplicateRequestHttpTests') }
+        @{ Id = 10; Part = 4; Seconds = 498; Prefixes = @('Mo') }
+        @{ Id = 11; Part = 4; Seconds = 339; Prefixes = @('Sc', 'DocumentC', 'DocumentH', 'Security.GrantableProjectsApiTests') }
+        @{ Id = 12; Part = 4; Seconds = 333; Prefixes = @('Ro', 'J', 'Sy', 'DocumentR', 'SpaFallbackTests') }
+        @{ Id = 13; Part = 5; Seconds = 488; Prefixes = @('C') }
+        @{ Id = 14; Part = 5; Seconds = 340; Prefixes = @('Ap', 'L', 'Da', 'Security.T', 'Y') }
+        @{ Id = 15; Part = 5; Seconds = 334; Prefixes = @('Au', 'De', 'Security.A', 'Security.N', 'Rec') }
+        @{ Id = 16; Part = 6; Seconds = 473; Prefixes = @('Ai') }
+        @{ Id = 17; Part = 6; Seconds = 340; Prefixes = @('Su', 'Security.HiddenSheetOracleTests', 'DocumentS', 'SmtpSettingsHttpTests', 'Ar') }
+        @{ Id = 18; Part = 6; Seconds = 334; Prefixes = @('So', 'V', 'DocumentListTemplateVersionTests') }
+        @{ Id = 19; Part = 7; Seconds = 465; Prefixes = @('P') }
+        @{ Id = 20; Part = 7; Seconds = 360; Prefixes = @('E') }
+        @{ Id = 21; Part = 7; Seconds = 334; Prefixes = @('Security.D', 'DocumentOwnerFilterApiTests', 'Security.HiddenSheetCalc', 'Security.VerifyValidateRateLimitTests') }
+        @{ Id = 22; Part = 8; Seconds = 435; Prefixes = @('N') }
+        @{ Id = 23; Part = 8; Seconds = 381; Prefixes = @('T') }
+        @{ Id = 24; Part = 8; Seconds = 81; Rest = $true }
     )
 }
