@@ -15,7 +15,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// відбитки розходяться; завжди повертати <c>null</c> — червоний асерт лічильника.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SqlServerFixtureTemplateTests
+public sealed class SqlServerFixtureTemplateTests(SqlServerFixture sql)
 {
     private const string TemplateVariable = "ECR_TEST_DB_TEMPLATE";
 
@@ -55,6 +55,10 @@ public sealed class SqlServerFixtureTemplateTests
         SELECT N'db|' + CAST(d.is_read_committed_snapshot_on AS nvarchar(1)) + N'|' + d.collation_name + N'|'
                + d.recovery_model_desc + N'|' + CAST(d.compatibility_level AS nvarchar(5))
           FROM sys.databases AS d WHERE d.database_id = DB_ID()
+        UNION ALL
+        SELECT N'log|' + CASE WHEN r.last_log_backup_lsn IS NULL THEN N'журнал звільняється на CHECKPOINT'
+                              ELSE N'журнал чекає копії (ланцюжок)' END
+          FROM sys.database_recovery_status AS r WHERE r.database_id = DB_ID()
         UNION ALL
         SELECT N'mig|' + MigrationId FROM dbo.__EFMigrationsHistory;
         """;
@@ -100,6 +104,15 @@ public sealed class SqlServerFixtureTemplateTests
             Assert.True(
                 missing.Count == 0 && extra.Count == 0,
                 $"немає в копії: {string.Join("; ", missing)}\nзайве в копії: {string.Join("; ", extra)}");
+
+            // ⛔ Знята копія не має змінити базу-джерело: спільна база колекції й далі звільняє журнал сама (прогін
+            // 47904582268: звичайна копія почала ланцюжок, журнал виріс до 280 МБ, колекція впала цілком).
+            var sharedLog = await ReadAsync(sql.ConnectionString, """
+                SELECT CASE WHEN r.last_log_backup_lsn IS NULL THEN N'ok' ELSE N'ланцюжок' END AS Line
+                  FROM sys.database_recovery_status AS r WHERE r.database_id = DB_ID();
+                """);
+            Assert.Equal(["ok"], sharedLog);
+            Assert.Contains(actual, l => l == "log|журнал звільняється на CHECKPOINT");
 
             // Файли нової бази — власні: логічні імена й шляхи несуть ЇЇ імʼя, а не імʼя бази-джерела.
             var files = await ReadAsync(

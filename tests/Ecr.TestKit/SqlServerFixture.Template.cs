@@ -79,8 +79,13 @@ public sealed partial class SqlServerFixture
                 }
             }
 
+            // ⛔ COPY_ONLY обовʼязково. Звичайна повна копія починає ланцюжок журналу: база в моделі FULL, яка ДО першої
+            // повної копії сама звільняла журнал на CHECKPOINT, після неї чекає копії журналу (log_reuse_wait =
+            // LOG_BACKUP) — і журнал спільної бази колекції росте до стелі `TestDatabaseSizeTests` (прогін
+            // 47904582268: 280 МБ, колекція червона цілком). Копія COPY_ONLY ланцюжка не починає.
             await ExecuteAsync(
-                connection, $"BACKUP DATABASE [{DatabaseName}] TO DISK = N'{Quote(path)}' WITH INIT, FORMAT;")
+                connection,
+                $"BACKUP DATABASE [{DatabaseName}] TO DISK = N'{Quote(path)}' WITH INIT, FORMAT, COPY_ONLY;")
                 .ConfigureAwait(false);
 
             template = new DatabaseTemplate(serverConnection, DatabaseName, path, files);
@@ -126,6 +131,20 @@ public sealed partial class SqlServerFixture
                     $"RESTORE DATABASE [{DatabaseName}] FROM DISK = N'{Quote(source.BackupPath)}' "
                     + $"WITH {string.Join(", ", moves)};")
                     .ConfigureAwait(false);
+
+                // ⛔ Відновлена база має ланцюжок журналу (вона піднята з повної копії) і журнал на CHECKPOINT не
+                // звільняє. SIMPLE → назад у ту саму модель рве ланцюжок: база знову поводиться, як щойно створена.
+                var recovery = await ScalarAsync(
+                    connection,
+                    $"SELECT CAST(recovery_model_desc AS nvarchar(20)) FROM sys.databases WHERE name = N'{Quote(DatabaseName)}';")
+                    .ConfigureAwait(false);
+                if (!string.Equals(recovery, "SIMPLE", StringComparison.OrdinalIgnoreCase))
+                {
+                    await ExecuteAsync(connection, $"ALTER DATABASE [{DatabaseName}] SET RECOVERY SIMPLE;")
+                        .ConfigureAwait(false);
+                    await ExecuteAsync(connection, $"ALTER DATABASE [{DatabaseName}] SET RECOVERY {recovery};")
+                        .ConfigureAwait(false);
+                }
 
                 // Логічні імена файлів — як у повного розгортання (в них імʼя бази).
                 foreach (var file in source.Files.Where(
