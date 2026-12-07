@@ -15,6 +15,9 @@
 div.ecr-doc-status {
   flex: 1 1 20rem;
   min-width: 0;
+  /* ✎ integ-fx-grid-requests (A-10): «1 unsaved change · not saved» під час збою збереження додає рядок статусу (+24 px на CI) — резервуємо два рядки. */
+  min-height: calc(2 * var(--button-height-xs, 1.875rem));
+  align-content: flex-start;
 }
 
 /* Дії - біля верху рядка: стан у два поверхи не зсуває їх по вертикалі (без цього рядок центрує групу). */
