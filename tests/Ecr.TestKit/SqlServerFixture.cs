@@ -24,7 +24,7 @@ namespace Ecr.TestKit;
 /// тести можна лише явним <c>--filter "Category!=Integration"</c>
 /// (`04-environment.md` §5, `09-commands.md` §2).
 /// </remarks>
-public sealed class SqlServerFixture : IAsyncLifetime
+public sealed partial class SqlServerFixture : IAsyncLifetime
 {
     /// <summary>
     /// Рядок підключення до <b>сервера</b> замість контейнера.
@@ -159,9 +159,19 @@ public sealed class SqlServerFixture : IAsyncLifetime
             await TestDatabaseFiles.DropStaleAsync(serverConnection, maxAge, DatabaseName).ConfigureAwait(false);
         }
 
-        ConnectionString = await CreateEmptyDatabaseAsync(serverConnection).ConfigureAwait(false);
-        await BuildSchemaAsync().ConfigureAwait(false);
-        await NarrowDataFileGrowthAsync().ConfigureAwait(false);
+        // 2026-12-07: the first database of a process is built in full, later ones come from its backup
+        // (SqlServerFixture.Template.cs).
+        if (await TryRestoreFromTemplateAsync(serverConnection).ConfigureAwait(false) is { } restored)
+        {
+            ConnectionString = restored;
+        }
+        else
+        {
+            ConnectionString = await CreateEmptyDatabaseAsync(serverConnection).ConfigureAwait(false);
+            await BuildSchemaAsync().ConfigureAwait(false);
+            await NarrowDataFileGrowthAsync().ConfigureAwait(false);
+            await CaptureTemplateAsync(serverConnection).ConfigureAwait(false);
+        }
         FileSizesAtBirthMb = await ReadFileSizesMbAsync(ConnectionString).ConfigureAwait(false);
 
         // Лише спільна база колекції; початкова точка — ПІСЛЯ розгортання схеми: її ріст не належить жодному тесту.
