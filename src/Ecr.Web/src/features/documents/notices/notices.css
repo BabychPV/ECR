@@ -9,6 +9,24 @@
   min-height: 32px;
 }
 
+/*
+ * ✎ integ-fx-grid-requests (A-10): повідомлення, що ЗУПИНЯЄ дію (збій збереження, конфлікт), не займає місця в потоці — банер
+ * у потоці зсував сітку на 58 px у мить помилки. Лежить поверх, унизу вікна (комірки з помилкою позначені самі).
+ */
+.ecr-notice-line[data-floating='true'] {
+  position: fixed;
+  inset-inline: var(--mantine-spacing-md);
+  bottom: var(--mantine-spacing-md);
+  max-width: 960px;
+  margin-inline: auto;
+  z-index: 300;
+  padding: var(--mantine-spacing-xs);
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  box-shadow: var(--mantine-shadow-md);
+}
+
 .ecr-notice-line > .ecr-notice-top {
   flex: 1;
   min-width: 0;
