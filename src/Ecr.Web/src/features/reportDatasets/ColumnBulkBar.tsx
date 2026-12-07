@@ -19,12 +19,6 @@ interface Props {
   readonly removed: RemovedNotice | null;
 }
 
-const Shifts: readonly { readonly shift: ColumnShift; readonly key: string }[] = [
-  { shift: 'start', key: 'reportDatasets.matrix.bulkToStart' },
-  { shift: 'up', key: 'reportDatasets.matrix.bulkUp' },
-  { shift: 'down', key: 'reportDatasets.matrix.bulkDown' },
-  { shift: 'end', key: 'reportDatasets.matrix.bulkToEnd' },
-];
 
 /**
  * Панель масових дій над колонками набору: лічильник вибраних, «вибрати всі / зняти вибір», перемістити, видалити (з
@@ -36,6 +30,12 @@ export const ColumnBulkBar = memo(function ColumnBulkBar({ checks, spec, onRemov
   const total = useStoreValue(spec, (value) => value.columns.length);
   const [confirming, setConfirming] = useState(false);
 
+  const shifts: readonly { readonly shift: ColumnShift; readonly label: string }[] = [
+    { shift: 'start', label: t('reportDatasets.matrix.bulkToStart') },
+    { shift: 'up', label: t('reportDatasets.matrix.bulkUp') },
+    { shift: 'down', label: t('reportDatasets.matrix.bulkDown') },
+    { shift: 'end', label: t('reportDatasets.matrix.bulkToEnd') },
+  ];
   const picked = (): string[] => checkedInOrder(checks.get(), spec.get().columns);
 
   return (
@@ -51,9 +51,9 @@ export const ColumnBulkBar = memo(function ColumnBulkBar({ checks, spec, onRemov
           {t('reportDatasets.matrix.clearSelection')}
         </Button>
         {onMove !== undefined &&
-          Shifts.map((item) => (
+          shifts.map((item) => (
             <Button key={item.shift} size="xs" variant="default" disabled={count === 0} onClick={() => onMove(picked(), item.shift)}>
-              {t(item.key)}
+              {item.label}
             </Button>
           ))}
         <Button size="xs" variant="light" color="statusError" disabled={count === 0} onClick={() => setConfirming(true)}>
