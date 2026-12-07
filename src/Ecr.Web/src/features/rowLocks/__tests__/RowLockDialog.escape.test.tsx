@@ -40,6 +40,8 @@ describe('Lock rows: Esc', () => {
     });
     fireEvent.click(open);
     await screen.findByRole('dialog');
+    // Текст пояснення — рівно один раз і без службових символів (регрес: розмітка з літеральним переносом).
+    expect((await screen.findByText('⟦rowLock.dialogBody⟧')).textContent).toBe('⟦rowLock.dialogBody⟧');
     // Фокус усередині діалогу, але не в полі дати (воно відкрило б календар, якому належить перший Esc).
     await waitFor(() => {
       expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);

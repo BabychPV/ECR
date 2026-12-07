@@ -62,7 +62,10 @@ export default function RowLockDialog({ documentId, periodKey, table, rows, onCl
   return (
     <Modal opened onClose={close} title={t('rowLock.dialogTitle', { count: rows.length })} data-row-lock-dialog>
       <Stack gap="sm">
-        {/* ✎ fx-live-leftovers AC-2: початковий фокус — на тексті, а не на «From»: поле дати при фокусі відкриває календар, і перший Esc закривав лише його (PA3-U-04), тож діалог «не закривався Esc». */}`n        <Text size="sm" data-autofocus tabIndex={-1} style={{ outline: 'none' }}>`n          {t('rowLock.dialogBody')}`n        </Text>
+        {/* ✎ fx-live-leftovers AC-2: початковий фокус — на тексті, а не на «From»: поле дати при фокусі відкриває календар, і перший Esc закривав лише його (PA3-U-04), тож діалог «не закривався Esc». */}
+        <Text size="sm" data-autofocus tabIndex={-1} style={{ outline: 'none' }}>
+          {t('rowLock.dialogBody')}
+        </Text>
 
         <div>
           <Text size="sm" fw={500} id="row-lock-rows-label">
