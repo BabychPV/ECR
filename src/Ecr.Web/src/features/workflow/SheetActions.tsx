@@ -1465,12 +1465,19 @@ export function useSheetActions({
   // найранішого неподаного (D-441 діє, коли відкритий період подавати нічого). Річна — `ActionMonthPicker`.
   const viewedRejected =
     !yearLayout && (target?.periods ?? []).some((period) => period.periodKey === periodKey && period.submittable);
-  const submitPeriod: number | null =
+  const computedSubmitPeriod: number | null =
     target !== undefined
       ? (pickedHere ?? (viewedRejected ? periodKey : null) ?? target.targetPeriodKey ?? null)
       : targetUnknown && !dataLocked && isAllowed('submit', state)
         ? periodKey
         : null;
+  // ✎ b51 (e2e submissionTargetLive: «More» зсунулась під час перемикання): доки ціль нового періоду в дорозі, відповідь —
+  // підставна (keepPreviousData), а «вибраний місяць» уже новий: без цього кнопка/підказка на мить ставали іншими (ширина
+  // правої групи, а з нею й «More», мінялась). Тому на підставних даних лишається те, що рядок показував ДО перемикання.
+  const confirmedSubmitPeriod = useRef<number | null>(null);
+  if (!submissionTarget.isPlaceholderData) confirmedSubmitPeriod.current = computedSubmitPeriod;
+  const submitPeriod: number | null =
+    submissionTarget.isPlaceholderData && confirmedSubmitPeriod.current !== null ? confirmedSubmitPeriod.current : computedSubmitPeriod;
   const nextPeriodKey: number | null =
     submitPeriod === null || target === undefined
       ? null

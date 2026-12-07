@@ -38,7 +38,7 @@ async function choose(page: Page, target: 'fill' | 'text', hex: string): Promise
   // міг влучити в нього, і колір тексту йшов у заливку (PATCH backgroundHex замість foregroundHex, прогін 47772680384).
   await expect(trigger, 'список кольору не відкрився').toHaveAttribute('aria-controls', /.+/, { timeout: 10_000 });
   const dropdownId = (await trigger.getAttribute('aria-controls')) ?? '';
-  await page.locator(`[id="${dropdownId}"]`).getByRole('button', { name: hex, exact: true }).click();
+  await page.locator(`[id="${dropdownId}"]`).getByRole('button', { name: hex, exact: true }).first().click(); // той самий колір є і в темі, і в стандартних
   await expect(trigger, 'збереження кольору не завершилось').not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
 }
 
