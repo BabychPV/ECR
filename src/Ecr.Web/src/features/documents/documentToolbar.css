@@ -47,3 +47,29 @@ div.ecr-doc-actions {
   min-height: var(--button-height-xs, 1.875rem);
   align-items: center;
 }
+
+/*
+ * ✎ b51: підказки «раніший період не подано» / «наступний — …» під кнопкою подання, поза потоком: їхня ширина залежить від
+ * вибраного місяця й відповіді цілі, а права група притиснута до краю - у потоці вони зсували б «More» (e2e
+ * submissionTargetLive) і верх сітки (A-10). На вузькому екрані (група й так переноситься) - звичайним потоком.
+ */
+div.ecr-doc-actions {
+  position: relative;
+}
+
+.ecr-submit-hints {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  display: flex;
+  gap: var(--mantine-spacing-sm);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .ecr-submit-hints {
+    position: static;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+}
