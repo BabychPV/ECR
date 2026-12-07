@@ -88,37 +88,58 @@ test.describe('submissionTarget: «Подати: <період>» на реал�
         expect(period.submittable, `період ${String(period.periodKey)} раніший за ціль і не поданий`).toBe(false);
       }
 
-      // ── 2. Кнопка «Подати: <період>» називає ЦІЛЬ; попередження «наступний — …», коли за нею чекає ще один ──
+      // ── 2. Кнопка «Подати: <період>» ───────────────────────────────────────────────────────────────────
+      // ✎ b51 (fx-doc-workflow-ux AC-0, A-04; коорд. 07.12): головна дія іде за ВІДКРИТИМ місяцем, якщо його можна подати;
+      // найраніший неподаний період (ціль сервера, D-441) тоді названо підказкою «раніший період ще не поданий» і лишено
+      // у ▾. Якщо відкритий період подавати нічого — D-441 як було: кнопка називає й подає ціль сервера.
+      const viewed = Number(PeriodKey);
+      const expected = submittable.includes(viewed) ? viewed : (target.targetPeriodKey ?? 0);
       const submit = page.getByTestId('document-submit');
       await expect(submit, 'у шапці немає кнопки подання').toBeVisible({ timeout: 30_000 });
-      await expect(submit).toHaveAttribute('data-period-key', String(target.targetPeriodKey));
+      await expect(submit).toHaveAttribute('data-period-key', String(expected));
       await expect(submit).toHaveText(/^(Submit|Подать|Тапсыру): .+/);
-      await expect(submit).toContainText(String(Math.trunc(targetKey / 100)));
-      if (target.nextPeriodKey !== null) {
+      await expect(submit).toContainText(String(Math.trunc(expected / 100)));
+      if (expected > targetKey) {
+        await expect(page.getByTestId('submit-earlier-period'), 'немає підказки про раніший неподаний період (D-441)').toBeVisible();
+      } else {
+        await expect(page.getByTestId('submit-earlier-period')).toHaveCount(0);
+      }
+      if (submittable.some((key) => key > expected)) {
         await expect(page.getByTestId('submit-next-period'), 'немає попередження «наступний — …»').toBeVisible();
       } else {
         await expect(page.getByTestId('submit-next-period')).toHaveCount(0);
       }
 
-      // ── 3. Клік шле САМЕ ціль (перехоплено: базова лінія стенда не змінюється) ─────────────────────────
+      // ── 3. Клік шле САМЕ період кнопки (перехоплено: базова лінія стенда не змінюється) ────────────────
       const sent: { body: { sheetDefId?: number; periodKey?: number } | null } = { body: null };
       await page.route(`**/api/v1/documents/${DocumentId}/submit`, async (route) => {
         sent.body = route.request().postDataJSON() as { sheetDefId?: number; periodKey?: number };
         await route.fulfill({ status: 204, body: '' });
       });
       await submitAndConfirm(page, submit);
-      await expect.poll(() => sent.body?.periodKey, { message: 'кнопка не надіслала подання', timeout: 30_000 }).toBe(
-        target.targetPeriodKey,
-      );
+      await expect.poll(() => sent.body?.periodKey, { message: 'кнопка не надіслала подання', timeout: 30_000 }).toBe(expected);
       await page.unroute(`**/api/v1/documents/${DocumentId}/submit`);
 
-      // ── 4. Вибір іншого відкритого періоду ▾ переводить кнопку на нього ───────────────────────────────
-      const other = submittable.find((key) => key !== target.targetPeriodKey);
-      if (other !== undefined) {
-        await chooseSubmitPeriod(page, other);
-        await expect(submit).toHaveAttribute('data-period-key', String(other));
+      // ── 4. D-441: найраніший неподаний період (ціль сервера) обирається ▾ і подається саме він ──────────
+      const earliest = target.targetPeriodKey;
+      if (earliest !== null && earliest !== expected) {
+        await chooseSubmitPeriod(page, earliest);
+        await expect(submit).toHaveAttribute('data-period-key', String(earliest));
+        sent.body = null;
+        await page.route(`**/api/v1/documents/${DocumentId}/submit`, async (route) => {
+          sent.body = route.request().postDataJSON() as { sheetDefId?: number; periodKey?: number };
+          await route.fulfill({ status: 204, body: '' });
+        });
+        await submitAndConfirm(page, submit);
+        await expect.poll(() => sent.body?.periodKey, { message: 'найраніший період не надіслано', timeout: 30_000 }).toBe(earliest);
+        await page.unroute(`**/api/v1/documents/${DocumentId}/submit`);
+      } else {
+        const other = submittable.find((key) => key !== expected);
+        if (other !== undefined) {
+          await chooseSubmitPeriod(page, other);
+          await expect(submit).toHaveAttribute('data-period-key', String(other));
+        }
       }
-
       // ── 5. Scheduled-період сервер не приймає (EditRules.CanSubmit, D-441) ─────────────────────────────
       const scheduled = calendar.periods.find((period) => period.state === 'Scheduled');
       if (scheduled !== undefined) {

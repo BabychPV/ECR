@@ -34,8 +34,11 @@ async function choose(page: Page, target: 'fill' | 'text', hex: string): Promise
   // чекаємо, доки збереження попереднього вибору завершиться, до і після кожного вибору.
   await expect(trigger, 'попереднє збереження кольору не завершилось').not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
   await trigger.click();
-  // `.last()`: випадний список, що ще згасає після попереднього вибору, стоїть у DOM раніше за новий.
-  await page.locator('.ecr-cell-color-dropdown').getByRole('button', { name: hex, exact: true }).last().click();
+  // ✎ b51: список саме ЦІЄЇ кнопки (aria-controls), а не .last() у DOM: поки згасає список попереднього вибору («Fill»), .last()
+  // міг влучити в нього, і колір тексту йшов у заливку (PATCH backgroundHex замість foregroundHex, прогін 47772680384).
+  await expect(trigger, 'список кольору не відкрився').toHaveAttribute('aria-controls', /.+/, { timeout: 10_000 });
+  const dropdownId = (await trigger.getAttribute('aria-controls')) ?? '';
+  await page.locator(`[id="${dropdownId}"]`).getByRole('button', { name: hex, exact: true }).click();
   await expect(trigger, 'збереження кольору не завершилось').not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
 }
 

@@ -34,12 +34,21 @@ test.describe('Майстер створення документа', () => {
     await expect(dialog.getByTestId('wizard-steps')).toBeVisible();
 
     const next = dialog.getByTestId('wizard-next');
-    await expect(next, 'Next доступний до вибору проєкту').toBeDisabled();
 
     // Перший активний проєкт стенда.
-    await dialog.getByRole('textbox').first().click();
+    const projectField = dialog.getByRole('textbox').first();
+    await projectField.click();
     // ⚠ Не `getByRole('option').first()`: на сторінці є нативний `<select>` фільтра
     // стану, і перший `option` — його «All states», а не проєкт.
+    const projectOptions = page.getByRole('listbox', { name: /Project|Проект/i }).getByRole('option');
+    await expect(projectOptions.first(), 'перелік проєктів не завантажився').toBeVisible({ timeout: 15_000 });
+    // ✎ A-18 (dialogs-fields): єдиний активний проєкт обраний наперед і Next одразу доступний; з кількох —
+    // Next вимкнений, доки людина не обрала. Обидві гілки перевіряються, жодна не пропускається.
+    if ((await projectField.inputValue()) === '') {
+      await expect(next, 'Next доступний до вибору проєкту').toBeDisabled();
+    } else {
+      await expect(next, 'єдиний проєкт обраний наперед, а Next вимкнений').toBeEnabled();
+    }
     await page.getByRole('listbox', { name: /Project|Проект/i }).getByRole('option').filter({ hasNotText: /E2E[ -]?(groups|bottom)|E2E(Groups|Bottom|B74)Prj/i }).first().click();
     await expect(next, 'проєкт не обрався').toBeEnabled({ timeout: 15_000 });
 
