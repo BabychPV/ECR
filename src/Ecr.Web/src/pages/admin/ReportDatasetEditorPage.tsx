@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useDeferredValue, useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { lazy, Suspense, useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Alert, Badge, Box, Button, Card, Group, List, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
@@ -26,11 +26,13 @@ import {
   addColumn,
   mapOf,
   moveColumn,
-  removeColumn,
+  moveColumns,
+  removeColumns,
   setMap,
   unmappedCells,
   updateColumn,
   type CellRef,
+  type ColumnShift,
   type DatasetColumnSpec,
   type DatasetMapSpec,
   type DatasetSpec,
@@ -171,23 +173,57 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
     (code: string, patch: Partial<DatasetColumnSpec>) => changeNow((current) => updateColumn(current, code, patch)),
     [changeNow],
   );
-  const removeMatrixColumn = useCallback(
-    (code: string) => {
-      if (selected?.column === code) {
-        setSelected(null);
-        setSelection([]);
-      }
-
-      changeNow((current) => removeColumn(current, code));
-    },
-    [changeNow, selected],
-  );
   // Редактор клітинки пише в усі виділені клітинки; дія незмінна, доки не змінилося виділення.
   // Виділення читається за посиланням: дія не змінюється разом із виділенням, і редактор клітинки не малюється через неї.
   const picked = useRef({ selected, selection });
   useLayoutEffect(() => {
     picked.current = { selected, selection };
   });
+
+  // Видалення колонок (одної чи вибраних прапорцями) — одна зміна чернетки без запитів до сервера; збереження — кнопкою
+  // «Зберегти», одним запитом. Попередній опис лишається для «Скасувати», доки чернетку не змінили чимось іншим.
+  const specNow = useRef(spec);
+  useLayoutEffect(() => {
+    specNow.current = spec;
+  });
+  const [removal, setRemoval] = useState<{ readonly before: DatasetSpec; readonly after: DatasetSpec; readonly count: number } | null>(null);
+  const removeMatrixColumns = useCallback(
+    (codes: readonly string[]) => {
+      const before = specNow.current;
+      const after = removeColumns(before, codes);
+      if (after === before) {
+        return;
+      }
+
+      const gone = new Set(codes.map((code) => code.toLowerCase()));
+      if (picked.current.selected !== null && gone.has(picked.current.selected.column.toLowerCase())) {
+        setSelected(null);
+        setSelection([]);
+      }
+
+      setRemoval({ before, after, count: before.columns.length - after.columns.length });
+      changeNow(() => after);
+    },
+    [changeNow],
+  );
+  const removeMatrixColumn = useCallback((code: string) => removeMatrixColumns([code]), [removeMatrixColumns]);
+  const moveMatrixColumns = useCallback(
+    (codes: readonly string[], shift: ColumnShift) => changeNow((current) => moveColumns(current, codes, shift)),
+    [changeNow],
+  );
+  const removedNotice = useMemo(
+    () =>
+      removal !== null && removal.after === spec
+        ? {
+            count: removal.count,
+            onUndo: () => {
+              changeNow(() => removal.before);
+              setRemoval(null);
+            },
+          }
+        : null,
+    [removal, spec, changeNow],
+  );
   const changeSelectedMap = useCallback(
     (map: DatasetMapSpec | null) =>
       change((current) => {
@@ -389,6 +425,9 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                 onUpdateColumn={updateMatrixColumn}
                 onRemoveColumn={removeMatrixColumn}
                 onMoveColumn={moveMatrixColumn}
+                onRemoveColumns={removeMatrixColumns}
+                onMoveColumns={moveMatrixColumns}
+                removedNotice={removedNotice}
               />
             </Box>
             {/* Редактор клітинки не росте (матриці потрібна ширина) і тримається у вікні: матриця буває на сотні рядків. */}
