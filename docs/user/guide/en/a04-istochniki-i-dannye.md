@@ -1,0 +1,92 @@
+<!-- audience: admin -->
+# A4. Data sources, mapping, PI data, pipeline, dependency graph, report datasets
+
+This section describes the screens that are connected with automatic data collection and with preparing data for external reports. All of them are in the “Configure” group and are visible only to the administrator.
+
+Setting the source admission (“Any data” / “Approved only”) and the automatic recalculation switch on the “Dependency graph” screen is described in section A8.1, and what these settings mean for the user is in section 9.
+
+If collection sources are not set up, ECR works normally: data is entered by hand. In that case the screens “Mapping preview”, “Data pipeline” and “PI data” show an empty state with the “Set up sources” button.
+
+## A4.1. Data sources
+
+![Data sources: entities, connections, collection runs, values collected but not applied](img/admin/admin_sources.webp)
+
+The screen shows where the collected values come from: the PI system and SQL databases. Each source works on its own schedule.
+
+The blocks of the screen from top to bottom:
+
+1. “Entities” — what exactly is collected. While there are none, the screen says: “No entities to collect yet”. A connection may serve other purposes too (for example, gas composition), and then it has no entities. To collect data, add an entity to the connection.
+2. “Connections” — the “New connection” button and a table: “Connection” (name and code), “Transport” (for example, “SQL”), “State” (“ACTIVE”), “Entities”, “Schedules”. The screenshot has one connection, “FLERT (gas composition, read-only)”.
+3. “Collection runs” — a log of runs with the filters “Connection”, “Entity”, “State”, “From” and “To”. If there are no runs, it says: “No collection runs”.
+4. “Collected but not applied” — values that were collected but did not reach the cells: the period was closed, a manually entered value was kept, or the field has too many points. The “Reason” filter. If there are none: “No skipped or conflicting values”.
+
+What to know about schedules:
+
+- A schedule is bound to an entity, not to a connection: one entity, one schedule. Its format is a cron expression of 6–7 fields (seconds, minutes, hours, day of month, month, day of week, year). Example: “0 0 * * * ?” — every hour. A five-field Unix cron does not fit. Time is counted in server time.
+- The “Overlap window” (from 1 to 366 days, 7 by default): each run re-reads the data for this window. Missed intervals of up to 45 days are collected by catch-up.
+- One run is limited to 15 minutes. If the source is unavailable or the limit is exceeded, the run gets the status “with issues”, and what was not collected goes to catch-up.
+- If needed, a schedule can be made dependent on another schedule of the same connection: until that one has run, the start is skipped. This is a delay, not a loss: the data is picked up by the following runs.
+- Schedule changes take effect at once on the node that accepted them. If the application runs on several nodes, restart the others.
+- For the address of an SQL source, only ASCII characters are allowed: give an IP address or a name in punycode format.
+
+## A4.2. Mapping preview
+
+![Mapping preview: an empty state, sources are not set up](img/admin/admin_mapping.webp)
+
+The screen shows, with real values, which source attribute fills which cell: a wrong unit or row is visible before it gets into a report. In the screenshot the collection sources are not set up, so you see only the empty state and the “Set up sources” button.
+
+
+## A4.3. PI data
+
+![PI data: an empty state, sources are not set up](img/admin/admin_pi-data.webp)
+
+The screen shows what collection actually brought from PI by the source tag: a chart for a period of up to a year, raw points, collection coverage and the reasons why values did not get into documents. The screen itself does not go to PI: it shows what collection has already saved. So it works even when PI is unavailable.
+
+When sources are set up, the screen has:
+
+- a choice of entity, tag and period (the last 24 hours, 7, 30, 90 days, the current or last calendar year; at most 400 days). The choice is written into the page address, and you can share the link;
+- a chart of the minimum, maximum and average;
+- “collection coverage” — what share of the period was collected successfully and where there were gaps. A gap means “not collected”, not “the sensor was silent”;
+- raw points, 100 per page: the time, the value in the source unit, the quality, the time it was received;
+- the reasons why values did not get into documents (a closed period, a manual value, incomplete coverage);
+- export to CSV. Every export is written to the security log. If there are more than 100,000 rows, narrow the period;
+- the PI events mode (Event Frames): a list of events for the period, attribute values, a comparison with the cell (“matches”, “manual edit”, “not written” with a reason, and other marks).
+
+For a document user, the same data path is visible in the cell side panel (section 4.12).
+
+## A4.4. Data pipeline
+
+![Data pipeline: an empty state, sources are not set up](img/admin/admin_pipeline.webp)
+
+Until collection sources are set up, the screen shows only the heading and the “Set up sources” button.
+
+## A4.5. Dependency graph
+
+![Document dependency graph: levels, sources and consumers](img/admin/admin_dependency-graph.webp)
+
+The screen shows which documents read data from which source documents, in what order they are calculated and what proves it. In the screenshot: “Templates in the graph: 4; “source → consumer” links: 1”.
+
+- “Level 1” — templates that do not read data from other documents and are calculated first.
+- “Level 2” — calculated after the documents of the previous levels.
+- In the card of a source template (“Source of direct references”, “Consumers”) there is a switch “Any data” / “Approved only” and the switch “Recalculate dependent documents automatically”. The label of the switch: “Emergency switch: editing a source stops queueing recalculation of consumers”.
+- The card of a consumer says what data it reads and has marks for the way of reading (“Whole year”, “Via template formulas”, “Via methodologies”). The expandable block “What proves it” explains the basis of the link.
+
+
+## A4.6. Report datasets
+
+![Report datasets: a list of datasets for external reports](img/admin/admin_report-datasets.webp)
+
+Each dataset is a view in the database that a report reads. Its columns stay the same while the template tables change. So an external report does not break when the template structure changes.
+
+- The “Create dataset” button.
+- “Search datasets” — by code, name, report.
+- The “Show archived datasets” check box.
+- Columns: “Dataset”, “View”, “Templates”, “Read by”, “Revision”, “State” (“PUBLISHED”), “Actions” (the “Archive” button).
+
+To work with reports in SSRS you need a separate account with read-only rights to these views. More in the administrator’s technical guide.
+
+## Frequently asked questions
+
+- **Why are the screens empty?** Collection sources are not set up yet. This is normal; data is entered by hand.
+- **The data is collected, but it is not in the document.** Open the “Collected but not applied” block on the “Sources” screen and look at the reason.
+- **The schedule does not run.** Check the cron format (6–7 fields) and that the schedule is switched on.
