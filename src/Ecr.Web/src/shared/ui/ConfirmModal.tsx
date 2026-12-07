@@ -1,7 +1,6 @@
 import { useEffect, useState, type JSX, type ReactNode } from 'react';
-import { Button, List, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, List, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
-import { DialogFooter, FormModal } from './FormModal';
 import { useRestoreFocus } from './useRestoreFocus';
 
 /**
@@ -138,13 +137,10 @@ export function ConfirmModal({
   const typeBlocked = typeToConfirm !== undefined && typed.trim() !== typeToConfirm.value;
 
   return (
-    <FormModal
+    <Modal
       opened={opened}
       onClose={onClose}
       title={title}
-      // ✎ G1: підтвердження власних даних не має — закриття без «Відкинути зміни?»; Enter у полі «введіть назву»
-      // небезпечну дію не натискає (dialogEnter.ts), фокус і далі на «Cancel» (L6).
-      guard={false}
       // ⛔ Фокус повертає `useRestoreFocus` (власний `returnFocus` Mantine крав би його в кнопки меню, гонка P3-F2).
       returnFocus={false}
       /*
@@ -201,7 +197,7 @@ export function ConfirmModal({
           />
         ) : null}
 
-        <DialogFooter>
+        <Group justify="flex-end" gap="xs">
           {/*
            * ⛔ `data-autofocus` стоїть тут і ТІЛЬКИ тут. Пастка фокуса Mantine
            * (`@mantine/hooks/use-focus-trap`) шукає `[data-autofocus]` першим;
@@ -230,8 +226,8 @@ export function ConfirmModal({
           >
             {verb}
           </Button>
-        </DialogFooter>
+        </Group>
       </Stack>
-    </FormModal>
+    </Modal>
   );
 }

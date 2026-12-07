@@ -8,7 +8,7 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
  *
  * Що доводиться тут, а не у vitest: у jsdom немає розкладки, тож ні те, що кут іде за курсором,
  * ні те, що Monaco справді перерозкладається з вікном (`automaticLayout`, ланцюжок `flex` у
- * `ResizableModal.css`), там не видно. Тут:
+ * `FormModal.css`), там не видно. Тут:
  *   1. редактор скрипта → «Compare with version…» → обрана версія → діалог із diff-редактором Monaco;
  *   2. кнопка «Full screen» → `aria-pressed=true`, вікно на всю ширину, редактор ширший, ніж був;
  *      повторний натиск — звичайний розмір;

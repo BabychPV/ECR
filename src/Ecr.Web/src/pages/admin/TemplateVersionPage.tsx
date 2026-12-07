@@ -11,7 +11,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import type { DialogFooterProps, FormModalProps } from '@/shared/ui/FormModal';
-import { ResizableModal } from '@/shared/ui/ResizableModal';
+import type { ResizableModalProps } from '@/shared/ui/ResizableModal';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
@@ -251,6 +251,17 @@ function FormModal(props: FormModalProps): JSX.Element {
   return (
     <Suspense fallback={null}>
       <LazyFormModal {...props} />
+    </Suspense>
+  );
+}
+
+// Вікна формул — тим самим лінивим чанком оболонки (ResizableModal бере Enter/«Discard?» з FormModal).
+const LazyResizableModal = lazy(async () => ({ default: (await import('@/shared/ui/ResizableModal')).ResizableModal }));
+
+function ResizableModal(props: ResizableModalProps): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <LazyResizableModal {...props} />
     </Suspense>
   );
 }

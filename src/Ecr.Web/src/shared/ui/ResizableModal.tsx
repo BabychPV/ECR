@@ -20,9 +20,10 @@ import {
   type ModalSize,
 } from './modalSize';
 import { ResizableModalContext } from './resizableModalContext';
-import { submitOnEnter } from './dialogEnter';
-import { useDialogGuard } from './dialogGuard';
-import './ResizableModal.css';
+// ⚠ Через `FormModal`, а не з `dialogEnter`/`dialogGuard` напряму: так оболонка — ОДИН спільний чанк, а не три
+// (кожен чанк — індекси в карті залежностей точки входу для кожного маршруту; бюджет D-132).
+import { submitOnEnter, useDialogGuard } from './FormModal';
+// Стилі вікна — у `FormModal.css` (спільний файл оболонки діалогу).
 import './FormModal.css';
 
 /**

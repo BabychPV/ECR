@@ -3,6 +3,8 @@ import { Group, Modal, type GroupProps, type ModalProps } from '@mantine/core';
 import { EcrApiError } from '@/api/client';
 import { submitOnEnter } from './dialogEnter';
 import { useDialogGuard } from './dialogGuard';
+
+export { submitOnEnter, useDialogGuard };
 import { Hint } from './Hint';
 import { problemText } from './problemText';
 import './FormModal.css';
