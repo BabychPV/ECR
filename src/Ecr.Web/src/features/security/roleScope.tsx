@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Badge, Group, MultiSelect, Text, TextInput } from '@mantine/core';
+import { Badge, MultiSelect, Text, TextInput } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { EcrApiError, apiFetch } from '@/api/client';
 import type { GrantableProject, GrantableSheet, RoleScopeDto } from '@/api/types';
