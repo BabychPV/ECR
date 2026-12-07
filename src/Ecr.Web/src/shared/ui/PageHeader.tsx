@@ -129,6 +129,9 @@ export interface PageHeaderProps {
    *  (`09-seed.sql`) ще немає, а `t()` на неіснуючий ключ показав би читалці
    *  `⟦…⟧` замість імені кнопки. */
   readonly moreLabel?: string | undefined;
+
+  /** ✎ C-14: тримати під пояснення висоту двох рядків — для сторінок, де під шапкою вкладки з різними поясненнями. */
+  readonly reserveDescriptionLines?: boolean | undefined;
 }
 
 /**
@@ -203,6 +206,7 @@ export function PageHeader({
   secondary,
   more,
   moreLabel = 'More',
+  reserveDescriptionLines = false,
 }: PageHeaderProps): JSX.Element {
   const heading = useRef<HTMLHeadingElement>(null);
   const focused = useRef(false);
@@ -297,10 +301,10 @@ export function PageHeader({
             c="dimmed"
             maw="70ch"
             lineClamp={2}
-            // ✎ C-14 (P-1206-FULL-UI-PASS): місце під ОБИДВА рядки завжди. Вкладки однієї сторінки мають різні
-            // пояснення (Security: роль / гранти / люди), і один рядок замість двох піднімав смугу вкладок під
-            // шапкою на ~19 px — вона стрибала з-під курсора на кожному перемиканні.
-            mih={`calc(2 * var(--mantine-line-height-sm) * var(--mantine-font-size-sm))`}
+            // ✎ C-14 (P-1206-FULL-UI-PASS): під шапкою — вкладки з різними поясненнями (Security: роль / гранти /
+            // люди), і один рядок замість двох піднімав смугу вкладок на ~19 px. Місце під обидва рядки — лише там
+            // (`reserveDescriptionLines`), а не на кожній сторінці: інакше однорядкове пояснення лишало ~20 px порожнечі.
+            mih={reserveDescriptionLines ? `calc(2 * var(--mantine-line-height-sm) * var(--mantine-font-size-sm))` : undefined}
             // ✎ DOCUX (огляд UI 27.11, Permit types): обрізане двома рядками пояснення — повністю в підказці.
             {...(typeof explanation === 'string' ? { title: explanation } : {})}
             data-testid="page-description"

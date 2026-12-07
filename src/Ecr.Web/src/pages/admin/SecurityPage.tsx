@@ -261,6 +261,8 @@ export function SecurityPage(): JSX.Element {
       <PageHeader
         title={t('security.title')}
         description={description}
+        // C-14: пояснення різне на кожній вкладці — смуга вкладок не має стрибати.
+        reserveDescriptionLines
         actions={
           <Group gap="xs">
             {/* ⚠ Кнопка створення належить ВКЛАДЦІ, а не екрану: «створити»

@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { Alert, Button, Group, NumberInput, Select, Stack, Switch, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { useSearchSelect } from '@/shared/theme/menuDefaults';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { rowKindLabel } from './enumLabels';
 import { type RowBlocker, type RowDraft, RowKindOptions, whyCannotSaveRow } from './row';
@@ -40,6 +41,9 @@ export function RowEditor({
   if (parentKey.length > 0 && !parentOptions.some((option) => option.value === parentKey)) {
     parentOptions.push({ value: parentKey, label: parentKey });
   }
+  const parentValue = parentKey.length === 0 ? null : parentKey;
+  // Перелік рядків — на клієнті: Enter бере єдиний збіг, Esc повертає пошук до обраного (`useSearchSelect`).
+  const parentSearch = useSearchSelect(parentOptions, parentValue);
 
   return (
     <Stack gap="sm">
@@ -84,10 +88,10 @@ export function RowEditor({
         label={t('rows.parentRowKey')}
         description={t('rows.parentRowKeyHint')}
         disabled={disabled}
-        searchable
         clearable
         data={parentOptions}
-        value={parentKey.length === 0 ? null : parentKey}
+        value={parentValue}
+        {...parentSearch}
         onChange={(value) => onChange({ ...draft, parentRowKey: value ?? '' })}
       />
 

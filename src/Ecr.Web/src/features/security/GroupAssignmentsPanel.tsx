@@ -23,6 +23,7 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { ValidityZones } from './DatedRoleNotices';
 import { roleLabel } from './roleLabel';
+import { useSearchSelect } from '@/shared/theme/menuDefaults';
 import { t } from '@/shared/i18n';
 import {
   EmptyScope,
@@ -75,6 +76,8 @@ export function dangerousPermissions(error: unknown): string[] | null {
 export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
   const queryClient = useQueryClient();
   const [roleId, setRoleId] = useState<string | null>(null);
+  const roleOptions = roles.map((role) => ({ value: String(role.id), label: roleLabel(role) }));
+  const roleSearch = useSearchSelect(roleOptions, roleId);
   const [principal, setPrincipal] = useState('');
   const [validFrom, setValidFrom] = useState<Date | null>(null);
   const [validTo, setValidTo] = useState<Date | null>(null);
@@ -224,11 +227,12 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
       <Group align="flex-end" gap="xs">
         <Select
           label={t('security.role')}
-          // C-07: назва ролі мовою інтерфейсу, а не код (`roleLabel` — та сама, що в переліку ролей).
-          data={roles.map((role) => ({ value: String(role.id), label: roleLabel(role) }))}
+          // C-07: назва ролі мовою інтерфейсу, а не код (`roleLabel` — та сама, що в переліку ролей); перелік — на
+          // клієнті, тож «фільтр + Enter» бере єдиний збіг, Esc повертає пошук до обраної ролі (`useSearchSelect`).
+          data={roleOptions}
           value={roleId}
           onChange={setRoleId}
-          searchable
+          {...roleSearch}
         />
         <TextInput
           label={t('groupRoles.principal')}

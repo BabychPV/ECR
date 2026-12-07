@@ -2,14 +2,16 @@ import { useState, type JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Button, Menu, MantineProvider, MultiSelect, Popover, Select } from '@mantine/core';
+import { Button, Menu, MantineProvider, Popover, Select } from '@mantine/core';
 import { theme } from '@/shared/theme/theme';
+import { useSearchSelect } from '@/shared/theme/menuDefaults';
 
 /**
- * Поведінка списків і меню з теми (`menuDefaults.ts`, P-1206-FULL-UI-PASS G3: A-09, C-06, C-07).
+ * Списки й меню (`menuDefaults.ts`, P-1206-FULL-UI-PASS G3: A-09, C-06, C-07).
  *
- * ⛔ Компоненти тут — голі `Select`/`Menu`/`Popover` Mantine без жодного пропа поведінки: перевіряється саме
- * те, що дає ТЕМА. Мутація (локально): прибрати `...menuDefaults` з `theme.ts` — червоніють усі п'ять.
+ * ⛔ Закриття прокруткою перевіряється на голих `Select`/`Menu`/`Popover` Mantine — це дає ТЕМА (мутація локально:
+ * прибрати `...menuDefaults` з `theme.ts` — два перші випадки червоні). Enter/Esc — лише за згодою екрана
+ * (`useSearchSelect`): у темі їх немає, і список, що фільтрує сервер, Enter-ом не псується (огляд картки 07.12).
  */
 afterEach(cleanup);
 
@@ -19,18 +21,48 @@ const Roles = [
   { value: 'DataEntry', label: 'Data entry' },
 ];
 
-function RoleSelect({ onChange }: { onChange?: (value: string | null) => void }): JSX.Element {
+/** Select ролей екрана, що погодився на `useSearchSelect` (як `GroupAssignmentsPanel`). */
+function RoleSelect({ onChange, onBlur }: { onChange?: (value: string | null) => void; onBlur?: () => void }): JSX.Element {
   const [value, setValue] = useState<string | null>(null);
+  const search = useSearchSelect(Roles, value);
 
   return (
     <Select
       label="Role"
-      searchable
       data={Roles}
       value={value}
+      onBlur={onBlur}
       onChange={(next) => {
         setValue(next);
         onChange?.(next);
+      }}
+      {...search}
+    />
+  );
+}
+
+/** Список, який фільтрує сервер із затримкою (комірка-довідник, `ColumnDefPicker`) — без `useSearchSelect`. */
+function ServerFiltered({ onChange }: { onChange: (value: string | null) => void }): JSX.Element {
+  const [value, setValue] = useState<string | null>('B');
+  const [search, setSearch] = useState('Beta');
+  // Відповідь сервера на набране ще не прийшла: у списку — попередній, неувідфільтрований перелік.
+  const data = [
+    { value: 'A', label: 'Alpha' },
+    { value: 'B', label: 'Beta' },
+  ];
+
+  return (
+    <Select
+      label="Lookup"
+      searchable
+      filter={({ options }) => options}
+      data={data}
+      value={value}
+      searchValue={search}
+      onSearchChange={setSearch}
+      onChange={(next) => {
+        setValue(next);
+        onChange(next);
       }}
     />
   );
@@ -45,9 +77,9 @@ function show(node: JSX.Element): void {
   );
 }
 
-describe('Списки й меню: поведінка з теми', () => {
+describe('Списки й меню', () => {
   it('C-06: прокрутка сторінки закриває відкритий список Select; прокрутка в самому списку — ні', async () => {
-    show(<RoleSelect />);
+    show(<Select label="Role" searchable data={Roles} />);
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('textbox', { name: 'Role' }));
@@ -96,7 +128,7 @@ describe('Списки й меню: поведінка з теми', () => {
     await waitFor(() => expect(screen.queryByText('months')).toBeNull());
   });
 
-  it('C-07: «фільтр + Enter» вибирає єдиний збіг', async () => {
+  it('C-07 (useSearchSelect): «фільтр + Enter» вибирає єдиний збіг; Enter на чинному значенні його не знімає', async () => {
     const onChange = vi.fn();
     show(<RoleSelect onChange={onChange} />);
     const user = userEvent.setup();
@@ -105,13 +137,18 @@ describe('Списки й меню: поведінка з теми', () => {
     await user.click(field);
     await user.type(field, 'Audit');
     await user.keyboard('{Enter}');
-
     expect(onChange).toHaveBeenLastCalledWith('Auditor');
     expect(field).toHaveProperty('value', 'Auditor');
+
+    await user.click(field);
+    await user.keyboard('{Enter}');
+    expect(field).toHaveProperty('value', 'Auditor');
+    expect(onChange).not.toHaveBeenCalledWith(null);
   });
 
-  it('C-07: Esc прибирає набраний текст, повертає обране значення й лишає фокус у полі', async () => {
-    show(<RoleSelect />);
+  it('C-07 (useSearchSelect): Esc повертає пошук до обраного, фокус лишається, onBlur не викликається', async () => {
+    const onBlur = vi.fn();
+    show(<RoleSelect onBlur={onBlur} />);
     const user = userEvent.setup();
 
     const field = screen.getByRole('textbox', { name: 'Role' });
@@ -126,20 +163,25 @@ describe('Списки й меню: поведінка з теми', () => {
 
     expect(field).toHaveProperty('value', 'Data entry');
     expect(document.activeElement).toBe(field);
-    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onBlur).not.toHaveBeenCalled();
   });
 
-  it('C-07: у MultiSelect Esc теж чистить пошук, вибране лишається', async () => {
-    show(<MultiSelect label="Roles" searchable data={Roles} defaultValue={['Approver']} />);
+  // ⚠ Зняття чинного значення Enter-ом (активна опція = обрана, `allowDeselect`) — штатна поведінка Mantine і на main;
+  // тема її не змінює. Тут — що тема не додає «перший рядок застарілого переліку» (мутація: `selectFirstOptionOnChange`
+  // у темі — обирає «Alpha», червоне).
+  it('огляд 07.12: список, що фільтрує сервер, з обраним значенням — Enter не бере застарілий перший рядок', async () => {
+    const onChange = vi.fn();
+    show(<ServerFiltered onChange={onChange} />);
     const user = userEvent.setup();
 
-    const field = screen.getByRole('textbox', { name: 'Roles' });
+    const field = screen.getByRole('textbox', { name: 'Lookup' });
     await user.click(field);
-    await user.type(field, 'zzz');
-    await user.keyboard('{Escape}');
+    // Частина чинного підпису + Enter до відповіді сервера (перший рядок старого переліку — «Alpha»).
+    await user.clear(field);
+    await user.type(field, 'Be');
+    await user.keyboard('{Enter}');
 
-    expect(field).toHaveProperty('value', '');
-    expect(document.activeElement).toBe(field);
-    expect(screen.getAllByText('Approver').length).toBeGreaterThan(0);
+    expect(onChange).not.toHaveBeenCalledWith('A');
+    expect(field).not.toHaveProperty('value', 'Alpha');
   });
 });
