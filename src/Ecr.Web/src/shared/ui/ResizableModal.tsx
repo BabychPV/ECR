@@ -57,7 +57,7 @@ export type ResizableModalProps = Omit<ModalProps, 'classNames' | 'stackId' | '_
 
   /**
    * ✎ G1 (тестер 06.12): `Esc`/фон/хрестик із НЕзбереженим введеним питають «Відкинути зміни?» (`dialogGuard.tsx`).
-   * `dirty` — точна ознака власника; без неї — «було введення в поля після відкриття». `guard={false}` — без питання.
+   * `dirty` — точна ознака власника; без неї — «було введення в поля після відкриття». Охорона вмикається `guard`.
    */
   readonly dirty?: boolean | undefined;
   readonly guard?: boolean | undefined;
@@ -117,7 +117,9 @@ function ToggleGlyph({ full }: { readonly full: boolean }): JSX.Element {
 }
 
 export function ResizableModal(props: ResizableModalProps): JSX.Element {
-  const { sizeKey, dirty, guard = true, ...rest } = props;
+  // ✎ Огляд b3716df70: охорона — ЗА ЗГОДОЮ (`guard`): вікно перегляду, симуляції чи пошуку введеного не має, і питання
+  // «Discard?» на зміну періоду симуляції було б хибним. Редактори (формула, правило, умовне форматування) вмикають її.
+  const { sizeKey, dirty, guard = false, ...rest } = props;
   const {
     title,
     withOverlay,
@@ -291,6 +293,8 @@ export function ResizableModal(props: ResizableModalProps): JSX.Element {
               onKeyDown={submitOnEnter}
               onInputCapture={shell.onInputCapture}
               onChangeCapture={shell.onChangeCapture}
+              onClickCapture={shell.onClickCapture}
+              onKeyDownCapture={shell.onKeyDownCapture}
             >
               {children}
             </div>

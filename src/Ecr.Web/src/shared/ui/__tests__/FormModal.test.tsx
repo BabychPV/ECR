@@ -2,7 +2,8 @@ import { useState, type JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Button, MantineProvider, Modal, TextInput, Textarea } from '@mantine/core';
+import { Button, MantineProvider, Modal, Select, TextInput, Textarea } from '@mantine/core';
+import { ResizableModal } from '@/shared/ui/ResizableModal';
 import { theme } from '@/shared/theme/theme';
 import { withTestDefaults } from '@/test/render';
 import { DialogFooter, FormModal } from '@/shared/ui/FormModal';
@@ -191,5 +192,47 @@ describe('FormModal — футер і висота', () => {
     expect(footer?.classList.contains('ecr-dlg-footer')).toBe(true);
     expect(footer?.closest('.ecr-dlg-body')).not.toBeNull();
     expect(screen.getByRole('dialog').classList.contains('ecr-dlg-content')).toBe(true);
+  });
+});
+
+describe('огляд b3716df70: вибір зі списку — теж введене; вікна перегляду не питають', () => {
+  it('змінено лише Select — Esc питає «Discard?»', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <MantineProvider theme={withTestDefaults(theme)}>
+        <FormModal opened onClose={onClose} title="Column">
+          <Select label="Type" data={['Decimal', 'String']} data-autofocus />
+          <DialogFooter>
+            <Button onClick={vi.fn()}>Save</Button>
+          </DialogFooter>
+        </FormModal>
+      </MantineProvider>,
+    );
+
+    await user.click(await screen.findByRole('textbox', { name: 'Type' }));
+    await user.click(await screen.findByRole('option', { name: 'String' }));
+    await user.keyboard('{Escape}');
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('dialog-discard')).toBeTruthy();
+  });
+
+  it('ResizableModal без guard (перегляд, симуляція) — Esc закриває одразу навіть після введення', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <MantineProvider theme={withTestDefaults(theme)}>
+        <ResizableModal sizeKey="test.simulate" opened onClose={onClose} title="Simulate">
+          <TextInput label="Period" data-autofocus />
+        </ResizableModal>
+      </MantineProvider>,
+    );
+
+    await user.type(await screen.findByLabelText('Period'), '2026-05');
+    await user.keyboard('{Escape}');
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('dialog-discard')).toBeNull();
   });
 });

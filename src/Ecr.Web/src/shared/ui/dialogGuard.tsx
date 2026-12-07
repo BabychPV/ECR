@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type JSX } from 'react';
+import { useCallback, useEffect, useState, type JSX, type KeyboardEvent, type MouseEvent } from 'react';
 import type { DiscardPrompt as DiscardPromptType } from './DiscardPrompt';
 
 /**
@@ -34,6 +34,14 @@ export interface DialogGuard {
   /** На обгортку вмісту діалогу: ловить введення в поля. */
   readonly onInputCapture: () => void;
   readonly onChangeCapture: () => void;
+
+  /**
+   * Вибір пункту списку (`Select`/`MultiSelect`/`Combobox` Mantine): подій `input`/`change` він не дає, а випадний
+   * список — у порталі, тож ловиться через дерево React (події порталу спливають до власника). Клік по `role=option`
+   * або `Enter` у відкритому полі-списку — теж «введене».
+   */
+  readonly onClickCapture: (event: MouseEvent<HTMLElement>) => void;
+  readonly onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => void;
 
   /** Рядок питання (або `null`) — у кінець тіла діалогу. */
   readonly prompt: JSX.Element | null;
@@ -97,5 +105,22 @@ export function useDialogGuard({ opened, onClose, guard, dirty }: DialogGuardOpt
   const prompt =
     asking && opened && Prompt !== null ? <Prompt onKeep={() => setAsking(false)} onDiscard={discard} /> : null;
 
-  return { requestClose, onInputCapture: markTyped, onChangeCapture: markTyped, prompt };
+  const onClickCapture = useCallback(
+    (event: MouseEvent<HTMLElement>): void => {
+      if ((event.target as HTMLElement).closest?.('[role="option"]')) markTyped();
+    },
+    [markTyped],
+  );
+
+  const onKeyDownCapture = useCallback(
+    (event: KeyboardEvent<HTMLElement>): void => {
+      const target = event.target as HTMLElement;
+      if (event.key === 'Enter' && target.getAttribute('role') === 'combobox' && target.getAttribute('aria-expanded') === 'true') {
+        markTyped();
+      }
+    },
+    [markTyped],
+  );
+
+  return { requestClose, onInputCapture: markTyped, onChangeCapture: markTyped, onClickCapture, onKeyDownCapture, prompt };
 }

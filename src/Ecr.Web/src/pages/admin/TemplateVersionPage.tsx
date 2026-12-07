@@ -1642,6 +1642,7 @@ function TemplateVersionEditor(): JSX.Element {
       </FormModal>
 
       <ResizableModal
+        guard
         sizeKey="template.formula"
         opened={formulaDraft !== null}
         onClose={() => setFormulaDraft(null)}
@@ -1677,6 +1678,7 @@ function TemplateVersionEditor(): JSX.Element {
        * ввести код і перезаписати, а не обрати рядок зі списку.
        */}
       <ResizableModal
+        guard
         sizeKey="template.conditionalFormat"
         opened={conditionalFormatTable !== null}
         onClose={() => setConditionalFormatTable(null)}
@@ -1712,6 +1714,7 @@ function TemplateVersionEditor(): JSX.Element {
       )}
 
       <ResizableModal
+        guard
         sizeKey="template.validationRule"
         opened={validationRuleTable !== null}
         onClose={() => setValidationRuleTable(null)}

@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { Button, MultiSelect, PasswordInput, Select, Text, TextInput } from '@mantine/core';
+import { Alert, Button, MultiSelect, PasswordInput, Select, Text, TextInput } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { RoleView, UserIdResponse } from '@/api/types';
@@ -63,8 +63,9 @@ function CreateUserForm({ opened, onClose, roles, rolesError, onRetry }: CreateU
   const [newUserRoles, setNewUserRoles] = useState<string[]>([]);
 
   // ✎ AC-2/C-03 (тестер 06.12): відмову про введене сервер показує під полем, а не тостом після Save.
-  const [errors, setErrors] = useState<Partial<Record<UserField, string>>>({});
-  const clear = (field: UserField): void => setErrors((current) => ({ ...current, [field]: undefined }));
+  // `form` — відмова, яку сервер не прив'язав до жодного поля: рядком над формою, а не під довільним полем.
+  const [errors, setErrors] = useState<Partial<Record<UserField | 'form', string | undefined>>>({});
+  const clear = (field: UserField): void => setErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
 
   const createUser = useMutation({
     mutationFn: () =>
@@ -96,7 +97,7 @@ function CreateUserForm({ opened, onClose, roles, rolesError, onRetry }: CreateU
 
         return;
       }
-      setErrors({ [fieldOf(problem.code, problem.messageKey, problem.field)]: problem.message });
+      setErrors({ [fieldOf(problem.code, problem.messageKey, problem.field) ?? 'form']: problem.message });
     },
   });
 
@@ -113,6 +114,11 @@ function CreateUserForm({ opened, onClose, roles, rolesError, onRetry }: CreateU
 
   return (
     <>
+      {errors.form !== undefined && (
+        <Alert color="statusError" mb="sm" data-testid="form-error">
+          {errors.form}
+        </Alert>
+      )}
       <Select
         label={t('security.kind')}
         description={t('security.kindHint')}
@@ -233,12 +239,13 @@ const PasswordMinLength = 12;
 
 type UserField = 'userName' | 'sid' | 'password' | 'email';
 
-/** Під яке поле лягає відмова сервера: за полем, ключем або кодом; інакше — під ім'я входу. */
-function fieldOf(code: string, messageKey: string | null, field: string | null): UserField {
+/** Під яке поле лягає відмова сервера: за полем, ключем або кодом; `null` — поле невідоме (рядок над формою). */
+function fieldOf(code: string, messageKey: string | null, field: string | null): UserField | null {
   const hint = `${field ?? ''} ${messageKey ?? ''}`.toLowerCase();
   if (code.startsWith('ECR-PWD') || hint.includes('password')) return 'password';
   if (hint.includes('email')) return 'email';
   if (hint.includes('sid')) return 'sid';
+  if (hint.includes('username') || hint.includes('login')) return 'userName';
 
-  return 'userName';
+  return null;
 }

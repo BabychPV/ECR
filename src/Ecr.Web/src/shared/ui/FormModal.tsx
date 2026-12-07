@@ -79,6 +79,8 @@ export function FormModal({ dirty, guard = true, onClose, opened, children, clas
         className="ecr-dlg-fill"
         onInputCapture={shell.onInputCapture}
         onChangeCapture={shell.onChangeCapture}
+        onClickCapture={shell.onClickCapture}
+        onKeyDownCapture={shell.onKeyDownCapture}
         data-dialog-shell
       >
         {children}
