@@ -65,3 +65,5 @@ The meaning of the statuses is explained in the server operations guide. The com
 
 - **A job failed.** Open it in “Jobs”, read the reason and select restart. If that does not help, copy the diagnostics on the “Health” screen and pass them to support.
 - **I know the entry exists, but I do not see it in the log.** It may be older than 24 months: turn on the “Archive” button.
+
+Step by step: [A14. How to: operations](a14-kak-ekspluatatsiya.md)

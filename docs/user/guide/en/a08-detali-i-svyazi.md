@@ -171,3 +171,5 @@ Open “Report datasets” and choose a dataset. The page sets up the data view 
 - “Sources”: from which sheet tables the data is taken; the modes “Table rows”, “Joins”, “Row filters”, “Label”, “First month”, “Last month”, “Continues source”. The buttons “Add source” and “Add unread columns”.
 - “Columns and mapping”: the dataset column, the type and where the value comes from in each source.
 - Reports will see the changes only after the draft is published.
+
+Step by step: [A16. How to: cards and links between documents](a16-kak-svyazi.md)
