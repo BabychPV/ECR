@@ -27,6 +27,7 @@ import {
   MethodologyScriptPage,
   MethodologyVersionsPage,
   MyGroupsPage,
+  HelpPage,
   NotificationsPage,
   PermitsPage,
   ProjectLayout,
@@ -329,6 +330,11 @@ export const router = createBrowserRouter(withRootErrorElement([
         path: childPath(routes.myGroups),
         element: guarded(routes.myGroups.handle, <MyGroupsPage />),
         handle: routes.myGroups.handle,
+      },
+      {
+        path: childPath(routes.help),
+        element: guarded(routes.help.handle, <HelpPage />),
+        handle: routes.help.handle,
       },
       {
         path: childPath(routes.documentDetail),

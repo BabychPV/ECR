@@ -1,3 +1,4 @@
+import { searchForWorkspaceRoot } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
@@ -31,6 +32,8 @@ export default defineConfig({
       '@ecr/notifications-container': path.resolve(__dirname, 'node_modules/@mantine/notifications/esm/Notifications.mjs'),
     },
   },
+  // Довідка (`features/help/guideContent.ts`) лежить у `docs/user/guide` поза коренем клієнта — як у `vite.config.ts`.
+  server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), path.resolve(__dirname, '../../docs/user/guide')] } },
   test: {
     environment: 'jsdom',
     globals: true,

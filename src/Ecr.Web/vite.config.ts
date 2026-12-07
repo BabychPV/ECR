@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -201,6 +201,10 @@ export default defineConfig({
   },
   server: {
     port: vitePort,
+    // ⚠ Довідка користувача (`features/help/guideContent.ts`) читається з
+    // `docs/user/guide` ПОЗА коренем клієнта. Збірці це не заважає, а dev-сервер
+    // без явного дозволу віддає на ці файли 403.
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), path.resolve(__dirname, '../../docs/user/guide')] },
     proxy: {
       // Проксі на API, щоб cookie працювала без CORS у розробці
       '/api': { target: apiUrl, changeOrigin: true, secure: false },

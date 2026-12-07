@@ -1,0 +1,119 @@
+/*
+ * Сторінка довідки (`pages/HelpPage.tsx`). Власні стилі, а не
+ * `TypographyStylesProvider`: той відсічено з бандла (`mantineCssPrune.ts`).
+ * Кольори — лише змінні теми Mantine, тож темна й світла теми однакові за контрастом.
+ */
+.ecr-help {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+  gap: var(--mantine-spacing-xl);
+  align-items: start;
+}
+
+@media (max-width: 62em) {
+  .ecr-help {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ecr-help-toc {
+  position: sticky;
+  top: calc(var(--app-shell-header-offset, 0rem) + var(--mantine-spacing-md));
+  max-height: calc(100dvh - var(--app-shell-header-offset, 0rem) - 2 * var(--mantine-spacing-md));
+  overflow-y: auto;
+  font-size: var(--mantine-font-size-sm);
+}
+
+@media (max-width: 62em) {
+  .ecr-help-toc {
+    position: static;
+    max-height: none;
+  }
+}
+
+.ecr-help-toc a,
+.ecr-help-lang {
+  display: block;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--mantine-radius-sm);
+  color: var(--mantine-color-text);
+  text-decoration: none;
+}
+
+.ecr-help-toc a:hover,
+.ecr-help-lang:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.ecr-help-toc a[aria-current='page'],
+.ecr-help-lang[aria-current='true'] {
+  font-weight: 600;
+  background: var(--mantine-color-default-hover);
+  box-shadow: inset 3px 0 0 var(--mantine-primary-color-filled);
+}
+
+.ecr-help-article {
+  max-width: 60rem;
+  line-height: 1.6;
+}
+
+.ecr-help-content h2 {
+  margin-top: 0;
+  font-size: var(--mantine-h2-font-size);
+}
+
+.ecr-help-content h3 {
+  margin-top: var(--mantine-spacing-xl);
+  font-size: var(--mantine-h3-font-size);
+  scroll-margin-top: calc(var(--app-shell-header-offset, 0rem) + var(--mantine-spacing-md));
+}
+
+.ecr-help-content h4 {
+  font-size: var(--mantine-h4-font-size);
+}
+
+.ecr-help-content a {
+  color: var(--mantine-color-anchor);
+}
+
+.ecr-help-content figure {
+  margin: var(--mantine-spacing-md) 0;
+}
+
+.ecr-help-content img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.ecr-help-content code {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 0.9em;
+  padding: 0 0.25em;
+  border-radius: var(--mantine-radius-xs);
+  background: var(--mantine-color-default-hover);
+}
+
+.ecr-help-table {
+  overflow-x: auto;
+  margin: var(--mantine-spacing-md) 0;
+}
+
+.ecr-help-table table {
+  border-collapse: collapse;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.ecr-help-table th,
+.ecr-help-table td {
+  border: 1px solid var(--mantine-color-default-border);
+  padding: 0.35rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.ecr-help-content [tabindex='-1']:focus {
+  outline: none;
+}

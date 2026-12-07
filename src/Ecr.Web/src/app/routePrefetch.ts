@@ -45,6 +45,13 @@ export const DocumentPage = lazy(DocumentPageLoader);
 const MyGroupsPageLoader = async () => ({ default: (await import('@/pages/MyGroupsPage')).MyGroupsPage });
 export const MyGroupsPage = lazy(MyGroupsPageLoader);
 
+/**
+ * Довідка користувача (`features/help`): вміст і знімки — лише в цьому чанку.
+ * ⚠ Без запису в `routeChunkLoaders` нижче: її відкривають у новій вкладці кнопкою
+ * шапки, а не пунктом меню, тож передзавантажувати нічого (і `D-132` — на межі).
+ */
+export const HelpPage = lazy(async () => ({ default: (await import('@/pages/HelpPage')).HelpPage }));
+
 const TemplatesPageLoader = async () => ({
   default: (await import('@/pages/admin/TemplatesPage')).TemplatesPage,
 });

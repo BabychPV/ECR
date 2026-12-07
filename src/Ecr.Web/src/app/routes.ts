@@ -785,6 +785,15 @@ export const routes = {
     showInNav: true,
   },
 
+  // Довідка користувача (`docs/user/guide/**`): кнопка «?» у шапці відкриває її в
+  // новій вкладці мовою інтерфейсу й на розділі поточного екрана (`helpSections.ts`).
+  // Без права: довідка даних не містить, розділи `aNN` лише сховані від неадмінів.
+  help: {
+    id: 'help',
+    path: '/help/:lang/:section',
+    handle: { labelKey: 'help.title' },
+  },
+
   documentDetail: {
     id: 'document-detail',
     // ⚠ `documents.title` — загальна назва («Documents»), не бізнес-ключ
