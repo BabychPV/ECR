@@ -112,6 +112,8 @@ describe('TemplateVersionPage: fx-admin-polish', () => {
     await waitFor(() => {
       const publish = screen.getByTestId('version-publish') as HTMLButtonElement;
       expect(publish.disabled).toBe(true);
+      // Пояснення, чому вимкнено, — на обгортці (`title`).
+      expect(publish.parentElement?.getAttribute('title')).toBe('Add at least one sheet first.');
     });
   });
 

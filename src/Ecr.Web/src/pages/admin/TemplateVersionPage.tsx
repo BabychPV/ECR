@@ -10,7 +10,6 @@ import {
   Stack,
   Text,
   TextInput,
-  Tooltip,
 } from '@mantine/core';
 import { ResizableModal } from '@/shared/ui/ResizableModal';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -1059,13 +1058,12 @@ function TemplateVersionEditor(): JSX.Element {
 
             {canPublish && can(session.data, 'Template.Publish') && (
               // B-11: версію без аркушів публікувати нічого — кнопка вимкнена з поясненням (поки структура не приїхала — активна).
-              <Tooltip label={t('version.publishNoSheets')} disabled={!noSheets} events={{ hover: true, focus: true, touch: true }}>
-                <span>
-                  <Button onClick={() => setPublishing(true)} disabled={noSheets} data-testid="version-publish">
-                    {t('version.publish')}
-                  </Button>
-                </span>
-              </Tooltip>
+              // ⚠ Пояснення — `title` обгортки, а не `Tooltip`: маршрут стоїть на межі 250 КБ (D-132), `Tooltip` виводив його за неї.
+              <span title={noSheets ? t('version.publishNoSheets') : undefined}>
+                <Button onClick={() => setPublishing(true)} disabled={noSheets} data-testid="version-publish">
+                  {t('version.publish')}
+                </Button>
+              </span>
             )}
 
             {can(session.data, 'Template.View') && (
