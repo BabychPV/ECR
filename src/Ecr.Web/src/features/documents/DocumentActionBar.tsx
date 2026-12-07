@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type JSX, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Button, Menu, Text } from '@mantine/core';
 import { exportFormatOptions, type ExportFormat } from '@/features/export/exportFormat';
-import { decisionLabel, RecalculateKbd, submitLabel, useSheetActions, type SheetActionsModel } from '@/features/workflow/SheetActions';
+import { decisionLabel, periodLabel, RecalculateKbd, submitLabel, useSheetActions, type SheetActionsModel } from '@/features/workflow/SheetActions';
 import { Hint } from '@/shared/ui/Hint';
 import type { DocumentLock } from './documentLock';
 import { DocumentSheetBanner } from './DocumentSheetBanner';
@@ -380,6 +380,13 @@ export function DocumentActionBar({
                   periodAction={periodAction}
                   yearLayout={yearLayout}
                 />
+            {/* ✎ fx-doc-workflow-ux (D-441): кнопка подає ВИБРАНИЙ місяць, а раніший неподаний не має загубитись. Тут, у стані, а не в смузі
+                дій: поява підказки з відповіддю цілі не зсуває «More» (e2e submissionTargetLive). */}
+            {submitPrimary && eff.submit !== null && !month.active && eff.submit.options.length > 1 && eff.submit.earlierPeriodKey !== null && (
+              <Text size="xs" c="dimmed" role="status" data-testid="submit-earlier-period">
+                {t('workflow.submitEarlierPeriod', { period: periodLabel(eff.submit.earlierPeriodKey) })}
+              </Text>
+            )}
             {/* ✎ submitted-months AC-2: річний аркуш — місяці за станами, а не один якір і не найгірший стан року. */}
             {yearLayout && <YearMonthsStatus months={actions.monthStates} />}
             {/* Задача експорту триває — «Building…» тут, поруч зі станом. */}
