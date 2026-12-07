@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -133,13 +133,19 @@ describe('ExpressionsPage і пагінована відповідь версі�
       // робив гейт `client` нестабільним. Клік повертає перевірці той
       // самий сенс, але через дію, яку справді виконує людина.
       const user = userEvent.setup();
-      await user.click(
-        await screen.findByRole(
-          'textbox',
-          { name: /expressions\.templateVersion/ },
-          { timeout: 60_000 },
-        ),
+      // ⛔ Причина флейка (13/20 → зависання до таймауту): поле версії рендериться ОДРАЗУ, але
+      // disabled={versionsPending}, доки йдуть запити шаблонів і версій. indByRole знаходить
+      // його вимкненим, user.click по вимкненому полі нічого не відкриває, і опція, що з'явиться
+      // пізніше, ніколи не буде видима. Клікати можна лише по доступному полю.
+      const versionField = await screen.findByRole(
+        'textbox',
+        { name: /expressions\.templateVersion/ },
+        { timeout: 60_000 },
       );
+      await waitFor(() => expect((versionField as HTMLInputElement).disabled).toBe(false), {
+        timeout: 60_000,
+      });
+      await user.click(versionField);
 
       /*
        * ✎ ЗМІНА ПОВЕДІНКИ, а не підгін локатора. Тут стояло
