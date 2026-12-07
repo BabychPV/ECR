@@ -113,7 +113,8 @@ test.describe('Help button', () => {
     await expect(help.locator('html')).toHaveAttribute('lang', /kk|kz/iu);
     await expect(help.getByRole('heading', { level: 2 }).filter({ hasText: /^A5\./u })).toBeVisible({ timeout: 30_000 });
     const toc = help.getByRole('navigation', { name: 'Анықтама' });
-    await expect(toc.getByRole('link', { name: /^A\d/u })).toHaveCount(8);
+    // A1–A8 і рецепти A9–A16 (#1058): 16 адмін-розділів у змісті.
+    await expect(toc.getByRole('link', { name: /^A\d/u })).toHaveCount(16);
     await page.context().close();
   });
 
