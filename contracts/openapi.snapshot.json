@@ -1431,6 +1431,17 @@
             "description": "Бізнес-ключ документа.",
             "type": "string"
           },
+          "documentNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "✎ fx-live-leftovers-2 (AC-3): назва документа (`doc.Document.NameL10n`); `null` — назви немає (показується\nключ). Адитивне поле: «My tasks» показує назву, а не бізнес-ключ."
+              }
+            ]
+          },
           "periodKey": {
             "description": "Ключ періоду `Рік*100+№` (для `approve` і для відкриття документа).",
             "format": "int32",
@@ -1453,6 +1464,17 @@
             "description": "Аркуш (для `POST /documents/{id}/approve`).",
             "format": "int32",
             "type": "integer"
+          },
+          "sheetNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "✎ fx-live-leftovers-2 (AC-3): назва аркуша зі знімка версії; `null` — старіший сервер."
+              }
+            ]
           },
           "stepCount": {
             "description": "Скільки кроків у маршруті; `null` — маршруту немає.",
@@ -8586,6 +8608,17 @@
           "inScope": {
             "description": "Стає вимогою (поточний місяць); `false` — етап 2.",
             "type": "boolean"
+          },
+          "nameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "✎ fx-live-leftovers-2 (AC-2): назва колонки (заголовок колонки таблиці прив'язки); `null` — колонки з таким кодом\nнемає (показується код). Адитивне поле."
+              }
+            ]
           },
           "otherMonths": {
             "description": "Читається за інший місяць.",
@@ -22936,6 +22969,11 @@
             "description": "Документів цього шаблону в проєкті; &gt; 0 — від'єднання відмовить.",
             "format": "int32",
             "type": "integer"
+          },
+          "isArchived": {
+            "default": false,
+            "description": "✎ fx-live-leftovers-2 (AC-1): шаблон архівовано (`cfg.Template.IsActive = 0`) — майстер нового документа його не\nпропонує (створення однаково відмовило б `ECR-TMPL-0409`), вкладка Templates ховає його за перемикачем. Адитивне.",
+            "type": "boolean"
           },
           "isPrimary": {
             "description": "Основний шаблон проєкту: не від'єднується до P6.",

@@ -138,7 +138,9 @@ export function CreateDocumentModal({
     enabled: opened && projectId !== null,
   });
 
-  const templateRows = projectTemplates.data ?? [];
+  // ✎ fx-live-leftovers-2 (AC-1): архівний шаблон не пропонується — створення на ньому однаково відмовило б
+  // `ECR-TMPL-0409` (live: T401 давав сирий GUID і Retry). `=== true`: старіший сервер без поля — як доти.
+  const templateRows = (projectTemplates.data ?? []).filter((row) => row.isArchived !== true);
 
   /*
    * ⚠ Відмову читаємо ТУТ, у рендері компонента, а не лише в `render` кроку: React Query перемальовує компонент лише

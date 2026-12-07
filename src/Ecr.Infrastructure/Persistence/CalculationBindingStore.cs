@@ -103,6 +103,35 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, Domain.ValueObjects.LocalizedText>> ListColumnNamesAsync(
+        IReadOnlyCollection<int> tableDefIds, IReadOnlyCollection<string> columnCodes, CancellationToken ct)
+    {
+        var result = new Dictionary<string, Domain.ValueObjects.LocalizedText>(StringComparer.OrdinalIgnoreCase);
+        if (tableDefIds.Count == 0 || columnCodes.Count == 0)
+        {
+            return result;
+        }
+
+        var tables = tableDefIds.Distinct().ToArray();
+        var codes = columnCodes.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var rows = await db.ColumnDefs
+            .AsNoTracking()
+            .Where(c => tables.Contains(c.TableDefId) && codes.Contains(c.Code) && !c.IsDeleted)
+            .OrderByDescending(c => c.TableDefId)
+            .Select(c => new { c.Code, c.HeaderL10n })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        // Новіша таблиця (більший Id) — першою: її назва перемагає.
+        foreach (var row in rows)
+        {
+            result.TryAdd(row.Code, row.HeaderL10n);
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, string>> ListLookupRegistryCodesAsync(
         IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
     {

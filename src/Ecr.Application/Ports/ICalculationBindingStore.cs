@@ -197,6 +197,20 @@ public interface ICalculationBindingStore
         IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
     /// <summary>
+    /// ✎ fx-live-leftovers-2 (AC-2): назви колонок названих таблиць за кодом — щоб «Read by the script» показував назву
+    /// колонки, а не код <c>Land_Measure_…</c>. Код у кількох таблицях (версії шаблону) — назва таблиці з більшим Id.
+    /// </summary>
+    /// <param name="tableDefIds">Таблиці прив'язок методології.</param>
+    /// <param name="columnCodes">Коди колонок, які потрібні.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Код колонки (без урахування регістру) → назва; невідомого коду немає в результаті.</returns>
+    /// <remarks>Типова реалізація (тестові заглушки) — порожньо: перелік показує код, як доти.</remarks>
+    public Task<IReadOnlyDictionary<string, Ecr.Domain.ValueObjects.LocalizedText>> ListColumnNamesAsync(
+        IReadOnlyCollection<int> tableDefIds, IReadOnlyCollection<string> columnCodes, CancellationToken ct)
+        => Task.FromResult<IReadOnlyDictionary<string, Ecr.Domain.ValueObjects.LocalizedText>>(
+            new Dictionary<string, Ecr.Domain.ValueObjects.LocalizedText>(StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>
     /// Довідники <c>Lookup</c>-колонок таблиць, до яких методологію прив'язано (активно чи ні), —
     /// звідки беруться записи аргументів <c>@Arg</c> (аудит L7-06).
     /// </summary>

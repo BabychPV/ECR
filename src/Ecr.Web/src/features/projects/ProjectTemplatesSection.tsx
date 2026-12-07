@@ -1,5 +1,5 @@
 import { Fragment, useState, type JSX, type ReactNode } from 'react';
-import { Badge, Button, Group, Modal, Select, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
+import { Badge, Button, Group, Modal, Select, Stack, Switch, Table, Text, VisuallyHidden } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { templatesListQuery, templateVersionsQuery } from '@/features/templates/templateQueries';
@@ -105,6 +105,8 @@ export function ProjectTemplatesSection({
   const [versionTouched, setVersionTouched] = useState(false);
 
   const [detaching, setDetaching] = useState<ProjectTemplateDto | null>(null);
+  // ✎ fx-live-leftovers-2 (AC-1): архівні шаблони — за перемикачем, за замовчуванням сховано.
+  const [showArchived, setShowArchived] = useState(false);
   const [detachError, setDetachError] = useState<unknown>(null);
 
   // Каталог шаблонів і версії — ті самі описи запитів, що в діалозі створення проєкту (`templateQueries.ts`).
@@ -188,6 +190,17 @@ export function ProjectTemplatesSection({
 
       {detachError !== null && <ErrorAlert error={detachError} />}
 
+      {/* ✎ fx-live-leftovers-2 (AC-1): перемикач — лише коли архівні шаблони є; `=== true` — старіший сервер без поля. */}
+      {(templates.data ?? []).some((row) => row.isArchived === true) && (
+        <Switch
+          size="sm"
+          label={t('projects.templates.showArchived')}
+          checked={showArchived}
+          onChange={(event) => setShowArchived(event.currentTarget.checked)}
+          data-testid="project-templates-show-archived"
+        />
+      )}
+
       <AsyncBoundary<ProjectTemplateDto[]>
         isPending={templates.isPending}
         error={templates.error}
@@ -197,7 +210,10 @@ export function ProjectTemplatesSection({
         skeleton="table"
         onRetry={() => void templates.refetch()}
       >
-        {(all) => (
+        {(everything) => {
+          const all = showArchived ? everything : everything.filter((row) => row.isArchived !== true);
+
+          return (
           <Table.ScrollContainer minWidth={420}>
             <Table data-testid="project-templates" verticalSpacing="xs">
               <Table.Thead>
@@ -223,7 +239,11 @@ export function ProjectTemplatesSection({
 
                   return (
                     <Fragment key={row.templateId}>
-                      <Table.Tr data-project-template={row.templateCode} data-primary={row.isPrimary}>
+                      <Table.Tr
+                        data-project-template={row.templateCode}
+                        data-primary={row.isPrimary}
+                        data-archived={row.isArchived === true}
+                      >
                         <Table.Td>
                           {/* ⚠ `wrap`, not `nowrap`: Mantine `Code` has `overflow: auto`, so in a nowrap flex row at 375 px it
                               shrinks below its text and becomes a scroll region without focus (axe
@@ -233,6 +253,11 @@ export function ProjectTemplatesSection({
                             {row.isPrimary && (
                               <Badge variant="light" data-testid="project-template-primary">
                                 {t('projects.templates.primary')}
+                              </Badge>
+                            )}
+                            {row.isArchived === true && (
+                              <Badge variant="outline" color="gray" data-testid="project-template-archived">
+                                {t('projects.templates.archivedBadge')}
                               </Badge>
                             )}
                           </Group>
@@ -287,7 +312,8 @@ export function ProjectTemplatesSection({
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-        )}
+          );
+        }}
       </AsyncBoundary>
 
       {!readOnly && (

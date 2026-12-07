@@ -246,36 +246,49 @@ test.describe('B74 project templates', () => {
     await expect(row.locator('[data-column="template"]')).toHaveText(second.code);
   });
 
-  // ✎ fx-live-leftovers AC-1 (live 07.12, T401): шаблон проєкту пізніше заархівували — майстер не вмирає «вічним Retry» із сирим
-  // ідентифікатором, а каже людською мовою, що шаблон більше не пропонується; Next вимкнений.
-  test('B74: new document wizard explains an archived project template without a code, a correlation id or Retry', async ({ page }) => {
+  // ✎ fx-live-leftovers-2 (AC-1, live 07.12: майстер пропонував архівний T401 і давав сирий GUID): архівний шаблон
+  // проєкту — `isArchived`; вкладка Templates ховає його за перемикачем, майстер не пропонує.
+  test('B74: archived project template is hidden behind Show archived and not offered by the new document wizard', async ({ page }) => {
     await signIn(page);
     const stamp = String(Date.now());
     const primary = await publishedTemplate(page, `E2EB74G${stamp}`, 'General sheet');
-    const second = await publishedTemplate(page, `E2EB74L${stamp}`, 'Land plots sheet');
+    const archived = await publishedTemplate(page, `E2EB74A${stamp}`, 'Archived sheet');
     const projectCode = `E2EB74Prj${stamp}`;
     const projectId = await projectWith(page, projectCode, primary);
     await ok(
-      await page.request.post(`/api/v1/projects/${String(projectId)}/templates`, { data: { templateVersionId: second.versionId } }),
-      'приєднання другого шаблону',
+      await page.request.post(`/api/v1/projects/${String(projectId)}/templates`, { data: { templateVersionId: archived.versionId } }),
+      'приєднання шаблону',
     );
-    await ok(await page.request.post(`/api/v1/templates/${String(second.templateId)}/archive`), 'архівація другого шаблону');
+    await ok(await page.request.post(`/api/v1/templates/${String(archived.templateId)}/archive`), 'архівування шаблону');
 
+    const rows = await ok<{ templateId: number; isArchived?: boolean }[]>(
+      await page.request.get(`/api/v1/projects/${String(projectId)}/templates`),
+      'шаблони проєкту',
+    );
+    expect(rows.find((item) => item.templateId === archived.templateId)?.isArchived).toBe(true);
+    expect(rows.find((item) => item.templateId === primary.templateId)?.isArchived).toBe(false);
+
+    await page.goto(`/projects/${String(projectId)}/templates`);
+    const section = page.locator('[data-project-section="templates"]');
+    await expect(section.locator(`[data-project-template="${primary.code}"]`)).toBeVisible({ timeout: 60_000 });
+    await expect(section.locator(`[data-project-template="${archived.code}"]`)).toHaveCount(0);
+    await section.getByRole('switch', { name: 'Show archived templates' }).check({ force: true });
+    const archivedRow = section.locator(`[data-project-template="${archived.code}"]`);
+    await expect(archivedRow).toBeVisible({ timeout: 30_000 });
+    await expect(archivedRow.getByTestId('project-template-archived')).toHaveText('Archived');
+
+    // Майстер: лишився один шаблон проєкту — він і обраний, архівного серед варіантів немає.
     await page.goto(`/?projectId=${String(projectId)}`);
     await page.getByRole('button', { name: /^New document$/ }).click();
     const dialog = page.getByRole('dialog', { name: /New document/ });
     await dialog.getByRole('textbox', { name: /^Project/ }).click();
     await page.getByRole('listbox', { name: /Project/ }).getByRole('option', { name: projectCode, exact: true }).click();
     await dialog.getByRole('button', { name: /^Next$/ }).click();
-
-    await dialog.getByRole('textbox', { name: /^Template/ }).click();
-    await page.getByRole('listbox', { name: /Template/ }).getByRole('option').filter({ hasText: second.code }).click();
-
-    const banner = dialog.getByTestId('create-template-archived');
-    await expect(banner).toBeVisible({ timeout: 60_000 });
-    await expect(banner).toContainText('archived');
-    await expect(banner).not.toContainText('ECR-TMPL-0409');
-    await expect(banner).not.toContainText(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
-    await expect(dialog.getByRole('button', { name: 'Retry' })).toHaveCount(0);
-    await expect(dialog.getByRole('button', { name: /^Next$/ })).toBeDisabled();
-  });});
+    const templateField = dialog.getByRole('textbox', { name: /^Template/ });
+    await expect(templateField).toHaveValue(new RegExp(`^${primary.code}`), { timeout: 60_000 });
+    await templateField.click();
+    const options = page.getByRole('listbox', { name: /Template/ }).getByRole('option');
+    await expect(options).toHaveCount(1);
+    await expect(options.filter({ hasText: archived.code })).toHaveCount(0);
+  });
+});

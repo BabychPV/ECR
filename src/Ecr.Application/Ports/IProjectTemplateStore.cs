@@ -29,7 +29,11 @@ public sealed record ProjectTemplateRow(
     bool IsPrimary,
     int DocumentCount,
     bool SingleDocumentPerProject,
-    int? MaxDocumentsPerProject = null);
+    int? MaxDocumentsPerProject = null)
+{
+    /// <summary>✎ fx-live-leftovers-2 (AC-1): шаблон архівовано (<c>cfg.Template.IsActive = 0</c>).</summary>
+    public bool IsArchived { get; init; }
+}
 
 /// <summary>Стан проєкту, прочитаний під блоком його рядка (B74 P3).</summary>
 /// <param name="Status">Стан.</param>

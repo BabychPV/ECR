@@ -351,7 +351,9 @@ public sealed class ListMyApprovalQueueHandler(
             row.SubmittedByDisplayName,
             step?.Ordinal,
             route is { Steps.Count: > 0 } ? route.Steps.Count : null,
-            step is null ? null : routes.RoleCodes.GetValueOrDefault(step.RoleId));
+            step is null ? null : routes.RoleCodes.GetValueOrDefault(step.RoleId),
+            DocumentNameL10n: row.DocumentNameL10n,
+            SheetNameL10n: sheet.NameL10n);
     }
 
     private static string FormatCursor(ApprovalQueueCursor cursor)

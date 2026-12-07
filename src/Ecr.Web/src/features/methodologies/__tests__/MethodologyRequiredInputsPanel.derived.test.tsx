@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClientProvider, QueryClient } from '@tanstack/react-query';
 import { loadCatalog } from '@/shared/i18n';
@@ -84,6 +84,28 @@ describe('MethodologyRequiredInputsPanel: виведені входи (D-578)', 
     expect(screen.getByText('Optional (may be empty)')).toBeDefined();
     expect(screen.getByText('Reads another month — not required yet')).toBeDefined();
     expect(screen.queryByTestId('methodology-derived-unavailable')).toBeNull();
+  });
+
+  // ✎ fx-live-leftovers-2 (AC-2). Мутація: у `DerivedFieldLabel` повернути лише `code` — червоний.
+  it('поле — назвою колонки, код дрібно поруч; без назви — лише код', async () => {
+    mockApi({
+      methodologyVersionId: 10,
+      status: 'available',
+      fields: [
+        { fieldCode: 'Land_Measure_Fuel', otherMonths: false, inScope: true, exceptionSeverity: null, nameL10n: { values: { en: 'Fuel consumed' } } },
+        { fieldCode: 'Land_Measure_Gas', otherMonths: false, inScope: true, exceptionSeverity: null, nameL10n: null },
+      ],
+    });
+    await show();
+
+    const named = await waitFor(() => {
+      const cell = document.querySelector('[data-derived-field="Land_Measure_Fuel"]');
+      expect(cell).not.toBeNull();
+
+      return cell as HTMLElement;
+    });
+    expect(named.textContent).toBe('Fuel consumed (Land_Measure_Fuel)');
+    expect(document.querySelector('[data-derived-field="Land_Measure_Gas"]')?.textContent).toBe('Land_Measure_Gas');
   });
 
   it('скрипт не скомпільовано — попередження замість переліку', async () => {
