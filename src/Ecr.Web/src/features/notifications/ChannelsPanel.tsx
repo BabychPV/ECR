@@ -1,5 +1,6 @@
 import { useState, type JSX } from 'react';
 import {
+  Alert,
   Badge,
   Button,
   Group,
@@ -55,12 +56,13 @@ export function ChannelsPanel(): JSX.Element {
   const [secret, setSecret] = useState('');
 
   // ✎ C-05 (тестер 06.12): відмова про введене — під полем каналу, а не тостом після Save.
-  const [draftErrors, setDraftErrors] = useState<Partial<Record<ChannelField, string>>>({});
+  // `form` — відмова без відомого поля: рядком над формою каналу, а не під довільним полем.
+  const [draftErrors, setDraftErrors] = useState<Partial<Record<ChannelField | 'form', string | undefined>>>({});
   const [secretError, setSecretError] = useState<string | null>(null);
   const editDraft = (next: ChannelDraft | null, field?: ChannelField): void => {
     setDraft(next);
     if (next === null) setDraftErrors({});
-    else if (field !== undefined) setDraftErrors((current) => ({ ...current, [field]: undefined }));
+    else if (field !== undefined) setDraftErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
   };
 
   // ⛔ R-06/X-01: канал видалявся одним натисканням, без питання й без
@@ -107,7 +109,7 @@ export function ChannelsPanel(): JSX.Element {
     onError: (error) => {
       const problem = fieldProblem(error);
       if (problem === null) showApiError(error);
-      else setDraftErrors({ [channelFieldOf(problem.field, problem.messageKey)]: problem.message });
+      else setDraftErrors({ [channelFieldOf(problem.field, problem.messageKey) ?? 'form']: problem.message });
     },
   });
 
@@ -319,6 +321,11 @@ export function ChannelsPanel(): JSX.Element {
       >
         {draft !== null && (
           <Stack gap="sm">
+            {draftErrors.form !== undefined && (
+              <Alert color="statusError" data-testid="form-error">
+                {draftErrors.form}
+              </Alert>
+            )}
             <TextInput
               label={t('notifications.channelName')}
               value={draft.name}
@@ -601,11 +608,12 @@ function blankToNull(value: string): string | null {
 
 type ChannelField = 'name' | 'recipients' | 'title';
 
-/** Під яке поле каналу лягає відмова сервера (поле чи ключ відмови); інакше — під назву. */
-function channelFieldOf(field: string | null, messageKey: string | null): ChannelField {
+/** Під яке поле каналу лягає відмова сервера (поле чи ключ відмови); `null` — поле невідоме (рядок над формою). */
+function channelFieldOf(field: string | null, messageKey: string | null): ChannelField | null {
   const hint = `${field ?? ''} ${messageKey ?? ''}`.toLowerCase();
   if (hint.includes('recipient') || hint.includes('role')) return 'recipients';
   if (hint.includes('title') || hint.includes('subject')) return 'title';
+  if (hint.includes('name')) return 'name';
 
-  return 'name';
+  return null;
 }

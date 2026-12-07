@@ -67,4 +67,16 @@ describe('New user: пароль і відмови сервера біля по�
     const error = await screen.findByText('Too common.');
     expect(error.closest('.mantine-InputWrapper-root')?.contains(password)).toBe(true);
   });
+
+  it('відмова без відомого поля — рядок над формою, а не під «Login» (огляд b3716df70)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => problem(409, { errorCode: 'ECR-USR-4090', detail: 'Try again later.', messageKey: 'err.ECR-USR-4090.busy' })));
+    renderKeepMounted(<Host />);
+
+    const login = screen.getByLabelText('⟦security.login⟧');
+    fireEvent.change(login, { target: { value: 'ivanenko' } });
+    fireEvent.click(screen.getByRole('button', { name: '⟦common.save⟧' }));
+
+    await waitFor(() => expect(screen.getByTestId('form-error').textContent).toContain('Try again later.'));
+    expect(login.getAttribute('aria-invalid')).not.toBe('true');
+  });
 });
