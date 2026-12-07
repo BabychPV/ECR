@@ -159,6 +159,8 @@ function LookupEditor({ label, value, display, lookupCode, asOf, onCommit, onCan
       defaultDropdownOpened
       searchable
       clearable
+      // ⛔ Enter на підсвіченому ЧИННОМУ значенні не знімає його (Mantine за замовчуванням знімає): очищення — лише хрестиком.
+      allowDeselect={false}
       aria-label={label}
       data={data}
       value={value}

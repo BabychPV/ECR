@@ -129,6 +129,8 @@ export function ColumnDefPicker({
       label={label}
       description={description}
       searchable
+      // ⛔ Enter на підсвіченому чинному значенні не знімає його (за замовчуванням Mantine знімає).
+      allowDeselect={false}
       disabled={disabled}
       value={value === 0 ? null : String(value)}
       data={options}

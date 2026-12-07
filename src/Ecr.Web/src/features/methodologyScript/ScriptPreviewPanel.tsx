@@ -152,6 +152,8 @@ export function ScriptPreviewPanel(props: ScriptPreviewPanelProps): JSX.Element 
           value={documentId}
           searchable
           clearable
+          // ⛔ Enter на підсвіченому чинному значенні не знімає його; очищення — лише хрестиком.
+          allowDeselect={false}
           nothingFoundMessage={t('methodologyScript.preview.noDocuments')}
           searchValue={search}
           onSearchChange={setSearch}
