@@ -43,7 +43,7 @@ public sealed partial class RetryingStartupSeed(bool oncePerDatabase = false) : 
         MaxDelay: TimeSpan.FromSeconds(8),
         Budget: TimeSpan.FromSeconds((2 * CommandTimeoutSeconds) + 60));
 
-    /// <summary>Бази, де сід у цьому процесі вже пройшов (ключ — сервер і база).</summary>
+    /// <summary>Бази, де сід у цьому процесі вже пройшов (ключ — сервер, база й час її створення).</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> Seeded =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -65,12 +65,22 @@ public sealed partial class RetryingStartupSeed(bool oncePerDatabase = false) : 
     {
         ArgumentNullException.ThrowIfNull(db);
 
-        var connection = db.Database.GetDbConnection();
-        var key = connection.DataSource + "|" + connection.Database;
-        if (oncePerDatabase && Seeded.ContainsKey(key))
+        // ⚠ У ключі — час створення бази: власна база тесту (`SqlServerFixture.WithOwnDatabase`) видаляється й
+        // створюється знову під тим самим імʼям, і це вже інша база, де сід на старті ще не йшов.
+        string? key = null;
+        if (oncePerDatabase)
         {
-            LogSkipped(logger);
-            return;
+            var connection = db.Database.GetDbConnection();
+            var created = await db.Database
+                .SqlQueryRaw<DateTime>("SELECT create_date AS Value FROM sys.databases WHERE database_id = DB_ID()")
+                .SingleAsync(ct)
+                .ConfigureAwait(false);
+            key = $"{connection.DataSource}|{connection.Database}|{created:O}";
+            if (Seeded.ContainsKey(key))
+            {
+                LogSkipped(logger);
+                return;
+            }
         }
 
         // ⚠ Лише на час сіду: далі той самий контекст старту працює з таймаутом застосунку.
@@ -85,7 +95,10 @@ public sealed partial class RetryingStartupSeed(bool oncePerDatabase = false) : 
                     Policy,
                     ct: ct)
                 .ConfigureAwait(false);
-            Seeded[key] = 0;
+            if (key is not null)
+            {
+                Seeded[key] = 0;
+            }
         }
         finally
         {
