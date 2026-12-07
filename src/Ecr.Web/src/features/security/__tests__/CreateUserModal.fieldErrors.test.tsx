@@ -69,7 +69,7 @@ describe('New user: пароль і відмови сервера біля по�
   });
 
   it('відмова без відомого поля — рядок над формою, а не під «Login» (огляд b3716df70)', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => problem(409, { errorCode: 'ECR-USR-4090', detail: 'Try again later.', messageKey: 'err.ECR-USR-4090.busy' })));
+    vi.stubGlobal('fetch', vi.fn(async () => problem(422, { errorCode: 'ECR-REQ-0422', detail: 'Try again later.', messageKey: 'err.ECR-REQ-0422' })));
     renderKeepMounted(<Host />);
 
     const login = screen.getByLabelText('⟦security.login⟧');
