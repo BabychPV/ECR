@@ -5,6 +5,7 @@ import { formatDateTime } from '@/shared/format/datetime';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { formatCount } from '@/shared/format/plural';
 import { t } from '@/shared/i18n';
+import { localized } from '@/shared/i18n/localized';
 import { toneFills } from '@/shared/ui/StatusBadge';
 import { MyTasksSection } from './MyTasksSection';
 import { approvalQueueHref, approvalQueueItems, useApprovalQueue, type ApprovalQueueItem } from './useApprovalQueue';
@@ -110,6 +111,17 @@ function recalculatedAfterSubmission(item: ApprovalQueueItem): boolean {
   return item.recalculatedAfterSubmission === true;
 }
 
+/**
+ * ✎ fx-live-leftovers-2 (AC-3): рядок черги — назвою документа й аркуша (`documentNameL10n`, `sheetNameL10n`), а не
+ * бізнес-ключем і кодом. Без назви (документ без назви, старіший сервер) — ключ і код, як доти.
+ */
+export function approvalItemTitle(item: ApprovalQueueItem): string {
+  const document = localized(item.documentNameL10n);
+  const sheet = localized(item.sheetNameL10n);
+
+  return `${document.length > 0 ? document : item.documentKey} · ${sheet.length > 0 ? sheet : item.sheetCode}`;
+}
+
 function itemKey(item: ApprovalQueueItem): string {
   return `${String(item.documentId)}:${String(item.sheetDefId)}:${String(item.periodKey)}`;
 }
@@ -142,7 +154,7 @@ function ApprovalGroup({
         data-action="toggle-approval-group"
       >
         <Text size="sm" fw={500}>
-          {first.documentKey} · {first.sheetCode} — {formatCount(entry.items.length, 'myTasks.approval.months')}
+          {approvalItemTitle(first)} — {formatCount(entry.items.length, 'myTasks.approval.months')}
         </Text>
         <Text size="xs" c="dimmed">
           {first.projectCode}
@@ -170,8 +182,8 @@ function ApprovalRow({
     <Card withBorder padding="xs" data-approval-document={item.documentId} data-approval-sheet={item.sheetCode}>
       <Stack gap="xs">
         <div>
-          <Text size="sm" fw={500}>
-            {item.documentKey} · {item.sheetCode}
+          <Text size="sm" fw={500} title={item.documentKey} data-approval-title="">
+            {approvalItemTitle(item)}
           </Text>
           <Text size="xs" c="dimmed">
             {item.projectCode} · {formatPeriodKey(item.periodKey) || String(item.periodKey)}

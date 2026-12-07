@@ -177,6 +177,22 @@ describe('B74 P4: крок Template майстра нового документ
     expect(posted?.['templateId']).toBe(4);
   });
 
+  // ✎ fx-live-leftovers-2 (AC-1). Мутація: прибрати фільтр `isArchived` у `templateRows` — червоний (T401 у переліку,
+  // а єдиний неархівний не обирається сам).
+  it('архівний шаблон проєкту не пропонується: лишився один — обраний сам', async () => {
+    mockServer([Gen, { ...Land, templateCode: 'T401', isArchived: true }]);
+    show();
+    await toTemplateStep();
+
+    await waitFor(() =>
+      expect((screen.getByLabelText(/documents\.template/, { selector: 'input' }) as HTMLInputElement).value).toBe('GEN · General'),
+    );
+    fireEvent.click(screen.getByLabelText(/documents\.template/, { selector: 'input' }));
+    const options = (await screen.findAllByRole('option')).map((option) => option.textContent);
+    expect(options).toEqual(['GEN · General']);
+    expect(templateUrls().some((url) => url.endsWith('templateId=8'))).toBe(false);
+  });
+
   it('відмова переліку шаблонів — банер з причиною у кроці, а не порожній вибір', async () => {
     mockServer('refuse');
     show();

@@ -49,7 +49,11 @@ public sealed class ProjectTemplateStore(EcrDbContext db) : IProjectTemplateStor
                                         && (ownerUserId == null || d.CreatedByUserId == ownerUserId)
                                         && (d.TemplateId == pt.TemplateId || (d.TemplateId == null && isPrimary))),
                 t.SingleDocumentPerProject,
-                t.MaxDocumentsPerProject ?? (t.SingleDocumentPerProject ? (int?)1 : null));
+                t.MaxDocumentsPerProject ?? (t.SingleDocumentPerProject ? (int?)1 : null))
+            {
+                // ✎ fx-live-leftovers-2 (AC-1): архівний шаблон майстер документа не пропонує.
+                IsArchived = !t.IsActive,
+            };
     }
 
     /// <inheritdoc />

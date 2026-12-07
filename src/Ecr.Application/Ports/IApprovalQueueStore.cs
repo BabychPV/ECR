@@ -176,6 +176,9 @@ public sealed record ApprovalQueueCandidate(
     /// власника — закрито).
     /// </summary>
     public int? DocumentOwnerUserId { get; init; }
+
+    /// <summary>✎ fx-live-leftovers-2 (AC-3): назва документа (<c>Document.NameL10n</c>); <c>null</c> — назви немає.</summary>
+    public Ecr.Domain.ValueObjects.LocalizedText? DocumentNameL10n { get; init; }
 }
 
 /// <summary>✎ P-1129-ACCESS (3a): власні документи користувача в проєктах режиму власника (без ViewAll).</summary>

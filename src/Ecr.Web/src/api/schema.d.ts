@@ -35044,6 +35044,7 @@ export interface components {
             documentId: number;
             /** @description Бізнес-ключ документа. */
             documentKey: string;
+            documentNameL10n?: null | components["schemas"]["LocalizedText"];
             /**
              * Format: int32
              * @description Ключ періоду `Рік*100+№` (для `approve` і для відкриття документа).
@@ -35066,6 +35067,7 @@ export interface components {
              * @description Аркуш (для `POST /documents/{id}/approve`).
              */
             sheetDefId: number;
+            sheetNameL10n?: null | components["schemas"]["LocalizedText"];
             /**
              * Format: int32
              * @description Скільки кроків у маршруті; `null` — маршруту немає.
@@ -38356,6 +38358,7 @@ export interface components {
             fieldCode: string;
             /** @description Стає вимогою (поточний місяць); `false` — етап 2. */
             inScope: boolean;
+            nameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Читається за інший місяць. */
             otherMonths: boolean;
         };
@@ -45490,6 +45493,12 @@ export interface components {
              * @description Документів цього шаблону в проєкті; &gt; 0 — від'єднання відмовить.
              */
             documentCount: number;
+            /**
+             * @description ✎ fx-live-leftovers-2 (AC-1): шаблон архівовано (`cfg.Template.IsActive = 0`) — майстер нового документа його не
+             *     пропонує (створення однаково відмовило б `ECR-TMPL-0409`), вкладка Templates ховає його за перемикачем. Адитивне.
+             * @default false
+             */
+            isArchived: boolean;
             /** @description Основний шаблон проєкту: не від'єднується до P6. */
             isPrimary: boolean;
             /** @description Розкладка чинної версії. */

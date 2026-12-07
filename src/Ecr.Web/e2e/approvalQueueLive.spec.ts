@@ -42,6 +42,8 @@ interface QueueItem {
   stepOrdinal: number | null;
   stepCount: number | null;
   stepRoleCode: string | null;
+  documentNameL10n?: { values?: Record<string, string> | null } | null;
+  sheetNameL10n?: { values?: Record<string, string> | null } | null;
 }
 
 interface QueuePage {
@@ -184,6 +186,8 @@ test.describe('approvalQueue: черга «До погодження» на ре
       expect(item.periodKey).toBe(Number(PeriodKey));
       expect(item.sheetCode).toBe(table.sheetCode);
       expect(item.documentKey.length).toBeGreaterThan(0);
+      // ✎ fx-live-leftovers-2 (AC-3): назва аркуша — у відповіді (адитивне поле).
+      expect(item.sheetNameL10n?.values, 'sheetNameL10n відсутній').toBeTruthy();
       expect(item.projectCode.length).toBeGreaterThan(0);
       expect(item.templateCode.length).toBeGreaterThan(0);
       expect(item.submittedByDisplayName).toBe('E2E administrator');
@@ -195,7 +199,13 @@ test.describe('approvalQueue: черга «До погодження» на ре
       await page.getByRole('button', { name: /My tasks|Мои задачи/ }).click();
       const card = page.locator(`[data-approval-document="${DocumentId}"][data-approval-sheet="${table.sheetCode}"]`);
       await expect(card).toBeVisible({ timeout: 30_000 });
-      await expect(card).toContainText(item.documentKey);
+      // ✎ fx-live-leftovers-2 (AC-3): заголовок — назва документа й аркуша; без назви — ключ і код.
+      // Мовонезалежно: є назва документа — ключа в заголовку немає (ключ — у підказці `title`); немає — ключ.
+      const title = card.locator('[data-approval-title]');
+      const named = Object.values(item.documentNameL10n?.values ?? {}).some((value) => value.length > 0);
+      if (named) await expect(title).not.toContainText(item.documentKey);
+      else await expect(title).toContainText(item.documentKey);
+      await expect(title).toHaveAttribute('title', item.documentKey);
       await expect(card).toContainText('E2E administrator');
       await card.locator('[data-action="review"]').click();
       await expect(page).toHaveURL(

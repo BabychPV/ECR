@@ -22,6 +22,11 @@ namespace Ecr.Application.Workflow.ApprovalQueue;
 /// запис журналу <c>SheetRecalc / RecalculatedAfterSubmission</c>, пізніший за останнє подання; повторне подання
 /// позначку знімає.
 /// </param>
+/// <param name="DocumentNameL10n">
+/// ✎ fx-live-leftovers-2 (AC-3): назва документа (<c>doc.Document.NameL10n</c>); <c>null</c> — назви немає (показується
+/// ключ). Адитивне поле: «My tasks» показує назву, а не бізнес-ключ.
+/// </param>
+/// <param name="SheetNameL10n">✎ fx-live-leftovers-2 (AC-3): назва аркуша зі знімка версії; <c>null</c> — старіший сервер.</param>
 public sealed record ApprovalQueueItemDto(
     long DocumentId,
     string DocumentKey,
@@ -35,7 +40,9 @@ public sealed record ApprovalQueueItemDto(
     int? StepOrdinal,
     int? StepCount,
     string? StepRoleCode,
-    bool RecalculatedAfterSubmission = false);
+    bool RecalculatedAfterSubmission = false,
+    Ecr.Domain.ValueObjects.LocalizedText? DocumentNameL10n = null,
+    Ecr.Domain.ValueObjects.LocalizedText? SheetNameL10n = null);
 
 /// <summary>Сторінка черги «До погодження»: найдавніші подання першими.</summary>
 /// <param name="Items">Аркуші, які поточний користувач МОЖЕ затвердити зараз.</param>
