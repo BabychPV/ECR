@@ -54,6 +54,15 @@ import { t } from '@/shared/i18n';
 // ⚠ Прямо зі схеми: `api/types.ts` — спільний файл.
 type DocumentTemplateDto = components['schemas']['DocumentTemplateDto'];
 
+/** ✎ fx-live-leftovers AC-1: 409 ECR-TMPL-0409 templateArchived — шаблон проєкту в архіві, нових документів за ним немає. */
+export function isTemplateArchivedRefusal(error: unknown): boolean {
+  return (
+    error instanceof EcrApiError &&
+    error.problem.errorCode === 'ECR-TMPL-0409' &&
+    error.problem.extensions2?.['messageKey'] === 'err.ECR-TMPL-0409.templateArchived'
+  );
+}
+
 /** Даних майстра немає: стан — нижче, у компоненті (див. шапку). */
 type NoData = Record<string, never>;
 const NoInitialData: NoData = {};
@@ -402,7 +411,17 @@ export function CreateDocumentModal({
 
           {/* ⚠ Відмова окремим банером: без нього «немає права», архівний шаблон (`ECR-TMPL-0409`) чи шаблон
               поза проєктом (`ECR-DOC-0422`) виглядали б як шаблон без аркушів. */}
-          {templateError !== null && (
+          {/* ✎ fx-live-leftovers AC-1: архівний шаблон — людське пояснення без коду, ідентифікатора кореляції й «Retry»
+              (повтор не допоможе: шаблон не повернеться з архіву сам); решта відмов — як і була. */}
+          {templateError !== null && isTemplateArchivedRefusal(templateError) && (
+            <Banner
+              tone="warning"
+              testId="create-template-archived"
+              title={t('documents.createTemplateArchivedTitle')}
+              text={problemText(templateError).detail ?? t('documents.createTemplateArchivedText')}
+            />
+          )}
+          {templateError !== null && !isTemplateArchivedRefusal(templateError) && (
             <ErrorAlert error={templateError} onRetry={() => void template.refetch()} />
           )}
 

@@ -272,6 +272,31 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ fx-live-leftovers AC-3 (integ-row-label-messages): рядок, доданий людиною, має ключ-GUID (32 hex) — у тексті знахідки R4
+    /// його немає: рядок названо номером на екрані («row 1»). Короткий код рядка шаблону лишається кодом.
+    /// </summary>
+    /// <remarks>Мутація («build OK»): повернути <c>("row", g.RowKey)</c> — червоніє GUID у тексті.</remarks>
+    [Fact]
+    public async Task R4_ключ_рядка_людини_не_потрапляє_у_текст_знахідки()
+    {
+        const string guid = "adc95dc2bdb84fa0bce2d80e0defc581";
+        var world = await World.ArrangeAsync(sql);
+        await world.BindAsync("OUT_A");
+        await world.RequireInputsAsync();
+        var run = await world.CurrentRunAsync();
+        await world.FillInputsAsync(0, both: true);
+        await world.FillInputsAsync(1, both: true);
+        await world.InsertResultAsync(run, world.ScriptVersionId, world.RowKeys[1]);
+        await world.ExecuteAsync($"UPDATE doc.TableRow SET RowKey = N'{guid}' WHERE Id = {world.Doc.RowIds[0]};");
+
+        var (findings, _) = await Checks().RowInputsCompleteNoResultAsync(1000, CancellationToken.None);
+
+        var finding = Assert.Single(findings, f => f.EntityType == CalculationConsistencyChecks.RowEntity && f.EntityId == world.Doc.RowIds[0]);
+        Assert.DoesNotContain(guid, finding.Message, StringComparison.Ordinal);
+        Assert.Contains("\"row\":\"1\"", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// ✎ R3 F2 (AC-13): річна розкладка — статус рядка живе в екземплярі-ВЛАСНИКУ (якір року), а не в періоді прогону. R4
     /// читає його звідти (логічний зріз, як сітка й розрахунок): власник Running — рядок рахується (тиха знахідка є),
     /// власник Stopped — рядок не рахується (знахідки немає). До AC-13 R4 бачив «порожньо» у фізичному періоді й мовчав завжди.

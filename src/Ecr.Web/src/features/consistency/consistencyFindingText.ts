@@ -1,3 +1,4 @@
+import { humanRowKeyParams } from '@/features/grid/rowKeyText';
 import { t } from '@/shared/i18n';
 
 /** Текст знахідки для показу та ознака, чи він перекладений каталогом. */
@@ -27,7 +28,7 @@ export interface FindingText {
  */
 export function consistencyFindingText(raw: string): FindingText {
   const envelope = decode(raw);
-  const text = envelope === null ? null : render(envelope.k, { ...envelope.p });
+  const text = envelope === null ? null : render(envelope.k, humanRowKeyParams({ ...envelope.p }));
 
   return text === null ? { text: raw, translated: false } : { text, translated: true };
 }

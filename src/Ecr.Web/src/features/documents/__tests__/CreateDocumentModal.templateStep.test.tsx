@@ -28,6 +28,8 @@ const Land = {
 };
 
 let posted: Record<string, unknown> | null = null;
+/** ✎ fx-live-leftovers AC-1: код шаблону, чий склад сервер відмовляє як архівний (409 ECR-TMPL-0409). */
+let archivedTemplateId: string | null = null;
 
 function mockServer(templates: unknown[] | 'refuse'): void {
   vi.stubGlobal(
@@ -58,6 +60,16 @@ function mockServer(templates: unknown[] | 'refuse'): void {
 
       if (path.endsWith('/api/v1/projects/1/document-template')) {
         const templateId = new URL(url, 'http://x').searchParams.get('templateId');
+
+        if (templateId !== null && templateId === archivedTemplateId) {
+          return json(
+            {
+              title: 'The template version is published', status: 409, detail: 'Template "GEN" is archived: new documents are no longer created from it.',
+              errorCode: 'ECR-TMPL-0409', correlationId: '07060200-1761-4ec1-846d-7bb7aa1a470f', messageKey: 'err.ECR-TMPL-0409.templateArchived',
+            },
+            409,
+          );
+        }
 
         return templateId === '8'
           ? json({
@@ -112,6 +124,7 @@ const templateUrls = (): string[] =>
 afterEach(() => {
   vi.unstubAllGlobals();
   posted = null;
+  archivedTemplateId = null;
 });
 
 describe('B74 P4: крок Template майстра нового документа', () => {
@@ -184,6 +197,22 @@ describe('B74 P4: крок Template майстра нового документ
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent ?? '').toContain('No access to the project.');
+    expect(next().disabled).toBe(true);
+  });
+
+  it('архівний шаблон: людське пояснення без коду, ідентифікатора кореляції й Retry; Next вимкнений', async () => {
+    archivedTemplateId = '4';
+    mockServer([Gen]);
+    show();
+    await toTemplateStep();
+
+    const banner = await screen.findByTestId('create-template-archived');
+    expect(banner.textContent ?? '').toContain('is archived');
+    expect(banner.textContent ?? '').toContain('documents.createTemplateArchivedTitle');
+    // Ні сирого GUID кореляції, ні коду відмови, ні «Retry» — повтор шаблон із архіву не поверне.
+    expect(document.body.textContent ?? '').not.toContain('07060200-1761-4ec1-846d-7bb7aa1a470f');
+    expect(document.body.textContent ?? '').not.toContain('ECR-TMPL-0409');
+    expect(screen.queryByText('⟦common.retry⟧')).toBeNull();
     expect(next().disabled).toBe(true);
   });
 });

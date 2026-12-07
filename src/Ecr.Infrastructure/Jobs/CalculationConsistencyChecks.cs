@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs
 using System.Diagnostics;
 using System.Globalization;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
@@ -518,7 +519,7 @@ internal sealed class CalculationConsistencyChecks(
                         ("documentId", g.DocumentId),
                         ("period", run.PeriodKey),
                         ("table", g.TableCode),
-                        ("row", g.RowKey),
+                        ("row", RowKeyText.ContainsOpaqueKey(g.RowKey) && g.Position > 0 ? g.Position.ToString(CultureInfo.InvariantCulture) : g.RowKey), // ✎ fx-live-leftovers AC-3: GUID рядка людини в текст не йде — «row N»
                         ("methodology", string.Join(", ", g.MethodologyIds.Select(context.Code).Order(StringComparer.Ordinal))),
                         ("methodologyId", g.MethodologyIds.Min()),
                         ("runId", run.Id)),
@@ -733,6 +734,11 @@ internal sealed class CalculationConsistencyChecks(
                        && results.Count < MaxRowsPerDocumentPeriod && issues.Count < MaxRowsPerDocumentPeriod;
 
         var instances = bound.GroupBy(b => b.InstanceId).ToDictionary(g => g.Key, g => g.ToList());
+        // Номер рядка на екрані (1-based): рядки екземпляра за порядком зрізу таблиці.
+        var positions = rows
+            .GroupBy(r => r.TableInstanceId)
+            .SelectMany(g => g.OrderBy(r => r.Ordinal).ThenBy(r => r.Id).Select((r, index) => (r.Id, Position: index + 1)))
+            .ToDictionary(x => x.Id, x => x.Position);
         var gaps = new List<RowGap>();
         foreach (var row in rows)
         {
@@ -776,7 +782,7 @@ internal sealed class CalculationConsistencyChecks(
             {
                 gaps.Add(new RowGap(
                     first.DocumentId, row.Id, tableCode.GetValueOrDefault(first.TableDefId) ?? "—", row.RowKeyValue,
-                    row.Ordinal, silentMethodologies));
+                    row.Ordinal, silentMethodologies, positions.GetValueOrDefault(row.Id)));
             }
         }
 
@@ -1085,7 +1091,7 @@ internal sealed class CalculationConsistencyChecks(
         long InstanceId, long DocumentId, int TableDefId, long? SheetCopyId, int MethodologyId, bool Unfiltered, bool HasRows, bool Approved);
 
     private sealed record RowGap(
-        long DocumentId, long RowId, string TableCode, string RowKey, int Ordinal, IReadOnlyList<int> MethodologyIds);
+        long DocumentId, long RowId, string TableCode, string RowKey, int Ordinal, IReadOnlyList<int> MethodologyIds, int Position);
 }
 
 /// <summary>Знахідка правила розрахунку (див. <see cref="CalculationConsistencyChecks"/>).</summary>

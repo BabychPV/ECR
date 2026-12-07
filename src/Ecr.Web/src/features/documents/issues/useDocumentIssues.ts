@@ -230,7 +230,7 @@ function copyMonths(periodKey: number, copyId: number, data: CalculationIssues |
  * Назви рядків і колонок: зріз таблиці в кеші (сітка його вже читала) — підпис рядка й заголовок колонки; інакше підпис,
  * відомий сітці (рядки «уваги»), «Row N» за номером із сервера, або код.
  */
-function namesFrom(
+export function namesFrom(
   queryClient: QueryClient,
   periodKey: number,
   labels: ReadonlyMap<string, string>,
@@ -245,14 +245,15 @@ function namesFrom(
       const rows = slice(tableInstanceId)?.rows;
       const index = rows?.findIndex((row) => row.rowKey === rowKey) ?? -1;
       const label = index >= 0 ? rows?.[index]?.label : null;
-      if (typeof label === 'string' && label.trim().length > 0) return label;
       const known = labels.get(`${String(defOf.get(tableInstanceId) ?? '')}:${rowKey}`);
-      if (known !== undefined) return known;
+      const named = typeof label === 'string' && label.trim().length > 0 ? label : known;
       const ordinal = index >= 0 ? index + 1 : rowNumber;
+      const position = typeof ordinal === 'number' && ordinal > 0 ? t('permits.history.rowPosition', { n: String(ordinal) }) : null;
 
-      return typeof ordinal === 'number' && ordinal > 0
-        ? t('permits.history.rowPosition', { n: String(ordinal) })
-        : rowKeyText(rowKey);
+      // ✎ fx-live-leftovers AC-3: «Row 1 (назва)» — і номер, і назва; лише назва — як було; лише номер — «Row 1».
+      if (named !== undefined) return position === null ? named : `${position} (${named})`;
+
+      return position ?? rowKeyText(rowKey);
     },
     columnName: (tableInstanceId, columnCode) => {
       const column = slice(tableInstanceId)?.columns.find((candidate) => candidate.code === columnCode);
