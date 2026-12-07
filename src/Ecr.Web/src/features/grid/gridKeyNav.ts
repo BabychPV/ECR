@@ -67,24 +67,32 @@ interface GridKeyNavOptions {
   readonly go: (cell: FocusedCell) => void;
 }
 
+/** Остання сітка сторінки, де була фокусована комірка чи клік (спільне для всіх встановлень). */
+let lastFocusedGrid: object | null = null;
+
 /** Встановлює Home/End/PageUp/PageDown на контейнері сітки; повертає відписку. */
 export function installGridKeyNav(container: HTMLElement, options: GridKeyNavOptions): () => void {
   const doc = container.ownerDocument;
+  const token = {};
   let focus: FocusedCell | null = null;
-  let active = false;
+  let localActive = false;
+  // ✎ integ-fx-grid-requests AC-5: «клавіші з <body> — її» лише в останньої сітки, де фокусувалась комірка (на сторінці їх кілька).
+  const active = (): boolean => localActive && lastFocusedGrid === token;
 
   const onFocusCell = (event: Event): void => {
     const cell = focusedCellOfEvent((event as CustomEvent<unknown>).detail, options.pinnedStart());
     if (cell === null) return;
     focus = cell;
-    active = true;
+    localActive = true;
+    lastFocusedGrid = token;
   };
 
   // Клік чи фокус поза сіткою (не `<body>`) — клавіші з `<body>` вже не її.
   const onOutside = (event: Event): void => {
     const target = event.target;
     if (target === doc.body || target === doc.documentElement) return;
-    active = target instanceof Node && container.contains(target);
+    localActive = target instanceof Node && container.contains(target);
+    if (localActive) lastFocusedGrid = token;
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -92,7 +100,7 @@ export function installGridKeyNav(container: HTMLElement, options: GridKeyNavOpt
     const target = event.target;
     const inside = target instanceof Node && container.contains(target);
     const detached = target === doc.body || target === doc.documentElement;
-    if (!inside && !(detached && active && isContainerRendered(container))) return;
+    if (!inside && !(detached && active() && isContainerRendered(container))) return;
     if (target instanceof Element && target.closest(EditWrapper) !== null) return;
     if (container.querySelector(EditWrapper) !== null) return;
 

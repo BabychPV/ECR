@@ -34,11 +34,20 @@ export function useHeldWhileEditing<T>(value: T, containerOf: () => ParentNode |
 
   useEffect(() => {
     if (!holding) return undefined;
-    const timer = setInterval(() => {
+    const check = (): void => {
       if (!editorOpenIn(containerOf())) recheck();
-    }, EditorCloseCheckMs);
+    };
+    // ✎ integ-fx-grid-requests AC-4: редактор зникає — нові рядки віддаються СПОЛУКОЮ з цим (спостерігач DOM), а не за ≤ 50 мс:
+    // зафіксоване значення сітка малює з `source` (а не з власного сховища), тож у ці мілісекунди комірка «поверталась» до старого.
+    const container = containerOf();
+    const observer = container !== null && typeof MutationObserver !== 'undefined' ? new MutationObserver(check) : null;
+    if (container !== null) observer?.observe(container as Node, { childList: true, subtree: true });
+    const timer = setInterval(check, EditorCloseCheckMs);
 
-    return () => clearInterval(timer);
+    return () => {
+      observer?.disconnect();
+      clearInterval(timer);
+    };
   }, [holding, containerOf]);
 
   return holding ? held : value;

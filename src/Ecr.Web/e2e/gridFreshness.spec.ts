@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { signIn } from './multiSheet';
 import { arrange, createEditor, Editor, editorContext, ok, recalculate, type Arranged, type IssuesResponse } from './missingInputsFixture';
 
@@ -105,4 +105,52 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
   const issuesButton = page.locator('[data-inspector-issues]').first();
   await expect(issuesButton).toHaveAttribute('data-inspector-issues', /^(0|none)$/, { timeout: 5_000 });
   await expect(page.getByTestId('sheet-fill-error-dot'), 'шапка «!» при Issues «No issues» (A-02)').toHaveCount(0, { timeout: 5_000 });
+
+  await typingDuringRefetch(page, arranged, cellAt(page, 0, 0));
+}
+
+/**
+ * ✎ integ-fx-grid-requests AC-3/AC-4 (огляд fx-grid-freshness): доказ на РЕАЛЬНІЙ сітці, а не на моделі редактора. Перечитування
+ * зрізу (кнопка «Refresh») зупинено в дорозі; людина вводить «100» по 60 мс/символ, відповідь зрізу приходить між другим і
+ * третім символом. Збережено має бути 100 (а не 10), а після Enter комірка ні на мить не повертається до старого «5».
+ */
+async function typingDuringRefetch(page: Page, arranged: Arranged, target: Locator): Promise<void> {
+  const sliceGet = new RegExp(`/api/v1/documents/${String(arranged.documentId)}/tables/\\d+\\?periodKey=`);
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let heldRequests = 0;
+  await page.route(sliceGet, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    heldRequests += 1;
+    await held;
+    return route.continue();
+  });
+  try {
+    await page.getByTestId('sheet-refresh').click();
+    await expect.poll(() => heldRequests, { timeout: 10_000, message: 'перечитування зрізу не почалося' }).toBeGreaterThan(0);
+    await target.click();
+    await page.waitForTimeout(300);
+    await page.keyboard.type('1', { delay: 60 });
+    await page.keyboard.type('0', { delay: 60 });
+    release();
+    await page.keyboard.type('0', { delay: 60 });
+    await page.evaluate(() => {
+      const cell = document.querySelector('revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="0"][data-rgrow="0"]');
+      const seen: string[] = [];
+      (window as unknown as { __cellHistory: string[] }).__cellHistory = seen;
+      if (cell !== null) new MutationObserver(() => seen.push((cell.textContent ?? '').trim())).observe(cell, { childList: true, subtree: true, characterData: true });
+    });
+    await page.keyboard.press('Enter');
+    await expect(page.locator('revo-grid .edit-input-wrapper'), 'редактор лишився відкритим після Enter').toHaveCount(0, { timeout: 3_000 });
+    await expect(target, '«100» збережено як «10» (A-03): перечитування зрізу посеред вводу з\'їло символ').toHaveText('100', { timeout: 10_000 });
+    await page.waitForTimeout(1_500);
+    const history = await page.evaluate(() => (window as unknown as { __cellHistory: string[] }).__cellHistory);
+    const firstNew = history.indexOf('100');
+    expect(history.slice(Math.max(firstNew, 0)), `комірка «миготіла» назад до старого після коміту: ${history.join(' → ')}`).not.toContain('5');
+  } finally {
+    release();
+    await page.unroute(sliceGet);
+  }
 }
