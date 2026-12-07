@@ -73,3 +73,5 @@ The screen also has the tabs “Grants” and “Users” (sections A5.2 and A5.
 - **The role is there, but the project is empty.** A role without access to a project shows nothing. Give access.
 - **I cannot remove a right from a built-in role.** Create a new role.
 - **What is “Session”?** The tab for session settings and retention periods (section A5.6).
+
+Step by step: [A13. How to: security, roles and users](a13-kak-bezopasnost.md)

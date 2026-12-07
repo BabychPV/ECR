@@ -63,3 +63,5 @@ Strings are edited one by one. The administrator can change the text of a string
 
 - **Emails do not arrive.** Check that the recipient has an email address, that there is a channel and a rule, and that the mail server is set up. The “Deliveries” log shows the result of each send.
 - **An empty translation.** The English text is shown in its place.
+
+Step by step: [A15. How to: notifications and interface texts](a15-kak-uvedomleniya-i-stroki.md)

@@ -48,3 +48,5 @@ Project-wide or bulk recalculation is available only to those who have the recal
 
 - **Do the standard opening and closing terms suit us?** The customer decides this. The terms are set by the period policy.
 - **How do I reopen a closed period?** This needs a special (“dangerous”) right. By default no role has it; the administrator grants it by creating a new role.
+
+Step by step: [A9. How to: projects and campaign](a09-kak-proekty-i-kampaniya.md)

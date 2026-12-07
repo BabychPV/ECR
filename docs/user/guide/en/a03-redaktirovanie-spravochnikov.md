@@ -72,3 +72,5 @@ Streams, their calculation cases and versions of the gas composition. The calcul
 
 - **I see a button, but it does not work.** Most likely you do not have the right. Rights are given on the “Security” screen (section A5).
 - **I cannot change a registry.** It may be synchronized from AF, or formulas refer to it.
+
+Step by step: [A11. How to: registries, permits, methodologies, expressions, units, gas composition](a11-kak-spravochniki.md)

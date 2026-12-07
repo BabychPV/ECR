@@ -45,3 +45,5 @@ The structure of a template (sheets, tables, columns) is imported from Excel by 
 
 - **Why can’t I change a published version?** It is immutable. Clone it and edit the copy.
 - **Column rights were lost when cloning.** The clone copies the bans and the “read”-level rights; higher rights must be granted again on the new version.
+
+Step by step: [A10. How to: templates](a10-kak-shablony.md)

@@ -90,3 +90,5 @@ To work with reports in SSRS you need a separate account with read-only rights t
 - **Why are the screens empty?** Collection sources are not set up yet. This is normal; data is entered by hand.
 - **The data is collected, but it is not in the document.** Open the “Collected but not applied” block on the “Sources” screen and look at the reason.
 - **The schedule does not run.** Check the cron format (6–7 fields) and that the schedule is switched on.
+
+Step by step: [A12. How to: sources and data](a12-kak-istochniki-i-dannye.md)
