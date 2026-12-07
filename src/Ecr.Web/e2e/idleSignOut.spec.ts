@@ -233,8 +233,9 @@ test.describe('Idle sign-out:', () => {
     await signIn(page);
     await page.goto(`/admin/audit?view=security&eventType=SignedOut&from=${fromDay}&to=${today}`);
     // Тип події екран показує людською назвою («Signed out»), причина — у деталях.
-    // ✎ debt-1109 x10: деталі — читабельні пари «reason: idle», не сирий JSON.
-    await expect(page.getByRole('cell', { name: /reason: idle/ }).first()).toBeVisible({ timeout: 30_000 });
+    // ✎ debt-1109 x10: деталі — читабельні пари, не сирий JSON. ✎ b51 (admin-polish AC-3, C-10): назва поля словами з великої —
+    // «Reason: idle» (було 'reason: idle'); значення причини те саме.
+    await expect(page.getByRole('cell', { name: /Reason:\s*idle/ }).first()).toBeVisible({ timeout: 30_000 });
     await shot(page, 'id6-audit-row-light-1335');
   });
 });

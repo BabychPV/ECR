@@ -22,6 +22,8 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { ValidityZones } from './DatedRoleNotices';
+import { roleLabel } from './roleLabel';
+import { useSearchSelect } from '@/shared/theme/menuDefaults';
 import { t } from '@/shared/i18n';
 import {
   EmptyScope,
@@ -74,6 +76,8 @@ export function dangerousPermissions(error: unknown): string[] | null {
 export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
   const queryClient = useQueryClient();
   const [roleId, setRoleId] = useState<string | null>(null);
+  const roleOptions = roles.map((role) => ({ value: String(role.id), label: roleLabel(role) }));
+  const roleSearch = useSearchSelect(roleOptions, roleId);
   const [principal, setPrincipal] = useState('');
   const [validFrom, setValidFrom] = useState<Date | null>(null);
   const [validTo, setValidTo] = useState<Date | null>(null);
@@ -220,13 +224,18 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
       <Text size="xs" c="dimmed">
         {t('security.roleDatesZoneHint')}
       </Text>
-      <Group align="flex-end" gap="xs">
+      {/* ✎ C-04 (тестер 06.12): «Role/Valid from/Valid to нижче за Group name». Підказки й помилки полів — під полем
+          (`dialogDefaults.ts`), тож ряд вирівняний за ВЕРХОМ: підписи й рамки на одній лінії, а кнопка — окремим рядком
+          під полями, а не притиснута до низу найвищого з них. */}
+      <Group align="flex-start" gap="xs">
         <Select
           label={t('security.role')}
-          data={roles.map((role) => ({ value: String(role.id), label: role.code }))}
+          // C-07: назва ролі мовою інтерфейсу, а не код (`roleLabel` — та сама, що в переліку ролей); перелік — на
+          // клієнті, тож «фільтр + Enter» бере єдиний збіг, Esc повертає пошук до обраної ролі (`useSearchSelect`).
+          data={roleOptions}
           value={roleId}
           onChange={setRoleId}
-          searchable
+          {...roleSearch}
         />
         <TextInput
           label={t('groupRoles.principal')}
@@ -260,6 +269,8 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
           hint={t('groupRoles.scopeChangeHint')}
           documentRole={isDocumentRole(roles.find((r) => String(r.id) === roleId))}
         />
+      </Group>
+      <Group gap="xs">
         <Button
           disabled={
             roleId === null ||

@@ -22,6 +22,59 @@ public sealed class UiStringCatalogStoreRawTests(SqlServerFixture sql)
     private const string Written = "test.rawStore.written";
     private const string Gap = "test.rawStore.gap";
 
+    /// <summary>
+    /// C-01: «змінено» — лише непорожній переклад, який записала людина (є автор). Рядок без автора (сід) і порожній
+    /// переклад — ні; мова за замовчуванням — ніколи.
+    /// Мутація: прибрати умову <c>ModifiedByUserId IS NOT NULL</c> у <c>ListRawAsync</c> — сідовий рядок стає «зміненим».
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Позначка_змінено_лише_для_перекладу_який_записала_людина()
+    {
+        const string Human = "test.rawStore.customized.human";
+        const string Seeded = "test.rawStore.customized.seeded";
+        const string Cleared = "test.rawStore.customized.cleared";
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var store = new UiStringCatalogStore(db, memory);
+
+        try
+        {
+            foreach (var key in (string[])[Human, Seeded, Cleared])
+            {
+                await store.SetAsync(
+                    new UiStringWrite(key, "en", "Reference " + key, UiStringScope.Private, 7, DateTime.UtcNow),
+                    CancellationToken.None);
+            }
+
+            await store.SetAsync(new UiStringWrite(Human, "ru", "Правка", UiStringScope.Private, 7, DateTime.UtcNow), CancellationToken.None);
+            await store.SetAsync(new UiStringWrite(Seeded, "ru", "Из сида", UiStringScope.Private, null, DateTime.UtcNow), CancellationToken.None);
+            await store.SetAsync(new UiStringWrite(Cleared, "ru", string.Empty, UiStringScope.Private, 7, DateTime.UtcNow), CancellationToken.None);
+
+            var raw = await store.ListRawAsync("ru", CancellationToken.None);
+
+            Assert.True(raw.Single(r => r.Key == Human).Customized);
+            Assert.False(raw.Single(r => r.Key == Seeded).Customized);
+            Assert.False(raw.Single(r => r.Key == Cleared).Customized);
+
+            // Мова за замовчуванням не має бази, з якої відновлювати: навіть рядок з автором не «змінений».
+            Assert.DoesNotContain(await store.ListRawAsync("en", CancellationToken.None), r => r.Customized);
+        }
+        finally
+        {
+            await using var connection = new SqlConnection(sql.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM sys_ecr.UiString WHERE [Key] IN (@a, @b, @c);";
+            command.Parameters.AddWithValue("@a", Human);
+            command.Parameters.AddWithValue("@b", Seeded);
+            command.Parameters.AddWithValue("@c", Cleared);
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

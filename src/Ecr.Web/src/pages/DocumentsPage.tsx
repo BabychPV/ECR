@@ -5,8 +5,9 @@ import {
   Button,
   Code,
   Group,
-  NativeSelect,
+  rem,
   SegmentedControl,
+  Select,
   Skeleton,
   Table,
   Text,
@@ -342,14 +343,18 @@ export function DocumentsPage(): JSX.Element {
                 оновлює обидва параметри ОДНИМ переходом. */}
             {/* ✎ g1 (макет 08.11): рік — ЄДИНИЙ фільтр часу, і в ньому лише роки, у яких є проєкти. Зміна року
                 знімає фільтр проєкту й стану (вони належали попередньому року) і курсор. */}
-            <NativeSelect
+            {/* ✎ A-17 (P-1206-FULL-UI-PASS): `Select` Mantine, як решта фільтрів ряду, а не рідний `<select>`. */}
+            <Select
               size="xs"
+              miw={rem(96)}
+              allowDeselect={false}
               label={t('documents.year')}
               data={yearOptions.map((value) => ({ value: String(value), label: String(value) }))}
               value={String(year)}
-              onChange={(event) => {
+              onChange={(value) => {
+                if (value === null) return;
                 setUrlParams({
-                  year: Number(event.currentTarget.value),
+                  year: Number(value),
                   periodKey: null,
                   projectId: null,
                   state: null,

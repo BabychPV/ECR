@@ -68,21 +68,28 @@ export function JobFailure({
   state,
   errorCode,
   correlationId,
+  error,
 }: {
   readonly state: string;
   readonly errorCode?: string | null | undefined;
   readonly correlationId?: string | null | undefined;
+  /**
+   * ✎ C-02b: текст `itg.JobProgress.Error` (прибирання на старті пише причину БЕЗ коду). «Причину не записано» —
+   * лише коли порожні і код, і текст. Поле є лише в `JobStatus`; перелік (`JobSummary`) його не несе.
+   */
+  readonly error?: string | null | undefined;
 }): JSX.Element | null {
   if (state !== 'Failed') return null;
 
   const hasCode = errorCode !== null && errorCode !== undefined && errorCode !== '';
+  const hasError = error !== null && error !== undefined && error.trim() !== '';
   const hasCorrelation =
     correlationId !== null && correlationId !== undefined && correlationId !== '';
 
   return (
     <Stack gap="xs" data-job-failure="">
       <Text size="sm" c="statusError">
-        {hasCode ? t(errorKey(errorCode)) : t('jobs.failureUnrecorded')}
+        {hasCode ? t(errorKey(errorCode)) : hasError ? error : t('jobs.failureUnrecorded')}
       </Text>
 
       {hasCorrelation && (

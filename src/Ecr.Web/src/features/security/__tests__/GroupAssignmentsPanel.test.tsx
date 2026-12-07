@@ -131,6 +131,31 @@ describe('GroupAssignmentsPanel', () => {
     });
   });
 
+  // ✎ C-07 (P-1206-FULL-UI-PASS): у списку ролей — назва мовою інтерфейсу, а не код. Мутація (локально):
+  // `label: role.code` у `GroupAssignmentsPanel` — опції «Land approver» немає, тест червоний.
+  it('C-07: список ролей показує назви, а не коди', async () => {
+    stubFetch(() => json({}, 201));
+    await loadCatalog('en', 'public');
+    await loadCatalog('en', 'private');
+    const named: RoleView[] = [
+      { id: 3, code: 'LandApprover', isActive: true, isBuiltIn: false, permissions: [], dangerousPermissions: [] },
+      { id: 4, code: 'Auditor', nameL10n: { values: { en: 'Audit reader' } }, isActive: true, isBuiltIn: true, permissions: [], dangerousPermissions: [] },
+    ];
+
+    render(
+      <MantineProvider theme={withTestDefaults(theme)}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <GroupAssignmentsPanel roles={named} />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+
+    await user().click(screen.getByLabelText('Role'));
+    expect(await screen.findByRole('option', { name: 'Land approver' })).not.toBeNull();
+    expect(screen.getByRole('option', { name: 'Audit reader' })).not.toBeNull();
+    expect(screen.queryByRole('option', { name: 'LandApprover' })).toBeNull();
+  });
+
   it('скасування підтвердження не відкликає нічого (R-06)', async () => {
     const fetchSpy = stubFetch(() => json({}, 201));
     await renderPanel();

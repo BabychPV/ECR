@@ -298,7 +298,26 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
                 ? defaults
                 : await ReadStringsAsync(connection, languageCode, scope: null, ct).ConfigureAwait(false);
 
-        return UiStringResolver.ComposeRaw(defaults, requested);
+        // ✎ C-01: «змінено» — лише для перекладу (не мови за замовчуванням), який записала людина.
+        IReadOnlySet<string>? customized = null;
+        if (!string.Equals(languageCode, UiStringResolver.DefaultLanguage, StringComparison.OrdinalIgnoreCase))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "SELECT [Key] FROM sys_ecr.UiString WHERE LanguageCode = @lang AND ModifiedByUserId IS NOT NULL AND Value <> N'';";
+            command.Parameters.AddWithValue("@lang", languageCode);
+
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                keys.Add(reader.GetString(0));
+            }
+
+            customized = keys;
+        }
+
+        return UiStringResolver.ComposeRaw(defaults, requested, customized);
     }
 
     /// <inheritdoc />

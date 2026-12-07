@@ -52,18 +52,30 @@ export function SubmitPeriodPicker({
           ))}
         </Menu.Dropdown>
       </Menu>
-      {submit.nextPeriodKey !== null && (
-        <Text
-          size="xs"
-          c="dimmed"
-          role="status"
-          data-testid="submit-next-period"
-        >
-          {t("workflow.submitNextPeriod", {
-            period: periodLabel(submit.nextPeriodKey),
-          })}
-        </Text>
-      )}
+      {/* ✎ b51: підказки поза потоком рядка дій (documentToolbar.css): права група притиснута до краю, тож будь-яка зміна їхньої
+          ширини з відповіддю цілі (або з перемиканням періоду) зсувала б «More» (e2e submissionTargetLive). */}
+      <span className="ecr-submit-hints">
+        {/* ✎ fx-doc-workflow-ux: кнопка подає ВИБРАНИЙ місяць, а раніший неподаний не має загубитись (D-441). */}
+        {submit.earlierPeriodKey !== null && (
+          <Text size="xs" c="dimmed" role="status" data-testid="submit-earlier-period">
+            {t("workflow.submitEarlierPeriod", {
+              period: periodLabel(submit.earlierPeriodKey),
+            })}
+          </Text>
+        )}
+        {submit.nextPeriodKey !== null && (
+          <Text
+            size="xs"
+            c="dimmed"
+            role="status"
+            data-testid="submit-next-period"
+          >
+            {t("workflow.submitNextPeriod", {
+              period: periodLabel(submit.nextPeriodKey),
+            })}
+          </Text>
+        )}
+      </span>
     </>
   );
 }

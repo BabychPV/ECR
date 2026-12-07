@@ -6,7 +6,7 @@ import { createContext, useContext } from 'react';
  * ⚠ Окремий крихітний модуль, а не експорт самого вікна: його читає `ExpressionEditor`, і
  * імпорт вікна тягнув би в чанк редактора розмітку, якої той не малює.
  *
- * Усередині такого вікна редактор росте разом із ним (`data-rm-grow`, `ResizableModal.css`);
+ * Усередині такого вікна редактор росте разом із ним (`data-rm-grow`, `FormModal.css`);
  * поза ним — лишається заданої висоти, як і досі.
  */
 export const ResizableModalContext = createContext(false);

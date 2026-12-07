@@ -35,6 +35,24 @@ describe('refreshStaleness', () => {
     },
   );
 
+  /*
+   * ✎ integ-issues-stale-header AC-1 (тестер b48 issues-fresh): друга правка після завершеного автоперерахунку. Картка в кеші
+   * лишилась `resultsStale: true` (після прогону її не перечитують), а `calc-status` — «актуально, задач немає» і не опитується.
+   * Доти правка `calc-status` не чіпала (рішення за карткою) — чип не бачив задачі правки, Issues і шапка стояли до F5.
+   */
+  it.each([
+    [{ resultsStale: false, activeJobs: [], staleMonths: [] }, true],
+    [{ resultsStale: true, activeJobs: [], staleMonths: [] }, false],
+    [{ resultsStale: false, activeJobs: [{ state: 'Queued' }], staleMonths: [] }, false],
+  ])('картка вже застаріла, calc-status %j — calc-status перечитується: %s', (status, expected) => {
+    const client = clientWith({ resultsStale: true });
+    client.setQueryData(['document', 7, 202609, 'calc-status'], status);
+    refreshStaleness(client, 7, 202609);
+    expect(invalidated(client, ['document', 7, 202609, 'calc-status'])).toBe(expected);
+    // Картка однаково не перечитується (CL-01).
+    expect(invalidated(client, ['document', 7, 202609])).toBe(false);
+  });
+
   it('чужий документ чи період не чіпається', () => {
     const client = clientWith({ resultsStale: false });
     refreshStaleness(client, 8, 202609);

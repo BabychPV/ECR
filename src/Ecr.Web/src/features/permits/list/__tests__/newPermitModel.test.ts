@@ -6,6 +6,7 @@ import {
   defaultValidity,
   initialData,
   isoDate,
+  lastValidDay,
   publishedTypes,
   toRequest,
   type NewPermitData,
@@ -88,5 +89,14 @@ describe('toRequest', () => {
       reportingFlags: null,
     });
     expect(toRequest({ ...valid, location: ' Offshore ' }).location).toBe('Offshore');
+  });
+});
+
+describe('lastValidDay (B-10)', () => {
+  it('перший нечинний день → останній чинний; межа місяця й року', () => {
+    expect(lastValidDay('2027-10-19')).toBe('2027-10-18');
+    expect(lastValidDay('2027-03-01')).toBe('2027-02-28');
+    expect(lastValidDay('2027-01-01')).toBe('2026-12-31');
+    expect(lastValidDay('not-a-date')).toBe('not-a-date');
   });
 });

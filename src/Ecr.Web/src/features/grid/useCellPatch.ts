@@ -150,9 +150,22 @@ export function settleRecalculation(
     const periods = known ? (olderPending ? [...writtenPeriods, periodKey] : writtenPeriods) : [periodKey];
     void invalidateSlicesForPeriods(queryClient, documentId, periods);
     // ✎ DOCUX L1 (BUG-6): перерахунок записав нові значення — переліки проблем розрахунку документа теж застаріли.
-    refreshCalcIssues(queryClient, documentId);
+    // ✎ integ-fx-grid-freshness AC-1: … якщо прогону методологій, що їх перепише, не видно в `calc-status`: його кінець сам
+    // перечитує переліки і зрізи (`useDocumentIssues`) — тут вони ще проміжні (запит на правку менше, а не більше).
+    if (!methodologyRunAhead(queryClient, documentId, periodKey)) refreshCalcIssues(queryClient, documentId);
   }
   return true;
+}
+
+/**
+ * ✎ integ-fx-grid-freshness AC-1: чи стежить сторінка за прогоном розрахунку документа, що ще попереду (`calc-status` у кеші
+ * має задачі, і запит хтось спостерігає — чип опитує його, доки задачі є, а `useDocumentIssues` ловить кінець).
+ */
+export function methodologyRunAhead(queryClient: QueryClient, documentId: number, periodKey: number): boolean {
+  const query = queryClient.getQueryCache().find({ queryKey: ['document', documentId, periodKey, 'calc-status'], exact: true });
+  const jobs = (query?.state.data as { activeJobs?: unknown } | undefined)?.activeJobs;
+
+  return query !== undefined && query.getObserversCount() > 0 && Array.isArray(jobs) && jobs.length > 0;
 }
 
 /** Скільки разів фоновий слідкувач питає про задачу (2 с * 60 = 2 хв). */

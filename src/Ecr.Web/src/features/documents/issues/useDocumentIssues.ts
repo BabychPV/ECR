@@ -13,6 +13,7 @@ import { useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
 import { calcStatusKey, getCalcStatus } from '../calcStatus/useDocumentCalcStatus';
 import type { DocumentCalcStatus } from '../calcStatus/calcStatusModel';
 import { useNeedsInputTables } from '@/features/grid/needsInputState';
+import { invalidateSlicesForPeriods } from '@/features/grid/sliceCache';
 import { rowLabelsOf, useTableAttention } from '@/features/grid/rowAttentionStore';
 import { rowKeyText } from '@/features/grid/rowKeyText';
 import { t } from '@/shared/i18n';
@@ -26,6 +27,8 @@ import {
   type IssueNames,
 } from './documentIssuesModel';
 import { clearCalcSavedCells, lastSavedSeq, useCalcSavedCells, useSavedCells } from './savedEdits';
+import { gateOf } from './documentIssueGates';
+import { issueErrorsKey } from './issueErrorsKey';
 
 export interface DocumentIssuesArgs {
   readonly documentId: number;
@@ -37,6 +40,11 @@ export interface DocumentIssuesArgs {
   readonly calc: readonly MonthUnmatchedRows[];
   /** Відкрита копія аркуша (її проблеми вже в `calc`). */
   readonly activeCopyId: number | null;
+  /**
+   * ✎ integ-issues-stale-header AC-0: тиха перевірка документа — після кінця перерахунку, якщо показана перевірка казала
+   * «ще перераховується» (ворота `recalcPending`): інакше «Recalculating… issues will update» лишався до ручної перевірки.
+   */
+  readonly revalidate?: (() => void) | null;
 }
 
 /**
@@ -54,9 +62,11 @@ export function useDocumentIssues({
   messages,
   calc,
   activeCopyId,
+  revalidate = null,
 }: DocumentIssuesArgs): DocumentIssues {
   const queryClient = useQueryClient();
-  const calcStatus = useRefreshAfterRecalculation(queryClient, documentId, periodKey);
+  const waitsForRecalc = useMemo(() => (messages ?? []).some((finding) => gateOf(finding) === 'recalcPending'), [messages]);
+  const calcStatus = useRefreshAfterRecalculation(queryClient, documentId, periodKey, waitsForRecalc ? revalidate : null);
   const needsInput = useNeedsInputTables();
   const attention = useTableAttention();
   const saved = useSavedCells(documentId);
@@ -100,7 +110,7 @@ export function useDocumentIssues({
     return keys;
   }, [saved, tables]);
 
-  return useMemo(
+  const issues = useMemo(
     () =>
       buildDocumentIssues({
         tables,
@@ -121,6 +131,16 @@ export function useDocumentIssues({
     // `needsInput` змінюється й тоді, коли сітка прочитала зріз, — назви рядків із кешу зрізів тоді вже є.
     [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths],
   );
+
+  // ✎ integ-fx-grid-freshness AC-2 (тестер A-02): червона «!» шапки — з цієї ж моделі (`issueErrorsKey`), а не з сирого
+  // `errorCount` таблиць: після вставки 3×3 вона казала «є помилка», коли Issues — «No issues». Перевірки ще немає (`null`:
+  // не вантажилась чи не запускалась) — модель про помилки перевірки не знає: `null`, шапка лишається на сирому числі.
+  const errors = messages == null ? null : issues.items.reduce((sum, item) => sum + (item.severity === 'error' ? item.count : 0), 0);
+  useEffect(() => {
+    queryClient.setQueryData(issueErrorsKey(documentId, periodKey), errors);
+  }, [queryClient, documentId, periodKey, errors]);
+
+  return issues;
 }
 
 /**
@@ -131,7 +151,14 @@ export function useDocumentIssues({
  *
  * ⚠ Спостерігач без власного опитування (`enabled: false`): опитує чип; тут лише читається той самий ключ кешу.
  */
-function useRefreshAfterRecalculation(queryClient: QueryClient, documentId: number, periodKey: number): DocumentCalcStatus | undefined {
+function useRefreshAfterRecalculation(
+  queryClient: QueryClient,
+  documentId: number,
+  periodKey: number,
+  revalidate: (() => void) | null,
+): DocumentCalcStatus | undefined {
+  const revalidateRef = useRef(revalidate);
+  revalidateRef.current = revalidate;
   const status = useQuery({
     queryKey: calcStatusKey(documentId, periodKey),
     queryFn: () => getCalcStatus(documentId, periodKey),
@@ -159,8 +186,14 @@ function useRefreshAfterRecalculation(queryClient: QueryClient, documentId: numb
       clearCalcSavedCells(documentId, runFrom.current ?? lastSavedSeq());
       runFrom.current = null;
       refreshCalcIssues(queryClient, documentId);
+      // ⛔ integ-fx-grid-freshness AC-1 (тестер A-01: Emission 24 замість 60 до F5): колонки методологій пише ЦЕЙ прогін, а не
+      // задача формул правки — сітка перечитувала зрізи лише по її кінці (`settleRecalculation`, посеред розрахунку). Кінець
+      // прогону `calc-status` — ще одне перечитування зрізів документа за період (змонтовані — запит, решта — «застарілі»).
+      void invalidateSlicesForPeriods(queryClient, documentId, [periodKey]);
+      // ✎ integ-issues-stale-header AC-0: збережена перевірка — знімок «ще перераховується»; після кінця прогону — свіжа.
+      revalidateRef.current?.();
     }
-  }, [queryClient, documentId, signal, running]);
+  }, [queryClient, documentId, periodKey, signal, running]);
 
   return data;
 }

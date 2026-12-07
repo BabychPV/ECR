@@ -149,6 +149,10 @@ describe('B149: діалоги створення на сторінках адм
     const save = await probe.open();
 
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+
+    // ✎ G1 (тестер 06.12): Esc із введеним питає «Discard unsaved changes?» — тут відповідь «Discard».
+
+    discardIfAsked();
     await waitFor(() => {
       expect(isOpen()).toBe(false);
     });
@@ -158,3 +162,9 @@ describe('B149: діалоги створення на сторінках адм
     expect(server.sent).toEqual([]);
   });
 });
+
+/** Оболонка діалогу (`dialogGuard.tsx`): після Esc із введеним — питання; «Discard» закриває вікно. */
+function discardIfAsked(): void {
+  const discard = screen.queryByTestId('dialog-discard-confirm');
+  if (discard !== null) fireEvent.click(discard);
+}

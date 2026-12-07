@@ -72,6 +72,19 @@ describe('Підказки полів нового з\'єднання', () => {
     expect(screen.queryByLabelText(/sources\.catalog/)).toBeNull();
   });
 
+  // B-17: `ff="monospace"` на корені поля робив моноширинним і опис під ним (8 рядків «коду»). Тепер — лише введене значення.
+  // Мутація: повернути `ff="monospace"` на `TextInput` адреси — підказка моноширинна, червоне.
+  it('підказка під полем адреси — звичайним шрифтом; моноширинний лише введений текст', () => {
+    openForm();
+
+    const description = hint('sources.endpointHint.PiSqlClient');
+    expect(getComputedStyle(description).fontFamily).not.toMatch(/mono/i);
+    // Шрифт задає лише сам `<input>`; жоден предок підказки (корінь поля) власного `font-family` не має.
+    expect(screen.getByLabelText(/sources\.endpoint/).getAttribute('style') ?? '').toMatch(/font-family/);
+    for (let node: HTMLElement | null = description; node !== null && node !== document.body; node = node.parentElement) {
+      expect(node.getAttribute('style') ?? '').not.toMatch(/font-family/);
+    }
+  });
   it('опис і приклад адреси, запасної адреси та каталогу перемикаються разом із транспортом', () => {
     openForm();
 

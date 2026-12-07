@@ -1,4 +1,5 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import { calcStatusKey } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { refreshTableStatus } from '@/features/documents/tableStatusKey';
 import type { CalculationIssues } from './api';
 
@@ -41,4 +42,14 @@ export function refreshCalcIssuesAfterSave(queryClient: QueryClient, documentId:
 export function refreshCalcIssues(queryClient: QueryClient, documentId: number): void {
   void queryClient.invalidateQueries({ predicate: (query) => isCalcIssuesKey(query.queryKey, documentId) });
   refreshTableStatus(queryClient, documentId);
+}
+
+/**
+ * ✎ integ-issues-stale-header AC-2 (тестер b48: «Validate не допомагає 35+ с»): ручна «Validate» перечитує й ті джерела Issues,
+ * яких сама перевірка не дає, — проблеми розрахунку (шапка «Calculated with issues», «Fill in …») і стан розрахунку
+ * (`calc-status`: чип знову опитує, якщо задача правки ще в черзі). Без цього «Validate» оновлювала лише свої знахідки.
+ */
+export function refreshAfterValidation(queryClient: QueryClient, documentId: number, periodKey: number): void {
+  refreshCalcIssues(queryClient, documentId);
+  void queryClient.invalidateQueries({ queryKey: calcStatusKey(documentId, periodKey), exact: true });
 }

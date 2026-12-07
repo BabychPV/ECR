@@ -1,6 +1,8 @@
 import type { JSX } from 'react';
-import { Alert, Button, Group, NumberInput, Select, Stack, Switch, TextInput } from '@mantine/core';
+import { Alert, Button, NumberInput, Select, Stack, Switch, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { useSearchSelect } from '@/shared/theme/menuDefaults';
+import { DialogFooter } from '@/shared/ui/FormModal';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { rowKindLabel } from './enumLabels';
 import { type RowBlocker, type RowDraft, RowKindOptions, whyCannotSaveRow } from './row';
@@ -17,6 +19,7 @@ export function RowEditor({
   onChange,
   onSubmit,
   onCancel,
+  parentRows = [],
 }: {
   draft: RowDraft;
   disabled: boolean;
@@ -24,8 +27,24 @@ export function RowEditor({
   onChange: (next: RowDraft) => void;
   onSubmit: () => void;
   onCancel: () => void;
+  /** Рядки тієї самої таблиці — кандидати в батьківські (B-13); сам рядок відкидається тут. */
+  parentRows?: readonly { readonly rowKey: string; readonly label: string | null }[];
 }): JSX.Element {
   const blocker = whyCannotSaveRow(draft);
+
+  // ✎ B-13 (P-1206-FULL-UI-PASS): батьківський рядок — вибір зі списку рядків таблиці, а не вільний текст ключа, який
+  // треба було пам'ятати напам'ять. Ключ, якого вже немає серед рядків (старі дані), лишається варіантом — щоб його
+  // було видно й можна було зняти.
+  const parentOptions = parentRows
+    .filter((row) => row.rowKey !== draft.rowKey)
+    .map((row) => ({ value: row.rowKey, label: row.label === null || row.label.length === 0 ? row.rowKey : `${row.label} (${row.rowKey})` }));
+  const parentKey = draft.parentRowKey.trim();
+  if (parentKey.length > 0 && !parentOptions.some((option) => option.value === parentKey)) {
+    parentOptions.push({ value: parentKey, label: parentKey });
+  }
+  const parentValue = parentKey.length === 0 ? null : parentKey;
+  // Перелік рядків — на клієнті: Enter бере єдиний збіг, Esc повертає пошук до обраного (`useSearchSelect`).
+  const parentSearch = useSearchSelect(parentOptions, parentValue);
 
   return (
     <Stack gap="sm">
@@ -66,12 +85,15 @@ export function RowEditor({
         }
       />
 
-      <TextInput
+      <Select
         label={t('rows.parentRowKey')}
         description={t('rows.parentRowKeyHint')}
         disabled={disabled}
-        value={draft.parentRowKey}
-        onChange={(event) => onChange({ ...draft, parentRowKey: event.currentTarget.value })}
+        clearable
+        data={parentOptions}
+        value={parentValue}
+        {...parentSearch}
+        onChange={(value) => onChange({ ...draft, parentRowKey: value ?? '' })}
       />
 
       <Switch
@@ -86,14 +108,14 @@ export function RowEditor({
 
       {blocker !== null && <Alert color="statusWarning">{blockerLabel(blocker)}</Alert>}
 
-      <Group>
+      <DialogFooter>
         <Button variant="default" onClick={onCancel}>
           {t('common.cancel')}
         </Button>
-        <Button disabled={disabled || blocker !== null} loading={saving} onClick={onSubmit}>
+        <Button disabled={disabled || blocker !== null} data-dialog-primary loading={saving} onClick={onSubmit}>
           {t('rows.save')}
         </Button>
-      </Group>
+      </DialogFooter>
     </Stack>
   );
 }

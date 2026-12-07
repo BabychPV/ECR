@@ -211,7 +211,21 @@ export function DocumentInspector({
   const focusTabOnOpen = useRef(false);
 
   // ✎ D-584: ОДНА модель — кнопка, бейдж вкладки й перелік.
-  const issues = useDocumentIssues({ documentId, periodKey, yearLayout, tables, messages, calc: calcIssues, activeCopyId });
+  // ✎ integ-issues-stale-header AC-0: кінець перерахунку, якого чекала показана перевірка, — тиха перевірка ще раз.
+  const revalidateAfterRecalc = useMemo(
+    () => (onRevalidate === undefined ? null : () => void onRevalidate([]).catch(() => undefined)),
+    [onRevalidate],
+  );
+  const issues = useDocumentIssues({
+    documentId,
+    periodKey,
+    yearLayout,
+    tables,
+    messages,
+    calc: calcIssues,
+    activeCopyId,
+    revalidate: revalidateAfterRecalc,
+  });
   const totals = useMemo(() => issueTotals(issues, activeSheetKey), [issues, activeSheetKey]);
   useSilentRevalidation(documentId, onRevalidate ?? null);
   const outsideRules = useMemo(() => issuesOutsideRules(issues), [issues]);
@@ -852,6 +866,7 @@ function CellHistory({
               </Text>
             </Group>
             <div className="ecr-insp-diff">
+              <span className="ecr-insp-diff-label">{t('inspector.diffWas')}</span>
               {/* ✎ integ-issues-source-this-sheet AC-4: довідникова колонка — назва запису (як у комірці й журналі аркуша), сирий
                   id — лише в підказці (технічні деталі). */}
               {change.oldValue === null ? (
@@ -862,6 +877,7 @@ function CellHistory({
                 </s>
               )}
               <Glyph size={14} d="M5 12h14M13 6l6 6-6 6" />
+              <span className="ecr-insp-diff-label">{t('inspector.diffNow')}</span>
               <span title={change.newValue ?? undefined}>
                 {change.newValue === null ? '—' : auditValueText(change.newValue, change.columnDataType, change.columnScale, change.newValueLabelL10n)}
               </span>

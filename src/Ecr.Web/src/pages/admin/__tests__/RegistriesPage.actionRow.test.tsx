@@ -128,6 +128,13 @@ describe('RegistriesPage: рядок дій', () => {
     }
   });
 
+  // ✎ B-14 (P-1206-FULL-UI-PASS): заголовок відкритого довідника — його назва. Мутація (локально): `title` знову
+  // `t('registries.title')` — заголовок «Registries», тест червоний.
+  it('B-14: заголовок сторінки довідника — його назва', async () => {
+    await show(AllRights);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Units');
+  });
+
   it('меню «More» містить решту дій; без прав — лише те, що доступне', async () => {
     await show(AllRights);
 

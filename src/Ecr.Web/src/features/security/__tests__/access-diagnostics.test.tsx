@@ -113,4 +113,26 @@ describe('Діагностика доступу', () => {
 
     expect(screen.getByText('S-1-5-21-7777')).toBeDefined();
   });
+
+  // fx-admin-polish AC-5 (LOW): 20 кодів ролей групи не повторюються в таблиці SID і в «Effective roles».
+  // Мутація: повернути `group.roleCodes.join(', ')` без ліміту — червоне.
+  it('довгий перелік ролей групи — числом, а не повтором усіх кодів; короткий — кодами', () => {
+    const many = Array.from({ length: 20 }, (_, index) => `Role${String(index + 1)}`);
+    show({
+      ...Empty,
+      groups: [
+        { sid: 'S-1-5-21-1001', matched: true, roleCodes: many },
+        { sid: 'S-1-5-21-1002', matched: true, roleCodes: ['A', 'B'] },
+      ],
+      effectiveRoleCodes: many,
+    });
+
+    const rows = screen.getAllByRole('row');
+    const longRow = rows.find((row) => row.textContent?.includes('S-1-5-21-1001'));
+    expect(longRow?.textContent).toContain('myGroups.rolesCount');
+    expect(longRow?.textContent).not.toContain('Role1, Role2');
+    expect(rows.find((row) => row.textContent?.includes('S-1-5-21-1002'))?.textContent).toContain('A, B');
+    // Повний перелік — один раз, у «Effective roles».
+    expect(screen.getByText(many.join(', '))).toBeDefined();
+  });
 });

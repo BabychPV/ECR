@@ -5,6 +5,7 @@ import {
   Button,
   Code,
   Group,
+  Menu,
   ScrollArea,
   Select,
   Stack,
@@ -35,7 +36,7 @@ import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { methodologyMatches, methodologyTitle, versionModes } from '@/features/methodologies/versionModeLabels';
+import { methodologyMatches, methodologyTitle, versionBadge } from '@/features/methodologies/versionModeLabels';
 import { FilterBar } from '@/shared/ui/FilterBar';
 import { useUrlState } from '@/shared/ui/useUrlState';
 
@@ -139,13 +140,18 @@ export function MethodologiesPage(): JSX.Element {
    * виразності, читачу переліку нічого не каже) і без дати набуття чинності: дата — службова (за нею сервер вибирає
    * версію на період, і в імпортованих версіях вона штучна), її місце — таблиця версій методології.
    */
-  const versionRow = (methodology: MethodologyDto, version: MethodologyDto['versions'][number]): JSX.Element => (
+  const versionRow = (
+    methodology: MethodologyDto,
+    version: MethodologyDto['versions'][number],
+    withSimulate = true,
+  ): JSX.Element => (
     <Group key={version.id} gap="xs" data-methodology-version={version.id}>
       <Badge variant={version.status === 'Published' ? 'filled' : 'light'}>{version.versionNumber}</Badge>
       {/* ⚠ Режим і рівень трасування видно поруч із версією: саме вони визначають, чи зміняться числа при
           публікації, і саме їх порівнюють у diff публікації. Слова — ті самі, що в `versionModes` (DOCUX). */}
       {(() => {
-        const modes = versionModes({ numericMode: version.numericMode, traceLevel: version.traceLevel });
+        // B-16: коротка назва режиму замість Legacy numbers · trace: errors only; повна розшифровка — у підказці.
+        const modes = versionBadge({ numericMode: version.numericMode, traceLevel: version.traceLevel });
         return (
           <Tooltip label={modes.hint} multiline w={320} withArrow disabled={modes.hint.length === 0}>
             <Badge variant="outline" size="sm" tt="none" tabIndex={0} data-version-modes="">
@@ -156,7 +162,7 @@ export function MethodologiesPage(): JSX.Element {
       })()}
       {/* ⚠ Прогін доступний для БУДЬ-ЯКОЇ версії, і опублікованої теж: питання «що дала б ця версія на цьому
           періоді» законне й після публікації — саме так звіряють розбіжність. */}
-      {can(session.data, 'Calculation.View') && (
+      {withSimulate && can(session.data, 'Calculation.View') && (
         <Button size="xs" variant="subtle" onClick={() => setSimulating({ id: methodology.id, versionId: version.id })}>
           {t('methodologies.simulate')}
         </Button>
@@ -246,15 +252,6 @@ export function MethodologiesPage(): JSX.Element {
                       </Button>
                     )}
 
-                    <Button
-                      size="xs"
-                      variant="light"
-                      component={Link}
-                      to={`/admin/methodologies/${String(methodology.id)}/versions`}
-                    >
-                      {t('methodologies.versionsTitle')}
-                    </Button>
-
                     {(() => {
                       // ✎ AC-15: у переліку — лише чинна версія; решта — за «N earlier versions».
                       const versions = scriptVersions(methodology.versions);
@@ -263,7 +260,25 @@ export function MethodologiesPage(): JSX.Element {
                       const open = expanded.has(methodology.id);
                       return (
                         <>
-                          {current !== undefined && versionRow(methodology, current)}
+                          {current !== undefined && versionRow(methodology, current, false)}
+                          {/* B-16: основна дія — редактор; решта (версії, прогін) — у меню «More», а не п'ять кнопок поспіль. */}
+                          <Menu shadow="md" position="bottom-end" withinPortal>
+                            <Menu.Target>
+                              <Button size="xs" variant="default" rightSection={<span aria-hidden="true">▾</span>} data-methodology-more="">
+                                {t('methodologies.moreActions')}
+                              </Button>
+                            </Menu.Target>
+                            <Menu.Dropdown>
+                              <Menu.Item component={Link} to={`/admin/methodologies/${String(methodology.id)}/versions`}>
+                                {t('methodologies.versionsTitle')}
+                              </Menu.Item>
+                              {current !== undefined && can(session.data, 'Calculation.View') && (
+                                <Menu.Item onClick={() => setSimulating({ id: methodology.id, versionId: current.id })}>
+                                  {t('methodologies.simulate')}
+                                </Menu.Item>
+                              )}
+                            </Menu.Dropdown>
+                          </Menu>
                           {/* ✎ b12-ui-polish AC-2: бібліотека без версій (перенесена/порожня) — пояснення, а не порожній рядок. */}
                           {current === undefined && (
                             <Text size="sm" c="dimmed" data-methodology-no-versions="">
@@ -336,9 +351,9 @@ export function MethodologiesPage(): JSX.Element {
             allowDeselect={false}
             value={kind}
             data={[
-              { value: 'DataDriven', label: 'DataDriven' },
-              { value: 'Bespoke', label: 'Bespoke' },
-              { value: 'Library', label: 'Library' },
+              { value: 'DataDriven', label: t('methodologies.kind.DataDriven') },
+              { value: 'Bespoke', label: t('methodologies.kind.Bespoke') },
+              { value: 'Library', label: t('methodologies.kind.Library') },
             ]}
             onChange={(value) =>
               setKind(value === 'Bespoke' ? 'Bespoke' : value === 'Library' ? 'Library' : 'DataDriven')
@@ -352,18 +367,23 @@ export function MethodologiesPage(): JSX.Element {
             onChange={(event) => setGroup(event.currentTarget.value)}
           />
 
-          <Button
-            disabled={code.trim().length === 0 || name.trim().length === 0}
-            loading={createLoading}
-            onClick={() => {
-              // ⛔ B149 (KIT §6.9): діалог змонтований завжди, «Cancel» форму не скидає — кнопка закритого `Modal`
-              // (~200 мс у DOM) заводила методологію вже після відмови.
-              if (!creating || create.isPending) return;
-              create.mutate();
-            }}
-          >
-            {t('methodologies.create')}
-          </Button>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setCreating(false)} data-testid="methodology-new-cancel">
+              {t('common.cancel')}
+            </Button>
+            <Button
+              disabled={code.trim().length === 0 || name.trim().length === 0}
+              loading={createLoading}
+              onClick={() => {
+                // ⛔ B149 (KIT §6.9): діалог змонтований завжди, «Cancel» форму не скидає — кнопка закритого `Modal`
+                // (~200 мс у DOM) заводила методологію вже після відмови.
+                if (!creating || create.isPending) return;
+                create.mutate();
+              }}
+            >
+              {t('methodologies.create')}
+            </Button>
+          </Group>
         </Stack>
       </ResizableModal>
 

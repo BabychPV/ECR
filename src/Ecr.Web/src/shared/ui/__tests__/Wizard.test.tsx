@@ -523,12 +523,14 @@ describe('Wizard — вихід із незбереженим', { timeout: 20_00
 });
 
 describe('Wizard — фокус і підписи', { timeout: 20_000 }, () => {
-  it('фокус при відкритті — на НАЗВАНОМУ тілі кроку, а не на хрестику', async () => {
+  // ✎ A-18 (тестер 06.12, «немає початкового фокуса»): фокус проходить через НАЗВАНЕ тіло кроку в його перше поле.
+  it('фокус при відкритті — у першому полі НАЗВАНОГО тіла кроку, а не на хрестику', async () => {
     renderWizard();
     await focusSettled();
 
     const body = screen.getByTestId('wizard-step-body');
-    expect(document.activeElement).toBe(body);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Name')));
+    expect(body.contains(document.activeElement)).toBe(true);
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Close' }));
 
     // Область названа — читалка оголошує підпис кроку, а не «група».

@@ -1,5 +1,6 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import { signIn } from './multiSheet';
+import { pickOption } from './mantineSelect';
 
 /**
  * ✎ UAT-recalc-ux (UAT 07.11; слово людини: «тільки погоджені не мають перераховуватися … це також має логуватися»)
@@ -267,7 +268,8 @@ test.describe('Recalculation skips approved sheets and marks recalculated submit
     // ── Documents: фільтр «Partly submitted» ───────────────────────────────────────────────────
     // Перелік документів живе на `/` (routes.ts: home), не на `/documents`.
     await page.goto(`/?periodKey=${period}&projectId=${String(card.projectId)}`);
-    await page.getByRole('combobox', { name: /^(State|Состояние|Күйі)$/ }).selectOption('PartlySubmitted');
+    // ✎ A-17: «State» — Select Mantine, опції — за підписом.
+    await pickOption(page, page.getByRole('textbox', { name: /^(State|Состояние|Күйі)$/ }), /^(Partly submitted|Подан частично|Ішінара берілген)$/);
     await expect(page).toHaveURL(/state=PartlySubmitted/);
     await expect(page.locator(`[data-document-row="${card.businessKey}"]`)).toBeVisible({ timeout: 60_000 });
   });

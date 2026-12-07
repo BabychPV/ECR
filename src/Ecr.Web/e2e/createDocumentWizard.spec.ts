@@ -34,12 +34,24 @@ test.describe('Майстер створення документа', () => {
     await expect(dialog.getByTestId('wizard-steps')).toBeVisible();
 
     const next = dialog.getByTestId('wizard-next');
-    await expect(next, 'Next доступний до вибору проєкту').toBeDisabled();
 
     // Перший активний проєкт стенда.
-    await dialog.getByRole('textbox').first().click();
+    const projectField = dialog.getByRole('textbox').first();
+    await projectField.click();
     // ⚠ Не `getByRole('option').first()`: на сторінці є нативний `<select>` фільтра
     // стану, і перший `option` — його «All states», а не проєкт.
+    const projectOptions = page.getByRole('listbox', { name: /Project|Проект/i }).getByRole('option');
+    await expect(projectOptions.first(), 'перелік проєктів не завантажився').toBeVisible({ timeout: 15_000 });
+    // ✎ A-18 (dialogs-fields): єдиний активний проєкт обраний наперед і Next одразу доступний; з кількох —
+    // Next вимкнений, доки людина не обрала. Обидві гілки перевіряються, жодна не пропускається.
+    // ✎ A-18: лише ВИБІР людини робить майстер «з введеним» (hasInput); обраний наперед проєкт/шаблон — ні.
+    let humanInput = false;
+    if ((await projectField.inputValue()) === '') {
+      humanInput = true;
+      await expect(next, 'Next доступний до вибору проєкту').toBeDisabled();
+    } else {
+      await expect(next, 'єдиний проєкт обраний наперед, а Next вимкнений').toBeEnabled();
+    }
     await page.getByRole('listbox', { name: /Project|Проект/i }).getByRole('option').filter({ hasNotText: /E2E[ -]?(groups|bottom)|E2E(Groups|Bottom|B74)Prj/i }).first().click();
     await expect(next, 'проєкт не обрався').toBeEnabled({ timeout: 15_000 });
 
@@ -48,6 +60,7 @@ test.describe('Майстер створення документа', () => {
     const templateField = dialog.getByRole('textbox', { name: /^Template/ });
     await expect(templateField, 'немає кроку Template').toBeVisible({ timeout: 15_000 });
     if ((await templateField.inputValue()) === '') {
+      humanInput = true;
       await templateField.click();
       await page.getByRole('listbox', { name: /Template/ }).getByRole('option').first().click();
     }
@@ -63,12 +76,18 @@ test.describe('Майстер створення документа', () => {
     await expect(dialog.getByTestId('wizard-apply')).toBeVisible();
 
     await page.keyboard.press('Escape');
-    // Майстер із введеним просить підтвердити скасування («Discard what you entered?»).
-    const discard = page.getByRole('dialog', { name: 'Discard what you entered?' });
-    await expect(discard).toBeVisible({ timeout: 10_000 });
-    await discard.getByRole('button', { name: 'Discard', exact: true }).click();
-    await expect(dialog).toBeHidden({ timeout: 10_000 });
-    await expect(discard).toBeHidden({ timeout: 10_000 });
+    if (humanInput) {
+      // Майстер із введеним просить підтвердити скасування («Discard what you entered?»).
+      const discard = page.getByRole('dialog', { name: 'Discard what you entered?' });
+      await expect(discard).toBeVisible({ timeout: 10_000 });
+      await discard.getByRole('button', { name: 'Discard', exact: true }).click();
+      await expect(dialog).toBeHidden({ timeout: 10_000 });
+      await expect(discard).toBeHidden({ timeout: 10_000 });
+    } else {
+      // Усе обрано наперед (єдині проєкт і шаблон), людина нічого не вводила: губити нічого — закривається одразу.
+      await expect(dialog).toBeHidden({ timeout: 10_000 });
+      await expect(page.getByRole('dialog', { name: 'Discard what you entered?' })).toHaveCount(0);
+    }
     await expect(opener, 'фокус не повернувся на кнопку-відкривач').toBeFocused();
   });
 });

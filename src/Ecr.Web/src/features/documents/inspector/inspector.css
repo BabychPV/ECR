@@ -243,6 +243,13 @@ button.ecr-insp-hist-open:focus-visible {
   color: var(--mantine-color-dimmed);
 }
 
+/* ✎ fx-doc-workflow-ux AC-5 (A-27): підпис «Було» / «Стало» — дрібний, не моноширинний. */
+.ecr-insp-diff-label {
+  font-family: var(--mantine-font-family);
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
 .ecr-insp-empty {
   padding: var(--mantine-spacing-xl) var(--mantine-spacing-lg);
   text-align: center;

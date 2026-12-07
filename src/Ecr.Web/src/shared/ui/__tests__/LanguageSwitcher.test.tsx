@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, type JSX } from 'react';
@@ -79,6 +79,19 @@ function show(): void {
   );
 }
 
+
+/** ✎ C-13: мова в меню — `SegmentedControl`, як тема й щільність поруч, а не рідний `<select>`; мови — підписи радіокнопок. */
+async function offeredLanguages(): Promise<string[]> {
+  const group = await screen.findByLabelText('⟦profile.language⟧');
+  return within(group)
+    .getAllByRole('radio')
+    .map((radio) => (radio as HTMLInputElement).labels?.[0]?.textContent ?? '');
+}
+
+async function chooseLanguage(name: string): Promise<void> {
+  const group = await screen.findByLabelText('⟦profile.language⟧');
+  fireEvent.click(within(group).getByRole('radio', { name }));
+}
 afterEach(() => {
   vi.unstubAllGlobals();
   resetLanguageCoverage();
@@ -104,11 +117,34 @@ describe('Перемикач мови інтерфейсу', () => {
 
     show();
 
-    const select = (await screen.findByLabelText('⟦profile.language⟧')) as HTMLSelectElement;
-    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(['English', 'Русский']);
+    expect(await offeredLanguages()).toEqual(['English', 'Русский']);
 
     const fetched = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
     expect(fetched.filter((url) => url.includes('/api/v1/ui-strings/') && !url.includes('/ui-strings/en'))).toEqual([]);
+  });
+
+  // ✎ C-13: мова — перемикач, як тема й щільність поруч, і для п'яти мов теж; рідного `<select>` у меню немає.
+  it('C-13: п\'ять перекладених мов — перемикач із п\'ятьма сегментами, рідного select немає', async () => {
+    routes({
+      '/api/v1/languages': ['en', 'ru', 'kz', 'de', 'fr'].map((code, index) => ({
+        code,
+        nameNative: code.toUpperCase(),
+        isDefault: index === 0,
+        hasTranslations: true,
+      })),
+      '/api/v1/ui-strings/en': { languageCode: 'en', revision: 1, strings: {} },
+    });
+
+    const { container } = render(
+      <MantineProvider>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <LanguageSwitcher />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+
+    expect(await offeredLanguages()).toEqual(['EN', 'RU', 'KZ', 'DE', 'FR']);
+    expect(container.querySelector('select')).toBeNull();
   });
 
   it('показує мови з реєстру, а не вшиту в збірку трійку', async () => {
@@ -119,8 +155,7 @@ describe('Перемикач мови інтерфейсу', () => {
 
     show();
 
-    const select = (await screen.findByLabelText('⟦profile.language⟧')) as HTMLSelectElement;
-    const labels = Array.from(select.options).map((option) => option.textContent);
+    const labels = await offeredLanguages();
 
     expect(labels).toEqual(['English', 'Русский', 'Қазақша']);
     expect(labels).not.toContain('Українська');
@@ -153,11 +188,7 @@ describe('Перемикач мови інтерфейсу', () => {
     // ⛔ Мутація «повернути `languages.data` без фільтра» лишає «Русский» — і
     // перелік тут червоніє.
     await waitFor(async () => {
-      const select = (await screen.findByLabelText('⟦profile.language⟧')) as HTMLSelectElement;
-      expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
-        'English',
-        'Қазақша',
-      ]);
+      expect(await offeredLanguages()).toEqual(['English', 'Қазақша']);
     });
   });
 
@@ -203,8 +234,7 @@ describe('Перемикач мови інтерфейсу', () => {
     expect(await screen.findByText('en-loaded')).toBeDefined();
     expect(screen.getByText('Documents')).toBeDefined();
 
-    const select = await screen.findByLabelText('⟦profile.language⟧');
-    fireEvent.change(select, { target: { value: 'ru' } });
+    await chooseLanguage('Русский');
 
     // Маркер підтверджує, що `ru`-каталог доїхав, перш ніж перевіряти напис.
     expect(await screen.findByText('ru-loaded')).toBeDefined();
@@ -236,8 +266,7 @@ describe('Перемикач мови інтерфейсу', () => {
 
     expect(await screen.findByText('en-loaded')).toBeDefined();
 
-    const select = await screen.findByLabelText('⟦profile.language⟧');
-    fireEvent.change(select, { target: { value: 'kz' } });
+    await chooseLanguage('Қазақша');
 
     // Дає мережевому `loadCatalog` усередині обробника завершитися.
     expect(await screen.findByText('kz-loaded')).toBeDefined();
@@ -273,8 +302,7 @@ describe('Перемикач мови інтерфейсу', () => {
 
     expect(await screen.findByText('en-loaded')).toBeDefined();
 
-    const select = await screen.findByLabelText('⟦profile.language⟧');
-    fireEvent.change(select, { target: { value: 'ru' } });
+    await chooseLanguage('Русский');
 
     expect(await screen.findByText('ru-loaded')).toBeDefined();
 

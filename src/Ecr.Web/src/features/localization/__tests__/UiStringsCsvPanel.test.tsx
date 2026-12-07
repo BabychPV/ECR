@@ -40,7 +40,7 @@ const SlowEnvTimeout = 400_000;
  * відповідати на неї звідси означало б зробити його хибнозеленим.
  */
 const Strings: Record<string, string> = {
-  'uiStrings.language': 'Language',
+  'uiStrings.csvLanguage': 'CSV language',
   'uiStrings.key': 'Key',
   'uiStrings.saved': 'Saved; the catalogue is now at revision {revision}.',
   'uiStrings.exportCsv': 'Export CSV',
@@ -359,7 +359,7 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
       await show();
 
       const field = (await screen.findByLabelText(
-        'Language',
+        'CSV language',
         {},
         { timeout: SlowEnvTimeout },
       )) as HTMLInputElement;

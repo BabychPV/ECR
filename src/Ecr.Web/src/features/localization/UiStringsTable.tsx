@@ -12,6 +12,10 @@ interface UiStringsTableProps {
   strings: Record<string, string>;
   original: Record<string, string>;
   isDefault: boolean;
+  /** ✎ C-01: мова колонки «Translation» — у ній пишеться «Edit» і «Revert». */
+  lang: string;
+  /** ✎ C-01: ключі з перекладом, який записала людина («змінено», дія «Повернути стандартне»). */
+  customized: ReadonlySet<string>;
   editingKey: string | null;
   draft: string;
   saving: boolean;
@@ -19,6 +23,7 @@ interface UiStringsTableProps {
   onEdit: (key: string, initial: string) => void;
   onCancel: () => void;
   onSave: (key: string) => void;
+  onRevert: (key: string) => void;
 }
 
 /**
@@ -39,6 +44,8 @@ export const UiStringsTable = memo(function UiStringsTable({
   strings,
   original,
   isDefault,
+  lang,
+  customized,
   editingKey,
   draft,
   saving,
@@ -46,6 +53,7 @@ export const UiStringsTable = memo(function UiStringsTable({
   onEdit,
   onCancel,
   onSave,
+  onRevert,
 }: UiStringsTableProps): JSX.Element {
   return (
     <Table striped className="ecr-sticky-head ecr-ui-strings-table">
@@ -53,7 +61,13 @@ export const UiStringsTable = memo(function UiStringsTable({
         <Table.Tr>
           <Table.Th>{t('uiStrings.key')}</Table.Th>
           <Table.Th>{t('uiStrings.original')}</Table.Th>
-          <Table.Th>{t('uiStrings.translation')}</Table.Th>
+          <Table.Th>
+            {t('uiStrings.translation')}
+            {/* ✎ C-01: мова, у яку пишеться «Edit» — видно в самій колонці, а не лише в селекторі зверху. */}
+            <Text component="span" size="xs" c="dimmed" ml="xs" data-testid="ui-strings-column-language">
+              {lang}
+            </Text>
+          </Table.Th>
           <Table.Th />
         </Table.Tr>
       </Table.Thead>
@@ -93,6 +107,11 @@ export const UiStringsTable = memo(function UiStringsTable({
                         {t('uiStrings.untranslated')}
                       </Badge>
                     )}
+                    {customized.has(key) && (
+                      <Badge size="xs" variant="light" data-ui-string-changed="">
+                        {t('uiStrings.changed')}
+                      </Badge>
+                    )}
                   </Group>
                 )}
               </Table.Td>
@@ -108,6 +127,18 @@ export const UiStringsTable = memo(function UiStringsTable({
                       </Button>
                     </>
                   ) : (
+                    <>
+                      {customized.has(key) && (
+                        <Button
+                          size="xs"
+                          variant="subtle"
+                          loading={saving}
+                          onClick={() => onRevert(key)}
+                          data-action="revert-ui-string"
+                        >
+                          {t('uiStrings.revert')}
+                        </Button>
+                      )}
                     <Button
                       size="xs"
                       variant="subtle"
@@ -119,6 +150,7 @@ export const UiStringsTable = memo(function UiStringsTable({
                     >
                       {t('uiStrings.edit')}
                     </Button>
+                    </>
                   )}
                 </Group>
               </Table.Td>

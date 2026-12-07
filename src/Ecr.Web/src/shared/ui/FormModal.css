@@ -1,4 +1,74 @@
 /*
+ * Оболонка діалогу (`FormModal.tsx`, `ResizableModal.tsx`): вікно — стовпчик, тіло росте, футер притиснутий до низу
+ * й липкий у видимій області (B-02, B-04, B-05 тестера 06.12).
+ */
+.ecr-dlg-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.ecr-dlg-body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.ecr-dlg-fill {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Кожен предок футера між тілом і футером росте, щоб `margin-top: auto` мав куди притиснути кнопки. */
+.ecr-dlg-fill :has(.ecr-dlg-footer),
+.ecr-rm-fill:has(.ecr-dlg-footer),
+.ecr-rm-fill :has(.ecr-dlg-footer) {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.ecr-dlg-body .ecr-dlg-footer,
+.ecr-rm-body .ecr-dlg-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: auto;
+  padding-top: var(--mantine-spacing-sm);
+  padding-bottom: var(--mantine-spacing-xs);
+  background: var(--mantine-color-body);
+}
+
+.ecr-dlg-discard {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  margin-top: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-sm);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+}
+
+/* `DisabledReason.tsx`: наведення на вимкнену кнопку має дійти до обгортки з підказкою. */
+.ecr-disabled-reason {
+  display: inline-block;
+}
+
+.ecr-disabled-reason[data-disabled-reason] {
+  cursor: not-allowed;
+}
+
+.ecr-disabled-reason[data-disabled-reason] > button:disabled,
+.ecr-disabled-reason[data-disabled-reason] > button[data-disabled] {
+  pointer-events: none;
+}
+
+/* ── Вікно, яке можна розгорнути чи потягнути (`ResizableModal.tsx`, P44). Один файл стилів оболонки: менше чанків (D-132). ── */
+/*
  * Вікно, яке можна розгорнути чи потягнути за кут (`ResizableModal.tsx`, P44).
  *
  * ⚠ Вміст вікна — колонка: заголовок не прокручується, тіло займає решту висоти і прокручується

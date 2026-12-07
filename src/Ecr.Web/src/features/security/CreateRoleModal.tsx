@@ -17,6 +17,8 @@ interface CreateRoleModalProps {
   permissions: PermissionCatalogItem[];
   permissionCatalogError: Error | null;
   onRetry: () => void;
+  /** LOW: після створення сторінка обирає нову роль у списку (код — як введено, без пробілів по краях). */
+  onCreated?: (code: string) => void;
 }
 
 /**
@@ -39,6 +41,7 @@ export function CreateRoleModal({
   permissions,
   permissionCatalogError,
   onRetry,
+  onCreated,
 }: CreateRoleModalProps): JSX.Element {
   const generation = useOpenGeneration(opened);
 
@@ -51,6 +54,7 @@ export function CreateRoleModal({
         permissions={permissions}
         permissionCatalogError={permissionCatalogError}
         onRetry={onRetry}
+        {...(onCreated === undefined ? {} : { onCreated })}
       />
     </Modal>
   );
@@ -62,6 +66,7 @@ function CreateRoleForm({
   permissions,
   permissionCatalogError,
   onRetry,
+  onCreated,
 }: CreateRoleModalProps): JSX.Element {
   const queryClient = useQueryClient();
   const [roleCode, setRoleCode] = useState('');
@@ -82,6 +87,7 @@ function CreateRoleForm({
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['roles'] });
+      onCreated?.(roleCode.trim());
       onClose();
       showDone(t('security.roleCreated'));
     },
@@ -126,7 +132,7 @@ function CreateRoleForm({
                   {/* ⚠ Небезпечні позначені ОКРЕМО (ФВ-6.12, D-40). */}
                   {permission.isDangerous && (
                     <Badge size="xs" color="statusError" variant="light">
-                      {t('security.dangerous', { count: 1 })}
+                      {t('security.dangerousMark')}
                     </Badge>
                   )}
                 </Group>

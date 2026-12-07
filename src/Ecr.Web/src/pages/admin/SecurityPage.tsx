@@ -119,6 +119,7 @@ export function SecurityPage(): JSX.Element {
   // ⚠ Вкладка — теж в адресі: «подивись гранти цієї ролі» без неї означає
   // «відкрий безпеку і перемкнись на другу вкладку».
   const [rawTab, setTab] = useUrlState('tab');
+  const [, setRoleParam] = useUrlState('role');
   const tab = rawTab ?? 'roles';
   const queryClient = useQueryClient();
   const session = useSession();
@@ -261,6 +262,8 @@ export function SecurityPage(): JSX.Element {
       <PageHeader
         title={t('security.title')}
         description={description}
+        // C-14: пояснення різне на кожній вкладці — смуга вкладок не має стрибати.
+        reserveDescriptionLines
         actions={
           <Group gap="xs">
             {/* ⚠ Кнопка створення належить ВКЛАДЦІ, а не екрану: «створити»
@@ -437,6 +440,8 @@ export function SecurityPage(): JSX.Element {
                       size="xs"
                       variant="subtle"
                       disabled={simulated}
+                      // G5: у кожному рядку — та сама «Access»; ім'я з логіном, як у перемикача сповіщень поруч.
+                      aria-label={`${t('security.access')} · ${user.userName}`}
                       onClick={() => {
                         accessFocus.remember();
                         setAccessUsed(true);
@@ -564,6 +569,8 @@ export function SecurityPage(): JSX.Element {
         permissions={permissions}
         permissionCatalogError={permissionCatalog.error}
         onRetry={retryReferences}
+        // LOW: нова роль одразу обрана в списку (`?role=` читає `RoleBrowser`).
+        onCreated={(code) => setRoleParam(code)}
       />
 
       {accessUsed && (

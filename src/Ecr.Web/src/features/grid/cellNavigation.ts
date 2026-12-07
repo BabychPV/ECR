@@ -174,6 +174,8 @@ export async function revealGridCell(
   container: ParentNode,
   coordinate: GridCellCoordinate,
   pinnedStart = 0,
+  /** ✎ integ-fx-grid-freshness AC-4: клавіша сітки (Home/End/PageDown) лишає сторінку на місці — без «верхньої третини». */
+  upperThird = true,
 ): Promise<boolean> {
   const grid = container.querySelector('revo-grid') as (Element & RevoGridNavigable) | null;
   if (grid === null) return false;
@@ -213,7 +215,7 @@ export async function revealGridCell(
   // «не мають займати все вікно»). Рамка фокуса RevoGrid (`revogr-focus`) з'являється після кадру.
   // ⚠ Не сам `revogr-focus`: його хост має нульовий прямокутник (top 0 — «уже вгорі»), і прокрутки не було
   // (доказ F13: y≈650 без змін). Ціль — підсвічена комірка переходу або видима рамка фокуса, інакше вся сітка.
-  keepInUpperThird(() => visibleTargetOf(grid));
+  if (upperThird) keepInUpperThird(() => visibleTargetOf(grid));
 
   return true;
 }

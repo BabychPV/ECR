@@ -97,6 +97,8 @@ async function fillCreate(): Promise<HTMLElement> {
 /** Закрити вікно правил Escape-ом; `Modal` лишається в DOM (`keepMounted`). */
 async function closeRules(): Promise<void> {
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  // ✎ G1 (тестер 06.12): Esc із введеним питає «Discard unsaved changes?» — тут відповідь «Discard».
+  discardIfAsked();
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -156,6 +158,10 @@ describe('B149: правила доступу до періоду — жодно
     });
 
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+
+    // ✎ G1 (тестер 06.12): Esc із введеним питає «Discard unsaved changes?» — тут відповідь «Discard».
+
+    discardIfAsked();
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
@@ -167,3 +173,9 @@ describe('B149: правила доступу до періоду — жодно
     expect(server.sent).toEqual([]);
   }, 60_000);
 });
+
+/** Оболонка діалогу (`dialogGuard.tsx`): після Esc із введеним — питання; «Discard» закриває вікно. */
+function discardIfAsked(): void {
+  const discard = screen.queryByTestId('dialog-discard-confirm');
+  if (discard !== null) fireEvent.click(discard);
+}

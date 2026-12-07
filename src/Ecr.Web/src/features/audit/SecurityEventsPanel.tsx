@@ -1,5 +1,5 @@
 import { useMemo, type JSX } from 'react';
-import { Select, Table, Text } from '@mantine/core';
+import { Select, Stack, Table, Text } from '@mantine/core';
 import {
   fetchSecurityExport,
   securityEventsQuery,
@@ -33,9 +33,23 @@ function SecurityDetails({ raw }: { raw: string | null | undefined }): JSX.Eleme
   return (
     <>
       {/* ✎ debt-1109 x10: читабельні пари замість сирого JSON; точне значення — у підказці. */}
-      <Text size="xs" style={{ overflowWrap: 'anywhere' }} title={raw ?? undefined} data-audit-details="">
-        {view.text}
-      </Text>
+      {/* ✎ AC-3 (C-10): список «назва — значення» із назвами словами, а не рядок `key: value · key: value`. */}
+      {view.pairs.length === 0 ? (
+        <Text size="xs" style={{ overflowWrap: 'anywhere' }} title={raw ?? undefined} data-audit-details="">
+          {view.text}
+        </Text>
+      ) : (
+        <Stack gap="xs" title={raw ?? undefined} data-audit-details="" data-audit-details-list="">
+          {view.pairs.map((pair, index) => (
+            <Text key={`${pair.name}:${String(index)}`} size="xs" style={{ overflowWrap: 'anywhere' }} data-audit-detail-row="">
+              <Text span size="xs" c="var(--ecr-muted)">
+                {pair.name}:{' '}
+              </Text>
+              {pair.value}
+            </Text>
+          ))}
+        </Stack>
+      )}
       {view.technical.length > 0 && (
         <Text size="xs" ff="monospace" c="var(--ecr-muted)" data-audit-technical="">
           {view.technical.join(' · ')}

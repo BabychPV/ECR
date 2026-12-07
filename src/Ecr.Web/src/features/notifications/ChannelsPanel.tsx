@@ -1,9 +1,9 @@
-﻿import { useState, type JSX } from 'react';
+import { useState, type JSX } from 'react';
 import {
+  Alert,
   Badge,
   Button,
   Group,
-  Modal,
   ScrollArea,
   Select,
   Skeleton,
@@ -18,6 +18,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { DialogFooter, fieldProblem, FormModal } from '@/shared/ui/FormModal';
 import { Hint } from '@/shared/ui/Hint';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { showApiError, showDone } from '@/shared/ui/notify';
@@ -53,6 +54,16 @@ export function ChannelsPanel(): JSX.Element {
   const [draft, setDraft] = useState<ChannelDraft | null>(null);
   const [secretFor, setSecretFor] = useState<NotificationChannel | null>(null);
   const [secret, setSecret] = useState('');
+
+  // ✎ C-05 (тестер 06.12): відмова про введене — під полем каналу, а не тостом після Save.
+  // `form` — відмова без відомого поля: рядком над формою каналу, а не під довільним полем.
+  const [draftErrors, setDraftErrors] = useState<Partial<Record<ChannelField | 'form', string | undefined>>>({});
+  const [secretError, setSecretError] = useState<string | null>(null);
+  const editDraft = (next: ChannelDraft | null, field?: ChannelField): void => {
+    setDraft(next);
+    if (next === null) setDraftErrors({});
+    else if (field !== undefined) setDraftErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
+  };
 
   // ⛔ R-06/X-01: канал видалявся одним натисканням, без питання й без
   // відгуку. Видалений канал — це сповіщення, які перестають доходити, і
@@ -92,10 +103,14 @@ export function ChannelsPanel(): JSX.Element {
           }),
     onSuccess: async () => {
       await invalidate();
-      setDraft(null);
+      editDraft(null);
       showDone(t('notifications.channelSaved'));
     },
-    onError: showApiError,
+    onError: (error) => {
+      const problem = fieldProblem(error);
+      if (problem === null) showApiError(error);
+      else setDraftErrors({ [channelFieldOf(problem.field, problem.messageKey) ?? 'form']: problem.message });
+    },
   });
 
   // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
@@ -123,7 +138,11 @@ export function ChannelsPanel(): JSX.Element {
       setClearingSecret(false);
       showDone(t('notifications.secretSaved'));
     },
-    onError: showApiError,
+    onError: (error) => {
+      const problem = fieldProblem(error);
+      if (problem === null) showApiError(error);
+      else setSecretError(problem.message);
+    },
   });
 
   const saveSecretLoading = usePendingLoading(saveSecret.isPending);
@@ -151,7 +170,7 @@ export function ChannelsPanel(): JSX.Element {
           {t('notifications.channels')}
         </Title>
 
-        <Button variant="default" onClick={() => setDraft(emptyDraft())}>
+        <Button variant="default" onClick={() => editDraft(emptyDraft())}>
           {t('notifications.addChannel')}
         </Button>
       </Group>
@@ -247,7 +266,7 @@ export function ChannelsPanel(): JSX.Element {
                           `common.edit`: такого ключа в каталозі немає, і
                           заводити спільний рядок заради одного екрана означало б
                           вирішувати за всі інші, як у них зветься ця дія. */}
-                      <Button size="xs" variant="subtle" onClick={() => setDraft(draftOf(channel))}>
+                      <Button size="xs" variant="subtle" onClick={() => editDraft(draftOf(channel))}>
                         {t('notifications.editChannel')}
                       </Button>
                       {/* ⚠ Дія є лише там, де секрет справді читають: для пошти
@@ -260,6 +279,7 @@ export function ChannelsPanel(): JSX.Element {
                           onClick={() => {
                             setSecretFor(channel);
                             setSecret('');
+                            setSecretError(null);
                           }}
                         >
                           {t('notifications.setWebhook')}
@@ -294,18 +314,24 @@ export function ChannelsPanel(): JSX.Element {
         </ScrollArea>
       )}
 
-      <Modal
+      <FormModal
         opened={draft !== null}
-        onClose={() => setDraft(null)}
+        onClose={() => editDraft(null)}
         title={t('notifications.channelForm')}
       >
         {draft !== null && (
           <Stack gap="sm">
+            {draftErrors.form !== undefined && (
+              <Alert color="statusError" data-testid="form-error">
+                {draftErrors.form}
+              </Alert>
+            )}
             <TextInput
               label={t('notifications.channelName')}
               value={draft.name}
+              error={draftErrors.name}
               data-autofocus
-              onChange={(event) => setDraft({ ...draft, name: event.currentTarget.value })}
+              onChange={(event) => editDraft({ ...draft, name: event.currentTarget.value }, 'name')}
             />
 
             {/* ⚠ Транспорт задається лише при створенні: сервер його не міняє
@@ -321,7 +347,7 @@ export function ChannelsPanel(): JSX.Element {
               disabled={draft.id !== null}
               allowDeselect={false}
               onChange={(value) => {
-                if (value !== null) setDraft({ ...draft, kind: value as ChannelDraft['kind'] });
+                if (value !== null) editDraft({ ...draft, kind: value as ChannelDraft['kind'] });
               }}
             />
 
@@ -329,7 +355,7 @@ export function ChannelsPanel(): JSX.Element {
               <Switch
                 label={t('notifications.enabled')}
                 checked={draft.isEnabled}
-                onChange={(event) => setDraft({ ...draft, isEnabled: event.currentTarget.checked })}
+                onChange={(event) => editDraft({ ...draft, isEnabled: event.currentTarget.checked })}
               />
             )}
 
@@ -367,12 +393,13 @@ export function ChannelsPanel(): JSX.Element {
                   label={t('notifications.smtpRecipients')}
                   description={t('notifications.smtpRecipientsHint')}
                   value={draft.recipients}
-                  onChange={(event) => setDraft({ ...draft, recipients: event.currentTarget.value })}
+                  error={draftErrors.recipients}
+                  onChange={(event) => editDraft({ ...draft, recipients: event.currentTarget.value }, 'recipients')}
                 />
 
                 <ChannelRolesField
                   value={draft.recipientRoleIds}
-                  onChange={(ids) => setDraft({ ...draft, recipientRoleIds: ids })}
+                  onChange={(ids) => editDraft({ ...draft, recipientRoleIds: ids }, 'recipients')}
                 />
               </>
             )}
@@ -393,14 +420,16 @@ export function ChannelsPanel(): JSX.Element {
                   : t('notifications.teamsTitleHint')
               }
               value={draft.title}
-              onChange={(event) => setDraft({ ...draft, title: event.currentTarget.value })}
+              error={draftErrors.title}
+              onChange={(event) => editDraft({ ...draft, title: event.currentTarget.value }, 'title')}
             />
 
-            <Group justify="flex-end">
-              <Button variant="default" onClick={() => setDraft(null)}>
+            <DialogFooter>
+              <Button variant="default" onClick={() => editDraft(null)}>
                 {t('common.cancel')}
               </Button>
               <Button
+                data-dialog-primary
                 loading={saveLoading}
                 disabled={draft.name.trim().length === 0}
                 onClick={() => {
@@ -410,12 +439,12 @@ export function ChannelsPanel(): JSX.Element {
               >
                 {t('common.save')}
               </Button>
-            </Group>
+            </DialogFooter>
           </Stack>
         )}
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={secretFor !== null}
         onClose={() => setSecretFor(null)}
         title={t('notifications.setWebhook')}
@@ -437,11 +466,15 @@ export function ChannelsPanel(): JSX.Element {
               label={t('notifications.webhookUrl')}
               type="password"
               value={secret}
+              error={secretError}
               data-autofocus
-              onChange={(event) => setSecret(event.currentTarget.value)}
+              onChange={(event) => {
+                setSecret(event.currentTarget.value);
+                setSecretError(null);
+              }}
             />
 
-            <Group justify="flex-end">
+            <DialogFooter>
               <Button
                 variant="outline"
                 color="statusError"
@@ -451,6 +484,7 @@ export function ChannelsPanel(): JSX.Element {
                 {t('notifications.clearWebhook')}
               </Button>
               <Button
+                data-dialog-primary
                 loading={saveSecretLoading}
                 disabled={secret.trim().length === 0}
                 onClick={() => {
@@ -460,10 +494,10 @@ export function ChannelsPanel(): JSX.Element {
               >
                 {t('common.save')}
               </Button>
-            </Group>
+            </DialogFooter>
           </Stack>
         )}
-      </Modal>
+      </FormModal>
 
       <ConfirmModal
         opened={clearingSecret && secretFor !== null}
@@ -570,4 +604,16 @@ function settingsOf(draft: ChannelDraft): NotificationChannelSettings {
 
 function blankToNull(value: string): string | null {
   return value.trim().length === 0 ? null : value.trim();
+}
+
+type ChannelField = 'name' | 'recipients' | 'title';
+
+/** Під яке поле каналу лягає відмова сервера (поле чи ключ відмови); `null` — поле невідоме (рядок над формою). */
+function channelFieldOf(field: string | null, messageKey: string | null): ChannelField | null {
+  const hint = `${field ?? ''} ${messageKey ?? ''}`.toLowerCase();
+  if (hint.includes('recipient') || hint.includes('role')) return 'recipients';
+  if (hint.includes('title') || hint.includes('subject')) return 'title';
+  if (hint.includes('name')) return 'name';
+
+  return null;
 }

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
-import { Button, Group, Modal, Stack, Text } from '@mantine/core';
-import { t } from '@/shared/i18n';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type JSX, type ReactNode } from 'react';
+import { Button, Group, Stack, Text } from '@mantine/core';
+import { hasText, t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
+import { DialogFooter, DisabledReason, FormModal } from '@/shared/ui/FormModal';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 
 /**
@@ -96,6 +97,12 @@ export interface WizardStep<TData> {
    * що потребує пояснення, лишається за `validate`.
    */
   readonly canNext?: ((data: TData) => boolean) | undefined;
+
+  /**
+   * ✎ A-18 (тестер 06.12): ЧОМУ `Next` вимкнений — підказка на вимкненій кнопці. Без неї — загальне «заповніть
+   * цей крок» (`wizard.nextBlocked`): вимкнена кнопка без пояснення гірша за будь-яке пояснення.
+   */
+  readonly nextBlockedReason?: ((data: TData) => string | null) | undefined;
 }
 
 /** Те, що майстер дає обробнику застосування (`KIT.md:376`). */
@@ -289,6 +296,17 @@ export function Wizard<TData>({
    * не знайшов би нічого, і `L9` виконувалося б лише для поточного кроку.
    * Ефект виконується після коміту, тобто коли поля вже намальовані.
    */
+  /*
+   * ✎ A-18: новий крок — фокус у його тіло (а звідти в перше поле, `focusFirstField`), якщо він не там: після
+   * `Next`/`Enter` поле попереднього кроку зникло б разом із фокусом. Оголошено ДО ефекту `focusRequest`: той (`L9`,
+   * перше хибне поле) виконується пізніше й перемагає.
+   */
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!opened || body === null || body.contains(document.activeElement)) return;
+    body.focus();
+  }, [index, opened]);
+
   useEffect(() => {
     if (focusRequest === null) return;
 
@@ -439,9 +457,37 @@ export function Wizard<TData>({
   const hasHint = hint !== undefined && hint.length > 0;
 
   const nextBlocked = !onReview && step?.canNext !== undefined && !step.canNext(data);
+  const fallbackReason = hasText('wizard.nextBlocked') ? t('wizard.nextBlocked') : 'Complete this step to continue.';
+  const blockedReason = nextBlocked ? (step?.nextBlockedReason?.(data) ?? fallbackReason) : null;
+
+  /*
+   * ✎ A-18 (тестер 06.12): «немає початкового фокуса». Пастка фокуса й далі ставить його на НАЗВАНЕ тіло кроку
+   * (`data-autofocus` нижче), а звідти він одразу переходить у перше доступне поле кроку — людина друкує без
+   * зайвого `Tab`, а читалка, входячи в групу, однаково оголошує підпис кроку. Лише коли фокус прийшов ззовні тіла
+   * (відкриття, перехід кроку): клік мишею в порожнє місце тіла фокус у поле не переносить.
+   * ⚠ Не за `relatedTarget`: пастка Mantine ставить початковий фокус ДВІЧІ (див. `ResizableModal.tsx`), і вдруге він
+   * приходить уже з поля всередині тіла.
+   */
+  const clickedBody = useRef(false);
+  const focusFirstField = (event: FocusEvent<HTMLDivElement>): void => {
+    if (event.target !== event.currentTarget) return;
+    if (clickedBody.current) {
+      clickedBody.current = false;
+
+      return;
+    }
+
+    event.currentTarget
+      .querySelector<HTMLElement>(
+        'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled])',
+      )
+      ?.focus();
+  };
 
   return (
-    <Modal opened={opened} onClose={requestClose} title={title} size={wide === true ? 'xl' : 'lg'}>
+    // ✎ G1: оболонка `FormModal` — `Enter` у полі = `Next`/`Apply`, липкий футер, стала висота; питання про
+    // незбережене майстер ставить сам (`onExitUnsaved`), тож власне питання оболонки вимкнене.
+    <FormModal opened={opened} onClose={requestClose} title={title} size={wide === true ? 'xl' : 'lg'} guard={false}>
       <Stack gap="md">
         {/*
          * Смуга кроків. Не орган керування (див. шапку файлу) — підпис.
@@ -478,6 +524,10 @@ export function Wizard<TData>({
           role="group"
           aria-labelledby={labelId}
           data-testid="wizard-step-body"
+          onFocus={focusFirstField}
+          onMouseDown={(event) => {
+            clickedBody.current = event.target === event.currentTarget;
+          }}
           data-step-id={onReview ? WizardReviewStepId : step?.id}
         >
           <Stack gap="xs">
@@ -515,7 +565,7 @@ export function Wizard<TData>({
           </Stack>
         </div>
 
-        <Group justify="flex-end" gap="xs">
+        <DialogFooter>
           {/*
            * ⛔ `D15-06`: на першому кроці кнопки «Назад» НЕМАЄ зовсім, а не
            * вимкнена. Вимкнена кнопка займає місце й читається як «тут щось
@@ -549,17 +599,19 @@ export function Wizard<TData>({
               {applyLabel}
             </Button>
           ) : (
-            <Button
-              variant="filled"
-              disabled={nextBlocked}
-              onClick={goNext}
-              data-testid="wizard-next"
-            >
-              {labels.next}
-            </Button>
+            <DisabledReason reason={nextBlocked ? blockedReason : null}>
+              <Button
+                variant="filled"
+                disabled={nextBlocked}
+                onClick={goNext}
+                data-testid="wizard-next"
+              >
+                {labels.next}
+              </Button>
+            </DisabledReason>
           )}
-        </Group>
+        </DialogFooter>
       </Stack>
-    </Modal>
+    </FormModal>
   );
 }

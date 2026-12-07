@@ -143,6 +143,21 @@ export function UiStringsPage(): JSX.Element {
     enabled: missingOnly && !isDefault,
   });
 
+  /**
+   * ✎ C-01: рядки мови з ознакою «змінено» (`customized` — переклад записала людина). Лише для мови перекладу:
+   * мова за замовчуванням не має бази, з якої відновлювати.
+   */
+  const raw = useQuery({
+    queryKey: ['ui-strings', 'raw', lang],
+    queryFn: () => apiFetch<UiStringListResponse>(`/api/v1/ui-strings?lang=${encodeURIComponent(lang)}`),
+    enabled: !isDefault,
+  });
+
+  const customized = useMemo(
+    () => new Set((raw.data?.items ?? []).filter((item) => item.customized === true).map((item) => item.key)),
+    [raw.data],
+  );
+
   const save = useMutation({
     mutationFn: (target: { key: string; value: string }) =>
       apiFetch<UiStringRevisionResponse>(
@@ -213,6 +228,9 @@ export function UiStringsPage(): JSX.Element {
     (key: string) => saveMutate({ key, value: draft }),
     [saveMutate, draft],
   );
+  // ✎ C-01: «Повернути стандартне» — той самий PUT мови КОЛОНКИ з порожнім значенням (на сервері це «зняти переклад»:
+  // рядок знову береться з мови за замовчуванням, `UiStringResolver.Compose`).
+  const revertKey = useCallback((key: string) => saveMutate({ key, value: '' }), [saveMutate]);
 
   /** Маячок у кінці списку; його появу й ловить спостерігач. */
   const sentinel = useRef<HTMLDivElement | null>(null);
@@ -273,7 +291,9 @@ export function UiStringsPage(): JSX.Element {
               <Select
                 size="xs"
                 miw={160}
-                label={t('uiStrings.language')}
+                // ✎ C-01: підпис називає, що саме обирається — мову колонки «Translation» і запису («Edit»), а не
+                // «Language» (так само підписаний селектор CSV нижче, і їх плутали).
+                label={t('uiStrings.translationLanguage')}
                 // ⚠ Доки перелік у дорозі — поле недоступне, а не порожнє.
                 disabled={languages.isPending}
                 data={(languages.data ?? []).map((language) => ({
@@ -333,7 +353,7 @@ export function UiStringsPage(): JSX.Element {
           віддати тисячу рядків термінологові й прийняти їх назад. Без цього
           екрана обидві серверні дії були недосяжні, і сторож
           `Кожна_дія_сервера_має_споживача_в_інтерфейсі` червонів саме на них. */}
-      <UiStringsCsvPanel />
+      <UiStringsCsvPanel preferredLanguage={lang} />
 
       {/* ⚠ `Array.isArray`, а не довіра типові: тип обіцяє компілятор, а не
           мережа, і відповідь іншої форми мала б лишити сторінку без лічильників,
@@ -345,6 +365,16 @@ export function UiStringsPage(): JSX.Element {
         <ErrorAlert error={coverage.error} onRetry={() => void coverage.refetch()} />
       )}
 
+      {/* ✎ C-11 (P-1206-FULL-UI-PASS): рядок покриття приходить окремим запитом і, з'явившись, зсував таблицю вниз
+          під курсором. Тепер місце під нього (рядок `xs`) зарезервоване, поки запит у дорозі. */}
+      {coverage.isPending && coverage.error === null && (
+        <Group
+          mih="calc(var(--mantine-line-height-xs) * var(--mantine-font-size-xs))"
+          mb="xs"
+          aria-hidden="true"
+          data-testid="ui-strings-coverage-pending"
+        />
+      )}
       {coverage.data !== undefined && Array.isArray(coverage.data.languages) && (
         <Group gap="md" mb="xs" data-testid="ui-strings-coverage">
           {coverage.data.languages.map((row) => (
@@ -381,6 +411,8 @@ export function UiStringsPage(): JSX.Element {
             strings={strings}
             original={original}
             isDefault={isDefault}
+            lang={lang}
+            customized={customized}
             editingKey={editingKey}
             draft={draft}
             saving={save.isPending}
@@ -388,6 +420,7 @@ export function UiStringsPage(): JSX.Element {
             onEdit={startEdit}
             onCancel={cancelEdit}
             onSave={saveKey}
+            onRevert={revertKey}
           />
         )}
       </AsyncBoundary>

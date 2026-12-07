@@ -20,7 +20,11 @@ import {
   type ModalSize,
 } from './modalSize';
 import { ResizableModalContext } from './resizableModalContext';
-import './ResizableModal.css';
+// ⚠ Через `FormModal`, а не з `dialogEnter`/`dialogGuard` напряму: так оболонка — ОДИН спільний чанк, а не три
+// (кожен чанк — індекси в карті залежностей точки входу для кожного маршруту; бюджет D-132).
+import { submitOnEnter, useDialogGuard } from './FormModal';
+// Стилі вікна — у `FormModal.css` (спільний файл оболонки діалогу).
+import './FormModal.css';
 
 /**
  * Діалог, який можна розгорнути на весь екран або потягнути за кут (P44, прохання людини 24.10:
@@ -50,6 +54,13 @@ import './ResizableModal.css';
 export type ResizableModalProps = Omit<ModalProps, 'classNames' | 'stackId' | '__staticSelector'> & {
   /** Вид вікна для запам'ятовування розміру (`localStorage`, `ecr.modalSize.<sizeKey>`). */
   readonly sizeKey: string;
+
+  /**
+   * ✎ G1 (тестер 06.12): `Esc`/фон/хрестик із НЕзбереженим введеним питають «Відкинути зміни?» (`dialogGuard.tsx`).
+   * `dirty` — точна ознака власника; без неї — «було введення в поля після відкриття». Охорона вмикається `guard`.
+   */
+  readonly dirty?: boolean | undefined;
+  readonly guard?: boolean | undefined;
 };
 
 const ModalDefaults: Partial<ModalProps> = { withOverlay: true, withCloseButton: true };
@@ -106,7 +117,9 @@ function ToggleGlyph({ full }: { readonly full: boolean }): JSX.Element {
 }
 
 export function ResizableModal(props: ResizableModalProps): JSX.Element {
-  const { sizeKey, ...rest } = props;
+  // ✎ Огляд b3716df70: охорона — ЗА ЗГОДОЮ (`guard`): вікно перегляду, симуляції чи пошуку введеного не має, і питання
+  // «Discard?» на зміну періоду симуляції було б хибним. Редактори (формула, правило, умовне форматування) вмикають її.
+  const { sizeKey, dirty, guard = false, ...rest } = props;
   const {
     title,
     withOverlay,
@@ -125,6 +138,7 @@ export function ResizableModal(props: ResizableModalProps): JSX.Element {
   // ⚠ `useProps` повертає кожен необов'язковий проп як `T | undefined`, а `exactOptionalPropertyTypes`
   // не пускає `undefined` туди, де проп лише необов'язковий; значення ті самі, що отримав би `Modal`.
   const root = others as Partial<ModalRootProps>;
+  const shell = useDialogGuard({ opened, onClose, guard, dirty });
 
   const [size, setSize] = useState<ModalSize>(() => readSize(sizeKey));
   const content = useRef<HTMLDivElement | null>(null);
@@ -234,7 +248,7 @@ export function ResizableModal(props: ResizableModalProps): JSX.Element {
       <Modal.Root
         {...root}
         opened={opened}
-        onClose={onClose}
+        onClose={shell.requestClose}
         centered={centered === true}
         fullScreen={full}
         {...(defaultSize === undefined ? {} : { size: defaultSize })}
@@ -274,7 +288,17 @@ export function ResizableModal(props: ResizableModalProps): JSX.Element {
             </Group>
           </Modal.Header>
           <Modal.Body>
-            <div className="ecr-rm-fill">{children}</div>
+            <div
+              className="ecr-rm-fill"
+              onKeyDown={submitOnEnter}
+              onInputCapture={shell.onInputCapture}
+              onChangeCapture={shell.onChangeCapture}
+              onClickCapture={shell.onClickCapture}
+              onKeyDownCapture={shell.onKeyDownCapture}
+            >
+              {children}
+            </div>
+            {shell.prompt}
           </Modal.Body>
           {!full && (
             <button

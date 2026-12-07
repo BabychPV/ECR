@@ -240,6 +240,8 @@ function CellEditRow({
         {where}
       </Text>
       <div className="ecr-insp-diff">
+        {/* ✎ fx-doc-workflow-ux AC-5 (A-27): підписи «Було» / «Стало» — без них два значення читались як «12 15» чи «15 12». */}
+        <span className="ecr-insp-diff-label">{t('inspector.diffWas')}</span>
         {item.oldValue === null ? (
           <Text span c="dimmed">—</Text>
         ) : (
@@ -250,6 +252,7 @@ function CellEditRow({
         <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
           <path d="M5 12h14M13 6l6 6-6 6" />
         </svg>
+        <span className="ecr-insp-diff-label">{t('inspector.diffNow')}</span>
         {/* ⛔ Значення — за правилом показу колонки (`auditValueText`, як вкладка Audit і сітка), а не у форматі сховища
             (`437.6311000000000000`); точне значення лишається в `title`. Нечислові колонки — без змін. */}
         <span title={item.newValue ?? undefined} data-inspector-new="">

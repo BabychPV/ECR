@@ -5,13 +5,13 @@ import {
   Button,
   Divider,
   Group,
-  Modal,
   Skeleton,
   Stack,
   Text,
   TextInput,
 } from '@mantine/core';
-import { ResizableModal } from '@/shared/ui/ResizableModal';
+import type { DialogFooterProps, FormModalProps } from '@/shared/ui/FormModal';
+import type { ResizableModalProps } from '@/shared/ui/ResizableModal';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
@@ -238,6 +238,41 @@ const TemplateLayoutControl = lazy(async () => ({
  * ⚠ Чанки вантажаться заздалегідь, щойно приїхала структура (`preloadDialogs`): кнопка публікації й
  * видалення — головні дії конструктора, і перше натискання не має чекати мережі.
  */
+/*
+ * ✎ G1 (картка integ-fx-ui-dialogs-fields): діалоги дизайнера — в оболонці `FormModal` (Enter, «Discard?», липкий
+ * футер, стала висота). ⚠ Лінивим чанком, як `ReasonModal`/`ConfirmModal` нижче: маршрут на межі бюджету D-132
+ * (250 КБ gzip), а закрита модалка нічого не малює — чанк приходить, доки людина дивиться на сторінку.
+ */
+const loadFormModal = () => import('@/shared/ui/FormModal');
+const LazyFormModal = lazy(async () => ({ default: (await loadFormModal()).FormModal }));
+const LazyDialogFooter = lazy(async () => ({ default: (await loadFormModal()).DialogFooter }));
+
+function FormModal(props: FormModalProps): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <LazyFormModal {...props} />
+    </Suspense>
+  );
+}
+
+// Вікна формул — тим самим лінивим чанком оболонки (ResizableModal бере Enter/«Discard?» з FormModal).
+const LazyResizableModal = lazy(async () => ({ default: (await import('@/shared/ui/ResizableModal')).ResizableModal }));
+
+function ResizableModal(props: ResizableModalProps): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <LazyResizableModal {...props} />
+    </Suspense>
+  );
+}
+
+function DialogFooter(props: DialogFooterProps): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <LazyDialogFooter {...props} />
+    </Suspense>
+  );
+}
 const loadReasonModal = () => import('@/shared/ui/ReasonModal');
 const loadConfirmModal = () => import('@/shared/ui/ConfirmModal');
 
@@ -980,6 +1015,7 @@ function TemplateVersionEditor(): JSX.Element {
       : (roles.data ?? []).map((role) => ({ id: role.id, label: role.code }));
   const canPublish = versionStatus === 'Draft';
   const canWithdraw = versionStatus === 'Published';
+  const noSheets = structure.data !== undefined && structure.data.sheets.length === 0;
 
   // ⛔ Форма аркуша, на відміну від кнопки публікації вище, ХОВАЄТЬСЯ на
   // опублікованій версії: `isEditable` рахує СЕРВЕР (той самий прапорець,
@@ -1056,9 +1092,13 @@ function TemplateVersionEditor(): JSX.Element {
             />
 
             {canPublish && can(session.data, 'Template.Publish') && (
-              <Button onClick={() => setPublishing(true)}>
-                {t('version.publish')}
-              </Button>
+              // B-11: версію без аркушів публікувати нічого — кнопка вимкнена з поясненням (поки структура не приїхала — активна).
+              // ⚠ Пояснення — `title` обгортки, а не `Tooltip`: маршрут стоїть на межі 250 КБ (D-132), `Tooltip` виводив його за неї.
+              <span title={noSheets ? t('version.publishNoSheets') : undefined}>
+                <Button onClick={() => setPublishing(true)} disabled={noSheets} data-testid="version-publish">
+                  {t('version.publish')}
+                </Button>
+              </span>
             )}
 
             {can(session.data, 'Template.View') && (
@@ -1297,14 +1337,17 @@ function TemplateVersionEditor(): JSX.Element {
                       onDeleteRule={(code) => setPendingDelete({ kind: 'rule', tableId: table.id, code })}
                       columns={
                         <>
-                        <Suspense fallback={<Skeleton height={280} mb="sm" radius="sm" />}>
-                          <RowExclusionEditor
-                            templateVersionId={id}
-                            sheetCode={sheet.code}
-                            table={table}
-                            canEdit={canEditSheets}
-                          />
-                        </Suspense>
+                        {/* B-12: правило «Rows excluded when» читає колонки-довідники — над порожнім списком колонок його немає. */}
+                        {table.columns.length > 0 && (
+                          <Suspense fallback={<Skeleton height={280} mb="sm" radius="sm" />}>
+                            <RowExclusionEditor
+                              templateVersionId={id}
+                              sheetCode={sheet.code}
+                              table={table}
+                              canEdit={canEditSheets}
+                            />
+                          </Suspense>
+                        )}
                         <ColumnsTable
                           table={table}
                           templateVersionId={id}
@@ -1435,7 +1478,7 @@ function TemplateVersionEditor(): JSX.Element {
         </Suspense>
       )}
 
-      <Modal opened={cloning} onClose={() => setCloning(false)} title={t('version.clone')}>
+      <FormModal opened={cloning} onClose={() => setCloning(false)} title={t('version.clone')}>
         <LocalDraft initial="">
           {(newVersion, setNewVersion) => (
             <>
@@ -1447,11 +1490,12 @@ function TemplateVersionEditor(): JSX.Element {
                 data-autofocus
               />
 
-              <Group justify="flex-end" mt="md">
+              <DialogFooter mt="md">
                 <Button variant="default" onClick={() => setCloning(false)}>
                   {t('common.cancel')}
                 </Button>
                 <Button
+                  data-dialog-primary
                   disabled={newVersion.trim().length === 0}
                   loading={cloneLoading}
                   onClick={() => {
@@ -1461,16 +1505,16 @@ function TemplateVersionEditor(): JSX.Element {
                 >
                   {t('version.clone')}
                 </Button>
-              </Group>
+              </DialogFooter>
             </>
           )}
         </LocalDraft>
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={sheetDraft !== null}
         onClose={() => setSheetDraft(null)}
-        title={sheetDraft?.isNew === true ? t('sheets.add') : t('sheets.edit')}
+        title={sheetDraft?.isNew === true ? t('sheets.add') : t('sheets.editTitle')}
       >
         {sheetDraft !== null && (
           <LocalDraft initial={sheetDraft}>
@@ -1488,12 +1532,12 @@ function TemplateVersionEditor(): JSX.Element {
             )}
           </LocalDraft>
         )}
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={tableDraft !== null}
         onClose={() => setTableDraft(null)}
-        title={tableDraft?.draft.isNew === true ? t('tableDef.add') : t('tableDef.edit')}
+        title={tableDraft?.draft.isNew === true ? t('tableDef.add') : t('tableDef.editTitle')}
       >
         {tableDraft !== null && (
           <LocalDraft initial={tableDraft.draft}>
@@ -1511,12 +1555,12 @@ function TemplateVersionEditor(): JSX.Element {
             )}
           </LocalDraft>
         )}
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={columnEdit !== null}
         onClose={() => setColumnEdit(null)}
-        title={columnEdit?.draft?.isNew === true ? t('columns.add') : t('columns.edit')}
+        title={columnEdit?.draft?.isNew === true ? t('columns.add') : t('columns.editTitle')}
       >
         {columnEdit !== null && (() => {
           const editor = (initial: ColumnDraft): JSX.Element => (
@@ -1545,12 +1589,12 @@ function TemplateVersionEditor(): JSX.Element {
             </ExistingColumn>
           );
         })()}
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={headerFieldEdit !== null}
         onClose={() => setHeaderFieldEdit(null)}
-        title={headerFieldEdit?.isNew === true ? t('headerFields.add') : t('headerFields.edit')}
+        title={headerFieldEdit?.isNew === true ? t('headerFields.add') : t('headerFields.editTitle')}
       >
         {headerFieldEdit !== null && (
           <LocalDraft initial={headerFieldEdit}>
@@ -1568,9 +1612,9 @@ function TemplateVersionEditor(): JSX.Element {
             )}
           </LocalDraft>
         )}
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={columnUsageFor !== null}
         onClose={() => setColumnUsageFor(null)}
         title={t('registries.tabUsage')}
@@ -1580,12 +1624,12 @@ function TemplateVersionEditor(): JSX.Element {
             <TemplateColumnUsage columnDefId={columnUsageFor} isDraft={versionStatus === 'Draft'} />
           </Suspense>
         )}
-      </Modal>
+      </FormModal>
 
-      <Modal
+      <FormModal
         opened={rowEdit !== null}
         onClose={() => setRowEdit(null)}
-        title={rowEdit?.draft.isNew === true ? t('rows.add') : t('rows.edit')}
+        title={rowEdit?.draft.isNew === true ? t('rows.add') : t('rows.editTitle')}
       >
         {rowEdit !== null && (
           <LocalDraft initial={rowEdit.draft}>
@@ -1598,14 +1642,20 @@ function TemplateVersionEditor(): JSX.Element {
                   onChange={setDraft}
                   onSubmit={() => saveRowMutation.mutate({ tableId: rowEdit.tableId, draft })}
                   onCancel={() => setRowEdit(null)}
+                  parentRows={
+                    structure.data?.sheets
+                      .flatMap((sheet) => sheet.tables)
+                      .find((table) => table.id === rowEdit.tableId)?.rows ?? []
+                  }
                 />
               </Suspense>
             )}
           </LocalDraft>
         )}
-      </Modal>
+      </FormModal>
 
       <ResizableModal
+        guard
         sizeKey="template.formula"
         opened={formulaDraft !== null}
         onClose={() => setFormulaDraft(null)}
@@ -1641,6 +1691,7 @@ function TemplateVersionEditor(): JSX.Element {
        * ввести код і перезаписати, а не обрати рядок зі списку.
        */}
       <ResizableModal
+        guard
         sizeKey="template.conditionalFormat"
         opened={conditionalFormatTable !== null}
         onClose={() => setConditionalFormatTable(null)}
@@ -1676,6 +1727,7 @@ function TemplateVersionEditor(): JSX.Element {
       )}
 
       <ResizableModal
+        guard
         sizeKey="template.validationRule"
         opened={validationRuleTable !== null}
         onClose={() => setValidationRuleTable(null)}
@@ -1716,7 +1768,7 @@ function TemplateVersionEditor(): JSX.Element {
        * `PeriodAccessRuleEditor.tsx`: сутність не має коду, і адресувати
        * наявний рядок можна лише тим, що вже показав сервер.
        */}
-      <Modal
+      <FormModal
         opened={periodRulesOpen}
         onClose={() => setPeriodRulesOpen(false)}
         title={t('periodRules.title')}
@@ -1784,7 +1836,7 @@ function TemplateVersionEditor(): JSX.Element {
           </LocalDraft>
         </Stack>
         </Suspense>
-      </Modal>
+      </FormModal>
 
       {confirmMounted && (
         <Suspense fallback={null}>

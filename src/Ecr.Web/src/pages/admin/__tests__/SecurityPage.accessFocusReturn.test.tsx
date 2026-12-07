@@ -109,7 +109,7 @@ describe('SecurityPage: лінивий діалог доступу поверт�
       </MantineProvider>,
     );
 
-    const opener = await screen.findByRole('button', { name: 'Access' });
+    const opener = await screen.findByRole('button', { name: /^Access · / });
     await screen.findByLabelText('Valid from');
 
     for (const attempt of ['перше', 'друге']) {

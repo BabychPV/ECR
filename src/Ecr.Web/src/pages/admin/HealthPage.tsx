@@ -138,6 +138,37 @@ function ordered(checks: readonly HealthCheck[]): HealthCheck[] {
 }
 
 /**
+ * ✎ C-08: звіт `/health/ready` з описом перевірки `db` із `/health/db` (повний, для адміністратора). Немає повного
+ * опису (запит ще йде чи впав, перевірки `db` там немає) — звіт як є.
+ */
+export function withDbDescription(
+  ready: HealthReport | undefined,
+  db: HealthReport | undefined,
+): HealthReport | undefined {
+  const full = db?.checks.find((check) => check.name === 'db')?.description;
+
+  if (ready === undefined || full === undefined || full === null || full === '') return ready;
+
+  // ⚠ Лише нейтральні фрази сервера (`PublicHealthReason.Generic`, `.CheckFailed`): конкретну причину, яку `/health/ready`
+  // вже назвав, не перекриваємо.
+  const redacted = (text: string | null): boolean =>
+    text !== null && NeutralDbDescriptions.has(text.trim().toLowerCase());
+
+  return {
+    ...ready,
+    checks: ready.checks.map((check) =>
+      check.name === 'db' && redacted(check.description) ? { ...check, description: full } : check,
+    ),
+  };
+}
+
+/** Нейтральні фрази `PublicHealthReason` (сервер, `Ecr.Api/Health`) на місці опису перевірки `db` у `/health/ready`. */
+const NeutralDbDescriptions: ReadonlySet<string> = new Set([
+  'details are available to administrators',
+  'check failed; details are in the service log',
+]);
+
+/**
  * Перша причина для банера (`UI-39`, приймання п. 1): `Unhealthy` раніше за
  * `Degraded`, у межах тону — порядок секцій.
  */
@@ -204,7 +235,10 @@ export function HealthPage(): JSX.Element {
     }
   };
 
-  const report = ready.data?.report;
+  // ✎ C-08: `/health/ready` для перевірки `db` ЗАВЖДИ віддає нейтральну фразу («Details are available to administrators»,
+  // A2-11) — навіть після входу; повний опис дає лише `/health/db` (за правом). Сторінка — для адміністратора, тож
+  // фраза замінюється повним описом, коли він є.
+  const report = withDbDescription(ready.data?.report, db.data);
   const problem = report === undefined ? undefined : firstProblem(report.checks);
   const checkedAt = ready.dataUpdatedAt > 0 ? new Date(ready.dataUpdatedAt).toISOString() : null;
   const dbCheck = report?.checks.find((check) => check.name === 'db');

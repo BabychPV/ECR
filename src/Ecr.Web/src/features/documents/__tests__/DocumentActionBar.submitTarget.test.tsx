@@ -1,6 +1,6 @@
 import { confirmSubmit } from '@/test/confirmSubmit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DocumentActionBar } from '../DocumentActionBar';
@@ -34,7 +34,7 @@ const json = (body: unknown, status = 200): Response =>
 
 let submits: { periodKey?: number; sheetDefId?: number }[] = [];
 
-function mockFetch(janStatus: string): void {
+function mockFetch(janStatus: string, febStatus = 'Draft'): void {
   submits = [];
 
   vi.stubGlobal(
@@ -55,7 +55,7 @@ function mockFetch(janStatus: string): void {
           nextPeriodKey: janOpen ? Feb : null,
           periods: [
             { periodKey: Jan, state: 'Grace', sheetStatus: janStatus, submittable: janOpen },
-            { periodKey: Feb, state: 'Open', sheetStatus: 'Draft', submittable: true },
+            { periodKey: Feb, state: 'Open', sheetStatus: febStatus, submittable: febStatus === 'Draft' || febStatus === 'Rejected' },
           ],
           monthColumns: [],
         });
@@ -75,11 +75,12 @@ function mockFetch(janStatus: string): void {
   );
 }
 
-function show(state = 'Draft', janStatus = 'Draft'): void {
-  mockFetch(janStatus);
+// ✎ fx-doc-workflow-ux AC-0: головна дія іде за ВИБРАНИМ (відкритим на екрані) місяцем — page (за замовчуванням січень).
+function show(state = 'Draft', janStatus = 'Draft', febStatus = 'Draft', page = Jan): void {
+  mockFetch(janStatus, febStatus);
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(['document', 1, Feb], {
+  client.setQueryData(['document', 1, page], {
     businessKey: 'DOC-1',
     createdAt: '2026-01-01T00:00:00Z',
     id: 1,
@@ -94,7 +95,7 @@ function show(state = 'Draft', janStatus = 'Draft'): void {
       <QueryClientProvider client={client}>
         <DocumentActionBar
           documentId={1}
-          periodKey={Feb}
+          periodKey={page}
           sheetDefId={42}
           sheetCode="S1"
           sheetName="Water"
@@ -129,7 +130,7 @@ describe('DocumentActionBar: «Подати: <період>» (D-441)', () => {
     expect(screen.getByTestId('submit-next-period')).toBeTruthy();
   });
 
-  it('у лютому з неподаним січнем кнопка подає СІЧЕНЬ і попереджає «наступний — лютий»', async () => {
+  it('відкритий січень (неподаний): кнопка подає СІЧЕНЬ і попереджає «наступний — лютий»', async () => {
     show();
 
     const submit = await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
@@ -176,15 +177,57 @@ describe('DocumentActionBar: «Подати: <період>» (D-441)', () => {
     expect(screen.queryByTestId('submit-next-period')).toBeNull();
   });
 
-  it('відкритий аркуш поданий, а січень ні: головна — «Затвердити», подання січня — другорядною кнопкою', async () => {
-    show('Submitted');
+  it('відкритий аркуш поданий, а інший період ні: головна — одна «Затвердити»; подання іншого — лише в «More»', async () => {
+    show('Submitted', 'Draft', 'Submitted', Feb);
 
     const approve = await screen.findByRole('button', { name: '⟦workflow.approve⟧' });
-    const submit = await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
-
     expect(approve.getAttribute('data-variant')).toBe('filled');
-    expect(submit.getAttribute('data-variant')).toBe('default');
-    expect(submit.getAttribute('data-period-key')).toBe(String(Jan));
+    await waitFor(() => expect(screen.getByTestId('document-more')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: /workflow\.submitPeriod/ })).toBeNull();
+    expect(document.querySelectorAll('[data-testid="document-actions"] button[data-variant="filled"]')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('document-more'));
+    const other = await screen.findByTestId('document-submit-other');
+    expect(other.getAttribute('data-period-key')).toBe(String(Jan));
+  });
+});
+
+// ✎ fx-doc-workflow-ux AC-0 (A-04): відхилений період, який ПЕРЕГЛЯДАЮТЬ, — повторне подання саме його.
+describe('DocumentActionBar: відхилений період, що відкритий на екрані (fx-doc-workflow-ux AC-0)', () => {
+  it('лютий Rejected при неподаному січні: головна кнопка — «Подати: лютий», а не січень; ▾ лишає вибір січня', async () => {
+    show('Rejected', 'Draft', 'Rejected', Feb);
+
+    const submit = await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
+    await waitFor(() => expect(submit.getAttribute('data-period-key')).toBe(String(Feb)));
+    expect(submit.getAttribute('data-variant')).toBe('filled');
+    expect(screen.getByRole('button', { name: '⟦workflow.pickSubmitPeriod⟧' })).toBeTruthy();
+
+    fireEvent.click(submit);
+    await confirmSubmit();
+    await waitFor(() => expect(submits).toHaveLength(1));
+    expect(submits[0]).toMatchObject({ periodKey: Feb });
+  });
+
+  it('вибраний лютий при неподаному січні: видно застереження D-441 «раніший період ще не поданий»; на січні його немає', async () => {
+    show('Draft', 'Draft', 'Draft', Feb);
+    const hint = await screen.findByTestId('submit-earlier-period');
+    expect(hint.textContent).toContain('workflow.submitEarlierPeriod');
+    expect(hint.textContent).toContain('January');
+    cleanup();
+
+    show('Draft', 'Draft', 'Draft', Jan);
+    await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
+    expect(screen.queryByTestId('submit-earlier-period')).toBeNull();
+  });
+
+  it('головна кнопка іде за ВИБРАНИМ місяцем: лютий Draft — лютий, січень Draft — січень', async () => {
+    show('Draft', 'Draft', 'Draft', Feb);
+    const submit = await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
+    await waitFor(() => expect(submit.getAttribute('data-period-key')).toBe(String(Feb)));
+    cleanup();
+
+    show('Draft', 'Draft', 'Draft', Jan);
+    const jan = await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
+    await waitFor(() => expect(jan.getAttribute('data-period-key')).toBe(String(Jan)));
   });
 });
 

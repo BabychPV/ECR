@@ -3,8 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { calculationIssuesKey } from '@/features/calculationIssues/api';
+import { queryKeys } from '@/api/queryKeys';
 import { calcStatusKey } from '../../calcStatus/useDocumentCalcStatus';
 import { useDocumentIssues } from '../useDocumentIssues';
+import { issueErrorsKey } from '../issueErrorsKey';
 import { calcSavedCellsOf, noteSavedCells, resetSavedCells } from '../savedEdits';
 
 /**
@@ -51,6 +53,78 @@ describe('useDocumentIssues: оновлення після перерахунк�
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     expect(client.getQueryState(issuesKey)?.isInvalidated).toBe(true);
+  });
+
+  /*
+   * ⛔ integ-fx-grid-freshness AC-1 (тестер A-01: Gas, Qty 4, Factor 2 → 5; «✓ Calculated», Mass 20, а Emission 24 замість 60 до
+   * F5): колонку методології пише прогін `calc-status`, а сітка перечитувала зрізи лише по кінці задачі формул правки (посеред
+   * розрахунку). Тепер кінець прогону перечитує зрізи документа за період; поки прогін іде — ні.
+   */
+  it('кінець прогону calc-status — зрізи документа за період перечитуються; поки йде — ні', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(['document-tables', 9, 202606], [{ tableInstanceId: 58270, sheetDefId: 1 }]);
+    const slice = queryKeys.slices.one(58270, 202606);
+    client.setQueryData(slice, { rows: [], columns: [] });
+    client.setQueryData(calcStatusKey(9, 202606), status('2026-12-06T21:00:00Z', 0));
+
+    renderHook(
+      () => useDocumentIssues({ documentId: 9, periodKey: 202606, yearLayout: false, tables: [], messages: [], calc: [], activeCopyId: null }),
+      { wrapper: wrapperOf(client) },
+    );
+
+    await act(async () => {
+      client.setQueryData(calcStatusKey(9, 202606), status('2026-12-06T21:00:00Z', 1));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(client.getQueryState(slice)?.isInvalidated).toBe(false);
+
+    await act(async () => {
+      client.setQueryData(calcStatusKey(9, 202606), status('2026-12-06T21:01:00Z', 0));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(client.getQueryState(slice)?.isInvalidated).toBe(true);
+  });
+
+  /*
+   * ⛔ integ-fx-grid-freshness AC-2 (тестер A-02): помилки моделі Issues — у кеш (`issueErrorsKey`), звідки їх читає крапка шапки;
+   * ворота «ще перераховується» помилкою не рахуються (як і в Issues).
+   */
+  it('модель Issues кладе число помилок у кеш для шапки; ворота «ще перераховується» — не помилка', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const finding = (ruleCode: string, messageKey: string | null) => ({
+      tableDefId: 0,
+      ruleCode,
+      messageKey,
+      severity: 'Error',
+      message: 'm',
+      rowKey: null,
+      columnCode: null,
+      periodKey: 202606,
+    });
+    const { rerender } = renderHook(
+      ({ messages }: { messages: unknown[] }) =>
+        useDocumentIssues({ documentId: 11, periodKey: 202606, yearLayout: false, tables: [], messages: messages as never, calc: [], activeCopyId: null }),
+      { wrapper: wrapperOf(client), initialProps: { messages: [finding('ECR-SUB-4221', 'err.ECR-SUB-4221.ownRecalculationPending')] } },
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(client.getQueryData(issueErrorsKey(11, 202606))).toBe(0);
+
+    rerender({ messages: [finding('ECR-HDR-0422', null)] });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(client.getQueryData(issueErrorsKey(11, 202606))).toBe(1);
+
+    // Перевірки немає (не вантажилась / не запускалась) — модель не знає помилок перевірки: шапка лишається на сирому числі.
+    rerender({ messages: null as never });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(client.getQueryData(issueErrorsKey(11, 202606))).toBeNull();
   });
 
   /*
@@ -106,5 +180,59 @@ describe('useDocumentIssues: оновлення після перерахунк�
     });
     expect(calcSavedCellsOf(6).cells).toHaveLength(0);
     expect(result.current.calcState).toBeNull();
+  });
+
+  /*
+   * ✎ integ-issues-stale-header AC-0 (тестер b48 issues-fresh): тиха перевірка після правки застала задачу в черзі — ворота
+   * «ще перераховується» (`ownRecalculationPending`) у збереженій перевірці, «Recalculating… issues will update». Кінець
+   * прогону перечитував лише проблеми розрахунку, а перевірку — ніхто: напис лишався до F5. Тепер кінець прогону кличе тиху
+   * перевірку — лише коли показана перевірка чекала перерахунку.
+   */
+  it.each([
+    ['ворота «ще перераховується» — тиха перевірка після кінця прогону', true, 1],
+    ['без воріт — перевірка не потрібна', false, 0],
+  ])('%s', async (_name, gate, expected) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    resetSavedCells();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(calcStatusKey(7, 202606), status('2026-12-06T19:02:00Z', 1));
+    const revalidate = vi.fn();
+    const messages = gate
+      ? [
+          {
+            tableDefId: 0,
+            ruleCode: 'ECR-SUB-4221',
+            messageKey: 'err.ECR-SUB-4221.ownRecalculationPending',
+            severity: 'Error',
+            message: 'recalculating',
+            rowKey: null,
+            columnCode: null,
+            periodKey: 202606,
+          },
+        ]
+      : [];
+
+    const { result } = renderHook(
+      () =>
+        useDocumentIssues({
+          documentId: 7,
+          periodKey: 202606,
+          yearLayout: false,
+          tables: [],
+          messages: messages as never,
+          calc: [],
+          activeCopyId: null,
+          revalidate,
+        }),
+      { wrapper: wrapperOf(client) },
+    );
+    if (gate) expect(result.current.calcState).toBe('pending');
+    expect(revalidate).not.toHaveBeenCalled();
+
+    await act(async () => {
+      client.setQueryData(calcStatusKey(7, 202606), status('2026-12-06T19:03:00Z', 0));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(revalidate).toHaveBeenCalledTimes(expected);
   });
 });

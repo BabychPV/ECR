@@ -31,6 +31,11 @@ const byDocument = new Map<number, SavedCells>();
  * Тиха перевірка (4 с) знімає лише свій перелік — перерахунок іде пізніше (~20 с) і знімає цей (`clearCalcSavedCells`).
  */
 const calcByDocument = new Map<number, SavedCells>();
+/**
+ * ✎ integ-issues-stale-header AC-1: коли документ востаннє зберіг комірки (`Date.now()`) — чип розрахунку опитує
+ * `calc-status`, доки сервер не покаже задачу автоперерахунку цієї правки (`useDocumentCalcStatus`).
+ */
+const savedAtByDocument = new Map<number, number>();
 const listeners = new Set<() => void>();
 let seq = 0;
 
@@ -59,7 +64,13 @@ export function noteSavedCells(
   byDocument.set(documentId, { seq, cells: [...known.cells, ...added] });
   const calc = calcByDocument.get(documentId) ?? empty;
   calcByDocument.set(documentId, { seq, cells: [...calc.cells, ...added] });
+  savedAtByDocument.set(documentId, Date.now());
   notify();
+}
+
+/** Коли документ востаннє зберіг комірки (`Date.now()`); `null` — у цій вкладці не зберігав. */
+export function lastSavedAtOf(documentId: number): number | null {
+  return savedAtByDocument.get(documentId) ?? null;
 }
 
 /** Перерахунок, що почався після збереження `upTo`, завершився: його проблеми вже бачать ці комірки. */
@@ -113,6 +124,7 @@ export function useSavedCells(documentId: number): SavedCells {
 export function resetSavedCells(): void {
   byDocument.clear();
   calcByDocument.clear();
+  savedAtByDocument.clear();
   seq = 0;
   notify();
 }

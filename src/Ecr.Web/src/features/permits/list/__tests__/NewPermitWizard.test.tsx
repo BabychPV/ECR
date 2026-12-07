@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { formatDate } from '@/shared/format';
 import { testTheme } from '@/test/render';
 import { FixtureTypes, makeType } from '../../types/__tests__/typesFixture';
 import { NewPermitWizard } from '../NewPermitWizard';
@@ -218,6 +219,10 @@ describe('NewPermitWizard: крок «Details» і створення', () => {
     expect(summary.textContent).toContain('Air emission permit');
     expect(summary.textContent).toContain('KZ-77');
     expect(summary.textContent).toContain('Offshore complex');
+    // ✎ B-10: кінець чинності в підсумку — ВКЛЮЧНО (останній чинний день), а не перший нечинний (validTo у запиті).
+    // Мутація: показувати data.validTo без lastValidDay — червоне.
+    expect(summary.textContent).toContain(formatDate('2027-10-18'));
+    expect(summary.textContent).not.toContain(formatDate('2027-10-19'));
 
     fireEvent.click(screen.getByTestId('wizard-apply'));
     await waitFor(() => expect(where()).toBe('/admin/permits/41'));

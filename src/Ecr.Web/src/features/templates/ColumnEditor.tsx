@@ -8,6 +8,7 @@ import { LookupTargetSelect } from '@/features/registries/LookupTargetSelect';
 import { lookupTargetSelectData, lookupTargetsQuery, useUnlistedTarget } from '@/features/registries/lookupTargets';
 import { formatMonthName } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { DialogFooter } from '@/shared/ui/FormModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import {
@@ -383,14 +384,14 @@ export function ColumnEditor({
 
       {blocker !== null && <Alert color="statusWarning">{blockerLabel(blocker)}</Alert>}
 
-      <Group>
+      <DialogFooter>
         <Button variant="default" onClick={onCancel}>
           {t('common.cancel')}
         </Button>
-        <Button disabled={disabled || blocker !== null} loading={saving} onClick={onSubmit}>
+        <Button disabled={disabled || blocker !== null} data-dialog-primary loading={saving} onClick={onSubmit}>
           {t('columns.save')}
         </Button>
-      </Group>
+      </DialogFooter>
     </Stack>
   );
 }

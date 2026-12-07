@@ -6,6 +6,7 @@ import { t } from '@/shared/i18n';
 import { LazyConfirmModal } from '@/features/workflow/lazyDialogs';
 import { publishFocus, useFocusedCell } from './focusStore';
 import { isDeletableRow, useDeleteRow } from './useDeleteRow';
+import { rowKeyText } from './rowKeyText';
 
 interface DeleteRowControlProps {
   readonly documentId: number;
@@ -17,16 +18,14 @@ interface DeleteRowControlProps {
   readonly onDeleted: () => void;
 }
 
-/** Людська мітка рядка для діалогу: підпис, інакше ключ; службовий GUID (32 hex) — «рядок №n». */
-function rowLabel(row: {
-  readonly label?: string | null | undefined;
-  readonly rowKey: string;
-  readonly ordinal: number;
-}): string {
+/**
+ * Людська мітка рядка для діалогу: підпис, інакше ключ; службовий GUID — «Row N», як у сітці (position — номер на екрані,
+ * 1-based). ✎ fx-doc-workflow-ux AC-4 (A-12): раніше «row #0» за порядковим номером сервера, а в сітці стояло «Row 2».
+ */
+function rowLabel(row: { readonly label?: string | null | undefined; readonly rowKey: string }, position: number): string {
   if (row.label !== undefined && row.label !== null && row.label !== '') return row.label;
-  if (/^[0-9a-f]{32}$/i.test(row.rowKey)) return t('grid.deleteRowOrdinalLabel', { n: row.ordinal });
 
-  return row.rowKey;
+  return rowKeyText(row.rowKey, position);
 }
 
 /**
@@ -61,7 +60,7 @@ export function DeleteRowControl(props: DeleteRowControlProps): JSX.Element {
         {...(deletable ? {} : { title: t('grid.deleteRowHint'), 'aria-describedby': hintId })}
         onClick={() => {
           if (row === undefined || !deletable) return;
-          setTarget({ rowKey: row.rowKey, label: rowLabel(row) });
+          setTarget({ rowKey: row.rowKey, label: rowLabel(row, (focus?.rowIndex ?? 0) + 1) });
         }}
       >
         {t('grid.deleteRow')}

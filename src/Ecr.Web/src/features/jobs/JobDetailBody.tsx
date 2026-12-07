@@ -94,7 +94,14 @@ export default function JobDetailBody({
         <Banner
           tone="danger"
           title={t('jobs.whyFailed')}
-          text={<JobFailure state={status.state} errorCode={status.errorCode} correlationId={status.correlationId} />}
+          text={
+            <JobFailure
+              state={status.state}
+              errorCode={status.errorCode}
+              correlationId={status.correlationId}
+              error={status.error}
+            />
+          }
         />
       )}
 
@@ -132,7 +139,8 @@ export default function JobDetailBody({
 
       {/* ⛔ `X-04`: сирий `error` — `ex.Message` сервера, лише згорнутим під
           локалізованою причиною (`JobFailure`). Без стека (ФВ-6.11). */}
-      {status.error !== null && status.error !== '' && (
+      {/* ✎ C-02b: без кода текст уже показано причиною (`JobFailure`) — не дублюється згорнутим. */}
+      {status.error !== null && status.error !== '' && status.errorCode !== null && status.errorCode !== undefined && status.errorCode !== '' && (
         <TechnicalDetails label={t('common.technicalDetails')}>{status.error}</TechnicalDetails>
       )}
     </Stack>

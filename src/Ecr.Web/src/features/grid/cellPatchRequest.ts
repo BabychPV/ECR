@@ -234,11 +234,20 @@ export function refreshStaleness(
     queryKey: ['documents', 'summary', periodKey],
     refetchType: becameStale ? 'active' : 'none',
   });
+
+  // ✎ DOCUX L4: чип стану розрахунку — «Out of date», далі тихий автоперерахунок (Q2) — опитування з `calc-status`.
+  // ⛔ integ-issues-stale-header AC-1: рішення — за ВЛАСНИМ ключем `calc-status`, а не за карткою. Після кінця прогону картку
+  // ніхто не перечитує (`resultsStale: true` у кеші назавжди), тож друга правка не будила чип: він стояв «актуально» без
+  // опитування, задачу правки не бачив, і Issues/шапка/«Recalculating…» лишались старими до F5. Чип, що вже опитує
+  // (задача чи застарілість), запиту не потребує.
+  const calcStatusKey = [...summaryKey, 'calc-status'] as const;
+  const calcStatus = queryClient.getQueryData<{ activeJobs?: unknown; resultsStale?: boolean | null }>(calcStatusKey);
+  const calcStatusQuiet =
+    calcStatus !== undefined && !(Array.isArray(calcStatus.activeJobs) && calcStatus.activeJobs.length > 0) && calcStatus.resultsStale !== true;
+  if (becameStale || calcStatusQuiet) void queryClient.invalidateQueries({ queryKey: calcStatusKey, exact: true });
   if (!becameStale) return;
 
   void queryClient.invalidateQueries({ queryKey: summaryKey, exact: true });
-  // ✎ DOCUX L4: чип стану розрахунку — «Out of date», далі тихий автоперерахунок (Q2) — опитування з `calc-status`.
-  void queryClient.invalidateQueries({ queryKey: [...summaryKey, 'calc-status'], exact: true });
   void queryClient.invalidateQueries({ queryKey: calculationResultsKey(documentId, periodKey), exact: true });
 }
 

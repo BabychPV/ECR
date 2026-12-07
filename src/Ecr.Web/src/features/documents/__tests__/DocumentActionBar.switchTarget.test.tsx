@@ -185,15 +185,16 @@ afterEach(() => {
 });
 
 describe.each([
-  { what: 'аркуш', next: { sheetDefId: 43, periodKey: Feb } },
-  { what: 'період', next: { sheetDefId: 42, periodKey: Jan } },
+  { what: 'аркуш', next: { sheetDefId: 43, periodKey: Jan } },
+  { what: 'період', next: { sheetDefId: 42, periodKey: Feb } },
 ])('DocumentActionBar: перемкнули $what — без скелета, «Подати» недоступна до нової цілі (D-441)', ({ next }) => {
   it('старі кнопки лишаються, «Подати» вимкнена й нічого не шле; після відповіді — подає нову ціль', async () => {
     const server = mockFetch();
     const client = newClient();
-    const view = render(bar(client, 42, Feb));
+    // ✎ fx-doc-workflow-ux AC-0: головна дія іде за відкритим (вибраним) періодом — старт на січні.
+    const view = render(bar(client, 42, Jan));
 
-    server.release(42, Feb, TwoOpen);
+    server.release(42, Jan, TwoOpen);
     const submit = await screen.findByTestId('document-submit');
     await waitFor(() => expect(submit.getAttribute('data-period-key')).toBe(String(Jan)));
     const more = screen.getByTestId('document-more');
@@ -209,7 +210,8 @@ describe.each([
     // Ті самі вузли й той самий порядок: нічого не перемонтовано, ширина «Подати» (текст) та сама — «More» на місці.
     expect(screen.getByTestId('document-more')).toBe(more);
     expect(screen.getByTestId('document-submit')).toBe(submit);
-    expect(submit.textContent).toBe(label);
+    // Той самий текст — лише при зміні аркуша: на іншому ПЕРІОДІ кнопка вже називає відкритий (вибраний) період.
+    if (next.sheetDefId === 43) expect(submit.textContent).toBe(label);
     expect(rowShape()).toEqual(shape);
 
     // «Подати» недоступна, і це чути: `aria-disabled` + опис «Loading…»; ціль попереднього ключа не названа атрибутом.

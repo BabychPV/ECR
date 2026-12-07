@@ -83,13 +83,26 @@ describe('PSS-19c: ключі переліку шаблонів і версій 
     expect([...templateVersionsQuery(7).queryKey]).toEqual([...queryKeys.templates.versionsOf(7)]);
   });
 
-  it('жоден екран не кладе під ці ключі власний queryFn', () => {
-    expect(filesWithOwnTemplatesFetcher(load()).map((f) => path.relative(Root, f))).toEqual([]);
-  });
+  // ⛔ Сканування всього `src/` — дорога частина тесту: під навантаженням (повний набір паралельно) воно не
+  // вкладалось у глобальний `testTimeout` (15с, vite.config.ts). Явний бюджет лише для цих двох тестів; правило
+  // й перевірка те саме.
+  const SCAN_TIMEOUT_MS = 60_000;
 
-  it('жоден екран не читає перелік шаблонів чи версій однією сторінкою (`?limit=`)', () => {
-    expect(filesWithSinglePageTemplatesRead(load()).map((f) => path.relative(Root, f))).toEqual([]);
-  });
+  it(
+    'жоден екран не кладе під ці ключі власний queryFn',
+    () => {
+      expect(filesWithOwnTemplatesFetcher(load()).map((f) => path.relative(Root, f))).toEqual([]);
+    },
+    SCAN_TIMEOUT_MS,
+  );
+
+  it(
+    'жоден екран не читає перелік шаблонів чи версій однією сторінкою (`?limit=`)',
+    () => {
+      expect(filesWithSinglePageTemplatesRead(load()).map((f) => path.relative(Root, f))).toEqual([]);
+    },
+    SCAN_TIMEOUT_MS,
+  );
 
   it('сторож червоніє на старому шаблоні `?limit=100` під спільним ключем (мутація)', () => {
     const bad = {

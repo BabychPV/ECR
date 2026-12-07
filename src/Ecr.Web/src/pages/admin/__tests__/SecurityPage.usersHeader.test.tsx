@@ -130,7 +130,7 @@ describe('SecurityPage: заголовки таблиці користувачі
 
     renderUsersTab();
 
-    const accessButton = await screen.findByRole('button', { name: 'Access' });
+    const accessButton = await screen.findByRole('button', { name: /^Access · / });
     const headerRow = accessButton.closest('table')?.querySelector('thead tr');
     const bodyRow = accessButton.closest('tr');
 

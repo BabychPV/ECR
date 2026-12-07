@@ -192,6 +192,36 @@ describe('ApprovalQueueSection: місяці одного аркуша - одн�
     expect(order[0]).toBe('11:3');
   });
 
+  it('C-09: «показати всі N» розгортає всі групи, повторне натискання згортає; без груп кнопки немає', async () => {
+    show(() => ({
+      status: 200,
+      body: {
+        items: [...months.map((periodKey) => item({ periodKey })), item({ documentId: 12, documentKey: 'AIR-2026-X' })],
+        nextCursor: null,
+      },
+    }));
+    const toggle = await screen.findByTestId('my-tasks-approval-show-all');
+    // 8 місяців групи + 1 одиночний рядок = 9; каталогу в тестах немає - параметр видно в позначеному ключі.
+    expect(toggle.textContent).toContain('myTasks.approval.showAll');
+    expect(toggle.textContent).toContain('9');
+    const group = document.querySelector('[data-approval-group="11:3"]') as HTMLElement;
+    const button = group.querySelector('[data-action="toggle-approval-group"]') as HTMLElement;
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(toggle);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.textContent).toContain('myTasks.approval.collapseAll');
+
+    fireEvent.click(toggle);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('C-09: лише одиночні рядки - кнопки «показати всі» немає', async () => {
+    show(() => ({ status: 200, body: { items: [item({})], nextCursor: null } }));
+    await waitFor(() => expect(document.querySelector('[data-approval-document="11"]')).not.toBeNull());
+    expect(screen.queryByTestId('my-tasks-approval-show-all')).toBeNull();
+  });
+
   it('сід en: «{count} months» / «{count} month» для всіх форм множини', () => {
     const catalog = readSeedEnCatalog();
     expect(catalog).toContain("(N'myTasks.approval.months.one', N'en', N'{count} month'");

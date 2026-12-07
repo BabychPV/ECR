@@ -1,8 +1,10 @@
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import { calculationIssuesKey, calculationIssuesYearKey } from '../api';
 import { refreshStaleness, settleRecalculation } from '@/features/grid/useCellPatch';
 import { refreshTableStatus, tableStatusKey } from '@/features/documents/tableStatusKey';
+import { calcStatusKey } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { refreshAfterValidation } from '../refreshIssues';
 
 /**
  * ✎ DOCUX L1 (BUG-6, AC L1-4): виправили комірку рядка з переліку проблем розрахунку — перелік (смуга над сіткою)
@@ -77,5 +79,44 @@ describe('переліки проблем розрахунку після збе
     refreshTableStatus(qc, 7);
 
     expect(invalidated(qc, tableStatusKey(7, 202609))).toBe(true);
+  });
+
+  /*
+   * ✎ integ-issues-stale-header AC-2 (тестер b48: «Validate не допомагає 35+ с»): «Validate» перечитувала лише таблиці; проблеми
+   * розрахунку («Fill in: Quantity», шапка «Calculated with issues») і стан розрахунку лишались старими.
+   */
+  it('refreshAfterValidation (ручна «Validate») — проблеми розрахунку, таблиці й calc-status документа; чужий документ — ні', () => {
+    const qc = client();
+    qc.setQueryData(tableStatusKey(7, 202609), []);
+    qc.setQueryData(calcStatusKey(7, 202609), { resultsStale: false, activeJobs: [], staleMonths: [] });
+    qc.setQueryData(calcStatusKey(8, 202609), { resultsStale: false, activeJobs: [], staleMonths: [] });
+    refreshAfterValidation(qc, 7, 202609);
+
+    expect(invalidated(qc, calculationIssuesKey(7, 202609, null))).toBe(true);
+    expect(invalidated(qc, calculationIssuesYearKey(7, 202601, null))).toBe(true);
+    expect(invalidated(qc, tableStatusKey(7, 202609))).toBe(true);
+    expect(invalidated(qc, calcStatusKey(7, 202609))).toBe(true);
+    expect(invalidated(qc, calculationIssuesKey(8, 202609, null))).toBe(false);
+    expect(invalidated(qc, calcStatusKey(8, 202609))).toBe(false);
+  });
+
+  /*
+   * ✎ integ-fx-grid-freshness AC-1 (запитів на правку не більше): задача формул правки закінчилась, а прогін методологій ще
+   * попереду (`calc-status` спостерігається і має задачі) — переліки проблем тут ще проміжні; їх (і зрізи) перечитує кінець
+   * прогону (`useDocumentIssues`). Прогону не видно — як доти.
+   */
+  it.each([
+    ['прогін попереду (calc-status спостерігається, задачі є) — переліки не перечитуються', 1, true, false],
+    ['задач немає — перечитуються', 0, true, true],
+    ['calc-status ніхто не спостерігає — перечитуються (кінця прогону ніхто не побачить)', 1, false, true],
+  ])('%s', (_name, jobs, observed, expected) => {
+    const qc = client();
+    qc.setQueryData(calcStatusKey(7, 202609), { resultsStale: false, activeJobs: Array.from({ length: jobs }, () => ({ state: 'Queued' })), staleMonths: [] });
+    // Як чип і useDocumentIssues: спостерігач без власного запиту.
+    const stop = observed ? new QueryObserver(qc, { queryKey: calcStatusKey(7, 202609), enabled: false }).subscribe(() => undefined) : () => undefined;
+    settleRecalculation(qc, `job-ahead-${String(jobs)}-${String(observed)}-${String(Date.now())}`, 7, 202609, 3, [202609]);
+
+    expect(invalidated(qc, calculationIssuesKey(7, 202609, null))).toBe(expected);
+    stop();
   });
 });

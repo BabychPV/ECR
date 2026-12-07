@@ -289,17 +289,21 @@ function ConvertFrom-LandLargeJson {
     #>
     param([Parameter(Mandatory)][string]$Text)
 
-    $serializerType = $null
-    try {
-        Add-Type -AssemblyName System.Web.Extensions -ErrorAction Stop
-        $serializerType = [System.Web.Script.Serialization.JavaScriptSerializer]
-    }
-    catch { $serializerType = $null }
-    if ($null -ne $serializerType) {
-        $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-        $ser.MaxJsonLength = [int]::MaxValue
-        $ser.RecursionLimit = 200
-        return $ser.DeserializeObject($Text)
+    # JavaScriptSerializer только на Desktop (5.1). На PowerShell 7 Windows Add-Type вдається, но тип
+    # System.Web.Script.Serialization не вантажиться ("Could not load type System.Web.UI.WebResourceAttribute").
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        $serializerType = $null
+        try {
+            Add-Type -AssemblyName System.Web.Extensions -ErrorAction Stop
+            $serializerType = [System.Web.Script.Serialization.JavaScriptSerializer]
+        }
+        catch { $serializerType = $null }
+        if ($null -ne $serializerType) {
+            $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+            $ser.MaxJsonLength = [int]::MaxValue
+            $ser.RecursionLimit = 200
+            return $ser.DeserializeObject($Text)
+        }
     }
     return ($Text | ConvertFrom-Json -AsHashtable -Depth 100)
 }
