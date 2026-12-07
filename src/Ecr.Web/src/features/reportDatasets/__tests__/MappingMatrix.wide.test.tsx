@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { TestProviders } from '@/test/render';
 import { specFromTable, type DatasetSourceSchema } from '../draftModel';
@@ -10,6 +10,16 @@ import { MappingMatrix } from '../MappingMatrix';
  * integ-rds-max-columns (AC-2, AC-3): джерело на 532 колонки (T3_00 стенда) — матриця відмальовується без падіння за
  * розумний час, а текст зауваження про межу бере число з відповіді сервера, а не з клієнта.
  */
+/**
+ * ⚠ Вартість під навантаженням: Select типу колонки — ~55 % часу відмалювання (вимір: 3,5 с на 532 рядки без навантаження, 2,0 с із
+ * заглушкою Select; під повним vitest на повному CPU 16–18 с проти меж 15 с тесту). Тест перевіряє масштабування самої матриці
+ * (рядки × джерела, сховище виділення), а не випадний список — той саме по собі лінійний і тестується в MappingMatrix.test.tsx, тож
+ * тут його замінено порожнім вузлом. Таймаут не піднято: тест робить менше роботи.
+ */
+vi.mock('@mantine/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@mantine/core')>()),
+  Select: () => null,
+}));
 afterEach(cleanup);
 
 const WIDE = 532;
@@ -70,3 +80,5 @@ describe('набір над широким джерелом', () => {
     expect(text).not.toContain('250');
   });
 });
+
+

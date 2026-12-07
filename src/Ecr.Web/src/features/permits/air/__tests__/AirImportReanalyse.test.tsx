@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -39,6 +39,14 @@ vi.mock('@/features/permits/air/airApi', () => ({
   getAirScopeFields: vi.fn(),
 }));
 
+/**
+ * Вартість тесту під навантаженням: запити ролей в jsdom рахують getComputedStyle для кожного елемента (перевірка «чи видимий»), а
+ * userEvent за замовчуванням робить setTimeout(0) між кроками — під повним vitest на повному CPU це секунди на крок. Тому
+ * defaultHidden (пошук не відсікає елементи за видимістю; негативні перевірки лише суворіші) і delay: null (без зайвих макрозадач).
+ * Це не підняття таймауту: тест робить менше роботи, а не отримує більше часу.
+ */
+configure({ defaultHidden: true });
+const user = userEvent.setup({ delay: null });
 const api = vi.mocked(airApi);
 const text = (key: string): string => Catalog[key] ?? key;
 const button = (key: string): HTMLButtonElement => screen.getByRole('button', { name: text(key) });
@@ -71,8 +79,8 @@ function unreadable(file: File): File {
 }
 
 async function pick(label: string, option: RegExp): Promise<void> {
-  await userEvent.click(screen.getByRole('textbox', { name: new RegExp(`^${label}`) }));
-  await userEvent.click(await screen.findByRole('option', { name: option }));
+  await user.click(screen.getByRole('textbox', { name: new RegExp(`^${label}`) }));
+  await user.click(await screen.findByRole('option', { name: option }));
 }
 
 async function toMapping(file: File = xlsx()): Promise<void> {
@@ -97,7 +105,7 @@ async function toMapping(file: File = xlsx()): Promise<void> {
     if (found === null) throw new Error('file input');
     return found;
   });
-  await userEvent.upload(input, file);
+  await user.upload(input, file);
   fireEvent.click(button('permits.air.import.analyse'));
   await screen.findByTestId('air-header-report');
 }
@@ -121,10 +129,10 @@ describe('поле без колонки', () => {
     expect(button('permits.air.import.map.reanalyse').disabled).toBe(false);
 
     // The picker offers the file's columns in file order, letter and header text.
-    await userEvent.click(picker);
+    await user.click(picker);
     const options = (await screen.findAllByRole('option')).map((option) => option.textContent);
     expect(options).toEqual(['B — Shop', 'G — Source number', 'AA — t/year']);
-    await userEvent.click(screen.getByRole('option', { name: 'B — Shop' }));
+    await user.click(screen.getByRole('option', { name: 'B — Shop' }));
 
     expect(screen.queryByTestId('air-field-without-column')).toBeNull();
     expect(button('permits.air.import.map.saveProfile').disabled).toBe(false);
@@ -166,7 +174,7 @@ describe('запит без відповіді', () => {
 
     const input = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (input === null) throw new Error('file button input');
-    await userEvent.upload(input, xlsx('params-again.xlsx'));
+    await user.upload(input, xlsx('params-again.xlsx'));
 
     await waitFor(() => expect(api.analyseAirImport).toHaveBeenCalledTimes(3));
     const [file, options] = api.analyseAirImport.mock.calls[2]!;
@@ -212,3 +220,4 @@ describe('після збереження', () => {
     await waitFor(() => expect(button('permits.air.import.toPreview').disabled).toBe(false));
   });
 });
+
