@@ -16,7 +16,7 @@ const ShotsDir = process.env['ECR_E2E_SHOTS'] ?? '';
 const Suffix = String(Date.now() % 10_000_000);
 const Code = `E2eBulk${Suffix}`;
 const Wide = 532;
-/** Межа відгуку на дію в таблиці колонок (AC-1) — з запасом на dev-збірку Vite, яку ганяє стенд. */
+/** Межа відгуку на дію в таблиці колонок (AC-1) — з запасом: стенд віддає dev-збірку Vite, а не мінімізовану (на ній відгук помітно коротший). */
 const BudgetMs = 400;
 
 const codeOf = (index: number): string => `C${String(index + 1).padStart(3, '0')}`;
@@ -45,14 +45,23 @@ async function axe(page: Page, scopeSelector: string): Promise<string[]> {
   }, scopeSelector);
 }
 
-/** Скільки мілісекунд минає від дії до другого кадру після неї: саме стільки сторінка «не відповідає». */
-async function frames(page: Page, act: () => void | Promise<void>): Promise<number> {
-  const started = Date.now();
-  await act();
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  return Date.now() - started;
-}
+/**
+ * Скільки мілісекунд минає від кліку по елементу з `aria-label` до другого кадру після нього — виміряно всередині
+ * сторінки, без обміну з Playwright: саме стільки вона «не відповідає».
+ */
+async function frames(page: Page, ariaLabel: string): Promise<number> {
+  return page.evaluate(async (label) => {
+    const element = document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+    if (element === null) {
+      throw new Error(`немає елемента ${label}`);
+    }
 
+    const started = performance.now();
+    element.click();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return performance.now() - started;
+  }, ariaLabel);
+}
 async function shot(page: Page, name: string): Promise<void> {
   if (ShotsDir === '') {
     return;
@@ -105,18 +114,11 @@ test.describe('reportDatasets: колонки набору на 532 колонк
       await shot(page, 'before-532');
       await page.setViewportSize({ width: 1600, height: 900 });
 
-      const remove = frames(page, () => page.getByRole('button', { name: `Remove column ${codeOf(299)}` }).evaluate((button) => (button as HTMLElement).click()));
-      const removeMs = await remove;
+      const removeMs = await frames(page, `Remove column ${codeOf(299)}`);
       await expect(page.locator('[data-dataset-matrix] tbody tr')).toHaveCount(Wide - 1);
+      const moveMs = await frames(page, `Move ${codeOf(10)} down`);
 
-      const moveMs = await frames(page, () =>
-        page.getByRole('button', { name: `Move ${codeOf(10)} down` }).evaluate((button) => (button as HTMLElement).click()),
-      );
-      const kindMs = await frames(page, () =>
-        page.getByRole('textbox', { name: `Type of column ${codeOf(20)}` }).first().evaluate((input) => (input as HTMLElement).click()),
-      );
-
-      console.log(`RDS-BULK timing (532 columns): remove=${String(removeMs)}ms move=${String(moveMs)}ms kind-open=${String(kindMs)}ms`);
+      console.log(`RDS-BULK timing (532 columns, in page): remove=${String(Math.round(removeMs))}ms move=${String(Math.round(moveMs))}ms`);
       expect(removeMs, 'видалення колонки: клік → кадр').toBeLessThan(BudgetMs);
       expect(moveMs, 'переміщення колонки: клік → кадр').toBeLessThan(BudgetMs);
     } finally {
