@@ -37,8 +37,11 @@ export function numericInputProblem(raw: string): NumericInputProblem | null {
   return null;
 }
 
-/** Типи колонок, що читаються як число (coerce). */
-export const NumericTypes: ReadonlySet<string> = new Set(['Decimal', 'Int', 'Formula', 'Calculated']);
+/**
+ * Типи колонок, де ввід ЗАВЖДИ число. Formula/Calculated тут немає навмисно: текстова формула приймає текстове ручне значення
+ * (e2e formulaOverrideLive «text formula takes a text manual value») — їхній ввід перевіряє сервер.
+ */
+export const NumericTypes: ReadonlySet<string> = new Set(['Decimal', 'Int']);
 
 /** Пояснення людині: що не так із введеним у колонці column. */
 export function numericInputMessage(problem: NumericInputProblem, column: string): string {
