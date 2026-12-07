@@ -34,6 +34,9 @@ public sealed class U1UnitForeignKeysMigrationTests(SqlServerFixture sql)
     /// <summary>Остання міграція перед U1.</summary>
     private const string BeforeU1 = "20260928200307_Analiz1JobsCoverageIndexes";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeU1"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeU1);
+
     /// <summary>Одиниці з такими номерами немає в жодній базі.</summary>
     private const int MissingA = 999_998;
 
@@ -96,7 +99,7 @@ public sealed class U1UnitForeignKeysMigrationTests(SqlServerFixture sql)
         await ExecuteAsync(connectionString, "UPDATE cfg.ColumnDef SET UnitId = NULL WHERE UnitId IS NOT NULL;");
         await ExecuteAsync(connectionString, "UPDATE cfg.RegistryFieldDef SET UnitId = NULL WHERE UnitId IS NOT NULL;");
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
 
         Assert.Equal(3, await SchemaObjectsAsync(connectionString));
 
@@ -118,7 +121,7 @@ public sealed class U1UnitForeignKeysMigrationTests(SqlServerFixture sql)
         await MigrateAsync(connectionString, BeforeU1);
         Assert.Equal(0, await SchemaObjectsAsync(connectionString));
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
         Assert.Equal(3, await SchemaObjectsAsync(connectionString));
     }
 
@@ -244,7 +247,7 @@ public sealed class U1UnitForeignKeysMigrationTests(SqlServerFixture sql)
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -261,7 +264,7 @@ public sealed class U1UnitForeignKeysMigrationTests(SqlServerFixture sql)
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     /// <summary>

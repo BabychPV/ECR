@@ -27,6 +27,9 @@ public sealed class RS2PermitHistoryCopyOrphansMigrationTests(SqlServerFixture s
     /// <summary>Остання міграція перед цією.</summary>
     private const string BeforeMigration = "20261113213338_OB01_OutboxRetryBackoff";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeMigration"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-3")]
@@ -39,7 +42,7 @@ public sealed class RS2PermitHistoryCopyOrphansMigrationTests(SqlServerFixture s
         Assert.Equal(3, await CountAsync(cs, "doc.PermitSegment"));
         Assert.Equal(3, await CountAsync(cs, "doc.CellPermitPart"));
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
 
         // Лишились: сегмент і частина живої копії (SheetCopyId = 101) та оригінала (NULL).
         Assert.Equal([101L], await SheetCopyIdsAsync(cs, "doc.PermitSegment", withNull: false));
@@ -50,7 +53,7 @@ public sealed class RS2PermitHistoryCopyOrphansMigrationTests(SqlServerFixture s
         // Down порожній; повторний Up (другий прогін) нічого не міняє.
         await MigrateAsync(cs, BeforeMigration);
         Assert.Equal(2, await CountAsync(cs, "doc.PermitSegment"));
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         Assert.Equal(2, await CountAsync(cs, "doc.PermitSegment"));
         Assert.Equal(2, await CountAsync(cs, "doc.CellPermitPart"));
     }
@@ -175,7 +178,7 @@ public sealed class RS2PermitHistoryCopyOrphansMigrationTests(SqlServerFixture s
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -192,7 +195,7 @@ public sealed class RS2PermitHistoryCopyOrphansMigrationTests(SqlServerFixture s
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static EcrDbContext CreateContext(string connectionString)

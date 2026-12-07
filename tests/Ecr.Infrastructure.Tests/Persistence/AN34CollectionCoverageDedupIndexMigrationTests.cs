@@ -33,6 +33,9 @@ public sealed class AN34CollectionCoverageDedupIndexMigrationTests(SqlServerFixt
     /// <summary>Остання міграція перед цією.</summary>
     private const string BeforeMigration = "20261005043829_AN34SourceEntityRegistryUnique";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeMigration"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
+
     private const string RowsSql = """
         SELECT COUNT(*) FROM itg.CollectionCoverage
         """;
@@ -50,7 +53,7 @@ public sealed class AN34CollectionCoverageDedupIndexMigrationTests(SqlServerFixt
         var checksumBefore = await ChecksumAsync(connectionString);
         Assert.Equal(0, await IndexCountAsync(connectionString));
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
 
         Assert.Equal(1, await IndexCountAsync(connectionString));
         Assert.Equal(rowsBefore, await ScalarAsync<int>(connectionString, RowsSql));
@@ -78,7 +81,7 @@ public sealed class AN34CollectionCoverageDedupIndexMigrationTests(SqlServerFixt
         Assert.Equal(0, await IndexCountAsync(connectionString));
         Assert.Equal(rowsBefore, await ScalarAsync<int>(connectionString, RowsSql));
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
         Assert.Equal(1, await IndexCountAsync(connectionString));
     }
 
@@ -232,7 +235,7 @@ public sealed class AN34CollectionCoverageDedupIndexMigrationTests(SqlServerFixt
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -249,7 +252,7 @@ public sealed class AN34CollectionCoverageDedupIndexMigrationTests(SqlServerFixt
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static EcrDbContext CreateContext(string connectionString)

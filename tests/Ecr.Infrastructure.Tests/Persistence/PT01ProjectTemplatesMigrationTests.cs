@@ -29,6 +29,9 @@ public sealed class PT01ProjectTemplatesMigrationTests(SqlServerFixture sql)
     /// <summary>Остання міграція перед PT01.</summary>
     private const string BeforeMigration = "20261112052154_FE01_FormulaError";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeMigration"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
+
     private static readonly int[] PeriodKeys = [202512, 202601, 202603, 202604, 202609, 202610, 202612, 203001];
 
     [Fact]
@@ -40,7 +43,7 @@ public sealed class PT01ProjectTemplatesMigrationTests(SqlServerFixture sql)
         var cs = database.ConnectionString;
         var ids = await SeedLiveShapeAsync(cs);
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
 
         Assert.Equal(
             $"{ids.P1},{ids.TemplateA},{ids.A3};{ids.P2},{ids.TemplateA},{ids.A2};{ids.P3},{ids.TemplateB},{ids.B1}",
@@ -81,7 +84,7 @@ public sealed class PT01ProjectTemplatesMigrationTests(SqlServerFixture sql)
         int[] projects = [ids.P1, ids.P2, ids.P3, ids.P1 + ids.P2 + ids.P3];   // останній - неіснуючий проєкт (NULL)
 
         var before = await VersionOfTableAsync(cs, projects);
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         var after = await VersionOfTableAsync(cs, projects);
 
         Assert.Equal(before.Count, after.Count);
@@ -121,7 +124,7 @@ public sealed class PT01ProjectTemplatesMigrationTests(SqlServerFixture sql)
 
         // Прибрали неправду - міграція проходить; далі складений FK не пускає версію чужого шаблону.
         await ExecuteAsync(cs, $"DELETE FROM doc.ProjectTemplateVersion WHERE ProjectId = {ids.P2};");
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
 
         var fk = await Assert.ThrowsAnyAsync<SqlException>(() => ExecuteAsync(cs,
             $"INSERT doc.ProjectTemplateVersion (ProjectId, TemplateId, FromPeriodKey, TemplateVersionId) VALUES ({ids.P2}, {ids.TemplateA}, 202607, {ids.B1});"));
@@ -142,7 +145,7 @@ public sealed class PT01ProjectTemplatesMigrationTests(SqlServerFixture sql)
         int[] projects = [ids.P1, ids.P2, ids.P3];
         var before = await VersionOfTableAsync(cs, projects);
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         await ExecuteAsync(cs,
             $"INSERT doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId) VALUES ({ids.P1}, {ids.TemplateB}, {ids.B1});");
 
@@ -158,7 +161,7 @@ public sealed class PT01ProjectTemplatesMigrationTests(SqlServerFixture sql)
         Assert.Equal("ProjectId,FromPeriodKey", await PrimaryKeyColumnsAsync(cs, "doc.ProjectTemplateVersion"));
         Assert.Equal(before, await VersionOfTableAsync(cs, projects));   // відновлене тіло RPTV01
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         Assert.Equal(before, await VersionOfTableAsync(cs, projects));
         Assert.Equal(3, await ScalarAsync<int>(cs, "SELECT COUNT(*) FROM doc.ProjectTemplate"));
     }
@@ -339,7 +342,7 @@ public sealed class PT01ProjectTemplatesMigrationTests(SqlServerFixture sql)
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -356,7 +359,7 @@ public sealed class PT01ProjectTemplatesMigrationTests(SqlServerFixture sql)
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static EcrDbContext CreateContext(string connectionString)
