@@ -272,7 +272,9 @@ test.describe('B74 project templates', () => {
     const section = page.locator('[data-project-section="templates"]');
     await expect(section.locator(`[data-project-template="${primary.code}"]`)).toBeVisible({ timeout: 60_000 });
     await expect(section.locator(`[data-project-template="${archived.code}"]`)).toHaveCount(0);
-    await section.getByRole('switch', { name: 'Show archived templates' }).check({ force: true });
+    // ⚠ Вхід Mantine Switch візуально прихований (поза вікном) — клік по підпису, стан — за роллю.
+    await section.getByText('Show archived templates', { exact: true }).click();
+    await expect(section.getByRole('switch', { name: 'Show archived templates' })).toBeChecked();
     const archivedRow = section.locator(`[data-project-template="${archived.code}"]`);
     await expect(archivedRow).toBeVisible({ timeout: 30_000 });
     await expect(archivedRow.getByTestId('project-template-archived')).toHaveText('Archived');
