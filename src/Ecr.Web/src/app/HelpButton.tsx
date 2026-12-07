@@ -33,7 +33,6 @@ export function HelpButton(): JSX.Element {
       variant="default"
       aria-label={label}
       title={label}
-      px="xs"
     >
       <svg
         width={16}
