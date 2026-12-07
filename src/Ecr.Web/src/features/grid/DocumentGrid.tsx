@@ -40,7 +40,7 @@ import {
 } from './edits';
 import { NumericTypes, numericInputProblem, showNumericProblem } from './numericInput';
 import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
-import { ConflictPanel, hasCurrentVersion, type OpenConflict } from './ConflictPanel';
+import { hasCurrentVersion, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
 import { columnWidth, widthsFromEvent } from './columnWidths';
@@ -118,6 +118,7 @@ function withOverrideHistory<S extends { edits: CellEdit[] }>(
 
 // ✎ D-461: діалог причини ручного значення — лінивим модулем (`D-132`): потрібен лише тоді, коли людина справді
 // замінює формулу.
+const ConflictPanel = lazy(async () => ({ default: (await import('./ConflictPanel')).ConflictPanel }));
 const FormulaOverrideReasonDialog = lazy(() => import('./FormulaOverrideReasonDialog'));
 import { markSliceHidden, takeMissedInvalidation } from './sliceCache';
 import { useHeldWhileEditing } from './heldWhileEditing';
@@ -3260,6 +3261,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   const conflictBlock = shownConflict !== null && data !== undefined ? (
         // ⛔ «Перезаписати мовчки» не є опцією: людина бачить своє і чуже
         // значення поруч, чия правка і коли, — і вирішує сама (`B-09`).
+        <Suspense fallback={null}>
         <ConflictPanel
           conflict={shownConflict}
           rowLabel={(rowKey) => {
@@ -3277,6 +3279,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           onKeepMine={() => void keepMine()}
           onDiscardMine={discardMine}
         />
+        </Suspense>
   ) : null;
   const conflictHosted = useNoticeHost(
     `conflict:${tableKey}`,
