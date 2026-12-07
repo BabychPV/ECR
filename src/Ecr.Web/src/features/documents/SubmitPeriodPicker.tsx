@@ -52,6 +52,14 @@ export function SubmitPeriodPicker({
           ))}
         </Menu.Dropdown>
       </Menu>
+      {/* ✎ fx-doc-workflow-ux: кнопка подає ВИБРАНИЙ місяць, а раніший неподаний не має загубитись (D-441). */}
+      {submit.earlierPeriodKey !== null && (
+        <Text size="xs" c="dimmed" role="status" data-testid="submit-earlier-period">
+          {t("workflow.submitEarlierPeriod", {
+            period: periodLabel(submit.earlierPeriodKey),
+          })}
+        </Text>
+      )}
       {submit.nextPeriodKey !== null && (
         <Text
           size="xs"

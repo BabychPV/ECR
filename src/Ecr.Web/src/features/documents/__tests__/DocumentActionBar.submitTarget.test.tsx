@@ -207,6 +207,18 @@ describe('DocumentActionBar: відхилений період, що відкр�
     expect(submits[0]).toMatchObject({ periodKey: Feb });
   });
 
+  it('вибраний лютий при неподаному січні: видно застереження D-441 «раніший період ще не поданий»; на січні його немає', async () => {
+    show('Draft', 'Draft', 'Draft', Feb);
+    const hint = await screen.findByTestId('submit-earlier-period');
+    expect(hint.textContent).toContain('workflow.submitEarlierPeriod');
+    expect(hint.textContent).toContain('January');
+    cleanup();
+
+    show('Draft', 'Draft', 'Draft', Jan);
+    await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
+    expect(screen.queryByTestId('submit-earlier-period')).toBeNull();
+  });
+
   it('головна кнопка іде за ВИБРАНИМ місяцем: лютий Draft — лютий, січень Draft — січень', async () => {
     show('Draft', 'Draft', 'Draft', Feb);
     const submit = await screen.findByRole('button', { name: /workflow\.submitPeriod/ });

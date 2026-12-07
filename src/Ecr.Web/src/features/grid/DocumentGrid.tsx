@@ -38,7 +38,7 @@ import {
   valueOf,
   withKnownVersions,
 } from './edits';
-import { NumericTypes, numericInputMessage, numericInputProblem } from './numericInput';
+import { NumericTypes, numericInputProblem, showNumericProblem } from './numericInput';
 import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
 import { ConflictPanel, hasCurrentVersion, type OpenConflict } from './ConflictPanel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
@@ -2381,7 +2381,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         const problem = numericInputProblem(raw);
         if (problem !== null) {
           event.preventDefault();
-          showWarning(numericInputMessage(problem, column.header));
+          showNumericProblem(problem, column.header);
           return;
         }
       }

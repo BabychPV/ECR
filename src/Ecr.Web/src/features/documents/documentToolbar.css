@@ -38,3 +38,12 @@ div.ecr-doc-actions {
     min-width: 0;
   }
 }
+
+/*
+ * ✎ fx-doc-workflow-ux AC-5 (A-10): чип розрахунку займає висоту НАЙВИЩОГО свого стану (кнопка «Recalculate»/«Retry» xs вища за
+ * сам чип) — стани «актуально ↔ застаріло ↔ збій» не зсувають сітку (було +6 px, e2e docWorkflowUx).
+ */
+.ecr-doc-status [data-testid="calc-status"] {
+  min-height: var(--button-height-xs, 1.875rem);
+  align-items: center;
+}

@@ -613,6 +613,9 @@ export interface SheetActionsModel {
     | (RunnableSheetAction & {
         readonly periodKey: number;
         readonly nextPeriodKey: number | null;
+        /** ✎ fx-doc-workflow-ux (коорд. 07.12): найраніший неподаний період РАНІШЕ за той, що подасть кнопка; 
+ull — раніших немає. */
+        readonly earlierPeriodKey: number | null;
         readonly options: readonly number[];
         readonly pick: (periodKey: number) => void;
         readonly checking: boolean;
@@ -1484,6 +1487,8 @@ export function useSheetActions({
     submitPeriod === null
       ? null
       : (target?.periods.find((period) => period.periodKey === submitPeriod)?.unapprovedSourcePeriodKey ?? null);
+  const earlierPeriodKey: number | null =
+    submitPeriod === null ? null : (submittable.find((key) => key < submitPeriod) ?? null);
   // Підписка без власного запиту: стан розрахунку читає чип (`CalcStatusChip`), тут — той самий кеш.
   const calcStatus = useQuery({
     queryKey: calcStatusKey(documentId, periodKey),
@@ -1911,6 +1916,7 @@ export function useSheetActions({
           loading: submitLoading || settled.settling,
           periodKey: submitPeriod,
           nextPeriodKey,
+          earlierPeriodKey,
           options: submittable,
           checking,
           pick: (key: number) => {

@@ -1,4 +1,6 @@
+import { notifications } from '@mantine/notifications';
 import { t } from '@/shared/i18n';
+import { notificationCloseButtonProps } from '@/shared/ui/notify';
 import { readNumber } from './clipboard';
 
 /**
@@ -50,4 +52,17 @@ export function numericInputMessage(problem: NumericInputProblem, column: string
     case 'format':
       return t('grid.numberInput.format', { column });
   }
+}
+/** Один id: повторні відмови ЗАМІНЮЮТЬ повідомлення, а не складаються стосом поверх тулбара (коорд. 07.12). */
+export const NumericInputNoticeId = 'grid-number-input';
+
+/** Показує пояснення відхиленого вводу — єдине повідомлення з фіксованим id. */
+export function showNumericProblem(problem: NumericInputProblem, column: string): void {
+  notifications.hide(NumericInputNoticeId);
+  notifications.show({
+    id: NumericInputNoticeId,
+    color: 'statusWarning',
+    message: numericInputMessage(problem, column),
+    closeButtonProps: notificationCloseButtonProps,
+  });
 }
