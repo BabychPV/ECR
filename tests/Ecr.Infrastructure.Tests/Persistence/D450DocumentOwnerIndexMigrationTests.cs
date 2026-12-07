@@ -36,6 +36,9 @@ public sealed class D450DocumentOwnerIndexMigrationTests(SqlServerFixture sql)
     /// <summary>Остання міграція перед цією.</summary>
     private const string BeforeMigration = "20261023160807_D443DocumentParticipants";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeMigration"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
+
     private const string Index = D450DocumentOwnerIndex.IndexName;
 
     [Fact]
@@ -55,7 +58,7 @@ public sealed class D450DocumentOwnerIndexMigrationTests(SqlServerFixture sql)
             VALUES (1, N'D450-A', '2026-01-01', 7, '2026-01-01', 7), (2, N'D450-B', '2026-01-02', 8, '2026-01-02', 8);
             """);
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         await AssertIndexShapeAsync(cs);
 
         await MigrateAsync(cs, BeforeMigration);
@@ -63,7 +66,7 @@ public sealed class D450DocumentOwnerIndexMigrationTests(SqlServerFixture sql)
         Assert.Equal(1, await ScalarAsync<int>(
             cs, "SELECT COUNT(*) FROM sys.indexes WHERE object_id = OBJECT_ID(N'doc.Document') AND name = N'UQ_Document'"));
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         await AssertIndexShapeAsync(cs);
     }
 
@@ -128,7 +131,7 @@ public sealed class D450DocumentOwnerIndexMigrationTests(SqlServerFixture sql)
             SELECT 1 + (i % 30), CONCAT(N'D450-', i), '2026-01-01', 1 + (i % 500), '2026-01-01', 1 FROM n;
             """);
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
 
         // Форма фільтра `ownerUserId` переліку: власник і межа видимості за проєктами.
         var plan = await PlanAsync(cs, """
@@ -255,7 +258,7 @@ public sealed class D450DocumentOwnerIndexMigrationTests(SqlServerFixture sql)
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -272,7 +275,7 @@ public sealed class D450DocumentOwnerIndexMigrationTests(SqlServerFixture sql)
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static EcrDbContext CreateContext(string connectionString)

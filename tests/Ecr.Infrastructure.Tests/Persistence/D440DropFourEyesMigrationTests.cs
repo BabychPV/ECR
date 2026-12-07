@@ -170,7 +170,7 @@ public sealed class D440DropFourEyesMigrationTests(SqlServerFixture sql)
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
             .UseSqlServer(connectionString, o => o.MigrationsHistoryTable("__EFMigrationsHistory", "dbo"))
             .Options);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static async Task ExecuteAsync(string connectionString, string commandText)

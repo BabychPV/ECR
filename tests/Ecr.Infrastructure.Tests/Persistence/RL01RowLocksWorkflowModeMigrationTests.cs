@@ -25,6 +25,9 @@ public sealed class RL01RowLocksWorkflowModeMigrationTests(SqlServerFixture sql)
     /// <summary>Остання міграція перед цією.</summary>
     private const string BeforeMigration = "20261115035944_B127_ColumnRenameProject";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeMigration"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "B75")]
@@ -42,7 +45,7 @@ public sealed class RL01RowLocksWorkflowModeMigrationTests(SqlServerFixture sql)
             INSERT INTO cfg.TemplateVersion (TemplateId, [Version], Status, CreatedAt, CreatedByUserId) VALUES (1, N'1.0', 0, '2026-01-01', 1);
             """);
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
 
         Assert.Equal(0, await ScalarAsync<int>(cs, "SELECT CAST(WorkflowMode AS int) FROM cfg.TemplateVersion"));
         Assert.Equal(1, await ScalarAsync<int>(cs, "SELECT COUNT(*) FROM sys.tables WHERE name = N'RowLock' AND SCHEMA_NAME(schema_id) = N'doc'"));
@@ -130,7 +133,7 @@ public sealed class RL01RowLocksWorkflowModeMigrationTests(SqlServerFixture sql)
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -147,7 +150,7 @@ public sealed class RL01RowLocksWorkflowModeMigrationTests(SqlServerFixture sql)
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static EcrDbContext CreateContext(string connectionString)

@@ -31,6 +31,9 @@ public sealed class AN80CarryOverInputsAsOfCategoryRuleLengthMigrationTests(SqlS
     /// <summary>Остання міграція перед цією.</summary>
     private const string BeforeMigration = "20261007191203_L2CategoryRule";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeMigration"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
+
     /// <summary>Номер помилки передперевірки (AN-80, N2-02).</summary>
     private const int PrecheckErrorNumber = 50801;
 
@@ -83,7 +86,7 @@ public sealed class AN80CarryOverInputsAsOfCategoryRuleLengthMigrationTests(SqlS
         // ── Фаза «розведено»: рішення оператора (runbook §8.7) - скоротити вирази ──────────────────────────────
         await ExecuteAsync(connectionString, $"UPDATE calc.CategoryRule SET Expression = N'1' WHERE Id IN ({longRule}, {trailing});");
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
 
         Assert.Equal(1, await ColumnCountAsync(connectionString, "CalculationRun", "InputsAsOfUtc", "datetime2", "YES"));
         Assert.Equal(3, await ScalarAsync<int>(
@@ -110,7 +113,7 @@ public sealed class AN80CarryOverInputsAsOfCategoryRuleLengthMigrationTests(SqlS
         Assert.Equal(0, await ColumnCountAsync(connectionString, "CalculationRun", "InputsAsOfUtc"));
         Assert.Equal(-1, await ExpressionMaxLengthAsync(connectionString));
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
         Assert.Equal(1, await ColumnCountAsync(connectionString, "CalculationRun", "InputsAsOfUtc"));
         Assert.Equal(4000, await ExpressionMaxLengthAsync(connectionString));
     }
@@ -149,7 +152,7 @@ public sealed class AN80CarryOverInputsAsOfCategoryRuleLengthMigrationTests(SqlS
         await InsertRuleAsync(connectionString, versionId: 1, new string('a', 100));
         await ExecuteAsync(connectionString, "CREATE STATISTICS [Expression] ON calc.CategoryRule (Expression);");
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
         Assert.Equal(4000, await ExpressionMaxLengthAsync(connectionString));
 
         // Down повертає nvarchar(max) — і теж мусить пройти, якщо статистика з'явилась знову.
@@ -258,7 +261,7 @@ public sealed class AN80CarryOverInputsAsOfCategoryRuleLengthMigrationTests(SqlS
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -275,7 +278,7 @@ public sealed class AN80CarryOverInputsAsOfCategoryRuleLengthMigrationTests(SqlS
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static SqlException? FindSqlException(Exception? error)

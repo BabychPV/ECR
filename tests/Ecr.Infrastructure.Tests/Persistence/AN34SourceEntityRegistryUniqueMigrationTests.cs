@@ -32,6 +32,9 @@ public sealed class AN34SourceEntityRegistryUniqueMigrationTests(SqlServerFixtur
     /// <summary>Остання міграція перед AN34.</summary>
     private const string BeforeAn34 = "20261001220406_FV1315ScheduleDependency";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeAn34"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeAn34);
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -83,7 +86,7 @@ public sealed class AN34SourceEntityRegistryUniqueMigrationTests(SqlServerFixtur
         // ── Фаза «розведено»: рішення оператора (runbook §8.4) - відв'язати зайву сутність ──
         await ExecuteAsync(connectionString, $"UPDATE ext.SourceEntity SET RegistryDefId = NULL WHERE Id = {second};");
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
         Assert.Equal(1, await IndexCountAsync(connectionString));
 
         // Індекс справді тримає: друга прив'язка з'єднання 1 до довідника 5 - 2601/2627.
@@ -100,7 +103,7 @@ public sealed class AN34SourceEntityRegistryUniqueMigrationTests(SqlServerFixtur
         await MigrateAsync(connectionString, BeforeAn34);
         Assert.Equal(0, await IndexCountAsync(connectionString));
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
         Assert.Equal(1, await IndexCountAsync(connectionString));
     }
 
@@ -173,7 +176,7 @@ public sealed class AN34SourceEntityRegistryUniqueMigrationTests(SqlServerFixtur
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -190,7 +193,7 @@ public sealed class AN34SourceEntityRegistryUniqueMigrationTests(SqlServerFixtur
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     /// <summary>

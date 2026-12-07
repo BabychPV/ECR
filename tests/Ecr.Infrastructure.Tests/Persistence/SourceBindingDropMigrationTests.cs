@@ -417,7 +417,7 @@ public sealed class SourceBindingDropMigrationTests(SqlServerFixture sql)
         await using (var db = Context(connectionString))
         {
             script = idempotent
-                ? db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent)
+                ? MigratedDatabaseCache.IdempotentScript(db)
                 : db.GetService<IMigrator>().GenerateScript(BeforeMigration, null);
         }
 
@@ -480,7 +480,7 @@ public sealed class SourceBindingDropMigrationTests(SqlServerFixture sql)
     private static async Task MigrateAsync(string connectionString, string? target)
     {
         await using var db = Context(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static async Task ExecuteAsync(string connectionString, string commandText)

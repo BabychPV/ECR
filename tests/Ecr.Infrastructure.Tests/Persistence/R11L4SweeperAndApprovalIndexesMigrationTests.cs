@@ -34,6 +34,9 @@ public sealed class R11L4SweeperAndApprovalIndexesMigrationTests(SqlServerFixtur
     /// <summary>Остання міграція перед цією.</summary>
     private const string BeforeMigration = "20261010055923_R9F4FormulaDependencyFormulaIndex";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeMigration"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -53,7 +56,7 @@ public sealed class R11L4SweeperAndApprovalIndexesMigrationTests(SqlServerFixtur
             VALUES (1, 202601, N'Running', '2026-01-01', NULL), (1, 202602, N'Superseded', '2026-01-02', '2026-01-02');
             """);
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         await AssertIndexShapeAsync(cs);
 
         // Фільтр бачить лише Running: у індексі один рядок із двох.
@@ -68,7 +71,7 @@ public sealed class R11L4SweeperAndApprovalIndexesMigrationTests(SqlServerFixtur
         Assert.Equal(0, await IndexCountAsync(cs, "wf", "ApprovalEvent", "IX_ApprovalEvent_DocumentAt"));
         Assert.Equal(1, await IndexCountAsync(cs, "wf", "ApprovalEvent", "IX_ApprovalEvent_Document"));
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         await AssertIndexShapeAsync(cs);
     }
 
@@ -153,7 +156,7 @@ public sealed class R11L4SweeperAndApprovalIndexesMigrationTests(SqlServerFixtur
               FROM n;
             """);
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
 
         // Запит прибиральника: форма `AbandonedWorkSweeper.CloseCalculationRunsAsync` (Status = 'Running', межа за
         // StartedAt, порядок StartedAt, TOP). EF вбудовує `N'Running'` літералом - саме так й виглядає тут.
@@ -301,7 +304,7 @@ public sealed class R11L4SweeperAndApprovalIndexesMigrationTests(SqlServerFixtur
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -318,7 +321,7 @@ public sealed class R11L4SweeperAndApprovalIndexesMigrationTests(SqlServerFixtur
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static EcrDbContext CreateContext(string connectionString)

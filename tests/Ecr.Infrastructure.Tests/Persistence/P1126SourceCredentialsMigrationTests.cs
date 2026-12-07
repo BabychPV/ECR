@@ -25,6 +25,9 @@ public sealed class P1126SourceCredentialsMigrationTests(SqlServerFixture sql)
     /// <summary>Остання міграція перед цією.</summary>
     private const string BeforeMigration = "20261124230554_P1124DropConsistencyRule";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeMigration"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "P-1126-SRCCRED")]
@@ -34,14 +37,14 @@ public sealed class P1126SourceCredentialsMigrationTests(SqlServerFixture sql)
         var cs = database.ConnectionString;
         await ArrangeAsync(cs);
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         await AssertMigratedAsync(cs);
 
         // Down знімає всі чотири колонки; повторний Up дає той самий стан.
         await MigrateAsync(cs, BeforeMigration);
         Assert.Equal(0, await ScalarAsync<int>(
             cs, "SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'ext.DataSource') AND name IN (N'AuthMode', N'UserName', N'PasswordProtected', N'CredentialsRejectedAt')"));
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         await AssertMigratedAsync(cs);
     }
 
@@ -170,7 +173,7 @@ public sealed class P1126SourceCredentialsMigrationTests(SqlServerFixture sql)
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -187,7 +190,7 @@ public sealed class P1126SourceCredentialsMigrationTests(SqlServerFixture sql)
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static EcrDbContext CreateContext(string connectionString)

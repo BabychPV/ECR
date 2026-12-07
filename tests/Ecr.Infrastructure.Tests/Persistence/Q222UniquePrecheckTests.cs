@@ -27,6 +27,9 @@ public sealed class Q222UniquePrecheckTests(SqlServerFixture sql)
     /// <summary>Остання міграція перед Q222.</summary>
     private const string BeforeQ222 = "20260910054347_Q206DropScriptVersion";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeQ222"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeQ222);
+
     private const string Sid = "S-1-5-21-D2-DUP";
 
     [Fact]
@@ -85,7 +88,7 @@ public sealed class Q222UniquePrecheckTests(SqlServerFixture sql)
         await ExecuteAsync(connectionString, "DELETE FROM sec.RoleAssignment WHERE Id NOT IN (SELECT MIN(Id) FROM sec.RoleAssignment GROUP BY PrincipalSid, UserId, RoleId);");
         await ExecuteAsync(connectionString, "DELETE FROM calc.MethodologyConstant WHERE Id NOT IN (SELECT MIN(Id) FROM calc.MethodologyConstant GROUP BY MethodologyVersionId, Code);");
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
 
         Assert.Equal(3, await UniqueIndexesAsync(connectionString));
 
@@ -155,7 +158,7 @@ public sealed class Q222UniquePrecheckTests(SqlServerFixture sql)
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -172,7 +175,7 @@ public sealed class Q222UniquePrecheckTests(SqlServerFixture sql)
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     /// <summary>

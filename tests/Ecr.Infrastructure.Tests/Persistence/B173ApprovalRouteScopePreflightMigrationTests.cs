@@ -152,7 +152,7 @@ public sealed class B173ApprovalRouteScopePreflightMigrationTests(SqlServerFixtu
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -169,7 +169,7 @@ public sealed class B173ApprovalRouteScopePreflightMigrationTests(SqlServerFixtu
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static SqlException? FindSqlException(Exception? error)

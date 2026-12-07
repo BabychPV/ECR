@@ -288,7 +288,7 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
     /// Ім'я виводиться з каталогу збірки: `…/tests/Ecr.Api.Tests/bin/…` дає
     /// `EcrTest_Api`.
     /// </remarks>
-    private static string DefaultDatabaseName()
+    internal static string DefaultDatabaseName()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !directory.Name.EndsWith(".Tests", StringComparison.Ordinal))

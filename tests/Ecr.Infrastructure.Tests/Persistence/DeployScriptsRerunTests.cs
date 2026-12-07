@@ -146,7 +146,7 @@ public sealed class DeployScriptsRerunTests
     private static string IdempotentMigrationScript(SqlServerFixture database)
     {
         using var db = database.CreateContext();
-        return db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+        return MigratedDatabaseCache.IdempotentScript(db);
     }
 
     /// <summary>

@@ -239,7 +239,7 @@ public sealed class B179L7DropSourceBindingConsumerMigrationTests(SqlServerFixtu
     private static async Task MigrateAsync(string connectionString, string? target)
     {
         await using var db = Context(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static async Task ExecuteAsync(string connectionString, string commandText)

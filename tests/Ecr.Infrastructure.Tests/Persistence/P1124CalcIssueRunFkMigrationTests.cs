@@ -25,6 +25,9 @@ public sealed class P1124CalcIssueRunFkMigrationTests(SqlServerFixture sql)
     /// <summary>Остання міграція перед цією.</summary>
     private const string BeforeMigration = "20261124075117_P112320RunSourceState";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeMigration"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
+
     /// <summary>Прогону з цим ключем немає: сирота.</summary>
     private const long GoneRun = 9_999_999;
 
@@ -38,13 +41,13 @@ public sealed class P1124CalcIssueRunFkMigrationTests(SqlServerFixture sql)
         var (current, superseded) = await ArrangeAsync(cs);
         Assert.Equal(6, await CountAsync(cs));
 
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         await AssertMigratedAsync(cs, current);
 
         // Down знімає лише ключ та індекс; повторний Up нічого не міняє.
         await MigrateAsync(cs, BeforeMigration);
         Assert.Equal(0, await ScalarAsync<int>(cs, "SELECT COUNT(*) FROM sys.foreign_keys WHERE name = N'FK_CIssue_Run'"));
-        await MigrateAsync(cs);
+        await MigrateAsync(cs, UnderTest);
         await AssertMigratedAsync(cs, current);
         Assert.True(superseded > 0);
     }
@@ -183,7 +186,7 @@ public sealed class P1124CalcIssueRunFkMigrationTests(SqlServerFixture sql)
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -200,7 +203,7 @@ public sealed class P1124CalcIssueRunFkMigrationTests(SqlServerFixture sql)
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static EcrDbContext CreateContext(string connectionString)

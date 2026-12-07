@@ -34,6 +34,9 @@ public sealed class AN37MethodologyEffectiveUniqueMigrationTests(SqlServerFixtur
     /// <summary>Остання міграція перед цією.</summary>
     private const string BeforeMigration = "20261005090900_AN34CollectionCoverageDedupIndex";
 
+    /// <summary>Міграція під тестом (наступна за <see cref="BeforeMigration"/>): Up іде до неї, не до останньої.</summary>
+    private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
+
     /// <summary>Номер помилки передперевірки (L7-08).</summary>
     private const int PrecheckErrorNumber = 50708;
 
@@ -87,7 +90,7 @@ public sealed class AN37MethodologyEffectiveUniqueMigrationTests(SqlServerFixtur
         // ── Фаза «розведено»: рішення оператора (runbook §8.6) - зайву версію вивести з обігу ──
         await ExecuteAsync(connectionString, $"UPDATE calc.MethodologyVersion SET Status = 2 WHERE Id = {second};");
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
         Assert.Equal(1, await IndexCountAsync(connectionString));
 
         // Індекс справді тримає: друга опублікована версія методології 1 від тієї ж дати - 2601/2627.
@@ -114,7 +117,7 @@ public sealed class AN37MethodologyEffectiveUniqueMigrationTests(SqlServerFixtur
         await InsertAsync(connectionString, methodologyId: 4, version: "1.1", status: 1, effectiveFrom: "2026-03-01");
         await ExecuteAsync(connectionString, "DELETE FROM calc.MethodologyVersion WHERE MethodologyId = 4;");
 
-        await MigrateAsync(connectionString);
+        await MigrateAsync(connectionString, UnderTest);
         Assert.Equal(1, await IndexCountAsync(connectionString));
     }
 
@@ -219,7 +222,7 @@ public sealed class AN37MethodologyEffectiveUniqueMigrationTests(SqlServerFixtur
         string script;
         await using (var db = CreateContext(connectionString))
         {
-            script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+            script = MigratedDatabaseCache.IdempotentScript(db);
         }
 
         await using var connection = new SqlConnection(connectionString);
@@ -236,7 +239,7 @@ public sealed class AN37MethodologyEffectiveUniqueMigrationTests(SqlServerFixtur
     private static async Task MigrateAsync(string connectionString, string? target = null)
     {
         await using var db = CreateContext(connectionString);
-        await db.GetService<IMigrator>().MigrateAsync(target);
+        await MigratedDatabaseCache.MigrateAsync(db, target);
     }
 
     private static SqlException? FindSqlException(Exception? error)
