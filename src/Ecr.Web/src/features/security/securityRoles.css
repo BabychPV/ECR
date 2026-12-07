@@ -257,7 +257,7 @@
   border-bottom: 1px solid var(--ecr-grid-line);
 }
 
-.ecr-sec-perm:last-child {
+/* Редагування: колонка під прапорець — за його власною шириною (Mantine Checkbox 20px > 16px піктограми), інакше\n   прапорець накриває першу літеру підпису (fx-security-ux AC-1). */\n.ecr-sec-perm[data-editing='true'] {\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  column-gap: var(--mantine-spacing-sm);\n}\n\n.ecr-sec-perm[data-editing='true'] > .mantine-Checkbox-root {\n  margin-top: 2px;\n}\n\n.ecr-sec-perm:last-child {
   border-bottom: 0;
 }
 
