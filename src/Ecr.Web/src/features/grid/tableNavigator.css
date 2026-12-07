@@ -296,15 +296,25 @@
  * ✎ RC9 (приймальна №6, P3): при відкритому інспекторі (320 px) на ~1280 px
  * сітці лишалося ~600 px, і заголовок таблиці різався до «Tab…», а перша колонка
  * — до обрізаних чисел. Дерево стискається до 224 px, довга підказка клавіш
- * ховається (лишається кнопка довідки), а назва таблиці тримає мінімум.
+ * переходить в окремий рядок (✎ doc-header-1366), а назва таблиці тримає мінімум.
  */
 @media (min-width: 1181px) {
   body[data-inspector-open] .ecr-tnav {
     width: 224px;
   }
 
-  body[data-inspector-open] .ecr-keyhint-text {
-    display: none;
+  /*
+   * ✎ doc-header-1366 (A-10): підказка клавіш НЕ ховається - вона власним рядком під назвою таблиці (назва й «Refresh» лишаються
+   * в першому рядку), тож і назва не різана, і підказка видна.
+   */
+  body[data-inspector-open] .ecr-doc-work div:has(> .ecr-keyhint) {
+    flex-wrap: wrap;
+  }
+
+  body[data-inspector-open] .ecr-doc-work .ecr-keyhint {
+    order: 90;
+    flex: 1 1 100%;
+    margin-left: 0;
   }
 }
 

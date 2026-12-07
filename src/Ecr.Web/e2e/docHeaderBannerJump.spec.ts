@@ -82,16 +82,26 @@ test('doc-header-banner-jump: the open inspector at 1366 keeps the document head
   try {
     const doc = await arranged(page, browser, created);
     const url = `/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}`;
-    const measure = async (): Promise<{ headRow: number; header: number; grid: number; hint: number }> =>
+    const measure = async (): Promise<{ headRow: number; toolbar: number; lines: number; grid: number; hint: number; hintShown: boolean }> =>
       page.evaluate(() => {
-        const height = (selector: string): number => Math.round((document.querySelector(selector)?.getBoundingClientRect().height ?? -1) * 10) / 10;
-        const grid = document.querySelector('revo-grid')?.getBoundingClientRect().top ?? -1;
+        const rect = (selector: string): DOMRect | undefined => document.querySelector(selector)?.getBoundingClientRect();
+        const height = (selector: string): number => Math.round((rect(selector)?.height ?? -1) * 10) / 10;
+        const grid = rect('revo-grid')?.top ?? -1;
+        // Рядки шапки = різні верхи прямих дітей рядка шапки й панелі дій (ряд кнопок/чипів, що переноситься).
+        const tops = new Set<number>();
+        for (const el of document.querySelectorAll('[data-testid="document-toolbar"] [data-testid="document-status"] > *, [data-testid="document-toolbar"] [data-testid="document-actions"], .ecr-doc-headrow > *')) {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) tops.add(Math.round(r.top / 8));
+        }
+        const hint = document.querySelector('[data-grid-key-hint] .ecr-keyhint-text');
 
         return {
           headRow: height('.ecr-doc-headrow'),
-          header: height('[data-testid="document-header-panel"]'),
+          toolbar: height('[data-testid="document-toolbar"]'),
+          lines: tops.size,
           grid: Math.round(grid * 10) / 10,
-          hint: Math.round(document.querySelector('[data-grid-key-hint] .ecr-keyhint-text')?.getBoundingClientRect().width ?? 0),
+          hint: Math.round(hint?.getBoundingClientRect().width ?? 0),
+          hintShown: hint !== null && hint.getBoundingClientRect().width > 0,
         };
       });
 
@@ -108,8 +118,11 @@ test('doc-header-banner-jump: the open inspector at 1366 keeps the document head
     await shot(page, 'inspector-open');
     console.log(`A-10 inspector 1366: closed=${JSON.stringify(closed)} open=${JSON.stringify(open)} gridTopShift=${String(Math.abs(open.grid - closed.grid))}px`);
 
-    // Шапка з інспектором — не вища за одну зайву лінію (було 3 рядки), верх сітки не стрибає більше ніж на рядок шапки.
-    // ⚠ AC-2 картки НЕ виконано: статус шапки на вузькій ширині переноситься в 3-4 рядки (див. коорд. звіт) — тут лише вимір і знімки.
+    // Шапка з інспектором (1366): рядок стану + рядок дій = два рядки (було три), підказка клавіш під сіткою видима й не порожня.
+    const lineHeight = 36;
+    expect(open.toolbar, 'шапка документа з інспектором вища за два рядки').toBeLessThanOrEqual(2 * lineHeight + 8);
+    expect(open.hintShown, 'підказка клавіш зникла при відкритому інспекторі').toBe(true);
+    expect(open.hint, 'підказка клавіш обрізана до нуля').toBeGreaterThan(120);
   } finally {
     if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
     if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
