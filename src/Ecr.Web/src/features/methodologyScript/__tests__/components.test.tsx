@@ -59,6 +59,16 @@ describe('ScriptOutlineView', () => {
     }
     expect(screen.getAllByText(/outline\.noColumn/)).toHaveLength(1);
   });
+
+  // ✎ ms-script-inputs-names (AC-1). Мутація: прибрати InputColumnLabel з ScriptOutlineView — назви не буде, тест червоний.
+  it('вхід із назвою показує назву колонки, код — дрібно поруч; без назви — лише код', () => {
+    renderWithMantine(
+      <ScriptOutlineView outline={outline} inputNames={new Map([['Land_Hours', 'Operating hours']])} />,
+    );
+    expect(screen.getByText('Operating hours')).toBeTruthy();
+    expect(screen.getByText('(Land_Hours)')).toBeTruthy();
+    expect(screen.queryByText('Land_Hours')).toBeNull();
+  });
 });
 
 describe('ScriptPreviewTable', () => {
