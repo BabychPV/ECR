@@ -123,19 +123,22 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
 
 /**
  * ✎ integ-issues-stale-header-2 AC-0/AC-2 (тестер b57c 08.12, маршрут `issues-fresh` — 4-й прогін поспіль «не зникає сама»):
- * час міряється ВІД ПРАВКИ, як у тестера (його бюджет — 20 с на «No issues» після введення Factor), а не від кінця перерахунку.
+ * НОВИЙ документ (ще жодного прогону, як у тестера), час — ВІД ПРАВКИ (бюджет тестера — 20 с), а не від кінця перерахунку.
  *
- * Чому тест вище зелений, а live — ні: він спершу чекав правди сервера до 150 с (`expect.poll(serverIssues…)`) і лише потім
- * міряв «≤ 5 с після кінця перерахунку». Автоперерахунок після правки стартував через `CalculationTrigger.EditDebounce` = 20 с
- * від правки — це вікно лежало ПОЗА виміром. Клієнт оновлювався за ≤ 1 с після кінця прогону (копія репетиції, траса 08.12),
- * але людина бачила стару проблему ~22 с і тиснула Validate (яка «допомагала», бо прогін якраз закінчувався).
+ * Чому тест вище зелений, а live — ні (траса на копії репетиції 08.12, 84bfd3dea):
+ * 1. він спершу чекав правди сервера до 150 с (`expect.poll(serverIssues…)`) і лише потім міряв «≤ 5 с після кінця
+ *    перерахунку»; автоперерахунок після правки стартував через `CalculationTrigger.EditDebounce` = 20 с — це вікно лежало
+ *    ПОЗА виміром (Factor → «No issues» за 21,7 с, клієнт — за 0,5 с після кінця прогону);
+ * 2. його документ уже рахувався (`recalculate`), а в документі без жодного прогону (`calculatedAt = null`) чип після
+ *    збереження не чекає задачі (`calcStatusPollMs`): єдиний запит `calc-status` після PATCH ішов до постановки, і з коротшим
+ *    вікном прогін проходив непомітно — проблема з'являлась лише після НАСТУПНОЇ правки.
  *
  * Бюджет 15 с від правки: формули правки (~1–2 с) + вікно злиття + прогін + опитування `calc-status` (3 с). До фіксу —
- * щонайменше 20 с + решта, тобто червоний завжди; після — вікно 3 с, запас ≥ 5 с на повільний стенд.
+ * щонайменше 20 с вікна + решта, тобто червоний завжди.
  */
 const FromEditBudgetMs = 15_000;
 
-test('issues-fresh (tester route): Issues clears ≤ 15 s after the fixing edit and a new gap shows ≤ 15 s — no Validate, no F5', async ({ page, browser }) => {
+test('issues-fresh (tester route): on a new document the issue shows ≤ 15 s after the edit and clears ≤ 15 s after the fix — no Validate, no F5', async ({ page, browser }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1366, height: 900 });
   const created = { roleId: 0, userId: 0 };
@@ -150,25 +153,38 @@ test('issues-fresh (tester route): Issues clears ≤ 15 s after the fixing edit 
     } finally {
       await editor.close();
     }
-    // Автоперерахунок після правки бачить нову прив'язку щонайпізніше через `BoundTablesCache.Lifetime` (60 с) — як у тесті вище.
-    const boundAt = Date.now();
-    await recalculate(page, arranged);
-    const issuesUrl = `/api/v1/documents/${String(arranged.documentId)}/calculation-issues?periodKey=${String(arranged.periodKey)}`;
-    await expect
-      .poll(async () => (await ok<IssuesResponse>(await page.request.get(issuesUrl), 'проблеми розрахунку')).items.length, {
-        timeout: 60_000,
-        message: 'сервер не записав проблему MissingInputs',
-      })
-      .toBe(1);
-    await page.waitForTimeout(Math.max(0, 65_000 - (Date.now() - boundAt)));
+    // Автоперерахунок після правки бачить нову прив'язку щонайпізніше через `BoundTablesCache.Lifetime` (60 с). Перерахунку
+    // вручну НЕМАЄ: документ, як у тестера, ще жодного разу не рахувався.
+    await page.waitForTimeout(65_000);
+    const statusUrl = `/api/v1/documents/${String(arranged.documentId)}/calc-status?periodKey=${String(arranged.periodKey)}`;
+    const status = await ok<{ calculatedAt: string | null }>(await page.request.get(statusUrl), 'стан розрахунку');
+    expect(status.calculatedAt, 'документ мав лишитись без жодного прогону').toBeNull();
 
     await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.periodKey)}`);
     const issuesButton = page.locator('[data-inspector-issues]').first();
-    await expect(issuesButton).toHaveAttribute('data-inspector-issues', '1', { timeout: 60_000 });
+    await expect(issuesButton).toBeVisible({ timeout: 60_000 });
+    await expect(issuesButton).not.toHaveAttribute('data-inspector-issues', '1');
 
-    // AC-0: ввести A рядка 2 (на нього вказує «Fill in») — як людина в сітці; від збереження до «No issues» ≤ бюджету.
+    // AC-2: правка рядка 1 (A: 4 → 5) будить автоперерахунок — проблема рядка 2 («Gas» без A) з'являється сама ≤ бюджету
+    // (тестер: 21 с до «1 issue»).
+    const first = cellAt(page, 0, 0);
+    await expect(first).toBeVisible({ timeout: 30_000 });
+    await first.click();
+    await page.waitForTimeout(300);
+    const editSaved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/cells') && r.ok());
+    await page.keyboard.type('5');
+    await page.keyboard.press('Enter');
+    await editSaved;
+    const editedAt = Date.now();
+    await expect(issuesButton, `проблема не з'явилась за ${String(FromEditBudgetMs / 1000)} с після правки`).toHaveAttribute(
+      'data-inspector-issues',
+      '1',
+      { timeout: FromEditBudgetMs },
+    );
+    test.info().annotations.push({ type: 'appear-after-edit-ms', description: String(Date.now() - editedAt) });
+
+    // AC-0: ввести A рядка 2 (на нього вказує «Fill in») — від збереження до «No issues» ≤ бюджету, без Validate і F5.
     const cell = cellAt(page, 0, 1);
-    await expect(cell).toBeVisible({ timeout: 30_000 });
     await cell.click();
     await page.waitForTimeout(300);
     const fixSaved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/cells') && r.ok());
@@ -183,21 +199,6 @@ test('issues-fresh (tester route): Issues clears ≤ 15 s after the fixing edit 
     );
     await expect(page.getByTestId('calc-status')).not.toHaveAttribute('data-calc-issues', 'true', { timeout: 5_000 });
     test.info().annotations.push({ type: 'clear-after-edit-ms', description: String(Date.now() - fixedAt) });
-
-    // AC-2: прибрати A знову (Delete) — проблема з'являється сама ≤ бюджету (тестер: 21 с до «1 issue»).
-    await cell.click();
-    await page.waitForTimeout(300);
-    const gapSaved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/cells') && r.ok());
-    await page.keyboard.press('Delete');
-    await gapSaved;
-    const gapAt = Date.now();
-    await expect(issuesButton, `проблема не з'явилась за ${String(FromEditBudgetMs / 1000)} с після правки`).toHaveAttribute(
-      'data-inspector-issues',
-      '1',
-      { timeout: FromEditBudgetMs },
-    );
-    test.info().annotations.push({ type: 'appear-after-edit-ms', description: String(Date.now() - gapAt) });
-
   } finally {
     if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
     if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
