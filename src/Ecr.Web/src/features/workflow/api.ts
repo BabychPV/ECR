@@ -269,33 +269,52 @@ async function flushSubmissionTargets(batchKey: string): Promise<void> {
     return;
   }
 
+  // ✎ perf-phase2 (огляд #1077): частинами по `SubmissionTargetsChunk` аркушів — сотня аркушів у рядку запиту не впирається
+  // в межу довжини URL і не падає мовчки в N окремих запитів. Частини йдуть паралельно; збій частини — лише її аркуші окремо.
   const refs = [...unique.values()];
+  const chunks: (typeof refs)[] = [];
+  for (let start = 0; start < refs.length; start += SubmissionTargetsChunk) chunks.push(refs.slice(start, start + SubmissionTargetsChunk));
+  const replies = await Promise.all(chunks.map((chunk) => fetchTargetsChunk(documentId, periodKey, chunk)));
+  const byKey = new Map<string, SubmissionTarget>();
+  for (const reply of replies) for (const [key, target] of reply) byKey.set(key, target);
+
+  for (const item of items) {
+    const target = byKey.get(sheetRefKey(item.sheetDefId, item.sheetCopyId));
+    if (target === undefined) settleAlone(documentId, periodKey, item);
+    else item.resolve(target);
+  }
+}
+
+/** Найбільше аркушів в одному `GET …/submission-targets` (сервер приймає ≤ 200; рядок запиту лишається коротким). */
+export const SubmissionTargetsChunk = 50;
+
+/** Одна частина пакета; збій чи не-масив — порожньо (ці аркуші питаються окремо). */
+async function fetchTargetsChunk(
+  documentId: number,
+  periodKey: number,
+  refs: readonly { sheetDefId: number; sheetCopyId: number | null }[],
+): Promise<Map<string, SubmissionTarget>> {
   const params = new URLSearchParams({ periodKey: String(periodKey) });
   for (const ref of refs) params.append('sheetDefId', String(ref.sheetDefId));
   if (refs.some((ref) => ref.sheetCopyId !== null)) {
     for (const ref of refs) params.append('sheetCopyId', String(ref.sheetCopyId ?? 0));
   }
 
-  let byKey: Map<string, SubmissionTarget> | null = null;
+  const byKey = new Map<string, SubmissionTarget>();
   try {
     const reply = await apiFetch<SubmissionTargetItem[]>(
       `/api/v1/documents/${String(documentId)}/submission-targets?${params.toString()}`,
     );
     if (Array.isArray(reply)) {
-      byKey = new Map();
       for (const entry of reply) {
         if (entry.target != null) byKey.set(sheetRefKey(entry.sheetDefId, entry.sheetCopyId ?? null), entry.target);
       }
     }
   } catch {
-    byKey = null; // будь-який збій пакета — кожен аркуш окремо (та сама відмова, що й раніше)
+    // будь-який збій частини — її аркуші окремо (та сама відмова, що й раніше)
   }
 
-  for (const item of items) {
-    const target = byKey?.get(sheetRefKey(item.sheetDefId, item.sheetCopyId));
-    if (target === undefined) settleAlone(documentId, periodKey, item);
-    else item.resolve(target);
-  }
+  return byKey;
 }
 
 /**
