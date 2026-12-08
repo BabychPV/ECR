@@ -120,3 +120,86 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
   await expect(issuesButton).toHaveAttribute('data-inspector-issues', '0', { timeout: 15_000 });
   await expect(issuesButton).toContainText('No issues');
 }
+
+/**
+ * ✎ integ-issues-stale-header-2 AC-0/AC-2 (тестер b57c 08.12, маршрут `issues-fresh` — 4-й прогін поспіль «не зникає сама»):
+ * час міряється ВІД ПРАВКИ, як у тестера (його бюджет — 20 с на «No issues» після введення Factor), а не від кінця перерахунку.
+ *
+ * Чому тест вище зелений, а live — ні: він спершу чекав правди сервера до 150 с (`expect.poll(serverIssues…)`) і лише потім
+ * міряв «≤ 5 с після кінця перерахунку». Автоперерахунок після правки стартував через `CalculationTrigger.EditDebounce` = 20 с
+ * від правки — це вікно лежало ПОЗА виміром. Клієнт оновлювався за ≤ 1 с після кінця прогону (копія репетиції, траса 08.12),
+ * але людина бачила стару проблему ~22 с і тиснула Validate (яка «допомагала», бо прогін якраз закінчувався).
+ *
+ * Бюджет 15 с від правки: формули правки (~1–2 с) + вікно злиття + прогін + опитування `calc-status` (3 с). До фіксу —
+ * щонайменше 20 с + решта, тобто червоний завжди; після — вікно 3 с, запас ≥ 5 с на повільний стенд.
+ */
+const FromEditBudgetMs = 15_000;
+
+test('issues-fresh (tester route): Issues clears ≤ 15 s after the fixing edit and a new gap shows ≤ 15 s — no Validate, no F5', async ({ page, browser }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  const created = { roleId: 0, userId: 0 };
+  try {
+    const ids = await createEditor(page, browser);
+    created.roleId = ids.roleId;
+    created.userId = ids.userId;
+    const editor = await editorContext(browser, Editor.password);
+    let arranged: Arranged;
+    try {
+      arranged = await arrange(page, editor.request);
+    } finally {
+      await editor.close();
+    }
+    // Автоперерахунок після правки бачить нову прив'язку щонайпізніше через `BoundTablesCache.Lifetime` (60 с) — як у тесті вище.
+    const boundAt = Date.now();
+    await recalculate(page, arranged);
+    const issuesUrl = `/api/v1/documents/${String(arranged.documentId)}/calculation-issues?periodKey=${String(arranged.periodKey)}`;
+    await expect
+      .poll(async () => (await ok<IssuesResponse>(await page.request.get(issuesUrl), 'проблеми розрахунку')).items.length, {
+        timeout: 60_000,
+        message: 'сервер не записав проблему MissingInputs',
+      })
+      .toBe(1);
+    await page.waitForTimeout(Math.max(0, 65_000 - (Date.now() - boundAt)));
+
+    await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.periodKey)}`);
+    const issuesButton = page.locator('[data-inspector-issues]').first();
+    await expect(issuesButton).toHaveAttribute('data-inspector-issues', '1', { timeout: 60_000 });
+
+    // AC-0: ввести A рядка 2 (на нього вказує «Fill in») — як людина в сітці; від збереження до «No issues» ≤ бюджету.
+    const cell = cellAt(page, 0, 1);
+    await expect(cell).toBeVisible({ timeout: 30_000 });
+    await cell.click();
+    await page.waitForTimeout(300);
+    const fixSaved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/cells') && r.ok());
+    await page.keyboard.type('3');
+    await page.keyboard.press('Enter');
+    await fixSaved;
+    const fixedAt = Date.now();
+    await expect(issuesButton, `Issues не очистився сам за ${String(FromEditBudgetMs / 1000)} с після правки`).toHaveAttribute(
+      'data-inspector-issues',
+      /^(0|none)$/,
+      { timeout: FromEditBudgetMs },
+    );
+    await expect(page.getByTestId('calc-status')).not.toHaveAttribute('data-calc-issues', 'true', { timeout: 5_000 });
+    test.info().annotations.push({ type: 'clear-after-edit-ms', description: String(Date.now() - fixedAt) });
+
+    // AC-2: прибрати A знову (Delete) — проблема з'являється сама ≤ бюджету (тестер: 21 с до «1 issue»).
+    await cell.click();
+    await page.waitForTimeout(300);
+    const gapSaved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/cells') && r.ok());
+    await page.keyboard.press('Delete');
+    await gapSaved;
+    const gapAt = Date.now();
+    await expect(issuesButton, `проблема не з'явилась за ${String(FromEditBudgetMs / 1000)} с після правки`).toHaveAttribute(
+      'data-inspector-issues',
+      '1',
+      { timeout: FromEditBudgetMs },
+    );
+    test.info().annotations.push({ type: 'appear-after-edit-ms', description: String(Date.now() - gapAt) });
+
+  } finally {
+    if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
+    if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
+  }
+});
