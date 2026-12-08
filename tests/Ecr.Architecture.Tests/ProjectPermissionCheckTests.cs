@@ -136,6 +136,7 @@ public sealed class ProjectPermissionCheckTests
             + "перегляд каталогу методик не має проєкту; роль з областю його не дає.",
             [
                 "Ecr.Application.Templates.Package.ExportTemplatePackageHandler::HandleAsync",
+                "Ecr.Application.Calculations.Package.ExportMethodologyPackageHandler::HandleAsync",
                 "Ecr.Api.Controllers.MethodologiesController::Categories",
                 "Ecr.Api.Controllers.MethodologiesController::CategoryRule",
                 "Ecr.Api.Controllers.MethodologiesController::Constants",

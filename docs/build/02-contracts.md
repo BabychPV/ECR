@@ -5380,6 +5380,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/methodologies` | `Calculation.View` | 4 |
 | `POST` | `/api/v1/methodologies` | `Calculation.EditFormula` | 7 |
 | `POST` | `/api/v1/methodologies/import` | `Calculation.EditFormula` | 7 |
+| `POST` | `/api/v1/methodologies/package/export` | `Calculation.View` | 7 |
+| `POST` | `/api/v1/methodologies/package/import` | `Calculation.EditFormula` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/versions` | `Calculation.View` | 7 |
 | `POST` | `/api/v1/methodologies/{id}/versions` | `Calculation.EditFormula` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/versions/{vid}/formulas` | `Calculation.View` | 7 |
@@ -7534,3 +7536,36 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   журналі застосунку.
 - **Ще не зроблено** (наступні кроки плану): приєднання
   (шапка документа, дозвіл, реєстри — розділ 14 плану), екран редактора, тексти `rds.check.*`.
+
+## ✎ 2026-12-08 Пакет скриптових методологій `ecr-methodology-package` v2: експорт та імпорт
+
+- **Навіщо.** Перенести методології-скрипти між інсталяціями (і зберегти копію у файлі). Пакет v1 (`POST
+  /methodologies/import`, формули AF) не зачеплено: він лишається шляхом міграції формул і в продукті вимкнений.
+- **`POST /api/v1/methodologies/package/export`** (`Calculation.View`), тіло `MethodologyPackageExportRequest { versionIds[],
+  includeLibraries }` → файл `*.ecr-methodology.json` (`MethodologyScriptPackageDto`: `format`, `version = 2`, `exportedAt`,
+  `productVersion`, `methodologies[]`, `warnings[]`). Множинний вибір: одна версія на методологію, лише версії на скрипті з
+  текстом. `includeLibraries` додає бібліотеки, які імпортують вибрані скрипти (транзитивно, версія, чинна сьогодні), з
+  позначкою `includedAsLibrary`; бібліотеку, якої додати не вдалося, названо в `warnings` (`libraryNotIncluded`). Подія
+  безпеки `MethodologyPackageExported`. Межі: 200 методологій, 2000 тестів на версію.
+- **`POST /api/v1/methodologies/package/import?dryRun=true|false`** (`Calculation.EditFormula`, право перевіряється ДО
+  читання тіла; тіло до 32 МБ), тіло `MethodologyPackageImportRequest { package, select[]?, planHash? }` →
+  `MethodologyPackageImportReportDto { dryRun, applied, outcome, planHash, packageSha256, items[], blockers[], totals }`.
+  - `dryRun=true` — лише план: для кожної методології дія `createMethodology | addVersion | unchanged | blocked`, номер
+    версії, блокери й зауваження (коди + параметри; тексти — ключі `methodologyPackage.issue.<код>`).
+  - `dryRun=false` вимагає `planHash` попереднього плану; якщо дані змінилися — `409
+    err.ECR-CALC-0409.methodologyPackagePlanStale` зі свіжим звітом у деталях, нічого не записано. `select` — коди
+    методологій до запису (`null` — усі, які можна); код поза пакетом або з блокером — 422, нічого не записано.
+  - **Запис лише додає**: нова методологія та/або нова версія-ЧЕРНЕТКА на скрипті, усе в одній транзакції. Наявні версії,
+    назви, привʼязки не змінюються й не видаляються; опублікованих версій імпорт не створює. Зайнятий номер версії з іншим
+    вмістом → наступний вільний (`versionRenumbered`); той самий вміст (хеш скрипта й режими) → `unchanged`.
+  - Не переносяться: правила застосування, обовʼязкові вхідні колонки (привʼязані до шаблонів цієї інсталяції), фільтр
+    активності рядків — про кожне є зауваження з лічильником. Тести версії переносяться.
+  - Цілісність: `scriptHash` (SHA-256 тексту з кінцями рядків `
+`) звіряється — розбіжність блокує методологію
+    (`scriptHashMismatch`).
+  - Подія безпеки `MethodologyPackageImported`.
+- **Відмови формату (422):** `methodologyPackageFormat`, `…Legacy` (версія < 2), `…Newer`, `…Empty`, `…Limit`; експорту:
+  `…NothingSelected`, `…Duplicate`, `…NotScript`; запису: `…Blocked`, `…SelectUnknown`. Тексти en/ru/kz —
+  `MPKG-methodology-package.sql` (**kz — робочий переклад, на звірку**).
+- **Клієнт.** Сторінка «Методології»: кнопки «Експорт…» і «Імпорт…» (`features/methodologies/package/`). Експорт — таблиця з
+  прапорцями, пошуком і вибором версії; імпорт — файл → перевірка → вибір → окреме підтвердження → посилання на чернетки.

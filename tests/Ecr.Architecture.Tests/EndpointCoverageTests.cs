@@ -700,6 +700,8 @@ public sealed partial class EndpointCoverageTests
              "audit.eventLabel.MappingPaused",
              "audit.eventLabel.MappingResumed",
              "audit.eventLabel.MappingSourceUnitChangeAccepted",
+             "audit.eventLabel.MethodologyPackageExported",
+             "audit.eventLabel.MethodologyPackageImported",
              "audit.eventLabel.MethodologyVersionDeleted",
              "audit.eventLabel.PiRawDataExported",
              "audit.eventLabel.RecalculationApprovalConfirmed",
