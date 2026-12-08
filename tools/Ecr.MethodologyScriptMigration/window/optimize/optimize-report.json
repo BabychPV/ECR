@@ -1,0 +1,1633 @@
+{
+  "format": "ecr-ms-optimize",
+  "formatVersion": 1,
+  "versions": 49,
+  "catalogBefore": {
+    "const-duplicate-value": 196,
+    "const-generated-scalar": 228,
+    "repeated-expression-across-statements": 586,
+    "repeated-subexpression-in-statement": 69,
+    "templated-statements": 137,
+    "where-equality-chain": 255,
+    "where-repeated-condition": 82,
+    "zero-constant-arithmetic": 298
+  },
+  "catalogAfter": {
+    "const-duplicate-value": 196,
+    "const-generated-scalar": 208,
+    "repeated-expression-across-statements": 586,
+    "repeated-subexpression-in-statement": 69,
+    "templated-statements": 137,
+    "where-equality-chain": 42,
+    "zero-constant-arithmetic": 298
+  },
+  "methodologiesWithPattern": {
+    "const-duplicate-value": 16,
+    "const-generated-scalar": 35,
+    "repeated-expression-across-statements": 36,
+    "repeated-subexpression-in-statement": 11,
+    "templated-statements": 22,
+    "where-equality-chain": 31,
+    "where-repeated-condition": 8,
+    "zero-constant-arithmetic": 12
+  },
+  "items": [
+    {
+      "code": "Common",
+      "version": "V1",
+      "versionId": 1,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 18926,
+      "newLength": 18926,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-duplicate-value": 39
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 39
+      },
+      "rewrites": []
+    },
+    {
+      "code": "E2ELIVE_12050724",
+      "version": "1.0",
+      "versionId": 155,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 70,
+      "newLength": 70,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {},
+      "antiPatternsAfter": {},
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C05_01",
+      "version": "V3",
+      "versionId": 154,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 15504,
+      "newLength": 14279,
+      "changed": true,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 5
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 8,
+        "repeated-expression-across-statements": 13,
+        "templated-statements": 12,
+        "where-equality-chain": 3,
+        "where-repeated-condition": 12
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 3,
+        "repeated-expression-across-statements": 13,
+        "templated-statements": 12
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T3_00 where"
+        },
+        {
+          "rule": "const-inline",
+          "line": 14,
+          "detail": "k4_CategorySelection_ = \"<1500\" (1 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 15,
+          "detail": "k1_RepairStatus_ = \"Not passed overhaul - Не прошел капитальный ремонт\" (1 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 16,
+          "detail": "k2_RepairStatus_ = \"Passed overhaul - Прошел капитальный ремонт\" (1 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 17,
+          "detail": "k3_RepairStatus_ = \"Отвечающие требованиям ЕЭС (до ремонта) - Satisfying EU requirements (before repair)\" (1 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 18,
+          "detail": "k4_RepairStatus_ = \"Отвечающие требованиям ЕЭС (после ремонта) - Satisfying EU requirements (after repair)\" (1 use(s))"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C05_02",
+      "version": "V3",
+      "versionId": 148,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 3960,
+      "newLength": 3690,
+      "changed": true,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 2
+      },
+      "antiPatternsBefore": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 2,
+        "repeated-expression-across-statements": 9,
+        "templated-statements": 5,
+        "where-equality-chain": 1,
+        "where-repeated-condition": 2
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 4,
+        "repeated-expression-across-statements": 9,
+        "templated-statements": 5
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T3_00 where"
+        },
+        {
+          "rule": "const-inline",
+          "line": 11,
+          "detail": "k1_CategorySelection_ = \"Summer\" (1 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 12,
+          "detail": "k2_CategorySelection_ = \"Winter\" (1 use(s))"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C05_03",
+      "version": "V3",
+      "versionId": 149,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 2346,
+      "newLength": 2346,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-duplicate-value": 5,
+        "const-generated-scalar": 4,
+        "repeated-expression-across-statements": 4
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 5,
+        "const-generated-scalar": 4,
+        "repeated-expression-across-statements": 4
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C05_04",
+      "version": "V5",
+      "versionId": 151,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 5071,
+      "newLength": 4055,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 14,
+        "repeated-expression-across-statements": 4,
+        "repeated-subexpression-in-statement": 1,
+        "where-equality-chain": 3,
+        "where-repeated-condition": 12,
+        "zero-constant-arithmetic": 10
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 14,
+        "repeated-expression-across-statements": 4,
+        "repeated-subexpression-in-statement": 1,
+        "zero-constant-arithmetic": 10
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T3_00 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C05_05",
+      "version": "V5",
+      "versionId": 153,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 5163,
+      "newLength": 3285,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-duplicate-value": 3,
+        "const-generated-scalar": 15,
+        "repeated-expression-across-statements": 4,
+        "where-equality-chain": 5,
+        "where-repeated-condition": 22,
+        "zero-constant-arithmetic": 10
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 3,
+        "const-generated-scalar": 15,
+        "repeated-expression-across-statements": 4,
+        "zero-constant-arithmetic": 10
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T3_00 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C06_01",
+      "version": "V2",
+      "versionId": 95,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 3427,
+      "newLength": 3335,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 1,
+        "repeated-subexpression-in-statement": 1,
+        "templated-statements": 7,
+        "where-equality-chain": 1,
+        "where-repeated-condition": 1
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 1,
+        "repeated-subexpression-in-statement": 1,
+        "templated-statements": 7
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T4_01 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C07_07",
+      "version": "V5",
+      "versionId": 139,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 13845,
+      "newLength": 13210,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 5,
+        "repeated-expression-across-statements": 30,
+        "repeated-subexpression-in-statement": 18,
+        "templated-statements": 20,
+        "where-equality-chain": 6,
+        "where-repeated-condition": 6,
+        "zero-constant-arithmetic": 22
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 5,
+        "repeated-expression-across-statements": 30,
+        "repeated-subexpression-in-statement": 18,
+        "templated-statements": 20,
+        "zero-constant-arithmetic": 22
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T5_08 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C07_07_01",
+      "version": "V3",
+      "versionId": 146,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 2412,
+      "newLength": 2372,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 9,
+        "repeated-expression-across-statements": 2,
+        "where-equality-chain": 1
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 9,
+        "repeated-expression-across-statements": 2
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T5_08 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C07_08",
+      "version": "V4",
+      "versionId": 141,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 28901,
+      "newLength": 26600,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 4,
+        "repeated-expression-across-statements": 104,
+        "repeated-subexpression-in-statement": 3,
+        "templated-statements": 32,
+        "where-equality-chain": 4,
+        "where-repeated-condition": 24,
+        "zero-constant-arithmetic": 88
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 4,
+        "repeated-expression-across-statements": 104,
+        "repeated-subexpression-in-statement": 3,
+        "templated-statements": 32,
+        "zero-constant-arithmetic": 88
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T5_09 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C07_16",
+      "version": "V2",
+      "versionId": 116,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 2511,
+      "newLength": 2405,
+      "changed": true,
+      "rules": {
+        "const-inline": 2
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 2,
+        "repeated-expression-across-statements": 7,
+        "templated-statements": 6
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 7,
+        "templated-statements": 6
+      },
+      "rewrites": [
+        {
+          "rule": "const-inline",
+          "line": 9,
+          "detail": "k1_CategorySelection_ = \"Summer\" (1 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 10,
+          "detail": "k2_CategorySelection_ = \"Winter\" (1 use(s))"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C07_21",
+      "version": "V3",
+      "versionId": 147,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 3778,
+      "newLength": 2827,
+      "changed": true,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 11
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 11,
+        "where-equality-chain": 3,
+        "where-repeated-condition": 3
+      },
+      "antiPatternsAfter": {},
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T5_27 where"
+        },
+        {
+          "rule": "const-inline",
+          "line": 10,
+          "detail": "k1_CategorySelection_ = \"Mangistau - Мангистау\" (1 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 11,
+          "detail": "k2_CategorySelection_ = \"LPG - СУГ\" (2 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 12,
+          "detail": "k8_CategorySelection_ = \"LPG\" (2 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 13,
+          "detail": "k3_CategorySelection_ = \"Diesel - Дизель\" (2 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 14,
+          "detail": "k12_CategorySelection_ = \"DieselMang\" (1 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 15,
+          "detail": "k4_CategorySelection_ = \"Gasoline - Бензин\" (2 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 16,
+          "detail": "k13_CategorySelection_ = \"GasolineMang\" (1 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 17,
+          "detail": "k5_CategorySelection_ = \"Propane - Пропан\" (2 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 18,
+          "detail": "k11_CategorySelection_ = \"Propan\" (2 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 19,
+          "detail": "k9_CategorySelection_ = \"Diesel\" (1 use(s))"
+        },
+        {
+          "rule": "const-inline",
+          "line": 20,
+          "detail": "k10_CategorySelection_ = \"Gasoline\" (1 use(s))"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C08_04_02",
+      "version": "V2",
+      "versionId": 96,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 2101,
+      "newLength": 2101,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-duplicate-value": 6,
+        "const-generated-scalar": 18,
+        "zero-constant-arithmetic": 2
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 6,
+        "const-generated-scalar": 18,
+        "zero-constant-arithmetic": 2
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C08_04_03",
+      "version": "V2",
+      "versionId": 79,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 2346,
+      "newLength": 2311,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 4,
+        "repeated-expression-across-statements": 2,
+        "templated-statements": 2,
+        "where-equality-chain": 1
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 4,
+        "repeated-expression-across-statements": 2,
+        "templated-statements": 2
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T6_12 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C09_02_01",
+      "version": "V2",
+      "versionId": 126,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 451,
+      "newLength": 451,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-generated-scalar": 1
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 1
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C11_01",
+      "version": "V7",
+      "versionId": 128,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 101908,
+      "newLength": 101628,
+      "changed": true,
+      "rules": {
+        "where-factor": 3
+      },
+      "antiPatternsBefore": {
+        "repeated-expression-across-statements": 65,
+        "repeated-subexpression-in-statement": 4,
+        "templated-statements": 1,
+        "where-equality-chain": 30
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 65,
+        "repeated-subexpression-in-statement": 4,
+        "templated-statements": 1,
+        "where-equality-chain": 22
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 20,
+          "detail": "T9a_16 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 29,
+          "detail": "T9a_17 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 34,
+          "detail": "T9a_27 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_02",
+      "version": "V7",
+      "versionId": 129,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 29649,
+      "newLength": 29579,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "repeated-expression-across-statements": 8,
+        "repeated-subexpression-in-statement": 8,
+        "templated-statements": 1,
+        "where-equality-chain": 12
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 8,
+        "repeated-subexpression-in-statement": 8,
+        "templated-statements": 1,
+        "where-equality-chain": 10
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 18,
+          "detail": "T9a_27 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_03",
+      "version": "V3",
+      "versionId": 98,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 7708,
+      "newLength": 7428,
+      "changed": true,
+      "rules": {
+        "where-factor": 4
+      },
+      "antiPatternsBefore": {
+        "repeated-expression-across-statements": 13,
+        "templated-statements": 13,
+        "where-equality-chain": 8
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 13,
+        "templated-statements": 13
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 9,
+          "detail": "T9_05 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 19,
+          "detail": "T9_09 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 25,
+          "detail": "T9_13 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 36,
+          "detail": "T9a_17 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_04",
+      "version": "V3",
+      "versionId": 99,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 4520,
+      "newLength": 4520,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 10,
+        "repeated-expression-across-statements": 14,
+        "where-equality-chain": 10,
+        "zero-constant-arithmetic": 6
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 10,
+        "repeated-expression-across-statements": 14,
+        "where-equality-chain": 10,
+        "zero-constant-arithmetic": 6
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C11_05",
+      "version": "V3",
+      "versionId": 100,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 4694,
+      "newLength": 4624,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 12,
+        "repeated-expression-across-statements": 15,
+        "where-equality-chain": 2,
+        "zero-constant-arithmetic": 6
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 12,
+        "repeated-expression-across-statements": 15,
+        "zero-constant-arithmetic": 6
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9_07 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_06",
+      "version": "V2",
+      "versionId": 85,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 3434,
+      "newLength": 3329,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 10,
+        "repeated-expression-across-statements": 10,
+        "where-equality-chain": 3,
+        "zero-constant-arithmetic": 6
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 10,
+        "repeated-expression-across-statements": 10,
+        "zero-constant-arithmetic": 6
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9a_25 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_07",
+      "version": "V2",
+      "versionId": 101,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 4297,
+      "newLength": 4122,
+      "changed": true,
+      "rules": {
+        "where-factor": 2
+      },
+      "antiPatternsBefore": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 8,
+        "repeated-expression-across-statements": 8,
+        "where-equality-chain": 5,
+        "zero-constant-arithmetic": 10
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 4,
+        "const-generated-scalar": 8,
+        "repeated-expression-across-statements": 8,
+        "zero-constant-arithmetic": 10
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9_08 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 13,
+          "detail": "T9_10 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_08",
+      "version": "V3",
+      "versionId": 102,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 6121,
+      "newLength": 5141,
+      "changed": true,
+      "rules": {
+        "where-factor": 3
+      },
+      "antiPatternsBefore": {
+        "const-duplicate-value": 3,
+        "const-generated-scalar": 10,
+        "repeated-expression-across-statements": 7,
+        "where-equality-chain": 28,
+        "zero-constant-arithmetic": 10
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 3,
+        "const-generated-scalar": 10,
+        "repeated-expression-across-statements": 7,
+        "zero-constant-arithmetic": 10
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9_08 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 11,
+          "detail": "T9_10 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 16,
+          "detail": "T9a_17 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_10",
+      "version": "V6",
+      "versionId": 130,
+      "numericMode": "Strict",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 10722,
+      "newLength": 9252,
+      "changed": true,
+      "rules": {
+        "where-factor": 7
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 3,
+        "repeated-expression-across-statements": 9,
+        "templated-statements": 1,
+        "where-equality-chain": 42
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 3,
+        "repeated-expression-across-statements": 9,
+        "templated-statements": 1
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 10,
+          "detail": "T9_04 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 20,
+          "detail": "T9_07 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 39,
+          "detail": "T9a_24 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 51,
+          "detail": "T9a_25 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 62,
+          "detail": "T9a_26 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 73,
+          "detail": "T9a_27 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 79,
+          "detail": "T9a_28 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_11_01",
+      "version": "V2",
+      "versionId": 104,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 8269,
+      "newLength": 7849,
+      "changed": true,
+      "rules": {
+        "where-factor": 5
+      },
+      "antiPatternsBefore": {
+        "repeated-expression-across-statements": 9,
+        "repeated-subexpression-in-statement": 6,
+        "templated-statements": 4,
+        "where-equality-chain": 12
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 9,
+        "repeated-subexpression-in-statement": 6,
+        "templated-statements": 4
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9_03 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 10,
+          "detail": "T9_05 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 18,
+          "detail": "T9_09 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 24,
+          "detail": "T9_12 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 29,
+          "detail": "T9_13 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_11_02",
+      "version": "V4",
+      "versionId": 105,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 25482,
+      "newLength": 24292,
+      "changed": true,
+      "rules": {
+        "where-factor": 5
+      },
+      "antiPatternsBefore": {
+        "const-duplicate-value": 2,
+        "const-generated-scalar": 6,
+        "repeated-expression-across-statements": 54,
+        "repeated-subexpression-in-statement": 7,
+        "templated-statements": 9,
+        "where-equality-chain": 34
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 2,
+        "const-generated-scalar": 6,
+        "repeated-expression-across-statements": 54,
+        "repeated-subexpression-in-statement": 7,
+        "templated-statements": 9
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9_01 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 18,
+          "detail": "T9_08 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 24,
+          "detail": "T9a_16 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 29,
+          "detail": "T9a_17a where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 52,
+          "detail": "T9a_19 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_11_03",
+      "version": "V3",
+      "versionId": 106,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 58897,
+      "newLength": 58372,
+      "changed": true,
+      "rules": {
+        "where-factor": 2
+      },
+      "antiPatternsBefore": {
+        "repeated-expression-across-statements": 26,
+        "templated-statements": 1,
+        "where-equality-chain": 15
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 26,
+        "templated-statements": 1
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9_06 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 16,
+          "detail": "T9a_17 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_11_04",
+      "version": "V3",
+      "versionId": 117,
+      "numericMode": "Strict",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 4395,
+      "newLength": 4325,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 8,
+        "repeated-expression-across-statements": 8,
+        "where-equality-chain": 2
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 8,
+        "repeated-expression-across-statements": 8
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9a_19 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_11_05",
+      "version": "V2",
+      "versionId": 118,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 2058,
+      "newLength": 1953,
+      "changed": true,
+      "rules": {
+        "where-factor": 2
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 3,
+        "repeated-expression-across-statements": 2,
+        "templated-statements": 3,
+        "where-equality-chain": 3
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 3,
+        "repeated-expression-across-statements": 2,
+        "templated-statements": 3
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9a_21 where"
+        },
+        {
+          "rule": "where-factor",
+          "line": 11,
+          "detail": "T9a_22 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_12_01",
+      "version": "V2",
+      "versionId": 107,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 4494,
+      "newLength": 4459,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 4,
+        "repeated-expression-across-statements": 2,
+        "where-equality-chain": 1
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 4,
+        "repeated-expression-across-statements": 2
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9_10 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_12_03",
+      "version": "V3",
+      "versionId": 119,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 1052,
+      "newLength": 1017,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-generated-scalar": 2,
+        "where-equality-chain": 1
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 2
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9a_21 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_13",
+      "version": "V4",
+      "versionId": 135,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 10854,
+      "newLength": 10679,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "repeated-expression-across-statements": 44,
+        "templated-statements": 2,
+        "where-equality-chain": 5
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 44,
+        "templated-statements": 2
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 9,
+          "detail": "T9_05 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_14",
+      "version": "V2",
+      "versionId": 120,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 871,
+      "newLength": 871,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-generated-scalar": 3
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 3
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C11_15",
+      "version": "V2",
+      "versionId": 121,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 1544,
+      "newLength": 1544,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-generated-scalar": 5,
+        "repeated-expression-across-statements": 1
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 5,
+        "repeated-expression-across-statements": 1
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C11_16",
+      "version": "V3",
+      "versionId": 122,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 3785,
+      "newLength": 3750,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-duplicate-value": 3,
+        "const-generated-scalar": 3,
+        "repeated-expression-across-statements": 6,
+        "where-equality-chain": 1
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 3,
+        "const-generated-scalar": 3,
+        "repeated-expression-across-statements": 6
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9a_21b where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_17",
+      "version": "V2",
+      "versionId": 67,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 932,
+      "newLength": 932,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-generated-scalar": 5
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 5
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C11_18",
+      "version": "V3",
+      "versionId": 123,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 1643,
+      "newLength": 1573,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "const-duplicate-value": 1,
+        "const-generated-scalar": 6,
+        "where-equality-chain": 2,
+        "zero-constant-arithmetic": 2
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 1,
+        "const-generated-scalar": 6,
+        "zero-constant-arithmetic": 2
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9a_23 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_19",
+      "version": "V2",
+      "versionId": 124,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 9133,
+      "newLength": 8923,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "repeated-expression-across-statements": 2,
+        "templated-statements": 1,
+        "where-equality-chain": 6
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 2,
+        "templated-statements": 1
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T9a_23 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C11_20_01",
+      "version": "V2",
+      "versionId": 109,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 2562,
+      "newLength": 2562,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-generated-scalar": 3
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 3
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C11_20_02",
+      "version": "V2",
+      "versionId": 110,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 2735,
+      "newLength": 2735,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-generated-scalar": 2
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 2
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C12_01",
+      "version": "V5",
+      "versionId": 131,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 90701,
+      "newLength": 90701,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "repeated-expression-across-statements": 12,
+        "templated-statements": 1
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 12,
+        "templated-statements": 1
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C12_02",
+      "version": "V4",
+      "versionId": 136,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 21261,
+      "newLength": 21261,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-duplicate-value": 3,
+        "const-generated-scalar": 1,
+        "repeated-expression-across-statements": 65,
+        "repeated-subexpression-in-statement": 12
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 3,
+        "const-generated-scalar": 1,
+        "repeated-expression-across-statements": 65,
+        "repeated-subexpression-in-statement": 12
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C12_03",
+      "version": "V6",
+      "versionId": 143,
+      "numericMode": "Strict",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 2174,
+      "newLength": 2174,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-generated-scalar": 2,
+        "repeated-expression-across-statements": 3,
+        "templated-statements": 1
+      },
+      "antiPatternsAfter": {
+        "const-generated-scalar": 2,
+        "repeated-expression-across-statements": 3,
+        "templated-statements": 1
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C12_04_01",
+      "version": "V2",
+      "versionId": 113,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 52861,
+      "newLength": 52636,
+      "changed": true,
+      "rules": {
+        "where-factor": 1
+      },
+      "antiPatternsBefore": {
+        "repeated-expression-across-statements": 5,
+        "repeated-subexpression-in-statement": 1,
+        "templated-statements": 1,
+        "where-equality-chain": 5
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 5,
+        "repeated-subexpression-in-statement": 1,
+        "templated-statements": 1
+      },
+      "rewrites": [
+        {
+          "rule": "where-factor",
+          "line": 5,
+          "detail": "T11_04 where"
+        }
+      ]
+    },
+    {
+      "code": "ECW_C12_04_02",
+      "version": "V3",
+      "versionId": 114,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 5499,
+      "newLength": 5499,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "repeated-expression-across-statements": 2,
+        "repeated-subexpression-in-statement": 8,
+        "templated-statements": 1
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 2,
+        "repeated-subexpression-in-statement": 8,
+        "templated-statements": 1
+      },
+      "rewrites": []
+    },
+    {
+      "code": "ECW_C12_05",
+      "version": "V3",
+      "versionId": 115,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 6708,
+      "newLength": 6708,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "repeated-expression-across-statements": 13,
+        "templated-statements": 13
+      },
+      "antiPatternsAfter": {
+        "repeated-expression-across-statements": 13,
+        "templated-statements": 13
+      },
+      "rewrites": []
+    },
+    {
+      "code": "HSE400",
+      "version": "1.0.1.0",
+      "versionId": 93,
+      "numericMode": "Legacy",
+      "level": "Module",
+      "isActive": true,
+      "oldLength": 124210,
+      "newLength": 124210,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {
+        "const-duplicate-value": 107,
+        "const-generated-scalar": 24,
+        "repeated-expression-across-statements": 4,
+        "zero-constant-arithmetic": 126
+      },
+      "antiPatternsAfter": {
+        "const-duplicate-value": 107,
+        "const-generated-scalar": 24,
+        "repeated-expression-across-statements": 4,
+        "zero-constant-arithmetic": 126
+      },
+      "rewrites": []
+    },
+    {
+      "code": "TEST",
+      "version": "1",
+      "versionId": 125,
+      "numericMode": "Legacy",
+      "level": "Configuration",
+      "isActive": true,
+      "oldLength": 840,
+      "newLength": 840,
+      "changed": false,
+      "rules": {},
+      "antiPatternsBefore": {},
+      "antiPatternsAfter": {},
+      "rewrites": []
+    }
+  ]
+}

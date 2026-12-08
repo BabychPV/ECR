@@ -1,0 +1,466 @@
+{
+  "format": "ecr-ms-optimize-parity-mutation",
+  "mutation": "ConstInlineAltersNumber",
+  "totals": {
+    "compared": 42,
+    "months": 492,
+    "rows": 43822,
+    "values": 856703,
+    "mismatches": 10846,
+    "oldMs": 13440.264599999999,
+    "newMs": 13190.511599999998
+  },
+  "versions": [
+    {
+      "code": "Common",
+      "version": "V1",
+      "status": "unchanged: no rewrite applies",
+      "mismatches": 0,
+      "rules": {}
+    },
+    {
+      "code": "E2ELIVE_12050724",
+      "version": "1.0",
+      "status": "unchanged: no rewrite applies",
+      "mismatches": 0,
+      "rules": {}
+    },
+    {
+      "code": "ECW_C05_01",
+      "version": "V3",
+      "status": "mismatch",
+      "mismatches": 15,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 8
+      }
+    },
+    {
+      "code": "ECW_C05_02",
+      "version": "V3",
+      "status": "equal",
+      "mismatches": 0,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 2
+      }
+    },
+    {
+      "code": "ECW_C05_03",
+      "version": "V3",
+      "status": "mismatch",
+      "mismatches": 1045,
+      "rules": {
+        "const-inline": 4
+      }
+    },
+    {
+      "code": "ECW_C05_04",
+      "version": "V5",
+      "status": "mismatch",
+      "mismatches": 294,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 14
+      }
+    },
+    {
+      "code": "ECW_C05_05",
+      "version": "V5",
+      "status": "mismatch",
+      "mismatches": 462,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 15
+      }
+    },
+    {
+      "code": "ECW_C06_01",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 291,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 1
+      }
+    },
+    {
+      "code": "ECW_C07_07",
+      "version": "V5",
+      "status": "mismatch",
+      "mismatches": 404,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 5
+      }
+    },
+    {
+      "code": "ECW_C07_07_01",
+      "version": "V3",
+      "status": "mismatch",
+      "mismatches": 176,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 9
+      }
+    },
+    {
+      "code": "ECW_C07_08",
+      "version": "V4",
+      "status": "mismatch",
+      "mismatches": 528,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 4
+      }
+    },
+    {
+      "code": "ECW_C07_16",
+      "version": "V2",
+      "status": "equal",
+      "mismatches": 0,
+      "rules": {
+        "const-inline": 2
+      }
+    },
+    {
+      "code": "ECW_C07_21",
+      "version": "V3",
+      "status": "equal",
+      "mismatches": 0,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 11
+      }
+    },
+    {
+      "code": "ECW_C08_04_02",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 715,
+      "rules": {
+        "const-inline": 18
+      }
+    },
+    {
+      "code": "ECW_C08_04_03",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 203,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 4
+      }
+    },
+    {
+      "code": "ECW_C09_02_01",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 540,
+      "rules": {
+        "const-inline": 1
+      }
+    },
+    {
+      "code": "ECW_C11_01",
+      "version": "V7",
+      "status": "equal",
+      "mismatches": 0,
+      "rules": {
+        "where-factor": 3
+      }
+    },
+    {
+      "code": "ECW_C11_02",
+      "version": "V7",
+      "status": "equal",
+      "mismatches": 0,
+      "rules": {
+        "where-factor": 1
+      }
+    },
+    {
+      "code": "ECW_C11_03",
+      "version": "V3",
+      "status": "equal",
+      "mismatches": 0,
+      "rules": {
+        "where-factor": 4
+      }
+    },
+    {
+      "code": "ECW_C11_04",
+      "version": "V3",
+      "status": "mismatch",
+      "mismatches": 661,
+      "rules": {
+        "const-inline": 10
+      }
+    },
+    {
+      "code": "ECW_C11_05",
+      "version": "V3",
+      "status": "mismatch",
+      "mismatches": 667,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 12
+      }
+    },
+    {
+      "code": "ECW_C11_06",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 897,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 10
+      }
+    },
+    {
+      "code": "ECW_C11_07",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 123,
+      "rules": {
+        "where-factor": 2,
+        "const-inline": 8
+      }
+    },
+    {
+      "code": "ECW_C11_08",
+      "version": "V3",
+      "status": "mismatch",
+      "mismatches": 194,
+      "rules": {
+        "where-factor": 3,
+        "const-inline": 10
+      }
+    },
+    {
+      "code": "ECW_C11_10",
+      "version": "V6",
+      "status": "mismatch",
+      "mismatches": 106,
+      "rules": {
+        "where-factor": 7,
+        "const-inline": 3
+      }
+    },
+    {
+      "code": "ECW_C11_11_01",
+      "version": "V2",
+      "status": "equal",
+      "mismatches": 0,
+      "rules": {
+        "where-factor": 5
+      }
+    },
+    {
+      "code": "ECW_C11_11_02",
+      "version": "V4",
+      "status": "mismatch",
+      "mismatches": 228,
+      "rules": {
+        "where-factor": 5,
+        "const-inline": 6
+      }
+    },
+    {
+      "code": "ECW_C11_11_03",
+      "version": "V3",
+      "status": "equal",
+      "mismatches": 0,
+      "rules": {
+        "where-factor": 2
+      }
+    },
+    {
+      "code": "ECW_C11_11_04",
+      "version": "V3",
+      "status": "mismatch",
+      "mismatches": 229,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 8
+      }
+    },
+    {
+      "code": "ECW_C11_11_05",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 150,
+      "rules": {
+        "where-factor": 2,
+        "const-inline": 3
+      }
+    },
+    {
+      "code": "ECW_C11_12_01",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 204,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 4
+      }
+    },
+    {
+      "code": "ECW_C11_12_03",
+      "version": "V3",
+      "status": "mismatch",
+      "mismatches": 198,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 2
+      }
+    },
+    {
+      "code": "ECW_C11_13",
+      "version": "V4",
+      "status": "equal",
+      "mismatches": 0,
+      "rules": {
+        "where-factor": 1
+      }
+    },
+    {
+      "code": "ECW_C11_14",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 124,
+      "rules": {
+        "const-inline": 3
+      }
+    },
+    {
+      "code": "ECW_C11_15",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 853,
+      "rules": {
+        "const-inline": 5
+      }
+    },
+    {
+      "code": "ECW_C11_16",
+      "version": "V3",
+      "status": "mismatch",
+      "mismatches": 103,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 3
+      }
+    },
+    {
+      "code": "ECW_C11_17",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 752,
+      "rules": {
+        "const-inline": 5
+      }
+    },
+    {
+      "code": "ECW_C11_18",
+      "version": "V3",
+      "status": "mismatch",
+      "mismatches": 112,
+      "rules": {
+        "where-factor": 1,
+        "const-inline": 5
+      }
+    },
+    {
+      "code": "ECW_C11_19",
+      "version": "V2",
+      "status": "equal",
+      "mismatches": 0,
+      "rules": {
+        "where-factor": 1
+      }
+    },
+    {
+      "code": "ECW_C11_20_01",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 160,
+      "rules": {
+        "const-inline": 3
+      }
+    },
+    {
+      "code": "ECW_C11_20_02",
+      "version": "V2",
+      "status": "mismatch",
+      "mismatches": 152,
+      "rules": {
+        "const-inline": 2
+      }
+    },
+    {
+      "code": "ECW_C12_01",
+      "version": "V5",
+      "status": "unchanged: no rewrite applies",
+      "mismatches": 0,
+      "rules": {}
+    },
+    {
+      "code": "ECW_C12_02",
+      "version": "V4",
+      "status": "mismatch",
+      "mismatches": 218,
+      "rules": {
+        "const-inline": 1
+      }
+    },
+    {
+      "code": "ECW_C12_03",
+      "version": "V6",
+      "status": "mismatch",
+      "mismatches": 42,
+      "rules": {
+        "const-inline": 2
+      }
+    },
+    {
+      "code": "ECW_C12_04_01",
+      "version": "V2",
+      "status": "equal",
+      "mismatches": 0,
+      "rules": {
+        "where-factor": 1
+      }
+    },
+    {
+      "code": "ECW_C12_04_02",
+      "version": "V3",
+      "status": "unchanged: no rewrite applies",
+      "mismatches": 0,
+      "rules": {}
+    },
+    {
+      "code": "ECW_C12_05",
+      "version": "V3",
+      "status": "unchanged: no rewrite applies",
+      "mismatches": 0,
+      "rules": {}
+    },
+    {
+      "code": "HSE400",
+      "version": "1.0.1.0",
+      "status": "unchanged: level Module not covered by the proof",
+      "mismatches": 0,
+      "rules": {
+        "const-inline": 24
+      }
+    },
+    {
+      "code": "TEST",
+      "version": "1",
+      "status": "unchanged: no rewrite applies",
+      "mismatches": 0,
+      "rules": {}
+    }
+  ]
+}
