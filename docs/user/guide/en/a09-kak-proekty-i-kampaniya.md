@@ -174,11 +174,11 @@ Goal: see how report submission is going for a month across all projects.
 **Who can:** a role with the special permission to view the campaign. By default the system administrator has it.
 
 1. In the menu, open the “Work” group and the “Reporting campaign” item.
-2. Choose a month with “Previous period”, “Select period” or “Next period”.
-3. Read the “Documents by state” block: the number of documents in “Draft”, “Submitted”, “Returned to work” and “Approved”.
-4. Read the “Delaying the campaign” block: how many projects are “Overdue”, “At risk”, “In progress” and “Done”.
+2. Choose a month with “Previous period”, “Choose a period” or “Next period”.
+3. Read the “Documents by state” block: the number of documents in “Draft”, “Submitted”, “Rejected” and “Approved”.
+4. Read the “Holding up the campaign” block: how many projects are “Overdue”, “At risk”, “In progress” and “Done”.
 
-![The reporting campaign: documents by state and the “Delaying the campaign” block](img/admin-howto/a09-campaign.webp)
+![The reporting campaign: documents by state and the “Holding up the campaign” block](img/admin-howto/a09-campaign.webp)
 
 **Result:** the summary covers all projects of the period, not only the ones you have access to.
 

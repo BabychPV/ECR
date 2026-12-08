@@ -77,7 +77,7 @@ Goal: close access for a person who no longer works with the system, or help wit
 **Who can:** the “System administrator” role.
 
 1. Open “Security” and the “Users” tab.
-2. Find the user in the list. The “State” column shows whether the account is inactive (“INACTIVE”) or is the initial account (“INITIAL”).
+2. Find the user in the list. The “State” column shows whether the account is inactive (“INACTIVE”) or is the initial account (“bootstrap”).
 3. In the user’s row, click “Block” to close sign-in.
 4. To reset the password of a local account, click “Reset password”.
 

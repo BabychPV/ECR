@@ -62,7 +62,7 @@ Until collection sources are set up, the screen shows only the heading and the �
 
 ## A4.5. Dependency graph
 
-![Document dependency graph: levels, sources and consumers](img/admin/admin_dependency-graph.webp)
+![Document dependency graph: levels, sources and consumers](img/admin/dependency-graph.webp)
 
 The screen shows which documents read data from which source documents, in what order they are calculated and what proves it. In the screenshot: “Templates in the graph: 4; “source → consumer” links: 1”.
 

@@ -10,10 +10,10 @@ Goal: change the business key, the document limit and the rule for annual data o
 **Who can:** the “Template administrator” role.
 
 1. Open “Templates” and click the template name.
-2. In the card, check the blocks “Code” (the business key; it does not change after saving), “Dependent objects” and “Documents per project”.
+2. In the card, check the blocks “Code” (the business key; it does not change after saving), “Dependent work” and “Documents per project”.
 3. Change the field you need and save.
 
-![The template card: “Code”, “Dependent objects”, “Documents per project”, “Editing annual data”](img/admin-howto/a10-template-card.webp)
+![The template card: “Code”, “Dependent work”, “Documents per project”, “Year data editing”](img/admin-howto/a10-template-card.webp)
 
 **Result:** the card is saved. The limit and the rule for annual data apply to new documents.
 

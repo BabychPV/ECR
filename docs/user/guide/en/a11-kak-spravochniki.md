@@ -235,7 +235,7 @@ Goal: check an expression the same way publishing does, before it gets into a me
 
 1. Open “Expressions” in the “Configure” group.
 2. Choose the “Dialect”, the “Template” and the “Template version”.
-3. Enter the expression in the “Enter expression” field. It is checked exactly as during publishing.
+3. Enter the expression in the “Type an expression” field. It is checked exactly as during publishing.
 
 ![The expression editor: the “Dialect”, “Template”, “Template version” fields and the expression input](img/admin-howto/a11-expressions.webp)
 

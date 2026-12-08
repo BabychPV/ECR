@@ -11,7 +11,7 @@ Goal: find a job (export, import, recalculation, nightly check) and understand w
 
 1. Open “Jobs” in the “Operate” group.
 2. Find the job in one of the ways:
-   - enter the identifier in the “Find job by ID” field;
+   - enter the identifier in the “Find a job by id” field;
    - choose “Types”, “States” or “Project” in the filters.
 3. To see only your own jobs, turn on “Only my jobs”.
 4. Open a job with the state “Failed”. It explains the cause.
@@ -33,7 +33,7 @@ Goal: quickly see whether there are failures worth investigating.
 **Who can:** a role with the “View system health” permission.
 
 1. Open “Jobs”.
-2. Look at the counters above the list: “running”, “queued” and “failed in the last 24 h”.
+2. Look at the counters above the list: “running”, “queued” and “failed in 24 h”.
 3. If the failure counter is not zero, choose “States” and keep only the failed jobs.
 4. Investigate each job as in A14.1.
 
@@ -53,9 +53,9 @@ Goal: understand who changed what, when, in a cell, a row or the structure.
 3. Choose the filters: “Document”, “User”, “Source”, “Column”. For the history of one cell you need the document, the row key and the column together.
 4. To see only late edits, turn on “Late edits only”.
 5. To reset the filters, click “Reset filters”.
-6. Read the columns “Changed at”, “User”, “Document · cell”, “Was → became” and “Source”.
+6. Read the columns “Changed at”, “User”, “Document · cell”, “Was → becomes” and “Source”.
 
-![The change log: the “From” and “To” fields, the filters “Document”, “User”, “Source”, “Column” and the “Was → became” column](img/admin-howto/a14-audit.webp)
+![The change log: the “From” and “To” fields, the filters “Document”, “User”, “Source”, “Column” and the “Was → becomes” column](img/admin-howto/a14-audit.webp)
 
 **Result:** you find the change with its old and new value. The log cannot be edited or deleted.
 
@@ -121,7 +121,7 @@ Goal: find out whether ECR is working, and collect diagnostics for support.
 **Who can:** a role with the “View system health” permission. Details are visible to administrators.
 
 1. Open “Health” in the “Operate” group.
-2. Read the overall status: “Operational”, “Partially operational” or “Down”. A warning appears only when something needs attention.
+2. Read the overall status: “Operational”, “Degraded” or “Down”. A warning appears only when something needs attention.
 3. Check the sections: “Database”, “Background jobs”, “Collection sources”, “Recalculation worker”, “Report views (SSRS)”, “Report datasets (SSRS)”, “Time zone database”, “Transport (HTTPS)”.
 4. Click “Check now” to refresh the state.
 5. To pass the diagnostics on, click “Copy diagnostics”. For questions to the database administrator, click “Copy command for DBA”.
