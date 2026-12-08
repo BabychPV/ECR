@@ -319,6 +319,19 @@ public sealed class QuartzJobTypeLimiter(
         return heavySlot is null ? child : new Pair(heavySlot, child);
     }
 
+    /// <summary>
+    /// ✎ perf-phase2 («N попереду» в режимі Quartz): місце задачі в черзі чекаючих глобальної стелі перерахунків — скільки
+    /// задач стоїть перед нею, плюс один (1 — наступна; той самий зміст, що <c>JobQueuePosition.Position</c> черги в базі).
+    /// <c>null</c> — задача не чекає місця (ще не пробувала, виконується, завершена, стелі немає).
+    /// </summary>
+    /// <param name="jobId">Ідентифікатор задачі (<c>JobKey.Name</c>).</param>
+    public int? RecalcWaitingPosition(string jobId)
+    {
+        ArgumentNullException.ThrowIfNull(jobId);
+
+        return heavy?.PositionOf(jobId, clock, WaiterExpiry);
+    }
+
     /// <summary>Знімає задачу з черги чекаючих (скасована чи видалена); <c>false</c> - її там не було.</summary>
     /// <param name="jobId">Ідентифікатор задачі.</param>
     public bool Forget(string jobId)
@@ -409,6 +422,26 @@ public sealed class QuartzJobTypeLimiter(
         }
 
         public void Release() => Interlocked.Decrement(ref running);
+
+        /// <summary>Місце в черзі чекаючих (1 — голова); <c>null</c> — задачі в черзі немає (прострочені не рахуються).</summary>
+        public int? PositionOf(string jobId, TimeProvider clock, TimeSpan expiry)
+        {
+            lock (sync)
+            {
+                DropExpired(clock, expiry);
+                var position = 0;
+                for (var current = waiters.First; current is not null; current = current.Next)
+                {
+                    position++;
+                    if (string.Equals(current.Value.JobId, jobId, StringComparison.Ordinal))
+                    {
+                        return position;
+                    }
+                }
+
+                return null;
+            }
+        }
 
         private LinkedListNode<Waiter>? Find(string jobId)
         {
