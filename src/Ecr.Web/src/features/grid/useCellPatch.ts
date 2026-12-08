@@ -15,6 +15,7 @@ import { invalidateSlicesForPeriods, markDocumentPeriodStale } from './sliceCach
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
+import { calcStatusKey } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 
 // Запит патча й застосування до кешу — у `cellPatchRequest.ts` (`D-132`); реекспорт для сітки й тестів.
 export {
@@ -174,6 +175,13 @@ export function settleRecalculation(
       if (!runAhead) refreshCalcIssues(queryClient, documentId);
     }
   }
+  // ✎ integ-issues-stale-header-2 (тестер b57c, новий документ): задача формул ПРАВКИ ставить автоперерахунок методологій
+  // усередині себе (`EditAutoRecalculation`, вікно злиття 3 с) — її кінець і є мить, коли він уже в черзі. Чип опитує
+  // `calc-status` лише поки бачить задачу, а в документі, що ще не рахувався, вікна очікування після збереження немає
+  // (`calcStatusPollMs`): єдиний запит після PATCH ішов ДО постановки, прогін проходив непомітно, і проблема з'являлась лише
+  // після наступної правки. Один запит на задачу правки — і далі чип веде задачу сам (навіть якщо нічого не записала: правка
+  // `KIND` формул не змінює, а правило методології — так).
+  void queryClient.invalidateQueries({ queryKey: calcStatusKey(documentId, periodKey), exact: true });
   jobRegisteredAt.delete(jobId);
   return true;
 }

@@ -8,6 +8,7 @@ import { calcStatusKey } from '../../calcStatus/useDocumentCalcStatus';
 import { useDocumentIssues } from '../useDocumentIssues';
 import { issueErrorsKey } from '../issueErrorsKey';
 import { calcSavedCellsOf, noteSavedCells, resetSavedCells } from '../savedEdits';
+import { noteSettleRead } from '@/features/grid/sliceReadMarks';
 
 /**
  * ✎ D-584 (живий прохід 28.11): автоперерахунок після правки завершився, а Issues до перезавантаження показував старі
@@ -234,5 +235,44 @@ describe('useDocumentIssues: оновлення після перерахунк�
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     expect(revalidate).toHaveBeenCalledTimes(expected);
+  });
+
+  /*
+   * ✎ integ-issues-stale-header-2 (вікно злиття 3 с): прогін малого документа почався й закінчився між двома опитуваннями чипа —
+   * хук бачить лише новий `calculatedAt`. Позначка `settle` («уже перечитано після старту прогону») стосувалась ПОПЕРЕДНЬОГО
+   * прогону, тож пропуск був би неправдою: Issues лишався зі старою проблемою до Validate.
+   * ⛔ Мутаційний доказ: `if (!settleAlreadyRead(…))` замість `if (!runSeen || …)` у `useRefreshAfterRecalculation` — червоний.
+   */
+  it('прогін, якого чип не застав, — переліки перечитуються, навіть якщо settle читав після попереднього прогону', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const issuesKey = calculationIssuesKey(12, 202606, null);
+    client.setQueryData(issuesKey, { items: [] });
+    client.setQueryData(calcStatusKey(12, 202606), status('2026-12-08T10:00:00Z', 0));
+    renderHook(
+      () => useDocumentIssues({ documentId: 12, periodKey: 202606, yearLayout: false, tables: [], messages: [], calc: [], activeCopyId: null }),
+      { wrapper: wrapperOf(client) },
+    );
+
+    // Перший прогін чип бачив (старт і кінець).
+    await act(async () => {
+      client.setQueryData(calcStatusKey(12, 202606), status('2026-12-08T10:00:00Z', 1));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    await act(async () => {
+      client.setQueryData(calcStatusKey(12, 202606), status('2026-12-08T10:01:00Z', 0));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(client.getQueryState(issuesKey)?.isInvalidated).toBe(true);
+
+    // Наступна правка: її задача формул закінчилась (settle перечитав, прогону попереду ще не видно) …
+    client.setQueryData(issuesKey, { items: [] });
+    noteSettleRead(12, 202606, false);
+    // … а її прогін пройшов між опитуваннями — видно лише новий час.
+    await act(async () => {
+      client.setQueryData(calcStatusKey(12, 202606), status('2026-12-08T10:02:00Z', 0));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(client.getQueryState(issuesKey)?.isInvalidated).toBe(true);
   });
 });
