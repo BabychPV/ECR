@@ -35108,6 +35108,41 @@
         ],
         "type": "object"
       },
+      "SubmissionTargetItemDto": {
+        "description": "✎ perf-live-doc96: ціль подання одного аркуша в пакетній відповіді.",
+        "properties": {
+          "sheetCopyId": {
+            "description": "Копія аркуша; `null` — оригінал.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetDefId": {
+            "description": "Аркуш.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SubmissionTargetDto",
+                "description": "Те саме, що відповідь `GET …/submission-target`; `null` — одиночний запит дав би відмову (запитай окремо)."
+              }
+            ]
+          }
+        },
+        "required": [
+          "sheetDefId",
+          "sheetCopyId",
+          "target"
+        ],
+        "type": "object"
+      },
       "SwitchDocumentSourceFlagsRequest": {
         "description": "Аварійний вимикач перерахунку залежних.",
         "properties": {
@@ -55330,6 +55365,111 @@
           }
         },
         "summary": "Що подасть «Подати» на аркуші (D-441): найраніший неподаний період у стані `Open`/`Grace`, наступний неподаний, відкриті періоди для вибору і статуси місячних колонок. Право `Document.View`.",
+        "tags": [
+          "DocumentWorkflowHistory"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/submission-targets": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Період, відкритий на екрані.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Аркуші (повторюваний параметр).",
+            "in": "query",
+            "name": "sheetDefId",
+            "schema": {
+              "items": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Копії аркушів у тому самому порядку (`0` — оригінал); без параметра — усі оригінали.",
+            "in": "query",
+            "name": "sheetCopyId",
+            "schema": {
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SubmissionTargetItemDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SubmissionTargetItemDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SubmissionTargetItemDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "✎ perf-live-doc96: цілі подання кількох аркушів одним запитом — для кожного те саме, що\n`GET …/submission-target`; аркуш, для якого той відмовив би, — елемент без `target`. Право `Document.View`.",
         "tags": [
           "DocumentWorkflowHistory"
         ]

@@ -3,43 +3,36 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { JSX, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentTableDto } from '@/api/types';
-import { BackgroundMaxInFlight, resetBackgroundQueueForTests } from '@/api/backgroundQueue';
 import { useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
 
 /**
  * login-docopen-speed (AC-4): річний документ (20 аркушів) на відкритті слав 20 запитів `submission-target` одразу й
- * займав усі з'єднання браузера (≤ 6 на хост) — довідники й комірки сітки стояли в черзі 17 с. Тепер читання станів
- * аркушів — фонове: одночасно не більше `BackgroundMaxInFlight`, але ВСІ аркуші зрештою прочитано.
+ * займав усі з'єднання браузера. ✎ perf-live-doc96: тепер стани всіх аркушів читаються ОДНИМ пакетним запитом
+ * `submission-targets` — з'єднань не займає, черги нема, і ВСІ аркуші прочитано.
  */
-const fetchMock = vi.fn();
+const apiFetchMock = vi.fn();
 
-vi.mock('@/features/workflow/api', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/features/workflow/api')>();
+vi.mock('@/api/client', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/api/client')>();
 
-  return { ...original, fetchSubmissionTarget: (...args: unknown[]) => fetchMock(...args) as Promise<unknown> };
+  return { ...original, apiFetch: (...args: unknown[]) => apiFetchMock(...args) as Promise<unknown> };
 });
 
 function tableOf(sheetDefId: number): DocumentTableDto {
   return { sheetDefId, sheetCopyId: null } as unknown as DocumentTableDto;
 }
 
-describe('useLockedMonths — фонова черга читань', () => {
+describe('useLockedMonths — пакетне читання станів аркушів', () => {
   beforeEach(() => {
-    resetBackgroundQueueForTests();
-    fetchMock.mockReset();
+    apiFetchMock.mockReset();
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('20 аркушів: одночасно не більше двох запитів, прочитано всі двадцять', async () => {
-    let active = 0;
-    let peak = 0;
-    fetchMock.mockImplementation(async () => {
-      active += 1;
-      peak = Math.max(peak, active);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      active -= 1;
+  it('20 аркушів: один пакетний запит на всі двадцять', async () => {
+    apiFetchMock.mockImplementation(async (url: string) => {
+      const ids = new URL(url, 'http://x').searchParams.getAll('sheetDefId').map(Number);
 
-      return { monthColumns: [] };
+      return ids.map((id) => ({ sheetDefId: id, sheetCopyId: null, target: { monthColumns: [] } }));
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
@@ -49,8 +42,35 @@ describe('useLockedMonths — фонова черга читань', () => {
 
     renderHook(() => useLockedMonths(96, 202601, true, tables), { wrapper });
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(20), { timeout: 3000 });
-    await waitFor(() => expect(active).toBe(0));
-    expect(peak).toBeLessThanOrEqual(BackgroundMaxInFlight);
+    await waitFor(() =>
+      expect(
+        client.getQueryCache().findAll({ queryKey: ['submission-target', 96] }).filter((q) => q.state.status === 'success'),
+      ).toHaveLength(20),
+    );
+    const urls = apiFetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('/api/v1/documents/96/submission-targets?periodKey=202601');
+    expect(new URL(urls[0] ?? '', 'http://x').searchParams.getAll('sheetDefId')).toHaveLength(20);
+  });
+
+  it('аркуш без цілі в пакеті читається окремо (та сама відмова сервера)', async () => {
+    apiFetchMock.mockImplementation(async (url: unknown) => {
+      if (String(url).includes('/submission-targets')) {
+        return [
+          { sheetDefId: 1, sheetCopyId: null, target: { monthColumns: [] } },
+          { sheetDefId: 2, sheetCopyId: null, target: null },
+        ];
+      }
+      throw new Error('forbidden');
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    renderHook(() => useLockedMonths(96, 202601, true, [tableOf(1), tableOf(2)]), { wrapper });
+
+    await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(2));
+    expect(String(apiFetchMock.mock.calls[1]?.[0])).toContain('/submission-target?sheetDefId=2&periodKey=202601');
   });
 });
