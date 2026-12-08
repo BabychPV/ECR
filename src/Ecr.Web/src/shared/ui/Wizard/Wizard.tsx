@@ -316,6 +316,8 @@ export function Wizard<TData>({
   const update = useCallback((patch: Partial<TData>) => {
     setData((current) => ({ ...current, ...patch }));
     setDirty(true);
+    // ✎ fx-admin-polish-2 AC-1 (B-10): правка поля знімає застарілий банер помилки кроку («Choose a published permit type»).
+    setFailure(null);
   }, []);
 
   const reviewIndex = steps.length;
