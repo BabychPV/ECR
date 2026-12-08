@@ -28,15 +28,26 @@ export function RowEditor({
   onSubmit: () => void;
   onCancel: () => void;
   /** Рядки тієї самої таблиці — кандидати в батьківські (B-13); сам рядок відкидається тут. */
-  parentRows?: readonly { readonly rowKey: string; readonly label: string | null }[];
+  parentRows?: readonly { readonly rowKey: string; readonly label: string | null; readonly parentRowKey?: string | null | undefined }[];
 }): JSX.Element {
   const blocker = whyCannotSaveRow(draft);
 
   // ✎ B-13 (P-1206-FULL-UI-PASS): батьківський рядок — вибір зі списку рядків таблиці, а не вільний текст ключа, який
   // треба було пам'ятати напам'ять. Ключ, якого вже немає серед рядків (старі дані), лишається варіантом — щоб його
   // було видно й можна було зняти.
+  // ✎ fx-native-selects-rest AC-2: нащадки рядка теж відкидаються — батько-нащадок дав би цикл.
+  const descendants = new Set<string>([draft.rowKey]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const row of parentRows) {
+      if (row.parentRowKey != null && descendants.has(row.parentRowKey) && !descendants.has(row.rowKey)) {
+        descendants.add(row.rowKey);
+        grew = true;
+      }
+    }
+  }
   const parentOptions = parentRows
-    .filter((row) => row.rowKey !== draft.rowKey)
+    .filter((row) => !descendants.has(row.rowKey))
     .map((row) => ({ value: row.rowKey, label: row.label === null || row.label.length === 0 ? row.rowKey : `${row.label} (${row.rowKey})` }));
   const parentKey = draft.parentRowKey.trim();
   if (parentKey.length > 0 && !parentOptions.some((option) => option.value === parentKey)) {

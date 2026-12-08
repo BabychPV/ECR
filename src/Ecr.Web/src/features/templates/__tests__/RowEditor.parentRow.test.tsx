@@ -48,6 +48,24 @@ describe('Дизайнер: списки замість рідних select і �
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ parentRowKey: 'R1' }));
   });
 
+  it('fx-native-selects-rest AC-2: нащадки рядка (прямі й далекі) не пропонуються — цикл неможливий', () => {
+    const draft = { ...emptyRowDraft(4), rowKey: 'R1' };
+    const rows = [
+      { rowKey: 'R1', label: 'Boilers', parentRowKey: null },
+      { rowKey: 'R2', label: 'Flares', parentRowKey: 'R1' },
+      { rowKey: 'R3', label: 'Pilots', parentRowKey: 'R2' },
+      { rowKey: 'R4', label: 'Other', parentRowKey: null },
+    ];
+    render(
+      <Providers>
+        <RowEditor draft={draft} disabled={false} saving={false} onChange={vi.fn()} onSubmit={vi.fn()} onCancel={vi.fn()} parentRows={rows} />
+      </Providers>,
+    );
+
+    fireEvent.click(screen.getByRole('textbox', { name: /rows\.parentRowKey/ }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Other (R4)']);
+  });
+
   it('B-13: ключ батька, якого вже немає серед рядків, лишається видимим і знімається', () => {
     const draft = { ...emptyRowDraft(4), rowKey: 'R9', parentRowKey: 'GONE' };
     render(
