@@ -2327,9 +2327,15 @@ public sealed class DocumentStore(
         var sheets = await VisibleSheetsAsync(db.Documents.Where(d => documentIds.Contains(d.Id)), filter, ct).ConfigureAwait(false);
         var from = year * 100;
         var to = (year + 1) * 100;
-        var states = db.ApprovalStates.Where(a => a.PeriodKey > from && a.PeriodKey < to);
 
-        var rows = await db.Documents
+        // ✎ perf-doc-cold-open: раніше ОДИН запит рахував чотири лічильники (Total/Rejected/Submitted/Approved), і кожен
+        // повторював правило `PeriodSheetRule.StateOf` (підзапити + `fn_TemplateVersionOf`/`fn_VersionOf`, що SQL Server
+        // перераховує на КОЖЕН рядок `cfg.SheetDef`, а не раз на пару «документ × період») — ~0,9 с на 50 документах із 20
+        // аркушами. Тепер версія документа за період береться РАЗ на клітинку, склад аркушів і довідник аркушів версій — окремими
+        // короткими запитами, правило `PeriodSheetScope.StateSheetDefIdExpression` застосовується в пам'яті
+        // (`ResolvePeriodSheet`), а лічильники — за рядками `wf.ApprovalState` року. Визначення стану клітинки те саме
+        // (`CellState`); порядок — за документом і періодом.
+        var cells = await db.Documents
             .AsNoTracking()
             .Where(d => documentIds.Contains(d.Id))
             .Join(
@@ -2344,34 +2350,94 @@ public sealed class DocumentStore(
                 // ✎ B147 (B75): версія документа за цей період без подання й затвердження — клітинка «без погодження».
                 WorkflowNone = noneKeys.Any(n =>
                     n.ProjectId == c.ProjectId && n.TemplateId == c.TemplateId && n.PeriodKey == c.PeriodKey),
-                // ✎ B2 L1 (знахідка 14): склад ПЕРІОДУ клітинки — аркуш, якого немає у версії цього періоду, не рахується,
-                // а стан рядка шукається під аркушем версії періоду (`a.PeriodKey == c.PeriodKey`).
-                Total = sheets.Count(s => s.DocumentId == c.DocumentId && PeriodSheetRule.StateOf(s, c.PeriodKey) != null),
-                Rejected = sheets.Count(s => s.DocumentId == c.DocumentId
-                    && states.Any(a => a.DocumentId == c.DocumentId && a.PeriodKey == c.PeriodKey && a.SheetDefId == PeriodSheetRule.StateOf(s, c.PeriodKey)
-                        && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Rejected)),
-                Submitted = sheets.Count(s => s.DocumentId == c.DocumentId
-                    && states.Any(a => a.DocumentId == c.DocumentId && a.PeriodKey == c.PeriodKey && a.SheetDefId == PeriodSheetRule.StateOf(s, c.PeriodKey)
-                        && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Submitted)),
-                Approved = sheets.Count(s => s.DocumentId == c.DocumentId
-                    && states.Any(a => a.DocumentId == c.DocumentId && a.PeriodKey == c.PeriodKey && a.SheetDefId == PeriodSheetRule.StateOf(s, c.PeriodKey)
-                        && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Approved)),
+                // Версія шаблону документа за період — та сама підстановка, що в правилі (`NULL` — версії немає).
+                Version = (int?)(c.TemplateId == null
+                    ? EcrDbContext.VersionOf(c.ProjectId, c.PeriodKey)
+                    : EcrDbContext.TemplateVersionOf(c.ProjectId, c.TemplateId.Value, c.PeriodKey)),
             })
             .OrderBy(r => r.DocumentId)
             .ThenBy(r => r.PeriodKey)
-            .Expand(db)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return rows
+        var sheetRows = await sheets
+            .Where(x => documentIds.Contains(x.DocumentId))
+            .Select(x => new { x.Id, x.DocumentId, x.SheetDefId, x.CopyOfId })
+            .AsNoTracking()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var versionIds = cells.Where(c => c.Version != null).Select(c => c.Version!.Value).Distinct().ToArray();
+        var ownDefIds = sheetRows.Select(x => x.SheetDefId).Distinct().ToArray();
+        var defs = await db.SheetDefs
+            .AsNoTracking()
+            .Where(sd => versionIds.Contains(sd.TemplateVersionId) || ownDefIds.Contains(sd.Id))
+            .Select(sd => new { sd.Id, sd.Code, sd.TemplateVersionId, sd.IsDeleted })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var codeOfDef = defs.ToDictionary(sd => sd.Id, sd => sd.Code);
+        var defByVersionCode = defs
+            .Where(sd => !sd.IsDeleted)
+            .GroupBy(sd => (sd.TemplateVersionId, sd.Code))
+            .ToDictionary(g => g.Key, g => g.Min(sd => sd.Id));
+        var sheetsOfDocument = sheetRows.ToLookup(x => x.DocumentId);
+
+        var statusRows = await db.ApprovalStates
+            .AsNoTracking()
+            .Where(a => a.PeriodKey > from && a.PeriodKey < to && documentIds.Contains(a.DocumentId)
+                && (a.Status == DocumentStatus.Rejected || a.Status == DocumentStatus.Submitted || a.Status == DocumentStatus.Approved))
+            .Select(a => new { a.DocumentId, a.PeriodKey, a.SheetDefId, a.SheetCopyId, a.Status })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var statesByKey = statusRows
+            .GroupBy(a => (a.DocumentId, a.PeriodKey, a.SheetDefId))
+            .ToDictionary(g => g.Key, g => g.Select(a => (a.SheetCopyId, a.Status)).ToArray());
+
+        return cells
             .GroupBy(r => r.DocumentId)
             .ToDictionary(
                 g => g.Key,
-                IReadOnlyList<DocumentPeriodState> (g) => [.. g.Select(r => new DocumentPeriodState(
-                    r.PeriodKey,
-                    r.WorkflowNone
-                        ? Application.Documents.ListDocumentsHandler.StateNoApproval
-                        : CellState(r.Total, r.Rejected, r.Submitted, r.Approved)))]);
+                IReadOnlyList<DocumentPeriodState> (g) => [.. g.Select(r =>
+                {
+                    if (r.WorkflowNone)
+                    {
+                        return new DocumentPeriodState(r.PeriodKey, Application.Documents.ListDocumentsHandler.StateNoApproval);
+                    }
+
+                    // ✎ B2 (виправлення L1): правило `PeriodSheetScope` — аркуш за кодом у версії періоду; документ, жоден аркуш
+                    // якого у версії не знаходиться, лишається на своїх аркушах, інакше аркуш, якого у версії немає, не рахується.
+                    var own = sheetsOfDocument[r.DocumentId].ToList();
+                    int? ResolveByCode(int sheetDefId) =>
+                        r.Version is { } version && codeOfDef.TryGetValue(sheetDefId, out var code)
+                        && defByVersionCode.TryGetValue((version, code), out var inVersion)
+                            ? inVersion
+                            : null;
+                    var documentLivesOnVersion = own.Any(x => ResolveByCode(x.SheetDefId) != null);
+
+                    int total = 0, rejected = 0, submitted = 0, approved = 0;
+                    foreach (var x in own)
+                    {
+                        var def = ResolveByCode(x.SheetDefId) ?? (documentLivesOnVersion ? null : x.SheetDefId);
+                        if (def is null)
+                        {
+                            continue;
+                        }
+
+                        total++;
+                        if (!statesByKey.TryGetValue((r.DocumentId, r.PeriodKey, def.Value), out var states))
+                        {
+                            continue;
+                        }
+
+                        // Те саме з'єднання, що й раніше: `a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)`.
+                        bool Has(DocumentStatus status) =>
+                            states.Any(a => a.Status == status && (a.SheetCopyId == x.Id || (a.SheetCopyId == null && x.CopyOfId == null)));
+                        rejected += Has(DocumentStatus.Rejected) ? 1 : 0;
+                        submitted += Has(DocumentStatus.Submitted) ? 1 : 0;
+                        approved += Has(DocumentStatus.Approved) ? 1 : 0;
+                    }
+
+                    return new DocumentPeriodState(r.PeriodKey, CellState(total, rejected, submitted, approved));
+                })]);
     }
 
     /// <summary>

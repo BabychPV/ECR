@@ -36,6 +36,9 @@ public sealed class DbJobQueuePosition(EcrDbContext db, Domain.Abstractions.IClo
     /// <summary>Скільки кешується медіана кроку.</summary>
     internal static readonly TimeSpan MedianCacheFor = TimeSpan.FromSeconds(30);
 
+    /// <summary>Вікна медіани кроку: спершу доба, за її відсутності — тиждень.</summary>
+    private static readonly int[] MedianWindowDays = [1, 7];
+
     private static readonly object MedianSync = new();
     private static (DateTime At, double? Ms) _median = (DateTime.MinValue, null);
 
@@ -107,7 +110,7 @@ public sealed class DbJobQueuePosition(EcrDbContext db, Domain.Abstractions.IClo
         END
         """;
 
-    /// <summary>Медіана тривалості кроку лейна за добу, мс.</summary>
+    /// <summary>Медіана тривалості кроку лейна за останні <c>@days</c> діб, мс.</summary>
     internal const string MedianSql = """
         /* ecr:jobqueue-step-median */
         SELECT TOP (1) PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY s.Ms) OVER () AS Ms
@@ -119,7 +122,7 @@ public sealed class DbJobQueuePosition(EcrDbContext db, Domain.Abstractions.IClo
                             ELSE DATEDIFF_BIG(millisecond, j.StartedAt, j.UpdatedAt) END AS Ms
                   FROM itg.JobProgress AS j
                  WHERE j.Lane = @lane AND j.Lane IS NOT NULL AND j.[State] = 'Succeeded' AND j.DocumentId > 0
-                   AND j.UpdatedAt >= DATEADD(day, -1, SYSUTCDATETIME())
+                   AND j.UpdatedAt >= DATEADD(day, -@days, SYSUTCDATETIME())
                  ORDER BY j.UpdatedAt DESC) AS s;
         """;
 
@@ -227,11 +230,22 @@ public sealed class DbJobQueuePosition(EcrDbContext db, Domain.Abstractions.IClo
             }
         }
 
-        await using var command = connection.CreateCommand();
-        command.CommandText = MedianSql;
-        command.Parameters.Add("@lane", SqlDbType.VarChar, JobLanes.MaxLength).Value = JobLanes.Recalc;
-        var value = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
-        double? ms = value is null or DBNull ? null : Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+        // ✎ perf-doc-cold-open (A-14): за добу перерахунків не було (нічний простій, свіжий старт) — медіани немає, і чип показував
+        // голе «Waiting for other recalculations». Тоді береться медіана за тиждень: оцінка грубіша, але краща за відсутню.
+        double? ms = null;
+        foreach (var days in MedianWindowDays)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = MedianSql;
+            command.Parameters.Add("@lane", SqlDbType.VarChar, JobLanes.MaxLength).Value = JobLanes.Recalc;
+            command.Parameters.Add("@days", SqlDbType.Int).Value = days;
+            var value = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            if (value is not null and not DBNull)
+            {
+                ms = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+                break;
+            }
+        }
 
         lock (MedianSync)
         {

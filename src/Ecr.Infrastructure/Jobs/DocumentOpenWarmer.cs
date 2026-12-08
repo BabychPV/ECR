@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
+using Ecr.Application.Documents.CalcStatus;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Security;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -48,6 +50,7 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
         ("calculationIssues", WarmCalculationIssuesAsync),
         ("calcStatus", WarmCalcStatusAsync),
         ("calculationIssuesHot", WarmHotDocumentIssuesAsync),
+        ("documentOpenHot", WarmHotDocumentOpenAsync),
     ];
 
     /// <summary>Один прохід прогріву. Не кидає нічого, крім скасування.</summary>
@@ -125,7 +128,95 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
     /// тож права не обходяться й нічого не витікає; кеші, які наповнюються, — метадані й профіль, ті самі, що наповнив би
     /// перший запит. Немає проблем, користувача чи права — крок нічого не робить. Вимикається <see cref="HotIssuesEnabledKey"/>.
     /// </remarks>
-    private static async Task WarmHotDocumentIssuesAsync(IServiceProvider sp, CancellationToken ct)
+    private static Task WarmHotDocumentIssuesAsync(IServiceProvider sp, CancellationToken ct)
+        => RunAsHotReaderAsync(
+            sp,
+            (scope, documentId, periodKey, token) => scope.GetRequiredService<GetCalculationIssuesHandler>()
+                .HandleAsync(documentId, periodKey, null, token, year: true),
+            ct);
+
+    /// <summary>
+    /// ✎ perf-doc-cold-open (A-14, AC-1): ключ вмикання кроку «відкриття найгарячішого документа» (типово <c>true</c>).
+    /// </summary>
+    public const string HotOpenEnabledKey = "Startup:WarmHotDocumentOpen";
+
+    /// <summary>
+    /// ✎ perf-doc-cold-open: решта читань, якими клієнт відкриває документ (картка, таблиці й стан заповненості, шапка, останній
+    /// результат перевірки, прогін розрахунку, стан розрахунку, історія погодження, ціль подання) — ті самі обробники, що
+    /// викликають контролери, на тому самому «гарячому» документі й від імені того самого читача, що й крок проблем.
+    /// </summary>
+    /// <remarks>
+    /// Перше відкриття після старту коштувало ~3,4 с / 21 запит проти 0,9–1,0 с теплого (live 06.12): кожен із цих запитів
+    /// уперше компілює EF-запит і план SQL Server, а відбитки/кеші метаданих наповнюються лише першим читанням. Крок робить
+    /// це раз на старті, ПІСЛЯ проблем розрахунку, і відкидає відповіді; нічого не пишеться. ⛔ Межі ті самі, що в
+    /// <see cref="WarmHotDocumentIssuesAsync"/>: права не обходяться (читач має <c>Document.View</c>, документ йому видно),
+    /// відмова доступу чи 404 — просто пропуск виклику. Вимикається <see cref="HotOpenEnabledKey"/>.
+    /// </remarks>
+    private static async Task WarmHotDocumentOpenAsync(IServiceProvider sp, CancellationToken ct)
+    {
+        if (sp.GetService<IConfiguration>() is { } configuration
+            && (!configuration.GetValue(HotIssuesEnabledKey, defaultValue: true)
+                || !configuration.GetValue(HotOpenEnabledKey, defaultValue: true)))
+        {
+            return;
+        }
+
+        await RunAsHotReaderAsync(
+            sp,
+            async (scope, documentId, periodKey, token) =>
+            {
+                var db = scope.GetRequiredService<EcrDbContext>();
+                var sheetDefId = await db.DocumentSheets.AsNoTracking()
+                    .Where(x => x.DocumentId == documentId && x.CopyOfId == null)
+                    .OrderBy(x => x.Id)
+                    .Select(x => (int?)x.SheetDefId)
+                    .FirstOrDefaultAsync(token).ConfigureAwait(false);
+                var key = Ecr.Domain.ValueObjects.PeriodKey.Parse(periodKey);
+
+                await Guarded(() => scope.GetRequiredService<GetDocumentHandler>().HandleAsync(documentId, periodKey, includeStepApprovers: true, token)).ConfigureAwait(false);
+                await Guarded(() => scope.GetRequiredService<GetDocumentTablesHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
+                await Guarded(() => scope.GetRequiredService<GetTableStatusHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
+                await Guarded(() => scope.GetRequiredService<GetDocumentHeaderHandler>().HandleAsync(documentId, token)).ConfigureAwait(false);
+                await Guarded(() => scope.GetRequiredService<GetCalculationRunStatusHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
+                await Guarded(() => scope.GetRequiredService<GetValidationResultHandler>().ReadAsync(documentId, key, token)).ConfigureAwait(false);
+                await Guarded(() => scope.GetRequiredService<GetValidationResultHandler>().ReadYearAsync(documentId, key, token)).ConfigureAwait(false);
+                await Guarded(() => scope.GetRequiredService<GetWorkflowHistoryHandler>().HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
+                await Guarded(() => scope.GetRequiredService<GetWorkflowHistoryHandler>().HandleAsync(documentId, periodKey, token, null, year: true)).ConfigureAwait(false);
+                if (scope.GetService<GetDocumentCalcStatusHandler>() is { } calcStatus)
+                {
+                    await Guarded(() => calcStatus.HandleAsync(documentId, periodKey, token)).ConfigureAwait(false);
+                }
+
+                if (sheetDefId is { } sheet && scope.GetService<GetSubmissionTargetHandler>() is { } target)
+                {
+                    await Guarded(() => target.HandleAsync(documentId, sheet, periodKey, token)).ConfigureAwait(false);
+                }
+            },
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Виклик, чия відмова доступу чи «не знайдено» (<see cref="Ecr.Application.Errors.EcrException"/>) — не збій прогріву.</summary>
+    private static async Task Guarded(Func<Task> call)
+    {
+        try
+        {
+            await call().ConfigureAwait(false);
+        }
+        catch (Ecr.Application.Errors.EcrException)
+        {
+            // Документ чи розділ цьому читачеві не видно — решта викликів усе одно гріє спільний код.
+        }
+    }
+
+    /// <summary>
+    /// Виконує <paramref name="action"/> над документом і періодом із НАЙБІЛЬШИМ числом проблем розрахунку від імені першого
+    /// активного користувача, якому профіль дає <c>Document.View</c> (службовий запис пропускається); документ цьому читачеві не
+    /// видно — наступний кандидат. Немає проблем, користувача чи права — нічого не робить.
+    /// </summary>
+    private static async Task RunAsHotReaderAsync(
+        IServiceProvider sp,
+        Func<IServiceProvider, long, int, CancellationToken, Task> action,
+        CancellationToken ct)
     {
         if (sp.GetService<IConfiguration>() is { } configuration && !configuration.GetValue(HotIssuesEnabledKey, defaultValue: true))
         {
@@ -171,8 +262,7 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
                 using var author = actor.Enter(new JobActor(candidate.Id, candidate.UserName, "en", [], "warmup-issues"));
                 try
                 {
-                    _ = await scope.ServiceProvider.GetRequiredService<GetCalculationIssuesHandler>()
-                        .HandleAsync(hot.DocumentId, hot.PeriodKey, null, ct, year: true).ConfigureAwait(false);
+                    await action(scope.ServiceProvider, hot.DocumentId, hot.PeriodKey, ct).ConfigureAwait(false);
                     return;
                 }
                 catch (Exception ex) when (ex is Ecr.Application.Errors.EcrException)

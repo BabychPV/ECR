@@ -79,12 +79,15 @@ public sealed class DocumentYearStatesStoreTests(SqlServerFixture sql)
             Enumerable.Range(1, 12).Select(m => year * 100 + m),
             page.Items.Single(d => d.Id == a).PeriodStates!.Select(s => s.PeriodKey));
 
-        // Три документи × 12 місяців — смуга року додає рівно ОДИН запит на сторінку, а не по запиту на документ чи місяць;
+        // Три документи × 12 місяців — смуга року додає СТАЛЕ число запитів на сторінку, а не по запиту на документ чи місяць;
+        // ✎ perf-doc-cold-open: смуга — чотири короткі запити (клітинки «документ × період» із версією, склад аркушів, довідник
+        // аркушів версій, стани року), а не один із чотирма лічильниками, що повторювали правило `PeriodSheetRule` на кожен
+        // аркуш × період (0,9 с на 50 документах);
         // ✎ g4: позначка застарілості за рік — ще ОДИН запит періодів року з актуальним прогоном (прогонів немає — і все);
         // ✎ 10.11: діючі винятки «місяць відкрито для документа» (`reopenedPeriods`) — ще ОДИН запит на сторінку.
         // ✎ B147: ключі «без погодження» року (`WorkflowNoneScope`) — ще ОДИН запит на сторінку, незалежно від даних.
         Assert.Equal(3, page.Items.Count);
-        Assert.True(counter.Tally.Snapshot().Total == withoutYear + 4, $"без року {withoutYear}; " + counter.Tally.Snapshot().Format());
+        Assert.True(counter.Tally.Snapshot().Total == withoutYear + 7, $"без року {withoutYear}; " + counter.Tally.Snapshot().Format());
 
         // Аркуш 2 схований від читача (S18): січень документа A — «подано», а не «частково».
         IReadOnlyCollection<(int, int)> hidden = [(chain.ProjectId, sheet2)];
