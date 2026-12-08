@@ -77,7 +77,7 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
         => await db.ColumnDefs
             .AsNoTracking()
             .Where(c => c.Id == columnDefId && !c.IsDeleted)
-            .Select(c => new BoundColumnRef(c.TableDefId, c.Code, c.DataType))
+            .Select(c => new BoundColumnRef(c.TableDefId, c.Code, c.DataType, c.HeaderL10n))
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 

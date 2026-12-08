@@ -918,8 +918,21 @@ describe('вставка: зіставлення стовпців і значе�
     return dialog;
   }
 
-  const select = (dialog: HTMLElement, column: string): HTMLSelectElement =>
-    within(dialog).getByRole('combobox', { name: `Table column for «${column}»` }) as HTMLSelectElement;
+  const select = (dialog: HTMLElement, column: string): HTMLInputElement =>
+    within(dialog).getByRole('textbox', { name: `Table column for «${column}»` }) as HTMLInputElement;
+
+  // ✎ fx-native-selects-rest: стовпець таблиці — `Select` Mantine; поле показує ПІДПИС стовпця (обов'язковий — із « *»).
+  const ColumnLabels: Record<string, string> = { Substance: 'Substance', Name: 'Name', Annual: 'Annual volume', Use: 'Type of use' };
+  const shown = (dialog: HTMLElement, column: string): string => select(dialog, column).value;
+  const mapsTo = (dialog: HTMLElement, column: string, code: string): void => {
+    expect(shown(dialog, column).replace(/ \*$/, '')).toBe(ColumnLabels[code]);
+  };
+  const mapTo = async (dialog: HTMLElement, column: string, code: string): Promise<void> => {
+    fireEvent.click(select(dialog, column));
+    const option = (await screen.findAllByRole('option')).find((item) => (item.textContent ?? '').replace(/ \*$/, '') === ColumnLabels[code]);
+    if (option === undefined) throw new Error(`немає варіанта ${code}`);
+    fireEvent.click(option);
+  };
 
   async function addAll(dialog: HTMLElement, rows: number): Promise<void> {
     const check = within(dialog).getByRole('button', { name: 'Check rows' });
@@ -938,10 +951,10 @@ describe('вставка: зіставлення стовпців і значе�
 
     // Заголовок упізнано сам; кожен стовпець файлу зіставлено зі своїм стовпцем таблиці.
     expect(within(dialog).getByRole('checkbox', { name: 'The first line is a header (skip it)' })).toHaveProperty('checked', true);
-    expect(select(dialog, 'Substance').value).toBe('Substance');
-    expect(select(dialog, 'Name').value).toBe('Name');
-    expect(select(dialog, 'annual volume').value).toBe('Annual');
-    expect(select(dialog, 'TYPE OF USE').value).toBe('Use');
+    mapsTo(dialog, 'Substance', 'Substance');
+    mapsTo(dialog, 'Name', 'Name');
+    mapsTo(dialog, 'annual volume', 'Annual');
+    mapsTo(dialog, 'TYPE OF USE', 'Use');
     expect(await within(dialog).findByText('2 rows can be added to Limits; 0 need fixing before anything is added.')).toBeTruthy();
 
     await addAll(dialog, 2);
@@ -967,9 +980,9 @@ describe('вставка: зіставлення стовпців і значе�
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Rows' }), {
       target: { value: ['Stoff\tBezeichnung\tJahres-menge', 'Methane\tOutfall C\t3'].join('\n') },
     });
-    expect(select(dialog, 'Stoff').value).toBe('Substance');
-    expect(select(dialog, 'Bezeichnung').value).toBe('Name');
-    expect(select(dialog, 'Jahres-menge').value).toBe('Annual');
+    mapsTo(dialog, 'Stoff', 'Substance');
+    mapsTo(dialog, 'Bezeichnung', 'Name');
+    mapsTo(dialog, 'Jahres-menge', 'Annual');
     await addAll(dialog, 1);
     expect(saveBatch.mock.calls.at(-1)?.[1].map((item) => item.values)).toEqual([{ PERMIT: '5', Name: 'Outfall C', Annual: '3', Substance: '41' }]);
     // Зіставлення не змінилось - нічого не зберігається.
@@ -985,11 +998,11 @@ describe('вставка: зіставлення стовпців і значе�
       target: { value: ['Stoff\tName\tMenge', 'Methane\tOutfall C\t3'].join('\n') },
     });
     // «Menge» не впізнано: Annual (обов'язковий) не зіставлено - запис заблоковано.
-    expect(select(dialog, 'Menge').value).toBe('');
+    expect(shown(dialog, 'Menge')).toBe('— do not import —');
     expect(within(dialog).getByText('Required columns are not matched: Annual volume')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Check rows' })).toHaveProperty('disabled', true);
 
-    fireEvent.change(select(dialog, 'Menge'), { target: { value: 'Annual' } });
+    await mapTo(dialog, 'Menge', 'Annual');
     expect(within(dialog).queryByText('Required columns are not matched: Annual volume')).toBeNull();
     expect(within(dialog).getByRole('checkbox', { name: 'Remember this mapping for Limits (for everyone)' })).toHaveProperty('checked', true);
     await addAll(dialog, 1);
@@ -999,7 +1012,7 @@ describe('вставка: зіставлення стовпців і значе�
   it('стовпець зіставлено двічі - запис заблоковано', async () => {
     const dialog = await openPaste();
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Rows' }), { target: { value: ['Name\tAnnual\tX', 'A\t1\tB'].join('\n') } });
-    fireEvent.change(select(dialog, 'X'), { target: { value: 'Name' } });
+    await mapTo(dialog, 'X', 'Name');
     expect(within(dialog).getByText('A column is matched to several file columns: Name')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Check rows' })).toHaveProperty('disabled', true);
   });
@@ -1044,12 +1057,13 @@ describe('вставка: зіставлення стовпців і значе�
     const book = new File(['PK'], 'rows.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     await userEvent.setup().upload(input as HTMLInputElement, book);
 
-    const sheet = (await within(dialog).findByRole('combobox', { name: 'Sheet' })) as HTMLSelectElement;
+    const sheet = (await within(dialog).findByRole('textbox', { name: 'Sheet' })) as HTMLInputElement;
     expect(sheet.value).toBe('Notes');
-    fireEvent.change(sheet, { target: { value: 'Sources' } });
+    fireEvent.click(sheet);
+    fireEvent.click(await screen.findByRole('option', { name: 'Sources' }));
     await waitFor(() => expect(importServer.sheetsRead).toEqual([null, 'Sources']));
     expect(await within(dialog).findByText('1 rows can be added to Limits; 0 need fixing before anything is added.')).toBeTruthy();
-    expect(select(dialog, 'Annual volume').value).toBe('Annual');
+    mapsTo(dialog, 'Annual volume', 'Annual');
     await addAll(dialog, 1);
     expect(saveBatch.mock.calls.at(-1)?.[1].map((item) => item.values)).toEqual([{ PERMIT: '5', Name: 'Outfall X', Annual: '8' }]);
   });

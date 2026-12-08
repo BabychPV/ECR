@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { NativeSelect } from '@mantine/core';
+import { Select } from '@mantine/core';
 import { lookupLabel, useLookupOptions } from '@/features/registries/rc812/data';
 import { t } from '@/shared/i18n';
 
@@ -31,14 +31,15 @@ export function AreaSelect({ label, value, onChange, description, error, ...rest
   ];
 
   return (
-    <NativeSelect
+    <Select
+      allowDeselect={false}
       label={label}
       description={description}
       error={error}
       value={value}
       data={data}
       disabled={areas.isPending}
-      onChange={(event) => onChange(event.currentTarget.value)}
+      onChange={(next) => { if (next !== null) onChange(next); }}
       {...rest}
     />
   );

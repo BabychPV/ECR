@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { chooseOption } from '@/test/mantineSelect';
 import { MantineProvider } from '@mantine/core';
 import type { RegistryDefinitionDto } from '@/api/types';
 import { RegistryFields } from '@/features/registries/RegistryConstructor';
@@ -147,46 +148,49 @@ describe('Форма поля довідника', () => {
     expect(isFieldComplete({ ...draft, code: 'A', name: 'A' }, false)).toBe(false);
   });
 
-  it('вибір довідника-цілі — за назвою, лише для Lookup', () => {
+  it('вибір довідника-цілі — за назвою, лише для Lookup', async () => {
     const onChange = vi.fn();
     const draft = emptyField('Lookup');
     show(form(draft, { onChange }));
 
-    const target = screen.getByRole('combobox', { name: /registries\.lookup/ });
-    expect(within(target).getByText('Substances (SUBSTANCE)')).toBeDefined();
+    const target = screen.getByRole('textbox', { name: /registries\.lookup/ });
+    fireEvent.click(target);
+    expect(await screen.findByRole('option', { name: 'Substances (SUBSTANCE)' })).toBeDefined();
     expect(screen.getByText(/registries\.fieldForm\.errLookup/)).toBeDefined();
 
-    fireEvent.change(target, { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Substances (SUBSTANCE)' }));
     expect(onChange).toHaveBeenLastCalledWith({ ...draft, lookupRegistryDefId: 5 });
 
     // Одиниці для Lookup немає.
-    expect(screen.queryByRole('combobox', { name: /registries\.unit/ })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /registries\.unit/ })).toBeNull();
   });
 
-  it('одиниця — вибір зі списку, а не голе число; лише для Int і Decimal', () => {
+  it('одиниця — вибір зі списку, а не голе число; лише для Int і Decimal', async () => {
     const onChange = vi.fn();
     const draft = emptyField('Decimal');
     show(form(draft, { onChange }));
 
-    const unit = screen.getByRole('combobox', { name: /registries\.unit/ });
-    expect(within(unit).getByText('m3 (Volume)')).toBeDefined();
+    const unit = screen.getByRole('textbox', { name: /registries\.unit/ });
+    fireEvent.click(unit);
+    expect(await screen.findByRole('option', { name: 'm3 (Volume)' })).toBeDefined();
     expect(screen.queryByRole('spinbutton')).toBeNull();
 
-    fireEvent.change(unit, { target: { value: '9' } });
+    fireEvent.click(screen.getByRole('option', { name: 'm3 (Volume)' }));
     expect(onChange).toHaveBeenLastCalledWith({ ...draft, unitId: 9 });
 
-    fireEvent.change(unit, { target: { value: '' } });
+    // Знімає одиницю: поле з одиницею 9 і вибір «—» (керований Select не зміниться, доки чернетка не оновлена).
+    cleanup();
+    show(form({ ...draft, unitId: 9 }, { onChange }));
+    await chooseOption(screen.getByRole('textbox', { name: /registries\.unit/ }), '—');
     expect(onChange).toHaveBeenLastCalledWith({ ...draft, unitId: null });
   });
 
-  it('перемикання типу скидає ціль і одиницю, що йому не потрібні', () => {
+  it('перемикання типу скидає ціль і одиницю, що йому не потрібні', async () => {
     const onChange = vi.fn();
     const draft: FieldDraft = { ...emptyField('Decimal'), unitId: 9 };
     show(form(draft, { onChange }));
 
-    fireEvent.change(screen.getByRole('combobox', { name: /registries\.dataType/ }), {
-      target: { value: 'Bool' },
-    });
+    await chooseOption(screen.getByRole('textbox', { name: /registries\.dataType/ }), 'Bool');
     expect(onChange).toHaveBeenLastCalledWith({ ...draft, dataType: 'Bool', unitId: null });
   });
 });

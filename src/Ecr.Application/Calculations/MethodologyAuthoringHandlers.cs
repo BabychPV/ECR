@@ -519,18 +519,23 @@ public sealed class ListMethodologyRequiredInputsHandler(
             .ToHashSet();
 
         // ⚠ F-21: колонка — кодом, а не голим `ColumnDefId`.
-        var columnCodes = new Dictionary<int, string>();
+        var columns = new Dictionary<int, BoundColumnRef>();
         foreach (var columnDefId in requiredInputs.Select(r => r.ColumnDefId).Distinct())
         {
             if (await bindings.FindColumnAsync(columnDefId, ct).ConfigureAwait(false) is { } column)
             {
-                columnCodes[columnDefId] = column.Code;
+                columns[columnDefId] = column;
             }
         }
 
+        // ✎ ms-script-inputs-names: назва колонки — і для вимог, яких скрипт не читає (їх немає в derived-inputs).
         return [.. requiredInputs.Select(
             r => MethodologyAuthoringMap.RequiredInput(r, activeColumns.Contains(r.ColumnDefId))
-                with { ColumnCode = columnCodes.GetValueOrDefault(r.ColumnDefId) })];
+                with
+                {
+                    ColumnCode = columns.GetValueOrDefault(r.ColumnDefId)?.Code,
+                    NameL10n = columns.GetValueOrDefault(r.ColumnDefId)?.Header,
+                })];
     }
 }
 

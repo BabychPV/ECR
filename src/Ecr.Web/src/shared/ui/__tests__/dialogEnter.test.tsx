@@ -64,7 +64,58 @@ describe('dialogPrimary', () => {
   });
 });
 
+describe('dialogPrimary — ✎ fx-dialogs-lows AC-1', () => {
+  it('небезпечна кнопка НІКОЛИ не основна — навіть із явною позначкою data-dialog-primary', () => {
+    render(
+      mount(
+        <>
+          <Button variant="default">Cancel</Button>
+          <Button color="statusError" data-dialog-primary>
+            Delete
+          </Button>
+        </>,
+      ),
+    );
+    expect(dialogPrimary(root())).toBeNull();
+  });
+
+  it('без позначки кілька заповнених кнопок — неоднозначно, Enter нічого не натискає (не «остання filled»)', () => {
+    render(
+      mount(
+        <>
+          <Button variant="default">Cancel</Button>
+          <Button>Add another</Button>
+          <Button>Save</Button>
+        </>,
+      ),
+    );
+    expect(dialogPrimary(root())).toBeNull();
+  });
+
+  it('позначена серед кількох заповнених — вона', () => {
+    render(
+      mount(
+        <>
+          <Button>Add another</Button>
+          <Button data-dialog-primary>Save</Button>
+        </>,
+      ),
+    );
+    expect(dialogPrimary(root())?.textContent).toBe('Save');
+  });
+});
+
 describe('isSubmitEnter', () => {
+  it('Enter під час набору IME (isComposing) не сабмітить', () => {
+    const text = document.createElement('input');
+    const composing = {
+      key: 'Enter', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, defaultPrevented: false, target: text,
+      nativeEvent: { isComposing: true },
+    };
+    expect(isSubmitEnter(composing)).toBe(false);
+    expect(isSubmitEnter({ ...composing, nativeEvent: { isComposing: false } })).toBe(true);
+  });
+
   const event = (target: HTMLElement, extra: Partial<{ ctrlKey: boolean; shiftKey: boolean }> = {}) => ({
     key: 'Enter',
     shiftKey: false,

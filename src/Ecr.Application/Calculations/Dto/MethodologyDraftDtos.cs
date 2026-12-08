@@ -250,13 +250,15 @@ public sealed record MethodologySubstancesDto(IReadOnlyList<MethodologySubstance
 /// попередження в UI, не заборона.
 /// </param>
 /// <param name="ColumnCode">Код колонки — підпис замість голого <c>ColumnDefId</c> (F-21); лише в переліку.</param>
+/// <param name="NameL10n">✎ ms-script-inputs-names: назва колонки (заголовок); лише в переліку, <c>null</c> — колонки немає.</param>
 public sealed record MethodologyRequiredInputDto(
     int Id,
     int ColumnDefId,
     RequiredInputSeverity Severity,
     IReadOnlyDictionary<string, string>? HintL10n,
     bool HasActiveBinding,
-    string? ColumnCode = null);
+    string? ColumnCode = null,
+    Ecr.Domain.ValueObjects.LocalizedText? NameL10n = null);
 
 /// <summary>Оголошений вихід версії — те, що методологія повертає (ФВ-16.6).</summary>
 /// <param name="Id">Ідентифікатор виходу.</param>

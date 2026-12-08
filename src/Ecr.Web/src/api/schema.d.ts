@@ -42756,6 +42756,7 @@ export interface components {
              * @description Ідентифікатор вимоги.
              */
             id: number;
+            nameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Блокує чи лише попереджає збереження. */
             severity: components["schemas"]["RequiredInputSeverity"];
         };

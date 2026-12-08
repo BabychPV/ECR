@@ -236,3 +236,83 @@ describe('огляд b3716df70: вибір зі списку — теж введ
     expect(screen.queryByTestId('dialog-discard')).toBeNull();
   });
 });
+
+describe('✎ fx-dialogs-lows (AC-2, AC-5)', () => {
+  it('Enter у справжньому searchable Select вибирає пункт і НЕ зберігає форму', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <MantineProvider theme={withTestDefaults(theme)}>
+        <FormModal opened onClose={vi.fn()} title="Column">
+          <Select label="Type" data={['Decimal', 'String']} searchable />
+          <DialogFooter>
+            <Button onClick={onSave}>Save</Button>
+          </DialogFooter>
+        </FormModal>
+      </MantineProvider>,
+    );
+
+    const select = await screen.findByRole('textbox', { name: 'Type' });
+    await user.click(select);
+    await user.keyboard('{ArrowDown}{Enter}');
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect((select as HTMLInputElement).value).not.toBe('');
+  });
+
+  it('Enter на сфокусованій Save — один виклик, а не два (клавіша + підміна кліку)', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(<Host onSave={onSave} onClose={vi.fn()} />);
+
+    (await screen.findByRole('button', { name: 'Save' })).focus();
+    await user.keyboard('{Enter}');
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('висота лишається максимумом, але скидається зі зміною resetKey (крок майстра коротший — діалог стискається)', async () => {
+    let height = 500;
+    const callbacks: (() => void)[] = [];
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => height });
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          callbacks.push(callback);
+        }
+
+        observe(): void {
+          callbacks[callbacks.length - 1]?.();
+        }
+
+        disconnect(): void {}
+
+        unobserve(): void {}
+      },
+    );
+    try {
+      const view = (key: number): JSX.Element => (
+        <MantineProvider theme={withTestDefaults(theme)}>
+          <FormModal opened onClose={vi.fn()} title="Step" resetKey={key}>
+            <TextInput label="Field" />
+          </FormModal>
+        </MantineProvider>
+      );
+      const { rerender } = render(view(1));
+      const content = (await screen.findByRole('dialog')) as HTMLElement;
+      await waitFor(() => expect(content.style.minHeight).toContain('500px'));
+
+      height = 300;
+      callbacks[callbacks.length - 1]?.();
+      expect(content.style.minHeight).toContain('500px');
+
+      rerender(view(2));
+      await waitFor(() => expect(content.style.minHeight).toContain('300px'));
+    } finally {
+      vi.unstubAllGlobals();
+      if (original !== undefined) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', original);
+    }
+  });
+});

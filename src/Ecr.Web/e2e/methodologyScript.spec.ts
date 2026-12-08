@@ -445,6 +445,41 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
     await expect(required.getByRole('table')).toContainText('A');
     await shot(ui, 'ms-ui-required-light');
 
+    // 5b-names. ✎ ms-script-inputs-names: назви колонок поруч із кодом у «Inputs & outputs» і «Required columns» при 1366 і 1600.
+    // Заголовки колонок фікстури = коду (назви не відрізняються), тому відповіді `required-inputs` / `derived-inputs`
+    // доповнюються назвою на льоту — лише для знімків; сервер і дані не змінюються.
+    const namedRoute = /\/versions\/\d+\/(required-inputs|derived-inputs)$/;
+    await ui.route(namedRoute, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as unknown;
+      const name = (code: string): { values: Record<string, string> } => ({ values: { en: `Input ${code}` } });
+      if (Array.isArray(body)) {
+        for (const item of body as { columnCode?: string | null; nameL10n?: unknown }[]) item.nameL10n = name(item.columnCode ?? '');
+      } else {
+        // Версія ще не опублікована — перелік полів скрипта може бути порожнім; для знімка підставляємо вхід `A`.
+        const derived = body as { status?: string; fields?: { fieldCode: string; otherMonths?: boolean; inScope?: boolean; exceptionSeverity?: null; nameL10n?: unknown }[] };
+        if ((derived.fields ?? []).length === 0) {
+          derived.status = 'available';
+          derived.fields = [{ fieldCode: 'A', otherMonths: false, inScope: true, exceptionSeverity: null }];
+        }
+        for (const item of derived.fields ?? []) item.nameL10n = name(item.fieldCode);
+      }
+      await route.fulfill({ response, json: body });
+    });
+    for (const width of [1366, 1600]) {
+      await ui.setViewportSize({ width, height: 900 });
+      await ui.reload();
+      await ui.getByRole('tab', { name: 'Inputs & outputs' }).click();
+      await expect(ui.getByRole('tabpanel', { name: 'Inputs & outputs' })).toContainText('Input A', { timeout: 30_000 });
+      await shot(ui, `ms-names-io-${String(width)}`);
+      await ui.getByRole('tab', { name: 'Required columns' }).click();
+      await expect(ui.getByRole('tabpanel', { name: 'Required columns' }).getByRole('table').first()).toContainText('Input A', { timeout: 30_000 });
+      await shot(ui, `ms-names-required-${String(width)}`);
+    }
+    await ui.unroute(namedRoute);
+    await ui.setViewportSize({ width: 1440, height: 900 });
+    await ui.reload();
+
     // 5c. Код на весь екран: незбережена правка, курсор і «Problems» переживають вхід/вихід; Ctrl+S працює всередині.
     await ui.getByRole('tab', { name: /Problems/ }).click();
     const pane = ui.getByTestId('script-editor-pane');

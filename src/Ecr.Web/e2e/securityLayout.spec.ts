@@ -49,22 +49,46 @@ test.describe('Security UX layout', () => {
     test(`Security UX layout: Access dialog scope row ${String(width)}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await signIn(page);
-      await page.goto('/admin/security?tab=users');
-      await page.getByRole('button', { name: /^Access · e2e-admin$/ }).click();
-      const dialog = page.getByRole('dialog');
-      await expect(dialog.getByLabel(/^Periods from/)).toBeVisible({ timeout: 30_000 });
-      const sheets = await dialog.locator('label', { hasText: /^Sheets/ }).first().boundingBox();
-      const from = await dialog.locator('label', { hasText: /^Periods from/ }).first().boundingBox();
-      const to = await dialog.locator('label', { hasText: /^to ·/ }).first().boundingBox();
-      await page.screenshot({ path: `${Shots}/access-${String(width)}.png` });
-      const box = await dialog.boundingBox();
-      expect(sheets && from && to && box, 'поля й діалог відрендерені').toBeTruthy();
-      if (sheets && from && to && box) {
-        // one line: tops equal, to is to the right of from, nothing leaves the dialog
-        expect(Math.abs(sheets.y - from.y), 'Sheets і Periods from — одна лінія').toBeLessThanOrEqual(1);
-        expect(Math.abs(from.y - to.y), 'Periods from і to — одна лінія').toBeLessThanOrEqual(1);
-        expect(to.x).toBeGreaterThan(from.x + from.width - 1);
-        expect(to.x + to.width).toBeLessThanOrEqual(box.x + box.width + 1);
+      // ✎ e2e-flake-securitylayout: ряд міряється тричі поспіль на свіжому відкритті діалогу — одиничний збіг не доказ.
+      for (let run = 1; run <= 3; run += 1) {
+        await page.goto('/admin/security?tab=users');
+        await page.getByRole('button', { name: /^Access · e2e-admin$/ }).click();
+        const dialog = page.getByRole('dialog');
+        await expect(dialog.getByLabel(/^Periods from/)).toBeVisible({ timeout: 30_000 });
+        await page.screenshot({ path: `${Shots}/access-${String(width)}.png` });
+        // ✎ e2e-flake-securitylayout: усі прямокутники читаються В ОДНОМУ такті сторінки й повторюються, доки діалог не
+        // осяде. Раніше чотири окремі `boundingBox()` (кожен — окремий round-trip) могли потрапити по різні боки зсуву
+        // розкладки, коли діалог добирав вміст (ролі, проєкти) між вимірами: «to» «опускався» на 9,5 px відносно «from»
+        // без жодного дефекту продукту (48006309246 flaky, 48019231116 червоний). Справжній дефект тримається стабільно
+        // й падає й тут.
+        const measure = async (): Promise<{ sheets: DOMRect; from: DOMRect; to: DOMRect; box: DOMRect } | null> =>
+          dialog.evaluate((root) => {
+            const rect = (re: RegExp): DOMRect | null => {
+              const label = Array.from(root.querySelectorAll('label')).find((el) => re.test((el.textContent ?? '').trim()));
+
+              return label === undefined ? null : label.getBoundingClientRect();
+            };
+            const sheets = rect(/^Sheets/);
+            const from = rect(/^Periods from/);
+            const to = rect(/^to ·/);
+
+            return sheets && from && to ? { sheets, from, to, box: root.getBoundingClientRect() } : null;
+          });
+        await expect
+          .poll(
+            async () => {
+              const m = await measure();
+              if (m === null) return 'поля й діалог не відрендерені';
+              if (Math.abs(m.sheets.y - m.from.y) > 1) return `Sheets і Periods from — одна лінія (Δ ${String(m.sheets.y - m.from.y)})`;
+              if (Math.abs(m.from.y - m.to.y) > 1) return `Periods from і to — одна лінія (Δ ${String(m.from.y - m.to.y)})`;
+              if (m.to.x <= m.from.x + m.from.width - 1) return 'to лівіше від кінця from';
+              if (m.to.x + m.to.width > m.box.x + m.box.width + 1) return 'to виходить за діалог';
+
+              return 'ok';
+            },
+            { timeout: 10_000, intervals: [100, 250, 500], message: 'ряд області дії не став в одну лінію' },
+          )
+          .toBe('ok');
       }
     });
 

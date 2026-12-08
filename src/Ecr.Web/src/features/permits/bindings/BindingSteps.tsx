@@ -1,5 +1,5 @@
 import { useEffect, type JSX } from 'react';
-import { Checkbox, NativeSelect, SegmentedControl, Select, Skeleton, Text } from '@mantine/core';
+import { Checkbox, SegmentedControl, Select, Skeleton, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
@@ -248,21 +248,23 @@ export function ColumnsStep({ data, update, sheet }: ColumnsStepProps): JSX.Elem
                   </td>
                   <td>{name}</td>
                   <td>
-                    <NativeSelect
+                    <Select
+                      allowDeselect={false}
                       aria-label={t('permits.sheetBinding.map.sheetColumnFor', { name })}
                       data={sheetOptions}
                       disabled={!used}
                       value={row.sheetColumnId === null ? '' : String(row.sheetColumnId)}
-                      onChange={(event) => change(row.fieldCode, { sheetColumnId: event.currentTarget.value === '' ? null : Number(event.currentTarget.value) })}
+                      onChange={(next) => { if (next !== null) change(row.fieldCode, { sheetColumnId: next === '' ? null : Number(next) }); }}
                     />
                   </td>
                   <td>
-                    <NativeSelect
+                    <Select
+                      allowDeselect={false}
                       aria-label={t('permits.sheetBinding.map.roleOf', { name })}
                       data={BindingRoles.map((role) => ({ value: role, label: roleText(role) }))}
                       disabled={!used}
                       value={used ? row.role : 'Info'}
-                      onChange={(event) => change(row.fieldCode, { role: event.currentTarget.value as MappingRole })}
+                      onChange={(next) => { if (next !== null) change(row.fieldCode, { role: next as MappingRole }); }}
                     />
                   </td>
                 </tr>

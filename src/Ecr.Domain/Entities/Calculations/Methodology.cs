@@ -82,7 +82,7 @@ public sealed class Methodology : Entity<int>
     /// <summary>Найбільша довжина назви методології, яку ставить перейменування (ms-rename).</summary>
     public const int MaxNameLength = 200;
 
-    /// <summary>Мови, якими пишеться назва методології при перейменуванні (ms-rename).</summary>
+    /// <summary>Мови за замовчуванням, коли реєстр мов не дав жодної (ms-rename; основне джерело — <c>sys_ecr.Language</c>, D-95).</summary>
     public static readonly IReadOnlyList<string> NameLanguages = ["en", "ru", "kz"];
 
     /// <summary>
@@ -95,7 +95,11 @@ public sealed class Methodology : Entity<int>
     /// ⚠ Код не змінюється: на нього посилаються скрипти (<c>!Name</c>), прив'язки й аудит. Назва — лише підпис
     /// для людини, як <see cref="Group"/>: без нової версії й без перерахунку.
     /// </remarks>
-    public bool Rename(string? name)
+    /// <param name="languages">
+    /// Мови реєстру (<c>sys_ecr.Language</c>): назва пишеться кожною, тож нова мова реєстру отримує назву одразу;
+    /// <c>null</c> чи порожньо — <see cref="NameLanguages"/>.
+    /// </param>
+    public bool Rename(string? name, IReadOnlyCollection<string>? languages = null)
     {
         var trimmed = name?.Trim() ?? string.Empty;
         if (trimmed.Length > MaxNameLength)
@@ -111,7 +115,9 @@ public sealed class Methodology : Entity<int>
         }
 
         var value = trimmed.Length == 0 ? Code : trimmed;
-        var values = NameLanguages.ToDictionary(language => language, _ => value, StringComparer.OrdinalIgnoreCase);
+        var values = (languages is { Count: > 0 } ? languages : NameLanguages)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(language => language, _ => value, StringComparer.OrdinalIgnoreCase);
 
         var unchanged = NameL10n.Values.Count == values.Count
                         && values.All(pair => NameL10n.Values.TryGetValue(pair.Key, out var old)

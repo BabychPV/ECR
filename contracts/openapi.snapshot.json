@@ -16874,6 +16874,17 @@
             "format": "int32",
             "type": "integer"
           },
+          "nameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "✎ ms-script-inputs-names: назва колонки (заголовок); лише в переліку, `null` — колонки немає."
+              }
+            ]
+          },
           "severity": {
             "$ref": "#/components/schemas/RequiredInputSeverity",
             "description": "Блокує чи лише попереджає збереження."

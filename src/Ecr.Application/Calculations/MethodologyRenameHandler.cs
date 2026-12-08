@@ -35,7 +35,8 @@ public sealed class RenameMethodologyHandler(
     IAuditWriter audit,
     IAccessDecisionService access,
     ICurrentUser currentUser,
-    IClock clock)
+    IClock clock,
+    IUiStringCatalog languages)
 {
     /// <summary>Право на редагування методологій (`02-contracts.md` §9).</summary>
     public const string Permission = "Calculation.EditFormula";
@@ -62,6 +63,9 @@ public sealed class RenameMethodologyHandler(
                          ErrorCodes.Unauthorized, "Потрібна автентифікація.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
+        // ✎ ms-rename-lows (AC-1): мови — з реєстру sys_ecr.Language (D-95), а не зашитий перелік.
+        var codes = (await languages.ListLanguagesAsync(ct).ConfigureAwait(false)).Select(l => l.Code).ToList();
+
         MethodologyNameDto? result = null;
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
@@ -70,7 +74,7 @@ public sealed class RenameMethodologyHandler(
                                   ?? throw MethodologyTraceSteps.NotFound(methodologyId);
 
                 var before = methodology.NameL10n.Values.ToDictionary(pair => pair.Key, pair => pair.Value);
-                if (methodology.Rename(name))
+                if (methodology.Rename(name, codes))
                 {
                     await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 

@@ -1,12 +1,15 @@
 import { Badge, Group, List, Stack, Text, Title } from '@mantine/core';
 import type { JSX } from 'react';
 import { t } from '@/shared/i18n';
+import { InputColumnLabel } from '@/features/methodologies/InputColumnLabel';
 import type { ScriptOutlineDto } from './types';
 
 export interface ScriptOutlineViewProps {
   readonly outline: ScriptOutlineDto;
   /** Коди виходів, для яких немає колонки-прив'язки. */
   readonly outputsWithoutColumn?: ReadonlySet<string>;
+  /** Назви входів за кодом поля (з переліку «Read by the script»); без запису — лише код. */
+  readonly inputNames?: ReadonlyMap<string, string>;
 }
 
 function Section(props: {
@@ -34,6 +37,7 @@ function Section(props: {
 export function ScriptOutlineView({
   outline,
   outputsWithoutColumn,
+  inputNames,
 }: ScriptOutlineViewProps): JSX.Element {
   return (
     <Stack gap="md" data-testid="script-outline">
@@ -44,8 +48,8 @@ export function ScriptOutlineView({
         {outline.inputs.map((input) => (
           <List.Item key={input.name}>
             <Group gap="xs">
-              <Text size="sm" ff="monospace">
-                {input.name}
+              <Text size="sm">
+                <InputColumnLabel code={input.name} name={inputNames?.get(input.name)} />
               </Text>
               {input.optional && (
                 <Badge size="xs" variant="light" color="gray">

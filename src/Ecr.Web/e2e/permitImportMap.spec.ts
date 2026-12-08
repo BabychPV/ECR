@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import { AreaRegistry, ensureNaeTree, RegionRegistry } from './airScope';
+import { pickOption } from './mantineSelect';
 
 /**
  * Вставка й імпорт рядків дозволу із зіставленням стовпців (людина 06.11): на живому стенді.
@@ -241,8 +242,9 @@ test.describe('Permit import mapping', () => {
     await rows.fill([header, `12,5\tStack 1\tIM1${stamp}\tE2EIMR_${stamp}\t${areaCode}`, `7\tStack 2\theater ${stamp}\t\t`, `3\tStack 3\tNOPE-${stamp}\t\t`].join('\n'));
 
     await expect(paste.getByRole('checkbox', { name: 'The first line is a header (skip it)' })).toBeChecked();
-    for (const [file, target] of [['Height, m', 'HEIGHT'], ['Source name', 'SOURCE_NAME'], ['NAE', 'NAE'], ['Region', 'REGION'], ['Area', 'AREA']] as const) {
-      await expect(paste.getByRole('combobox', { name: `Table column for «${file}»` })).toHaveValue(target);
+    // Поле показує ПІДПИС стовпця таблиці (обов'язковий — із « *»).
+    for (const [file, target] of [['Height, m', 'Height, m'], ['Source name', 'Source name *'], ['NAE', 'NAE *'], ['Region', 'Region *'], ['Area', 'Area']] as const) {
+      await expect(paste.getByRole('textbox', { name: `Table column for «${file}»` })).toHaveValue(target);
     }
 
     // 2. Нерозв'язане значення названо до будь-якого запису; «все або нічого».
@@ -275,12 +277,12 @@ test.describe('Permit import mapping', () => {
     await expect(importDialog).toBeVisible();
     await importDialog.locator('input[type="file"]').setInputFiles(Workbook);
     // exact: рядок зіставлення для заголовка «…on the sheet «Sources».» з аркуша Readme теж містить «sheet».
-    const sheet = importDialog.getByRole('combobox', { name: 'Sheet', exact: true });
+    const sheet = importDialog.getByRole('textbox', { name: 'Sheet', exact: true });
     await expect(sheet).toHaveValue('Readme', { timeout: 30_000 });
-    await sheet.selectOption('Sources');
-    await expect(importDialog.getByRole('combobox', { name: 'Table column for «NAE number»' })).toHaveValue('', { timeout: 30_000 });
+    await pickOption(page, sheet, 'Sources');
+    await expect(importDialog.getByRole('textbox', { name: 'Table column for «NAE number»' })).toHaveValue('— do not import —', { timeout: 30_000 });
     // «NAE number» не впізнано за назвою - людина зіставляє вручну.
-    await importDialog.getByRole('combobox', { name: 'Table column for «NAE number»' }).selectOption('NAE');
+    await pickOption(page, importDialog.getByRole('textbox', { name: 'Table column for «NAE number»' }), 'NAE *');
     await expect(importDialog.getByText('1 rows can be added to Sources (NAE); 0 need fixing before anything is added.')).toBeVisible({ timeout: 30_000 });
     await importDialog.getByRole('button', { name: 'Check rows' }).click();
     await expect(importDialog.getByText('1 rows pass the check, 0 are rejected by the server')).toBeVisible({ timeout: 30_000 });

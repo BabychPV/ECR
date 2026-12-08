@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { ensureNaeTree, ensureSubstances } from './airScope';
+import { pickOption } from './mantineSelect';
 import { buildXlsx, type Cell } from './airXlsx';
 
 /**
@@ -269,9 +270,9 @@ test.describe('NAE tree manual', () => {
     await page.goto('/admin/permits/nae');
     await page.locator('[data-nae-add-region-open]').click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel(/^Region/).selectOption(Region);
+    await pickOption(page, dialog.getByRole('textbox', { name: /^Region/ }), new RegExp(Region));
     // Район - select зі списку AIR_AREA (OFFSHORE/ONSHORE), не текстове поле (людина 04.11).
-    await dialog.getByLabel(/^Area/).selectOption(Area);
+    await pickOption(page, dialog.getByRole('textbox', { name: /^Area/ }), new RegExp(Area));
     await dialog.getByLabel('Name (English)').fill(`E2E NAE ${Stamp}`);
     await dialog.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(dialog).toBeHidden({ timeout: 30_000 });

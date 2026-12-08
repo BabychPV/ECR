@@ -4,8 +4,8 @@ import type { KeyboardEvent } from 'react';
  * `Enter` у полі діалогу = основна дія (G1, тестер 06.12: B-01…B-06 — «Enter не сабмітить» у діалогах нової
  * версії, аркуша, рядка, користувача, каналу).
  *
- * Основна дія — кнопка з `data-dialog-primary`, а без позначки — ОСТАННЯ заповнена (`filled`, без `variant` або
- * `variant="filled"`) кнопка діалогу. Працює в оболонках `FormModal` і `ResizableModal` (а через них — у `ConfirmModal`,
+ * Основна дія — кнопка з `data-dialog-primary`, а без позначки — ЄДИНА заповнена (`filled`, без `variant` або
+ * `variant="filled"`) кнопка діалогу (кілька без позначки — неоднозначно, `Enter` нічого не натискає). Працює в оболонках `FormModal` і `ResizableModal` (а через них — у `ConfirmModal`,
  * `ReasonModal`, `Wizard` і діалогах, що перейшли на `FormModal`).
  *
  * ⛔ Коли `Enter` НЕ натискає нічого:
@@ -27,19 +27,26 @@ function usable(button: HTMLButtonElement): boolean {
   return !button.disabled && button.getAttribute('data-disabled') !== 'true' && !button.hasAttribute('data-loading');
 }
 
-/** Основна кнопка діалогу `root` або `null`, якщо її немає чи вона зараз нічого не зробить. */
+/**
+ * Основна кнопка діалогу `root` або `null`, якщо її немає чи вона зараз нічого не зробить.
+ *
+ * ✎ fx-dialogs-lows (AC-1): явна позначка `data-dialog-primary` важить найбільше; БЕЗ позначки основною є лише ЄДИНА
+ * заповнена кнопка діалогу — не «остання з кількох» (вгадування тихо натискало «Add another» замість «Save»). Кілька
+ * заповнених без позначки — неоднозначно, `Enter` нічого не натискає: розробник ставить `data-dialog-primary`.
+ * Небезпечна (`statusError`) — ніколи, навіть позначена.
+ */
 export function dialogPrimary(root: ParentNode): HTMLButtonElement | null {
   const marked = root.querySelectorAll<HTMLButtonElement>('button[data-dialog-primary]');
   const explicit = marked.item(marked.length - 1) as HTMLButtonElement | null;
-  if (explicit !== null) return usable(explicit) ? explicit : null;
+  if (explicit !== null) return usable(explicit) && !isDanger(explicit) ? explicit : null;
 
   const candidates = Array.from(root.querySelectorAll<HTMLButtonElement>('button.mantine-Button-root')).filter(
     (button) => !NotFilled.has(button.getAttribute('data-variant') ?? 'filled') && button.closest('[data-dialog-no-enter]') === null,
   );
-  const last = candidates[candidates.length - 1];
-  if (last === undefined || isDanger(last)) return null;
+  const only = candidates.length === 1 ? candidates[0] : undefined;
+  if (only === undefined || isDanger(only)) return null;
 
-  return usable(last) ? last : null;
+  return usable(only) ? only : null;
 }
 
 /** Чи `Enter` із цього вузла — «зберегти форму», а не рідна дія самого вузла. */

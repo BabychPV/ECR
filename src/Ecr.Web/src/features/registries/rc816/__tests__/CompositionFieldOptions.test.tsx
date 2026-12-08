@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { emptyField, type FieldDraft } from '../../definition';
 import { draftNewFields } from '../../registryDraft';
 import { CompositionFieldOptions } from '../CompositionFieldOptions';
+import { chooseOption } from '@/test/mantineSelect';
 import { testTheme } from '@/test/render';
 
 /**
@@ -31,11 +32,9 @@ describe('CompositionFieldOptions', () => {
     expect(onChange).toHaveBeenCalledWith({ ...Lookup, relationKind: 'Composition', onParentDelete: 'Restrict' });
   });
 
-  it('політику видалення батька можна змінити на Cascade', () => {
+  it('політику видалення батька можна змінити на Cascade', async () => {
     const onChange = show({ ...Lookup, relationKind: 'Composition', onParentDelete: 'Restrict' });
-    fireEvent.change(screen.getByRole('combobox', { name: /registries\.rc816\.onParentDelete/ }), {
-      target: { value: 'Cascade' },
-    });
+    await chooseOption(screen.getByRole('textbox', { name: /registries\.rc816\.onParentDelete/ }), /registries\.rc816\.policyCascade/);
 
     expect(onChange).toHaveBeenCalledWith({ ...Lookup, relationKind: 'Composition', onParentDelete: 'Cascade' });
   });
