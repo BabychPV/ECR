@@ -9,10 +9,10 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 
 /**
  * Кнопка «Справка» в шапці й сторінка довідки в обох темах — без блокуючих порушень axe.
- * Сторінка — перехід від кнопки (`?from=/documents/1`) на справжній розділ `ru/04-dokument.md`:
- * заголовки, списки, таблиці, знімки.
+ * Сторінка — перехід від кнопки (`?from=/documents/1`) на справжній розділ `04-dokument.md`:
+ * заголовки, списки, таблиці, знімки. Мова — мова інтерфейсу (тут `en`), а не `ru` з адреси.
  */
-const me = vi.hoisted(() => ({ permissions: ['Document.View'], isSimulation: false }));
+const me = vi.hoisted(() => ({ permissions: ['Document.View'] as string[], isSimulation: false }));
 
 vi.mock('@/shared/session/useSession', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/session/useSession')>()),
@@ -22,6 +22,7 @@ vi.mock('@/shared/session/useSession', async (importOriginal) => ({
 registerA11yFetchMock();
 
 beforeEach(async () => {
+  me.permissions = ['Document.View'];
   await loadCatalog('en', 'public');
   await loadCatalog('en', 'private');
 });
@@ -48,9 +49,29 @@ describe('Довідка — доступність', { timeout: 120_000 }, () =
           <HelpPage />
         </RouteShell>,
       );
-      await screen.findByRole('heading', { name: '4. Работа в документе' });
+      await screen.findByRole('heading', { name: '4. Working in a document' });
       expect(container.querySelector('[data-help-section="a05-bezopasnost"]')).toBeNull();
+      expect(container.querySelector('[data-help-group="admin"]')).toBeNull();
       expect(container.querySelector('[data-help-section="01-vhod"]')).not.toBeNull();
+      // Ручного перемикача мов немає: мова — з профілю.
+      expect(screen.queryByRole('link', { name: 'Русский' })).toBeNull();
+
+      const violations = await findViolations(container);
+      expect(violations, describeViolations(violations)).toHaveLength(0);
+    });
+
+    it(`${colorScheme}: адміну — окрема група «For administrators» у змісті й позначка на адмін-розділі`, async () => {
+      me.permissions = ['Document.View', 'Security.ManageRoles'];
+      const { container } = render(
+        <RouteShell colorScheme={colorScheme} path={routes.help.path} entry="/help/en/a05-bezopasnost">
+          <HelpPage />
+        </RouteShell>,
+      );
+      await screen.findByRole('heading', { name: 'A5. Security: roles, access, users' });
+      const group = screen.getByRole('group', { name: 'For administrators' });
+      expect(group.querySelector('[data-help-section="a05-bezopasnost"]')).not.toBeNull();
+      expect(group.querySelector('[data-help-section="01-vhod"]')).toBeNull();
+      expect(container.querySelector('article [data-help-group="admin"]')?.textContent).toBe('For administrators');
 
       const violations = await findViolations(container);
       expect(violations, describeViolations(violations)).toHaveLength(0);

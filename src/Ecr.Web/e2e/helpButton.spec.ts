@@ -46,8 +46,13 @@ async function newPerson(browser: Browser, admin: Page, tag: string, role: strin
   return person;
 }
 
-async function signedIn(browser: Browser, who: Person, language: 'ru' | 'en' | 'kz'): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+async function signedIn(
+  browser: Browser,
+  who: Person,
+  language: 'ru' | 'en' | 'kz',
+  viewport = { width: 1600, height: 1000 },
+): Promise<Page> {
+  const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   await page.goto('/login');
   await ok(await page.request.post('/api/v1/login/local', { data: { userName: who.user, password: who.password } }), `вхід ${who.user}`);
@@ -95,9 +100,22 @@ test.describe('Help button', () => {
     const help = await openHelp(page, '/');
     await expect(help).toHaveURL(/\/help\/ru\/03-dokumenty$/u);
     await expect(help.getByRole('heading', { name: '3. Список документов' })).toBeVisible({ timeout: 30_000 });
-    const toc = help.getByRole('navigation', { name: 'Справка' });
+    const toc = help.getByRole('navigation', { name: 'Содержание' });
     await expect(toc.getByRole('link', { name: /^1\. / })).toBeVisible();
     await expect(toc.getByRole('link', { name: /^A\d/u })).toHaveCount(0);
+    await expect(toc.getByRole('group', { name: 'Для администраторов' })).toHaveCount(0);
+    // Мова — з профілю, ручного перемикача немає.
+    await expect(help.getByRole('link', { name: 'English' })).toHaveCount(0);
+
+    // Клік у змісті — клієнтський перехід: сторінка не перезавантажується і не «блимає» фейдом.
+    await help.evaluate(() => {
+      (window as unknown as { helpMarker: number }).helpMarker = 1;
+    });
+    await toc.getByRole('link', { name: /^4\. / }).click();
+    await expect(help).toHaveURL(/\/help\/ru\/04-dokument$/u);
+    await expect(help.getByRole('heading', { name: '4. Работа в документе' })).toBeVisible();
+    expect(await help.evaluate(() => (window as unknown as { helpMarker?: number }).helpMarker)).toBe(1);
+    await expect(help.locator('.ecr-route-transition--enter')).toHaveCount(0);
 
     // Прямий перехід на адмін-розділ — зміст, а не розділ.
     await help.goto('/help/ru/a05-bezopasnost');
@@ -112,9 +130,12 @@ test.describe('Help button', () => {
     await expect(help).toHaveURL(/\/help\/kz\/a05-bezopasnost$/u);
     await expect(help.locator('html')).toHaveAttribute('lang', /kk|kz/iu);
     await expect(help.getByRole('heading', { level: 2 }).filter({ hasText: /^A5\./u })).toBeVisible({ timeout: 30_000 });
-    const toc = help.getByRole('navigation', { name: 'Анықтама' });
-    // A1–A8 і рецепти A9–A16 (#1058): 16 адмін-розділів у змісті.
-    await expect(toc.getByRole('link', { name: /^A\d/u })).toHaveCount(16);
+    const toc = help.getByRole('navigation', { name: 'Мазмұны' });
+    // A1–A8 і рецепти A9–A16 — окремою групою «Әкімшілерге» під роздільником; звичайні розділи — поза нею.
+    const adminGroup = toc.getByRole('group', { name: 'Әкімшілерге' });
+    await expect(adminGroup.getByRole('link', { name: /^A\d/u })).toHaveCount(16);
+    await expect(adminGroup.getByRole('link', { name: /^1\. / })).toHaveCount(0);
+    await expect(help.locator('article [data-help-group="admin"]')).toHaveText('Әкімшілерге');
     await page.context().close();
   });
 
@@ -131,6 +152,35 @@ test.describe('Help button', () => {
     const image = await help.request.get(src ?? '');
     expect(image.status()).toBe(200);
     expect(image.headers()['content-type']).toContain('image/webp');
+
+    // Мова в профілі змінилась → довідка тією ж мовою на тій самій темі.
+    await ok(
+      await help.request.put('/api/v1/me/preferences/language', {
+        data: JSON.stringify('ru'),
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      'мова ru',
+    );
+    await help.reload();
+    await expect(help).toHaveURL(/\/help\/ru\/a03-redaktirovanie-spravochnikov#sa3-1$/u);
+    await expect(help.locator('#sa3-1')).toBeVisible({ timeout: 30_000 });
+    await page.context().close();
+  });
+
+  test('адміністратор, ru, телефон 375 px: зміст у шухляді, без горизонтальної прокрутки', async ({ browser }) => {
+    const page = await signedIn(browser, admin, 'ru', { width: 375, height: 812 });
+    await page.goto('/help/ru/04-dokument');
+    await expect(page.getByRole('heading', { name: '4. Работа в документе' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('navigation', { name: 'Содержание' })).toHaveCount(0);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, 'горизонтальна прокрутка сторінки').toBeLessThanOrEqual(0);
+
+    await page.getByRole('button', { name: 'Содержание' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Содержание' });
+    await expect(drawer.getByRole('group', { name: 'Для администраторов' })).toBeVisible();
+    await drawer.getByRole('link', { name: /^8\. / }).click();
+    await expect(page).toHaveURL(/\/help\/ru\/08-process-dokumenta$/u);
+    await expect(drawer).toBeHidden();
     await page.context().close();
   });
 });

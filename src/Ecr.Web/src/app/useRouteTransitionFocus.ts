@@ -72,6 +72,11 @@ export function formatDocumentTitle(chain: readonly Pick<CrumbEntry, 'text'>[]):
  * буде вимкнена лише каскадом CSS — цей виклик перевіряється мутаційним
  * тестом (`useRouteTransitionFocus.test.tsx`) окремо від CSS.
  */
+/** `/help/<мова>/<розділ>` — сторінка довідки (`routes.help`). */
+function isHelpPath(pathname: string): boolean {
+  return pathname.startsWith('/help/');
+}
+
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
@@ -142,7 +147,13 @@ export function useRouteTransitionFocus(mainContentId: string): RefObject<HTMLDi
 
   useEffect(() => {
     if (previousPathname.current === location.pathname) return;
+    const previous = previousPathname.current;
     previousPathname.current = location.pathname;
+
+    // ⛔ Перехід між розділами довідки — не новий екран: фейд усього контейнера (і фокус на `<main>`)
+    // давали «блимання всієї сторінки» на кожен клік у змісті. Сторінка довідки сама прокручує
+    // й фокусує свій розділ (`HelpPage.tsx`).
+    if (isHelpPath(previous) && isHelpPath(location.pathname)) return;
 
     const main = document.getElementById(mainContentId);
     if (main !== null && !main.contains(document.activeElement)) {

@@ -1,20 +1,60 @@
 import { useEffect, useMemo, type JSX } from 'react';
-import { Group, Stack } from '@mantine/core';
+import { Badge, Button, Drawer, Stack } from '@mantine/core';
+import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { helpHref, helpHrefFor } from '@/app/helpSections';
 import { helpImageUrl, loadHelpSections, type HelpSection } from '@/features/help/guideContent';
-import { HelpLanguages, helpLanguage, isHelpAdmin, type HelpLanguage } from '@/features/help/helpLanguage';
+import { helpLanguage, isHelpAdmin, type HelpLanguage } from '@/features/help/helpLanguage';
 import { HelpMarkdown, type HelpLinkResolver } from '@/features/help/HelpMarkdown';
 import { documentTitle, parseMarkdown, withoutHiddenLinks } from '@/features/help/markdown';
 import { useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { t } from '@/shared/i18n';
+import { language, t } from '@/shared/i18n';
+import { useCatalog } from '@/shared/i18n/useCatalog';
 import '@/features/help/help.css';
 
-/** Назви мов — їхніми ж мовами: перемикач читає той, хто шукає СВОЮ мову. */
-const LanguageNames: Record<HelpLanguage, string> = { ru: 'Русский', en: 'English', kz: 'Қазақша' };
+/** Ширина, з якої зміст іде в шухляду (`help.css`, та сама межа). */
+const NarrowQuery = '(max-width: 62em)';
+
+interface HelpTocProps {
+  lang: HelpLanguage;
+  sections: readonly HelpSection[];
+  titles: ReadonlyMap<string, string>;
+  currentId: string | undefined;
+  onNavigate?: () => void;
+}
+
+/** Зміст: звичайні розділи, під роздільником — група «Для администраторов» (лише адміну). */
+function HelpToc({ lang, sections, titles, currentId, onNavigate }: HelpTocProps): JSX.Element {
+  const link = (section: HelpSection): JSX.Element => (
+    <Link
+      key={section.id}
+      to={helpHref(lang, { section: section.id })}
+      aria-current={section.id === currentId ? 'page' : undefined}
+      data-help-section={section.id}
+      onClick={onNavigate}
+    >
+      {titles.get(section.id) ?? section.id}
+    </Link>
+  );
+  const common = sections.filter((section) => !section.adminOnly);
+  const admin = sections.filter((section) => section.adminOnly);
+  return (
+    <Stack gap="xs">
+      {common.map(link)}
+      {admin.length > 0 && (
+        <div role="group" aria-labelledby="ecr-help-admin-group" className="ecr-help-toc-group" data-help-group="admin">
+          <div id="ecr-help-admin-group" className="ecr-help-toc-group-title">
+            {t('help.adminGroup')}
+          </div>
+          <Stack gap="xs">{admin.map(link)}</Stack>
+        </div>
+      )}
+    </Stack>
+  );
+}
 
 /**
  * Сторінка довідки користувача: `/help/<мова>/<розділ>#<якір>`.
@@ -31,7 +71,12 @@ export function HelpPage(): JSX.Element {
   const me = useSession().data;
   const admin = isHelpAdmin(me);
 
-  const lang = helpLanguage(params.lang);
+  // Мова довідки — мова інтерфейсу людини (меню користувача), не адреса: зміна мови в меню
+  // перемальовує каталог, і сторінка переходить на ту саму тему потрібною мовою.
+  useCatalog();
+  const lang = helpLanguage(language());
+  const narrow = useMediaQuery(NarrowQuery, false, { getInitialValueInEffect: false }) === true;
+  const [tocOpened, toc] = useDisclosure(false);
   const requested = params.section ?? 'index';
 
   const sections = useQuery({
@@ -105,27 +150,16 @@ export function HelpPage(): JSX.Element {
     return <Navigate replace to={helpHrefFor(lang, from, me)} />;
   }
 
-  // Невідома мова в адресі → та сама сторінка потрібною мовою.
+  // Мова в адресі ≠ мова людини (стара закладка, змінена мова) → та сама тема мовою людини.
   if (params.lang !== lang) {
     return <Navigate replace to={`${helpHref(lang, { section: requested })}${location.hash}`} />;
   }
 
+  const tocProps = { lang, sections: visible, titles, currentId: current?.id };
+
   return (
     <>
       <PageHeader title={t('help.title')} />
-      <Group gap="xs" mb="md" component="nav" aria-label={t('profile.language')}>
-        {HelpLanguages.map((code) => (
-          <Link
-            key={code}
-            to={helpHref(code, { section: current?.id ?? 'index' })}
-            lang={code === 'kz' ? 'kk' : code}
-            aria-current={code === lang ? 'true' : undefined}
-            className="ecr-help-lang"
-          >
-            {LanguageNames[code]}
-          </Link>
-        ))}
-      </Group>
       <AsyncBoundary<HelpSection[]>
         isPending={sections.isPending}
         error={sections.error}
@@ -135,28 +169,34 @@ export function HelpPage(): JSX.Element {
       >
         {() => (
           <div className="ecr-help" lang={lang === 'kz' ? 'kk' : lang}>
-            <nav className="ecr-help-toc" aria-label={t('help.title')}>
-              <Stack gap="xs">
-                {visible.map((section) => {
-                  const title = titles.get(section.id) ?? section.id;
-                  return (
-                    <Link
-                      key={section.id}
-                      to={helpHref(lang, { section: section.id })}
-                      aria-current={section.id === current?.id ? 'page' : undefined}
-                      data-help-section={section.id}
-                    >
-                      {title}
-                    </Link>
-                  );
-                })}
-              </Stack>
-            </nav>
+            {narrow ? (
+              <>
+                <Button variant="default" mb="md" onClick={toc.open} aria-haspopup="dialog">
+                  {t('help.contents')}
+                </Button>
+                <Drawer opened={tocOpened} onClose={toc.close} title={t('help.contents')} size="xs">
+                  <nav className="ecr-help-toc ecr-help-toc--drawer" aria-label={t('help.contents')}>
+                    <HelpToc {...tocProps} onNavigate={toc.close} />
+                  </nav>
+                </Drawer>
+              </>
+            ) : (
+              <nav className="ecr-help-toc" aria-label={t('help.contents')}>
+                <HelpToc {...tocProps} />
+              </nav>
+            )}
             <article className="ecr-help-article" data-help-section={current?.id}>
               {current === undefined ? (
                 <Navigate replace to={helpHref(lang, { section: 'index' })} />
               ) : (
-                <HelpMarkdown blocks={blocks} resolve={resolve} />
+                <>
+                  {current.adminOnly && (
+                    <Badge variant="light" mb="sm" data-help-group="admin">
+                      {t('help.adminGroup')}
+                    </Badge>
+                  )}
+                  <HelpMarkdown blocks={blocks} resolve={resolve} />
+                </>
               )}
             </article>
           </div>
