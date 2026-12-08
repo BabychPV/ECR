@@ -92,4 +92,22 @@ describe('withHeaderGroups', () => {
 
     expect(tree.length).toBeGreaterThan(0);
   });
+
+  it('doc-header-1366-3: a single-column group named like its column collapses into one header row', () => {
+    const months = ['January', 'February'].map(leaf);
+    const monthGroups = [
+      { id: 10, parentId: null, label: 'January' },
+      { id: 11, parentId: null, label: 'Year total' },
+    ];
+    const monthColumns = [
+      { code: 'January', headerGroupId: 10 },
+      { code: 'February', headerGroupId: 11 },
+    ];
+    const tree = withHeaderGroups(months, monthGroups, monthColumns);
+
+    // «January» над «January» - без групового рівня (колонка сама), «Year total» над «February» - лишається.
+    expect((tree[0] as ColumnRegular).prop).toBe('January');
+    expect((tree[1] as ColumnGrouping).name).toBe('Year total');
+    expect(classOf(tree[0] as ColumnRegular)).toContain('ecr-hg-up-1');
+  });
 });

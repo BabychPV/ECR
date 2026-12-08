@@ -105,6 +105,42 @@ interface OpenGroup {
   readonly span: { columns: number };
 }
 
+const normalizedLabel = (value: unknown): string => String(value ?? '').trim().toLocaleLowerCase();
+
+/**
+ * ✎ doc-header-1366-3 (Water Report): група з ОДНІЄЇ колонки, чия назва збігається з назвою групи («January» над «January»),
+ * не потрібна - колонка лишається одним рядком шапки («January, m3»), а не двома однаковими.
+ */
+function redundantGroupIds(
+  gridColumns: readonly ColumnRegular[],
+  groups: readonly HeaderGroupInput[],
+  groupIdByCode: ReadonlyMap<string, number | null>,
+  byId: ReadonlyMap<number, HeaderGroupInput>,
+): ReadonlySet<number> {
+  const columnsOf = new Map<number, ColumnRegular[]>();
+  const hasChildGroup = new Set<number>();
+
+  for (const group of groups) if (group.parentId !== null && group.parentId !== undefined) hasChildGroup.add(group.parentId);
+
+  for (const column of gridColumns) {
+    for (const group of pathOf(groupIdByCode.get(String(column.prop)), byId)) {
+      columnsOf.set(group.id, [...(columnsOf.get(group.id) ?? []), column]);
+    }
+  }
+
+  const redundant = new Set<number>();
+
+  for (const group of groups) {
+    const only = columnsOf.get(group.id);
+
+    if (only?.length === 1 && !hasChildGroup.has(group.id) && normalizedLabel(only[0]?.name) === normalizedLabel(group.label)) {
+      redundant.add(group.id);
+    }
+  }
+
+  return redundant;
+}
+
 /**
  * Перетворює плоский перелік колонок сітки на дерево `ColumnData`. Колонки, які не є колонками
  * даних (`code` відсутній у `columns`, наприклад колонка підпису рядка), лишаються без групи.
@@ -121,7 +157,10 @@ export function withHeaderGroups(
 
   const byId = new Map(groups.map((group) => [group.id, group] as const));
   const groupIdByCode = new Map(columns.map((column) => [column.code, column.headerGroupId ?? null] as const));
-  const paths = gridColumns.map((column) => pathOf(groupIdByCode.get(String(column.prop)), byId));
+  const collapsed = redundantGroupIds(gridColumns, groups, groupIdByCode, byId);
+  const paths = gridColumns.map((column) =>
+    pathOf(groupIdByCode.get(String(column.prop)), byId).filter((group) => !collapsed.has(group.id)),
+  );
   const depth = paths.reduce((max, path) => Math.max(max, path.length), 0);
 
   if (depth === 0) return gridColumns as ColumnRegular[];

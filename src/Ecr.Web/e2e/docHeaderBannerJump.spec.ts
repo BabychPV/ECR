@@ -221,3 +221,44 @@ test('doc-header-1366-3: a returned document keeps the grid and the action row s
     if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
   }
 });
+
+/**
+ * ✎ doc-header-1366-3 (Water Report, режим «на весь екран», людина 08.12): між панеллю таблиці й підказкою «Select a cell…» немає
+ * порожньої смуги, а сітка на висоті 600-700 px вміщає щонайменше 10 рядків даних (висота сітки мінус шапка, ділена на рядок).
+ */
+test('doc-header-1366-3: full screen has no empty band over the hint and fits 10 data rows at 600-700 px', async ({ page, browser }) => {
+  await signIn(page);
+  const created = { roleId: 0, userId: 0 };
+  try {
+    const doc = await arranged(page, browser, created);
+    const url = `/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}&full=1`;
+    const lines: string[] = [];
+    for (const [width, height] of [[1366, 600], [1366, 700], [1600, 650]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(url);
+      await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
+      await page.waitForTimeout(1_000);
+      const m = await page.evaluate(() => {
+        const box = (selector: string): DOMRect | undefined => document.querySelector(selector)?.getBoundingClientRect();
+        const toolbar = box('.ecr-grid-toolbar');
+        const hint = box('[data-formula-bar]');
+        const grid = box('revo-grid');
+        const header = box('revogr-header');
+        const row = box('revogr-data[type="rgRow"] .rgRow');
+
+        return {
+          band: Math.round(((hint?.top ?? 0) - (toolbar?.bottom ?? 0)) * 10) / 10,
+          capacity: Math.floor(((grid?.height ?? 0) - (header?.height ?? 0)) / Math.max(row?.height ?? 30, 1)),
+        };
+      });
+      lines.push(`${String(width)}x${String(height)}: band ${String(m.band)}px, rows ${String(m.capacity)}`);
+      await shot(page, `full-${String(width)}x${String(height)}`);
+      expect(m.band, `порожня смуга над підказкою у full screen: ${lines.join(' | ')}`).toBeLessThanOrEqual(14);
+      expect(m.capacity, `у full screen менше 10 рядків: ${lines.join(' | ')}`).toBeGreaterThanOrEqual(10);
+    }
+    console.log(`doc-header-1366-3 full screen: ${lines.join(' | ')}`);
+  } finally {
+    if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
+    if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
+  }
+});
