@@ -16,8 +16,9 @@ const cellAt = (page: Page, col: number, row: number) =>
   page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(col)}"][data-rgrow="${String(row)}"]`);
 
 async function shot(page: Page, name: string): Promise<void> {
-  const dir = process.env['DOCWF_SHOTS'];
-  if (dir === undefined || dir.length === 0) return;
+  // Без DOCWF_SHOTS знімки лягають у test-results/ - workflow `e2e-stand` вивантажує його артефактом (знімки з CI).
+  const dir = process.env['DOCWF_SHOTS'] ?? 'test-results/doc-header-shots';
+  if (dir.length === 0) return;
   mkdirSync(dir, { recursive: true });
   for (const width of [1366, 1600]) {
     await page.setViewportSize({ width, height: 900 });
