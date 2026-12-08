@@ -15,7 +15,8 @@ import { invalidateSlicesForPeriods, markDocumentPeriodStale } from './sliceCach
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
-import { calcStatusKey, markRecalcSeenAfterSave } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { calcStatusKey, markRecalcSeenAfterSave, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { lastSavedAtOf } from '@/features/documents/issues/savedEdits';
 
 // Запит патча й застосування до кешу — у `cellPatchRequest.ts` (`D-132`); реекспорт для сітки й тестів.
 export {
@@ -216,7 +217,7 @@ const FollowMaxMs = 10 * 60_000;
 const FollowMaxQueuedMs = 60 * 60_000;
 
 /** Активні слідкувачі: ключ `документ:період` -> остання задача, за якою він стежить (`settle` — чекає сервер). */
-const activeFollowers = new Map<string, { jobId: string; settle: boolean }>();
+const activeFollowers = new Map<string, { jobId: string; settle: boolean; savedAt: number | null }>();
 
 /** ✎ perf phase 2: скільки сервер тримає `…/settle`, чекаючи кінця задачі (мс; стеля сервера — 20 000). */
 export const SettleWaitMs = 15_000;
@@ -225,13 +226,20 @@ export const SettleWaitMs = 15_000;
  * ✎ perf phase 2 (комірка ≤ 3 запити): стан задачі правки, дочеканий на сервері (`GET …/jobs/{id}/settle`), — замість опитування
  * `GET /jobs/{id}` кожні 2 с і окремого `calc-status` після кінця: той, прочитаний сервером ПІСЛЯ задачі, кладеться в кеш одразу.
  */
-async function settleJob(queryClient: QueryClient, documentId: number, periodKey: number, jobId: string): Promise<JobStatus> {
+async function settleJob(
+  queryClient: QueryClient,
+  documentId: number,
+  periodKey: number,
+  jobId: string,
+  savedAt: number | null,
+): Promise<JobStatus> {
+  const askedAt = Date.now();
   const settled = await apiFetch<JobSettleResponse>(
     `/api/v1/documents/${String(documentId)}/jobs/${encodeURIComponent(jobId)}/settle?periodKey=${String(periodKey)}&waitMs=${String(SettleWaitMs)}`,
   );
   // Задачу правки вже бачено (сервер дочекався її): вікно «чекаємо задачу після збереження» закрито — без 3-секундних calc-status.
-  if (settled.job.state !== 'Queued' && settled.job.state !== 'Running') markRecalcSeenAfterSave(documentId);
-  queryClient.setQueryData(calcStatusKey(documentId, periodKey), settled.calcStatus);
+  if (settled.job.state !== 'Queued' && settled.job.state !== 'Running') markRecalcSeenAfterSave(documentId, savedAt);
+  setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt);
   return settled.job;
 }
 
@@ -285,12 +293,15 @@ export function followRecalculation(
   const key = `${documentId}:${periodKey}`;
   registerRecalculation(jobId, documentId, periodKey);
   const existing = activeFollowers.get(key);
+  // ✎ огляд #1078 (4): збереження, що поставило цю задачу (`noteSavedCells` іде ДО цього виклику) — його й позначає `settle`.
+  const savedAt = lastSavedAtOf(documentId);
   if (existing) {
     existing.jobId = jobId;
+    existing.savedAt = savedAt;
     if (options.settle === true) existing.settle = true;
     return;
   }
-  const follower = { jobId, settle: options.settle === true };
+  const follower = { jobId, settle: options.settle === true, savedAt };
   activeFollowers.set(key, follower);
   void (async () => {
     let polledJob = follower.jobId;
@@ -314,11 +325,12 @@ export function followRecalculation(
         if (!lastQueued) attempt += 1;
         const current = polledJob;
         const settle = follower.settle;
+        const followedSave = follower.savedAt;
         const askedAt = Date.now();
         const job = await queryClient.fetchQuery({
           queryKey: ['job', current],
           queryFn: settle
-            ? () => settleJob(queryClient, documentId, periodKey, current)
+            ? () => settleJob(queryClient, documentId, periodKey, current, followedSave)
             : () => apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(current)}`),
           staleTime: 0,
           retry: false,
@@ -332,8 +344,10 @@ export function followRecalculation(
         }
         lastQueued = job.state === 'Queued';
         queuedStreak = lastQueued ? queuedStreak + 1 : 0;
-        // ✎ perf phase 2: сервер уже чекав (`…/settle`) — питати знову одразу; відповів швидше за секунду (не чекав) — як раніше.
-        if (settle && Date.now() - askedAt >= 1_000) continue;
+        // ✎ perf phase 2: сервер уже чекав (`…/settle`) на задачу, що РАХУЄТЬСЯ, — питати знову одразу; відповів швидше за
+        // секунду (не чекав) — як раніше. ⛔ Огляд #1078 (1): задача в ЧЕРЗІ — завжди відкладання 2→4→8→15 с, інакше
+        // сторінка тримала б запит до сервера без перерви до 60 хв черги.
+        if (settle && !lastQueued && Date.now() - askedAt >= 1_000) continue;
         // PERF-08: у черзі — 2→4→8→15 с, «Running» — ~2 с; розкид ±20 %, щоб клієнти не йшли в ногу.
         const delay = lastQueued ? stepOf(QueuedPollSteps, queuedStreak) : RecalculationPollMs;
         await new Promise((resolve) => setTimeout(resolve, randomJittered(delay)));

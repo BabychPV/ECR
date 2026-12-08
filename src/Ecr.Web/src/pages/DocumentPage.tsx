@@ -10,7 +10,7 @@ import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantin
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshTableStatus, tableStatusKey } from '@/features/documents/tableStatusKey';
-import { calcStatusKey } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import '@/features/documents/docHeadRow.css';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { problemText } from '@/shared/ui/problemText';
@@ -550,6 +550,7 @@ function DocumentPageBody(): JSX.Element {
       // річний результат, усе прочитане сервером після перевірки. Доти: POST validate на кожен місяць, далі tables/status,
       // calc-status і GET validation?year=true.
       let result: RevalidateResponse;
+      const askedAt = Date.now();
       try {
         result = await apiFetch<RevalidateResponse>(`/api/v1/documents/${documentId}/revalidate`, {
           method: 'POST',
@@ -565,7 +566,8 @@ function DocumentPageBody(): JSX.Element {
       // Інші періоди документа — застарілі без перезапиту; період екрана — свіжий з відповіді.
       void queryClient.invalidateQueries({ queryKey: ['document-tables-status', documentId], refetchType: 'none' });
       queryClient.setQueryData(tableStatusKey(documentId, periodKey), result.tableStatus);
-      queryClient.setQueryData(calcStatusKey(documentId, periodKey), result.calcStatus);
+      // ✎ огляд #1078 (3): новіший знімок (опитування чипа після старту цього запиту) не перезаписується.
+      setCalcStatusIfNotNewer(queryClient, documentId, periodKey, result.calcStatus, askedAt);
       if (yearDocument && result.yearValidation) {
         queryClient.setQueryData(['validation', documentId, periodKey, 'year'], result.yearValidation);
       }

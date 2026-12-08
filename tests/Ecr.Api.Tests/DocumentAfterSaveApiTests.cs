@@ -115,6 +115,56 @@ public sealed class DocumentAfterSaveApiTests(SqlServerFixture sql)
         Assert.Single(monthBody.GetProperty("validations").EnumerateArray());
     }
 
+    /// <summary>
+    /// ⛔ Огляд #1078 (1). Мутація: повернути цикл «повний <c>GetJobStatusHandler</c> кожні 200 мс» — місце в черзі
+    /// рахується на кожному читанні (5 разів), тест червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-phase2-cell-commit")]
+    public async Task Settle_у_черзі_читає_лише_стан_а_місце_в_черзі_раз_на_початку()
+    {
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var queued = new JobStatus("IRecalculationJob-queued", "Queued", 0, null, null);
+        jobs.GetStatusAsync("IRecalculationJob-queued", Arg.Any<CancellationToken>()).Returns(
+            queued, queued, queued, queued, queued,
+            new JobStatus("IRecalculationJob-queued", "Succeeded", 100, null, null, WrittenCount: 1, WrittenPeriods: [202601]));
+        var position = Substitute.For<IJobQueuePosition>();
+        position.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new JobQueuePosition(2, null));
+        var (client, doc, app) = await SignInAsync(jobs, position).ConfigureAwait(true);
+        using var _ = app;
+
+        var settled = await client.GetFromJsonAsync<JsonElement>(SettleUri(doc, "IRecalculationJob-queued", 15000)).ConfigureAwait(true);
+
+        Assert.Equal("Succeeded", settled.GetProperty("job").GetProperty("state").GetString());
+        await position.Received(1).GetAsync("IRecalculationJob-queued", Arg.Any<CancellationToken>()).ConfigureAwait(true);
+        Assert.InRange(jobs.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.GetStatusAsync)), 6, 8);
+    }
+
+    /// <summary>
+    /// ⛔ Огляд #1078 (2). Мутація: прибрати доплату <c>budget.TryCharge</c> у <c>Revalidate</c> — два місяці при межі 1/хв
+    /// проходять (не 429), тест червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-phase2-cell-commit")]
+    public async Task Revalidate_платить_дозвіл_за_кожен_місяць()
+    {
+        var (client, doc, app) = await SignInAsync(null, null, validatePermit: 1).ConfigureAwait(true);
+        using var _ = app;
+        var period = doc.PeriodKey.Value;
+        var other = period % 100 == 1 ? period + 1 : period - 1;
+
+        using var response = await client.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{Num(doc.DocumentId)}/revalidate", UriKind.Relative),
+            new { periodKey = period, months = new[] { period, other } }).ConfigureAwait(true);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.NotNull(response.Headers.RetryAfter);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.Contains("ECR-REQ-0429", body, StringComparison.Ordinal);
+    }
+
     private static Uri SettleUri(TestDocument doc, string jobId, int waitMs)
         => new(
             $"/api/v1/documents/{Num(doc.DocumentId)}/jobs/{Uri.EscapeDataString(jobId)}/settle?periodKey={Num(doc.PeriodKey.Value)}&waitMs={Num(waitMs)}",
@@ -122,7 +172,8 @@ public sealed class DocumentAfterSaveApiTests(SqlServerFixture sql)
 
     private static string Num(long value) => value.ToString(CultureInfo.InvariantCulture);
 
-    private async Task<(HttpClient Client, TestDocument Doc, IDisposable App)> SignInAsync(IBackgroundJobScheduler? scheduler)
+    private async Task<(HttpClient Client, TestDocument Doc, IDisposable App)> SignInAsync(
+        IBackgroundJobScheduler? scheduler, IJobQueuePosition? position = null, int? validatePermit = null)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync().ConfigureAwait(false);
@@ -150,13 +201,34 @@ public sealed class DocumentAfterSaveApiTests(SqlServerFixture sql)
         var app = new EcrApiFactory(sql);
         IDisposable owner = app;
         HttpClient client;
-        if (scheduler is null)
+        if (scheduler is null && position is null && validatePermit is null)
         {
             client = app.CreateClient();
         }
         else
         {
-            var derived = app.WithWebHostBuilder(b => b.ConfigureTestServices(services => services.AddSingleton(scheduler)));
+            var derived = app.WithWebHostBuilder(b =>
+            {
+                if (validatePermit is { } permit)
+                {
+                    b.UseSetting(
+                        Ecr.Api.Security.DocumentValidateRateLimitPolicy.PermitKey,
+                        permit.ToString(CultureInfo.InvariantCulture));
+                }
+
+                b.ConfigureTestServices(services =>
+                {
+                    if (scheduler is not null)
+                    {
+                        services.AddSingleton(scheduler);
+                    }
+
+                    if (position is not null)
+                    {
+                        services.AddSingleton(position);
+                    }
+                });
+            });
             owner = derived;
             client = derived.CreateClient();
         }

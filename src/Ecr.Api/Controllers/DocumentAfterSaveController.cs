@@ -33,13 +33,17 @@ public sealed class DocumentAfterSaveController(
     GetDocumentCalcStatusHandler calcStatus,
     ValidateDocumentHandler validate,
     GetValidationResultHandler validationResult,
-    GetTableStatusHandler tableStatus) : ControllerBase
+    GetTableStatusHandler tableStatus,
+    IBackgroundJobScheduler scheduler) : ControllerBase
 {
     /// <summary>Найдовше сервер тримає запит, чекаючи кінця задачі.</summary>
     public const int MaxWaitMs = 20_000;
 
-    /// <summary>Як часто сервер перечитує стан задачі, поки чекає.</summary>
-    internal static readonly TimeSpan PollStep = TimeSpan.FromMilliseconds(200);
+    /// <summary>Перша пауза між читаннями стану задачі, поки сервер чекає; далі вдвічі, до <see cref="MaxPollStep"/>.</summary>
+    internal static readonly TimeSpan FirstPollStep = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Найдовша пауза між читаннями стану задачі.</summary>
+    internal static readonly TimeSpan MaxPollStep = TimeSpan.FromSeconds(2);
 
     /// <summary>Найбільше місяців в одній тихій перевірці (рік + запас).</summary>
     public const int MaxMonths = 13;
@@ -66,11 +70,22 @@ public sealed class DocumentAfterSaveController(
     {
         var wait = Math.Clamp(waitMs ?? 0, 0, MaxWaitMs);
         var timer = System.Diagnostics.Stopwatch.StartNew();
+
+        // Повний стан (право, повідомлення, місце в черзі) — на початку й наприкінці; між ними — лише стан задачі, одним
+        // читанням (огляд #1078 (1): повний обробник щоразу рахував і місце в черзі — SQL на кожні 200 мс). Пауза росте
+        // 250 мс → 2 с: задача правки зазвичай кінчається за секунду, а довга черга не коштує частих читань.
         var job = await jobStatus.HandleAsync(jobId, ct).ConfigureAwait(false);
+        var step = FirstPollStep;
         while (job is not null && IsPending(job) && timer.ElapsedMilliseconds < wait)
         {
-            await Task.Delay(PollStep, ct).ConfigureAwait(false);
-            job = await jobStatus.HandleAsync(jobId, ct).ConfigureAwait(false);
+            var left = TimeSpan.FromMilliseconds(wait - timer.ElapsedMilliseconds);
+            await Task.Delay(step < left ? step : left, ct).ConfigureAwait(false);
+            step = step * 2 < MaxPollStep ? step * 2 : MaxPollStep;
+            var state = (await scheduler.GetStatusAsync(jobId, ct).ConfigureAwait(false)).State;
+            if (!IsPendingState(state) || timer.ElapsedMilliseconds >= wait)
+            {
+                job = await jobStatus.HandleAsync(jobId, ct).ConfigureAwait(false);
+            }
         }
 
         if (job is null)
@@ -91,6 +106,7 @@ public sealed class DocumentAfterSaveController(
     /// <param name="id">Документ.</param>
     /// <param name="request">Період екрана, місяці перевірки, чи документ «рік».</param>
     /// <param name="clock">Годинник (момент прогону).</param>
+    /// <param name="budget">Спільний лічильник прогонів перевірки: місяці понад перший доплачуються з нього.</param>
     /// <param name="ct">Токен скасування.</param>
     [HttpPost("{id:long}/revalidate")]
     [EnableRateLimiting(DocumentValidateRateLimitPolicy.PolicyName)]
@@ -100,9 +116,11 @@ public sealed class DocumentAfterSaveController(
         long id,
         [FromBody] RevalidateRequest request,
         [FromServices] Ecr.Domain.Abstractions.IClock clock,
+        [FromServices] DocumentValidateBudget budget,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(budget);
 
         var anchor = PeriodKey.Parse(request.PeriodKey);
         var months = (request.Months is { Count: > 0 } asked ? asked : [request.PeriodKey])
@@ -111,6 +129,20 @@ public sealed class DocumentAfterSaveController(
             .Take(MaxMonths)
             .Select(PeriodKey.Parse)
             .ToList();
+
+        // ✎ огляд #1078 (2): кожен місяць — прогін перевірки, як окремий `validate`: перший оплатив обмежувач запиту, решта —
+        // з того самого лічильника користувача. Не вистачає — 429 тим самим шляхом, що й обмежувач, нічого не перевіривши.
+        if (!budget.TryCharge(HttpContext, months.Count - 1))
+        {
+            await LoginRateLimiting.RejectAsync(
+                    new Microsoft.AspNetCore.RateLimiting.OnRejectedContext { HttpContext = HttpContext, Lease = RefusedLease.Instance },
+                    Ecr.Domain.Errors.ErrorCodes.TooManyRequests,
+                    DocumentValidateRateLimitPolicy.DetailKey,
+                    DocumentValidateRateLimitPolicy.DetailFallback,
+                    ct)
+                .ConfigureAwait(false);
+            return new EmptyResult();
+        }
 
         // Як `validateMonths` клієнта: послідовно (перевірка важка), помилка місяця не зупиняє решту, перша — після всіх.
         var validations = new List<ValidationResultResponse>(months.Count);
@@ -161,6 +193,8 @@ public sealed class DocumentAfterSaveController(
 
     private static bool IsPending(JobStatus job)
         => job.State is "Queued" or "Running" || string.Equals(job.EffectiveState, "FannedOut", StringComparison.Ordinal);
+
+    private static bool IsPendingState(string? state) => state is "Queued" or "Running";
 }
 
 /// <summary>Кінець перерахунку правки (<c>GET …/jobs/{jobId}/settle</c>).</summary>
@@ -184,3 +218,29 @@ public sealed record RevalidateResponse(
     ValidationResultResponse? YearValidation,
     IReadOnlyList<TableStatusDto> TableStatus,
     DocumentCalcStatusDto CalcStatus);
+
+/// <summary>Відмова доплати дозволів перевірки — для спільного шляху відповіді 429 (<c>Retry-After</c> — хвилинне вікно).</summary>
+internal sealed class RefusedLease : System.Threading.RateLimiting.RateLimitLease
+{
+    /// <summary>Єдиний екземпляр.</summary>
+    public static readonly RefusedLease Instance = new();
+
+    /// <inheritdoc />
+    public override bool IsAcquired => false;
+
+    /// <inheritdoc />
+    public override IEnumerable<string> MetadataNames => [System.Threading.RateLimiting.MetadataName.RetryAfter.Name];
+
+    /// <inheritdoc />
+    public override bool TryGetMetadata(string metadataName, out object? metadata)
+    {
+        if (string.Equals(metadataName, System.Threading.RateLimiting.MetadataName.RetryAfter.Name, StringComparison.Ordinal))
+        {
+            metadata = TimeSpan.FromMinutes(1);
+            return true;
+        }
+
+        metadata = null;
+        return false;
+    }
+}
