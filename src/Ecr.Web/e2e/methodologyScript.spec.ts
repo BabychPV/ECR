@@ -473,7 +473,7 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
       await expect(ui.getByRole('tabpanel', { name: 'Inputs & outputs' })).toContainText('Input A', { timeout: 30_000 });
       await shot(ui, `ms-names-io-${String(width)}`);
       await ui.getByRole('tab', { name: 'Required columns' }).click();
-      await expect(ui.getByRole('tabpanel', { name: 'Required columns' }).getByRole('table')).toContainText('Input A', { timeout: 30_000 });
+      await expect(ui.getByRole('tabpanel', { name: 'Required columns' }).getByRole('table').first()).toContainText('Input A', { timeout: 30_000 });
       await shot(ui, `ms-names-required-${String(width)}`);
     }
     await ui.unroute(namedRoute);
