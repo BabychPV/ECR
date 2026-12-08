@@ -1,7 +1,7 @@
 <!-- audience: all -->
 # 7. Reference screens of the “Configure” group (read-only)
 
-In the “Configure” group you see templates, registries, permits, methodologies, expressions and units. For an ordinary user they are open for viewing only: there are no create or edit buttons. An administrator sees the same screens with extra buttons (sections A2 and A3).
+In the “Configure” group you see templates, registries, permits, methodologies and units. For an ordinary user they are open for viewing only: there are no create or edit buttons. An administrator sees the same screens with extra buttons (sections A2 and A3).
 
 All screens are built the same way: a heading and one sentence about what the screen is, a row of indicators, filters and a table.
 
@@ -46,12 +46,6 @@ Methodologies describe how emissions are calculated: formulas, constants and the
 
 - “Search methodologies” — by code or name.
 - For each methodology the code is shown, the version (for example, “V3”) and the calculation mode (“Previous arithmetic · trace: errors only”), the number of earlier versions, and the buttons “Open script editor”, “Versions” and “Simulate”.
-
-## 7.5. Expressions
-
-![The expression editor: dialect, template and template version](img/user/admin_expressions.webp)
-
-This is the expression editor, where you can check the syntax of a formula. At the top you choose the “Dialect” (for example, “Template formula”), the “Template” and the “Template version” (“Syntax only”). Below there is an empty field for the expression and a hint: “Enter an expression. It is checked exactly as when publishing”.
 
 ## 7.6. Units
 

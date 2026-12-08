@@ -1,5 +1,5 @@
 <!-- audience: admin -->
-# A3. Registries, permits, methodologies, expressions, units, gas composition
+# A3. Registries, permits, methodologies, units, gas composition
 
 This section describes how the administrator edits reference data. An ordinary user sees these screens read-only (section 7). The administrator has create and edit buttons on them.
 
@@ -44,12 +44,6 @@ What you need to know:
 - If a methodology formula reads a field of an entry that comes from a registry column, first bind the methodology to a table with such a column, and only then run the golden test and publish. Otherwise the test and the simulation give an error, and publishing is refused.
 - Evaluating a formula has limits: 20,000 steps and 96 levels of nesting. If a formula goes over the limit, the system suggests splitting it into several calculated columns.
 
-## A3.4. Expressions
-
-![The expression editor](img/admin/admin_expressions.webp)
-
-The expression editor checks the syntax of a formula the same way as when a template is published. Column formulas can be edited by those who have the right to edit formulas. The designer does not accept formulas of the “cell” scope: only a column or a row.
-
 ## A3.5. Units
 
 ![Units for the administrator: the “Check a conversion” and “New unit” buttons, the “Used in” column](img/admin/admin_units.webp)
@@ -73,4 +67,4 @@ Streams, their calculation cases and versions of the gas composition. The calcul
 - **I see a button, but it does not work.** Most likely you do not have the right. Rights are given on the “Security” screen (section A5).
 - **I cannot change a registry.** It may be synchronized from AF, or formulas refer to it.
 
-Step by step: [A11. How to: registries, permits, methodologies, expressions, units, gas composition](a11-kak-spravochniki.md)
+Step by step: [A11. How to: registries, permits, methodologies, units, gas composition](a11-kak-spravochniki.md)

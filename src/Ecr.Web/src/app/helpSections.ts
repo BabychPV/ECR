@@ -61,7 +61,6 @@ const Rules: readonly HelpRule[] = [
   { route: routes.adminMethodologies, admin: a('a03-redaktirovanie-spravochnikov', 'sa3-3'), user: a('07-spravochniki', 's7-4') },
   { route: routes.adminMethodologyVersions, admin: a('a03-redaktirovanie-spravochnikov', 'sa3-3'), user: a('07-spravochniki', 's7-4') },
   { route: routes.adminMethodologyScript, admin: a('a03-redaktirovanie-spravochnikov', 'sa3-3'), user: a('07-spravochniki', 's7-4') },
-  { route: routes.adminExpressions, admin: a('a03-redaktirovanie-spravochnikov', 'sa3-4'), user: a('07-spravochniki', 's7-5') },
   { route: routes.adminUnits, admin: a('a03-redaktirovanie-spravochnikov', 'sa3-5'), user: a('07-spravochniki', 's7-6') },
   { route: routes.adminGasComposition, admin: a('a03-redaktirovanie-spravochnikov', 'sa3-6'), user: a('07-spravochniki') },
   { route: routes.adminSources, admin: a('a04-istochniki-i-dannye', 'sa4-1') },

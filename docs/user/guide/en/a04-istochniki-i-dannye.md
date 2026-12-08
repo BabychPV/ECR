@@ -1,7 +1,7 @@
 <!-- audience: admin -->
 # A4. Data sources, mapping, PI data, pipeline, dependency graph, report datasets
 
-This section describes the screens that are connected with automatic data collection and with preparing data for external reports. All of them are in the “Configure” group and are visible only to the administrator.
+This section describes the screens that are connected with automatic data collection and with preparing data for external reports. The screens “Sources”, “Mapping”, “Data pipeline” and “PI data” are in the “Interfaces” group, “Report datasets” is in the “Reports” group, and “Dependency graph” is in the “Configure” group; all of them are visible only to the administrator.
 
 Setting the source admission (“Any data” / “Approved only”) and the automatic recalculation switch on the “Dependency graph” screen is described in section A8.1, and what these settings mean for the user is in section 9.
 
