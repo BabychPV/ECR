@@ -133,12 +133,12 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
  *    збереження не чекає задачі (`calcStatusPollMs`): єдиний запит `calc-status` після PATCH ішов до постановки, і з коротшим
  *    вікном прогін проходив непомітно — проблема з'являлась лише після НАСТУПНОЇ правки.
  *
- * Бюджет 15 с від правки: формули правки (~1–2 с) + вікно злиття + прогін + опитування `calc-status` (3 с). До фіксу —
+ * Бюджет 20 с (бюджет тестера; огляд PR #1070: запас на завантажених шардах; 20 с debounce дає ~22,7 с — усе ще червоне) від правки: формули правки (~1–2 с) + вікно злиття + прогін + опитування `calc-status` (3 с). До фіксу —
  * щонайменше 20 с вікна + решта, тобто червоний завжди.
  */
-const FromEditBudgetMs = 15_000;
+const FromEditBudgetMs = 20_000;
 
-test('issues-fresh (tester route): on a new document the issue shows ≤ 15 s after the edit and clears ≤ 15 s after the fix — no Validate, no F5', async ({ page, browser }) => {
+test('issues-fresh (tester route): on a new document the issue shows ≤ 20 s after the edit and clears ≤ 20 s after the fix — no Validate, no F5', async ({ page, browser }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1366, height: 900 });
   const created = { roleId: 0, userId: 0 };
