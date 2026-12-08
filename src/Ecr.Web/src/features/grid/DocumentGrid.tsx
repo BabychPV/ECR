@@ -4127,7 +4127,7 @@ export function gridColumns(
             columnTemplate: (h) =>
               h('span', { class: 'ecr-header-two-line' }, [
                 monthState === null
-                  ? h('span', { class: 'ecr-header-name', title: column.header }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader))
+                  ? h('span', { class: 'ecr-header-name', title: column.header, 'data-truncation-clamp': '' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader))
                   : h('span', { class: 'ecr-header-name' }, [
                       h('span', {}, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader)),
                       h('span', { class: 'ecr-header-sr' }, ', '),
@@ -4530,8 +4530,7 @@ export function gridColumns(
           prop: RowLabelProp,
           name: t('grid.rowLabelHeader'),
           readonly: true,
-          size: Math.max(widths[RowLabelProp] ?? RowLabelColumnWidth, RowLabelColumnWidth),
-          minSize: RowLabelColumnWidth,
+          size: widths[RowLabelProp] ?? RowLabelColumnWidth,
           // ✎ doc-header-1366-4 (AC-4): фокусований «захоплювач» межі колонки: ←/→ ±16 px, подвійний клік - під найдовшу назву
           // (обробники - на контейнері сітки, `rowLabelResizeHandlers`); миша - власна межа RevoGrid праворуч.
           columnTemplate: (createElement) =>
@@ -4544,7 +4543,7 @@ export function gridColumns(
                 'aria-orientation': 'vertical',
                 'aria-label': t('grid.rowLabelHeader'),
                 'aria-valuenow': String(widths[RowLabelProp] ?? RowLabelColumnWidth),
-                'aria-valuemin': String(RowLabelColumnWidth),
+                'aria-valuemin': '30',
                 'data-rowlabel-grip': '',
               }),
             ]),

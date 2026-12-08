@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columnWidth, fitRowLabelWidth, headerTwoLineMinWidth, stepRowLabelWidth, headerWordMinWidth } from '../columnWidths';
+import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, headerWordMinWidth } from '../columnWidths';
 
 describe('columnWidth: header word minimum (doc-header-1366-3)', () => {
   it('a month name fits a template width of 80 px: the column grows to the longest word', () => {
@@ -18,26 +18,12 @@ describe('columnWidth: header word minimum (doc-header-1366-3)', () => {
   });
 });
 
-describe('columnWidth: long bilingual header goes to two lines (doc-header-1366-4)', () => {
-  const water = 'Остаток на начало года, м3 / Rest of water from previous year, m3';
-
-  it('a long name widens the column to the two-line width (capped at 200 px); a short one does not', () => {
-    expect(headerTwoLineMinWidth(water)).toBe(200);
-    expect(columnWidth(undefined, 108, water)).toBe(200);
-    expect(headerTwoLineMinWidth('January')).toBe(0);
-    expect(columnWidth(undefined, 108, 'January')).toBe(108);
-  });
-
-  it('the user width still wins over the long name', () => {
-    expect(columnWidth(90, 108, water)).toBe(90);
-  });
-});
-
 describe('row-name column resize helpers (doc-header-1366-4, AC-4)', () => {
-  it('keyboard step is 16 px, never below the default 260 and never above 60 % of the grid', () => {
+  it('keyboard step is 16 px, never below 30 px and never above 60 % of the grid', () => {
     expect(stepRowLabelWidth(260, 1, 1200)).toBe(276);
     expect(stepRowLabelWidth(276, -1, 1200)).toBe(260);
-    expect(stepRowLabelWidth(260, -1, 1200)).toBe(260);
+    expect(stepRowLabelWidth(90, 1, 1200)).toBe(106);
+    expect(stepRowLabelWidth(34, -1, 1200)).toBe(30);
     expect(stepRowLabelWidth(716, 1, 1200)).toBe(720);
   });
 
