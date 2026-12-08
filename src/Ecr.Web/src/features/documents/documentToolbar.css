@@ -90,6 +90,37 @@ div.ecr-doc-actions {
 }
 
 /*
+ * ✎ doc-header-1366-3 (P-1208-HEADER-RESERVE, live b57c 08.12): шапка резервується ЗАВЖДИ, а не лише з інспектором. На 1181-1500 px
+ * стан - власний рядок, дії (Validate · More · Submit) - другий, і з Issues / History (320 px), і з Discussion (400 px; вона
+ * ставить `data-discussion-open`, а не `data-inspector-open`), і без панелі: рядок дій і сітка не стрибають (було +34 / +64 px).
+ */
+@media (min-width: 1181px) and (max-width: 1500px) {
+  body div.ecr-doc-status {
+    flex-basis: 100%;
+    min-height: var(--button-height-xs, 1.875rem);
+  }
+}
+
+@media (min-width: 1181px) {
+  body[data-discussion-open] div.ecr-doc-status {
+    flex-basis: 100%;
+    min-height: var(--button-height-xs, 1.875rem);
+  }
+}
+
+/*
+ * ✎ doc-header-1366-3: банер «Returned for edits» - сталої висоти: заголовок, причина й наступний крок по одному рядку з
+ * трикрапкою (повний текст - у `title`), тож звуження робочої області панеллю не переносить його в більше рядків.
+ */
+[data-banner-kind='returned'] .mantine-Alert-title,
+[data-banner-kind='returned'] [data-clamp-line] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
  * ✎ doc-header-1366-2 (A-10): підказки подання («An earlier period…») стоять поза потоком під кнопкою подання; з відкритим
  * інспектором (стан і дії - два рядки) вони налізали на рядок Issues/Discussion (-4 px). Проміжок під шапкою - сталий (і з
  * інспектором, і без), тож сітка від нього не стрибає.

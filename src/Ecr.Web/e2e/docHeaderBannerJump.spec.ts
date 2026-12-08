@@ -158,3 +158,66 @@ test('doc-header-banner-jump: the open inspector at 1366 keeps the document head
     if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
   }
 });
+
+/**
+ * ✎ doc-header-1366-3 (P-1208-HEADER-RESERVE, live b57c 08.12): документ з банером «Returned for edits» на 1366 - відкриття Issues /
+ * Discussion / History не зсуває верх сітки й рядок дій (Validate · More · Submit) більш ніж на 4 px. Вимір - від закритого стану
+ * тієї ж сторінки; банер із довгою причиною повернення (на вужчій робочій області він інакше переносився).
+ */
+test('doc-header-1366-3: a returned document keeps the grid and the action row still when Issues / Discussion / History open', async ({ page, browser }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  const created = { roleId: 0, userId: 0 };
+  try {
+    const doc = await arranged(page, browser, created);
+    const submitted = await page.request.post(`/api/v1/documents/${String(doc.documentId)}/submit`, {
+      data: { sheetDefId: doc.sheetDefId, periodKey: doc.periodKey, acknowledgeWarnings: true },
+    });
+    expect(submitted.status(), `submit: ${await submitted.text()}`).toBe(204);
+    const reopened = await page.request.post(`/api/v1/documents/${String(doc.documentId)}/reopen`, {
+      data: {
+        sheetDefId: doc.sheetDefId,
+        periodKey: doc.periodKey,
+        reason: 'e2e doc-header-1366-3: row 1 does not match the acts, please check the units of measure, the fuel rate and the reporting period before sending the sheet again',
+      },
+    });
+    expect(reopened.status(), `reopen: ${await reopened.text()}`).toBe(204);
+
+    const url = `/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}`;
+    const measure = (): Promise<{ grid: number; actions: number; banner: number; status: number }> =>
+      page.evaluate(() => {
+        const top = (selector: string): number => Math.round((document.querySelector(selector)?.getBoundingClientRect().top ?? -1) * 10) / 10;
+        const height = (selector: string): number => Math.round((document.querySelector(selector)?.getBoundingClientRect().height ?? -1) * 10) / 10;
+
+        return { grid: top('revo-grid'), actions: top('[data-testid="document-actions"]'), banner: height('[data-banner-kind="returned"]'), status: top('[data-testid="document-status"]') };
+      });
+    const triggers: { name: string; open: () => Promise<void> }[] = [
+      { name: 'issues', open: () => page.locator('[data-inspector-triggers] >> role=button[name=/^Issues/]').first().click() },
+      { name: 'discussion', open: () => page.locator('[data-discussion-trigger]').click() },
+      { name: 'history', open: () => page.locator('[data-inspector-triggers] >> role=button[name=/^History/]').first().click() },
+    ];
+    const lines: string[] = [];
+    let worst = 0;
+    for (const trigger of triggers) {
+      await page.goto(url);
+      await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
+      await expect(page.locator('[data-banner-kind="returned"]'), "банер повернення не з'явився").toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(1_500);
+      const closed = await measure();
+      await shot(page, `returned-${trigger.name}-closed`);
+      await trigger.open();
+      await page.waitForTimeout(1_500);
+      const open = await measure();
+      await shot(page, `returned-${trigger.name}-open`);
+      const gridShift = Math.abs(open.grid - closed.grid);
+      const actionsShift = Math.abs(open.actions - closed.actions);
+      worst = Math.max(worst, gridShift, actionsShift);
+      lines.push(`${trigger.name}: grid ${String(closed.grid)}->${String(open.grid)} (${String(gridShift)}px), actions ${String(closed.actions)}->${String(open.actions)} (${String(actionsShift)}px), banner h ${String(closed.banner)}->${String(open.banner)}`);
+    }
+    console.log(`doc-header-1366-3 shifts: ${lines.join(' | ')}`);
+    expect(worst, `відкриття панелі зсунуло сітку або рядок дій: ${lines.join(' | ')}`).toBeLessThanOrEqual(4);
+  } finally {
+    if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
+    if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
+  }
+});
