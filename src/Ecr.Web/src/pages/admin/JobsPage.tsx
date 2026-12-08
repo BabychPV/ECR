@@ -458,7 +458,7 @@ export function JobsPage(): JSX.Element {
                     {documentId !== null && (
                       <Button component={Link} to={documentHrefOf(documentId)} variant="default" mr="auto">
                         {(summary === undefined ? null : jobDocumentName({ ...summary, documentId })) ??
-                          t('jobs.openDocument', { id: documentId })}
+                          t('audit.documentGone', { id: documentId })}
                       </Button>
                     )}
                     <JobResultLink resultUrl={resultUrl} />

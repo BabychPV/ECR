@@ -144,7 +144,7 @@ describe('AC-7: ім’я документа задачі', () => {
       'Land',
     );
     expect(jobDocumentName({ documentId: 96, documentKey: 'P1-V9-0001', documentNameL10n: null })).toBe('P1-V9-0001');
-    expect(jobDocumentName({ documentId: 96 })).toBe('⟦jobs.openDocument (id=96)⟧');
+    expect(jobDocumentName({ documentId: 96 })).toBe('⟦audit.documentGone (id=96)⟧');
     expect(jobDocumentName({ documentId: null, documentKey: 'P1-V9-0001' })).toBeNull();
   });
 });

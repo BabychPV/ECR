@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '@/api/client';
+import { apiFetch, EcrApiError } from '@/api/client';
 import { lastSavedAtOf } from '../issues/savedEdits';
 import type { DocumentCalcStatus } from './calcStatusModel';
 
@@ -68,6 +68,8 @@ export function useDocumentCalcStatus(documentId: number, periodKey: number, loc
     queryFn: () => getCalcStatus(documentId, periodKey),
     retry: false,
     refetchInterval: (state) => {
+      // ✎ ux-tester-b48-meds AC-5: сторінка видаленого документа (404) далі опитувала calc-status - документа немає, питати нічого.
+      if (isGone(state.state.error)) return false;
       const data = validCalcStatus(state.state.data);
       const savedAt = lastSavedAtOf(documentId);
       if (savedAt !== null && (data?.activeJobs.length ?? 0) > 0) jobSeenAfterSave.set(documentId, savedAt);
@@ -77,6 +79,11 @@ export function useDocumentCalcStatus(documentId: number, periodKey: number, loc
   });
 
   return validCalcStatus(query.data);
+}
+
+/** `404 Not Found` від сервера: документа (чи періоду) немає - опитування безглузде. */
+export function isGone(error: unknown): boolean {
+  return error instanceof EcrApiError && error.problem.status === 404;
 }
 
 /** Відповідь без очікуваної форми (старший сервер, проксі, порожнє тіло) — «не знаємо»: працює запас із картки. */

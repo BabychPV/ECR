@@ -90,6 +90,37 @@ div.ecr-doc-actions {
 }
 
 /*
+ * ✎ doc-header-1366-3 (P-1208-HEADER-RESERVE, live b57c 08.12): шапка резервується ЗАВЖДИ, а не лише з інспектором. На 1181-1500 px
+ * стан - власний рядок, дії (Validate · More · Submit) - другий, і з Issues / History (320 px), і з Discussion (400 px; вона
+ * ставить `data-discussion-open`, а не `data-inspector-open`), і без панелі: рядок дій і сітка не стрибають (було +34 / +64 px).
+ */
+@media (min-width: 1181px) and (max-width: 1500px) {
+  body div.ecr-doc-status {
+    flex-basis: 100%;
+    min-height: var(--button-height-xs, 1.875rem);
+  }
+}
+
+@media (min-width: 1181px) {
+  body[data-discussion-open] div.ecr-doc-status {
+    flex-basis: 100%;
+    min-height: var(--button-height-xs, 1.875rem);
+  }
+}
+
+/*
+ * ✎ doc-header-1366-3: банер «Returned for edits» - сталої висоти: заголовок, причина й наступний крок по одному рядку з
+ * трикрапкою (повний текст - у `title`), тож звуження робочої області панеллю не переносить його в більше рядків.
+ */
+[data-banner-kind='returned'] .mantine-Alert-title,
+[data-banner-kind='returned'] [data-clamp-line] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
  * ✎ doc-header-1366-2 (A-10): підказки подання («An earlier period…») стоять поза потоком під кнопкою подання; з відкритим
  * інспектором (стан і дії - два рядки) вони налізали на рядок Issues/Discussion (-4 px). Проміжок під шапкою - сталий (і з
  * інспектором, і без), тож сітка від нього не стрибає.
@@ -97,5 +128,70 @@ div.ecr-doc-actions {
 @media (min-width: 1181px) and (max-width: 1500px) {
   [data-testid='document-toolbar'] {
     margin-bottom: 0.625rem;
+  }
+}
+
+/*
+ * ✎ doc-header-1366-3 (реальні дані, doc 96, рік): рядок стану (прогрес, збереження, розрахунок, місяці) на 1181-1500 px з відкритою
+ * панеллю довший за ширину й переносився на другий рядок (+24 px, сітка й рядок дій стрибали). Тут стан - ОДИН рядок завжди:
+ * прогрес стискається, довгий підсумок обрізається трикрапкою (повний текст - у підказці), решта не переноситься.
+ */
+@media (min-width: 1181px) and (max-width: 1500px) {
+  div.ecr-doc-status {
+    flex-wrap: nowrap;
+  }
+
+  div.ecr-doc-status > * {
+    flex-shrink: 0;
+  }
+
+  div.ecr-doc-status > [data-testid='document-progress'] {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  div.ecr-doc-status > [data-testid='document-progress'] > * {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (min-width: 1181px) and (max-width: 1500px) {
+  div.ecr-doc-status [data-testid='sheet-fill-summary'] {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  div.ecr-doc-status [data-testid='sheet-fill-summary'] > * {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/*
+ * ✎ doc-header-1366-3: шапка сторінки документа («Back to Documents» + назва ліворуч, місяць і дії праворуч) з відкритим Discussion
+ * (400 px) не вміщалася в рядок і переносила праворуч під назву (+36 px, усе нижче стрибало). Назва стискається й обрізається,
+ * праворуч - без переносу.
+ */
+@media (min-width: 1181px) and (max-width: 1500px) {
+  body:has([data-testid='document-toolbar']) div:has(> div > h1.ecr-route-heading) {
+    flex-wrap: nowrap;
+  }
+
+  body:has([data-testid='document-toolbar']) div:has(> h1.ecr-route-heading) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  body:has([data-testid='document-toolbar']) h1.ecr-route-heading {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

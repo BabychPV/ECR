@@ -299,7 +299,7 @@
  * переходить в окремий рядок (✎ doc-header-1366), а назва таблиці тримає мінімум.
  */
 @media (min-width: 1181px) {
-  body[data-inspector-open] .ecr-tnav {
+  body:is([data-inspector-open], [data-discussion-open]) .ecr-tnav {
     width: 224px;
   }
 
@@ -308,7 +308,7 @@
    * переходила окремим рядком, і відкриття інспектора зсувало верх сітки на +22 px); їй тісно - текст підказки обрізається
    * трикрапкою (`.ecr-keyhint-text`, повний текст - у `title`), кнопка довідки лишається.
    */
-  body[data-inspector-open] .ecr-doc-work div:has(> .ecr-keyhint) {
+  body:is([data-inspector-open], [data-discussion-open]) .ecr-doc-work div:has(> .ecr-keyhint) {
     flex-wrap: nowrap;
   }
 }

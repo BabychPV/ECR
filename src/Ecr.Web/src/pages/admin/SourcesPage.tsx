@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Anchor, Badge, Button, Group, Stack, Text, Title } from '@mantine/core';
+import { Anchor, Badge, Box, Button, Group, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -295,7 +295,12 @@ export function SourcesPage(): JSX.Element {
       {/* ⛔ `U-09`: журнал прогонів підпорядкований з'єднанням двічі —
           прогін не існує без сутності, сутність не існує без з'єднання. Доки
           з'єднань немає, свого порожнього стану він не показує. */}
-      {showSubordinate && <CollectionRunsPanel />}
+      {/* ✎ fx-admin-polish-2 AC-2 (B-17): таблиця з'єднань не впритул до заголовка журналу - відступ над секцією. */}
+      {showSubordinate && (
+        <Box mt="lg" data-collection-runs-section="">
+          <CollectionRunsPanel />
+        </Box>
+      )}
 
       {/* ІНТ-3.3, D-118: зібране, що не лягло в комірки. Підпорядковане тим
           самим умовам, що й журнал прогонів: події без сутності не буває. */}

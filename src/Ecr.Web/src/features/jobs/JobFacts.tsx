@@ -126,7 +126,8 @@ export function jobDocumentName(job: JobDocumentFields): string | null {
 
   const key = job.documentKey ?? '';
 
-  return key.length > 0 ? key : t('jobs.openDocument', { id: job.documentId });
+  // ✎ fx-admin-polish-2 AC-5: без назви й ключа документ видалений - той самий підпис, що в Audit («Document #N (deleted)»).
+  return key.length > 0 ? key : t('audit.documentGone', { id: job.documentId });
 }
 
 /**

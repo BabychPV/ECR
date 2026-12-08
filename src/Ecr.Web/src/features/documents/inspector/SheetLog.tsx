@@ -146,7 +146,16 @@ function MonthTag({ periodKey }: { periodKey: number }): JSX.Element {
 
 /** Додано / видалено рядок: дія, час, виконавець, таблиця · ключ рядка, походження. */
 function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
-  const where = [localized(item.tableNameL10n) || (item.tableCode ?? ''), item.rowKey ?? '']
+  const where = [
+    localized(item.tableNameL10n) || (item.tableCode ?? ''),
+    // ✎ ux-tester-b48-meds AC-2: рядок - назвою чи «Row N», а не hex-ключем.
+    rowText({
+      rowKey: item.rowKey ?? '',
+      rowLabelL10n: item.rowLabelL10n ?? null,
+      rowOrdinal: item.rowOrdinal ?? null,
+      rowAddedByUser: item.rowAddedByUser ?? null,
+    }),
+  ]
     .filter((part) => part.length > 0)
     .join(' · ');
 

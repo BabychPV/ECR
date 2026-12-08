@@ -255,7 +255,7 @@ describe('ProjectRecalculateAction + ProjectRecalcBanner: «finished» лише 
 
       await userEvent.setup().click(screen.getByRole('button', { name: '⟦recalcProgress.showFailed (failed=1)⟧' }));
 
-      expect(await screen.findByText('⟦jobs.openDocument (id=51)⟧')).toBeTruthy();
+      expect(await screen.findByText('⟦audit.documentGone (id=51)⟧')).toBeTruthy();
       expect(screen.getByRole('button', { name: '⟦jobs.restart⟧' })).toBeTruthy();
     },
     Slow,

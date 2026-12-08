@@ -121,7 +121,7 @@ describe('JobsPage: шторка задачі — поля BE-08', () => {
     ).toBeTruthy();
 
     // Документ — кнопкою-посиланням «Open document» у підвалі шторки.
-    const link = await screen.findByRole('link', { name: '⟦jobs.openDocument (id=42)⟧' });
+    const link = await screen.findByRole('link', { name: '⟦audit.documentGone (id=42)⟧' });
     expect(link.getAttribute('href')).toBe('/documents/42');
 
     expect(card().querySelector('time[datetime="2026-09-20T08:00:00Z"]')).not.toBeNull();
@@ -211,7 +211,7 @@ describe('JobsPage: перелік задач — поля BE-08', () => {
 
     // ✎ UI-28: документ — другим рядком назви задачі (макет: `twoLine(type,
     // target)`); перехід до нього — у підвалі шторки.
-    expect(screen.getByText('⟦jobs.openDocument (id=77)⟧')).toBeTruthy();
+    expect(screen.getByText('⟦audit.documentGone (id=77)⟧')).toBeTruthy();
 
     // ✎ UI-28: причина провалу й момент постановки — у шторці, не в рядку
     // (макет: колонки Job / Started by / Started / Progress / State).

@@ -249,6 +249,18 @@ describe('Wizard — validate не пускає далі й пояснює В К
     expect(screen.queryByTestId('wizard-step-error')).toBeNull();
   });
 
+  it('fx-admin-polish-2 AC-1: введення в поле знімає застарілий банер кроку', async () => {
+    const user = userEvent.setup();
+    renderWizard();
+
+    await focusSettled();
+    await user.click(screen.getByTestId('wizard-next'));
+    expect(screen.getByTestId('wizard-step-error')).toBeDefined();
+
+    await user.type(screen.getByLabelText('Name'), 'V');
+    expect(screen.queryByTestId('wizard-step-error')).toBeNull();
+  });
+
   it('банер не переїжджає на інший крок: «Назад» його знімає', async () => {
     const user = userEvent.setup();
     renderWizard();

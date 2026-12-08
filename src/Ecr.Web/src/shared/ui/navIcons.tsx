@@ -182,6 +182,16 @@ function MappingIcon(): JSX.Element {
   );
 }
 
+/** ✎ fx-admin-polish-2 AC-4 (C-12): звітні набори - таблиця-в'юха (сітка з шапкою), не стрілки «зіставлення» як Mapping preview. */
+function ReportDatasetsIcon(): JSX.Element {
+  return (
+    <Icon>
+      <rect x="4" y="5" width="16" height="14" rx="2" />
+      <path d="M4 10h16M10 10v9" />
+    </Icon>
+  );
+}
+
 /** Дані з PI — лінія ряду над віссю часу (`D-463`). */
 function PiDataIcon(): JSX.Element {
   return (
@@ -316,6 +326,7 @@ const navIcons: Record<string, () => JSX.Element> = {
   periods: PeriodsIcon,
   sources: SourcesIcon,
   mapping: MappingIcon,
+  reportDatasets: ReportDatasetsIcon,
   pipeline: PipelineIcon,
   piData: PiDataIcon,
   jobs: JobsIcon,

@@ -228,15 +228,29 @@ function SheetStateBanner({
  * ✎ fx-doc-workflow-ux AC-5 (A-23): причина — окремий рядок («Причина: «…»»), а наступний крок — під ним: інакше причина
  * зливалася з «Correct the figures…» в один абзац.
  */
-function ReasonAndNext({ reason, next }: { readonly reason: string; readonly next: string }): JSX.Element {
+function ReasonAndNext({
+  reason,
+  next,
+  clamp = false,
+}: {
+  readonly reason: string;
+  readonly next: string;
+  /** ✎ doc-header-1366-3: по одному рядку з трикрапкою (банер сталої висоти), повний текст - у `title`. */
+  readonly clamp?: boolean;
+}): JSX.Element {
+  const reasonText = `${t('document.banner.reasonLabel')}: «${reason}»`;
+  const clampProps = (full: string): { 'data-clamp-line'?: string; title?: string } => (clamp ? { 'data-clamp-line': '', title: full } : {});
+
   return (
     <Stack gap="xs">
       {reason.length > 0 && (
-        <Text size="sm" fw={600} data-testid="document-banner-reason">
-          {`${t('document.banner.reasonLabel')}: «${reason}»`}
+        <Text size="sm" fw={600} data-testid="document-banner-reason" {...clampProps(reasonText)}>
+          {reasonText}
         </Text>
       )}
-      <Text size="sm">{next}</Text>
+      <Text size="sm" {...clampProps(next)}>
+        {next}
+      </Text>
     </Stack>
   );
 }
@@ -271,7 +285,7 @@ function ReturnedBanner({
       data-banner-kind="returned"
       title={t('document.banner.returnedBy', { date: formatDate(latest.at), name: latest.byDisplayName })}
     >
-      <ReasonAndNext reason={latest.reason ?? ''} next={t('document.banner.returnedNext')} />
+      <ReasonAndNext reason={latest.reason ?? ''} next={t('document.banner.returnedNext')} clamp />
     </Alert>
   );
 }
