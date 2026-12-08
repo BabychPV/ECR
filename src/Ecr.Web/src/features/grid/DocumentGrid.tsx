@@ -43,7 +43,7 @@ import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
 import { hasCurrentVersion, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
-import { columnWidth, widthsFromEvent } from './columnWidths';
+import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, widthsFromEvent } from './columnWidths';
 import { createLookupCellEditor, lookupCellDisplay, lookupIdOfText } from './LookupCellEditor';
 import { entriesOfLevel, sharedLookupLevel } from './lookupLevel';
 import { unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupDetails } from './unlistedLookupEntries';
@@ -3736,6 +3736,32 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
       <div
         ref={gridContainerRef}
         className={sheetLockClass(sheetState)}
+        onKeyDownCapture={(event) => {
+          const target = event.target as HTMLElement;
+          if (data === undefined || !hasRowLabels(data) || target.closest?.('[data-rowlabel-grip]') == null) return;
+          const direction = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+          if (direction === 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const grid = event.currentTarget.querySelector('revo-grid');
+          saveColumnWidths({ [RowLabelProp]: stepRowLabelWidth(widths[RowLabelProp] ?? RowLabelColumnWidth, direction, grid?.clientWidth ?? 0) });
+        }}
+        onDoubleClickCapture={(event) => {
+          const target = event.target as HTMLElement;
+          if (data === undefined || !hasRowLabels(data)) return;
+          // Подвійний клік по межі першої колонки (власна межа RevoGrid або захоплювач) - під найдовшу назву.
+          const onEdge = target.closest?.('[data-rowlabel-grip]') != null || (target.classList?.contains('resizable') && target.closest('.rgHeaderCell')?.getAttribute('aria-colindex') === '1');
+          if (!onEdge) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const sample = event.currentTarget.querySelector('.ecr-row-label');
+          const context = document.createElement('canvas').getContext('2d');
+          if (context === null) return;
+          context.font = sample === null ? '13px sans-serif' : getComputedStyle(sample).font;
+          let longest = 0;
+          for (const model of sourceRows) longest = Math.max(longest, context.measureText(String((model as Record<string, unknown>)[RowLabelProp] ?? '')).width);
+          saveColumnWidths({ [RowLabelProp]: fitRowLabelWidth(longest, event.currentTarget.querySelector('revo-grid')?.clientWidth ?? 0) });
+        }}
         // ✎ AC-A12b: RevoGrid гасить mousedown, тож фокус лишався на кнопці поза сіткою (лічильник «required cells» після
         // Escape), і Enter після кліку по комірці відкривав перелік замість редактора. Клік по сітці знімає фокус з елемента поза нею.
         onPointerDownCapture={(event) => {
@@ -4504,7 +4530,24 @@ export function gridColumns(
           prop: RowLabelProp,
           name: t('grid.rowLabelHeader'),
           readonly: true,
-          size: widths[RowLabelProp] ?? RowLabelColumnWidth,
+          size: Math.max(widths[RowLabelProp] ?? RowLabelColumnWidth, RowLabelColumnWidth),
+          minSize: RowLabelColumnWidth,
+          // ✎ doc-header-1366-4 (AC-4): фокусований «захоплювач» межі колонки: ←/→ ±16 px, подвійний клік - під найдовшу назву
+          // (обробники - на контейнері сітки, `rowLabelResizeHandlers`); миша - власна межа RevoGrid праворуч.
+          columnTemplate: (createElement) =>
+            createElement('span', { class: 'ecr-rowlabel-head' }, [
+              createElement('span', {}, t('grid.rowLabelHeader')),
+              createElement('span', {
+                class: 'ecr-rowlabel-grip',
+                role: 'separator',
+                tabindex: '0',
+                'aria-orientation': 'vertical',
+                'aria-label': t('grid.rowLabelHeader'),
+                'aria-valuenow': String(widths[RowLabelProp] ?? RowLabelColumnWidth),
+                'aria-valuemin': String(RowLabelColumnWidth),
+                'data-rowlabel-grip': '',
+              }),
+            ]),
 
           // ⚠ Порожньої клітинки тут не буває: `rowLabelOf` завжди дає або
           // підпис, або технічний ключ. `title` — щоб довгий підпис можна було

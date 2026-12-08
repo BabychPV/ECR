@@ -755,3 +755,40 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/*
+ * ✎ doc-header-1366-4 (AC-4): межа колонки назв рядків - видима при наведенні й фокусі (миша: власна межа RevoGrid, cursor col-resize;
+ * клавіатура: ←/→ ±16 px на захоплювачі, подвійний клік - під найдовшу назву).
+ */
+:root revo-grid[theme] revogr-header .rgHeaderCell .resizable-r {
+  cursor: col-resize;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell:hover .resizable-r::after {
+  content: '';
+  position: absolute;
+  inset-block: 25%;
+  inset-inline-end: 3px;
+  width: 2px;
+  background: var(--mantine-color-blue-5, #4c6ef5);
+  border-radius: 1px;
+}
+
+:root revo-grid[theme] revogr-header .ecr-rowlabel-head {
+  display: block;
+  padding-inline-end: 12px;
+}
+
+:root revo-grid[theme] revogr-header .ecr-rowlabel-grip {
+  position: absolute;
+  inset-block: 25%;
+  inset-inline-end: 8px;
+  width: 6px;
+  cursor: col-resize;
+  border-radius: 2px;
+}
+
+:root revo-grid[theme] revogr-header .ecr-rowlabel-grip:focus-visible {
+  outline: 2px solid var(--mantine-color-blue-6, #228be6);
+  outline-offset: 1px;
+}

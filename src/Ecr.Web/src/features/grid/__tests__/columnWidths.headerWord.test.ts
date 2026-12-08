@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columnWidth, headerTwoLineMinWidth, headerWordMinWidth } from '../columnWidths';
+import { columnWidth, fitRowLabelWidth, headerTwoLineMinWidth, stepRowLabelWidth, headerWordMinWidth } from '../columnWidths';
 
 describe('columnWidth: header word minimum (doc-header-1366-3)', () => {
   it('a month name fits a template width of 80 px: the column grows to the longest word', () => {
@@ -30,5 +30,20 @@ describe('columnWidth: long bilingual header goes to two lines (doc-header-1366-
 
   it('the user width still wins over the long name', () => {
     expect(columnWidth(90, 108, water)).toBe(90);
+  });
+});
+
+describe('row-name column resize helpers (doc-header-1366-4, AC-4)', () => {
+  it('keyboard step is 16 px, never below the default 260 and never above 60 % of the grid', () => {
+    expect(stepRowLabelWidth(260, 1, 1200)).toBe(276);
+    expect(stepRowLabelWidth(276, -1, 1200)).toBe(260);
+    expect(stepRowLabelWidth(260, -1, 1200)).toBe(260);
+    expect(stepRowLabelWidth(716, 1, 1200)).toBe(720);
+  });
+
+  it('auto-fit takes the longest name plus padding inside [260, 60 % of the grid]', () => {
+    expect(fitRowLabelWidth(100, 1200)).toBe(260);
+    expect(fitRowLabelWidth(400, 1200)).toBe(456);
+    expect(fitRowLabelWidth(2000, 1000)).toBe(600);
   });
 });
