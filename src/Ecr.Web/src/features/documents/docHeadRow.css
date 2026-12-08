@@ -22,3 +22,22 @@
 .ecr-doc-headrow > [data-inspector-triggers] {
   margin-inline-start: auto;
 }
+
+/*
+ * ✎ doc-header-1366-3 (реальні дані, doc 96): згорнута шапка документа має базу 320 px, тож з відкритою панеллю (Issues/History
+ * 320 px, Discussion 400 px) кнопки «Issues · Discussion · History» не вміщалися поруч і переносилися під неї (+21 px, сітка
+ * стрибала). На 1181-1500 px згорнута шапка стискається (підсумок обрізається, повний текст - у розгорнутій), кнопки лишаються
+ * в одному рядку з нею - і з панеллю, і без.
+ */
+@media (min-width: 1181px) and (max-width: 1500px) {
+  .ecr-doc-headrow > [data-testid='document-header-panel']:not([data-expanded='true']) {
+    flex-basis: 120px;
+  }
+
+  /* Підсумок згорнутої шапки - один рядок з трикрапкою: довгий текст (реальні дані) не переносить кнопки й не росте вниз. */
+  .ecr-doc-headrow > [data-testid='document-header-panel']:not([data-expanded='true']) h2 {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

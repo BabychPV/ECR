@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Checkbox, NativeSelect, Stack, Text } from '@mantine/core';
+import { Checkbox, Select, Stack, Text } from '@mantine/core';
 import type { RegistryDefinitionDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import {
@@ -74,7 +74,8 @@ export function CompositionFieldOptions<T extends Draft>({
         }
       />
       {composed && (
-        <NativeSelect
+        <Select
+          allowDeselect={false}
           size="xs"
           label={t('registries.rc816.onParentDelete')}
           disabled={!canEdit}
@@ -83,9 +84,9 @@ export function CompositionFieldOptions<T extends Draft>({
             value: policy,
             label: policy === 'Cascade' ? t('registries.rc816.policyCascade') : t('registries.rc816.policyRestrict'),
           }))}
-          onChange={(event) =>
-            onChange({ ...draft, onParentDelete: event.currentTarget.value as ParentDeletePolicy })
-          }
+          onChange={(next) => {
+            if (next !== null) onChange({ ...draft, onParentDelete: next as ParentDeletePolicy });
+          }}
         />
       )}
       {issues.map((issue) => (

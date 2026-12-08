@@ -1,5 +1,5 @@
 import { useMemo, useState, type JSX } from 'react';
-import { Alert, Button, Group, NativeSelect, NumberInput, Select, Stack, Textarea, TextInput } from '@mantine/core';
+import { Alert, Button, Group, NumberInput, Select, Stack, Textarea, TextInput } from '@mantine/core';
 import type { OutOfWindowBehavior, PeriodAccessRuleKind, RowKind, TemplateStructureDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -193,26 +193,28 @@ export function PeriodAccessRuleEditor({
 
   return (
     <Stack gap="sm">
-      <NativeSelect
+      <Select
+        allowDeselect={false}
         label={t('periodRules.kind')}
         description={t('periodRules.kindHint')}
         data={PeriodAccessRuleKinds.map((kind) => ({ value: kind, label: periodRuleKindLabel(kind) }))}
         disabled={disabled}
         value={draft.ruleKind}
-        onChange={(event) =>
-          onChange({ ...draft, ruleKind: event.currentTarget.value as PeriodAccessRuleKind })
-        }
+        onChange={(next) => {
+          if (next !== null) onChange({ ...draft, ruleKind: next as PeriodAccessRuleKind });
+        }}
       />
 
-      <NativeSelect
+      <Select
+        allowDeselect={false}
         label={t('periodRules.outOfWindow')}
         description={t('periodRules.outOfWindowHint')}
         data={OutOfWindowBehaviors.map((b) => ({ value: b, label: outOfWindowLabel(b) }))}
         disabled={disabled}
         value={draft.onOutOfWindow}
-        onChange={(event) =>
-          onChange({ ...draft, onOutOfWindow: event.currentTarget.value as Exclude<OutOfWindowBehavior, 'Hide'> })
-        }
+        onChange={(next) => {
+          if (next !== null) onChange({ ...draft, onOutOfWindow: next as Exclude<OutOfWindowBehavior, 'Hide'> });
+        }}
       />
 
       <TargetFields
@@ -226,7 +228,8 @@ export function PeriodAccessRuleEditor({
         onChange={(target) => onChange({ ...draft, ...target })}
       />
 
-      <NativeSelect
+      <Select
+        allowDeselect={false}
         label={t('periodRules.rowKind')}
         description={t('periodRules.rowKindHint')}
         data={[
@@ -235,12 +238,9 @@ export function PeriodAccessRuleEditor({
         ]}
         disabled={disabled}
         value={draft.rowKind ?? ''}
-        onChange={(event) =>
-          onChange({
-            ...draft,
-            rowKind: event.currentTarget.value === '' ? null : (event.currentTarget.value as RowKind),
-          })
-        }
+        onChange={(next) => {
+          if (next !== null) onChange({ ...draft, rowKind: next === '' ? null : (next as RowKind) });
+        }}
       />
 
       {draft.ruleKind === 'EditablePeriodOnly' && (
@@ -380,14 +380,15 @@ export function PeriodAccessRuleManager({
         }}
       />
 
-      <NativeSelect
+      <Select
+        allowDeselect={false}
         label={t('periodRules.outOfWindow')}
         data={OutOfWindowBehaviors.map((b) => ({ value: b, label: outOfWindowLabel(b) }))}
         disabled={disabled || ruleId === null}
         value={draft.onOutOfWindow}
-        onChange={(event) =>
-          onChange({ ...draft, onOutOfWindow: event.currentTarget.value as Exclude<OutOfWindowBehavior, 'Hide'> })
-        }
+        onChange={(next) => {
+          if (next !== null) onChange({ ...draft, onOutOfWindow: next as Exclude<OutOfWindowBehavior, 'Hide'> });
+        }}
       />
 
       <TargetFields

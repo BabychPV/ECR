@@ -519,7 +519,7 @@ export const routes = {
     handle: {
       labelKey: 'nav.reportDatasets',
       permission: 'ReportDataset.View',
-      icon: 'mapping',
+      icon: 'reportDatasets',
       descriptionKey: 'nav.reportDatasets.description',
     },
     showInNav: true,

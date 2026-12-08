@@ -187,11 +187,15 @@ function useRefreshAfterRecalculation(
     if (before.documentId !== documentId || before.signal === null || signal === null || before.signal === signal) return;
     // Лише завершення: задач не лишилось (новий прогін чи зникла задача).
     if (running === 0) {
+      // ✎ integ-issues-stale-header-2: прогін, якого чип не застав (вікно злиття 3 с, малий документ — почався й закінчився між
+      // двома опитуваннями), — позначки `settle` стосуються ПОПЕРЕДНЬОГО прогону (`noteRunStarted` цього не бачив), тож
+      // «вже перечитано» тут неправда: Issues лишався б зі старою проблемою до Validate.
+      const runSeen = runFrom.current !== null;
       clearCalcSavedCells(documentId, runFrom.current ?? lastSavedSeq());
       runFrom.current = null;
       // ✎ integ-fx-grid-requests AC-2: `settle` задачі правки вже перечитав зрізи й переліки ПІСЛЯ початку цього прогону (коли
       // попереду нього прогонів не було) — ті самі запити вдруге не йдуть.
-      if (!settleAlreadyRead(documentId, periodKey)) {
+      if (!runSeen || !settleAlreadyRead(documentId, periodKey)) {
         refreshCalcIssues(queryClient, documentId);
         // ⛔ integ-fx-grid-freshness AC-1 (тестер A-01: Emission 24 замість 60 до F5): колонки методологій пише ЦЕЙ прогін, а не
         // задача формул правки — сітка перечитувала зрізи лише по її кінці (`settleRecalculation`, посеред розрахунку). Кінець

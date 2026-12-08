@@ -3,6 +3,7 @@ import { Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, type JSX } from 'react';
 import { methodologyCoverage } from '@/features/methodologies/api';
+import { useInputColumnNames } from '@/features/methodologies/InputColumnLabel';
 import { t } from '@/shared/i18n';
 import { outputsWithoutColumn } from './scriptCoverage';
 import { ScriptOutlineView } from './ScriptOutlineView';
@@ -26,6 +27,9 @@ export function ScriptOutlinePanel({
     queryFn: () => methodologyCoverage(methodologyId, versionId),
   });
 
+  // Назви входів — з переліку «Read by the script» (код лишається дрібно); колонки без назви — лише код.
+  const inputNames = useInputColumnNames(methodologyId, versionId);
+
   const missing = useMemo(
     () => outputsWithoutColumn(outline, coverage.data),
     [outline, coverage.data],
@@ -35,7 +39,7 @@ export function ScriptOutlinePanel({
 
   return (
     <Stack gap="sm">
-      <ScriptOutlineView outline={outline} outputsWithoutColumn={missing} />
+      <ScriptOutlineView outline={outline} outputsWithoutColumn={missing} inputNames={inputNames} />
       {missing.size > 0 && (
         <Text size="xs" c="dimmed">
           {t('methodologyScript.outline.noColumnHint')}

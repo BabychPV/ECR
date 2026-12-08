@@ -31,3 +31,17 @@
     align-content: flex-start;
   }
 }
+
+/*
+ * ✎ doc-header-1366-3 (Water Report, режим «на весь екран»): резерв двох рядків панелі потрібен лише під відкритий
+ * інспектор/Discussion у звичайному режимі. На весь екран панелей немає - порожня смуга (~30 px) між панеллю й підказкою
+ * «Select a cell…» забирала висоту в сітки.
+ */
+.ecr-doc-work--full .ecr-grid-toolbar {
+  min-height: 0;
+  /* Порожній рядок стану (немає статусів) у режимі на весь екран не займає місця. */
+}
+
+.ecr-doc-work--full .ecr-grid-statusline:empty {
+  display: none;
+}

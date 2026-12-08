@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
+import { chooseOption } from '@/test/mantineSelect';
 import { renderWithQuery } from '@/test/render';
 import { CreateNodeModal } from '../CreateNodeModal';
 import { NaeStructurePage } from '../NaeStructurePage';
@@ -295,9 +296,9 @@ describe('CreateNodeModal', () => {
       </MemoryRouter>,
     );
 
-    const select = (await screen.findByLabelText('permits.nae.form.nodeType')) as HTMLSelectElement;
-    await waitFor(() => expect(Array.from(select.options).map((option) => option.value)).toEqual(['SRC', 'SITE']));
-    expect(Array.from(select.options).some((option) => option.value === 'REGION')).toBe(false);
+    const select = await screen.findByRole('textbox', { name: 'permits.nae.form.nodeType' });
+    fireEvent.click(select);
+    await waitFor(() => expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['NAE', 'Site']));
   });
 
   it('«Cancel» скидає вибраний тип: наступне відкриття - з типом, який пропонує батько (як X і Save)', async () => {
@@ -332,17 +333,16 @@ describe('CreateNodeModal', () => {
       </MemoryRouter>,
     );
 
-    const select = (await screen.findByLabelText('permits.nae.form.nodeType')) as HTMLSelectElement;
-    await waitFor(() => expect(Array.from(select.options).map((option) => option.value)).toContain('SITE'));
-    await user.selectOptions(select, 'SITE');
-    expect(select.value).toBe('SITE');
+    const select = (await screen.findByRole('textbox', { name: 'permits.nae.form.nodeType' })) as HTMLInputElement;
+    await chooseOption(select, 'Site');
+    expect(select.value).toBe('Site');
 
     await user.click(within(screen.getByRole('form')).getByRole('button', { name: 'common.cancel' }));
     await waitFor(() => expect(screen.queryByLabelText('permits.nae.form.nodeType')).toBeNull());
 
     fireEvent.click(screen.getByRole('button', { name: 'reopen', hidden: true }));
-    const again = (await screen.findByLabelText('permits.nae.form.nodeType')) as HTMLSelectElement;
-    expect(again.value).toBe('SRC');
+    const again = (await screen.findByRole('textbox', { name: 'permits.nae.form.nodeType' })) as HTMLInputElement;
+    expect(again.value).toBe('NAE');
   });
 
   it('порожні обов’язкові поля (назва, номер NAE) не йдуть на сервер', async () => {

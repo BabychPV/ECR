@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CompositionEditorPage } from '../CompositionEditorPage';
 import { mockServer } from './compositionServer';
+import { chooseOption } from '@/test/mantineSelect';
 import { testTheme } from '@/test/render';
 
 /**
@@ -83,12 +84,12 @@ describe('CompositionEditorPage: master-detail без введення іден�
     const panel = table.closest<HTMLElement>('[data-rc816-panel]') as HTMLElement;
     fireEvent.click(within(panel).getByRole('button', { name: /registries\.rc816\.addPart/ }));
     const selects = await waitFor(() => {
-      const found = within(table).getAllByRole('combobox', { name: 'COMPONENT' });
+      const found = within(table).getAllByRole('textbox', { name: 'COMPONENT' });
       if (found.length < 3) throw new Error('рядок ще не додано');
       return found;
     });
-    await waitFor(() => expect(within(selects[2] as HTMLElement).getAllByRole('option').length).toBeGreaterThan(1));
-    fireEvent.change(selects[2] as HTMLElement, { target: { value: '6' } });
+    await waitFor(() => expect((selects[2] as HTMLInputElement).disabled).toBe(false));
+    await chooseOption(selects[2] as HTMLElement, /Ethane/);
     const values = within(table).getAllByRole('textbox', { name: 'MOL_PCT' });
     fireEvent.change(values[2] as HTMLElement, { target: { value: '0.2' } });
 

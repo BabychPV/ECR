@@ -119,7 +119,7 @@ describe('RegistryConstructorPage: вкладка «Зв\'язки» й прав
     await openRelations();
 
     await waitFor(() => {
-      expect(screen.getByRole('combobox')).toBeDefined();
+      expect(screen.getByRole('textbox', { name: /registries.relationTargetFor/ })).toBeDefined();
     });
   });
 
@@ -130,7 +130,7 @@ describe('RegistryConstructorPage: вкладка «Зв\'язки» й прав
     // ⚠ Спершу дочекатися самої цілі: порожній екран зробив би «немає select» зеленим на будь-якому коді.
     await screen.findByText('SUBSTANCE');
 
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /registries.relationTargetFor/ })).toBeNull();
   });
 
   it('L9-18: під симуляцією — лише читання, хоч права цілі є; вкладка «Використання» лишається', async () => {
@@ -142,6 +142,6 @@ describe('RegistryConstructorPage: вкладка «Зв\'язки» й прав
     // ⚠ Профіль (`/me`) мав встигнути: до нього права немає й «немає вибору» було б зеленим на будь-якому коді.
     await screen.findByRole('tab', { name: /registries\.tabUsage/ });
 
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /registries.relationTargetFor/ })).toBeNull();
   });
 });

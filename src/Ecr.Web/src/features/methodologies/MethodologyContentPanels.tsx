@@ -37,6 +37,7 @@ import {
   saveMethodologyRequiredInput,
 } from './api';
 import { ColumnDefPicker, savedColumnLabel } from './ColumnDefPicker';
+import { InputColumnLabel, useInputColumnNames } from './InputColumnLabel';
 import { MethodologySection } from './MethodologySection';
 import { calendarModeLabel, numericModeLabel, traceLevelLabel } from './versionModeLabels';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -92,23 +93,6 @@ function severityLabel(severity: RequiredInputSeverity): string {
  * діє. Автоматичного переліку немає (скрипт не скомпілювався чи поля не записано) — попередження; формульна версія —
  * секції немає.
  */
-/**
- * ✎ fx-live-leftovers-2 (AC-2): поле скрипта — назвою колонки (`nameL10n`), код дрібно поруч; без назви (колонки з таким
- * кодом немає або старіший сервер) — лише код, як доти.
- */
-function DerivedFieldLabel({ code, name }: { code: string; name: string }): JSX.Element {
-  if (name.length === 0 || name === code) return <>{code}</>;
-
-  return (
-    <>
-      {name}{' '}
-      <Text span size="xs" c="dimmed">
-        ({code})
-      </Text>
-    </>
-  );
-}
-
 function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: number; versionId: number }): JSX.Element | null {
   const derived = useQuery({
     queryKey: queryKeys.methodologies.derivedInputs(versionId),
@@ -138,7 +122,7 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
               {derived.data.fields.map((field) => (
                 <Table.Tr key={field.fieldCode}>
                   <Table.Td data-derived-field={field.fieldCode}>
-                    <DerivedFieldLabel code={field.fieldCode} name={localized(field.nameL10n)} />
+                    <InputColumnLabel code={field.fieldCode} name={localized(field.nameL10n)} />
                   </Table.Td>
                   <Table.Td>
                     {!field.inScope
@@ -166,6 +150,8 @@ export function MethodologyRequiredInputsPanel({
   const [editing, setEditing] = useState<RequiredInputDraft | null>(null);
   // ✎ P-1124-1: прибрати вимогу — лише після підтвердження (як видалення чернетки версії).
   const [removing, setRemoving] = useState<MethodologyRequiredInputDto | null>(null);
+  // Назва колонки з переліку «Read by the script»; код лишається дрібно (як і в переліку виведених входів).
+  const inputNames = useInputColumnNames(methodologyId, versionId);
 
   const requiredInputs = useQuery({
     queryKey: queryKeys.methodologies.requiredInputs(versionId),
@@ -247,7 +233,13 @@ export function MethodologyRequiredInputsPanel({
                 <Table.Tr key={requiredInput.id}>
                   <Table.Td>
                     <Group gap="xs" wrap="nowrap">
-                      {requiredInput.columnCode ?? requiredInput.columnDefId}
+                      <InputColumnLabel
+                        code={requiredInput.columnCode ?? String(requiredInput.columnDefId)}
+                        name={
+                          localized(requiredInput.nameL10n) ||
+                          (requiredInput.columnCode == null ? undefined : inputNames.get(requiredInput.columnCode))
+                        }
+                      />
                       {/* ⛔ UI-аудит, lane 5 (`Q-337`): деактивована прив'язка
                           лишала вимогу без ЖОДНОГО натяку, що вона зависла —
                           рядок і далі показував `Column: X, Severity: Block`

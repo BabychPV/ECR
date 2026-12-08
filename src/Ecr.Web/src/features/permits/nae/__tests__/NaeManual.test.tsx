@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { showDone } from '@/shared/ui/notify';
+import { chooseOption } from '@/test/mantineSelect';
 import { renderWithQuery } from '@/test/render';
 import { AddRegionModal } from '../AddRegionModal';
 import { NaeExcelImportPanel } from '../NaeExcelImportPanel';
@@ -207,13 +208,12 @@ describe('AddRegionModal', () => {
     const onAdded = vi.fn();
     renderWithQuery(<AddRegionModal opened onClose={vi.fn()} onAdded={onAdded} />);
 
-    const select = (await screen.findByLabelText(/permits\.nae\.manual\.region/)) as HTMLSelectElement;
-    await waitFor(() => expect(select.options.length).toBe(2));
-    await user.selectOptions(select, 'KZ-MAN');
+    const select = await screen.findByRole('textbox', { name: /permits\.nae\.manual\.region/ });
+    await waitFor(() => expect((select as HTMLInputElement).value).toBe('Атырау (KZ-ATY)'));
+    await chooseOption(select, 'Мангистау (KZ-MAN)');
     // Район - вибір зі списку AIR_AREA (людина 04.11), порожній варіант - лише регіон.
-    const area = screen.getByLabelText(/permits\.nae\.manual\.area$/) as HTMLSelectElement;
-    await waitFor(() => expect(area.options.length).toBe(3));
-    await user.selectOptions(area, 'OFFSHORE');
+    const area = screen.getByRole('textbox', { name: /permits\.nae\.manual\.area$/ });
+    await chooseOption(area, 'Offshore (OFFSHORE)');
     await user.type(screen.getByLabelText('permits.nae.manual.nameEn'), 'Mangystau shelf');
     await user.click(screen.getByText('permits.nae.manual.addRegionSubmit'));
 

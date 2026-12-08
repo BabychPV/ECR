@@ -64,6 +64,14 @@ function projectOptions(
 }
 
 /**
+ * ✎ ux-tester-b48-meds AC-6: роль адміністратора всього (`Document.AdministerAll`) областю не звужується (сервер: 422
+ * `ECR-REQ-0422`), тож поле області для неї - підказка, а не поле, яке виглядає редагованим.
+ */
+export function isAdministratorRole(role: { readonly permissions: readonly string[] } | undefined): boolean {
+  return (role?.permissions ?? []).includes('Document.AdministerAll');
+}
+
+/**
  * ✎ P-1201-LIMITS: роль супервізора чи заступника власника (`Document.ViewAll` разом з `ApproveAny` або `ActAsDeputy`). У режимі
  * власника вона діє і на вибрані аркуші й місяці — форма пояснює, що саме відкриває область.
  */

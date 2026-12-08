@@ -25,8 +25,28 @@ export const DefaultColumnWidth = 140;
 export function columnWidth(
   userWidth: number | undefined,
   templateWidth: number | null | undefined,
+  headerName?: string,
 ): number {
-  return userWidth ?? templateWidth ?? DefaultColumnWidth;
+  if (userWidth !== undefined) return userWidth;
+
+  return Math.max(templateWidth ?? DefaultColumnWidth, headerWordMinWidth(headerName));
+}
+
+/** Ширина літери назви колонки (px, жирний шрифт шапки) і поля клітинки з обох боків. */
+const HeaderCharWidth = 8.5;
+const HeaderCellPadding = 28;
+/** Стеля: дуже довге слово обрізається трикрапкою, а не розпирає колонку. */
+const HeaderWordMaxWidth = 160;
+
+/**
+ * ✎ doc-header-1366-3 (Water Report): шаблонна ширина ~80 px різала назви місяців («Febru…», «Septe…»). Колонка не вужча
+ * за найдовше слово своєї назви (власна ширина користувача - понад усе).
+ */
+export function headerWordMinWidth(headerName: string | undefined): number {
+  const longest = (headerName ?? '').split(/\s+/).reduce((max, word) => Math.max(max, word.length), 0);
+  if (longest === 0) return 0;
+
+  return Math.min(HeaderWordMaxWidth, Math.ceil(longest * HeaderCharWidth + HeaderCellPadding));
 }
 
 /**

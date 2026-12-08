@@ -16283,6 +16283,35 @@
         ],
         "type": "object"
       },
+      "MethodologyPackageExportRequest": {
+        "additionalProperties": false,
+        "description": "Запит експорту пакета методологій.",
+        "properties": {
+          "includeLibraries": {
+            "description": "Додати бібліотеки, які імпортують вибрані скрипти; типово так.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "versionIds": {
+            "description": "Версії методологій (по одній на методологію).",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "versionIds",
+          "includeLibraries"
+        ],
+        "type": "object"
+      },
       "MethodologyPackageFormulaDto": {
         "description": "Формула пакета — одна версія формули AF.",
         "properties": {
@@ -16357,6 +16386,273 @@
           "endDate",
           "isAvailable",
           "report"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageImportItemDto": {
+        "description": "Методологія у звіті імпорту.",
+        "properties": {
+          "action": {
+            "description": "`createMethodology`, `addVersion`, `unchanged` або `blocked`.",
+            "type": "string"
+          },
+          "blockers": {
+            "description": "Що не дає імпортувати цю методологію.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPackageIssueDto"
+            },
+            "type": "array"
+          },
+          "code": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Вид із пакета.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methodologyId": {
+            "description": "Ідентифікатор методології; `null` - ще не створено.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "name": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Назва з пакета.",
+            "type": "object"
+          },
+          "requestedVersion": {
+            "description": "Номер із пакета, якщо його довелося замінити.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scriptLines": {
+            "description": "Скільки рядків у скрипті.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "selected": {
+            "description": "Чи вибрано до запису.",
+            "type": "boolean"
+          },
+          "sourceStatus": {
+            "description": "Стан версії в джерелі.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tests": {
+            "description": "Скільки тестів золотого набору.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "version": {
+            "description": "Номер версії, під яким буде створено чернетку.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "versionId": {
+            "description": "Створена або наявна така сама версія.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "warnings": {
+            "description": "На що зважити.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPackageIssueDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "kind",
+          "action",
+          "selected",
+          "version",
+          "requestedVersion",
+          "sourceStatus",
+          "tests",
+          "scriptLines",
+          "methodologyId",
+          "versionId",
+          "blockers",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageImportReportDto": {
+        "description": "Звіт імпорту пакета методологій: однаковий для перевірки й запису.",
+        "properties": {
+          "applied": {
+            "description": "Чи записано хоч щось.",
+            "type": "boolean"
+          },
+          "blockers": {
+            "description": "Блокери пакета загалом.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPackageIssueDto"
+            },
+            "type": "array"
+          },
+          "dryRun": {
+            "description": "Чи була це лише перевірка.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "План по методологіях у порядку запису (бібліотеки першими).",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPackageImportItemDto"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "description": "`ready`, `imported`, `unchanged` або `blocked`.",
+            "type": "string"
+          },
+          "packageSha256": {
+            "description": "SHA-256 вмісту пакета.",
+            "type": "string"
+          },
+          "planHash": {
+            "description": "Хеш плану: запис приймає лише його.",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/MethodologyPackageImportTotalsDto",
+            "description": "Підсумки."
+          }
+        },
+        "required": [
+          "dryRun",
+          "applied",
+          "outcome",
+          "planHash",
+          "packageSha256",
+          "items",
+          "blockers",
+          "totals"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageImportRequest": {
+        "additionalProperties": false,
+        "description": "Запит імпорту пакета методологій.",
+        "properties": {
+          "package": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MethodologyScriptPackageDto",
+                "description": "Пакет."
+              }
+            ]
+          },
+          "planHash": {
+            "description": "Хеш плану з перевірки; обов'язковий для запису.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "select": {
+            "description": "Коди методологій, які імпортувати; `null` - усі, що можна.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "package",
+          "select",
+          "planHash"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageImportTotalsDto": {
+        "description": "Підсумки імпорту.",
+        "properties": {
+          "blocked": {
+            "description": "Не можна імпортувати.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "methodologiesToCreate": {
+            "description": "Нових методологій серед вибраних.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "unchanged": {
+            "description": "Уже є з тим самим вмістом.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "versionsToCreate": {
+            "description": "Нових чернеток серед вибраних.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "warnings": {
+            "description": "Попереджень загалом.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "methodologiesToCreate",
+          "versionsToCreate",
+          "unchanged",
+          "blocked",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageIssueDto": {
+        "description": "Рядок звіту: блокер або попередження.",
+        "properties": {
+          "code": {
+            "description": "Стабільний код; текст - ключ каталогу `methodologyPackage.issue.&lt;code&gt;`.",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Запасний текст англійською.",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Параметри тексту.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "params",
+          "detail"
         ],
         "type": "object"
       },
@@ -16578,6 +16874,17 @@
             "format": "int32",
             "type": "integer"
           },
+          "nameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "✎ ms-script-inputs-names: назва колонки (заголовок); лише в переліку, `null` — колонки немає."
+              }
+            ]
+          },
           "severity": {
             "$ref": "#/components/schemas/RequiredInputSeverity",
             "description": "Блокує чи лише попереджає збереження."
@@ -16737,6 +17044,297 @@
           "isDraft",
           "diagnostics",
           "outline"
+        ],
+        "type": "object"
+      },
+      "MethodologyScriptPackageDto": {
+        "additionalProperties": false,
+        "description": "Пакет `ecr-methodology-package` версії 2: скриптові версії методологій без ідентифікаторів бази.",
+        "properties": {
+          "exportedAt": {
+            "description": "Коли вивантажено (UTC).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "format": {
+            "description": "Має бути `ecr-methodology-package`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methodologies": {
+            "description": "Методології, по одній версії кожної.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyScriptPackageItemDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "productVersion": {
+            "description": "Версія продукту, що вивантажив пакет.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "description": "Версія формату; тут приймається лише 2.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "warnings": {
+            "description": "Зауваги експорту (напр. бібліотека, якої пакет не несе).",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPackageIssueDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "format",
+          "version",
+          "exportedAt",
+          "productVersion",
+          "methodologies"
+        ],
+        "type": "object"
+      },
+      "MethodologyScriptPackageItemDto": {
+        "additionalProperties": false,
+        "description": "Методологія пакета з однією версією.",
+        "properties": {
+          "code": {
+            "description": "Код методології.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "content": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MethodologyScriptPackageVersionDto",
+                "description": "Версія."
+              }
+            ]
+          },
+          "group": {
+            "description": "Група для переліку.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "includedAsLibrary": {
+            "description": "Додано експортом автоматично як бібліотеку вибраних методологій.",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "`DataDriven`, `Bespoke` або `Library`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Назва мовами каталогу.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "rowActivityFilter": {
+            "description": "Фільтр активності рядків джерела; не переноситься, лише показується.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "kind",
+          "group",
+          "rowActivityFilter",
+          "includedAsLibrary",
+          "content"
+        ],
+        "type": "object"
+      },
+      "MethodologyScriptPackageNotTransferredDto": {
+        "additionalProperties": false,
+        "description": "Лічильники того, що пакет не переносить (прив'язано до шаблонів цієї інсталяції).",
+        "properties": {
+          "requiredInputs": {
+            "description": "Обов'язкові вхідні колонки.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rules": {
+            "description": "Правила застосування версії.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rules",
+          "requiredInputs"
+        ],
+        "type": "object"
+      },
+      "MethodologyScriptPackageTestDto": {
+        "additionalProperties": false,
+        "description": "Тест золотого набору.",
+        "properties": {
+          "code": {
+            "description": "Код тесту.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expected": {
+            "$ref": "#/components/schemas/JsonElement",
+            "description": "Очікуваний результат (JSON)."
+          },
+          "input": {
+            "$ref": "#/components/schemas/JsonElement",
+            "description": "Вхід (JSON)."
+          },
+          "tolerance": {
+            "description": "Допуск.",
+            "format": "decimal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "input",
+          "expected",
+          "tolerance"
+        ],
+        "type": "object"
+      },
+      "MethodologyScriptPackageVersionDto": {
+        "additionalProperties": false,
+        "description": "Версія методології в пакеті.",
+        "properties": {
+          "calendarMode": {
+            "description": "`Actual`, `Fixed365` або `Fixed360`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "imports": {
+            "description": "Коди бібліотек, які імпортує скрипт.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "level": {
+            "description": "`Configuration` або `Module`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notTransferred": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MethodologyScriptPackageNotTransferredDto",
+                "description": "Що версія мала в джерелі, але пакет не переносить."
+              }
+            ]
+          },
+          "numericMode": {
+            "description": "`Legacy` або `Strict`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scriptHash": {
+            "description": "SHA-256 тексту (hex); звіряється під час імпорту.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scriptText": {
+            "description": "Текст скрипта.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "description": "Стан у джерелі: `Draft`, `Published`, `Deprecated`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tests": {
+            "description": "Тести золотого набору.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyScriptPackageTestDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "traceLevel": {
+            "description": "`Off`, `ErrorsOnly` або `Full`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "description": "Номер версії в джерелі.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "status",
+          "level",
+          "numericMode",
+          "calendarMode",
+          "traceLevel",
+          "scriptText",
+          "scriptHash",
+          "imports",
+          "tests",
+          "notTransferred"
         ],
         "type": "object"
       },
@@ -58831,6 +59429,218 @@
         ]
       }
     },
+    "/api/v1/methodologies/package/export": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodologyPackageExportRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodologyPackageExportRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodologyPackageExportRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Вивантажує вибрані скриптові версії методологій одним файлом (без Id бази); бібліотеки, які вони імпортують,\nдодаються самі. Право `Calculation.View`.",
+        "tags": [
+          "MethodologyPackage"
+        ]
+      }
+    },
+    "/api/v1/methodologies/package/import": {
+      "post": {
+        "parameters": [
+          {
+            "description": "`true` — нічого не писати, лише звіт.",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodologyPackageImportRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodologyPackageImportRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodologyPackageImportRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyPackageImportReportDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyPackageImportReportDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyPackageImportReportDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Payload Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Імпортує пакет: план (`dryRun=true`) або запис вибраних методологій ЧЕРНЕТКАМИ (`dryRun=false` з\n`planHash` плану). Наявне не змінюється. Право `Calculation.EditFormula`.",
+        "tags": [
+          "MethodologyPackage"
+        ]
+      }
+    },
     "/api/v1/methodologies/script-migration/apply": {
       "post": {
         "description": "Для кожної версії відбиток джерела перераховується З БАЗИ тим самим алгоритмом, що й в інструменті\n(`Fingerprint`); не збігся — відмова для цієї версії. Текст мусить компілюватися без діагностик, разом із\nперевірками оточення. Версії обробляються незалежно: відповідь перелічує статус кожної\n(`applied`, `wouldApply`, `refused` з ключем причини). Рушій версії не змінюється.",
@@ -89705,6 +90515,9 @@
     },
     {
       "name": "MethodologyImport"
+    },
+    {
+      "name": "MethodologyPackage"
     },
     {
       "name": "MethodologyPublications"

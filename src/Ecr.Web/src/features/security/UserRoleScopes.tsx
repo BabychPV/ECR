@@ -194,12 +194,15 @@ export function RoleDateFields({
 export function RoleScopeFields({
   selected,
   documentRole,
+  administratorRole,
   draft,
   state,
   error,
   onChange,
 }: {
   selected: readonly string[];
+  /** Чи роль - адміністратор усього: область їй не задається (лише підказка). */
+  administratorRole?: ((code: string) => boolean) | undefined;
   /** Чи роль діє лише на проєкти цілком (супервізор, заступник власника). */
   documentRole?: ((code: string) => boolean) | undefined;
   draft: ScopeDraft;
@@ -232,6 +235,14 @@ export function RoleScopeFields({
     <Stack gap="xs" mt="sm">
       {selected.map((code) => {
         const entry = draft[code] ?? EmptyScope;
+
+        if (administratorRole?.(code) === true) {
+          return (
+            <Text key={code} size="sm" c="dimmed" data-testid="scope-admin-role">
+              {`${code}: ${t('security.adminRoleNoScope')}`}
+            </Text>
+          );
+        }
 
         return (
           <Stack key={code} gap="xs">

@@ -44,7 +44,11 @@ public sealed class EditAutoRecalculationQuartzReviewTests : IAsyncLifetime
     }
 
     /// <summary>✎ Огляд L4: негайна постановка (хук джерела, збір), злита в задачу, що чекає вікна відкладення, — старт одразу.</summary>
-    /// <remarks>Мутація (локально): прибрати виклик <c>StartNowIfDelayedAsync</c> — червоний (старт через 20 с).</remarks>
+    /// <remarks>
+    /// Мутація (локально): прибрати виклик <c>StartNowIfDelayedAsync</c> — червоний (старт через 20 с). ✎ integ-issues-stale-header-2:
+    /// вікно — своє (20 с), а не <see cref="CalculationTrigger.EditDebounce"/> (тепер 3 с): предмет тесту — ранній старт злитої
+    /// задачі, а не довжина вікна правки (її стереже <c>CalculationTriggerTests</c>).
+    /// </remarks>
     [Fact]
     public async Task L4_негайна_постановка_в_відкладену_бере_ранній_старт()
     {
@@ -53,7 +57,7 @@ public sealed class EditAutoRecalculationQuartzReviewTests : IAsyncLifetime
         var target = CalculationTrigger.AutoTargetOf(document, new PeriodKey(202604));
 
         var id = await jobs.EnqueueCoalescedDelayedAsync<IRecalculationJob>(
-            target, Auto(document), CalculationTrigger.EditDebounce, CancellationToken.None);
+            target, Auto(document), TimeSpan.FromSeconds(20), CancellationToken.None);
         var delayed = Assert.Single(await quartz!.GetTriggersOfJob(new JobKey(id)));
         Assert.True(delayed.GetNextFireTimeUtc() > SystemTime.UtcNow().AddSeconds(10));
 

@@ -60,7 +60,7 @@ describe('B145b: Add region, що закрився (ще в DOM), не ство�
     const submit = document.querySelector<HTMLButtonElement>('[data-nae-add-region-submit]');
     if (submit === null) throw new Error('кнопки «Add region» немає');
     await waitFor(() => {
-      expect(document.querySelector<HTMLSelectElement>('[data-nae-region]')?.options.length).toBe(1);
+      expect(document.querySelector<HTMLInputElement>('[data-nae-region]')?.value).toBe('Atyrau (KZ-ATY)');
     });
     fireEvent.click(submit);
     await waitFor(() => {

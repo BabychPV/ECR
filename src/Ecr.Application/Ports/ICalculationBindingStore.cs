@@ -275,7 +275,12 @@ public interface ICalculationBindingStore
 /// Тип колонки. Прив'язати вихід методології можна лише до ОБЧИСЛЮВАНОЇ
 /// (<c>ColumnDef.IsComputed</c>) — інакше <c>ECR-TMPL-4227</c>.
 /// </param>
-public sealed record BoundColumnRef(int TableDefId, string Code, Ecr.Domain.Enums.CellDataType DataType);
+/// <param name="Header">✎ ms-script-inputs-names: заголовок колонки (назва для людини); <c>null</c> — не завантажено.</param>
+public sealed record BoundColumnRef(
+    int TableDefId,
+    string Code,
+    Ecr.Domain.Enums.CellDataType DataType,
+    Ecr.Domain.ValueObjects.LocalizedText? Header = null);
 
 /// <summary>Активна прив'язка колонки до методології без опублікованої версії.</summary>
 /// <param name="MethodologyId">Методологія.</param>

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { pickOption } from './mantineSelect';
 
 /**
  * `REG-UI`: екран записів довідника і конструктор — на живому стенді.
@@ -98,10 +99,8 @@ test.describe('Конструктор довідника: записи, вкла
       const lookupForm = forms.nth(0);
       await lookupForm.getByRole('textbox', { name: /^Code/ }).fill('PARENT');
       await lookupForm.getByRole('textbox', { name: /^Name/ }).fill('Parent registry');
-      await lookupForm.getByRole('combobox', { name: /^Type/ }).selectOption('Lookup');
-      await lookupForm
-        .getByRole('combobox', { name: /^Looks up/ })
-        .selectOption({ label: `${targetName} (${target})` });
+      await pickOption(page, lookupForm.getByRole('textbox', { name: /^Type/ }), 'Lookup');
+      await pickOption(page, lookupForm.getByRole('textbox', { name: /^Looks up/ }), `${targetName} (${target})`);
 
       // --- Поле Decimal: одиниця обирається з наявного переліку стенда (перша не порожня).
       await addField.click();
@@ -109,15 +108,18 @@ test.describe('Конструктор довідника: записи, вкла
       const decimalForm = forms.nth(1);
       await decimalForm.getByRole('textbox', { name: /^Code/ }).fill('VOLUME');
       await decimalForm.getByRole('textbox', { name: /^Name/ }).fill('Volume');
-      await decimalForm.getByRole('combobox', { name: /^Type/ }).selectOption('Decimal');
-      const unitSelect = decimalForm.getByRole('combobox', { name: /^Unit/ });
+      await pickOption(page, decimalForm.getByRole('textbox', { name: /^Type/ }), 'Decimal');
+      const unitSelect = decimalForm.getByRole('textbox', { name: /^Unit/ });
       await expect(unitSelect).toBeVisible();
+      await unitSelect.click();
+      const unitOptions = page.getByRole('option');
       await expect(async () => {
-        expect(await unitSelect.locator('option').count()).toBeGreaterThan(1);
+        expect(await unitOptions.count()).toBeGreaterThan(1);
       }).toPass({ timeout: 15_000 });
-      await unitSelect.selectOption({ index: 1 });
-      const pickedUnit = await unitSelect.inputValue();
+      const pickedUnit = ((await unitOptions.nth(1).textContent()) ?? '').trim();
+      await unitOptions.nth(1).click();
       expect(pickedUnit, 'одиницю не обрано').not.toBe('');
+      expect(pickedUnit, 'одиницю не обрано').not.toBe('—');
 
       // --- Чернетка: причина обов'язкова, далі збереження й перечитування.
       await page.getByRole('textbox', { name: /^Reason/ }).fill('e2e: registry designer');
@@ -135,11 +137,8 @@ test.describe('Конструктор довідника: записи, вкла
       await page.reload();
       await expect(forms).toHaveCount(2, { timeout: 30_000 });
       await expect(forms.nth(0).getByRole('textbox', { name: /^Code/ })).toHaveValue('PARENT');
-      await expect(forms.nth(0).getByRole('combobox', { name: /^Looks up/ })).toHaveValue(/\d+/);
-      await expect(
-        forms.nth(0).getByRole('combobox', { name: /^Looks up/ }).locator('option:checked'),
-      ).toHaveText(`${targetName} (${target})`);
-      await expect(forms.nth(1).getByRole('combobox', { name: /^Unit/ })).toHaveValue(pickedUnit);
+      await expect(forms.nth(0).getByRole('textbox', { name: /^Looks up/ })).toHaveValue(`${targetName} (${target})`);
+      await expect(forms.nth(1).getByRole('textbox', { name: /^Unit/ })).toHaveValue(pickedUnit);
     });
   }
 });

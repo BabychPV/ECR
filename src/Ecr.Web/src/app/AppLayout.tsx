@@ -570,7 +570,7 @@ export function AppLayout(): JSX.Element {
         </AppShell.Header>
 
         <AppShell.Navbar p="xs" id={NavbarPanelId}>
-          <AppShell.Section grow component={ScrollArea} id={NavbarItemsId}>
+          <AppShell.Section grow component={ScrollArea} type="auto" id={NavbarItemsId}>
             {/* T1-15 (б): пунктів меню під примусовою зміною пароля немає зовсім —
                 згорнута панель лишала б їх у дереві й у порядку Tab. */}
             {/* UI-12: пункти — групами Work · Configure · Access · Operate (`navGroups`,

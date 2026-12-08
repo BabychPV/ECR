@@ -176,6 +176,28 @@ public sealed class ListMethodologyRequiredInputsHandlerTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task Перелік_вимог_віддає_назву_колонки_поруч_із_кодом()
+    {
+        // ✎ ms-script-inputs-names: вимога, якої скрипт не читає, не має запису в derived-inputs — назва має йти з переліку вимог.
+        var requiredInput = new MethodologyRequiredInput(
+            VersionId, ColumnDefId, RequiredInputSeverity.Block, hint: null);
+        _drafts.GetAllRequiredInputsAsync(VersionId, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<MethodologyRequiredInput>)[requiredInput]);
+        _bindings.ListAsync(MethodologyId, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<CalculationBinding>)[]);
+        _bindings.FindColumnAsync(ColumnDefId, Arg.Any<CancellationToken>())
+            .Returns(new BoundColumnRef(
+                5, "Land_Measure_Fuel", CellDataType.Decimal,
+                new LocalizedText(new Dictionary<string, string> { ["en"] = "Fuel consumed" })));
+
+        var result = await Handler().HandleAsync(VersionId, CancellationToken.None);
+
+        Assert.Equal("Land_Measure_Fuel", result[0].ColumnCode);
+        Assert.Equal("Fuel consumed", result[0].NameL10n?.Values["en"]);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
     public async Task Активна_прив_язка_позначає_вимогу_як_прив_язану()
     {
         var requiredInput = new MethodologyRequiredInput(

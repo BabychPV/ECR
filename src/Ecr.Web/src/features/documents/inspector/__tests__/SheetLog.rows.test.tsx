@@ -76,4 +76,11 @@ describe('SheetLog: додавання й видалення рядків', () =
     expect(added?.querySelector('[data-inspector-old], [data-inspector-new]')).toBeNull();
     expect(added?.querySelector('button')).toBeNull();
   });
+
+  it('рядок з номером у журналі - «Row N», а не технічний ключ (ux-tester-b48-meds AC-2)', async () => {
+    mount([{ ...RowItem, rowKey: 'a3f9c2d1e0b74c58', rowOrdinal: 4 }]);
+
+    const where = await screen.findByText(/^T1 · .*4$/);
+    expect(where.textContent).not.toContain('a3f9c2d1e0b74c58');
+  });
 });

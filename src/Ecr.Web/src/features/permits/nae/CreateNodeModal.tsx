@@ -1,5 +1,5 @@
 import { useMemo, useState, type JSX } from 'react';
-import { Modal, NativeSelect } from '@mantine/core';
+import { Modal, Select } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
@@ -74,13 +74,14 @@ export function CreateNodeModal({
       {draft !== null && level !== null && (
         <>
           {options.length > 1 && (
-            <NativeSelect
+            <Select
+              allowDeselect={false}
               mb="sm"
               label={t('permits.nae.form.nodeType')}
               description={t('permits.nae.form.nodeTypeHint')}
               data={options.map((item) => ({ value: item.code, label: item.name }))}
               value={level.code}
-              onChange={(event) => setChosen(event.currentTarget.value)}
+              onChange={(next) => { if (next !== null) setChosen(next); }}
               data-nae-node-type=""
             />
           )}

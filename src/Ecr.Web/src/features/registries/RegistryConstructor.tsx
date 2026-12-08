@@ -4,7 +4,7 @@ import {
   Button,
   Checkbox,
   Group,
-  NativeSelect,
+  Select,
   Stack,
   Table,
   Text,
@@ -172,12 +172,13 @@ export function RegistryFields({
               {hasLevels && (
                 <Table.Td>
                   {canEdit && onChangeLevel !== undefined ? (
-                    <NativeSelect
+                    <Select
+                      allowDeselect={false}
                       size="xs"
                       aria-label={t('registries.fieldLevelFor', { field: field.code })}
                       value={field.id in levelEdits ? (levelEdits[field.id] ?? '') : (field.levelCode ?? '')}
                       data={[{ value: '', label: t('registries.fieldForm.levelAll') }, ...levelOptions]}
-                      onChange={(event) => onChangeLevel(field.id, event.currentTarget.value)}
+                      onChange={(next) => { if (next !== null) onChangeLevel(field.id, next); }}
                     />
                   ) : (
                     (levelOptions.find((option) => option.value === field.levelCode)?.label ?? t('registries.fieldForm.levelAll'))
@@ -322,7 +323,7 @@ export function RegistryRelations({
                       </Text>
                     );
                   }
-                  // ⚠ Перелік довідників ще їде або не прочитався: без опції поточної цілі `NativeSelect`
+                  // ⚠ Перелік довідників ще їде або не прочитався: без опції поточної цілі `Select`
                   // показав би «—», тобто «зв'язку немає», хоча він є.
                   const known = current == null || registryOptions.some((o) => o.value === String(current));
                   const options = known
@@ -340,7 +341,8 @@ export function RegistryRelations({
                   // порожнім і без пояснення. Підпис — вимкнена опція, обрати її знову не можна.
                   const missing = current === null || current === undefined;
                   return (
-                    <NativeSelect
+                    <Select
+                      allowDeselect={false}
                       size="xs"
                       aria-label={t('registries.relationTargetFor', { field: field.code })}
                       error={missing}
@@ -353,9 +355,9 @@ export function RegistryRelations({
                           ? [{ value: '', label: t('registries.relationTargetMissing'), disabled: true }, ...options]
                           : options
                       }
-                      onChange={(event) => {
-                        if (event.currentTarget.value !== '') {
-                          onChangeLink(field.id, Number(event.currentTarget.value));
+                      onChange={(next) => {
+                        if (next !== null && next !== '') {
+                          onChangeLink(field.id, Number(next));
                         }
                       }}
                     />
@@ -377,14 +379,15 @@ export function RegistryRelations({
                   {!canEdit || onChangeLink === undefined ? (
                     '—'
                   ) : (
-                    <NativeSelect
+                    <Select
+                      allowDeselect={false}
                       size="xs"
                       aria-label={t('registries.relationTargetFor', { field: field.code })}
                       value={current === null || current === undefined ? '' : String(current)}
                       data={[{ value: '', label: '—' }, ...registryOptions]}
-                      onChange={(event) =>
-                        onChangeLink(field.id, event.currentTarget.value === '' ? null : Number(event.currentTarget.value))
-                      }
+                      onChange={(next) => {
+                        if (next !== null) onChangeLink(field.id, next === '' ? null : Number(next));
+                      }}
                     />
                   )}
                 </Table.Td>
@@ -466,15 +469,16 @@ export function RegistryRules({
           />
 
           {rule.id === null ? (
-            <NativeSelect
+            <Select
+              allowDeselect={false}
               size="xs"
               miw={150}
               label={t('registries.ruleKind')}
               value={rule.ruleKind}
               data={[...RuleKinds]}
-              onChange={(event) =>
-                onChange(index, { ...rule, ruleKind: event.currentTarget.value })
-              }
+              onChange={(next) => {
+                if (next !== null) onChange(index, { ...rule, ruleKind: next });
+              }}
             />
           ) : (
             <Badge variant="light" mb="xs">
@@ -494,14 +498,15 @@ export function RegistryRules({
             }
           />
 
-          <NativeSelect
+          <Select
+            allowDeselect={false}
             size="xs"
             miw={120}
             label={t('registries.severity')}
             value={rule.severity}
             data={[...Severities]}
             disabled={!canEdit}
-            onChange={(event) => onChange(index, { ...rule, severity: event.currentTarget.value })}
+            onChange={(next) => { if (next !== null) onChange(index, { ...rule, severity: next }); }}
           />
 
           <Checkbox

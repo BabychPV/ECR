@@ -158,3 +158,107 @@ test('doc-header-banner-jump: the open inspector at 1366 keeps the document head
     if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
   }
 });
+
+/**
+ * ✎ doc-header-1366-3 (P-1208-HEADER-RESERVE, live b57c 08.12): документ з банером «Returned for edits» на 1366 - відкриття Issues /
+ * Discussion / History не зсуває верх сітки й рядок дій (Validate · More · Submit) більш ніж на 4 px. Вимір - від закритого стану
+ * тієї ж сторінки; банер із довгою причиною повернення (на вужчій робочій області він інакше переносився).
+ */
+test('doc-header-1366-3: a returned document keeps the grid and the action row still when Issues / Discussion / History open', async ({ page, browser }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  const created = { roleId: 0, userId: 0 };
+  try {
+    const doc = await arranged(page, browser, created);
+    const submitted = await page.request.post(`/api/v1/documents/${String(doc.documentId)}/submit`, {
+      data: { sheetDefId: doc.sheetDefId, periodKey: doc.periodKey, acknowledgeWarnings: true },
+    });
+    expect(submitted.status(), `submit: ${await submitted.text()}`).toBe(204);
+    const reopened = await page.request.post(`/api/v1/documents/${String(doc.documentId)}/reopen`, {
+      data: {
+        sheetDefId: doc.sheetDefId,
+        periodKey: doc.periodKey,
+        reason: 'e2e doc-header-1366-3: row 1 does not match the acts, please check the units of measure, the fuel rate and the reporting period before sending the sheet again',
+      },
+    });
+    expect(reopened.status(), `reopen: ${await reopened.text()}`).toBe(204);
+
+    const url = `/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}`;
+    const measure = (): Promise<{ grid: number; actions: number; banner: number; status: number }> =>
+      page.evaluate(() => {
+        const top = (selector: string): number => Math.round((document.querySelector(selector)?.getBoundingClientRect().top ?? -1) * 10) / 10;
+        const height = (selector: string): number => Math.round((document.querySelector(selector)?.getBoundingClientRect().height ?? -1) * 10) / 10;
+
+        return { grid: top('revo-grid'), actions: top('[data-testid="document-actions"]'), banner: height('[data-banner-kind="returned"]'), status: top('[data-testid="document-status"]') };
+      });
+    const triggers: { name: string; open: () => Promise<void> }[] = [
+      { name: 'issues', open: () => page.locator('[data-inspector-triggers] >> role=button[name=/^Issues/]').first().click() },
+      { name: 'discussion', open: () => page.locator('[data-discussion-trigger]').click() },
+      { name: 'history', open: () => page.locator('[data-inspector-triggers] >> role=button[name=/^History/]').first().click() },
+    ];
+    const lines: string[] = [];
+    let worst = 0;
+    for (const trigger of triggers) {
+      await page.goto(url);
+      await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
+      await expect(page.locator('[data-banner-kind="returned"]'), "банер повернення не з'явився").toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(1_500);
+      const closed = await measure();
+      await shot(page, `returned-${trigger.name}-closed`);
+      await trigger.open();
+      await page.waitForTimeout(1_500);
+      const open = await measure();
+      await shot(page, `returned-${trigger.name}-open`);
+      const gridShift = Math.abs(open.grid - closed.grid);
+      const actionsShift = Math.abs(open.actions - closed.actions);
+      worst = Math.max(worst, gridShift, actionsShift);
+      lines.push(`${trigger.name}: grid ${String(closed.grid)}->${String(open.grid)} (${String(gridShift)}px), actions ${String(closed.actions)}->${String(open.actions)} (${String(actionsShift)}px), banner h ${String(closed.banner)}->${String(open.banner)}`);
+    }
+    console.log(`doc-header-1366-3 shifts: ${lines.join(' | ')}`);
+    expect(worst, `відкриття панелі зсунуло сітку або рядок дій: ${lines.join(' | ')}`).toBeLessThanOrEqual(4);
+  } finally {
+    if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
+    if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
+  }
+});
+
+/**
+ * ✎ doc-header-1366-3 (Water Report, режим «на весь екран», людина 08.12): між панеллю таблиці й підказкою «Select a cell…» немає
+ * порожньої смуги, а сітка на висоті 600-700 px вміщає щонайменше 10 рядків даних (висота сітки мінус шапка, ділена на рядок).
+ */
+test('doc-header-1366-3: full screen has no empty band over the hint and fits 10 data rows at 600-700 px', async ({ page, browser }) => {
+  await signIn(page);
+  const created = { roleId: 0, userId: 0 };
+  try {
+    const doc = await arranged(page, browser, created);
+    const url = `/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}&full=1`;
+    const lines: string[] = [];
+    for (const [width, height] of [[1366, 600], [1366, 700], [1600, 650]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(url);
+      await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
+      await page.waitForTimeout(1_000);
+      const m = await page.evaluate(() => {
+        const box = (selector: string): DOMRect | undefined => document.querySelector(selector)?.getBoundingClientRect();
+        const toolbar = box('.ecr-grid-toolbar');
+        const hint = box('[data-formula-bar]');
+        const grid = box('revo-grid');
+        const header = box('revogr-header');
+        const row = box('revogr-data[type="rgRow"] .rgRow');
+
+        return {
+          band: Math.round(((hint?.top ?? 0) - (toolbar?.bottom ?? 0)) * 10) / 10,
+          capacity: Math.floor(((grid?.height ?? 0) - (header?.height ?? 0)) / Math.max(row?.height ?? 30, 1)),
+        };
+      });
+      lines.push(`${String(width)}x${String(height)}: band ${String(m.band)}px, rows ${String(m.capacity)}`);
+      await shot(page, `full-${String(width)}x${String(height)}`);
+      expect(m.band, `порожня смуга над підказкою у full screen: ${lines.join(' | ')}`).toBeLessThanOrEqual(14);
+      expect(m.capacity, `у full screen менше 10 рядків: ${lines.join(' | ')}`).toBeGreaterThanOrEqual(10);
+    }
+    console.log(`doc-header-1366-3 full screen: ${lines.join(' | ')}`);
+  } finally {
+    if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
+    if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
+  }
+});

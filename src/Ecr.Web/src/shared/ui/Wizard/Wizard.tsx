@@ -316,6 +316,8 @@ export function Wizard<TData>({
   const update = useCallback((patch: Partial<TData>) => {
     setData((current) => ({ ...current, ...patch }));
     setDirty(true);
+    // ✎ fx-admin-polish-2 AC-1 (B-10): правка поля знімає застарілий банер помилки кроку («Choose a published permit type»).
+    setFailure(null);
   }, []);
 
   const reviewIndex = steps.length;
@@ -477,17 +479,19 @@ export function Wizard<TData>({
       return;
     }
 
-    event.currentTarget
-      .querySelector<HTMLElement>(
-        'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled])',
-      )
-      ?.focus();
+    const first = event.currentTarget.querySelector<HTMLElement>(
+      'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled])',
+    );
+    // ✎ fx-dialogs-lows (AC-3): фокус у пошуковий `Select` відкриває його випадайку — майстер у поле-список сам не
+    // фокусує (фокус лишається на тілі кроку, `Tab` веде в поле).
+    if (first === null || first.getAttribute('role') === 'combobox' || first.hasAttribute('aria-haspopup')) return;
+    first.focus();
   };
 
   return (
     // ✎ G1: оболонка `FormModal` — `Enter` у полі = `Next`/`Apply`, липкий футер, стала висота; питання про
     // незбережене майстер ставить сам (`onExitUnsaved`), тож власне питання оболонки вимкнене.
-    <FormModal opened={opened} onClose={requestClose} title={title} size={wide === true ? 'xl' : 'lg'} guard={false}>
+    <FormModal opened={opened} onClose={requestClose} title={title} size={wide === true ? 'xl' : 'lg'} guard={false} resetKey={index}>
       <Stack gap="md">
         {/*
          * Смуга кроків. Не орган керування (див. шапку файлу) — підпис.

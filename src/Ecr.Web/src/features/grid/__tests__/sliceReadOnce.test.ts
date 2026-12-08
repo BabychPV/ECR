@@ -124,3 +124,28 @@ describe('methodologyRunAhead — «хтось опитує»', () => {
     unsubscribe();
   });
 });
+
+/*
+ * ✎ integ-issues-stale-header-2 (тестер b57c: новий документ, правка Kind — проблема лише після НАСТУПНОЇ правки): автоперерахунок
+ * методологій ставить сама задача формул правки, тож її кінець перечитує `calc-status` — один раз на задачу, і навіть коли
+ * вона нічого не записала. ⛔ Мутаційний доказ: прибери `invalidateQueries(calcStatusKey…)` у `settleRecalculation` — червоні обидва.
+ */
+describe('settleRecalculation перечитує calc-status', () => {
+  const calcKey = (id: number) => ['document', id, 202609, 'calc-status'] as const;
+
+  it.each([
+    ['записала комірки', 3],
+    ['нічого не записала (правка Kind)', 0],
+  ])('%s — calc-status застарілий; повтор тієї самої задачі — без нового запиту', (_name, written) => {
+    const client = clientWithSlice();
+    client.setQueryData(calcKey(doc), { activeJobs: [], calculatedAt: null });
+    followRecalculation(client, `job#${String(doc)}`, doc, 202609);
+
+    settleRecalculation(client, `job#${String(doc)}`, doc, 202609, written, [202609]);
+    expect(client.getQueryState(calcKey(doc))?.isInvalidated).toBe(true);
+
+    client.setQueryData(calcKey(doc), { activeJobs: [], calculatedAt: null });
+    settleRecalculation(client, `job#${String(doc)}`, doc, 202609, written, [202609]);
+    expect(client.getQueryState(calcKey(doc))?.isInvalidated).toBe(false);
+  });
+});

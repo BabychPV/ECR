@@ -19,7 +19,7 @@ import {
   type DatesDraft,
   type ScopeDraft,
 } from './UserRoleScopes';
-import { isDocumentRole } from './roleScope';
+import { isAdministratorRole, isDocumentRole } from './roleScope';
 import { scopeProblem } from './roleScope';
 import { DatedRoleNotices } from './DatedRoleNotices';
 import { roleLabel } from './roleLabel';
@@ -417,6 +417,7 @@ export function UserAccessEditor({
             <RoleScopeFields
               selected={selected}
               documentRole={(code) => isDocumentRole(roles.find((r) => r.code === code))}
+              administratorRole={(code) => isAdministratorRole(roles.find((r) => r.code === code))}
               draft={scopeDraft}
               state={scopes.state}
               error={scopeError}

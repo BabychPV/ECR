@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { apiFetch, EcrApiError } from '@/api/client';
@@ -77,16 +77,17 @@ describe('AfImportPanel', () => {
   it('джерела - лише активні; «Завантажити» вимкнена, доки немає перегляду', async () => {
     mountPanel();
 
-    const select = (await screen.findByLabelText('permits.nae.import.source')) as HTMLSelectElement;
-    await waitFor(() => expect(select.options).toHaveLength(1));
-    expect(select.options[0]?.textContent).toBe('PI AF prod');
+    const select = await screen.findByRole('textbox', { name: 'permits.nae.import.source' });
+    await waitFor(() => expect((select as HTMLInputElement).value).toBe('PI AF prod'));
+    fireEvent.click(select);
+    expect(await screen.findAllByRole('option')).toHaveLength(1);
     expect((screen.getByRole('button', { name: 'permits.nae.import.apply' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('перегляд шле dryRun=true з джерелом, коренем і кодом довідника та показує звіт; застосування - dryRun=false', async () => {
     const user = userEvent.setup();
     mountPanel();
-    await waitFor(() => expect((screen.getByLabelText('permits.nae.import.source') as HTMLSelectElement).options).toHaveLength(1));
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'permits.nae.import.source' }) as HTMLInputElement).value).toBe('PI AF prod'));
 
     await user.type(screen.getByLabelText('permits.nae.import.root'), ' ECR_01_Air Equipment/Atyrau ');
     await user.click(screen.getByRole('button', { name: 'permits.nae.import.preview' }));
@@ -112,7 +113,7 @@ describe('AfImportPanel', () => {
   it('зміна кореня скидає перегляд: застосувати те, чого не бачив, не можна', async () => {
     const user = userEvent.setup();
     mountPanel();
-    await waitFor(() => expect((screen.getByLabelText('permits.nae.import.source') as HTMLSelectElement).options).toHaveLength(1));
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'permits.nae.import.source' }) as HTMLInputElement).value).toBe('PI AF prod'));
     await user.click(screen.getByRole('button', { name: 'permits.nae.import.preview' }));
     await screen.findByText('permits.nae.import.previewDone');
 
@@ -126,7 +127,7 @@ describe('AfImportPanel', () => {
     reply = () => report({ registryProvisioned: false, levels: [{ levelCode: 'SRC', create: 0, existing: 9 }], skipped: 0, issues: [] });
     const user = userEvent.setup();
     mountPanel();
-    await waitFor(() => expect((screen.getByLabelText('permits.nae.import.source') as HTMLSelectElement).options).toHaveLength(1));
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'permits.nae.import.source' }) as HTMLInputElement).value).toBe('PI AF prod'));
     await user.click(screen.getByRole('button', { name: 'permits.nae.import.preview' }));
 
     expect(await screen.findByText('permits.nae.import.nothingNew')).toBeTruthy();
@@ -137,7 +138,7 @@ describe('AfImportPanel', () => {
     reply = () => report({ sourceComplete: false });
     const user = userEvent.setup();
     mountPanel();
-    await waitFor(() => expect((screen.getByLabelText('permits.nae.import.source') as HTMLSelectElement).options).toHaveLength(1));
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'permits.nae.import.source' }) as HTMLInputElement).value).toBe('PI AF prod'));
     await user.click(screen.getByRole('button', { name: 'permits.nae.import.preview' }));
 
     expect(await screen.findByText('permits.nae.import.incomplete')).toBeTruthy();

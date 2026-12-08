@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { Button, Group, Modal, NativeSelect, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, Modal, Select, Stack, Text, TextInput } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
@@ -96,11 +96,12 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
         {regions.error !== null && regions.error !== undefined ? (
           <ErrorAlert error={regions.error} onRetry={() => void regions.refetch()} />
         ) : (
-          <NativeSelect
+          <Select
+            allowDeselect={false}
             label={t('permits.nae.manual.region')}
             value={chosen}
             data={options}
-            onChange={(event) => setRegionCode(event.currentTarget.value)}
+            onChange={(next) => { if (next !== null) setRegionCode(next); }}
             disabled={regions.isPending}
             required
             data-nae-region=""

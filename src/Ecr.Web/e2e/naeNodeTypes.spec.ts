@@ -246,14 +246,15 @@ test.describe('NAE node types', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page, 'light');
     await page.goto(`/admin/registries/${Registry}/definition`);
-    const select = page.getByRole('combobox', { name: 'Level of field NaeCode' });
+    const select = page.getByRole('textbox', { name: 'Level of field NaeCode' });
     await expect(select).toBeVisible({ timeout: 30_000 });
-    await expect(select).toHaveValue('SRC');
-    await expect(page.getByRole('combobox', { name: 'Level of field AfPath' })).toHaveValue('');
+    await expect(select).toHaveValue('Equipment');
+    await expect(page.getByRole('textbox', { name: 'Level of field AfPath' })).toHaveValue('All levels');
     await page.getByRole('button', { name: 'Add field' }).click();
-    const newLevel = page.getByRole('combobox', { name: /^Node type \(level\)/ });
+    const newLevel = page.getByRole('textbox', { name: /^Node type \(level\)/ });
     await expect(newLevel).toBeVisible();
-    await expect(newLevel.locator('option')).toHaveText(['All levels', 'Region', 'On/Offshore', 'Area', 'Unit', 'Equipment']);
+    await newLevel.click();
+    await expect(page.getByRole('option')).toHaveText(['All levels', 'Region', 'On/Offshore', 'Area', 'Unit', 'Equipment']);
   });
 
   for (const scheme of ['light', 'dark'] as const) {

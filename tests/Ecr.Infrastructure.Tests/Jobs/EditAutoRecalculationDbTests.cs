@@ -60,9 +60,10 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
             Assert.Contains("\"recalculateSubmitted\":true", row.Payload!, StringComparison.OrdinalIgnoreCase);
         }
 
-        // Вікно злиття — до EditDebounce від першої правки; зараз claim задачі не бере.
+        // Вікно злиття — до EditDebounce від першої правки; зараз claim задачі не бере. ✎ integ-issues-stale-header-2: вікно 3 с,
+        // запас на десять постановок вище — 2 с (доти 3 с при вікні 20 с, нижня межа тоді б зрівнялась із нулем).
         var delay = await AvailableInAsync(first!);
-        Assert.InRange(delay, CalculationTrigger.EditDebounce - TimeSpan.FromSeconds(3), CalculationTrigger.EditDebounce);
+        Assert.InRange(delay, CalculationTrigger.EditDebounce - TimeSpan.FromSeconds(2), CalculationTrigger.EditDebounce);
         Assert.Null(await host.Queue.ClaimAsync([JobLanes.Recalc], "test/host", JobQueueLimits.DefaultLease, CancellationToken.None));
     }
 

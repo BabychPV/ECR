@@ -4153,7 +4153,7 @@ export function gridColumns(
           }),
 
       // Збережена ширина цієї колонки для цього користувача (ФВ-14.29, D-201).
-      size: columnWidth(widths[column.code], column.widthPx),
+      size: columnWidth(widths[column.code], column.widthPx, column.header),
 
       // ⚠ Зірочка в заголовку — це ЗНАК, а не пояснення: читалка екрана й
       // наведення миші мають почути/побачити ПОВНИЙ текст вимоги, а не лише

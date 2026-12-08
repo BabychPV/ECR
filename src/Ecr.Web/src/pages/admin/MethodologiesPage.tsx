@@ -40,6 +40,7 @@ import { methodologyMatches, methodologyTitle, versionBadge } from '@/features/m
 import { FilterBar } from '@/shared/ui/FilterBar';
 import { RenameMethodologyDialog, type RenameTarget } from '@/features/methodologies/RenameMethodologyDialog';
 import { useUrlState } from '@/shared/ui/useUrlState';
+import { useMethodologyPackage } from '@/features/methodologies/package/MethodologyPackageLauncher';
 
 /** Версія-скрипт, яку відкриває головна кнопка рядка: чинна сьогодні (перелік містить лише опубліковані). */
 function listedEditorTarget(methodology: MethodologyDto): MethodologyDto['versions'][number] | undefined {
@@ -88,6 +89,8 @@ export function MethodologiesPage(): JSX.Element {
     queryKey: queryKeys.methodologies.list(),
     queryFn: () => apiFetch<MethodologyDto[]>('/api/v1/methodologies'),
   });
+
+  const methodologyPackage = useMethodologyPackage(methodologies.data);
 
   const create = useMutation({
     mutationFn: () =>
@@ -181,6 +184,17 @@ export function MethodologiesPage(): JSX.Element {
           <Group gap="xs">
             {/* ✎ 24.11 («має бути тільки наш новий редактор»): імпорт пакета з AF заводив ФОРМУЛЬНІ чернетки — кнопку
                 прибрано разом із формульним рушієм в інтерфейсі; пакет лишається серверним шляхом інструментів. */}
+            {/* Пакет скриптових методологій (v2): експорт вибраних версій одним файлом та імпорт чернетками з планом. */}
+            {methodologyPackage.canExport && (
+              <Button variant="default" onClick={methodologyPackage.openExport} data-testid="methodology-package-export">
+                {t('methodologyPackage.exportAction')}
+              </Button>
+            )}
+            {methodologyPackage.canImport && (
+              <Button variant="default" onClick={methodologyPackage.openImport} data-testid="methodology-package-import">
+                {t('methodologyPackage.importAction')}
+              </Button>
+            )}
             {can(session.data, 'Calculation.EditFormula') && (
               <Button variant="default" onClick={() => setCreating(true)}>
                 {t('methodologies.newMethodology')}
@@ -279,7 +293,8 @@ export function MethodologiesPage(): JSX.Element {
                                 <Menu.Item onClick={() => setSimulating({ id: methodology.id, versionId: current.id })}>
                                   {t('methodologies.simulate')}
                                 </Menu.Item>
-                              )}                              {/* ✎ ms-rename (08.12): одна назва на всі мови; право — те саме, що на правку методології. */}
+                              )}
+                              {/* ✎ ms-rename (08.12): одна назва на всі мови; право — те саме, що на правку методології. */}
                               {can(session.data, 'Calculation.EditFormula') && (
                                 <Menu.Item
                                   data-methodology-rename=""
@@ -288,7 +303,6 @@ export function MethodologiesPage(): JSX.Element {
                                   {t('methodologies.rename')}
                                 </Menu.Item>
                               )}
-
                             </Menu.Dropdown>
                           </Menu>
                           {/* ✎ b12-ui-polish AC-2: бібліотека без версій (перенесена/порожня) — пояснення, а не порожній рядок. */}
@@ -400,6 +414,7 @@ export function MethodologiesPage(): JSX.Element {
       </ResizableModal>
 
       <RenameMethodologyDialog target={renaming} onClose={() => setRenaming(null)} />
+      {methodologyPackage.dialog}
 
       <ResizableModal
         sizeKey="methodology.simulate"
