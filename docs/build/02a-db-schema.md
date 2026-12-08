@@ -3175,6 +3175,36 @@ CREATE INDEX IX_JobProgress_Document_State_UpdatedAt
     WHERE DocumentId IS NOT NULL;
 GO
 
+-- Історія завершених запусків фонових задач — джерело статистики продуктивності (екран «Jobs», вкладка «Statistics»,
+-- GET /api/v1/jobs/statistics). Журнал itg.JobProgress тримає ОДИН рядок на JobId (планова задача Quartz перезаписує
+-- його щозапуску) і чистить завершене за 30 діб (успішну рутину — за добу), тому місячної статистики з нього не скласти.
+-- Рядок додається в мить, коли запуск, що ВИКОНУВАВСЯ (State = 'Running'), закривається як Succeeded / Failed /
+-- Cancelled: JobProgressStore.FinishAsync (дзеркало Quartz, той самий SaveChanges) і DbJobQueue (Complete / Fail /
+-- AcknowledgeCancel, та сама транзакція володіння). Закриті без виконання (скасовані в черзі, покинуті) сюди не йдуть.
+-- Лише додавання й чистка: рядки не оновлюються. Зберігання — Retention.TechnicalLogDays (типово 400 діб),
+-- AbandonedWorkSweeper.PurgeTechnicalLogsAsync. Зовнішніх ключів немає навмисно: історія переживає видалення
+-- документа чи користувача, назви підставляються під час читання.
+-- Міграція JST01JobRunHistory (зі стартовим наповненням із журналу).
+CREATE TABLE itg.JobRunHistory
+(
+    Id              bigint IDENTITY(1,1) NOT NULL,
+    JobId           nvarchar(100) NOT NULL,
+    JobCode         nvarchar(64)  NOT NULL,
+    [State]         nvarchar(32)  NOT NULL,   -- Succeeded | Failed | Cancelled
+    StartedAt       datetime2(3)  NOT NULL,
+    FinishedAt      datetime2(3)  NOT NULL,
+    CreatedAt       datetime2(3)  NULL,       -- перша постановка в чергу; NULL — планова задача (очікування не рахується)
+    Attempt         int           NULL,
+    CreatedByUserId int           NULL,
+    DocumentId      bigint        NULL,
+    TargetKey       nvarchar(200) NULL,
+    CONSTRAINT PK_JobRunHistory PRIMARY KEY NONCLUSTERED (Id)
+);
+GO
+-- Читання й чистка — завжди діапазоном часу завершення.
+CREATE CLUSTERED INDEX CIX_JobRunHistory_FinishedAt ON itg.JobRunHistory (FinishedAt, Id);
+GO
+
 -- ✎ D-582: відкладені постановки Quartz, що чекають старту (автоперерахунок після правки ~20 с, ланки джерел ~10 с).
 -- Рядок — до триґера, тіло оновлює кожне злиття, знімається на старті задачі чи скасуванні; на старті процесу рядки,
 -- чий процес-власник зник (дзеркало JobProgress закрите як Failed без спроби), ставляться знову.

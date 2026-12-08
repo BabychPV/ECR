@@ -11394,6 +11394,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Статистика завершених запусків за вікно `[from, to)` у порівнянні з попереднім вікном
+         *     `[compareFrom, from)`: підсумок, групи (тип / проєкт / документ / автор), найдовші запуски й погодинне
+         *     навантаження. Право `System.ViewHealth` — або `mine=true` для ВЛАСНИХ запусків.
+         * @description ⛔ Та сама межа, що в переліку: без `mine` і без права — `403`, не порожня статистика. Нічого не
+         *     змінює. Джерело — історія завершених запусків (`itg.JobRunHistory`), а не журнал `/jobs`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Початок вікна (включно). */
+                    from?: string;
+                    /** @description Кінець вікна (не включно); вікно — до 32 діб. */
+                    to?: string;
+                    /** @description Початок попереднього вікна; до 32 діб перед from. */
+                    compareFrom?: string;
+                    /** @description `type` (типово), `project`, `document` або `author`. */
+                    groupBy?: string;
+                    /** @description Лише власні запуски; не вимагає `System.ViewHealth`. */
+                    mine?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobStatistics"];
+                        "text/json": components["schemas"]["JobStatistics"];
+                        "text/plain": components["schemas"]["JobStatistics"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/summary": {
         parameters: {
             query?: never;
@@ -41565,6 +41642,233 @@ export interface components {
         JobAcceptedResponse: {
             /** @description Ідентифікатор фонової задачі для опитування стану. */
             jobId: string;
+        };
+        /** @description Статистика продуктивності фонових задач за вікно часу (екран «Jobs», вкладка «Statistics»). */
+        JobStatistics: {
+            /**
+             * Format: date-time
+             * @description Початок попереднього вікна, UTC; його кінець — From.
+             */
+            compareFrom: string;
+            /**
+             * Format: date-time
+             * @description Початок вікна, UTC (включно).
+             */
+            from: string;
+            /** @description Групування: `type`, `project`, `document` або `author`. */
+            groupBy: string;
+            /**
+             * Format: int32
+             * @description Скільки груп у вікні всього.
+             */
+            groupCount: number;
+            /** @description Групи за сумарним часом (найбільші першими), до int JobStatisticsCalculator.MaxGroups. */
+            groups: components["schemas"]["JobStatisticsGroup"][];
+            /** @description Погодинне навантаження, UTC; лише години, де щось було. */
+            hours: components["schemas"]["JobStatisticsHour"][];
+            /** @description Підсумок попереднього вікна. */
+            previous: components["schemas"]["JobStatisticsTotals"];
+            /** @description Найдовші запуски вікна. */
+            slowest: components["schemas"]["JobStatisticsSlowRun"][];
+            /**
+             * Format: date-time
+             * @description Кінець вікна, UTC (не включно).
+             */
+            to: string;
+            /** @description Підсумок вікна. */
+            totals: components["schemas"]["JobStatisticsTotals"];
+            /** @description Запусків більше, ніж стеля читання: числа занижені (найстаріші не враховані). */
+            truncated: boolean;
+        };
+        /** @description Рядок групи. */
+        JobStatisticsGroup: {
+            /**
+             * Format: int64
+             * @description Документ — лише для `document`; `null` — запуски без документа.
+             */
+            documentId: null | number;
+            /** @description Бізнес-ключ документа. */
+            documentKey: null | string;
+            documentNameL10n: null | components["schemas"]["LocalizedText"];
+            /**
+             * Format: int32
+             * @description Провалених.
+             */
+            failed: number;
+            /** @description Код задачі — лише для групування `type`. */
+            jobCode: null | string;
+            /** @description Ключ групи в межах відповіді. */
+            key: string;
+            /** @description Вид перерахунку (JobListKinds) — лише для `type` і коду перерахунку; інакше `null`. */
+            kind: null | string;
+            /**
+             * Format: int64
+             * @description Найдовший запуск, мс.
+             */
+            maxMs: number;
+            /**
+             * Format: int64
+             * @description Медіана тривалості, мс.
+             */
+            medianMs: number;
+            /**
+             * Format: int64
+             * @description 95-й перцентиль, мс.
+             */
+            p95Ms: number;
+            /**
+             * Format: int64
+             * @description 95-й перцентиль попереднього вікна, мс; `null` — запусків не було.
+             */
+            previousP95Ms: null | number;
+            /**
+             * Format: int32
+             * @description Запусків у попередньому вікні.
+             */
+            previousRuns: number;
+            /** @description Код проєкту. */
+            projectCode: null | string;
+            /**
+             * Format: int32
+             * @description Проєкт — для `project` і `document`; `null` — без проєкту.
+             */
+            projectId: null | number;
+            /**
+             * Format: int32
+             * @description Запусків.
+             */
+            runs: number;
+            /**
+             * Format: int64
+             * @description Сумарний час, мс.
+             */
+            totalMs: number;
+            /** @description Ім'я автора. */
+            userDisplayName: null | string;
+            /**
+             * Format: int32
+             * @description Автор — лише для `author`; `null` — системні задачі.
+             */
+            userId: null | number;
+        };
+        /** @description Навантаження за одну годину. */
+        JobStatisticsHour: {
+            /**
+             * Format: int64
+             * @description Скільки часу в цій годині задачі виконувались (сума по всіх запусках), мс.
+             */
+            busyMs: number;
+            /**
+             * Format: int64
+             * @description Найдовше очікування в черзі серед запусків, що стартували в цій годині, мс.
+             */
+            maxWaitMs: number;
+            /**
+             * Format: int32
+             * @description Скільки запусків стартувало в цій годині.
+             */
+            runs: number;
+            /**
+             * Format: date-time
+             * @description Початок години, UTC.
+             */
+            start: string;
+        };
+        /** @description Один із найдовших запусків. */
+        JobStatisticsSlowRun: {
+            /** @description Ім'я автора; `null` — системна. */
+            createdByDisplayName: null | string;
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: null | number;
+            /** @description Бізнес-ключ документа. */
+            documentKey: null | string;
+            documentNameL10n: null | components["schemas"]["LocalizedText"];
+            /**
+             * Format: int64
+             * @description Тривалість, мс.
+             */
+            durationMs: number;
+            /** @description Код задачі. */
+            jobCode: string;
+            /** @description Ідентифікатор задачі в журналі (рядок журналу міг уже зникнути чи бути перезаписаний). */
+            jobId: string;
+            /** @description Вид перерахунку; інакше `null`. */
+            kind: null | string;
+            /** @description Код проєкту. */
+            projectCode: null | string;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: null | number;
+            /**
+             * Format: date-time
+             * @description Старт, UTC.
+             */
+            startedAt: string;
+            /** @description Кінцевий стан. */
+            state: string;
+            /**
+             * Format: int64
+             * @description Медіана тривалості запусків того самого типу у вікні, мс.
+             */
+            typicalMs: number;
+            /**
+             * Format: int32
+             * @description Автор.
+             */
+            userId: null | number;
+        };
+        /** @description Підсумок вікна. */
+        JobStatisticsTotals: {
+            /**
+             * Format: int64
+             * @description Середнє очікування в черзі (постановка → старт, перша спроба), мс; `null` — таких запусків немає.
+             */
+            avgWaitMs: null | number;
+            /**
+             * Format: int32
+             * @description Скільки скасовано під час виконання.
+             */
+            cancelled: number;
+            /**
+             * Format: int32
+             * @description Скільки завершилось провалом.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Час, витрачений на провалені запуски, мс.
+             */
+            failedMs: number;
+            /**
+             * Format: int64
+             * @description Найдовший запуск, мс; `null` — запусків немає.
+             */
+            maxMs: null | number;
+            /**
+             * Format: int64
+             * @description Медіана тривалості, мс; `null` — запусків немає.
+             */
+            medianMs: null | number;
+            /**
+             * Format: int64
+             * @description 95-й перцентиль тривалості, мс; `null` — запусків немає.
+             */
+            p95Ms: null | number;
+            /**
+             * Format: int32
+             * @description Скільки запусків завершилось.
+             */
+            runs: number;
+            /**
+             * Format: int64
+             * @description Сумарний час виконання, мс.
+             */
+            totalMs: number;
         };
         /** @description Стан фонової задачі. */
         JobStatus: {

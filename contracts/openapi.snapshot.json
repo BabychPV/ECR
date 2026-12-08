@@ -14350,6 +14350,443 @@
         ],
         "type": "object"
       },
+      "JobStatistics": {
+        "description": "Статистика продуктивності фонових задач за вікно часу (екран «Jobs», вкладка «Statistics»).",
+        "properties": {
+          "compareFrom": {
+            "description": "Початок попереднього вікна, UTC; його кінець — From.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "description": "Початок вікна, UTC (включно).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "groupBy": {
+            "description": "Групування: `type`, `project`, `document` або `author`.",
+            "type": "string"
+          },
+          "groupCount": {
+            "description": "Скільки груп у вікні всього.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "groups": {
+            "description": "Групи за сумарним часом (найбільші першими), до int JobStatisticsCalculator.MaxGroups.",
+            "items": {
+              "$ref": "#/components/schemas/JobStatisticsGroup"
+            },
+            "type": "array"
+          },
+          "hours": {
+            "description": "Погодинне навантаження, UTC; лише години, де щось було.",
+            "items": {
+              "$ref": "#/components/schemas/JobStatisticsHour"
+            },
+            "type": "array"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/JobStatisticsTotals",
+            "description": "Підсумок попереднього вікна."
+          },
+          "slowest": {
+            "description": "Найдовші запуски вікна.",
+            "items": {
+              "$ref": "#/components/schemas/JobStatisticsSlowRun"
+            },
+            "type": "array"
+          },
+          "to": {
+            "description": "Кінець вікна, UTC (не включно).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/JobStatisticsTotals",
+            "description": "Підсумок вікна."
+          },
+          "truncated": {
+            "description": "Запусків більше, ніж стеля читання: числа занижені (найстаріші не враховані).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "compareFrom",
+          "groupBy",
+          "truncated",
+          "totals",
+          "previous",
+          "groups",
+          "groupCount",
+          "slowest",
+          "hours"
+        ],
+        "type": "object"
+      },
+      "JobStatisticsGroup": {
+        "description": "Рядок групи.",
+        "properties": {
+          "documentId": {
+            "description": "Документ — лише для `document`; `null` — запуски без документа.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "documentKey": {
+            "description": "Бізнес-ключ документа.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Назва документа."
+              }
+            ]
+          },
+          "failed": {
+            "description": "Провалених.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "jobCode": {
+            "description": "Код задачі — лише для групування `type`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "key": {
+            "description": "Ключ групи в межах відповіді.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Вид перерахунку (JobListKinds) — лише для `type` і коду перерахунку; інакше `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxMs": {
+            "description": "Найдовший запуск, мс.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "medianMs": {
+            "description": "Медіана тривалості, мс.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "p95Ms": {
+            "description": "95-й перцентиль, мс.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "previousP95Ms": {
+            "description": "95-й перцентиль попереднього вікна, мс; `null` — запусків не було.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "previousRuns": {
+            "description": "Запусків у попередньому вікні.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projectCode": {
+            "description": "Код проєкту.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "projectId": {
+            "description": "Проєкт — для `project` і `document`; `null` — без проєкту.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "runs": {
+            "description": "Запусків.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalMs": {
+            "description": "Сумарний час, мс.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "userDisplayName": {
+            "description": "Ім'я автора.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userId": {
+            "description": "Автор — лише для `author`; `null` — системні задачі.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "jobCode",
+          "kind",
+          "projectId",
+          "projectCode",
+          "documentId",
+          "documentKey",
+          "documentNameL10n",
+          "userId",
+          "userDisplayName",
+          "runs",
+          "totalMs",
+          "medianMs",
+          "p95Ms",
+          "maxMs",
+          "failed",
+          "previousRuns",
+          "previousP95Ms"
+        ],
+        "type": "object"
+      },
+      "JobStatisticsHour": {
+        "description": "Навантаження за одну годину.",
+        "properties": {
+          "busyMs": {
+            "description": "Скільки часу в цій годині задачі виконувались (сума по всіх запусках), мс.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxWaitMs": {
+            "description": "Найдовше очікування в черзі серед запусків, що стартували в цій годині, мс.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "runs": {
+            "description": "Скільки запусків стартувало в цій годині.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "start": {
+            "description": "Початок години, UTC.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "busyMs",
+          "runs",
+          "maxWaitMs"
+        ],
+        "type": "object"
+      },
+      "JobStatisticsSlowRun": {
+        "description": "Один із найдовших запусків.",
+        "properties": {
+          "createdByDisplayName": {
+            "description": "Ім'я автора; `null` — системна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentId": {
+            "description": "Документ.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "documentKey": {
+            "description": "Бізнес-ключ документа.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Назва документа."
+              }
+            ]
+          },
+          "durationMs": {
+            "description": "Тривалість, мс.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "jobCode": {
+            "description": "Код задачі.",
+            "type": "string"
+          },
+          "jobId": {
+            "description": "Ідентифікатор задачі в журналі (рядок журналу міг уже зникнути чи бути перезаписаний).",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Вид перерахунку; інакше `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "projectCode": {
+            "description": "Код проєкту.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "startedAt": {
+            "description": "Старт, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "Кінцевий стан.",
+            "type": "string"
+          },
+          "typicalMs": {
+            "description": "Медіана тривалості запусків того самого типу у вікні, мс.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "userId": {
+            "description": "Автор.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "jobId",
+          "jobCode",
+          "kind",
+          "state",
+          "startedAt",
+          "durationMs",
+          "typicalMs",
+          "projectId",
+          "projectCode",
+          "documentId",
+          "documentKey",
+          "documentNameL10n",
+          "userId",
+          "createdByDisplayName"
+        ],
+        "type": "object"
+      },
+      "JobStatisticsTotals": {
+        "description": "Підсумок вікна.",
+        "properties": {
+          "avgWaitMs": {
+            "description": "Середнє очікування в черзі (постановка → старт, перша спроба), мс; `null` — таких запусків немає.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "cancelled": {
+            "description": "Скільки скасовано під час виконання.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Скільки завершилось провалом.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "failedMs": {
+            "description": "Час, витрачений на провалені запуски, мс.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxMs": {
+            "description": "Найдовший запуск, мс; `null` — запусків немає.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "medianMs": {
+            "description": "Медіана тривалості, мс; `null` — запусків немає.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "p95Ms": {
+            "description": "95-й перцентиль тривалості, мс; `null` — запусків немає.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "runs": {
+            "description": "Скільки запусків завершилось.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalMs": {
+            "description": "Сумарний час виконання, мс.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "totalMs",
+          "medianMs",
+          "p95Ms",
+          "maxMs",
+          "avgWaitMs",
+          "failed",
+          "failedMs",
+          "cancelled"
+        ],
+        "type": "object"
+      },
       "JobStatus": {
         "description": "Стан фонової задачі.",
         "properties": {
@@ -58064,6 +58501,122 @@
         ]
       }
     },
+    "/api/v1/jobs/statistics": {
+      "get": {
+        "description": "⛔ Та сама межа, що в переліку: без `mine` і без права — `403`, не порожня статистика. Нічого не\nзмінює. Джерело — історія завершених запусків (`itg.JobRunHistory`), а не журнал `/jobs`.",
+        "parameters": [
+          {
+            "description": "Початок вікна (включно).",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Кінець вікна (не включно); вікно — до 32 діб.",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Початок попереднього вікна; до 32 діб перед from.",
+            "in": "query",
+            "name": "compareFrom",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`type` (типово), `project`, `document` або `author`.",
+            "in": "query",
+            "name": "groupBy",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Лише власні запуски; не вимагає `System.ViewHealth`.",
+            "in": "query",
+            "name": "mine",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatistics"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatistics"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatistics"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Статистика завершених запусків за вікно `[from, to)` у порівнянні з попереднім вікном\n`[compareFrom, from)`: підсумок, групи (тип / проєкт / документ / автор), найдовші запуски й погодинне\nнавантаження. Право `System.ViewHealth` — або `mine=true` для ВЛАСНИХ запусків.",
+        "tags": [
+          "JobsStatistics"
+        ]
+      }
+    },
     "/api/v1/jobs/summary": {
       "get": {
         "description": "⛔ Та сама межа, що в переліку: без `mine` і без права — `403`,\nне нулі; параметра з ідентифікатором автора немає. Віддаються лише\nчисла — без тексту провалів і без посилань на документи.",
@@ -90488,6 +91041,9 @@
     },
     {
       "name": "Jobs"
+    },
+    {
+      "name": "JobsStatistics"
     },
     {
       "name": "JobsSummary"
