@@ -211,7 +211,9 @@ export function ProjectTemplatesSection({
         onRetry={() => void templates.refetch()}
       >
         {(everything) => {
-          const all = showArchived ? everything : everything.filter((row) => row.isArchived !== true);
+          // Основний шаблон лишається видимим, навіть архівний: інакше не видно його документів і Detach (позначка «Archived» є).
+          // Основний шаблон лишається видимим, навіть архівний: інакше не видно його документів і Detach (позначка «Archived» є).
+          const all = showArchived ? everything : everything.filter((row) => row.isArchived !== true || row.isPrimary);
 
           return (
           <Table.ScrollContainer minWidth={420}>

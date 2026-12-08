@@ -281,6 +281,28 @@ describe('B74 P4: вкладка проєкту «Templates»', () => {
     expect(row('LAND').getAttribute('data-archived')).toBe('false');
   });
 
+  // ✎ fx-small-1208 (AC-2). Мутація: фільтр без `|| row.isPrimary` — червоний.
+  it('архівний ОСНОВНИЙ шаблон видно і з вимкненим «Show archived» — з позначкою «Archived»', async () => {
+    mockServer({
+      rows: [
+        {
+          projectTemplateId: 3, templateId: 21, templateCode: 'PRIM', templateNameL10n: { values: { en: 'Primary old' } },
+          currentTemplateVersionId: 210, version: '1.0', layout: 'PerMonthCopies', isPrimary: true, documentCount: 2,
+          isArchived: true,
+        },
+        ...Rows,
+      ],
+    });
+    show();
+    await screen.findByTestId('project-templates');
+
+    const toggle = screen.getByRole('switch', { name: '⟦projects.templates.showArchived⟧' }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(row('PRIM')).toBeTruthy();
+    expect(row('PRIM').getAttribute('data-archived')).toBe('true');
+    expect(within(row('PRIM')).getByTestId('project-template-archived').textContent).toBe('⟦projects.templates.archivedBadge⟧');
+  });
+
   it('без архівних шаблонів перемикача немає', async () => {
     mockServer();
     show();
