@@ -49,6 +49,29 @@ export function headerWordMinWidth(headerName: string | undefined): number {
   return Math.min(HeaderWordMaxWidth, Math.ceil(longest * HeaderCharWidth + HeaderCellPadding));
 }
 
+/** Колонка назв рядків: типова ширина (мінімум), крок клавіатури, стеля - частка ширини сітки, запас під значок/поля клітинки. */
+const RowLabelMin = 260;
+const RowLabelKeyStep = 16;
+const RowLabelMaxShare = 0.6;
+const RowLabelCellExtra = 56;
+
+/** Нижня межа: для авто-підгонки - типова ширина; для кроку клавіатури - межа RevoGrid (30 px), щоб вужчу збережену ширину не кидало до типової. */
+function clampRowLabel(px: number, gridWidth: number, floor: number): number {
+  const max = gridWidth > 0 ? Math.max(RowLabelMin, Math.floor(gridWidth * RowLabelMaxShare)) : Number.POSITIVE_INFINITY;
+
+  return Math.round(Math.min(max, Math.max(floor, px)));
+}
+
+/** ✎ doc-header-1366-4 (AC-4): клавіатурний крок ширини колонки назв рядків (±16 px, не менше 30 px, не більше 60 % сітки). */
+export function stepRowLabelWidth(current: number, direction: 1 | -1, gridWidth: number): number {
+  return clampRowLabel(current + direction * RowLabelKeyStep, gridWidth, 30);
+}
+
+/** Ширина під найдовшу назву (px тексту + запас), у межах [типова, 60 % сітки]. */
+export function fitRowLabelWidth(longestTextPx: number, gridWidth: number): number {
+  return clampRowLabel(Math.ceil(longestTextPx) + RowLabelCellExtra, gridWidth, RowLabelMin);
+}
+
 /**
  * Розбирає подію зміни ширини RevoGrid.
  *

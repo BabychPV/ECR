@@ -262,3 +262,49 @@ test('doc-header-1366-3: full screen has no empty band over the hint and fits 10
     if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
   }
 });
+
+/**
+ * ✎ doc-header-1366-4 (AC-3, live b59c 08.12): рядок стану й рядок дій - ОДИН рядок (верхи збігаються в межах 4 px) на 1366 і 1600 px
+ * з Issues і з Discussion, а відкриття панелі зсуває верх сітки не більш ніж на 4 px (було 24 px на 1600 з Discussion).
+ */
+test('doc-header-1366-4: status and actions share one row at 1366 and 1600 and the grid stays put with Issues / Discussion', async ({ page, browser }) => {
+  await signIn(page);
+  const created = { roleId: 0, userId: 0 };
+  try {
+    const doc = await arranged(page, browser, created);
+    const url = `/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}`;
+    const measure = (): Promise<{ grid: number; statusTop: number; actionsTop: number; toolbar: number }> =>
+      page.evaluate(() => {
+        const top = (selector: string): number => Math.round((document.querySelector(selector)?.getBoundingClientRect().top ?? -1) * 10) / 10;
+
+        return {
+          grid: top('revo-grid'),
+          statusTop: top('[data-testid="document-status"]'),
+          actionsTop: top('[data-testid="document-actions"]'),
+          toolbar: Math.round((document.querySelector('[data-testid="document-toolbar"]')?.getBoundingClientRect().height ?? -1) * 10) / 10,
+        };
+      });
+    const lines: string[] = [];
+    for (const width of [1366, 1600]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(url);
+      await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
+      await page.waitForTimeout(1_500);
+      const closed = await measure();
+      for (const panel of ['issues', 'discussion']) {
+        await page.goto(`${url}&panel=${panel}`);
+        await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
+        await page.waitForTimeout(1_500);
+        const open = await measure();
+        await shot(page, `status-row-${panel}`);
+        lines.push(`${String(width)} ${panel}: grid ${String(closed.grid)}->${String(open.grid)}, status top ${String(open.statusTop)} actions top ${String(open.actionsTop)}, toolbar h ${String(open.toolbar)}`);
+        expect(Math.abs(open.grid - closed.grid), `сітка зсунулась: ${lines.join(' | ')}`).toBeLessThanOrEqual(4);
+        expect(Math.abs(open.statusTop - open.actionsTop), `стан і дії в різних рядках: ${lines.join(' | ')}`).toBeLessThanOrEqual(4);
+      }
+    }
+    console.log(`doc-header-1366-4: ${lines.join(' | ')}`);
+  } finally {
+    if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
+    if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
+  }
+});

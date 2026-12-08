@@ -2,6 +2,9 @@ import { type JSX } from 'react';
 import { Alert, List } from '@mantine/core';
 import type { RequiredInputCell } from '@/api/client';
 import { t } from '@/shared/i18n';
+import { dedupeRequiredInputs } from './requiredInputsDedupe';
+
+export { dedupeRequiredInputs };
 
 /**
  * Блок «незаповнені обов'язкові колонки методології» (`ECR-CALC-0437`).
@@ -46,25 +49,6 @@ export interface RequiredInputRow {
 
 /** Модель рядка сітки (значення за кодом колонки, з незбереженими правками). */
 export type ShownRow = { readonly __rowKey: string } & Readonly<Record<string, unknown>>;
-
-/** Вимоги без повторів (рядок + колонка), методології злито. */
-export function dedupeRequiredInputs(cells: readonly RequiredInputCell[]): RequiredInputCell[] {
-  const byCell = new Map<string, RequiredInputCell>();
-  for (const cell of cells) {
-    const key = `${cell.rowKey}\u0000${cell.columnCode}`;
-    const known = byCell.get(key);
-    if (known === undefined) {
-      byCell.set(key, cell);
-      continue;
-    }
-
-    const merged = [...(known.methodologies ?? [])];
-    for (const code of cell.methodologies ?? []) if (!merged.includes(code)) merged.push(code);
-    byCell.set(key, { ...known, methodologies: merged });
-  }
-
-  return [...byCell.values()];
-}
 
 function isFilled(value: unknown): boolean {
   return value !== null && value !== undefined && !(typeof value === 'string' && value.trim() === '');

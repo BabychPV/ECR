@@ -80,9 +80,10 @@ describe('DocumentGrid · підказка обрізаного тексту п�
     Object.defineProperty(header, 'scrollWidth', { configurable: true, get: () => 240 });
     Object.defineProperty(header, 'clientWidth', { configurable: true, get: () => 60 });
 
-    header.focus();
-
+    // Підказка підключається лінивим модулем (бюджет PSS-20) - дочекатися встановлення слухачів.
     const tooltip = await waitFor(() => {
+      screen.getByTestId('short-cell').focus();
+      header.focus();
       const node = document.querySelector<HTMLElement>('[data-truncation-tooltip]');
       expect(node?.hidden).toBe(false);
       return node;

@@ -306,6 +306,28 @@ test.describe('Water lock (UAT 08.11)', () => {
     await expect(state).toHaveAttribute('data-row-attention', /^[1-9]\d*$/);
     await expect(state).toContainText(/\d+ rows? needs? attention/);
   });
+
+  // ✎ doc-header-1366-4 (AC-4, слово людини 08.12): колонка назв рядків розширюється мишею/клавіатурою й пам'ятає ширину після перезавантаження.
+  test('row-name column: keyboard grip and double-click widen it and the width survives a reload', async ({ page }) => {
+    test.slow();
+    await openWithWaterLock(page);
+    const headerCell = page.locator('revo-grid revogr-header .rgHeaderCell[aria-colindex="1"]').first();
+    const widthOf = async (): Promise<number> => Math.round((await headerCell.boundingBox())?.width ?? 0);
+    const grip = page.locator('[data-rowlabel-grip]').first();
+    await expect(grip).toBeVisible({ timeout: 30_000 });
+    const before = await widthOf();
+    await grip.focus();
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowRight');
+    await expect.poll(widthOf, { timeout: 10_000 }).toBeGreaterThanOrEqual(before + 48);
+    const stepped = await widthOf();
+    await grip.dblclick({ force: true });
+    await expect.poll(widthOf, { timeout: 10_000 }).not.toBe(stepped);
+    const fitted = await widthOf();
+    expect(fitted, 'авто-підгонка не менша за типову ширину').toBeGreaterThanOrEqual(before);
+    await page.waitForTimeout(1_000);
+    await openWithWaterLock(page);
+    await expect.poll(widthOf, { timeout: 15_000 }).toBe(fitted);
+  });
 });
 
 async function signIn(page: Page): Promise<void> {
