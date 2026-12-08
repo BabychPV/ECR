@@ -92,17 +92,14 @@ describe('app/routes — реєстр маршрутів', () => {
           '/admin/registries',
           '/admin/permits',
           '/admin/methodologies',
-          '/admin/expressions',
           '/admin/units',
           '/admin/gas-composition',
-          '/admin/sources',
           '/admin/dependency-graph',
-          '/admin/mapping',
-          '/admin/report-datasets',
-          '/admin/pipeline',
-          '/admin/pi-data',
         ],
       ],
+      // ✎ людина 08.12: «Data pipeline, PI data і подібне це інтерфейси»; Report datasets — власна група.
+      ['interfaces', ['/admin/sources', '/admin/mapping', '/admin/pipeline', '/admin/pi-data']],
+      ['reports', ['/admin/report-datasets']],
       // ✎ Projects (08.11): «Periods» і «Project settings» стали одним «Projects» у групі Work.
       // ✎ людина 25.11: «my groups перенеси в секюріті» — My groups у Access після Security.
       ['access', ['/admin/security', '/my-groups']],

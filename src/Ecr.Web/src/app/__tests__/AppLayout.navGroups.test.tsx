@@ -43,6 +43,8 @@ const Strings = {
   'nav.health': 'Health',
   'nav.group.work': 'Work',
   'nav.group.configure': 'Configure',
+  'nav.group.interfaces': 'Interfaces',
+  'nav.group.reports': 'Reports',
   'nav.group.access': 'Access',
   'nav.group.operate': 'Operate',
   'nav.menu': 'Menu',

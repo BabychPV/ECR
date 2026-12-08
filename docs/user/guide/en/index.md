@@ -41,7 +41,7 @@ For administrators only:
 
 - [A1. Projects and the reporting campaign](a01-proekty-i-kampaniya.md)
 - [A2. Templates](a02-shablony.md)
-- [A3. Registries, permits, methodologies, expressions, units, gas composition](a03-redaktirovanie-spravochnikov.md)
+- [A3. Registries, permits, methodologies, units, gas composition](a03-redaktirovanie-spravochnikov.md)
 - [A4. Data sources, mapping, PI data, pipeline, dependency graph, report datasets](a04-istochniki-i-dannye.md)
 - [A5. Security: roles, access, users](a05-bezopasnost.md)
 - [A6. Operations: jobs, change log, consistency, system health](a06-ekspluatatsiya.md)
@@ -49,7 +49,7 @@ For administrators only:
 - [A8. Cards of a project, template, registry, permit and methodology, and setting up links between documents](a08-detali-i-svyazi.md)
 - [A9. How to: projects and campaign](a09-kak-proekty-i-kampaniya.md)
 - [A10. How to: templates](a10-kak-shablony.md)
-- [A11. How to: registries, permits, methodologies, expressions, units, gas composition](a11-kak-spravochniki.md)
+- [A11. How to: registries, permits, methodologies, units, gas composition](a11-kak-spravochniki.md)
 - [A12. How to: sources and data](a12-kak-istochniki-i-dannye.md)
 - [A13. How to: security, roles and users](a13-kak-bezopasnost.md)
 - [A14. How to: operations](a14-kak-ekspluatatsiya.md)

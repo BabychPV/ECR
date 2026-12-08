@@ -33,7 +33,6 @@ import { hasChunkLoader, prefetchRoute, routeIdsWithDataPrefetch } from '@/app/r
 vi.mock('@/pages/admin/TemplatesPage', () => ({ TemplatesPage: () => null }));
 vi.mock('@/pages/admin/RegistriesPage', () => ({ RegistriesPage: () => null }));
 vi.mock('@/pages/admin/MethodologiesPage', () => ({ MethodologiesPage: () => null }));
-vi.mock('@/pages/admin/ExpressionsPage', () => ({ ExpressionsPage: () => null }));
 vi.mock('@/pages/admin/UnitsPage', () => ({ UnitsPage: () => null }));
 
 function jsonResponse(body: unknown): Response {
@@ -91,30 +90,6 @@ describe('prefetchRoute — прогрів даних (лише фабричні
     await import('@/pages/admin/MethodologiesPage');
   });
 
-  it('expressions: прогріває ОБИДВА ключі, якими сама сторінка користується (templates + methodologies)', async () => {
-    const templatePage = { items: [{ id: 1, code: 'TPL1' }], nextCursor: null, totalCount: 1 };
-    const methodologyList = [{ id: 1, code: 'M1' }];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.includes('/api/v1/templates')) return jsonResponse(templatePage);
-        if (url.includes('/api/v1/methodologies')) return jsonResponse(methodologyList);
-        return jsonResponse(null);
-      }),
-    );
-
-    const client = new QueryClient();
-    prefetchRoute(routes.adminExpressions.id, client);
-
-    await vi.waitFor(() => {
-      expect(client.getQueryData(queryKeys.templates.list())).toEqual(templatePage);
-      expect(client.getQueryData(queryKeys.methodologies.list())).toEqual(methodologyList);
-    });
-
-    await import('@/pages/admin/ExpressionsPage');
-  });
-
   it('маршрут без фабричного ключа (наприклад, "units") НЕ прогріває жодних даних — лише чанк', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(null)));
 
@@ -138,7 +113,6 @@ describe('prefetchRoute — прогрів даних (лише фабричні
         routes.adminTemplates.id,
         routes.adminRegistries.id,
         routes.adminMethodologies.id,
-        routes.adminExpressions.id,
       ].sort(),
     );
   });
@@ -162,7 +136,6 @@ describe('prefetchRoute — прогрів даних (лише фабричні
       routes.adminMethodologies,
       routes.adminMethodologyVersions,
       routes.adminMethodologyScript,
-      routes.adminExpressions,
       routes.adminSecurity,
       routes.projects,
       routes.adminSources,

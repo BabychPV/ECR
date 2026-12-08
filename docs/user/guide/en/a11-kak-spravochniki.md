@@ -1,7 +1,7 @@
 <!-- audience: admin -->
-# A11. How to: registries, permits, methodologies, expressions, units, gas composition
+# A11. How to: registries, permits, methodologies, units, gas composition
 
-Step-by-step recipes for the “Configure” group (registries, permits, methodologies, expressions, units of measure and gas composition). The screens are described in section [A3](a03-redaktirovanie-spravochnikov.md).
+Step-by-step recipes for the “Configure” group (registries, permits, methodologies, units of measure and gas composition). The screens are described in section [A3](a03-redaktirovanie-spravochnikov.md).
 
 ## Registries
 
@@ -226,23 +226,6 @@ Goal: prepare a new methodology version, edit its script and publish it.
 **If it does not work:**
 - Publishing is blocked. Open the script editor and check the tests and the required input columns.
 - The version does not calculate. Check the “Effective from” date on the versions page.
-
-### A11.12. How to check an expression
-
-Goal: check an expression the same way publishing does, before it gets into a methodology.
-
-**Who can:** a role with the permission to view methodologies.
-
-1. Open “Expressions” in the “Configure” group.
-2. Choose the “Dialect”, the “Template” and the “Template version”.
-3. Enter the expression in the “Type an expression” field. It is checked exactly as during publishing.
-
-![The expression editor: the “Dialect”, “Template”, “Template version” fields and the expression input](img/admin-howto/a11-expressions.webp)
-
-**Result:** you see whether publishing would accept the expression. Errors point to the line and the place.
-
-**If it does not work:**
-- The expression is not accepted. Choose the right template and its version: column references are checked against it.
 
 ## Units of measure
 

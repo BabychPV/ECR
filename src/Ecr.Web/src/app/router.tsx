@@ -16,7 +16,6 @@ import {
   DependencyGraphPage,
   DocumentPage,
   DocumentsPage,
-  ExpressionsPage,
   GasCompositionPage,
   HealthPage,
   JobsPage,
@@ -570,11 +569,6 @@ export const router = createBrowserRouter(withRootErrorElement([
             path: relativePath(routes.adminMethodologyScript, 'admin'),
             element: guarded(routes.adminMethodologyScript.handle, <MethodologyScriptPage />),
             handle: routes.adminMethodologyScript.handle,
-          },
-          {
-            path: relativePath(routes.adminExpressions, 'admin'),
-            element: guarded(routes.adminExpressions.handle, <ExpressionsPage />),
-            handle: routes.adminExpressions.handle,
           },
           {
             path: relativePath(routes.adminSecurity, 'admin'),

@@ -585,9 +585,6 @@ public sealed partial class EndpointCoverageTests
         new("features/notifications/RulesMatrixPanel.tsx", "`notifications.event.${eventKind}`", 1,
             "features/notifications/RulesMatrixPanel.tsx", NotificationEventKeys,
             "NotificationEventKind сервера."),
-        new("pages/admin/ExpressionsPage.tsx", "`expressions.check.${check}`", 1, "pages/admin/ExpressionsPage.tsx",
-            ["expressions.check.Cycle", "expressions.check.References", "expressions.check.Types", "expressions.check.Units"],
-            "SkippedChecks перевірки виразу."),
         new("features/registries/DeleteEntryDialog.tsx", "`registries.referenceKind.${kind}`", 1,
             "features/registries/DeleteEntryDialog.tsx",
             [
@@ -604,8 +601,6 @@ public sealed partial class EndpointCoverageTests
              .. StatusKeys("collectionRun"), .. StatusKeys("coverage"),
              .. StatusKeys("notificationDelivery")],
             "Бейдж статусу: уся таблиця statusTable."),
-        new("pages/admin/ExpressionsPage.tsx", "statusKey('version', v.status)", 1, "shared/ui/StatusBadge.tsx",
-            StatusKeys("version"), "Статус версії виразу."),
         new("features/methodologyScript/ScriptCompareModal.tsx", "statusKey('version', version.status)", 1,
             "shared/ui/StatusBadge.tsx", StatusKeys("version"), "MS: статус версії в списку «з чим порівняти»."),
         new("features/methodologyScript/ScriptTestsPanel.tsx", "`methodologyScript.tests.issue.${issue}`", 1, null,
@@ -785,7 +780,7 @@ public sealed partial class EndpointCoverageTests
     [
         "nav.documents", "password.title", "nav.templates", "version.title", "tables.relationsTitle",
         "nav.registries", "registries.constructor", "nav.methodologies", "methodologies.versionsTitle",
-        "nav.expressions", "nav.units", "nav.reportDatasets", "reportDatasets.editor.title", "nav.security", "nav.projects", "nav.sources", "nav.mapping", "nav.pipeline",
+        "nav.units", "nav.reportDatasets", "reportDatasets.editor.title", "nav.security", "nav.projects", "nav.sources", "nav.mapping", "nav.pipeline",
         "nav.jobs", "nav.campaign", "nav.audit", "nav.consistency", "nav.uiStrings",
         "nav.notifications", "nav.health", "nav.myGroups", "documents.title", "nav.dependencyGraph",
         "registries.data.title",
@@ -797,7 +792,7 @@ public sealed partial class EndpointCoverageTests
 
     /// <summary>Підписи груп бічного меню (UI-12, <c>navGroups</c> у <c>routes.ts</c>).</summary>
     private static string[] NavGroupLabelKeys =>
-        ["nav.group.work", "nav.group.configure", "nav.group.access", "nav.group.operate"];
+        ["nav.group.work", "nav.group.configure", "nav.group.interfaces", "nav.group.reports", "nav.group.access", "nav.group.operate"];
 
     /// <summary>Пояснення екранів під заголовком (UI-11, <c>handle.descriptionKey</c> у <c>routes.ts</c>).</summary>
     private static string[] RouteDescriptionKeys =>

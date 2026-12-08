@@ -30,7 +30,6 @@ export const Routes = [
   { path: '/admin/permits/bindings', name: 'permit-bindings' },
   { path: '/admin/permits/nae', name: 'permit-nae' },
   { path: '/admin/methodologies', name: 'methodologies' },
-  { path: '/admin/expressions', name: 'expressions' },
   { path: '/admin/units', name: 'units' },
   { path: '/admin/report-datasets', name: 'report-datasets' },
   { path: '/admin/gas-composition', name: 'gas-composition' },

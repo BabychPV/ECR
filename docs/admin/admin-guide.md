@@ -101,7 +101,7 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | `Project.Manage` | | проєкти | PeriodAdm, SysAdm |
 | `Period.Configure` | | календар періодів, `/admin/periods` | PeriodAdm, SysAdm |
 | `Period.Reopen` | так | повторне відкриття закритого періоду | — |
-| `Calculation.View` | | методики, вирази, одиниці (`/admin/methodologies`, `/admin/expressions`, `/admin/units`) | TemplateAdm, DataEntry, Approver, Viewer, Auditor, SysAdm |
+| `Calculation.View` | | методики, одиниці (`/admin/methodologies`, `/admin/units`) | TemplateAdm, DataEntry, Approver, Viewer, Auditor, SysAdm |
 | `Calculation.EditFormula` / `EditConstant` / `EditRule` | | формули, константи, правила | SysAdm |
 | `Calculation.ManageRequiredInputs` | | обов'язкові входи | SysAdm |
 | `Calculation.Recalculate` | | проєктний/масовий перерахунок (перерахунок СВОГО документа кнопкою «Recalculate» — за читанням, `Document.View` + видимість документа). Виконавець без `Calculation.Recalculate` ставить перерахунок документа без витіснення: повторні запити зливаються з наявною задачею; витіснення доступне лише власникам `Calculation.Recalculate`. Частота — дві межі разом (однаково для власників `Calculation.Recalculate`): 6 запитів на хвилину на пару «користувач + документ» (`Security:RateLimit:RecalculatePermitPerMinute`) і 30 на хвилину на користувача для всіх документів разом (`Security:RateLimit:RecalculateUserPermitPerMinute`, мінімум 1); понад будь-яку з них — `429`. Запит, відхилений `4xx` (`403`/`404`/`422`), обидві межі не витрачає; `5xx` і скасований клієнтом запит — витрачають (робота могла вже статися). Відмова межі пари повертає дозвіл користувацької межі. | SysAdm |
@@ -289,7 +289,6 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | Довідники | `/admin/registries` | `Registry.EditData`, `Registry.EditDefinition` | `Registry.Publish` |
 | Архів і видалення довідника | `/admin/registries/{code}/definition` (панель «Archive and delete»), архівовані — внизу `/admin/registries` | — | `Registry.Delete` |
 | Методики | `/admin/methodologies` | `Calculation.Edit*` | `Calculation.Publish` (небезп.) |
-| Вирази | `/admin/expressions` | `Calculation.EditFormula` | — |
 | Одиниці | `/admin/units` | `Uom.EditCatalog` | — |
 
 **Чотирьох очей немає** (✎ 2026-10-23, рішення `D-440`): автор версії методики

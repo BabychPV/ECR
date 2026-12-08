@@ -1036,7 +1036,6 @@ test.describe('WALK: прохід системою від А до Я', () => {
       ['/admin/templates', 'admin-templates'],
       ['/admin/registries', 'admin-registries'],
       ['/admin/methodologies', 'admin-methodologies'],
-      ['/admin/expressions', 'admin-expressions'],
       ['/admin/units', 'admin-units'],
       ['/admin/security', 'admin-security'],
       ['/projects', 'projects'],

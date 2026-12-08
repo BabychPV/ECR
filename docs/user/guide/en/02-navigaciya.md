@@ -7,11 +7,11 @@ This section describes how the screen is arranged: the left menu, the top bar, q
 
 ## 2.1. The left menu
 
-On the left there is a menu split into groups: “Work”, “Configure”, “Access”. An administrator also has the group “Operate”.
+On the left there is a menu split into groups: “Work”, “Configure”, “Interfaces”, “Reports”, “Access”. An administrator also has the group “Operate”.
 
 - You see only the items you have rights for. A group in which no item is available to you is not shown at all.
 - “Documents” (the main page) and “My groups” are available to everyone.
-- The items of the “Configure” group (“Templates”, “Registries”, “Permits”, “Methodologies”, “Expressions”, “Units”) open for an ordinary user in read-only mode. See section 7.
+- The items of the “Configure” group (“Templates”, “Registries”, “Permits”, “Methodologies”, “Units”) open for an ordinary user in read-only mode. See section 7.
 - At the bottom of the menu there is the “Collapse menu” button. It leaves only icons, and tables get more room. The same button brings the menu back. In the collapsed menu, the name of an item is shown in a pop-up hint. Your choice is remembered for your account.
 - On a narrow screen (less than 640 pixels) the menu is hidden and opens with the “Menu” button in the top left corner.
 
