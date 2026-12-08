@@ -108,7 +108,7 @@ export default function JobStatisticsPanel({ now = new Date() }: { readonly now?
             <span aria-hidden="true">›</span>
           </ActionIcon>
           {!isCurrent && (
-            <Button variant="default" size="compact-sm" onClick={() => setParams({ at: null })} data-job-stats-current="">
+            <Button variant="default" size="xs" onClick={() => setParams({ at: null })} data-job-stats-current="">
               {t('jobStats.current')}
             </Button>
           )}
