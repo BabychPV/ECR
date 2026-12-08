@@ -138,7 +138,11 @@ export function CalcStatusChip({
       case 'failed':
         return [t('calcStatus.failedHint'), status.errorCode, status.correlationId].filter((part) => part !== null && part !== '').join(' · ');
       case 'queued':
-        return status.estimatedStartAt === null ? t('calcStatus.queuedHint') : t('calcStatus.queuedEta', { time: formatTime(status.estimatedStartAt) });
+        // ✎ perf-doc-cold-open (A-14): без часу старту (медіани кроку ще немає) — хоча б скільки задач попереду, а не голе
+        // «Waiting for other recalculations».
+        if (status.estimatedStartAt !== null) return t('calcStatus.queuedEta', { time: formatTime(status.estimatedStartAt) });
+        if (status.position === null) return t('calcStatus.queuedHint');
+        return status.position <= 1 ? t('calcStatus.queuedNext') : t('calcStatus.queuedAhead', { count: status.position - 1 });
       default:
         return null;
     }

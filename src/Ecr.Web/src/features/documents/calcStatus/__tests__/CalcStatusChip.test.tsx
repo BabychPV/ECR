@@ -162,6 +162,34 @@ describe('CalcStatusChip', () => {
     expect(screen.getByTestId('calc-status-chip').textContent).toContain('calcStatus.startedBy (name=Ivan P.)');
   });
 
+  // ✎ perf-doc-cold-open (A-14): у черзі без часу старту (медіани кроку ще немає) — не голе «Waiting for other recalculations»,
+  // а скільки задач попереду (позиція − 1); із часом старту — час; перший у черзі — «Next in line».
+  it('у черзі без часу старту — підказка з числом задач попереду, а не голе «чекає інших»', async () => {
+    show([dto({ activeJobs: [job({ state: 'Queued', queuePosition: 3, estimatedStartAt: null })] })]);
+    await waitFor(() => expect(kind()).toBe('queued'));
+    const chip = screen.getByTestId('calc-status-chip');
+    expect(chip.textContent).toContain('calcStatus.queued (position=3)');
+    const hint = document.getElementById(chip.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+    expect(hint).toContain('calcStatus.queuedAhead (count=2)');
+    expect(hint).not.toContain('calcStatus.queuedHint');
+  });
+
+  it('у черзі першим без часу старту — «Next in line»', async () => {
+    show([dto({ activeJobs: [job({ state: 'Queued', queuePosition: 1, estimatedStartAt: null })] })]);
+    await waitFor(() => expect(kind()).toBe('queued'));
+    const chip = screen.getByTestId('calc-status-chip');
+    expect(document.getElementById(chip.getAttribute('aria-describedby') ?? '')?.textContent).toContain('calcStatus.queuedNext');
+  });
+
+  it('у черзі із часом старту — «Expected to start», без числа попереду', async () => {
+    show([dto({ activeJobs: [job({ state: 'Queued', queuePosition: 4, estimatedStartAt: '2026-12-08T10:15:00Z' })] })]);
+    await waitFor(() => expect(kind()).toBe('queued'));
+    const chip = screen.getByTestId('calc-status-chip');
+    const hint = document.getElementById(chip.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+    expect(hint).toContain('calcStatus.queuedEta');
+    expect(hint).not.toContain('calcStatus.queuedAhead');
+  });
+
   it('Q3: актуально + закриті місяці — сірий «✓ Calculated» і довідка, без дії', async () => {
     show([dto({ staleMonths: [{ periodKey: 202601, since: null, recalculable: false, lockedReason: 'closed' }] })]);
     await waitFor(() => expect(kind()).toBe('upToDate'));

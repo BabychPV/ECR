@@ -150,6 +150,33 @@ public sealed class DocumentOpenWarmerTests : IDisposable
         Assert.Equal(enabled, result.Failed.Contains("calculationIssuesHot"));
         Assert.Equal(!enabled, result.Done.Contains("calculationIssuesHot"));
     }
+    /// <summary>
+    /// ✎ perf-doc-cold-open (A-14, AC-1): крок «відкриття найгарячішого документа» (картка, таблиці, шапка, перевірка, історія,
+    /// ціль подання) є серед типових кроків, слухає СВІЙ ключ і ключ кроку проблем, а збій (бази в scope немає) лише потрапляє в
+    /// підсумок — прохід іде далі. Мутація: прибрати крок із <see cref="DocumentOpenWarmer.DefaultSteps"/> чи не читати ключ →
+    /// червоний.
+    /// </summary>
+    [Theory]
+    [InlineData(DocumentOpenWarmer.HotOpenEnabledKey, false)]
+    [InlineData(DocumentOpenWarmer.HotIssuesEnabledKey, false)]
+    [InlineData(DocumentOpenWarmer.HotOpenEnabledKey, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    public async Task Крок_гарячого_відкриття_документа_слухає_ключі_і_не_валить_проходу(string key, bool enabled)
+    {
+        provider = new ServiceCollection()
+            .AddSingleton(Config(new() { [key] = enabled ? "true" : "false" }))
+            .BuildServiceProvider();
+        var warmer = new DocumentOpenWarmer(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DocumentOpenWarmer>.Instance)
+        {
+            Steps = [DocumentOpenWarmer.DefaultSteps.Single(s => s.Name == "documentOpenHot")],
+        };
+
+        var result = await warmer.WarmAsync(CancellationToken.None).WaitAsync(Safety);
+
+        Assert.Equal(enabled, result.Failed.Contains("documentOpenHot"));
+        Assert.Equal(!enabled, result.Done.Contains("documentOpenHot"));
+    }
+
     private static void AssertNoRealId(ICall call, object? arg)
     {
         var where = $"{call.GetMethodInfo().DeclaringType?.Name}.{call.GetMethodInfo().Name}";
