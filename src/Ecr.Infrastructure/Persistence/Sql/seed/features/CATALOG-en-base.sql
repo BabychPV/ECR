@@ -1041,7 +1041,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'nav.templates',                   N'en', N'Templates', 1),
     (N'nav.registries',                  N'en', N'Registries', 1),
     (N'nav.methodologies',               N'en', N'Methodologies', 1),
-    (N'nav.expressions',                 N'en', N'Expressions', 1),
     (N'nav.security',                    N'en', N'Security', 1),
     (N'nav.sources',                     N'en', N'Sources', 1),
     (N'nav.jobs',                        N'en', N'Jobs', 1),
@@ -1301,25 +1300,13 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'registries.searchPlaceholder',    N'en', N'Filter by code or name', 1),
     (N'registries.searchNoMatches',      N'en', N'No entries match this search.', 1),
     -- Редактор виразів (`ФВ-9.15a`, область 10).
-    (N'expressions.title',               N'en', N'Expression editor', 1),
-    (N'expressions.dialect',             N'en', N'Dialect', 1),
-    (N'expressions.dialectTemplate',     N'en', N'Template formula', 1),
-    (N'expressions.dialectMethodology',  N'en', N'Methodology formula', 1),
-    (N'expressions.templateVersion',     N'en', N'Template version', 1),
-    (N'expressions.methodologyVersion',  N'en', N'Methodology version', 1),
-    (N'expressions.anyVersion',          N'en', N'Syntax only', 1),
-    (N'expressions.editorLabel',         N'en', N'Expression', 1),
 
     -- ⛔ Позначка ярусу `Extension` у переліку автодоповнення (`02b` §8).
     -- Функція, якої чинний рушій не знає: у версії з `NumericMode = Legacy`
     -- вираз із нею не опублікується (`ECR-CALC-0433`), тому позначка стоїть
     -- у переліку, а не в описі під ним — рішення ухвалюють у мить вибору.
     (N'expressions.function.extension',   N'en', N'outside the current engine set', 1),
-    (N'expressions.noFindings',          N'en', N'No findings', 1),
-    (N'expressions.findings',            N'en', N'Findings: {count}', 1),
     (N'expressions.resultType',          N'en', N'Result type: {type}', 1),
-    (N'expressions.startTyping',         N'en', N'Type an expression', 1),
-    (N'expressions.startTypingHint',     N'en', N'It is checked exactly as publishing would check it.', 1),
     -- ⛔ IntelliSense редактора виразів (2026-09-24): пояснення замість порожнього
     -- переліку. Порожнеча після `[` чи `CST.` читалася як «підказок тут немає»,
     -- хоча насправді бракувало обраної версії (`features/expressions/describe.ts`).
@@ -1380,7 +1367,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'expressions.fn.substance',     N'en', N'Property of the substance being calculated, by code.', 1),
     (N'expressions.fn.ifs',           N'en', N'Value of the first pair whose condition is true.', 1),
     (N'expressions.fn.in',            N'en', N'True when the first argument equals any of the others.', 1),
-    (N'expressions.skippedTitle',        N'en', N'Not checked here', 1),
     (N'expressions.runTests',            N'en', N'Run the golden set', 1),
     (N'expressions.testsGreen',          N'en', N'Green', 1),
     (N'expressions.testsRed',            N'en', N'Red', 1),
@@ -1394,10 +1380,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'expressions.noTestCasesHint',     N'en', N'An empty set is not a green one: publishing is refused without tests.', 1),
     (N'expressions.editorFailed',        N'en', N'The editor did not load', 1),
     (N'expressions.editorFailedHint',    N'en', N'Reload the page. Until it loads there is no expression checking, so entering text here would be unchecked.', 1),
-    (N'expressions.check.References',    N'en', N'references to sheets, tables, rows and columns', 1),
-    (N'expressions.check.Types',         N'en', N'type compatibility', 1),
-    (N'expressions.check.Units',         N'en', N'unit compatibility', 1),
-    (N'expressions.check.Cycle',         N'en', N'cycles between formulas — a property of the whole version, not of one expression', 1),
     (N'methodologies.title',             N'en', N'Methodologies', 1),
     (N'methodologies.code',              N'en', N'Code', 1),
     (N'methodologies.versions',          N'en', N'Versions', 1),

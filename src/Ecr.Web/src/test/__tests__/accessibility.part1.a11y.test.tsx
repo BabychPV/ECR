@@ -19,7 +19,6 @@ import { DocumentsPage } from '@/pages/DocumentsPage';
 import { DocumentPage } from '@/pages/DocumentPage';
 import { CalculationResultsPage } from '@/pages/CalculationResultsPage';
 import { TemplatesPage } from '@/pages/admin/TemplatesPage';
-import { ExpressionsPage } from '@/pages/admin/ExpressionsPage';
 
 /**
  * WCAG 2.1 AA на кожному маршруті (`ФВ-14.16`, `D-127`) — частина 1 із 4
@@ -71,7 +70,6 @@ const Pages: [string, () => JSX.Element, ParamRoute?][] = [
     },
   ],
   ['/admin/templates', TemplatesPage],
-  ['/admin/expressions', ExpressionsPage],
 ];
 
 registerA11yFetchMock();

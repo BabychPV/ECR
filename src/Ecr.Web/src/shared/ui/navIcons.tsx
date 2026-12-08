@@ -109,16 +109,6 @@ function MethodologiesIcon(): JSX.Element {
   );
 }
 
-/** Expressions — код-вираз (кутові дужки). */
-function ExpressionsIcon(): JSX.Element {
-  return (
-    <Icon>
-      <path d="M9.5 7.5 4.5 12l5 4.5" />
-      <path d="M14.5 7.5l5 4.5-5 4.5" />
-    </Icon>
-  );
-}
-
 /** Units — вимірювальна лінійка з поділками. */
 function UnitsIcon(): JSX.Element {
   return (
@@ -319,7 +309,6 @@ const navIcons: Record<string, () => JSX.Element> = {
   registries: RegistriesIcon,
   permits: PermitsIcon,
   methodologies: MethodologiesIcon,
-  expressions: ExpressionsIcon,
   units: UnitsIcon,
   gasComposition: GasCompositionIcon,
   security: SecurityIcon,

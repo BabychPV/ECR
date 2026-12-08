@@ -135,30 +135,6 @@ test.describe('Вибір значення документа-джерела (hs
     expect(source?.tables[0]?.rows).toContain(Row);
   });
 
-  test('редактор формул: шаблон, таблиця й рядок обираються; чужа таблиця названа', async ({ page }) => {
-    await page.goto('/admin/expressions');
-    await pick(page, "'");
-    expect(await text(page)).toContain(`DOCVALUE('${SourceCode}', '${Table}', '${Row}'`);
-
-    // ⛔ У тексті немає ні року, ні місяця, ні документа, ні проєкту (правило людини, AC-5).
-    expect((await text(page)).replaceAll(SourceCode, '')).not.toMatch(/Period|Year|Month|Sequence|20\d\d/);
-
-    const bad = await ok<{ diagnostics?: { messageKey?: string }[] }>(
-      await page.request.post('/api/v1/expressions/validate', {
-        data: {
-          expression: `DOCVALUE('${SourceCode}', 'NO_TABLE', '${Row}')`,
-          dialect: 'Template',
-          templateVersionId: null,
-          tableDefId: null,
-          rowKey: null,
-          columnDefId: null,
-        },
-      }),
-      'перевірка виразу',
-    );
-    expect(JSON.stringify(bad)).toContain('sourceTableUnknown');
-  });
-
   test('редактор скрипта: той самий вибір у лапках скрипта', async ({ page, browser }) => {
     // Методолог — окремий користувач (як у methodologyScript.spec.ts): адміністратор стенда прав Calculation.* не має.
     const editor = {
