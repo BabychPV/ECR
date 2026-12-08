@@ -103,6 +103,7 @@ function renderApp(): { router: ReturnType<typeof createMemoryRouter> } {
           { index: true, element: <HomePage />, handle: { labelKey: 'home.label' } },
           { path: 'a', element: <OwnHeadingPage />, handle: { labelKey: 'a.label' } },
           { path: 'b', element: <PlainPage />, handle: { labelKey: 'b.label' } },
+          { path: 'help/:lang/:section', element: <PlainPage />, handle: { labelKey: 'help.title' } },
         ],
       },
     ],
@@ -308,5 +309,33 @@ describe('useRouteTransitionFocus: prefers-reduced-motion вимикає пер�
     await screen.findByTestId('plain-page');
 
     expect(container?.classList.contains(routeTransitionEnterClassName)).toBe(false);
+  });
+
+  it('перехід між розділами довідки (/help/…) — без фейду й без фокуса на <main>: сторінка не блимає', async () => {
+    mockReducedMotion(false);
+    stubFetch();
+    const { router } = renderApp();
+
+    await screen.findByTestId('home-page');
+    const container = document.querySelector(`.${routeTransitionClassName}`);
+    await act(async () => {
+      await router.navigate('/help/en/index');
+    });
+    await screen.findByTestId('plain-page');
+    // Вхід у довідку з іншого екрана — звичайний перехід.
+    expect(container?.classList.contains(routeTransitionEnterClassName)).toBe(true);
+    container?.classList.remove(routeTransitionEnterClassName);
+
+    const link = document.createElement('a');
+    link.href = '#';
+    document.body.append(link);
+    link.focus();
+    await act(async () => {
+      await router.navigate('/help/en/04-dokument');
+    });
+
+    expect(container?.classList.contains(routeTransitionEnterClassName)).toBe(false);
+    expect(document.activeElement).toBe(link);
+    link.remove();
   });
 });

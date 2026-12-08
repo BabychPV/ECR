@@ -91,7 +91,7 @@ Goal: change the structure of a template while keeping the published version as 
 2. Click “Clone to new draft”.
 3. Or open the “More ▾” menu and choose “Clone version”.
 
-![The “More” menu of a published version: “Access matrix”, “Table relations”, “Clone version”, “Retire from use”](img/admin-howto/a10-version-more-menu.webp)
+![The “More” menu of a published version: “Access matrix”, “Table relations”, “Clone version”, “Withdraw from use”](img/admin-howto/a10-version-more-menu.webp)
 
 **Result:** a new draft with a copy of the structure appears. You can change it; after checking it, publish it. The published version stays unchanged.
 
@@ -124,7 +124,7 @@ Goal: remove an outdated version from the list for new documents without touchin
 **Who can:** the “Template administrator” role.
 
 1. Open the published version.
-2. Open the “More ▾” menu and choose “Retire from use”.
+2. Open the “More ▾” menu and choose “Withdraw from use”.
 3. Confirm the action if the system asks for it.
 
 **Result:** the version is no longer offered for new documents. Documents already created on it stay on this version.
@@ -140,11 +140,11 @@ Goal: limit how many documents of this template can be created in one project (y
 **Who can:** the “Template administrator” role.
 
 1. Open the template card.
-2. In the “Dependent objects” block, check how many projects and documents are linked to the version.
+2. In the “Dependent work” block, check how many projects and documents are linked to the version.
 3. In the “Documents per project” field, enter the maximum (for example, “Not more than 1”).
-4. In the “Editing annual data” block, choose how annual data is edited: for the whole year of the project or by the state of the month.
+4. In the “Year data editing” block, choose how annual data is edited: for the whole year of the project or by the state of the month.
 
-![The template card: “Dependent objects”, “Documents per project” and “Editing annual data”](img/admin-howto/a10-template-card.webp)
+![The template card: “Dependent work”, “Documents per project” and “Year data editing”](img/admin-howto/a10-template-card.webp)
 
 **Result:** a project cannot have more documents of this template than the limit. Annual data is edited by the chosen rule.
 

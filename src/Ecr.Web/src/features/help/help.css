@@ -24,15 +24,28 @@
   font-size: var(--mantine-font-size-sm);
 }
 
-@media (max-width: 62em) {
-  .ecr-help-toc {
-    position: static;
-    max-height: none;
-  }
+/* У шухляді (вузький екран, `HelpPage.tsx`) зміст не липне і не має власної прокрутки. */
+.ecr-help-toc--drawer {
+  position: static;
+  max-height: none;
 }
 
-.ecr-help-toc a,
-.ecr-help-lang {
+.ecr-help-toc-group {
+  margin-top: var(--mantine-spacing-sm);
+  padding-top: var(--mantine-spacing-sm);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.ecr-help-toc-group-title {
+  padding: 0 0.5rem var(--mantine-spacing-xs);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--mantine-color-dimmed);
+}
+
+.ecr-help-toc a {
   display: block;
   padding: 0.15rem 0.5rem;
   border-radius: var(--mantine-radius-sm);
@@ -40,21 +53,22 @@
   text-decoration: none;
 }
 
-.ecr-help-toc a:hover,
-.ecr-help-lang:hover {
+.ecr-help-toc a:hover {
   background: var(--mantine-color-default-hover);
 }
 
-.ecr-help-toc a[aria-current='page'],
-.ecr-help-lang[aria-current='true'] {
+.ecr-help-toc a[aria-current='page'] {
   font-weight: 600;
   background: var(--mantine-color-default-hover);
   box-shadow: inset 3px 0 0 var(--mantine-primary-color-filled);
 }
 
+/* Текст — до ~1200 px (довший рядок важко читати), знімки — на всю колонку. */
 .ecr-help-article {
-  max-width: 60rem;
+  min-width: 0;
+  max-width: 75rem;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .ecr-help-content h2 {
@@ -82,6 +96,7 @@
 
 .ecr-help-content img {
   display: block;
+  width: auto;
   max-width: 100%;
   height: auto;
   border: 1px solid var(--mantine-color-default-border);
