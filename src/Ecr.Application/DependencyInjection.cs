@@ -518,6 +518,8 @@ public static class DependencyInjection
         // до колонки документа.
         services.AddScoped<Calculations.CreateMethodologyHandler>();
         services.AddScoped<Calculations.ImportMethodologyPackageHandler>();
+        services.AddScoped<Calculations.Package.ExportMethodologyPackageHandler>(); // пакет скриптових методологій v2
+        services.AddScoped<Calculations.Package.ImportMethodologyScriptPackageHandler>();
         services.AddScoped<Calculations.ListMethodologyConstantsHandler>();
         services.AddScoped<Calculations.SaveMethodologyConstantHandler>();
         services.AddScoped<Calculations.ListMethodologyRulesHandler>();

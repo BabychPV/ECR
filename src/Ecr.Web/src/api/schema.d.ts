@@ -12623,6 +12623,174 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/methodologies/package/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Вивантажує вибрані скриптові версії методологій одним файлом (без Id бази); бібліотеки, які вони імпортують,
+         *     додаються самі. Право `Calculation.View`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["MethodologyPackageExportRequest"];
+                    "application/json": components["schemas"]["MethodologyPackageExportRequest"];
+                    "text/json": components["schemas"]["MethodologyPackageExportRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FileResult"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/methodologies/package/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Імпортує пакет: план (`dryRun=true`) або запис вибраних методологій ЧЕРНЕТКАМИ (`dryRun=false` з
+         *     `planHash` плану). Наявне не змінюється. Право `Calculation.EditFormula`.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description `true` — нічого не писати, лише звіт. */
+                    dryRun?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["MethodologyPackageImportRequest"];
+                    "application/json": components["schemas"]["MethodologyPackageImportRequest"];
+                    "text/json": components["schemas"]["MethodologyPackageImportRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MethodologyPackageImportReportDto"];
+                        "text/json": components["schemas"]["MethodologyPackageImportReportDto"];
+                        "text/plain": components["schemas"]["MethodologyPackageImportReportDto"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/methodologies/script-migration/apply": {
         parameters: {
             query?: never;
@@ -42332,6 +42500,13 @@ export interface components {
              */
             version: number;
         };
+        /** @description Запит експорту пакета методологій. */
+        MethodologyPackageExportRequest: {
+            /** @description Додати бібліотеки, які імпортують вибрані скрипти; типово так. */
+            includeLibraries: null | boolean;
+            /** @description Версії методологій (по одній на методологію). */
+            versionIds: null | number[];
+        };
         /** @description Формула пакета — одна версія формули AF. */
         MethodologyPackageFormulaDto: {
             /** @description `;`-список `FInfo_Arguments`, як є. */
@@ -42360,6 +42535,117 @@ export interface components {
             text: null | string;
             /** @description Версія формули AF. */
             version: string;
+        };
+        /** @description Методологія у звіті імпорту. */
+        MethodologyPackageImportItemDto: {
+            /** @description `createMethodology`, `addVersion`, `unchanged` або `blocked`. */
+            action: string;
+            /** @description Що не дає імпортувати цю методологію. */
+            blockers: components["schemas"]["MethodologyPackageIssueDto"][];
+            /** @description Код. */
+            code: string;
+            /** @description Вид із пакета. */
+            kind: null | string;
+            /**
+             * Format: int32
+             * @description Ідентифікатор методології; `null` - ще не створено.
+             */
+            methodologyId: null | number;
+            /** @description Назва з пакета. */
+            name: {
+                [key: string]: string;
+            };
+            /** @description Номер із пакета, якщо його довелося замінити. */
+            requestedVersion: null | string;
+            /**
+             * Format: int32
+             * @description Скільки рядків у скрипті.
+             */
+            scriptLines: number;
+            /** @description Чи вибрано до запису. */
+            selected: boolean;
+            /** @description Стан версії в джерелі. */
+            sourceStatus: null | string;
+            /**
+             * Format: int32
+             * @description Скільки тестів золотого набору.
+             */
+            tests: number;
+            /** @description Номер версії, під яким буде створено чернетку. */
+            version: null | string;
+            /**
+             * Format: int32
+             * @description Створена або наявна така сама версія.
+             */
+            versionId: null | number;
+            /** @description На що зважити. */
+            warnings: components["schemas"]["MethodologyPackageIssueDto"][];
+        };
+        /** @description Звіт імпорту пакета методологій: однаковий для перевірки й запису. */
+        MethodologyPackageImportReportDto: {
+            /** @description Чи записано хоч щось. */
+            applied: boolean;
+            /** @description Блокери пакета загалом. */
+            blockers: components["schemas"]["MethodologyPackageIssueDto"][];
+            /** @description Чи була це лише перевірка. */
+            dryRun: boolean;
+            /** @description План по методологіях у порядку запису (бібліотеки першими). */
+            items: components["schemas"]["MethodologyPackageImportItemDto"][];
+            /** @description `ready`, `imported`, `unchanged` або `blocked`. */
+            outcome: string;
+            /** @description SHA-256 вмісту пакета. */
+            packageSha256: string;
+            /** @description Хеш плану: запис приймає лише його. */
+            planHash: string;
+            /** @description Підсумки. */
+            totals: components["schemas"]["MethodologyPackageImportTotalsDto"];
+        };
+        /** @description Запит імпорту пакета методологій. */
+        MethodologyPackageImportRequest: {
+            package: null | components["schemas"]["MethodologyScriptPackageDto"];
+            /** @description Хеш плану з перевірки; обов'язковий для запису. */
+            planHash: null | string;
+            /** @description Коди методологій, які імпортувати; `null` - усі, що можна. */
+            select: null | string[];
+        };
+        /** @description Підсумки імпорту. */
+        MethodologyPackageImportTotalsDto: {
+            /**
+             * Format: int32
+             * @description Не можна імпортувати.
+             */
+            blocked: number;
+            /**
+             * Format: int32
+             * @description Нових методологій серед вибраних.
+             */
+            methodologiesToCreate: number;
+            /**
+             * Format: int32
+             * @description Уже є з тим самим вмістом.
+             */
+            unchanged: number;
+            /**
+             * Format: int32
+             * @description Нових чернеток серед вибраних.
+             */
+            versionsToCreate: number;
+            /**
+             * Format: int32
+             * @description Попереджень загалом.
+             */
+            warnings: number;
+        };
+        /** @description Рядок звіту: блокер або попередження. */
+        MethodologyPackageIssueDto: {
+            /** @description Стабільний код; текст - ключ каталогу `methodologyPackage.issue.&lt;code&gt;`. */
+            code: string;
+            /** @description Запасний текст англійською. */
+            detail: string;
+            /** @description Параметри тексту. */
+            params: {
+                [key: string]: string;
+            };
         };
         /** @description Методологія пакета. */
         MethodologyPackageMethodologyDto: {
@@ -42543,6 +42829,96 @@ export interface components {
             outline: components["schemas"]["ScriptOutlineDto"];
             /** @description Текст скрипта (порожній, якщо його ще немає). */
             text: string;
+        };
+        /** @description Пакет `ecr-methodology-package` версії 2: скриптові версії методологій без ідентифікаторів бази. */
+        MethodologyScriptPackageDto: {
+            /**
+             * Format: date-time
+             * @description Коли вивантажено (UTC).
+             */
+            exportedAt: null | string;
+            /** @description Має бути `ecr-methodology-package`. */
+            format: null | string;
+            /** @description Методології, по одній версії кожної. */
+            methodologies: null | components["schemas"]["MethodologyScriptPackageItemDto"][];
+            /** @description Версія продукту, що вивантажив пакет. */
+            productVersion: null | string;
+            /**
+             * Format: int32
+             * @description Версія формату; тут приймається лише 2.
+             */
+            version: number;
+            /** @description Зауваги експорту (напр. бібліотека, якої пакет не несе). */
+            warnings?: null | components["schemas"]["MethodologyPackageIssueDto"][];
+        };
+        /** @description Методологія пакета з однією версією. */
+        MethodologyScriptPackageItemDto: {
+            /** @description Код методології. */
+            code: null | string;
+            content: null | components["schemas"]["MethodologyScriptPackageVersionDto"];
+            /** @description Група для переліку. */
+            group: null | string;
+            /** @description Додано експортом автоматично як бібліотеку вибраних методологій. */
+            includedAsLibrary: boolean;
+            /** @description `DataDriven`, `Bespoke` або `Library`. */
+            kind: null | string;
+            /** @description Назва мовами каталогу. */
+            name: null | {
+                [key: string]: string;
+            };
+            /** @description Фільтр активності рядків джерела; не переноситься, лише показується. */
+            rowActivityFilter: null | string;
+        };
+        /** @description Лічильники того, що пакет не переносить (прив'язано до шаблонів цієї інсталяції). */
+        MethodologyScriptPackageNotTransferredDto: {
+            /**
+             * Format: int32
+             * @description Обов'язкові вхідні колонки.
+             */
+            requiredInputs: number;
+            /**
+             * Format: int32
+             * @description Правила застосування версії.
+             */
+            rules: number;
+        };
+        /** @description Тест золотого набору. */
+        MethodologyScriptPackageTestDto: {
+            /** @description Код тесту. */
+            code: null | string;
+            /** @description Очікуваний результат (JSON). */
+            expected: components["schemas"]["JsonElement"];
+            /** @description Вхід (JSON). */
+            input: components["schemas"]["JsonElement"];
+            /**
+             * Format: decimal
+             * @description Допуск.
+             */
+            tolerance: string;
+        };
+        /** @description Версія методології в пакеті. */
+        MethodologyScriptPackageVersionDto: {
+            /** @description `Actual`, `Fixed365` або `Fixed360`. */
+            calendarMode: null | string;
+            /** @description Коди бібліотек, які імпортує скрипт. */
+            imports: null | string[];
+            /** @description `Configuration` або `Module`. */
+            level: null | string;
+            notTransferred: null | components["schemas"]["MethodologyScriptPackageNotTransferredDto"];
+            /** @description `Legacy` або `Strict`. */
+            numericMode: null | string;
+            /** @description SHA-256 тексту (hex); звіряється під час імпорту. */
+            scriptHash: null | string;
+            /** @description Текст скрипта. */
+            scriptText: null | string;
+            /** @description Стан у джерелі: `Draft`, `Published`, `Deprecated`. */
+            status: null | string;
+            /** @description Тести золотого набору. */
+            tests: null | components["schemas"]["MethodologyScriptPackageTestDto"][];
+            /** @description `Off`, `ErrorsOnly` або `Full`. */
+            traceLevel: null | string;
+            /** @description Номер версії в джерелі. */
+            version: null | string;
         };
         /** @description Речовина, яку рахує версія методології (`calc.MethodologySubstance`). */
         MethodologySubstanceDto: {
