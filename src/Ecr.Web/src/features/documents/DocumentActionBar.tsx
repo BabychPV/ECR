@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type JSX, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Button, Menu, Text } from '@mantine/core';
+import { useDocumentMenuItems } from './documentMenuItems';
 import { exportFormatOptions, type ExportFormat } from '@/features/export/exportFormat';
 import { decisionLabel, RecalculateKbd, submitLabel, useSheetActions, type SheetActionsModel } from '@/features/workflow/SheetActions';
 import { Hint } from '@/shared/ui/Hint';
@@ -119,6 +120,8 @@ export function DocumentActionBar({
   decideMonth = null,
   onDecideConsumed,
 }: DocumentActionBarProps): JSX.Element {
+  // ✎ perf-live-doc96 (бюджет D-132): пункти «More» від лінивого `DocumentMenuActionsHost` сторінки — після переданих.
+  const publishedItems = useDocumentMenuItems();
   const actions = useSheetActions({
     documentId,
     sheetDefId,
@@ -299,7 +302,7 @@ export function DocumentActionBar({
     )),
   ];
 
-  const rare = documentItems.filter((item) => item !== null);
+  const rare = [...documentItems, ...publishedItems].filter((item) => item !== null);
   if (rare.length > 0) items.push(<Menu.Divider key="document-divider" />, ...rare);
 
   // ⛔ Одна головна дія (`L1`): подання або затвердження — ніколи обидві `filled`.

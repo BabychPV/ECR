@@ -135,7 +135,58 @@ public sealed class SubmissionTargetApiTests(SqlServerFixture sql)
 
         Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{(int)response.StatusCode}\n{body}");
         Assert.DoesNotContain("targetPeriodKey", body, StringComparison.Ordinal);
+
+        // ✎ perf-live-doc96: пакетний маршрут — та сама відмова для невидимого документа.
+        using var batch = await client.GetAsync(BatchUri(s.Doc, Feb, s.Doc.SheetDefId)).ConfigureAwait(true);
+        var batchBody = await batch.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(batch.StatusCode == HttpStatusCode.NotFound, $"{(int)batch.StatusCode}\n{batchBody}");
+        Assert.DoesNotContain("targetPeriodKey", batchBody, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// ✎ perf-live-doc96: <c>GET …/submission-targets</c> — ціль кожного аркуша ТА САМА, що й окремим
+    /// <c>GET …/submission-target</c> (до і після подання); аркуш, якого в документі немає, — <c>target: null</c>
+    /// (клієнт спитає його окремо й покаже точну відмову), а не збій усього пакета.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-441")]
+    public async Task Пакетний_маршрут_дає_ту_саму_ціль_що_й_окремий_а_чужий_аркуш_null()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var submitter = await NewUserAsync(s.Doc, GrantLevel.Submit).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, submitter).ConfigureAwait(true);
+        const int missingSheet = int.MaxValue;
+
+        foreach (var submit in new[] { false, true })
+        {
+            if (submit)
+            {
+                using var submitted = await SubmitAsync(client, s.Doc, Jan).ConfigureAwait(true);
+                Assert.Equal(HttpStatusCode.NoContent, submitted.StatusCode);
+            }
+
+            var single = await TargetAsync(app, client, s.Doc, Feb).ConfigureAwait(true);
+            var batch = await GetJsonAsync(app, client, BatchUri(s.Doc, Feb, s.Doc.SheetDefId, missingSheet).OriginalString)
+                .ConfigureAwait(true);
+
+            var items = batch.EnumerateArray().ToList();
+            Assert.Equal(2, items.Count);
+            Assert.Equal(s.Doc.SheetDefId, items[0].GetProperty("sheetDefId").GetInt32());
+            Assert.Equal(single.GetRawText(), items[0].GetProperty("target").GetRawText());
+            Assert.Equal(missingSheet, items[1].GetProperty("sheetDefId").GetInt32());
+            Assert.Equal(JsonValueKind.Null, items[1].GetProperty("target").ValueKind);
+        }
+    }
+
+    private static Uri BatchUri(TestDocument doc, int periodKey, params int[] sheetDefIds)
+        => new(
+            $"/api/v1/documents/{doc.DocumentId}/submission-targets?periodKey={periodKey}"
+                + string.Concat(sheetDefIds.Select(id => $"&sheetDefId={id}")),
+            UriKind.Relative);
 
     /// <summary>
     /// D-6 (D-559): права над місяцями річного аркуша — свої в кожного місяця. Маршрут «роль A → роль B»; подано січень і

@@ -160,11 +160,99 @@ internal static partial class PeriodSheetScope
             throw new ArgumentException($"Вираз періоду «{periodKeyExpression}» — не параметр і не колонка.", nameof(periodKeyExpression));
         }
 
-        var s = sheetAlias;
         var d = documentAlias;
         var p = periodKeyExpression;
         var version = $"CASE WHEN {d}.TemplateId IS NULL THEN doc.fn_VersionOf({d}.ProjectId, {p}) "
                       + $"ELSE doc.fn_TemplateVersionOf({d}.ProjectId, {d}.TemplateId, {p}) END";
+        return SqlStateSheetDefIdForVersion(sheetAlias, version);
+    }
+
+    /// <summary>
+    /// ✎ perf-live-doc96: заготовка версій для переліків — <see cref="SqlStateSheetDefId"/> з версією періоду з табличної
+    /// змінної <c>@pssVer</c> (<see cref="SqlMonthVersionTable"/>) замість виклику функцій на кожну пару «рядок складу × аркуш».
+    /// </summary>
+    /// <param name="sheetAlias">Псевдонім <c>doc.DocumentSheet</c>.</param>
+    /// <param name="documentAlias">Псевдонім <c>doc.Document</c> того самого документа.</param>
+    /// <remarks>
+    /// ⚠ Причина: <c>doc.fn_TemplateVersionOf</c> вбудовується SQL Server у КОЖНЕ порівняння <c>TemplateVersionId</c> обох
+    /// гілок правила, і зведення переліку на 10 документах читало <c>cfg.SheetDef</c> 9 тис. разів (≈ 1 с CPU, live
+    /// 0,7–1,0 с на кожне відкриття документа й переліку). Версія залежить лише від (проєкт, шаблон, період) — пар одиниці,
+    /// тож рахується раз на пару. Правило те саме (та сама функція), тож результат той самий.
+    /// </remarks>
+    public static string SqlStateSheetDefIdMonthTable(string sheetAlias, string documentAlias)
+    {
+        RequireIdentifier(documentAlias, nameof(documentAlias));
+        return SqlStateSheetDefIdForVersion(
+            sheetAlias,
+            $"(SELECT pss_v.v FROM @pssVer pss_v WHERE pss_v.p = {documentAlias}.ProjectId AND pss_v.t = ISNULL({documentAlias}.TemplateId, -1))");
+    }
+
+    /// <summary>Як <see cref="SqlStateSheetDefIdMonthTable"/>, але період — колонка <paramref name="periodColumn"/> (табличка <c>@pssVerY</c>, <see cref="SqlYearVersionTable"/>).</summary>
+    /// <param name="sheetAlias">Псевдонім <c>doc.DocumentSheet</c>.</param>
+    /// <param name="documentAlias">Псевдонім <c>doc.Document</c> того самого документа.</param>
+    /// <param name="periodColumn">Колонка періоду, напр. <c>p.PeriodKey</c>.</param>
+    public static string SqlStateSheetDefIdYearTable(string sheetAlias, string documentAlias, string periodColumn)
+    {
+        RequireIdentifier(documentAlias, nameof(documentAlias));
+        if (string.IsNullOrEmpty(periodColumn) || !PeriodExpressionPattern().IsMatch(periodColumn) || periodColumn.StartsWith('@'))
+        {
+            throw new ArgumentException($"Вираз періоду «{periodColumn}» — не колонка.", nameof(periodColumn));
+        }
+
+        return SqlStateSheetDefIdForVersion(
+            sheetAlias,
+            $"(SELECT pss_v.v FROM @pssVerY pss_v WHERE pss_v.p = {documentAlias}.ProjectId AND pss_v.t = ISNULL({documentAlias}.TemplateId, -1) AND pss_v.k = {periodColumn})");
+    }
+
+    /// <summary>
+    /// Оголошення й наповнення <c>@pssVer</c>: версія періоду <paramref name="periodVariable"/> для кожної пари
+    /// (проєкт, шаблон) документів — тією самою функцією, що й <see cref="SqlStateSheetDefId"/>. Без фігурних дужок.
+    /// </summary>
+    /// <param name="periodVariable">Змінна періоду пакета, напр. <c>@pssPeriod</c>.</param>
+    public static string SqlMonthVersionTable(string periodVariable)
+    {
+        if (string.IsNullOrEmpty(periodVariable) || !periodVariable.StartsWith('@') || !PeriodExpressionPattern().IsMatch(periodVariable))
+        {
+            throw new ArgumentException($"«{periodVariable}» — не змінна.", nameof(periodVariable));
+        }
+
+        return "DECLARE @pssVer TABLE (p int NOT NULL, t int NOT NULL, v int NULL, PRIMARY KEY (p, t));\n"
+               + "INSERT INTO @pssVer (p, t, v)\n"
+               + "SELECT k.ProjectId, ISNULL(k.TemplateId, -1),\n"
+               + $"       CASE WHEN k.TemplateId IS NULL THEN doc.fn_VersionOf(k.ProjectId, {periodVariable}) "
+               + $"ELSE doc.fn_TemplateVersionOf(k.ProjectId, k.TemplateId, {periodVariable}) END\n"
+               + "FROM (SELECT DISTINCT ProjectId, TemplateId FROM doc.Document) k;\n";
+    }
+
+    /// <summary>
+    /// Оголошення й наповнення <c>@pssVerY</c>: версія КОЖНОГО періоду проєкту в межах (<paramref name="fromVariable"/>,
+    /// <paramref name="toVariable"/>) для кожної пари (проєкт, шаблон) документів. Без фігурних дужок.
+    /// </summary>
+    /// <param name="fromVariable">Нижня межа ключа (не включно), змінна пакета.</param>
+    /// <param name="toVariable">Верхня межа ключа (не включно), змінна пакета.</param>
+    public static string SqlYearVersionTable(string fromVariable, string toVariable)
+    {
+        foreach (var v in new[] { fromVariable, toVariable })
+        {
+            if (string.IsNullOrEmpty(v) || !v.StartsWith('@') || !PeriodExpressionPattern().IsMatch(v))
+            {
+                throw new ArgumentException($"«{v}» — не змінна.", nameof(fromVariable));
+            }
+        }
+
+        return "DECLARE @pssVerY TABLE (p int NOT NULL, t int NOT NULL, k int NOT NULL, v int NULL, PRIMARY KEY (p, t, k));\n"
+               + "INSERT INTO @pssVerY (p, t, k, v)\n"
+               + "SELECT k.ProjectId, ISNULL(k.TemplateId, -1), pp.PeriodKey,\n"
+               + "       CASE WHEN k.TemplateId IS NULL THEN doc.fn_VersionOf(k.ProjectId, pp.PeriodKey) "
+               + "ELSE doc.fn_TemplateVersionOf(k.ProjectId, k.TemplateId, pp.PeriodKey) END\n"
+               + "FROM (SELECT DISTINCT ProjectId, TemplateId FROM doc.Document) k\n"
+               + $"JOIN doc.Period pp ON pp.ProjectId = k.ProjectId AND pp.PeriodKey > {fromVariable} AND pp.PeriodKey < {toVariable};\n";
+    }
+
+    private static string SqlStateSheetDefIdForVersion(string sheetAlias, string version)
+    {
+        RequireIdentifier(sheetAlias, nameof(sheetAlias));
+        var s = sheetAlias;
 
         // ✎ B2 (виправлення L1): друга гілка ISNULL — документ, жоден рядок складу якого у версії періоду не знаходиться за
         // кодом, на цій версії не живе: рядок лишається на своєму аркуші (як LINQ-вигляд). ISNULL, а не COALESCE: той

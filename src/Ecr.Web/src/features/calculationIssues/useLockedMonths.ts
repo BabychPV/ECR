@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import type { DocumentTableDto } from '@/api/types';
-import { runInBackground } from '@/api/backgroundQueue';
 import { fetchSubmissionTarget, submissionTargetKey, type MonthColumnStatus, type SubmissionTarget } from '@/features/workflow/api';
 import { lockedMonthKey, lockedMonthNumberKey } from './lockedMonths';
 
@@ -25,8 +24,9 @@ export function useLockedMonths(documentId: number, periodKey: number, enabled: 
   const targets = useQueries({
     queries: sheets.map(({ sheetDefId, copyId }) => ({
       queryKey: submissionTargetKey(documentId, sheetDefId, periodKey, copyId),
-      // ✎ login-docopen-speed: до 20 аркушів документа - фонова черга (≤ 2 запити), а не 20 одночасних (з'єднання браузера).
-      queryFn: () => runInBackground(() => fetchSubmissionTarget(documentId, sheetDefId, periodKey, copyId)),
+      // ✎ perf-live-doc96: усі аркуші одного такту — ОДИН пакетний запит (`fetchSubmissionTarget`), тож фонова черга (≤ 2
+      // запити, login-docopen-speed) тут більше не потрібна: вона розтягувала 20 запитів у ~2,8 с хвоста.
+      queryFn: () => fetchSubmissionTarget(documentId, sheetDefId, periodKey, copyId),
       enabled,
       retry: false,
     })),

@@ -105,6 +105,36 @@ public sealed class DocumentSourceStateCacheTests(SqlServerFixture sql)
         await transaction.RollbackAsync();
     }
 
+    /// <summary>
+    /// ✎ perf-live-doc96: у пакеті цілей подання (<see cref="Ecr.Application.Ports.ReadBatchMemo"/>) токен чинності читається
+    /// раз на пакет — аркуші 2…20 беруть його з пам'яті пакета й дають той самий відбиток; поза пакетом пам'яті немає, і новий
+    /// чинний прогін видно одразу (як і раніше). Мутація: прибрати <c>memo.GetOrAddAsync</c> — <c>Hits</c> = 0, червоне.
+    /// </summary>
+    [Fact]
+    public async Task У_пакеті_токен_читається_раз_а_після_пакета_новий_прогін_видно()
+    {
+        var world = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.Any);
+        DocumentSourceIssues.ClearStateCache();
+        var outside = await StatesAsync(world.Land.DocumentId);
+
+        using (Ecr.Application.Ports.ReadBatchMemo.Begin())
+        {
+            var memo = Ecr.Application.Ports.ReadBatchMemo.Current!;
+            for (var sheet = 0; sheet < 20; sheet++)
+            {
+                Assert.Equal(outside, await StatesAsync(world.Land.DocumentId));
+            }
+
+            Assert.Equal(19, memo.Hits);
+        }
+
+        Assert.Null(Ecr.Application.Ports.ReadBatchMemo.Current);
+        var computed = DocumentSourceIssues.StateComputations;
+        await AddCurrentRunAsync(world, supersedeOld: false);
+        _ = await StatesAsync(world.Land.DocumentId);
+        Assert.Equal(computed + 1, DocumentSourceIssues.StateComputations);
+    }
+
     private async Task<string> StatesAsync(long landDocumentId)
     {
         await using var db = sql.CreateContext();
