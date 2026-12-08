@@ -88,3 +88,14 @@ div.ecr-doc-actions {
     min-height: var(--button-height-xs, 1.875rem);
   }
 }
+
+/*
+ * ✎ doc-header-1366-2 (A-10): підказки подання («An earlier period…») стоять поза потоком під кнопкою подання; з відкритим
+ * інспектором (стан і дії - два рядки) вони налізали на рядок Issues/Discussion (-4 px). Проміжок під шапкою - сталий (і з
+ * інспектором, і без), тож сітка від нього не стрибає.
+ */
+@media (min-width: 1181px) and (max-width: 1500px) {
+  [data-testid='document-toolbar'] {
+    margin-bottom: 0.625rem;
+  }
+}
