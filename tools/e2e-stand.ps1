@@ -288,13 +288,22 @@ if ($Shard) {
             foreach ($k in $expected) {
                 $byShard[$k] = '(?:' + ((@($plan.claims.$k) | ForEach-Object { ConvertTo-ClaimRegex $_ }) -join '|') + ')'
             }
+            # ✎ 2026-12-08 (C8): файли з `nightly` плану не йдуть у ПОВНОМУ прогоні в жодному шарді - їх ганяє
+            # нічний запуск e2e-stand (з `grep`, тобто повз цю гілку коду). Це чверть часу тестів набору.
+            $nightlyRx = $null
+            if ($plan.PSObject.Properties['nightly'] -and @($plan.nightly).Count -gt 0) {
+                $nightlyRx = '(?:' + ((@($plan.nightly) | ForEach-Object { ConvertTo-ClaimRegex $_ }) -join '|') + ')'
+            }
             if ($shardIndex -eq 1) {
                 # Шард 1 = доповнення до заявок решти: новий spec-файл не губиться, а їде сюди.
+                $invert = @($expected | ForEach-Object { $byShard[$_] })
+                if ($nightlyRx) { $invert += $nightlyRx }
                 # ⚠ Скобки обов'язкові: в `@(a, b + c)` кома старша за `+`, і без них масив розвалюється на частини.
-                $shardArgs = @('--grep-invert', ('(?:' + (($expected | ForEach-Object { $byShard[$_] }) -join '|') + ')'))
+                $shardArgs = @('--grep-invert', ('(?:' + ($invert -join '|') + ')'))
             }
             else {
                 $shardArgs = @('--grep', $byShard[[string] $shardIndex])
+                if ($nightlyRx) { $shardArgs += @('--grep-invert', $nightlyRx) }
             }
         }
     }

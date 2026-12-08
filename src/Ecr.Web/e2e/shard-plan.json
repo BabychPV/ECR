@@ -1,12 +1,13 @@
 {
-  "pinnedToShard1": [
-    "zz-walkthrough.spec.ts",
+  "nightly": [
+    "keyCommitGateLive.spec.ts",
     "idleSignOut.spec.ts"
+  ],
+  "pinnedToShard1": [
+    "zz-walkthrough.spec.ts"
   ],
   "claims": {
     "2": [
-      "keyCommitGateLive.spec.ts::\\sB,\\s",
-      "keyCommitGateLive.spec.ts::T5-03.*Ctrl\\+V",
       "rowColor.spec.ts",
       "cellStyleCanStyleLive.spec.ts",
       "permitGroupsReal.spec.ts",
@@ -46,9 +47,7 @@
       "templateLayout.spec.ts"
     ],
     "3": [
-      "keyCommitGateLive.spec.ts::\\sC,\\s",
       "uiMinorP3.spec.ts",
-      "keyCommitGateLive.spec.ts::RevoGrid",
       "sheetBottom.spec.ts",
       "colGroupsShots.spec.ts",
       "anchorTextSubmittedLive.spec.ts",
@@ -85,7 +84,6 @@
       "consistencyChecks.spec.ts"
     ],
     "4": [
-      "keyCommitGateLive.spec.ts::\\sA,\\s",
       "cellColorLive.spec.ts",
       "cellColorGridLive.spec.ts",
       "cellColorScopeLive.spec.ts",
@@ -125,7 +123,6 @@
     ],
     "5": [
       "screenshots.spec.ts",
-      "keyCommitGateLive.spec.ts::\\sD,\\s",
       "colGroups.spec.ts",
       "sheetFocus.spec.ts",
       "permitPage.spec.ts",
