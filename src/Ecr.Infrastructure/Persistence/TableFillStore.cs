@@ -54,14 +54,21 @@ public sealed class TableFillStore(
         // ── 1. Рядки: знаменник ──────────────────────────────────────────
         // Рахуються ВСІ нерозмічені видаленими рядки екземпляра, навіть
         // повністю порожні: саме вони і є те, що людина має заповнити.
-        var rowCounts = await (
-            from instance in db.TableInstances.AsNoTracking().OriginalOnly()   // RS: заповненість — оригінали (копії не мають TableDefId-ключа)
-            where instance.DocumentId == documentId && instance.PeriodKeyValue == key
-            join row in db.TableRows.AsNoTracking()
-                    .Where(r => r.PeriodKeyValue == key && !r.IsDeleted)
-                on instance.Id equals row.TableInstanceId
-            group row by instance.TableDefId into g
-            select new { TableDefId = g.Key, RowCount = g.Count() })
+        // RS: заповненість — оригінали (копії не мають TableDefId-ключа): `SheetCopyId IS NULL`.
+        //
+        // ✎ perf-live-doc96: обидва агрегати — сирим SQL з OPTION (RECOMPILE). Розмір документа-періоду різниться на три
+        // порядки (тестовий документ — 8 комірок, HSE401 — 150 тис. за місяць), а кешований план брав з'єднання за ПЕРШИМ
+        // документом: на копії live той самий запит ішов 1,2–5 с у застосунку проти 0,1–0,4 с із планом під свій документ.
+        // Компіляція — ~20 мс; запит один на відкриття статусу.
+        var rowCounts = await db.Database
+            .SqlQuery<TableRowCountRow>($"""
+                SELECT t.TableDefId, COUNT(*) AS [RowCount]
+                FROM [doc].[TableInstance] t
+                JOIN [doc].[TableRow] r ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
+                WHERE t.SheetCopyId IS NULL AND t.DocumentId = {documentId} AND t.PeriodKey = {key}
+                GROUP BY t.TableDefId
+                OPTION (RECOMPILE)
+                """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -75,17 +82,18 @@ public sealed class TableFillStore(
         // документа-періоду: на стенді 2 млн рядків це 340–470 мс CPU проти
         // 190–250 мс із групуванням за колонкою (ключовий стовпець, сотні
         // груп) — і ще окремий план на кожну довжину списку.
-        var filledByColumn = await (
-            from instance in db.TableInstances.AsNoTracking().OriginalOnly()
-            where instance.DocumentId == documentId && instance.PeriodKeyValue == key
-            join row in db.TableRows.AsNoTracking()
-                    .Where(r => r.PeriodKeyValue == key && !r.IsDeleted)
-                on instance.Id equals row.TableInstanceId
-            join cell in db.CellValues.AsNoTracking()
-                    .Where(c => c.PeriodKeyValue == key && !c.IsCalculated)
-                on row.Id equals cell.TableRowId
-            group cell by new { instance.TableDefId, cell.ColumnDefId } into g
-            select new { g.Key.TableDefId, g.Key.ColumnDefId, FilledCells = g.Count() })
+        //
+        // ⛔ PeriodKey — у предикаті КОЖНОЇ з трьох таблиць (WR-05).
+        var filledByColumn = await db.Database
+            .SqlQuery<ColumnFillRow>($"""
+                SELECT t.TableDefId, c.ColumnDefId, COUNT(*) AS FilledCells
+                FROM [doc].[TableInstance] t
+                JOIN [doc].[TableRow] r ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
+                JOIN [doc].[CellValue] c ON c.PeriodKey = {key} AND c.TableRowId = r.Id AND c.IsCalculated = 0
+                WHERE t.SheetCopyId IS NULL AND t.DocumentId = {documentId} AND t.PeriodKey = {key}
+                GROUP BY t.TableDefId, c.ColumnDefId
+                OPTION (RECOMPILE)
+                """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -267,6 +275,17 @@ public sealed class TableFillStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 }
+
+/// <summary>✎ perf-live-doc96: рядок знаменника заповненості (живі рядки таблиці).</summary>
+/// <param name="TableDefId">Таблиця.</param>
+/// <param name="RowCount">Скільки живих рядків.</param>
+public sealed record TableRowCountRow(int TableDefId, int RowCount);
+
+/// <summary>✎ perf-live-doc96: рядок чисельника заповненості (введені комірки колонки).</summary>
+/// <param name="TableDefId">Таблиця.</param>
+/// <param name="ColumnDefId">Колонка.</param>
+/// <param name="FilledCells">Скільки введених комірок.</param>
+public sealed record ColumnFillRow(int TableDefId, int ColumnDefId, int FilledCells);
 
 /// <summary>Група результату <see cref="TableFillStore.ForeignFillQuery"/>: заповнені комірки колонки власника.</summary>
 public sealed class ForeignFillRow
