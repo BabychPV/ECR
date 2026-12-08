@@ -7,8 +7,9 @@ import type { DocumentCalcStatus } from './calcStatusModel';
 export const CalcStatusPollMs = 3_000;
 
 /**
- * Поки результати застарілі — раз на 15 с: тихий автоперерахунок після правки (Q2) ставить задачу із затримкою ~20 с,
- * і чип має показати «Queued / Recalculating» без дії людини.
+ * Поки результати застарілі — раз на 15 с: тихий автоперерахунок після правки (Q2) ставить задачу з вікном злиття
+ * (`CalculationTrigger.EditDebounce`, 3 с з integ-issues-stale-header-2; доти 20 с), і чип має показати «Queued / Recalculating»
+ * без дії людини.
  */
 export const CalcStatusStalePollMs = 15_000;
 

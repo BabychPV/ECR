@@ -172,6 +172,30 @@ public sealed class CalculationTriggerTests
     }
 
     /// <summary>
+    /// ⛔ integ-issues-stale-header-2 (тестер b57c, маршрут <c>issues-fresh</c>, бюджет 20 с): від правки до «No issues»
+    /// проходять прохід формул правки (~1–2 с), вікно злиття <see cref="CalculationTrigger.EditDebounce"/>, сам прогін і
+    /// опитування чипа (3 с). При вікні 20 с проблема не зникала сама в бюджеті ніколи — клієнт був ні до чого.
+    /// </summary>
+    /// <remarks>
+    /// Мутація (локально): <c>EditDebounce = TimeSpan.FromSeconds(20)</c> — червоний; <c>TimeSpan.Zero</c> — червоний (без
+    /// вікна серія правок підряд — прогін на кожну).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "D-577")]
+    public void Вікно_злиття_лишає_проблемі_зникнути_в_межах_бюджету_тестера()
+    {
+        var formulaPass = TimeSpan.FromSeconds(2);
+        var smallRun = TimeSpan.FromSeconds(2);
+        var chipPoll = TimeSpan.FromSeconds(3);
+        var testerBudget = TimeSpan.FromSeconds(20);
+        var fromEdit = formulaPass + CalculationTrigger.EditDebounce + smallRun + chipPoll;
+
+        Assert.True(CalculationTrigger.EditDebounce > TimeSpan.Zero, "без вікна злиття кожна правка серії — окремий прогін");
+        Assert.True(fromEdit <= testerBudget / 2, $"від правки до оновлення Issues {fromEdit.TotalSeconds} с — більше половини бюджету тестера");
+    }
+
+    /// <summary>
     /// ⛔ B83 (слово людини 07.11: «тільки погоджені не мають перераховуватися»): автоперерахунок після збору PI на
     /// документі з затвердженим, поданим і чернетковим аркушем ставиться — з позначкою поданих і своєю ціллю (затверджений
     /// пропускає сама задача, <c>RecalculationJob.SkippedScopesAsync</c>).

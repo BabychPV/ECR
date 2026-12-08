@@ -20,6 +20,14 @@ function clientWithSlices(): QueryClient {
 const stale = (client: QueryClient, key: readonly unknown[]): boolean =>
   client.getQueryState(key)?.isInvalidated === true;
 
+/**
+ * ✎ integ-issues-stale-header-2: кінець задачі правки, що нічого не записала, перечитує лише `calc-status` (автоперерахунок
+ * методологій ставить сама задача формул) — ні зрізів, ні переліків.
+ */
+const invalidatedKeys = (spy: { mock: { calls: unknown[][] } }): unknown[] =>
+  spy.mock.calls.map(([filters]) => (filters as { queryKey?: unknown } | undefined)?.queryKey);
+const calcStatusOnly = (documentId: number, periodKey: number): unknown[] => [['document', documentId, periodKey, 'calc-status']];
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -185,7 +193,7 @@ describe('AN-108 / P2-02: перерахунок, що нічого не зап�
     const zero = clientWithSlices();
     const invalidate = vi.spyOn(zero, 'invalidateQueries');
     expect(settleRecalculation(zero, 'none#1', 31, 202609, 0)).toBe(true);
-    expect(invalidate).not.toHaveBeenCalled();
+    expect(invalidatedKeys(invalidate)).toEqual(calcStatusOnly(31, 202609));
     expect(stale(zero, other)).toBe(false);
     expect(settleRecalculation(zero, 'none#1', 31, 202609, 0)).toBe(false);
 
@@ -256,7 +264,7 @@ describe('AN-108 / P2-02: перерахунок, що нічого не зап�
       const client = clientWithPeriods();
       const spy = vi.spyOn(client, 'invalidateQueries');
       settleRecalculation(client, 'zero-periods#1', 7, 202610, 0, [202609]);
-      expect(spy).not.toHaveBeenCalled();
+      expect(invalidatedKeys(spy)).toEqual(calcStatusOnly(7, 202610));
     });
 
     it('є старіша невраховане задача того ж періоду правки - період правки перечитується попри список', () => {
@@ -282,7 +290,7 @@ describe('AN-108 / P2-02: перерахунок, що нічого не зап�
 
     expect(isFollowedJob('zero#1')).toBe(false);
     expect(slices).toHaveLength(0);
-    expect(invalidate).not.toHaveBeenCalled();
+    expect(invalidatedKeys(invalidate)).toEqual(calcStatusOnly(32, 202609));
     expect(stale(client, other)).toBe(false);
   });
 
