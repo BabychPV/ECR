@@ -43,8 +43,8 @@ describe('calcStatusPollMs', () => {
 
 describe('isGone (ux-tester-b48-meds AC-5)', () => {
   it('404 від сервера - документа немає, опитувати не треба; інші відмови й не-помилки - ні', () => {
-    expect(isGone(new EcrApiError({ type: 'about:blank', title: 'Not found', status: 404 }))).toBe(true);
-    expect(isGone(new EcrApiError({ type: 'about:blank', title: 'Busy', status: 503 }))).toBe(false);
+    expect(isGone(new EcrApiError({ type: 'about:blank', title: 'Not found', status: 404, errorCode: 'ECR-DOC-0404', correlationId: 'c' }))).toBe(true);
+    expect(isGone(new EcrApiError({ type: 'about:blank', title: 'Busy', status: 503, errorCode: 'ECR-SYS-0503', correlationId: 'c' }))).toBe(false);
     expect(isGone(new Error('x'))).toBe(false);
     expect(isGone(null)).toBe(false);
   });
