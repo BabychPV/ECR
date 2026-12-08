@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { Alert, Button, Group, NativeSelect, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Group, Select, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -106,11 +106,12 @@ export function AfImportPanel({ registryCode, onClose }: AfImportPanelProps): JS
           </Text>
         ) : (
           <>
-            <NativeSelect
+            <Select
+              allowDeselect={false}
               label={t('permits.nae.import.source')}
               value={chosen === null ? '' : String(chosen)}
               data={active.map((source) => ({ value: String(source.id), label: dataSourceName(source) }))}
-              onChange={(event) => setSourceId(event.currentTarget.value)}
+              onChange={(next) => { if (next !== null) setSourceId(next); }}
               disabled={sources.isPending}
             />
             <TextInput

@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { chooseOption } from '@/test/mantineSelect';
 import { MantineProvider } from '@mantine/core';
 import type { RegistryDefinitionDto } from '@/api/types';
 import { RegistryRelations } from '@/features/registries/RegistryConstructor';
@@ -50,25 +51,25 @@ function show(node: JSX.Element): void {
 }
 
 describe('Зв\'язки полів: редагування', () => {
-  it('зміна цілі повідомляє поле і нову ціль; зняти ціль («—») не можна', () => {
+  it('зміна цілі повідомляє поле і нову ціль; зняти ціль («—») не можна', async () => {
     const onChange = vi.fn();
     show(
       <RegistryRelations definition={Definition} canEdit registryOptions={Options} onChangeLink={onChange} />,
     );
 
-    const select = screen.getByRole('combobox');
+    const select = screen.getByRole('textbox');
 
     // ⛔ ent6 R1: порожнього варіанта немає — поле Lookup без цілі сервер не приймає.
-    expect(Array.from(select.querySelectorAll('option')).map((o) => o.getAttribute('value'))).toEqual(['5', '6']);
+    fireEvent.click(select);
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Substances (SUBSTANCE)', 'Sites (SITE)']);
 
-    fireEvent.change(select, { target: { value: '6' } });
-    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Sites (SITE)' }));
 
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith(42, 6);
   });
 
-  it('поле Lookup без цілі лишається в таблиці, і ціль можна повернути', () => {
+  it('поле Lookup без цілі лишається в таблиці, і ціль можна повернути', async () => {
     const unlinked: RegistryDefinitionDto = {
       ...Definition,
       fields: [
@@ -92,9 +93,9 @@ describe('Зв\'язки полів: редагування', () => {
     expect(document.querySelector('[data-unlinked-lookup="Site"]')).not.toBeNull();
     expect(document.querySelector('[data-unlinked-lookup="KeyLink"]')).toBeNull();
 
-    const selects = screen.getAllByRole('combobox');
+    const selects = screen.getAllByRole('textbox');
     expect(selects).toHaveLength(2);
-    fireEvent.change(selects[1] as HTMLElement, { target: { value: '6' } });
+    await chooseOption(selects[1] as HTMLElement, 'Sites (SITE)');
     expect(onChange).toHaveBeenCalledWith(43, 6);
   });
 
@@ -107,7 +108,7 @@ describe('Зв\'язки полів: редагування', () => {
     show(<RegistryRelations definition={detached} canEdit registryOptions={Options} onChangeLink={vi.fn()} />);
 
     expect(document.querySelector('[data-unlinked-lookup="Substance"]')).not.toBeNull();
-    expect(screen.getByRole('combobox')).toBeDefined();
+    expect(screen.getByRole('textbox')).toBeDefined();
   });
 
   it('без права поле Lookup без цілі видно, але вибору немає', () => {
@@ -119,13 +120,13 @@ describe('Зв\'язки полів: редагування', () => {
     show(<RegistryRelations definition={detached} canEdit={false} registryOptions={Options} onChangeLink={vi.fn()} />);
 
     expect(document.querySelector('[data-unlinked-lookup="Substance"]')).not.toBeNull();
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('без права на опис — лише читання', () => {
     show(<RegistryRelations definition={Definition} canEdit={false} registryOptions={Options} onChangeLink={vi.fn()} />);
 
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByText('SUBSTANCE')).toBeDefined();
   });
 

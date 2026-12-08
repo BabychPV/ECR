@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Button, Checkbox, Group, NativeSelect, Paper, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Checkbox, Group, Paper, Select, Stack, Text, TextInput } from '@mantine/core';
 import type { RegistryDefinitionDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import {
@@ -110,14 +110,16 @@ export function RegistryFieldForm({
           onChange={(event) => onChange({ ...draft, name: event.currentTarget.value })}
         />
 
-        <NativeSelect
+        <Select
+          allowDeselect={false}
           label={t('registries.dataType')}
           description={typeHint(draft.dataType)}
           disabled={!canEdit}
           value={draft.dataType}
           data={[...EditableFieldDataTypes]}
-          onChange={(event) => {
-            const dataType = event.currentTarget.value as FieldDataType;
+          onChange={(next) => {
+            if (next === null) return;
+            const dataType = next as FieldDataType;
             onChange({
               ...draft,
               dataType,
@@ -129,7 +131,8 @@ export function RegistryFieldForm({
 
         {isLookup && (
           <>
-            <NativeSelect
+            <Select
+              allowDeselect={false}
               label={t('registries.lookup')}
               description={t('registries.fieldForm.lookupHint')}
               disabled={!canEdit}
@@ -140,13 +143,13 @@ export function RegistryFieldForm({
                   : undefined
               }
               data={[{ value: '', label: '—' }, ...registryOptions]}
-              onChange={(event) =>
+              onChange={(next) => {
+                if (next === null) return;
                 onChange({
                   ...draft,
-                  lookupRegistryDefId:
-                    event.currentTarget.value === '' ? null : Number(event.currentTarget.value),
-                })
-              }
+                  lookupRegistryDefId: next === '' ? null : Number(next),
+                });
+              }}
             />
             <CompositionFieldOptions
               definition={definition}
@@ -159,29 +162,32 @@ export function RegistryFieldForm({
         )}
 
         {isNumeric && (
-          <NativeSelect
+          <Select
+            allowDeselect={false}
             label={t('registries.unit')}
             description={t('registries.fieldForm.unitHint')}
             disabled={!canEdit}
             value={draft.unitId === null ? '' : String(draft.unitId)}
             data={[{ value: '', label: '—' }, ...unitOptions]}
-            onChange={(event) =>
+            onChange={(next) => {
+              if (next === null) return;
               onChange({
                 ...draft,
-                unitId: event.currentTarget.value === '' ? null : Number(event.currentTarget.value),
-              })
-            }
+                unitId: next === '' ? null : Number(next),
+              });
+            }}
           />
         )}
 
         {levelOptions.length > 0 && (
-          <NativeSelect
+          <Select
+            allowDeselect={false}
             label={t('registries.fieldForm.level')}
             description={t('registries.fieldForm.levelHint')}
             disabled={!canEdit}
             value={draft.levelCode}
             data={[{ value: '', label: t('registries.fieldForm.levelAll') }, ...levelOptions]}
-            onChange={(event) => onChange({ ...draft, levelCode: event.currentTarget.value })}
+            onChange={(next) => { if (next !== null) onChange({ ...draft, levelCode: next }); }}
           />
         )}
 

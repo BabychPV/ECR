@@ -1,5 +1,4 @@
-import { cleanup, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from '@/api/client';
 import { renderWithQuery } from '@/test/render';
@@ -23,19 +22,24 @@ describe('AreaSelect', () => {
     const onChange = vi.fn();
     renderWithQuery(<AreaSelect label="Area" value="" onChange={onChange} />);
 
-    const select = (await screen.findByLabelText('Area')) as HTMLSelectElement;
-    await waitFor(() => expect(select.options.length).toBe(3));
+    const select = (await screen.findByRole('textbox', { name: 'Area' })) as HTMLInputElement;
+    await waitFor(() => expect(select.disabled).toBe(false));
+    fireEvent.click(select);
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(3));
     expect(vi.mocked(apiFetch).mock.calls[0]?.[0]).toContain('/registries/AIR_AREA/rows');
-    expect(select.options[0]?.value).toBe('');
-    await userEvent.setup().selectOptions(select, 'ONSHORE');
+    // Перший варіант - порожній («без району»).
+    expect(screen.getAllByRole('option')[0]?.textContent).toMatch(/permits\.nae\.manual\.areaNone/);
+    fireEvent.click(screen.getByRole('option', { name: /Onshore/ }));
     expect(onChange).toHaveBeenCalledWith('ONSHORE');
   });
 
   it('значення, якого немає в довіднику (старі дані), лишається видимим, а не підміняється', async () => {
     renderWithQuery(<AreaSelect label="Area" value="_____" onChange={vi.fn()} />);
 
-    const select = (await screen.findByLabelText('Area')) as HTMLSelectElement;
-    await waitFor(() => expect(select.options.length).toBe(4));
+    const select = (await screen.findByRole('textbox', { name: 'Area' })) as HTMLInputElement;
+    await waitFor(() => expect(select.disabled).toBe(false));
+    fireEvent.click(select);
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(4));
     expect(select.value).toBe('_____');
   });
 });

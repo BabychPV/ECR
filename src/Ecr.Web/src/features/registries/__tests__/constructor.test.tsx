@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { chooseOption } from '@/test/mantineSelect';
 import { MantineProvider } from '@mantine/core';
 import type { RegistryDefinitionDto, RegistryHistoryEntryDto } from '@/api/types';
 import {
@@ -230,7 +231,7 @@ describe('Конструктор довідника', () => {
     expect(onAddField).toHaveBeenCalledTimes(1);
   });
 
-  it('Q-lane4: рядок нового поля редагується — код, назва, тип і ключовість долітають у onChangeField', () => {
+  it('Q-lane4: рядок нового поля редагується — код, назва, тип і ключовість долітають у onChangeField', async () => {
     // ⛔ Мутаційна проба: якщо форма перестане передавати введене в
     // `onChangeField`, цей тест провалиться на КОЖНОМУ полі окремо — не лише
     // на першому натиску клавіші.
@@ -266,9 +267,7 @@ describe('Конструктор довідника', () => {
 
     // Перемикання типу на `Lookup` показує вибір цілі — а не просто змінює
     // клітинку тексту на select без наслідків.
-    fireEvent.change(screen.getByRole('combobox', { name: /registries\.dataType/ }), {
-      target: { value: 'Lookup' },
-    });
+    await chooseOption(screen.getByRole('textbox', { name: /registries\.dataType/ }), 'Lookup');
     expect(onChangeField).toHaveBeenLastCalledWith(0, { ...draft, dataType: 'Lookup' });
   });
 
@@ -339,7 +338,7 @@ describe('Конструктор довідника', () => {
     expect(checkboxes.map((box) => (box as HTMLInputElement).checked)).toEqual([true, false]);
   });
 
-  it('ФВ-8.12: у виборі виду правила рівно чотири види і серед них немає ValidityWindow', () => {
+  it('ФВ-8.12: у виборі виду правила рівно чотири види і серед них немає ValidityWindow', async () => {
     // ⛔ Директива №06 `H-10`. П'ятий вид, `ValidityWindow`, стоїть у
     // `reference/design/07` і виглядає правдоподібно — але вікно чинності це
     // ПОЛЯ запису (`ФВ-8.5`), і правило-дублер дало б два джерела істини про
@@ -353,8 +352,8 @@ describe('Конструктор довідника', () => {
       />,
     );
 
-    const kinds = screen.getByRole('combobox', { name: /registries\.ruleKind/ });
-    const options = within(kinds).getAllByRole('option').map((option) => option.textContent);
+    fireEvent.click(screen.getByRole('textbox', { name: /registries\.ruleKind/ }));
+    const options = (await screen.findAllByRole('option')).map((option) => option.textContent);
 
     expect(options).toEqual(['RequiredWhen', 'UniqueWithin', 'Expression', 'CrossRegistry']);
     expect(options).not.toContain('ValidityWindow');
@@ -598,27 +597,28 @@ describe('Рівень поля (типи вузлів НАЕ)', () => {
     expect(screen.queryByText('registries.fieldForm.level')).toBeNull();
   });
 
-  it('нове поле: вибір рівня з «Усі рівні» за замовчуванням, зміна йде в чернетку', () => {
+  it('нове поле: вибір рівня з «Усі рівні» за замовчуванням, зміна йде в чернетку', async () => {
     const onChangeField = vi.fn();
     const draft = emptyField();
     show(
       <RegistryFields definition={Definition} canEdit newFields={[draft]} registryOptions={[]} levelOptions={levelOptions} onAddField={vi.fn()} onChangeField={onChangeField} onRemoveField={vi.fn()} />,
     );
 
-    const select = screen.getByRole('combobox', { name: /registries\.fieldForm\.level/ }) as HTMLSelectElement;
-    expect(select.value).toBe('');
-    expect(Array.from(select.options).map((option) => option.value)).toEqual(['', 'REGION', 'SRC']);
-    fireEvent.change(select, { target: { value: 'SRC' } });
+    const select = screen.getByRole('textbox', { name: /registries\.fieldForm\.level/ }) as HTMLInputElement;
+    expect(select.value).toMatch(/registries\.fieldForm\.levelAll/);
+    fireEvent.click(select);
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual([expect.stringMatching(/registries\.fieldForm\.levelAll/), 'Region', 'NAE']);
+    fireEvent.click(screen.getByRole('option', { name: 'NAE' }));
     expect(onChangeField).toHaveBeenLastCalledWith(0, { ...draft, levelCode: 'SRC' });
   });
 
-  it('наявне поле: рівень правиться в таблиці й іде в запит; без правки - без levelCode (старий клієнт не знімає прив\'язку)', () => {
+  it('наявне поле: рівень правиться в таблиці й іде в запит; без правки - без levelCode (старий клієнт не знімає прив\'язку)', async () => {
     const onChangeLevel = vi.fn();
     const first = Definition.fields[0]!;
     show(
       <RegistryFields definition={Definition} canEdit newFields={[]} registryOptions={[]} levelOptions={levelOptions} levelEdits={{}} onChangeLevel={onChangeLevel} onAddField={vi.fn()} onChangeField={vi.fn()} onRemoveField={vi.fn()} />,
     );
-    fireEvent.change(screen.getAllByRole('combobox', { name: /registries\.fieldLevelFor/ })[0]!, { target: { value: 'REGION' } });
+    await chooseOption(screen.getAllByRole('textbox', { name: /registries\.fieldLevelFor/ })[0]!, 'Region');
     expect(onChangeLevel).toHaveBeenCalledWith(first.id, 'REGION');
 
     const plain = buildSaveRequest(Definition, [], [], 'r', 'en');

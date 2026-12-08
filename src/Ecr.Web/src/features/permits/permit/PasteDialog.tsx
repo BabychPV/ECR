@@ -1,5 +1,5 @@
 import { useMemo, useState, type JSX } from 'react';
-import { Button, Checkbox, FileInput, Group, Modal, NativeSelect, Progress, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Checkbox, FileInput, Group, Modal, Progress, Select, Stack, Text, Textarea } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { parseBlock } from '@/features/registries/rc812/rowModel';
@@ -337,12 +337,13 @@ export function PasteDialog({ permit, registryCode, tableName, fields, fromFile,
           data-autofocus={fromFile ? '' : undefined}
         />
         {workbook !== null && workbook.sheets.length > 1 && (
-          <NativeSelect
+          <Select
+            allowDeselect={false}
             label={t('permits.page.paste.sheet')}
             data={[...workbook.sheets]}
             value={workbook.sheet}
             disabled={busy !== null}
-            onChange={(event) => void loadWorkbook(workbook.file, event.currentTarget.value)}
+            onChange={(next) => { if (next !== null) void loadWorkbook(workbook.file, next); }}
           />
         )}
         <Textarea
@@ -389,12 +390,13 @@ export function PasteDialog({ permit, registryCode, tableName, fields, fromFile,
                       <th scope="row">{name}</th>
                       <td className="pp-map-sample">{example}</td>
                       <td>
-                        <NativeSelect
+                        <Select
+                          allowDeselect={false}
                           size="xs"
                           aria-label={t('permits.page.paste.mapTo', { column: name })}
                           data={options}
                           value={mapping[index] ?? ''}
-                          onChange={(event) => remap(index, event.currentTarget.value)}
+                          onChange={(next) => { if (next !== null) remap(index, next); }}
                         />
                       </td>
                     </tr>

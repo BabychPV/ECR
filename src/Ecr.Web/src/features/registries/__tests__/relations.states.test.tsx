@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import type { RegistryDefinitionDto } from '@/api/types';
 import { RegistryRelations } from '@/features/registries/RegistryConstructor';
@@ -61,9 +61,8 @@ describe('Зв\'язки: стани', () => {
   it('перелік довідників ще не прочитався — вибір показує поточну ціль, а не «—»', () => {
     show(<RegistryRelations definition={Definition} canEdit registryOptions={[]} onChangeLink={vi.fn()} />);
 
-    const select = screen.getByRole('combobox', { name: /registries\.relationTargetFor/ }) as HTMLSelectElement;
-    expect(select.value).toBe('5');
-    expect(select.selectedOptions[0]?.textContent).toBe('SUBSTANCE');
+    const select = screen.getByRole('textbox', { name: /registries\.relationTargetFor/ }) as HTMLInputElement;
+    expect(select.value).toBe('SUBSTANCE');
   });
 
   it('правка на довідник поза переліком лишається видимою за номером', () => {
@@ -77,15 +76,14 @@ describe('Зв\'язки: стани', () => {
       />,
     );
 
-    const select = screen.getByRole('combobox', { name: /registries\.relationTargetFor/ }) as HTMLSelectElement;
-    expect(select.value).toBe('9');
-    expect(select.selectedOptions[0]?.textContent).toBe('#9');
+    const select = screen.getByRole('textbox', { name: /registries\.relationTargetFor/ }) as HTMLInputElement;
+    expect(select.value).toBe('#9');
   });
 
   it('вибір — лише для посилання, з ім\'ям поля; композиція незмінна й читається текстом', () => {
     show(<RegistryRelations definition={Definition} canEdit registryOptions={[]} onChangeLink={vi.fn()} />);
 
-    const selects = screen.getAllByRole('combobox');
+    const selects = screen.getAllByRole('textbox');
     expect(selects).toHaveLength(1);
     expect(selects[0]?.getAttribute('aria-label')).toContain('Substance');
     expect(screen.getByText('PERMIT_LINE')).toBeDefined();
@@ -109,7 +107,7 @@ describe('Зв\'язки: стани', () => {
       />,
     );
 
-    expect(screen.queryByRole('combobox', { name: /registries\.relationTargetFor/ })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /registries\.relationTargetFor/ })).toBeNull();
     expect(screen.getByText(/registries\.relationTargetHidden/)).toBeDefined();
     expect(screen.queryByText(/registries\.relationTargetMissing/)).toBeNull();
     expect(onChangeLink).not.toHaveBeenCalled();
@@ -131,10 +129,10 @@ describe('Зв\'язки: стани', () => {
       />,
     );
 
-    const select = screen.getByRole('combobox', { name: /registries\.relationTargetFor/ }) as HTMLSelectElement;
-    expect(select.value).toBe('');
-    expect(select.selectedOptions[0]?.textContent).toMatch(/registries\.relationTargetMissing/);
-    expect((select.selectedOptions[0] as HTMLOptionElement).disabled).toBe(true);
+    const select = screen.getByRole('textbox', { name: /registries\.relationTargetFor/ }) as HTMLInputElement;
+    expect(select.value).toMatch(/registries\.relationTargetMissing/);
+    fireEvent.click(select);
+    expect(screen.getByRole('option', { name: /registries\.relationTargetMissing/ }).hasAttribute('data-combobox-disabled')).toBe(true);
     expect(select.getAttribute('aria-invalid')).toBe('true');
     expect(onChangeLink).not.toHaveBeenCalled();
   });
@@ -142,7 +140,7 @@ describe('Зв\'язки: стани', () => {
   it('поле з ціллю не позначене як помилкове і підпису «ціль не задано» не має', () => {
     show(<RegistryRelations definition={Definition} canEdit registryOptions={[]} onChangeLink={vi.fn()} />);
 
-    const select = screen.getByRole('combobox', { name: /registries\.relationTargetFor/ }) as HTMLSelectElement;
+    const select = screen.getByRole('textbox', { name: /registries\.relationTargetFor/ }) as HTMLInputElement;
     expect(select.getAttribute('aria-invalid')).not.toBe('true');
     expect(screen.queryByText(/registries\.relationTargetMissing/)).toBeNull();
   });

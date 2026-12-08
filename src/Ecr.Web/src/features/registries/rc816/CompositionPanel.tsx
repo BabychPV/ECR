@@ -4,7 +4,7 @@ import {
   Button,
   Checkbox,
   Group,
-  NativeSelect,
+  Select,
   Stack,
   Table,
   Text,
@@ -114,13 +114,14 @@ function CellEditor({
         ? [{ value, label: row.displays[field.code] ?? value }]
         : [];
     return (
-      <NativeSelect
+      <Select
+        allowDeselect={false}
         size="xs"
         aria-label={label}
         disabled={disabled || options === null}
         value={value}
         data={[{ value: '', label: '—' }, ...current, ...known]}
-        onChange={(event) => onChange(event.currentTarget.value)}
+        onChange={(next) => { if (next !== null) onChange(next); }}
       />
     );
   }
