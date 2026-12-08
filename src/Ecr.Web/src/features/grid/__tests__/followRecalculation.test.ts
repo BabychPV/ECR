@@ -333,3 +333,51 @@ describe('P2-07: settledJobs обмежено', () => {
     expect(settleRecalculation(client, 'cap#299', 77, 202609, 3)).toBe(false);
   });
 });
+
+describe('✎ perf phase 2: слідкувач правки чекає задачу на сервері (…/settle)', () => {
+  it('один запит …/settle замість опитування /jobs і окремого calc-status: стан розрахунку з відповіді — у кеші, без перезапиту', async () => {
+    const urls: string[] = [];
+    const calcStatus = { calculatedAt: '2026-09-01T00:00:00Z', resultsStale: false, activeJobs: [{ jobId: 'm#1', state: 'Queued' }], staleMonths: [] };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        urls.push(String(input));
+        return new Response(JSON.stringify({ job: { jobId: 'cell#1', state: 'Succeeded', writtenCount: 2, writtenPeriods: [202609] }, calcStatus }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    const client = clientWithSlices();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+
+    followRecalculation(client, 'cell#1', 31, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(stale(client, other)).toBe(true));
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('/api/v1/documents/31/jobs/cell%231/settle?periodKey=202609&waitMs=');
+    expect(client.getQueryData(['document', 31, 202609, 'calc-status'])).toEqual(calcStatus);
+    expect(invalidatedKeys(invalidate)).not.toContainEqual(['document', 31, 202609, 'calc-status']);
+  });
+
+  it('без settle — як раніше: GET /jobs/{id} і перечитати calc-status після кінця', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        urls.push(String(input));
+        return new Response(JSON.stringify({ state: 'Succeeded', writtenCount: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    const client = clientWithSlices();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+
+    followRecalculation(client, 'row#1', 32, 202609);
+
+    await vi.waitFor(() => expect(invalidatedKeys(invalidate)).toEqual(calcStatusOnly(32, 202609)));
+    expect(urls[0]).toContain('/api/v1/jobs/row%231');
+  });
+});

@@ -14350,6 +14350,24 @@
         ],
         "type": "object"
       },
+      "JobSettleResponse": {
+        "description": "Кінець перерахунку правки (`GET …/jobs/{jobId}/settle`).",
+        "properties": {
+          "calcStatus": {
+            "$ref": "#/components/schemas/DocumentCalcStatusDto",
+            "description": "Стан розрахунку документа за період — той самий, що `calc-status`, прочитаний після задачі."
+          },
+          "job": {
+            "$ref": "#/components/schemas/JobStatus",
+            "description": "Стан задачі — той самий, що `GET /jobs/{jobId}`."
+          }
+        },
+        "required": [
+          "job",
+          "calcStatus"
+        ],
+        "type": "object"
+      },
       "JobStatus": {
         "description": "Стан фонової задачі.",
         "properties": {
@@ -28605,6 +28623,77 @@
         "required": [
           "items",
           "nextCursor"
+        ],
+        "type": "object"
+      },
+      "RevalidateRequest": {
+        "description": "Тиха перевірка після збереження (`POST …/revalidate`).",
+        "properties": {
+          "months": {
+            "description": "Місяці збережених комірок; порожньо — лише якір. Понад 13 — відкидаються.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "periodKey": {
+            "description": "Період екрана (якір).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "year": {
+            "default": false,
+            "description": "Документ «рік»: повернути й річний результат перевірки.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "periodKey"
+        ],
+        "type": "object"
+      },
+      "RevalidateResponse": {
+        "description": "Відповідь тихої перевірки.",
+        "properties": {
+          "calcStatus": {
+            "$ref": "#/components/schemas/DocumentCalcStatusDto",
+            "description": "Як `calc-status` за якорем."
+          },
+          "tableStatus": {
+            "description": "Як `GET …/tables/status` за якорем.",
+            "items": {
+              "$ref": "#/components/schemas/TableStatusDto"
+            },
+            "type": "array"
+          },
+          "validations": {
+            "description": "Результат кожного перевіреного місяця (як `POST …/validate`), за зростанням місяця.",
+            "items": {
+              "$ref": "#/components/schemas/ValidationResultResponse"
+            },
+            "type": "array"
+          },
+          "yearValidation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ValidationResultResponse",
+                "description": "Лише `Year`: як `GET …/validation?year=true`; інакше `null`."
+              }
+            ]
+          }
+        },
+        "required": [
+          "validations",
+          "yearValidation",
+          "tableStatus",
+          "calcStatus"
         ],
         "type": "object"
       },
@@ -53695,6 +53784,98 @@
         ]
       }
     },
+    "/api/v1/documents/{id}/jobs/{jobId}/settle": {
+      "get": {
+        "description": "Не дочекався — відповідь із поточним станом задачі (`Queued`/`Running`), клієнт питає знову. Задачі немає —\n`404`, як і `GET /jobs/{jobId}`.",
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Задача перерахунку правки.",
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Період екрана.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Скільки чекати кінця (0..20000); 0 — відповісти одразу.",
+            "in": "query",
+            "name": "waitMs",
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSettleResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSettleResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSettleResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Кінець перерахунку, поставленого правкою: стан задачі (чекає до waitMs, поки вона в черзі чи\nвиконується) разом зі станом розрахунку документа за період, прочитаним ПІСЛЯ кінця задачі. Право — як у\n`GET /jobs/{jobId}` і `calc-status`.",
+        "tags": [
+          "DocumentAfterSave"
+        ]
+      }
+    },
     "/api/v1/documents/{id}/migrate-version": {
       "get": {
         "parameters": [
@@ -54362,6 +54543,90 @@
         "summary": "Відкриває поданий документ. Право `Document.Reopen`.",
         "tags": [
           "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/revalidate": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevalidateRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevalidateRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevalidateRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevalidateResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevalidateResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevalidateResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Тиха перевірка після збереження: перевіряє місяці збережених комірок (як `POST …/validate` на кожен), і в тій самій\nвідповіді — стан таблиць, стан розрахунку і, для документа «рік», річний результат перевірки. Право — як у\n`validate`.",
+        "tags": [
+          "DocumentAfterSave"
         ]
       }
     },
@@ -90577,6 +90842,9 @@
     },
     {
       "name": "DependencyGraph"
+    },
+    {
+      "name": "DocumentAfterSave"
     },
     {
       "name": "DocumentCalcStatus"

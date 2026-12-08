@@ -435,6 +435,11 @@ export type PagedProjects = Schemas['PagedResultOfProjectSummary'];
 
 /** Результат перевірки документа. */
 export type ValidationResultResponse = Schemas['ValidationResultResponse'];
+/** ✎ perf phase 2: кінець задачі правки, дочеканий сервером, разом зі станом розрахунку (`GET …/jobs/{jobId}/settle`). */
+export type JobSettleResponse = Schemas['JobSettleResponse'];
+/** ✎ perf phase 2: тиха перевірка після збереження одним запитом (`POST …/revalidate`). */
+export type RevalidateRequest = Schemas['RevalidateRequest'];
+export type RevalidateResponse = Schemas['RevalidateResponse'];
 
 /** Зміна отримання алертів. */
 export type SetAlertsRequest = Schemas['SetAlertsRequest'];

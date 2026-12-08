@@ -2,7 +2,7 @@ import { refreshRequiredInputsAfterSave } from './requiredInputsServer';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { EcrApiError, apiFetch } from '@/api/client';
-import type { CellConflictDto, JobStatus, PatchCellsRequest, PatchCellsResponse } from '@/api/types';
+import type { CellConflictDto, JobSettleResponse, JobStatus, PatchCellsRequest, PatchCellsResponse } from '@/api/types';
 import { MoreConflictsExtension } from '@/api/types';
 // ⚠ Правило «доки опитувати» береться з наявного модуля, а не пишеться вдруге:
 // `jobFollow.ts` уже знає, які стани кінцеві, і саме він виник із двох копій
@@ -134,6 +134,8 @@ function takeRecalculation(jobId: string, documentId: number, periodKey: number)
  *
  * @param writtenCount `JobStatus.writtenCount` завершеної задачі.
  * @param writtenPeriods `JobStatus.writtenPeriods` завершеної задачі (`yyyyMM`).
+ * @param calcStatusFresh ✎ perf phase 2: `calc-status` уже покладено в кеш відповіддю `…/settle`, прочитаною ПІСЛЯ кінця задачі —
+ *   повторний запит не потрібен.
  */
 export function settleRecalculation(
   queryClient: QueryClient,
@@ -142,6 +144,7 @@ export function settleRecalculation(
   periodKey: number,
   writtenCount?: number | null,
   writtenPeriods?: readonly number[] | null,
+  calcStatusFresh = false,
 ): boolean {
   const previous = settledJobs.get(jobId);
   if (previous === 'refetched') return false;
@@ -181,7 +184,7 @@ export function settleRecalculation(
   // (`calcStatusPollMs`): єдиний запит після PATCH ішов ДО постановки, прогін проходив непомітно, і проблема з'являлась лише
   // після наступної правки. Один запит на задачу правки — і далі чип веде задачу сам (навіть якщо нічого не записала: правка
   // `KIND` формул не змінює, а правило методології — так).
-  void queryClient.invalidateQueries({ queryKey: calcStatusKey(documentId, periodKey), exact: true });
+  if (!calcStatusFresh) void queryClient.invalidateQueries({ queryKey: calcStatusKey(documentId, periodKey), exact: true });
   jobRegisteredAt.delete(jobId);
   return true;
 }
@@ -212,8 +215,23 @@ const FollowMaxMs = 10 * 60_000;
  */
 const FollowMaxQueuedMs = 60 * 60_000;
 
-/** Активні слідкувачі: ключ `документ:період` -> остання задача, за якою він стежить. */
-const activeFollowers = new Map<string, { jobId: string }>();
+/** Активні слідкувачі: ключ `документ:період` -> остання задача, за якою він стежить (`settle` — чекає сервер). */
+const activeFollowers = new Map<string, { jobId: string; settle: boolean }>();
+
+/** ✎ perf phase 2: скільки сервер тримає `…/settle`, чекаючи кінця задачі (мс; стеля сервера — 20 000). */
+export const SettleWaitMs = 15_000;
+
+/**
+ * ✎ perf phase 2 (комірка ≤ 3 запити): стан задачі правки, дочеканий на сервері (`GET …/jobs/{id}/settle`), — замість опитування
+ * `GET /jobs/{id}` кожні 2 с і окремого `calc-status` після кінця: той, прочитаний сервером ПІСЛЯ задачі, кладеться в кеш одразу.
+ */
+async function settleJob(queryClient: QueryClient, documentId: number, periodKey: number, jobId: string): Promise<JobStatus> {
+  const settled = await apiFetch<JobSettleResponse>(
+    `/api/v1/documents/${String(documentId)}/jobs/${encodeURIComponent(jobId)}/settle?periodKey=${String(periodKey)}&waitMs=${String(SettleWaitMs)}`,
+  );
+  queryClient.setQueryData(calcStatusKey(documentId, periodKey), settled.calcStatus);
+  return settled.job;
+}
 
 /**
  * Чи стежить за задачею фоновий слідкувач (AN-108 / P2-03). Тоді сітка лише ЧИТАЄ кеш `['job', id]`, який
@@ -260,15 +278,17 @@ export function followRecalculation(
   jobId: string,
   documentId: number,
   periodKey: number,
+  options: { settle?: boolean } = {},
 ): void {
   const key = `${documentId}:${periodKey}`;
   registerRecalculation(jobId, documentId, periodKey);
   const existing = activeFollowers.get(key);
   if (existing) {
     existing.jobId = jobId;
+    if (options.settle === true) existing.settle = true;
     return;
   }
-  const follower = { jobId };
+  const follower = { jobId, settle: options.settle === true };
   activeFollowers.set(key, follower);
   void (async () => {
     let polledJob = follower.jobId;
@@ -291,9 +311,13 @@ export function followRecalculation(
         // обмежене часом (`FollowMaxQueuedMs`).
         if (!lastQueued) attempt += 1;
         const current = polledJob;
+        const settle = follower.settle;
+        const askedAt = Date.now();
         const job = await queryClient.fetchQuery({
           queryKey: ['job', current],
-          queryFn: () => apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(current)}`),
+          queryFn: settle
+            ? () => settleJob(queryClient, documentId, periodKey, current)
+            : () => apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(current)}`),
           staleTime: 0,
           retry: false,
         });
@@ -301,11 +325,13 @@ export function followRecalculation(
         if (follower.jobId !== current) continue;
         if (pollInterval(job.state) === false) {
           settled = true;
-          settleRecalculation(queryClient, current, documentId, periodKey, job.writtenCount, job.writtenPeriods);
+          settleRecalculation(queryClient, current, documentId, periodKey, job.writtenCount, job.writtenPeriods, settle);
           return;
         }
         lastQueued = job.state === 'Queued';
         queuedStreak = lastQueued ? queuedStreak + 1 : 0;
+        // ✎ perf phase 2: сервер уже чекав (`…/settle`) — питати знову одразу; відповів швидше за секунду (не чекав) — як раніше.
+        if (settle && Date.now() - askedAt >= 1_000) continue;
         // PERF-08: у черзі — 2→4→8→15 с, «Running» — ~2 с; розкид ±20 %, щоб клієнти не йшли в ногу.
         const delay = lastQueued ? stepOf(QueuedPollSteps, queuedStreak) : RecalculationPollMs;
         await new Promise((resolve) => setTimeout(resolve, randomJittered(delay)));
@@ -418,7 +444,7 @@ export function useCellPatch(documentId: number): {
         // тож `undefined` зі старішого сервера має читатися так само.
         setRecalculationJobId(response.recalculationJobId ?? null);
         if (response.recalculationJobId) {
-          followRecalculation(queryClient, response.recalculationJobId, documentId, request.periodKey);
+          followRecalculation(queryClient, response.recalculationJobId, documentId, request.periodKey, { settle: true });
         }
 
         // ⚠ «Збережено» показується ТИМЧАСОВО, а не назавжди: індикатор, який

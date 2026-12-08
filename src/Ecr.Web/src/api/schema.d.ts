@@ -8286,6 +8286,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/jobs/{jobId}/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Кінець перерахунку, поставленого правкою: стан задачі (чекає до waitMs, поки вона в черзі чи
+         *     виконується) разом зі станом розрахунку документа за період, прочитаним ПІСЛЯ кінця задачі. Право — як у
+         *     `GET /jobs/{jobId}` і `calc-status`.
+         * @description Не дочекався — відповідь із поточним станом задачі (`Queued`/`Running`), клієнт питає знову. Задачі немає —
+         *     `404`, як і `GET /jobs/{jobId}`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Період екрана. */
+                    periodKey?: number;
+                    /** @description Скільки чекати кінця (0..20000); 0 — відповісти одразу. */
+                    waitMs?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Документ. */
+                    id: number;
+                    /** @description Задача перерахунку правки. */
+                    jobId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobSettleResponse"];
+                        "text/json": components["schemas"]["JobSettleResponse"];
+                        "text/plain": components["schemas"]["JobSettleResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/migrate-version": {
         parameters: {
             query?: never;
@@ -8740,6 +8805,69 @@ export interface paths {
                 };
                 /** @description Unprocessable Entity */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}/revalidate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Тиха перевірка після збереження: перевіряє місяці збережених комірок (як `POST …/validate` на кожен), і в тій самій
+         *     відповіді — стан таблиць, стан розрахунку і, для документа «рік», річний результат перевірки. Право — як у
+         *     `validate`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Документ. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RevalidateRequest"];
+                    "application/json": components["schemas"]["RevalidateRequest"];
+                    "text/json": components["schemas"]["RevalidateRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RevalidateResponse"];
+                        "text/json": components["schemas"]["RevalidateResponse"];
+                        "text/plain": components["schemas"]["RevalidateResponse"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -41628,6 +41756,13 @@ export interface components {
             /** @description Ідентифікатор фонової задачі для опитування стану. */
             jobId: string;
         };
+        /** @description Кінець перерахунку правки (`GET …/jobs/{jobId}/settle`). */
+        JobSettleResponse: {
+            /** @description Стан розрахунку документа за період — той самий, що `calc-status`, прочитаний після задачі. */
+            calcStatus: components["schemas"]["DocumentCalcStatusDto"];
+            /** @description Стан задачі — той самий, що `GET /jobs/{jobId}`. */
+            job: components["schemas"]["JobStatus"];
+        };
         /** @description Стан фонової задачі. */
         JobStatus: {
             /**
@@ -48363,6 +48498,31 @@ export interface components {
             items: components["schemas"]["ReturnedSheetItemDto"][];
             /** @description Непрозорий курсор наступної сторінки; `null` — кінець. */
             nextCursor: null | string;
+        };
+        /** @description Тиха перевірка після збереження (`POST …/revalidate`). */
+        RevalidateRequest: {
+            /** @description Місяці збережених комірок; порожньо — лише якір. Понад 13 — відкидаються. */
+            months?: null | number[];
+            /**
+             * Format: int32
+             * @description Період екрана (якір).
+             */
+            periodKey: number;
+            /**
+             * @description Документ «рік»: повернути й річний результат перевірки.
+             * @default false
+             */
+            year: boolean;
+        };
+        /** @description Відповідь тихої перевірки. */
+        RevalidateResponse: {
+            /** @description Як `calc-status` за якорем. */
+            calcStatus: components["schemas"]["DocumentCalcStatusDto"];
+            /** @description Як `GET …/tables/status` за якорем. */
+            tableStatus: components["schemas"]["TableStatusDto"][];
+            /** @description Результат кожного перевіреного місяця (як `POST …/validate`), за зростанням місяця. */
+            validations: components["schemas"]["ValidationResultResponse"][];
+            yearValidation: null | components["schemas"]["ValidationResultResponse"];
         };
         /** @description Створена роль. */
         RoleIdResponse: {
