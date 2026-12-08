@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentCalcStatus } from '../calcStatusModel';
-import { AwaitRecalcAfterSaveMs, CalcStatusPollMs, CalcStatusStalePollMs, calcStatusPollMs } from '../useDocumentCalcStatus';
+import { EcrApiError } from '@/api/client';
+import { AwaitRecalcAfterSaveMs, CalcStatusPollMs, CalcStatusStalePollMs, calcStatusPollMs, isGone } from '../useDocumentCalcStatus';
 
 /**
  * ✎ integ-issues-stale-header AC-1 (тестер b48 issues-fresh): після правки сервер ставить задачу автоперерахунку не одразу
@@ -37,5 +38,14 @@ describe('calcStatusPollMs', () => {
     expect(calcStatusPollMs(job, false, null, now)).toBe(CalcStatusPollMs);
     expect(calcStatusPollMs({ ...quiet, resultsStale: true }, false, null, now)).toBe(CalcStatusStalePollMs);
     expect(calcStatusPollMs(undefined, true, null, now)).toBe(CalcStatusPollMs);
+  });
+});
+
+describe('isGone (ux-tester-b48-meds AC-5)', () => {
+  it('404 від сервера - документа немає, опитувати не треба; інші відмови й не-помилки - ні', () => {
+    expect(isGone(new EcrApiError({ type: 'about:blank', title: 'Not found', status: 404 }))).toBe(true);
+    expect(isGone(new EcrApiError({ type: 'about:blank', title: 'Busy', status: 503 }))).toBe(false);
+    expect(isGone(new Error('x'))).toBe(false);
+    expect(isGone(null)).toBe(false);
   });
 });
