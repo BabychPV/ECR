@@ -132,7 +132,8 @@ test.describe('Джерело змінено після затвердження
 
     const octoberPanel = `[data-testid="document-calc-issues"][data-period="${String(arranged.october)}"]`;
     const issues = await revealCalcPanels(page, (list) => list.locator(octoberPanel));
-    const panel = issues.locator(octoberPanel);
+    // ✎ b57: Details кожного пункту місяця (StepError і «джерело змінено») малює ту саму панель місяця - вона законно може бути двічі; беремо першу.
+    const panel = issues.locator(octoberPanel).first();
     await expect(panel, 'панелі проблем жовтня на якорі року немає').toBeVisible({ timeout: 60_000 });
     expect(yearRead, 'сторінка «рік» не читала проблеми року (year=true)').toBe(true);
     await expect(panel.getByTestId('document-calc-issues-title')).toContainText(/October|Жовт|Октябр|Қазан/i);
