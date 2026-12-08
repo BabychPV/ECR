@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// Перебалансування шардів e2e за виміряними тривалостями (план: src/Ecr.Web/e2e/shard-plan.json).
+//
+// Навіщо. Шард 1 = «усе, що не заявив інший шард», тож кожен новий spec-файл їде в шард 1, і той росте:
+// 02.11 ~24 хв тестів → розклали → 08.12 знову 49 хв проти ~10 хв у решти. Повний e2e триває стільки,
+// скільки найдовший шард, тому час прогону ріс разом із кількістю тестів (40 → 62 хв).
+//
+// Що робить. Бере тривалості тестів із журналів шардів ЗЕЛЕНОГО повного прогону e2e-stand (репортер list)
+// і переносить файли із шарда 1 у найлегший із шардів 2..M, найважчі першими. Чинні заявки шардів 2..M
+// не чіпає (сусіди тестів змінюються якнайменше). У шарді 1 лишаються файли з `pinnedToShard1` плану та все,
+// чого не було в прогоні, - він навмисно найлегший: це запас під нові файли.
+//
+// Використання (потрібен `gh` з доступом до репозиторію):
+//   node tools/e2e-shard-rebalance.mjs <run-id>            - показати розклад «було / стане»
+//   node tools/e2e-shard-rebalance.mjs <run-id> --write    - і переписати план
+//
+// Коли запускати: шард 1 у повному прогоні помітно довший за решту (тривалість шардів - у переліку jobs).
+
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const [run, flag] = process.argv.slice(2);
+if (!/^\d+$/.test(run ?? '') || (flag && flag !== '--write')) {
+  console.error('Використання: node tools/e2e-shard-rebalance.mjs <run-id> [--write]');
+  process.exit(2);
+}
+
+const repo = process.env.GITHUB_REPOSITORY ?? 'BabychPV/ECR';
+const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
+
+const planPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'Ecr.Web', 'e2e', 'shard-plan.json');
+const planText = readFileSync(planPath, 'utf8');
+const plan = JSON.parse(planText);
+const shards = Object.keys(plan.claims).map(Number).sort((a, b) => a - b);
+const pinned = new Set(plan.pinnedToShard1 ?? []);
+
+// Рядок репортера list: «✓  12 [chromium] › e2e/file.spec.ts:10:3 › назва (1.2s)».
+const row = /[✓✘]\s+\d+ \[chromium\] › e2e[\\/]([^:]+):\d+:\d+ › .* \(([0-9.]+)(ms|s|m)\)\s*$/u;
+const seconds = { ms: 0.001, s: 1, m: 60 };
+const byShard = new Map(); // шард -> файл -> секунди
+const jobs = JSON.parse(gh('api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`)).jobs;
+for (const job of jobs) {
+  const shard = Number(/shard (\d+)\//.exec(job.name)?.[1]);
+  if (!shard) continue;
+  if (job.conclusion !== 'success') {
+    console.error(`Шард ${shard} прогону ${run} не зелений (${job.conclusion}) - тривалості ненадійні.`);
+    process.exit(1);
+  }
+  const files = new Map();
+  const log = gh('api', `repos/${repo}/actions/jobs/${job.id}/logs`, '--allow-escape-sequences');
+  for (const line of log.split('\n')) {
+    const hit = row.exec(line.replace(/\x1b\[[0-9;]*m/g, '').trimEnd());
+    if (hit) files.set(hit[1], (files.get(hit[1]) ?? 0) + Number(hit[2]) * seconds[hit[3]]);
+  }
+  byShard.set(shard, files);
+}
+if (byShard.size !== shards.length + 1 || !byShard.has(1)) {
+  console.error(`У прогоні ${run} шардів ${byShard.size}, а план описує ${shards.length + 1}: потрібен ПОВНИЙ прогін на цьому плані.`);
+  process.exit(1);
+}
+
+const sum = (files) => [...files.values()].reduce((a, b) => a + b, 0);
+const load = new Map(shards.map((k) => [k, sum(byShard.get(k))]));
+const before = [sum(byShard.get(1)), ...shards.map((k) => load.get(k))];
+
+// Файл, поділений між шардами за назвами тестів (`файл::регекс`), у шарді 1 лишається своєю рештою.
+const split = new Set(shards.flatMap((k) => plan.claims[k]).filter((e) => e.includes('::')).map((e) => e.split('::')[0]));
+const movable = [...byShard.get(1)].filter(([file]) => !pinned.has(file) && !split.has(file)).sort((a, b) => b[1] - a[1]);
+let rest = before[0];
+const moved = [];
+for (const [file, sec] of movable) {
+  const lightest = shards.reduce((a, b) => (load.get(a) <= load.get(b) ? a : b));
+  // Шард 1 лишаємо на чверть легшим за найлегшого сусіда: нові файли їдуть саме в нього.
+  if (rest <= load.get(lightest) * 0.75) break;
+  plan.claims[lightest].push(file);
+  load.set(lightest, load.get(lightest) + sec);
+  rest -= sec;
+  moved.push(file);
+}
+
+const min = (s) => (s / 60).toFixed(1);
+console.log(`Тести за шардами, хв (без підйому стенда), прогін ${run}:`);
+console.log(`  було:  ${before.map(min).join(' / ')}`);
+console.log(`  стане: ${[rest, ...shards.map((k) => load.get(k))].map(min).join(' / ')}`);
+console.log(`  перенесено файлів: ${moved.length}; у шарді 1 лишається ${byShard.get(1).size - moved.length}`);
+
+if (flag === '--write') {
+  const eol = planText.includes('\r\n') ? '\r\n' : '\n';
+  writeFileSync(planPath, (JSON.stringify(plan, null, 2) + '\n').replace(/\n/g, eol));
+  console.log(`Записано ${planPath}`);
+}
