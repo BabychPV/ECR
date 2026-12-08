@@ -65,6 +65,8 @@ public static class MigrationCli
           Ecr.MethodologyScriptMigration finalize --connection <рядок копії> --in <finalize-request.json> --as-user <id> [--out <f>]
           Ecr.MethodologyScriptMigration script-version --connection <рядок копії> --from <versionId> --text <ecrs> --golden <proposal.json> --reason <текст> --as-user <id> [--out <f>]
           Ecr.MethodologyScriptMigration applicability --in <чинна.ecrs> --out <нова.ecrs> [--report <звіт.md>]   (b29: when (…) за категоріями; без бази)
+          Ecr.MethodologyScriptMigration optimize --connection <рядок, лише читання> --out <тека> [--all-versions]   (каталог антипатернів + old/new тексти)
+          Ecr.MethodologyScriptMigration optimize-parity --connection <рядок копії> --out <report.json> [--methodology <код>] [--fuzz 1000] [--seed n] [--cases <f>]… [--texts-out <тека>] [--mutate <вада>]
 
         convert — для кожної версії рівня Configuration з рушієм Formulas пише <Код>/<Версія>.ecrs і convert-report.json.
         shadow  — записує тексти як тіньові (SetScript) у базу; лише в базу з "copy|test|upg|dev|stand" в імені
@@ -76,6 +78,10 @@ public static class MigrationCli
                   екземпляра чи значення, немає тіньового тексту), перелічує й вважає невдачею, якщо немає --allow-unproven.
                   --eligible-out (D-571): лише за 0 розбіжностей пише перелік ДОВЕДЕНИХ версій (versionIds) для switch; при
                   будь-якій розбіжності файл видаляється, щоб вікно не перемкнуло нічого.
+        optimize-parity — вихідний і оптимізований текст (ScriptOptimizer) на ОДНИХ входах тим самим рушієм: усі рядки копії,
+                  еталони --cases, ≥ --fuzz згенерованих рядків; побітне порівняння значень, відсутніх аргументів, помилок,
+                  відхилень і вибору рядків; покриття й час. Нічого не пише; живі бази (ECR, EcrLandUi, FLERT, EcrLegacyProd)
+                  відмовляє. Код 0 — лише 0 розбіжностей.
         apply, switch (D-571) — ЛИШЕ на копії: ті самі обробники, що й ендпоінти script-migration/apply|switch, від імені
                   користувача копії з правом Calculation.Publish (журнал, відбитки, золотий набір). На живій — лише API.
         Коди виходу: 0 — гаразд (parity: 0 розбіжностей); 1 — є невдалі версії (parity: є розбіжності, нічого не порівняно чи є недоведені версії);
@@ -157,6 +163,22 @@ public static class MigrationCli
         if (command == "p11242-evidence")
         {
             return await P11242EvidenceCommand.RunAsync(args, output, error, ct).ConfigureAwait(false);
+        }
+
+        // ✎ ms-script-optimize: каталог і оптимальна форма текстів; доказ паритету «старий ↔ новий текст» на копії.
+        if (command is "optimize" or "optimize-parity")
+        {
+            try
+            {
+                return command == "optimize"
+                    ? await OptimizeCommand.RunAsync(args, output, error, ct).ConfigureAwait(false)
+                    : await OptimizeParityCommand.RunAsync(args, output, error, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is SqlException or InvalidOperationException or IOException)
+            {
+                await error.WriteLineAsync($"Помилка середовища: {ex.Message}").ConfigureAwait(false);
+                return UsageOrEnvironment;
+            }
         }
 
         if (command is "apply" or "switch" or "finalize")
