@@ -456,7 +456,13 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
       if (Array.isArray(body)) {
         for (const item of body as { columnCode?: string | null; nameL10n?: unknown }[]) item.nameL10n = name(item.columnCode ?? '');
       } else {
-        for (const item of (body as { fields?: { fieldCode: string; nameL10n?: unknown }[] }).fields ?? []) item.nameL10n = name(item.fieldCode);
+        // Версія ще не опублікована — перелік полів скрипта може бути порожнім; для знімка підставляємо вхід `A`.
+        const derived = body as { status?: string; fields?: { fieldCode: string; otherMonths?: boolean; inScope?: boolean; exceptionSeverity?: null; nameL10n?: unknown }[] };
+        if ((derived.fields ?? []).length === 0) {
+          derived.status = 'available';
+          derived.fields = [{ fieldCode: 'A', otherMonths: false, inScope: true, exceptionSeverity: null }];
+        }
+        for (const item of derived.fields ?? []) item.nameL10n = name(item.fieldCode);
       }
       await route.fulfill({ response, json: body });
     });
