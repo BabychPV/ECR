@@ -235,7 +235,10 @@ export function MethodologyRequiredInputsPanel({
                     <Group gap="xs" wrap="nowrap">
                       <InputColumnLabel
                         code={requiredInput.columnCode ?? String(requiredInput.columnDefId)}
-                        name={requiredInput.columnCode == null ? undefined : inputNames.get(requiredInput.columnCode)}
+                        name={
+                          localized(requiredInput.nameL10n) ||
+                          (requiredInput.columnCode == null ? undefined : inputNames.get(requiredInput.columnCode))
+                        }
                       />
                       {/* ⛔ UI-аудит, lane 5 (`Q-337`): деактивована прив'язка
                           лишала вимогу без ЖОДНОГО натяку, що вона зависла —

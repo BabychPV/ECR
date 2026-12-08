@@ -32,7 +32,7 @@ const Strings: Record<string, string> = {
   'common.retry': 'Retry',
 };
 
-function mockApi(derived: unknown): void {
+function mockApi(derived: unknown, required: unknown = []): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -41,7 +41,7 @@ function mockApi(derived: unknown): void {
         new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
       if (url.includes('/ui-strings/')) return json({ languageCode: 'en', revision: 1, strings: Strings });
-      if (url.endsWith('/api/v1/methodologies/1/versions/10/required-inputs')) return json([]);
+      if (url.endsWith('/api/v1/methodologies/1/versions/10/required-inputs')) return json(required);
       if (url.endsWith('/api/v1/methodologies/1/versions/10/derived-inputs')) return json(derived);
       throw new Error(`Немає мока для ${url}`);
     }),
@@ -106,6 +106,24 @@ describe('MethodologyRequiredInputsPanel: виведені входи (D-578)', 
     });
     expect(named.textContent).toBe('Fuel consumed (Land_Measure_Fuel)');
     expect(document.querySelector('[data-derived-field="Land_Measure_Gas"]')?.textContent).toBe('Land_Measure_Gas');
+  });
+
+  // ✎ ms-script-inputs-names: вимога, якої скрипт НЕ читає (немає в derived-inputs), несе назву в самому переліку вимог.
+  // Мутація: у рядку вимоги прибрати `requiredInput.nameL10n` — назви немає, тест червоний.
+  it('вимога без читання скриптом — назва колонки з переліку вимог, код дрібно поруч', async () => {
+    mockApi(
+      { methodologyVersionId: 10, status: 'available', fields: [] },
+      [
+        {
+          id: 1, columnDefId: 5, severity: 'Block', hintL10n: null, hasActiveBinding: true,
+          columnCode: 'Land_Measure_Water', nameL10n: { values: { en: 'Water withdrawn' } },
+        },
+      ],
+    );
+    await show();
+
+    expect(await screen.findByText('Water withdrawn')).toBeDefined();
+    expect(screen.getByText('(Land_Measure_Water)')).toBeDefined();
   });
 
   it('скрипт не скомпільовано — попередження замість переліку', async () => {
