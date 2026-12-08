@@ -22,6 +22,8 @@ export interface HeaderGroupInput {
 export interface HeaderGroupColumnInput {
   readonly code: string;
   readonly headerGroupId?: number | null;
+  /** Назва колонки без одиниці й зірочки (`ColumnDto.header`) - для згортання групи з тією ж назвою. */
+  readonly header?: string | null;
 }
 
 /** Межа глибини з контракту (`maxHeaderGroupDepth`). */
@@ -116,6 +118,7 @@ function redundantGroupIds(
   groups: readonly HeaderGroupInput[],
   groupIdByCode: ReadonlyMap<string, number | null>,
   byId: ReadonlyMap<number, HeaderGroupInput>,
+  headerByCode: ReadonlyMap<string, string | null>,
 ): ReadonlySet<number> {
   const columnsOf = new Map<number, ColumnRegular[]>();
   const hasChildGroup = new Set<number>();
@@ -133,7 +136,7 @@ function redundantGroupIds(
   for (const group of groups) {
     const only = columnsOf.get(group.id);
 
-    if (only?.length === 1 && !hasChildGroup.has(group.id) && normalizedLabel(only[0]?.name) === normalizedLabel(group.label)) {
+    if (only?.length === 1 && !hasChildGroup.has(group.id) && normalizedLabel(headerByCode.get(String(only[0]?.prop)) ?? only[0]?.name) === normalizedLabel(group.label)) {
       redundant.add(group.id);
     }
   }
@@ -157,7 +160,8 @@ export function withHeaderGroups(
 
   const byId = new Map(groups.map((group) => [group.id, group] as const));
   const groupIdByCode = new Map(columns.map((column) => [column.code, column.headerGroupId ?? null] as const));
-  const collapsed = redundantGroupIds(gridColumns, groups, groupIdByCode, byId);
+  const headerByCode = new Map(columns.map((column) => [column.code, column.header ?? null] as const));
+  const collapsed = redundantGroupIds(gridColumns, groups, groupIdByCode, byId, headerByCode);
   const paths = gridColumns.map((column) =>
     pathOf(groupIdByCode.get(String(column.prop)), byId).filter((group) => !collapsed.has(group.id)),
   );

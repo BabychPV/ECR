@@ -110,4 +110,11 @@ describe('withHeaderGroups', () => {
     expect((tree[1] as ColumnGrouping).name).toBe('Year total');
     expect(classOf(tree[0] as ColumnRegular)).toContain('ecr-hg-up-1');
   });
+
+  it('doc-header-1366-3: the column name carries the unit ("January, m3"), the plain header still matches the group', () => {
+    const months = [{ prop: 'January', name: 'January, m3' } as ColumnRegular];
+    const tree = withHeaderGroups(months, [{ id: 10, parentId: null, label: 'January' }], [{ code: 'January', headerGroupId: 10, header: 'January' }]);
+
+    expect(tree).toBe(months);
+  });
 });
