@@ -16063,6 +16063,30 @@
         ],
         "type": "object"
       },
+      "MethodologyNameDto": {
+        "description": "Методологія після перейменування (ms-rename).",
+        "properties": {
+          "code": {
+            "description": "Код — не змінюється.",
+            "type": "string"
+          },
+          "methodologyId": {
+            "description": "Методологія.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Назва — однакова для кожної мови; без назви — код."
+          }
+        },
+        "required": [
+          "methodologyId",
+          "code",
+          "nameL10n"
+        ],
+        "type": "object"
+      },
       "MethodologyOutputCoverageDto": {
         "description": "Один вихід версії і колонки, куди він лягає.",
         "properties": {
@@ -26607,6 +26631,22 @@
           "isActive",
           "childCount",
           "isMatch"
+        ],
+        "type": "object"
+      },
+      "RenameMethodologyRequest": {
+        "description": "Тіло `PUT /api/v1/methodologies/{id}/name` (ms-rename).",
+        "properties": {
+          "name": {
+            "description": "Нова назва; порожня чи `null` — назвою стає код.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -59420,6 +59460,111 @@
           }
         },
         "summary": "Прив'язує вихід методології до колонки документа. Право `Calculation.EditRule`.",
+        "tags": [
+          "Methodologies"
+        ]
+      }
+    },
+    "/api/v1/methodologies/{id}/name": {
+      "put": {
+        "description": "⚠ Код не змінюється, нова версія не заводиться, перерахунок не запускається. Зміна — у журнал структурних змін.",
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameMethodologyRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameMethodologyRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameMethodologyRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyNameDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyNameDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyNameDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Перейменовує методологію: одна назва для кожної мови (ms-rename). Право `Calculation.EditFormula`.",
         "tags": [
           "Methodologies"
         ]

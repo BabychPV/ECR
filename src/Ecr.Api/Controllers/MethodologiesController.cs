@@ -50,6 +50,7 @@ public sealed class MethodologiesController(
     SetMethodologyRowActivityFilterHandler setRowActivityFilter,
     GetMethodologyTraceStepsHandler getTraceSteps,
     SetMethodologyTraceStepsHandler setTraceSteps,
+    RenameMethodologyHandler rename,
     ListCalculationBindingsHandler listBindings,
     SaveCalculationBindingHandler saveBinding,
     ListMethodologySubstancesHandler listSubstances,
@@ -765,6 +766,27 @@ public sealed class MethodologiesController(
     }
 
     /// <summary>
+    /// Перейменовує методологію: одна назва для кожної мови (ms-rename). Право <c>Calculation.EditFormula</c>.
+    /// </summary>
+    /// <param name="id">Методологія.</param>
+    /// <param name="request">Нова назва; порожня чи <c>null</c> — назвою стає код; до 200 символів після обрізки.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>
+    /// ⚠ Код не змінюється, нова версія не заводиться, перерахунок не запускається. Зміна — у журнал структурних змін.
+    /// </remarks>
+    [HttpPut("{id:int}/name")]
+    [ProducesResponseType<MethodologyNameDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<MethodologyNameDto>> Rename(
+        int id, [FromBody] RenameMethodologyRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return Ok(await rename.HandleAsync(id, request.Name, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>
     /// Прапор «трасувати проміжні кроки» методології (D-565). Право <c>Calculation.View</c>.
     /// </summary>
     /// <param name="id">Методологія.</param>
@@ -1101,6 +1123,10 @@ public sealed record SetMethodologyModesRequest(
 /// <summary>Запит на фільтр активності рядків методології (D-425).</summary>
 /// <param name="Filter"><c>КОД_ДОВІДНИКА:КОД_ЗАПИСУ</c>, наприклад <c>LAND_GENERIC_EQUIPSTATUS:Running</c>; <c>null</c> — зняти.</param>
 public sealed record SetRowActivityFilterRequest(string? Filter);
+
+/// <summary>Тіло <c>PUT /api/v1/methodologies/{id}/name</c> (ms-rename).</summary>
+/// <param name="Name">Нова назва; порожня чи <c>null</c> — назвою стає код.</param>
+public sealed record RenameMethodologyRequest(string? Name);
 
 /// <summary>Тіло <c>PUT /api/v1/methodologies/{id}/trace-steps</c> (D-565).</summary>
 /// <param name="Enabled"><c>true</c> — прогони методології пишуть проміжні кроки трейсу.</param>

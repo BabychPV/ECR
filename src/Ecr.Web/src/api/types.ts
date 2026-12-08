@@ -361,6 +361,12 @@ export type MethodologyTraceStepsDto = Schemas['MethodologyTraceStepsDto'];
 /** Зміна прапора «трасувати проміжні кроки» (`D-565`). */
 export type SetTraceStepsRequest = Schemas['SetTraceStepsRequest'];
 
+/** Методологія після перейменування (ms-rename): одна назва для кожної мови. */
+export type MethodologyNameDto = Schemas['MethodologyNameDto'];
+
+/** Нова назва методології (ms-rename); порожня — назвою стає код. */
+export type RenameMethodologyRequest = Schemas['RenameMethodologyRequest'];
+
 /** Прив'язка виходу методології до колонки документа (`D-69`). */
 export type CalculationBindingDto = Schemas['CalculationBindingDto'];
 

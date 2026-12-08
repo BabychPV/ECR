@@ -12,8 +12,10 @@ import type {
   DerivedRequiredInputsDto,
   MethodologySummaryDto,
   MethodologyTestCaseDto,
+  MethodologyNameDto,
   MethodologyTraceStepsDto,
   PublishMethodologyRequest,
+  RenameMethodologyRequest,
   SaveCalculationBindingRequest,
   SaveMethodologyRequiredInputRequest,
   SaveMethodologyTestCaseRequest,
@@ -238,6 +240,17 @@ export function saveMethodologyTraceSteps(
 ): Promise<MethodologyTraceStepsDto> {
   return apiFetch<MethodologyTraceStepsDto>(
     `/api/v1/methodologies/${String(methodologyId)}/trace-steps`,
+    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+  );
+}
+
+/**
+ * Перейменовує методологію (ms-rename): одна назва для кожної мови інтерфейсу; порожня — назвою стає код.
+ * Право `Calculation.EditFormula`; код не змінюється.
+ */
+export function renameMethodology(methodologyId: number, body: RenameMethodologyRequest): Promise<MethodologyNameDto> {
+  return apiFetch<MethodologyNameDto>(
+    `/api/v1/methodologies/${String(methodologyId)}/name`,
     { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
   );
 }
