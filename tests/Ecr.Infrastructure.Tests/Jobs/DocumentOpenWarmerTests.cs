@@ -177,6 +177,36 @@ public sealed class DocumentOpenWarmerTests : IDisposable
         Assert.Equal(!enabled, result.Done.Contains("documentOpenHot"));
     }
 
+    /// <summary>
+    /// ✎ perf phase 2 (холодне відкриття doc 96): гаряче відкриття гріє ще й те, що сторінка документа кличе ПЕРШИМ і що раніше
+    /// першим платив користувач — пакет цілей подання по всіх оригінальних аркушах, зрізи зі справжніми рядками таблиць першого
+    /// аркуша і зведення переліку документів (проєкт і всі). Без читача зрізів немає (профіль нема з кого будувати). Мутація:
+    /// прибрати з <see cref="DocumentOpenWarmer.HotOpenCalls"/> пакет цілей, зрізи чи зведення → червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    public void Гаряче_відкриття_гріє_пакет_цілей_справжні_зрізи_і_зведення_переліку()
+    {
+        provider = new ServiceCollection()
+            .AddScoped(_ => Uninitialized<Ecr.Application.Workflow.GetSubmissionTargetHandler>())
+            .AddScoped(_ => Uninitialized<Ecr.Application.Documents.GetTableSliceHandler>())
+            .AddScoped(_ => Uninitialized<Ecr.Application.Documents.GetDocumentListSummaryHandler>())
+            .AddScoped(_ => Substitute.For<Ecr.Application.Security.IAccessDecisionService>())
+            .BuildServiceProvider();
+        var plan = new DocumentOpenWarmer.HotOpenPlan([5, 6], [11, 12], ProjectId: 3, UserId: 7);
+
+        var names = DocumentOpenWarmer.HotOpenCalls(provider, 96, 202_601, plan, CancellationToken.None).Select(c => c.Name).ToList();
+
+        Assert.Equal(["submissionTarget", "submissionTargets", "slice:11", "slice:12", "summary.project", "summary.all"], names);
+
+        var anonymous = DocumentOpenWarmer.HotOpenCalls(provider, 96, 202_601, plan with { UserId = null, ProjectId = null }, CancellationToken.None)
+            .Select(c => c.Name).ToList();
+        Assert.Equal(["submissionTarget", "submissionTargets", "summary.all"], anonymous);
+    }
+
+    private static T Uninitialized<T>() where T : class
+        => (T)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(T));
+
     private static void AssertNoRealId(ICall call, object? arg)
     {
         var where = $"{call.GetMethodInfo().DeclaringType?.Name}.{call.GetMethodInfo().Name}";
