@@ -16,8 +16,9 @@ const cellAt = (page: Page, col: number, row: number) =>
   page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(col)}"][data-rgrow="${String(row)}"]`);
 
 async function shot(page: Page, name: string): Promise<void> {
-  const dir = process.env['DOCWF_SHOTS'];
-  if (dir === undefined || dir.length === 0) return;
+  // Без DOCWF_SHOTS знімки лягають у test-results/ - workflow `e2e-stand` вивантажує його артефактом (знімки з CI).
+  const dir = process.env['DOCWF_SHOTS'] ?? 'test-results/doc-header-shots';
+  if (dir.length === 0) return;
   mkdirSync(dir, { recursive: true });
   for (const width of [1366, 1600]) {
     await page.setViewportSize({ width, height: 900 });
@@ -82,7 +83,7 @@ test('doc-header-banner-jump: the open inspector at 1366 keeps the document head
   try {
     const doc = await arranged(page, browser, created);
     const url = `/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}`;
-    const measure = async (): Promise<{ headRow: number; toolbar: number; lines: number; grid: number; hint: number; hintShown: boolean }> =>
+    const measure = async (): Promise<{ headRow: number; toolbar: number; lines: number; grid: number; hint: number; hintShown: boolean; hintsBottom: number; triggersTop: number; hintsRight: number; triggersLeft: number }> =>
       page.evaluate(() => {
         const rect = (selector: string): DOMRect | undefined => document.querySelector(selector)?.getBoundingClientRect();
         const height = (selector: string): number => Math.round((rect(selector)?.height ?? -1) * 10) / 10;
@@ -102,19 +103,41 @@ test('doc-header-banner-jump: the open inspector at 1366 keeps the document head
           grid: Math.round(grid * 10) / 10,
           hint: Math.round(hint?.getBoundingClientRect().width ?? 0),
           hintShown: hint !== null && hint.getBoundingClientRect().width > 0,
+          // Підказки подання (An earlier period…) - поза потоком під кнопкою подання; рядок Issues/Discussion/History - [data-inspector-triggers].
+          hintsBottom: Math.round((rect('.ecr-submit-hints')?.bottom ?? -1) * 10) / 10,
+          hintsRight: Math.round((rect('.ecr-submit-hints')?.right ?? -1) * 10) / 10,
+          triggersTop: Math.round((rect('[data-inspector-triggers]')?.top ?? -1) * 10) / 10,
+          triggersLeft: Math.round((rect('[data-inspector-triggers]')?.left ?? -1) * 10) / 10,
         };
       });
 
+    // Діагностика (doc-header-1366-2): стек елементів над сіткою - попередні сиблінги предків revo-grid з висотою.
+    const stack = (): Promise<string[]> =>
+      page.evaluate(() => {
+        const out: string[] = [];
+        let node: Element | null = document.querySelector('revo-grid');
+        while (node !== null && node.parentElement !== null && node.tagName !== 'BODY') {
+          for (let sib = node.previousElementSibling; sib !== null; sib = sib.previousElementSibling) {
+            const r = sib.getBoundingClientRect();
+            if (r.height > 0) out.push(`${sib.tagName.toLowerCase()}${sib.className ? '.' + String(sib.className).split(' ').slice(0, 2).join('.') : ''}[${sib.getAttribute('data-testid') ?? sib.getAttribute('data-grid-key-hint') ?? ''}] top=${String(Math.round(r.top))} h=${String(Math.round(r.height))}`);
+          }
+          node = node.parentElement;
+        }
+
+        return out.reverse();
+      });
     await page.goto(url);
     await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(1_500);
     const closed = await measure();
+    console.log(`A-10 stack closed: ${JSON.stringify(await stack())}`);
     await shot(page, 'inspector-closed');
 
     await page.goto(`${url}&panel=issues`);
     await expect(cellAt(page, 0, 0)).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(1_500);
     const open = await measure();
+    console.log(`A-10 stack open: ${JSON.stringify(await stack())}`);
     await shot(page, 'inspector-open');
     console.log(`A-10 inspector 1366: closed=${JSON.stringify(closed)} open=${JSON.stringify(open)} gridTopShift=${String(Math.abs(open.grid - closed.grid))}px`);
 
@@ -123,6 +146,13 @@ test('doc-header-banner-jump: the open inspector at 1366 keeps the document head
     expect(open.toolbar, 'шапка документа з інспектором вища за два рядки').toBeLessThanOrEqual(2 * lineHeight + 8);
     expect(open.hintShown, 'підказка клавіш зникла при відкритому інспекторі').toBe(true);
     expect(open.hint, 'підказка клавіш обрізана до нуля').toBeGreaterThan(120);
+    // ✎ doc-header-1366-2 AC-1: відкриття інспектора не зсуває верх сітки більш ніж на 4 px (було 56: заголовок сітки й рядок статусу).
+    expect(Math.abs(open.grid - closed.grid), 'відкриття інспектора зсунуло верх сітки').toBeLessThanOrEqual(4);
+    // ✎ doc-header-1366-2 AC-2: підказки подання не налізають на рядок Issues/Discussion - між ними видимий проміжок (якщо підказки є).
+    if (open.hintsBottom > 0) {
+      const overlapsHorizontally = open.hintsRight > open.triggersLeft;
+      if (overlapsHorizontally) expect(open.triggersTop - open.hintsBottom, 'підказки подання впритул до рядка Issues/Discussion').toBeGreaterThanOrEqual(4);
+    }
   } finally {
     if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
     if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);

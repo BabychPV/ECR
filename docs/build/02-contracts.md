@@ -4940,6 +4940,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CALC-0409.categoryInUse` | 409 | перелік категорій версії: категорію, під якою є константи, прибирають (`DELETE`) або виводять з ужитку (`isRetired=true`) — код є ключем зіставлення констант; деталі `category`, `count` |
 | `err.ECR-CALC-0409.categoryRename` | 409 | `PUT …/categories/{code}`: той самий код уже є в іншому регістрі — коди категорій не перейменовуються; деталі `category`, `existing` |
 | `err.ECR-CALC-0422.categoryCodeInvalid` | 422 | `PUT …/categories/{code}`: код порожній, довший за 64 або з пробілами по краях, чи опис довший за 400; деталі `category`, `maxLength` |
+| `err.ECR-CALC-0422.methodologyNameTooLong` | 422 | `PUT /methodologies/{id}/name` (ms-rename): назва після обрізки пробілів довша за 200; деталь `maxLength` |
 | `err.ECR-CALC-0422.constantCategoryUnknown` | 422 | `PUT …/constants/{code}`: категорії константи немає в переліку версії (порівняння точне, з регістром, як у резолвері); порожня категорія = спільна; деталі `constantCode`, `category` |
 | `err.ECR-CALC-0422.constantCategoryRetired` | 422 | `PUT …/constants/{code}`: категорію виведено з ужитку; деталі `constantCode`, `category` |
 | `err.ECR-CALC-0422.methodologyImportBlocked` | 422 | пакет методологій має блокери (нерезолвні посилання тощо) — запис не виконується (`POST /methodologies/import`) |
@@ -5408,6 +5409,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/methodologies/{id}/row-activity-filter` | `Calculation.Publish` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/trace-steps` | `Calculation.View` | 7 |
 | `PUT` | `/api/v1/methodologies/{id}/trace-steps` | `Calculation.EditFormula` | 7 |
+| `PUT` | `/api/v1/methodologies/{id}/name` | `Calculation.EditFormula` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/versions/{vid}/coverage` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/versions/{vid}/diff` | `Calculation.View` | 7 |
 | `DELETE` | `/api/v1/methodologies/{id}/versions/{vid}` | `Calculation.EditFormula` | 7 |

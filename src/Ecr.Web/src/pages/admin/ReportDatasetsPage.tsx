@@ -1,4 +1,4 @@
-import { useMemo, useState, type JSX } from 'react';
+import { lazy, Suspense, useMemo, useState, type JSX } from 'react';
 import { Anchor, Badge, Box, Button, Checkbox, Group, Stack } from '@mantine/core';
 import { Link, useNavigate } from 'react-router-dom';
 import { t } from '@/shared/i18n';
@@ -9,11 +9,13 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { can, useSession } from '@/shared/session/useSession';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { useReportDatasets, type ReportDatasetListItem } from '@/features/reportDatasets/api';
-import { CreateDatasetModal } from '@/features/reportDatasets/CreateDatasetModal';
 import { DatasetLifecycleDialog } from '@/features/reportDatasets/DatasetLifecycleDialog';
 import { stateBadgeProps } from '@/features/reportDatasets/neutralBadge';
 import { datasetEditorPath } from '@/features/reportDatasets/datasetPaths';
 import { datasetState, datasetTitle, datasetViewName, filterDatasets, lifecycleAction, type DatasetListState } from '@/features/reportDatasets/listModel';
+
+// Діалог створення відкривається рідко, а тягне форму, вибір таблиці й LocalizedInput - не в чанк маршруту (бюджет D-132).
+const CreateDatasetModal = lazy(async () => ({ default: (await import('@/features/reportDatasets/CreateDatasetModal')).CreateDatasetModal }));
 
 /** Колір стану; `null` — нейтральний бейдж (сірий `light` Mantine не проходить контраст AA). */
 const StateColor: Record<DatasetListState, string | null> = {
@@ -155,7 +157,9 @@ export function ReportDatasetsPage(): JSX.Element {
       />
 
       {creating && (
-        <CreateDatasetModal opened onClose={() => setCreating(false)} onCreated={(id) => void navigate(datasetEditorPath(id))} />
+        <Suspense fallback={null}>
+          <CreateDatasetModal opened onClose={() => setCreating(false)} onCreated={(id) => void navigate(datasetEditorPath(id))} />
+        </Suspense>
       )}
 
       {acting !== null && <DatasetLifecycleDialog dataset={acting.item} mode={acting.mode} onClose={() => setActing(null)} />}

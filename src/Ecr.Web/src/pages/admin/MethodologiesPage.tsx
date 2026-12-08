@@ -38,6 +38,7 @@ import { t } from '@/shared/i18n';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { methodologyMatches, methodologyTitle, versionBadge } from '@/features/methodologies/versionModeLabels';
 import { FilterBar } from '@/shared/ui/FilterBar';
+import { RenameMethodologyDialog, type RenameTarget } from '@/features/methodologies/RenameMethodologyDialog';
 import { useUrlState } from '@/shared/ui/useUrlState';
 
 /** Версія-скрипт, яку відкриває головна кнопка рядка: чинна сьогодні (перелік містить лише опубліковані). */
@@ -80,6 +81,8 @@ export function MethodologiesPage(): JSX.Element {
   const [simulationResult, setSimulationResult] = useState<SimulationResultDto | null>(null);
   // ✎ AC-15: методології з розгорнутим переліком попередніх версій.
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
+  // ✎ ms-rename: яку методологію перейменовуємо; `null` — діалог закритий.
+  const [renaming, setRenaming] = useState<RenameTarget | null>(null);
 
   const methodologies = useQuery({
     queryKey: queryKeys.methodologies.list(),
@@ -276,7 +279,16 @@ export function MethodologiesPage(): JSX.Element {
                                 <Menu.Item onClick={() => setSimulating({ id: methodology.id, versionId: current.id })}>
                                   {t('methodologies.simulate')}
                                 </Menu.Item>
+                              )}                              {/* ✎ ms-rename (08.12): одна назва на всі мови; право — те саме, що на правку методології. */}
+                              {can(session.data, 'Calculation.EditFormula') && (
+                                <Menu.Item
+                                  data-methodology-rename=""
+                                  onClick={() => setRenaming({ id: methodology.id, code: methodology.code, name: title.name })}
+                                >
+                                  {t('methodologies.rename')}
+                                </Menu.Item>
                               )}
+
                             </Menu.Dropdown>
                           </Menu>
                           {/* ✎ b12-ui-polish AC-2: бібліотека без версій (перенесена/порожня) — пояснення, а не порожній рядок. */}
@@ -386,6 +398,8 @@ export function MethodologiesPage(): JSX.Element {
           </Group>
         </Stack>
       </ResizableModal>
+
+      <RenameMethodologyDialog target={renaming} onClose={() => setRenaming(null)} />
 
       <ResizableModal
         sizeKey="methodology.simulate"

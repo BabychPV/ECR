@@ -132,7 +132,8 @@ test.describe('Джерело змінено після затвердження
 
     const octoberPanel = `[data-testid="document-calc-issues"][data-period="${String(arranged.october)}"]`;
     const issues = await revealCalcPanels(page, (list) => list.locator(octoberPanel));
-    const panel = issues.locator(octoberPanel);
+    // ✎ b57: Details кожного пункту місяця (StepError і «джерело змінено») малює ту саму панель місяця - вона законно може бути двічі; беремо першу.
+    const panel = issues.locator(octoberPanel).first();
     await expect(panel, 'панелі проблем жовтня на якорі року немає').toBeVisible({ timeout: 60_000 });
     expect(yearRead, 'сторінка «рік» не читала проблеми року (year=true)').toBe(true);
     await expect(panel.getByTestId('document-calc-issues-title')).toContainText(/October|Жовт|Октябр|Қазан/i);
@@ -143,7 +144,8 @@ test.describe('Джерело змінено після затвердження
     await expect(cause.getByTestId('document-calc-issue-open-source')).toBeVisible();
 
     // ✎ Огляд b11 (F): `scrollToCoordinate({ y })` RevoGrid — пікселі; рядок R40 за межами вікна сітки має стати видимим.
-    await panel.locator('[data-kind="stepError"]').getByTestId('document-calc-issue-show').click();
+    // ✎ b57-c: панель під пунктом «джерело змінено» не має рядка stepError — шукаємо його в усіх панелях жовтня.
+    await issues.locator(octoberPanel).locator('[data-kind="stepError"]').getByTestId('document-calc-issue-show').first().click();
     await expect(page.locator('.ecr-cell-nav-target'), 'сітка не прокрутилась до рядка R40').toBeInViewport({ timeout: 30_000 });
     // ✎ Рішення людини 24.11: позначки «RevoGrid» (посилання attribution) під сіткою немає.
     await expect(page.locator('revo-grid a[href*="rv-grid.com"]')).toHaveCount(0);

@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext } from '@playwright/test';
 import { openDocumentMore } from './documentMore';
 import { waitCalcIdle } from './calcIdle';
+import { createMultiSheetDocument } from './multiSheet';
 
 /**
  * ФВ-12.5: черга «До погодження» (`GET /api/v1/me/approval-queue`) проти РЕАЛЬНОГО сервера стенда
@@ -254,6 +255,43 @@ test.describe('approvalQueue: черга «До погодження» на ре
       await admin.close();
       await reviewer.close();
       await operator.close();
+    }
+  });
+
+  // ✎ fx-small-1208 (fx-leftovers-2-lows AC-1): назва документа в «My tasks» не залежить від даних стенда — документ
+  // з назвою заводиться тут (власні шаблон/проєкт/аркуш зі штампом Date.now() у createMultiSheetDocument).
+  test('approvalQueue: власний документ з назвою - у My tasks заголовок картки містить назву, а не ключ', async ({ browser }) => {
+    const admin = await signedIn(browser, Admin);
+
+    try {
+      const stamp = String(Date.now());
+      const documentName = `E2E queue name ${stamp}`;
+      const page = await admin.newPage();
+      const own = await createMultiSheetDocument(page, 1, 1, documentName);
+
+      const tables = (await (await admin.request.get(`/api/v1/documents/${String(own.documentId)}/tables?periodKey=${String(own.periodKey)}`)).json()) as DocumentTable[];
+      const table = tables[0];
+      if (table === undefined) throw new Error('у власного документа немає таблиць');
+
+      const submit = await admin.request.post(`/api/v1/documents/${String(own.documentId)}/submit`, {
+        data: { sheetDefId: table.sheetDefId, periodKey: own.periodKey, acknowledgeWarnings: true },
+      });
+      expect(submit.status(), `submit: ${await submit.text()}`).toBe(204);
+
+      await page.goto('/');
+      await page.getByRole('button', { name: /My tasks|Мои задачи/ }).click();
+      const card = page.locator(`[data-approval-document="${String(own.documentId)}"][data-approval-sheet="${table.sheetCode}"]`);
+      await expect(card).toBeVisible({ timeout: 30_000 });
+      await expect(card.locator('[data-approval-title]')).toContainText(documentName);
+      await page.close();
+
+      // Прибирання: подавач затверджує власне подання (D-440) - у чергах нічого не лишається.
+      const approve = await admin.request.post(`/api/v1/documents/${String(own.documentId)}/approve`, {
+        data: { sheetDefId: table.sheetDefId, periodKey: own.periodKey, approved: true, reason: null },
+      });
+      expect(approve.status(), `approve: ${await approve.text()}`).toBe(204);
+    } finally {
+      await admin.close();
     }
   });
 });

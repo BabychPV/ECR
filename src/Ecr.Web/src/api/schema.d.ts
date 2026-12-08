@@ -13091,6 +13091,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/methodologies/{id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Перейменовує методологію: одна назва для кожної мови (ms-rename). Право `Calculation.EditFormula`.
+         * @description ⚠ Код не змінюється, нова версія не заводиться, перерахунок не запускається. Зміна — у журнал структурних змін.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Методологія. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Токен скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RenameMethodologyRequest"];
+                    "application/json": components["schemas"]["RenameMethodologyRequest"];
+                    "text/json": components["schemas"]["RenameMethodologyRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MethodologyNameDto"];
+                        "text/json": components["schemas"]["MethodologyNameDto"];
+                        "text/plain": components["schemas"]["MethodologyNameDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/methodologies/{id}/publications": {
         parameters: {
             query?: never;
@@ -42169,6 +42242,18 @@ export interface components {
             /** @description Чи змінився режим. */
             isChanged?: boolean;
         };
+        /** @description Методологія після перейменування (ms-rename). */
+        MethodologyNameDto: {
+            /** @description Код — не змінюється. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Методологія.
+             */
+            methodologyId: number;
+            /** @description Назва — однакова для кожної мови; без назви — код. */
+            nameL10n: components["schemas"]["LocalizedText"];
+        };
         /** @description Один вихід версії і колонки, куди він лягає. */
         MethodologyOutputCoverageDto: {
             /** @description Активні прив'язки цього виходу. */
@@ -47254,6 +47339,11 @@ export interface components {
              * @description First NOT valid day (exclusive).
              */
             validTo: null | string;
+        };
+        /** @description Тіло `PUT /api/v1/methodologies/{id}/name` (ms-rename). */
+        RenameMethodologyRequest: {
+            /** @description Нова назва; порожня чи `null` — назвою стає код. */
+            name: null | string;
         };
         /** @description Новий код ролі — для перейменування і для клона. */
         RenameRoleRequest: {

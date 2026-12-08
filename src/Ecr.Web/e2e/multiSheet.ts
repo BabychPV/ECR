@@ -69,6 +69,7 @@ export async function createMultiSheetDocument(
   page: Page,
   sheetCount: number,
   wideColumns: number,
+  documentName?: string,
 ): Promise<MultiSheetDocument> {
   const stamp = String(Date.now());
   const template = await ok<{ templateId: number }>(
@@ -130,7 +131,12 @@ export async function createMultiSheetDocument(
   const structure = await ok<{ sheets: { id: number }[] }>(await page.request.get(`${base}/structure`), 'структура версії');
   const document = await ok<{ documentId: number }>(
     await page.request.post('/api/v1/documents', {
-      data: { projectId: project.projectId, sheetDefIds: structure.sheets.map((sheet) => sheet.id), templateVersionId: version.versionId },
+      data: {
+        projectId: project.projectId,
+        sheetDefIds: structure.sheets.map((sheet) => sheet.id),
+        templateVersionId: version.versionId,
+        ...(documentName === undefined ? {} : { name: { en: documentName } }),
+      },
     }),
     'документ',
   );

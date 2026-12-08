@@ -79,6 +79,52 @@ public sealed class Methodology : Entity<int>
         _versions.Add(version);
     }
 
+    /// <summary>Найбільша довжина назви методології, яку ставить перейменування (ms-rename).</summary>
+    public const int MaxNameLength = 200;
+
+    /// <summary>Мови, якими пишеться назва методології при перейменуванні (ms-rename).</summary>
+    public static readonly IReadOnlyList<string> NameLanguages = ["en", "ru", "kz"];
+
+    /// <summary>
+    /// Перейменовує методологію: одна назва однаково для кожної мови інтерфейсу (рішення людини 08.12, ms-rename).
+    /// </summary>
+    /// <param name="name">Нова назва; пробіли по краях обрізаються; порожня чи <c>null</c> — назвою стає код.</param>
+    /// <returns><c>true</c> — назва змінилася (є що журналювати).</returns>
+    /// <exception cref="DomainException">Назва довша за <see cref="MaxNameLength"/> — <c>ECR-CALC-0422</c>.</exception>
+    /// <remarks>
+    /// ⚠ Код не змінюється: на нього посилаються скрипти (<c>!Name</c>), прив'язки й аудит. Назва — лише підпис
+    /// для людини, як <see cref="Group"/>: без нової версії й без перерахунку.
+    /// </remarks>
+    public bool Rename(string? name)
+    {
+        var trimmed = name?.Trim() ?? string.Empty;
+        if (trimmed.Length > MaxNameLength)
+        {
+            throw new DomainException(
+                "ECR-CALC-0422",
+                $"Назва методології довша за {MaxNameLength} символів ({trimmed.Length}).",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CALC-0422.methodologyNameTooLong",
+                    ["maxLength"] = MaxNameLength.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        var value = trimmed.Length == 0 ? Code : trimmed;
+        var values = NameLanguages.ToDictionary(language => language, _ => value, StringComparer.OrdinalIgnoreCase);
+
+        var unchanged = NameL10n.Values.Count == values.Count
+                        && values.All(pair => NameL10n.Values.TryGetValue(pair.Key, out var old)
+                                              && string.Equals(old, pair.Value, StringComparison.Ordinal));
+        if (unchanged)
+        {
+            return false;
+        }
+
+        NameL10n = new LocalizedText(values);
+        return true;
+    }
+
     /// <summary>Ставить групу методології.</summary>
     /// <param name="group">Назва групи; <c>null</c> — поза групами.</param>
     public void SetGroup(string? group) => Group = group;
