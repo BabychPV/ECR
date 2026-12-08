@@ -65,7 +65,8 @@ test.describe('Нижній рядок під таблицею (ui-sheet-bottom)
   test('макет: рядок під сіткою в рамці панелі — «‹ › …», вкладки, прокрутка (N/5)', async ({ page }) => {
     test.setTimeout(300_000);
     // Високе вікно: сторінка вміщується, тож липка позиція рядка не накладається на сітку.
-    await page.setViewportSize({ width: 1280, height: 1500 });
+    // ✎ b57-c (рішення людини 08.12, квіз): резерв другого рядка панелі сітки (1181-1500 px) подовжив сторінку на ~25 px — вікно 1500 -> 1600.
+    await page.setViewportSize({ width: 1280, height: 1600 });
     await open(page);
 
     for (let i = 0; i < Repeats; i += 1) {

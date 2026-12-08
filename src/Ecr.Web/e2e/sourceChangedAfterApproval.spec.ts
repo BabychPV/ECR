@@ -144,7 +144,8 @@ test.describe('Джерело змінено після затвердження
     await expect(cause.getByTestId('document-calc-issue-open-source')).toBeVisible();
 
     // ✎ Огляд b11 (F): `scrollToCoordinate({ y })` RevoGrid — пікселі; рядок R40 за межами вікна сітки має стати видимим.
-    await panel.locator('[data-kind="stepError"]').getByTestId('document-calc-issue-show').click();
+    // ✎ b57-c: панель під пунктом «джерело змінено» не має рядка stepError — шукаємо його в усіх панелях жовтня.
+    await issues.locator(octoberPanel).locator('[data-kind="stepError"]').getByTestId('document-calc-issue-show').first().click();
     await expect(page.locator('.ecr-cell-nav-target'), 'сітка не прокрутилась до рядка R40').toBeInViewport({ timeout: 30_000 });
     // ✎ Рішення людини 24.11: позначки «RevoGrid» (посилання attribution) під сіткою немає.
     await expect(page.locator('revo-grid a[href*="rv-grid.com"]')).toHaveCount(0);
