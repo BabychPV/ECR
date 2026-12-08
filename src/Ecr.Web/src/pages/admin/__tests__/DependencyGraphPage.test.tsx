@@ -2,8 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DependencyGraphPage, monthsOfMask } from '@/pages/admin/DependencyGraphPage';
+import { largeGraph, largeSources, LargeLinkCount } from '@/features/dependencyGraph/__fixtures__/largeGraph';
+import { buildDiagramModel } from '@/features/dependencyGraph/diagramModel';
+import { buildGraphView } from '@/features/dependencyGraph/graphView';
 
 const notify = vi.hoisted(() => ({ showDone: vi.fn(), showApiError: vi.fn() }));
 vi.mock('@/shared/ui/notify', () => notify);
@@ -11,6 +15,9 @@ vi.mock('@/shared/ui/notify', () => notify);
 /**
  * `B179 L5`: екран «Граф залежностей» — рівні з доказами, цикли, перемикачі зв'язки джерела (стан-ворота, «читати з
  * документа», «перераховувати залежних») через підтвердження, стани «помилка / порожньо / немає права».
+ *
+ * ✎ P-1208-DEPGRAPH-A (макет A): рівні — колонки схеми, шаблони — вузли-кнопки, зв'язки — стрілки; подробиці й
+ * перемикачі — у правій шторці (клік по вузлу або стрілці). Ендпоінти й тіла PUT — ті самі.
  *
  * Тексти — позначені ключі (`⟦key⟧`): каталог у тестах порожній.
  */
@@ -96,16 +103,25 @@ function serve(options: { graph?: unknown; graphStatus?: number; sources?: unkno
   return served;
 }
 
-function show(): void {
+function show(entry = '/admin/dependency-graph'): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   render(
     <MantineProvider>
       <QueryClientProvider client={client}>
-        <DependencyGraphPage />
+        <MemoryRouter initialEntries={[entry]}>
+          <DependencyGraphPage />
+        </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>,
   );
+}
+
+/** Відкрити подробиці шаблону кліком по вузлу схеми. */
+async function openNode(user: ReturnType<typeof userEvent.setup>, code: string): Promise<HTMLElement> {
+  await user.click(await screen.findByTestId(`dg-node-${code}`));
+
+  return screen.findByTestId(`template-${code}`);
 }
 
 afterEach(() => {
@@ -114,56 +130,154 @@ afterEach(() => {
 });
 
 describe('B179 L5: екран «Граф залежностей»', () => {
-  it('рівні за порядком; шаблон-джерело з перемикачами, споживач із доказами', async () => {
+  it('AC-0: колонки рівнів, вузли з пігулками, стрілка HSE400 → LAND; перемикачів на схемі немає', async () => {
     serve();
     show();
 
-    expect(await screen.findByRole('heading', { level: 2, name: '⟦dependencyGraph.level (level=1)⟧' })).toBeDefined();
-    expect(screen.getByRole('heading', { level: 2, name: '⟦dependencyGraph.level (level=2)⟧' })).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 2, name: /⟦dependencyGraph\.level \(level=1\)⟧/ })).toBeDefined();
+    expect(screen.getByRole('heading', { level: 2, name: /⟦dependencyGraph\.level \(level=2\)⟧/ })).toBeDefined();
+    expect(screen.getByText('⟦dependencyGraph.level.calculatedFirst⟧')).toBeDefined();
+    expect(screen.getByText('⟦dependencyGraph.level.after (level=1)⟧')).toBeDefined();
 
-    const sourceCard = screen.getByTestId('template-HSE400');
-    expect(within(sourceCard).getByRole('heading', { level: 3, name: 'HSE400' })).toBeDefined();
-    expect(within(sourceCard).getByText(/⟦dependencyGraph.source.consumers/)).toBeDefined();
+    const source = screen.getByTestId('dg-node-HSE400');
+    expect(within(source).getByText('⟦dependencyGraph.pill.source⟧')).toBeDefined();
+    expect(within(source).getByText('⟦dependencyGraph.state.any⟧')).toBeDefined();
+    expect(within(source).getByText('⟦dependencyGraph.pill.autoRecalcOn⟧')).toBeDefined();
 
-    const consumer = screen.getByTestId('template-LAND');
-    expect(within(consumer).getByText(/⟦dependencyGraph.reads.from/)).toBeDefined();
+    const consumer = screen.getByTestId('dg-node-LAND');
     expect(within(consumer).getByText('⟦dependencyGraph.scope.month⟧')).toBeDefined();
-    expect(within(consumer).getByText('⟦dependencyGraph.via.formula⟧')).toBeDefined();
-    expect(within(consumer).queryByText('⟦dependencyGraph.via.methodology⟧')).toBeNull();
-    // T-25: у доказі — коди таблиці/колонки й формула, а не службові id.
-    expect(within(consumer).getByText(/· LAND_T1\/CNT: DOCVALUE\(HSE400, FG_Internal, Density20\)$/)).toBeDefined();
-    expect(within(consumer).queryByText(/table \d+ column \d+/)).toBeNull();
+    expect(within(consumer).getByText('⟦dependencyGraph.pill.formulas⟧')).toBeDefined();
+    expect(within(consumer).queryByText('⟦dependencyGraph.pill.methodologies⟧')).toBeNull();
+
+    expect(screen.getByTestId('dg-link-1-2')).toBeDefined();
+    // Перемикачі — лише в подробицях, не на схемі.
+    expect(screen.queryByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ })).toBeNull();
+    // Текстова альтернатива для читалки.
+    expect(screen.getByTestId('dependency-graph-text-list').textContent).toContain('⟦dependencyGraph.textList.item');
   });
 
-  // B-15. Мутація: прибрати `NamesContext.Provider` або `names.get(...)` — заголовок знову лише код.
+  it('AC-1: клік по вузлу — шторка з джерелом, споживачами й доказами; Esc закриває', async () => {
+    serve();
+    show();
+    const user = userEvent.setup();
+
+    const details = await openNode(user, 'LAND');
+    expect(within(details).getByText(/⟦dependencyGraph.reads.from/)).toBeDefined();
+    // T-25: у доказі — коди таблиці/колонки й формула, а не службові id.
+    expect(within(details).getByText(/· LAND_T1\/CNT: DOCVALUE\(HSE400, FG_Internal, Density20\)$/)).toBeDefined();
+    expect(within(details).queryByText(/table \d+ column \d+/)).toBeNull();
+
+    const sourceDetails = await openNode(user, 'HSE400');
+    expect(within(sourceDetails).getByText(/⟦dependencyGraph.source.consumers/)).toBeDefined();
+    expect(within(sourceDetails).getByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ })).toBeDefined();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('template-HSE400')).toBeNull());
+  });
+
+  it('AC-1: клік по стрілці — подробиці зв’язку з розгорнутим «Чим доведено» і перемикачами джерела', async () => {
+    serve();
+    show();
+    const user = userEvent.setup();
+
+    const edge = await screen.findByTestId('dg-link-1-2');
+    await user.click(edge.querySelector('.ecr-dg-edge-hit') as Element);
+
+    const details = await screen.findByTestId('link-1-2');
+    expect((details.querySelector('details') as HTMLDetailsElement).open).toBe(true);
+    expect(within(details).getByText(/DOCVALUE\(HSE400/)).toBeDefined();
+    expect(within(details).getByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ })).toBeDefined();
+  });
+
+  it('AC-3: Tab доходить до вузла, Enter відкриває подробиці', async () => {
+    serve();
+    show();
+    const user = userEvent.setup();
+
+    const node = await screen.findByTestId('dg-node-HSE400');
+    for (let i = 0; i < 10 && document.activeElement !== node; i += 1) await user.tab();
+    expect(document.activeElement).toBe(node);
+
+    await user.keyboard('{Enter}');
+    expect(await screen.findByTestId('template-HSE400')).toBeDefined();
+  });
+
+  it('AC-2: наведення на вузол підсвічує його шлях', async () => {
+    serve({
+      graph: {
+        ...graph,
+        nodes: [...graph.nodes, { kind: 'template', id: 3, code: 'OTHER' }],
+        levels: [{ level: 0, templateIds: [1, 3] }, { level: 1, templateIds: [2] }],
+        templateDependencies: [
+          ...graph.templateDependencies,
+          { ...graph.templateDependencies[0], sourceTemplateId: 3, consumerTemplateId: 2 },
+        ],
+      },
+    });
+    show();
+    const user = userEvent.setup();
+
+    await user.hover(await screen.findByTestId('dg-node-HSE400'));
+    expect(screen.getByTestId('dg-link-1-2').getAttribute('data-active')).toBe('true');
+    expect(screen.getByTestId('dg-link-3-2').getAttribute('data-dim')).toBe('true');
+    expect(screen.getByTestId('dg-node-LAND').getAttribute('data-dim')).toBe('false');
+    expect(screen.getByTestId('dg-node-OTHER').getAttribute('data-dim')).toBe('true');
+
+    await user.unhover(screen.getByTestId('dg-node-HSE400'));
+    expect(screen.getByTestId('dg-node-OTHER').getAttribute('data-dim')).toBe('false');
+  });
+
+  it('AC-2: пошук виділяє знайдені вузли й показує лічильник', async () => {
+    serve();
+    show();
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByRole('textbox', { name: '⟦dependencyGraph.search.label⟧' }), 'land');
+    expect(await screen.findByText('⟦dependencyGraph.search.found (count=1)⟧', undefined, { timeout: 2000 })).toBeDefined();
+    expect(screen.getByTestId('dg-node-LAND').getAttribute('data-match')).toBe('true');
+    expect(screen.getByTestId('dg-node-HSE400').getAttribute('data-dim')).toBe('true');
+  });
+
+  // B-15. Мутація: прибрати `NamesContext.Provider` або `names.get(...)` — вузол знову лише код.
   it('шаблони — назвами (код поруч), без назви — код; у «читає з» — «Назва (КОД)»', async () => {
     serve({ templates: [{ id: 1, code: 'HSE400', nameL10n: { values: { en: 'Air emissions' } } }] });
     show();
+    const user = userEvent.setup();
 
-    await screen.findByTestId('template-HSE400');
-    const sourceCard = screen.getByTestId('template-HSE400');
-    expect(within(sourceCard).getByRole('heading', { level: 3, name: 'Air emissions' })).toBeDefined();
-    expect(within(sourceCard).getByText('HSE400')).toBeDefined();
+    const source = await screen.findByTestId('dg-node-HSE400');
+    await waitFor(() => expect(within(source).getByText('Air emissions')).toBeDefined());
+    expect(within(source).getByText('HSE400')).toBeDefined();
     // LAND назви не має — лишається кодом.
-    expect(within(screen.getByTestId('template-LAND')).getByRole('heading', { level: 3, name: 'LAND' })).toBeDefined();
-    expect(within(screen.getByTestId('template-LAND')).getByText(/Air emissions \(HSE400\)/)).toBeDefined();
+    expect(within(screen.getByTestId('dg-node-LAND')).getAllByText('LAND').length).toBeGreaterThan(0);
+    const details = await openNode(user, 'LAND');
+    expect(within(details).getByText(/Air emissions \(HSE400\)/)).toBeDefined();
   });
 
-  it('жодного зв’язку — пояснення, чому «граф» без ребер', async () => {
+  it('жодного зв’язку — пояснення і компактна група «Без зв’язків»; «Лише зі зв’язками» її ховає', async () => {
     serve({
       graph: { ...graph, edges: [], templateDependencies: [], levels: [{ level: 0, templateIds: [1, 2] }] },
+      sources: [],
     });
     show();
+    const user = userEvent.setup();
 
     expect(await screen.findByTestId('dependency-graph-no-links')).toBeDefined();
+    const group = screen.getByTestId('dependency-graph-unlinked');
+    expect(within(group).getByTestId('dg-node-HSE400')).toBeDefined();
+    expect(within(group).getByTestId('dg-node-LAND')).toBeDefined();
+    expect(screen.queryByTestId('dependency-diagram')).toBeNull();
+
+    await user.click(screen.getByRole('switch', { name: '⟦dependencyGraph.onlyLinked⟧' }));
+    expect(screen.queryByTestId('dependency-graph-unlinked')).toBeNull();
   });
+
   it('вимкнення «перераховувати залежних» — підтвердження, потім PUT /flags лише з цим бітом', async () => {
     const served = serve();
     show();
     const user = userEvent.setup();
 
-    const sw = await screen.findByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ });
-    await user.click(sw);
+    const details = await openNode(user, 'HSE400');
+    await user.click(within(details).getByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ }));
 
     // Підтвердження з наслідком, PUT ще не пішов.
     expect(await screen.findByText('⟦dependencyGraph.confirm.recalcOff⟧')).toBeDefined();
@@ -179,18 +293,20 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     await waitFor(() => expect(notify.showDone).toHaveBeenCalledWith('⟦dependencyGraph.saved⟧'));
   });
 
-  it('скасування підтвердження нічого не надсилає', async () => {
+  it('скасування підтвердження нічого не надсилає; шторка лишається відкритою', async () => {
     const served = serve();
     show();
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ }));
+    const details = await openNode(user, 'HSE400');
+    await user.click(within(details).getByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ }));
     expect(await screen.findByText('⟦dependencyGraph.confirm.recalcOff⟧')).toBeDefined();
 
     await user.click(screen.getByRole('button', { name: '⟦common.cancel⟧' }));
 
     await waitFor(() => expect(screen.queryByText('⟦dependencyGraph.confirm.recalcOff⟧')).toBeNull());
     expect(served.puts).toHaveLength(0);
+    expect(screen.getByTestId('template-HSE400')).toBeDefined();
   });
 
   it('F13: перемикач «перераховувати залежних» вимкнено — вмикає, PUT /flags із true', async () => {
@@ -198,7 +314,9 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     show();
     const user = userEvent.setup();
 
-    const sw = await screen.findByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ });
+    expect(within(await screen.findByTestId('dg-node-HSE400')).getByText('⟦dependencyGraph.pill.autoRecalcOff⟧')).toBeDefined();
+    const details = await openNode(user, 'HSE400');
+    const sw = within(details).getByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ });
     expect((sw as HTMLInputElement).checked).toBe(false);
     await user.click(sw);
     expect(await screen.findByText('⟦dependencyGraph.confirm.recalcOn⟧')).toBeDefined();
@@ -206,12 +324,14 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     await waitFor(() => expect(served.puts).toHaveLength(1));
     expect(served.puts[0]).toEqual({ url: '/api/v1/document-sources/1/flags', body: { recalculateDependents: true } });
   });
+
   it('стан-ворота «лише затверджені» — PUT /source-state з approvedOnly', async () => {
     const served = serve();
     show();
     const user = userEvent.setup();
 
-    await user.click(await screen.findByText('⟦dependencyGraph.state.approvedOnly⟧'));
+    const details = await openNode(user, 'HSE400');
+    await user.click(within(details).getByText('⟦dependencyGraph.state.approvedOnly⟧'));
     expect(await screen.findByText('⟦dependencyGraph.confirm.approvedOnly⟧')).toBeDefined();
     await user.click(screen.getByRole('button', { name: '⟦dependencyGraph.confirm.verb⟧' }));
 
@@ -238,6 +358,21 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     expect(screen.getByTestId('dependency-graph-truncated')).toBeDefined();
     expect(screen.getByTestId('dependency-graph-diagnostics').textContent).toContain('template version 7');
     expect(screen.getAllByText('⟦dependencyGraph.onCycle⟧').length).toBe(2);
+  });
+
+  it('AC-2: 40 шаблонів / 60 зв’язків — усі вузли на схемі або в групі, кожна стрілка намальована', async () => {
+    serve({ graph: largeGraph, sources: [...largeSources] });
+    const started = performance.now();
+    show();
+
+    const diagram = await screen.findByTestId('dependency-diagram');
+    const elapsed = performance.now() - started;
+    const model = buildDiagramModel(buildGraphView(largeGraph));
+    expect(diagram.querySelectorAll('.ecr-dg-node')).toHaveLength(model.linked.length);
+    expect(diagram.querySelectorAll('.ecr-dg-edge')).toHaveLength(LargeLinkCount);
+    expect(within(screen.getByTestId('dependency-graph-unlinked')).getAllByRole('button')).toHaveLength(model.unlinked.length);
+    // jsdom у рази повільніший за браузер; межа тут — запобіжник від квадратичних регресій, замір у браузері — у звіті.
+    expect(elapsed).toBeLessThan(5000);
   });
 
   it('порожній граф — порожній стан із поясненням, без рівнів', async () => {

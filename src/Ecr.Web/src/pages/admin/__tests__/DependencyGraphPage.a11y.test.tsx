@@ -7,7 +7,7 @@ import { Catalog, FullAccessPermissions, ScanShell, Themes, createScanClient, se
 import { DependencyGraphPage } from '../DependencyGraphPage';
 
 /**
- * Доступність екрана «Граф залежностей» (`B179 L5`) в обох темах: рівні, зв'язка з перемикачами, споживач із доказами,
+ * Доступність екрана «Граф залежностей» (`B179 L5`) в обох темах: схема за рівнями, шторка джерела з перемикачами,
  * смуга циклу й зауваження побудови.
  *
  * ⚠ Мутаційний доказ (локально): тест ловить лише те, що вміє набір правил `findViolations`. Прибрати `aria-label` у
@@ -88,7 +88,14 @@ afterEach(() => {
 });
 
 suite.each(Themes)('Доступність екрана «Граф залежностей» (%s)', (colorScheme) => {
-  it('ФВ-14.16: /admin/dependency-graph не має порушень critical і serious', async () => {
+  /*
+   * ✎ P-1208-DEPGRAPH-A (AC-3): схема за рівнями (вузли-кнопки, стрілки `aria-hidden`, текстовий перелік зв'язків) і
+   * відкрита шторка подробиць джерела з перемикачами (`?panel=t-1`) — обидва стани сканує той самий набір правил.
+   */
+  it.each([
+    { name: 'схема', entry: '/admin/dependency-graph', testId: 'dg-node-LAND_UI' },
+    { name: 'шторка подробиць джерела', entry: '/admin/dependency-graph?panel=t-1', testId: 'template-HSE400' },
+  ])('ФВ-14.16: /admin/dependency-graph ($name) не має порушень critical і serious', async ({ entry, testId }) => {
     mockServer();
     await loadCatalog('en', 'private');
     await loadCatalog('en', 'public');
@@ -96,8 +103,8 @@ suite.each(Themes)('Доступність екрана «Граф залежн�
     const client = createScanClient();
     const route = {
       path: routes.adminDependencyGraph.path,
-      entry: '/admin/dependency-graph',
-      content: () => screen.findByTestId('template-LAND_UI'),
+      entry,
+      content: () => screen.findByTestId(testId),
     };
     render(
       <ScanShell colorScheme={colorScheme} client={client} route={route}>
@@ -106,7 +113,8 @@ suite.each(Themes)('Доступність екрана «Граф залежн�
     );
 
     await settlePage(client, route);
-    await screen.findByTestId('template-LAND_UI', undefined, { timeout: 10_000 });
+    await screen.findByTestId(testId, undefined, { timeout: 10_000 });
+    expect(screen.getByTestId('dependency-graph-text-list').textContent).toContain('HSE400');
     const violations = await findViolations(document.body);
 
     expect(violations, report(violations)).toHaveLength(0);

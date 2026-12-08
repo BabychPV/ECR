@@ -66,10 +66,15 @@ Until collection sources are set up, the screen shows only the heading and the �
 
 The screen shows which documents read data from which source documents, in what order they are calculated and what proves it. In the screenshot: “Templates in the graph: 4; “source → consumer” links: 1”.
 
-- “Level 1” — templates that do not read data from other documents and are calculated first.
-- “Level 2” — calculated after the documents of the previous levels.
-- In the card of a source template (“Source of direct references”, “Consumers”) there is a switch “Any data” / “Approved only” and the switch “Recalculate dependent documents automatically”. The label of the switch: “Emergency switch: editing a source stops queueing recalculation of consumers”.
-- The card of a consumer says what data it reads and has marks for the way of reading (“Whole year”, “Via template formulas”, “Via methodologies”). The expandable block “What proves it” explains the basis of the link.
+The links are drawn as a diagram. Each column is a calculation level, each box is a template, each arrow goes from the source to the document that reads it.
+
+- “Level 1 · calculated first” — templates that do not read data from other documents.
+- “Level 2 · after level 1” and further — calculated after the documents of the previous levels.
+- A source box has the mark “Source”, its admission (“Any data” or “Approved only”) and “Auto-recalculation” or “No auto-recalculation”.
+- A consumer box shows how it reads the source: “whole year” or “same month”, “formulas” (template formulas), “methodologies”. A solid arrow means template formulas, a dashed one means methodologies only.
+- Point at a box to highlight its whole path: all its sources and all documents that depend on it.
+- Click a box or an arrow (or press Tab to reach a box and Enter) to open the details on the right: “Source of direct references” with its consumers, “Reads source data”, the expandable block “What proves it”, and for a source the switches “Any data” / “Approved only” and “Recalculate dependent documents automatically” (A8.1). Esc closes the details.
+- “Find a template” highlights boxes by name or code. Templates that read nothing and are read by nobody are listed compactly in the “Without links” group; the “Only with links” switch hides it.
 
 
 ## A4.6. Report datasets

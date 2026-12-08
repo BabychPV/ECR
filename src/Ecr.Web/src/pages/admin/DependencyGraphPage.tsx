@@ -1,5 +1,5 @@
-import { createContext, useContext, useMemo, useState, type JSX } from 'react';
-import { Badge, Card, Group, List, SegmentedControl, Stack, Switch, Text, Title } from '@mantine/core';
+import { createContext, useCallback, useContext, useMemo, useState, type JSX } from 'react';
+import { Badge, Group, List, SegmentedControl, Stack, Switch, Text, TextInput, Title, VisuallyHidden } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import type { TemplateSummary } from '@/api/types';
 import { templatesListQuery } from '@/features/templates/templateQueries';
@@ -7,8 +7,10 @@ import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Banner } from '@/shared/ui/Banner';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
+import { DetailDrawer, useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { t } from '@/shared/i18n';
 import {
   useDependencyGraph,
@@ -17,6 +19,8 @@ import {
   type DocumentSource,
   type SourceChange,
 } from '@/features/dependencyGraph/api';
+import { buildDiagramModel, type DiagramLink } from '@/features/dependencyGraph/diagramModel';
+import { DependencyDiagram, matchesQuery, type DiagramSelection } from '@/features/dependencyGraph/DependencyDiagram';
 import {
   buildGraphView,
   type GraphView,
@@ -49,7 +53,7 @@ export function monthsOfMask(mask: number): string {
 }
 
 /** Підпис обсягу ребра за періодом. */
-function scopeLabel(link: ReadLink['link']): string {
+export function scopeLabel(link: ReadLink['link']): string {
   if (link.scope === 'month') return t('dependencyGraph.scope.month');
   if (link.scope === 'year') {
     return link.monthMask === 0
@@ -196,7 +200,14 @@ function SourceBlock({
   );
 }
 
-function ReadsBlock({ reads }: { readonly reads: readonly ReadLink[] }): JSX.Element | null {
+function ReadsBlock({
+  reads,
+  openEvidence = false,
+}: {
+  readonly reads: readonly ReadLink[];
+  /** Подробиці стрілки: «Чим доведено» одразу розгорнуто — людина клікнула саме на цей зв'язок. */
+  readonly openEvidence?: boolean;
+}): JSX.Element | null {
   const label = useTemplateLabel();
   if (reads.length === 0) return null;
 
@@ -226,7 +237,7 @@ function ReadsBlock({ reads }: { readonly reads: readonly ReadLink[] }): JSX.Ele
                 </Badge>
               ) : null}
             </Group>
-            <details>
+            <details open={openEvidence}>
               <summary>{t('dependencyGraph.evidence.summary')}</summary>
               <Stack gap="xs" mt="xs">
                 {read.formulaEvidence.length > 0 ? (
@@ -275,7 +286,30 @@ function ReadsBlock({ reads }: { readonly reads: readonly ReadLink[] }): JSX.Ele
   );
 }
 
-function TemplateCard({
+/** Значення `?panel=`: подробиці шаблону (`t-<id>`) або стрілки (`l-<джерело>-<споживач>`). */
+function parsePanel(panel: string | null): DiagramSelection | null {
+  if (panel === null) return null;
+  const template = /^t-(\d+)$/.exec(panel);
+  if (template !== null) return { kind: 'template', id: Number(template[1]) };
+  const link = /^l-(\d+-\d+)$/.exec(panel);
+
+  return link === null ? null : { kind: 'link', key: link[1] as string };
+}
+
+const templatePanel = (id: number): string => `t-${String(id)}`;
+const linkPanel = (key: string): string => `l-${key}`;
+
+/** Як споживач читає джерело — коротко, для тексту стрілки. */
+function howLabel(read: ReadLink): string {
+  return [
+    scopeLabel(read.link),
+    ...(read.link.viaTemplateFormula ? [t('dependencyGraph.via.formula')] : []),
+    ...(read.link.viaMethodology ? [t('dependencyGraph.via.methodology')] : []),
+  ].join(', ');
+}
+
+/** Подробиці шаблону: рівень, джерело з перемикачами, що читає і чим доведено. */
+function TemplateDetails({
   template,
   source,
   busy,
@@ -286,35 +320,43 @@ function TemplateCard({
   readonly busy: boolean;
   readonly onRequest: (pending: PendingChange) => void;
 }): JSX.Element {
-  const name = useContext(NamesContext).get(template.code);
-
   return (
-    <Card withBorder padding="md" data-testid={`template-${template.code}`}>
-      <Stack gap="sm">
-        <Group gap="xs">
-          <Title order={3} size="h4">
-            {name ?? template.code}
-          </Title>
-          {name === undefined ? null : (
-            <Text size="sm" c="dimmed">
-              {template.code}
-            </Text>
-          )}
-          {template.onCycle ? (
-            <Badge color="statusWarning" variant="light">
-              {t('dependencyGraph.onCycle')}
-            </Badge>
-          ) : null}
-        </Group>
-        <SourceBlock template={template} source={source} busy={busy} onRequest={onRequest} />
-        <ReadsBlock reads={template.reads} />
-        {template.consumerCodes.length === 0 && source === undefined && template.reads.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('dependencyGraph.noLinks')}
-          </Text>
-        ) : null}
-      </Stack>
-    </Card>
+    <Stack gap="md" data-testid={`template-${template.code}`}>
+      <Text size="sm" c="dimmed">
+        {t('dependencyGraph.level', { level: template.level + 1 })}
+        {' · '}
+        {template.level === 0 ? t('dependencyGraph.level.first') : t('dependencyGraph.level.next')}
+      </Text>
+      <SourceBlock template={template} source={source} busy={busy} onRequest={onRequest} />
+      <ReadsBlock reads={template.reads} />
+      {template.consumerCodes.length === 0 && source === undefined && template.reads.length === 0 ? (
+        <Text size="sm" c="dimmed">
+          {t('dependencyGraph.noLinks')}
+        </Text>
+      ) : null}
+    </Stack>
+  );
+}
+
+/** Подробиці стрілки: як споживач читає джерело, чим доведено, і перемикачі самого джерела. */
+function LinkDetails({
+  link,
+  source,
+  sourceTemplate,
+  busy,
+  onRequest,
+}: {
+  readonly link: DiagramLink;
+  readonly source: DocumentSource | undefined;
+  readonly sourceTemplate: TemplateView;
+  readonly busy: boolean;
+  readonly onRequest: (pending: PendingChange) => void;
+}): JSX.Element {
+  return (
+    <Stack gap="md" data-testid={`link-${link.key}`}>
+      <ReadsBlock reads={[link.read]} openEvidence />
+      <SourceBlock template={sourceTemplate} source={source} busy={busy} onRequest={onRequest} />
+    </Stack>
   );
 }
 
@@ -326,8 +368,29 @@ function GraphBody({
   readonly sources: ReadonlyMap<number, DocumentSource>;
 }): JSX.Element {
   const label = useTemplateLabel();
+  const names = useContext(NamesContext);
   const toggle = useSwitchSource();
   const [pending, setPending] = useState<PendingChange | null>(null);
+  const [search, setSearch] = useState('');
+  const [onlyLinked, setOnlyLinked] = useState(false);
+  const query = useDebouncedFilter(search.trim().toLowerCase());
+  const [panel, setPanel] = useDetailPanel();
+
+  const model = useMemo(() => buildDiagramModel(view), [view]);
+  const selection = parsePanel(panel);
+  const nameOf = useCallback((code: string): string | undefined => names.get(code), [names]);
+
+  const found = useMemo(() => {
+    if (query === '') return 0;
+    const pool = onlyLinked ? model.linked : [...model.linked, ...model.unlinked];
+
+    return pool.filter((tpl) => matchesQuery(tpl, names.get(tpl.code), query)).length;
+  }, [query, onlyLinked, model, names]);
+
+  const unlinked = useMemo(
+    () => (query === '' ? model.unlinked : model.unlinked.filter((tpl) => matchesQuery(tpl, names.get(tpl.code), query))),
+    [model.unlinked, query, names],
+  );
 
   const confirm = (): void => {
     if (pending === null) return;
@@ -343,6 +406,14 @@ function GraphBody({
       },
     });
   };
+
+  const openTemplate = (id: number): void => setPanel(templatePanel(id));
+  const openLink = (key: string): void => setPanel(linkPanel(key));
+
+  const selectedTemplate = selection?.kind === 'template' ? model.byId.get(selection.id) : undefined;
+  const selectedLink = selection?.kind === 'link' ? model.links.find((l) => l.key === selection.key) : undefined;
+  const linkSource = selectedLink === undefined ? undefined : model.byId.get(selectedLink.sourceId);
+  const linkConsumer = selectedLink === undefined ? undefined : model.byId.get(selectedLink.consumerId);
 
   return (
     <Stack gap="lg">
@@ -364,7 +435,7 @@ function GraphBody({
         />
       ) : null}
 
-      {/* B-15: без жодного зв'язку «граф» — просто рівень одиниць; пояснюємо, чому нічого не з'єднано. */}
+      {/* B-15: без жодного зв'язку «граф» — лише група «Без зв'язків»; пояснюємо, чому нічого не з'єднано. */}
       {view.linkCount === 0 ? (
         <Banner tone="info" testId="dependency-graph-no-links" title={t('dependencyGraph.noLinksPage')} />
       ) : null}
@@ -389,23 +460,154 @@ function GraphBody({
         </section>
       ) : null}
 
-      {view.levels.map((level) => (
-        <section key={level.level} aria-labelledby={`dependency-level-${String(level.level)}`}>
-          <Title order={2} size="h3" id={`dependency-level-${String(level.level)}`}>
-            {t('dependencyGraph.level', { level: level.level + 1 })}
-          </Title>
-          <Text size="sm" c="dimmed" mb="sm">
-            {level.level === 0 ? t('dependencyGraph.level.first') : t('dependencyGraph.level.next')}
+      <div className="ecr-dg-toolbar">
+        <TextInput
+          label={t('dependencyGraph.search.label')}
+          placeholder={t('dependencyGraph.search.placeholder')}
+          value={search}
+          onChange={(event) => setSearch(event.currentTarget.value)}
+          miw={260}
+          data-testid="dependency-graph-search"
+        />
+        <Switch
+          label={t('dependencyGraph.onlyLinked')}
+          checked={onlyLinked}
+          onChange={(event) => setOnlyLinked(event.currentTarget.checked)}
+          mb="xs"
+          data-testid="dependency-graph-only-linked"
+        />
+        {query === '' ? null : (
+          <Text size="sm" c="dimmed" mb="xs" role="status" data-testid="dependency-graph-found">
+            {found === 0 ? t('dependencyGraph.search.none') : t('dependencyGraph.search.found', { count: found })}
           </Text>
-          <List listStyleType="none" spacing="sm" withPadding={false}>
-            {level.templates.map((template) => (
-              <List.Item key={template.id}>
-                <TemplateCard template={template} source={sources.get(template.id)} busy={toggle.isPending} onRequest={setPending} />
-              </List.Item>
-            ))}
-          </List>
+        )}
+        {model.links.length === 0 ? null : (
+          <div className="ecr-dg-legend" aria-hidden="true">
+            <span className="ecr-dg-edge">
+              <svg width="28" height="8">
+                <line x1="0" y1="4" x2="28" y2="4" className="ecr-dg-edge-line" />
+              </svg>
+              {t('dependencyGraph.via.formula')}
+            </span>
+            <span className="ecr-dg-edge" data-dashed="true">
+              <svg width="28" height="8">
+                <line x1="0" y1="4" x2="28" y2="4" className="ecr-dg-edge-line" />
+              </svg>
+              {t('dependencyGraph.via.methodology')}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {model.linked.length > 0 ? (
+        <DependencyDiagram
+          model={model}
+          sources={sources}
+          nameOf={nameOf}
+          scopeLabel={scopeLabel}
+          query={query}
+          selection={selection}
+          onOpenTemplate={openTemplate}
+          onOpenLink={openLink}
+        />
+      ) : null}
+
+      {onlyLinked || model.unlinked.length === 0 ? null : (
+        <section aria-labelledby="dependency-graph-unlinked" data-testid="dependency-graph-unlinked">
+          <Title order={2} size="h4" id="dependency-graph-unlinked">
+            {t('dependencyGraph.unlinked.title', { count: model.unlinked.length })}
+          </Title>
+          <Text size="sm" c="dimmed" mb="xs">
+            {t('dependencyGraph.unlinked.hint')}
+          </Text>
+          <div className="ecr-dg-unlinked">
+            {unlinked.map((tpl) => {
+              const name = names.get(tpl.code);
+              const selected = selection?.kind === 'template' && selection.id === tpl.id;
+
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  className="ecr-dg-chip"
+                  data-testid={`dg-node-${tpl.code}`}
+                  data-template-id={tpl.id}
+                  data-selected={selected ? 'true' : 'false'}
+                  aria-haspopup="dialog"
+                  title={name === undefined ? tpl.code : `${name} (${tpl.code})`}
+                  onClick={() => openTemplate(tpl.id)}
+                >
+                  <span className="ecr-dg-chip-name">{name ?? tpl.code}</span>
+                  {name === undefined ? null : <span className="ecr-dg-chip-code">{tpl.code}</span>}
+                </button>
+              );
+            })}
+          </div>
         </section>
-      ))}
+      )}
+
+      {/* Текстова альтернатива схеми для читалки: кожна стрілка — рядком. */}
+      {model.links.length === 0 ? null : (
+        <VisuallyHidden>
+          <section aria-labelledby="dependency-graph-text">
+            <h2 id="dependency-graph-text">{t('dependencyGraph.textList.title')}</h2>
+            <ul data-testid="dependency-graph-text-list">
+              {model.links.map((link) => (
+                <li key={link.key}>
+                  {t('dependencyGraph.textList.item', {
+                    source: label(link.read.sourceCode),
+                    consumer: label((model.byId.get(link.consumerId) as TemplateView).code),
+                    how: howLabel(link.read),
+                  })}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </VisuallyHidden>
+      )}
+
+      {selectedTemplate !== undefined && panel !== null ? (
+        <DetailDrawer
+          panelId={panel}
+          title={names.get(selectedTemplate.code) ?? selectedTemplate.code}
+          subtitle={names.has(selectedTemplate.code) ? selectedTemplate.code : undefined}
+          badge={
+            selectedTemplate.onCycle ? (
+              <Badge color="statusWarning" variant="light">
+                {t('dependencyGraph.onCycle')}
+              </Badge>
+            ) : undefined
+          }
+          closeLabel={t('dependencyGraph.details.close')}
+          closeOnEscape={pending === null}
+          size="lg"
+        >
+          <TemplateDetails
+            template={selectedTemplate}
+            source={sources.get(selectedTemplate.id)}
+            busy={toggle.isPending}
+            onRequest={setPending}
+          />
+        </DetailDrawer>
+      ) : null}
+
+      {selectedLink !== undefined && linkSource !== undefined && linkConsumer !== undefined && panel !== null ? (
+        <DetailDrawer
+          panelId={panel}
+          title={t('dependencyGraph.link.title', { source: label(linkSource.code), consumer: label(linkConsumer.code) })}
+          closeLabel={t('dependencyGraph.details.close')}
+          closeOnEscape={pending === null}
+          size="lg"
+        >
+          <LinkDetails
+            link={selectedLink}
+            source={sources.get(linkSource.id)}
+            sourceTemplate={linkSource}
+            busy={toggle.isPending}
+            onRequest={setPending}
+          />
+        </DetailDrawer>
+      ) : null}
 
       <ConfirmModal
         opened={pending !== null}
@@ -430,6 +632,9 @@ function GraphBody({
  * ⚠ Граф будує сервер із того, що вже пише публікація (формули шаблонів і методології); екран нічого не обчислює, лише
  * показує рівні порядку обчислення, докази ребер, цикли й зауваження — і дає перемикачі зв'язок джерел (`any` /
  * `approvedOnly`, «читати з документа», «перераховувати залежних»). Кожне перемикання — через підтвердження з наслідками.
+ *
+ * ✎ P-1208-DEPGRAPH-A (макет A): рівні — колонки схеми, шаблони — компактні вузли, зв'язки — стрілки. Подробиці,
+ * докази й перемикачі — у правій шторці (`?panel=t-<id>` / `?panel=l-<джерело>-<споживач>`); ендпоінти й права ті самі.
  */
 export function DependencyGraphPage(): JSX.Element {
   const graph = useDependencyGraph();

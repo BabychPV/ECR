@@ -23,7 +23,7 @@ The system does not calculate all documents in a row but by levels:
 2. “Level 2” — documents that read level 1 documents. They are calculated after them.
 3. If needed, there are levels 3 and higher by the same scheme.
 
-The administrator sees this order on the “Dependency graph” screen. On the test server, HSE400, HSE401 and a test template are on the first level, and Land, which reads HSE400 directly, is on the second.
+The administrator sees this order on the “Dependency graph” screen. On the test server, HSE400 is in the “Level 1” column, Land, which reads HSE400 directly, is in the “Level 2” column, and an arrow goes from HSE400 to Land. HSE401 and a test template read no other documents and are in the “Without links” group.
 
 ![Dependency graph: HSE400 on level 1, LAND_UI on level 2](img/admin/dependency-graph.webp)
 
