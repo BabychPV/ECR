@@ -80,14 +80,18 @@ public sealed class CiE2eStandCancelTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void E2e_stand_і_далі_без_push_і_schedule()
+    public void E2e_stand_і_далі_без_push_а_розклад_лише_для_нічного_набору()
     {
         var text = Read();
         var end = text.IndexOf("\npermissions:", StringComparison.Ordinal);
         var on = Code(text[..end]);
 
         Assert.DoesNotMatch(@"(?m)^  push:", on);
-        Assert.DoesNotContain("schedule:", on, StringComparison.Ordinal);
+        // ✎ 2026-12-08 (план оптимізації тестів, C8; пряме рішення людини): розклад дозволено, але лише для
+        // нічного набору - на `schedule` план бере `grep` із `nightly` плану шардів, тобто повний набір за
+        // розкладом не йде.
+        Assert.Contains("if [ \"$EVENT\" = schedule ]; then", text, StringComparison.Ordinal);
+        Assert.Contains("(.nightly // []) | join", text, StringComparison.Ordinal);
     }
 
     [Fact]

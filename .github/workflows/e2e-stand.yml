@@ -50,6 +50,11 @@ on:
         default: ''
   pull_request:
     branches: [ main, 'rc/**' ]
+  # ✎ 2026-12-08 (план оптимізації тестів, C8; пряме рішення людини): файли з `nightly` плану шардів
+  # (`keyCommitGateLive`, `idleSignOut` - чверть часу тестів усього набору) у ПОВНОМУ прогоні не йдуть
+  # (`tools/e2e-stand.ps1`), а йдуть щоночі на `main` одним шардом. Прицільний прогін з `grep` їх бачить.
+  schedule:
+    - cron: '47 2 * * *'
 
 permissions:
   contents: read
@@ -78,6 +83,7 @@ jobs:
       actions: read
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      grep: ${{ steps.m.outputs.grep }}
       sha: ${{ steps.sha.outputs.sha }}
       reuse: ${{ steps.reuse.outputs.reuse }}
       from: ${{ steps.reuse.outputs.from }}
@@ -133,8 +139,18 @@ jobs:
         id: m
         env:
           GREP: ${{ inputs.grep }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          # Нічний прогін: лише файли `nightly` плану (імена файлів є в заголовку прогону Playwright).
+          if [ "$EVENT" = schedule ]; then
+            GREP="$(jq -r '(.nightly // []) | join("|")' src/Ecr.Web/e2e/shard-plan.json)"
+          fi
+          {
+            echo 'grep<<E2E_GREP_EOF'
+            echo "$GREP"
+            echo 'E2E_GREP_EOF'
+          } >> "$GITHUB_OUTPUT"
           if [ -n "$GREP" ]; then
             count=1
           else
@@ -160,7 +176,7 @@ jobs:
 
       - name: Що проганяється
         env:
-          GREP: ${{ inputs.grep }}
+          GREP: ${{ needs.plan.outputs.grep }}
         run: |
           {
             echo "### e2e-stand (shard ${{ matrix.shard }}/${{ matrix.count }})"
@@ -280,7 +296,7 @@ jobs:
       # падає тут, а не через 6 хвилин підйому стенда.
       - name: Склад шарда
         env:
-          E2E_GREP: ${{ inputs.grep }}
+          E2E_GREP: ${{ needs.plan.outputs.grep }}
         run: pwsh -File tools/e2e-stand.ps1 -ListOnly -Shard '${{ matrix.shard }}/${{ matrix.count }}' -Grep "$E2E_GREP"
 
       # ⚠ Порт 5080+k (Vite — 6080+k): свій у кожного шарда (раннери окремі, але так стенди
@@ -292,7 +308,7 @@ jobs:
       - name: Стенд і прогони Playwright (e2e-stand.ps1)
         env:
           ECR_SQL_PASSWORD: ${{ env.ECR_SQL_PASSWORD }}
-          E2E_GREP: ${{ inputs.grep }}
+          E2E_GREP: ${{ needs.plan.outputs.grep }}
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/artifacts/e2e.results.json
         run: |
