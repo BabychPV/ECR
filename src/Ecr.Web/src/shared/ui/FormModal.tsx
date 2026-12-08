@@ -27,13 +27,19 @@ export type FormModalProps = ModalProps & {
 
   /** `false` — без питання «Відкинути зміни?» (діалог без власних даних або зі своїм питанням, як `Wizard`). */
   readonly guard?: boolean | undefined;
+
+  /**
+   * ✎ fx-dialogs-lows (AC-2): зміна значення скидає «висоту лише вгору» — діалог може стиснутись, коли майстер перейшов
+   * на коротший крок. Без пропа висота, як і доти, не зменшується, поки діалог відкритий.
+   */
+  readonly resetKey?: string | number | undefined;
 };
 
 function joined(own: string, theirs: unknown): string {
   return typeof theirs === 'string' && theirs.length > 0 ? `${own} ${theirs}` : own;
 }
 
-export function FormModal({ dirty, guard = true, onClose, opened, children, classNames, ...rest }: FormModalProps): JSX.Element {
+export function FormModal({ dirty, guard = true, resetKey, onClose, opened, children, classNames, ...rest }: FormModalProps): JSX.Element {
   const shell = useDialogGuard({ opened, onClose, guard, dirty });
   const given = (typeof classNames === 'object' && classNames !== null ? classNames : {}) as Record<string, unknown>;
 
@@ -60,7 +66,7 @@ export function FormModal({ dirty, guard = true, onClose, opened, children, clas
       observer.disconnect();
       content.style.minHeight = '';
     };
-  }, []);
+  }, [resetKey]);
 
   return (
     <Modal
