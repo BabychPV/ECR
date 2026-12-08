@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
+import { submissionTargetKey, type SubmissionTarget } from './submissionTargetKey';
 
 /** Подія журналу переходів стану аркуша (`BE-11b`); тип — зі згенерованої схеми. */
 export type WorkflowEvent = components['schemas']['WorkflowEventDto'];
@@ -173,28 +174,10 @@ export function useApproverEditAvailability(
 }
 
 /** Що подасть «Подати» на аркуші (D-441); тип — зі згенерованої схеми. */
-export type SubmissionTarget = components['schemas']['SubmissionTargetDto'];
+export { submissionTargetKey, type SubmissionTarget };
 
 /** Стан аркуша за період місячної колонки — `Submitted`/`Approved` позначаються в заголовку. */
 export type MonthColumnStatus = components['schemas']['MonthColumnStatusDto'];
-
-/**
- * Ключ відповіді `GET …/submission-target` для аркуша й відкритого на екрані періоду.
- *
- * ⚠ Окремий префікс, а не `['document', id, period]`: подання іде в ІНШИЙ період, ніж відкритий (D-441),
- * і скидання ключа відкритого періоду цю відповідь не оновило б. `SheetActions` скидає
- * `['submission-target', id]` після кожної дії робочого процесу.
- */
-export function submissionTargetKey(
-  documentId: number,
-  sheetDefId: number,
-  periodKey: number,
-  sheetCopyId: number | null = null,
-): readonly unknown[] {
-  return sheetCopyId === null
-    ? ['submission-target', documentId, sheetDefId, periodKey]
-    : ['submission-target', documentId, sheetDefId, periodKey, sheetCopyId];
-}
 
 /** Ціль подання одного аркуша окремим запитом (точна відмова сервера, якщо вона є). */
 function fetchOneSubmissionTarget(
