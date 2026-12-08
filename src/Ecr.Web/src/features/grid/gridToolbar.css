@@ -25,7 +25,8 @@
  * у два рядки (+32 px), а без нього лишаються в одному - відкриття інспектора штовхало сітку вниз. Резервуємо висоту двох
  * рядків завжди в цьому діапазоні (як `min-height` стану в `documentToolbar.css`): сітка не стрибає ні відкриттям, ні закриттям.
  */
-@media (min-width: 1181px) and (max-width: 1500px) {
+/* ✎ doc-header-1366-4 (AC-3): на 1600 з Discussion (400 px) панель теж переносилась у два рядки (351.3 -> 383.3) - резерв до 1800 px. */
+@media (min-width: 1181px) and (max-width: 1800px) {
   .ecr-grid-toolbar {
     min-height: calc(2 * var(--ecr-ctl-height, 28px) + 4px);
     align-content: flex-start;
