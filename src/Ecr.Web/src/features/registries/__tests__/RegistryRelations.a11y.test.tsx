@@ -51,7 +51,8 @@ describe('Зв\'язки довідника — axe без блокуючих п
       </Shell>,
     );
 
-    expect(container.querySelectorAll('select')).toHaveLength(2);
+    // ✎ fx-native-selects-rest: цілі зв'язків — Select Mantine (поле з aria-label), а не рідний <select>.
+    expect(container.querySelectorAll('input[aria-label]')).toHaveLength(2);
 
     const violations = await findViolations(container);
     expect(violations, describeViolations(violations)).toHaveLength(0);
